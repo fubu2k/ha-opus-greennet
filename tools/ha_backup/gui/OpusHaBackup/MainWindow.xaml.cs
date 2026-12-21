@@ -420,9 +420,14 @@ public partial class MainWindow : Window, IDisposable
 
     private static async Task<bool> DirectoryExistsAsync(string path, TimeSpan timeout)
     {
-        var probe = Task.Run(() => Directory.Exists(path));
-        var winner = await Task.WhenAny(probe, Task.Delay(timeout));
-        return winner == probe && await probe;
+        try
+        {
+            return await Task.Run(() => Directory.Exists(path)).WaitAsync(timeout);
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
     }
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
