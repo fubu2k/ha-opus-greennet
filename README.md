@@ -379,6 +379,11 @@ Looking for an automation you can import? Browse the
 1. **Settings → Devices & services → Opus GreenNet Bridge → ⋮ → Delete** removes
    the entry, its devices and entities. The gateway and the pairing of the
    EnOcean devices are not changed.
+   Home Assistant also deletes every helper built on these entities (for
+   example *Switch as X*), and device triggers in automations lose their
+   target. Before deleting an entry you want to add again, or before moving to
+   a replacement gateway, save these with
+   [tools/ha_backup](tools/ha_backup/README.md) and restore them afterwards.
 2. Remove the integration in the Marketplace (or delete
    `custom_components/opus_greennet`)
    and restart Home Assistant.

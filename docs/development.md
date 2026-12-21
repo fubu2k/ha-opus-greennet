@@ -45,6 +45,8 @@ tests/
 script/
 ├── check_coverage.py     # Per-module coverage gate used by CI
 └── check_icons.py        # Checks icons.json against the frontend's icon catalogue
+tools/
+└── ha_backup/            # Stand-alone backup and restore of devices, entities, areas, helpers and automations around a gateway (uses the HA API only, not loaded by the integration)
 blueprints/
 └── automation/opus_greennet/   # Importable automation blueprints (not loaded by the integration)
 docs/
