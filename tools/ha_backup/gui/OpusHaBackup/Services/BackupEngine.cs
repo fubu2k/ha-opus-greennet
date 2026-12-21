@@ -4,11 +4,17 @@ using System.Text;
 namespace OpusHaBackup.Services;
 
 /// <summary>Options for one run of the backup engine.</summary>
+/// <remarks>
+/// <paramref name="HaUrl"/> and <paramref name="Token"/> may be empty for runs that do
+/// not talk to Home Assistant (gateway backup). <paramref name="Environment"/> carries
+/// further secrets (gateway login) to the child's environment, never its command line.
+/// </remarks>
 public sealed record EngineRun(
-    Uri HaUrl,
+    Uri? HaUrl,
     string Token,
     string? CaFile,
-    IReadOnlyList<string> Arguments);
+    IReadOnlyList<string> Arguments,
+    IReadOnlyDictionary<string, string>? Environment = null);
 
 /// <summary>
 /// Runs the backup engine (ha_integration_backup) as a child process. The token is
@@ -17,6 +23,10 @@ public sealed record EngineRun(
 public sealed class BackupEngine
 {
     private const string EngineName = "ha_integration_backup";
+
+    // Never inherited from the program's own environment: only what the run sets.
+    private static readonly string[] ConnectionVariables =
+        ["HA_URL", "HA_TOKEN", "GW_URL", "GW_USER", "GW_PASSWORD", "GW_FINGERPRINT", "GW_CA_FILE"];
     private readonly string _baseDirectory = AppContext.BaseDirectory;
 
     /// <summary>Describe which engine will be used, or null when none was found.</summary>
@@ -52,8 +62,28 @@ public sealed class BackupEngine
             start.ArgumentList.Add(argument);
         }
 
-        start.Environment["HA_URL"] = run.HaUrl.ToString().TrimEnd('/');
-        start.Environment["HA_TOKEN"] = run.Token;
+        foreach (var name in ConnectionVariables)
+        {
+            start.Environment.Remove(name);
+        }
+
+        if (run.HaUrl is not null)
+        {
+            start.Environment["HA_URL"] = run.HaUrl.ToString().TrimEnd('/');
+        }
+
+        if (!string.IsNullOrEmpty(run.Token))
+        {
+            start.Environment["HA_TOKEN"] = run.Token;
+        }
+
+        if (run.Environment is not null)
+        {
+            foreach (var (name, value) in run.Environment)
+            {
+                start.Environment[name] = value;
+            }
+        }
         start.Environment["PYTHONUTF8"] = "1";
         start.Environment["PYTHONIOENCODING"] = "utf-8";
         start.Environment["PYTHONUNBUFFERED"] = "1";

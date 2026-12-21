@@ -17,6 +17,7 @@ public partial class App : Application
         var services = new ServiceCollection();
         services.AddSingleton<SettingsStore>();
         services.AddSingleton<TokenStore>();
+        services.AddSingleton<GatewayCredentialStore>();
         services.AddSingleton<CaTrust>();
         services.AddHttpClient(HaConnectionTester.ClientName)
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<CaTrust>().CreateHandler());

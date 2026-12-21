@@ -141,6 +141,44 @@
                         </DockPanel>
                         <CheckBox DockPanel.Dock="Top" x:Name="EverythingBox" Margin="0,0,0,18"
                                   Content="Auch Automationen, Helfer und Blueprints ohne OPUS-Bezug sichern" />
+                        <Expander DockPanel.Dock="Top" x:Name="GatewayExpander" Margin="0,0,0,18"
+                                  Header="Gateway direkt sichern (Geräte, Parameter, Linktabellen)">
+                            <StackPanel Margin="0,10,0,0">
+                                <TextBlock Foreground="#BFD4F2" TextWrapping="Wrap" Margin="0,0,0,10"
+                                           Text="Liest das Gateway nur aus und ändert dort nichts. Die Datei enthält Geräteschlüssel und wird für deinen Windows-Benutzer verschlüsselt." />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Style="{StaticResource Label}" Text="GATEWAY-ADRESSE" />
+                                        <TextBox x:Name="GatewayUrlBox" ToolTip="z. B. http://192.168.1.20:8080 (ältere Gateways) oder https://192.168.1.20 (WebUI 2026)" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource Label}" Text="BENUTZER" />
+                                        <TextBox x:Name="GatewayUserBox" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Style="{StaticResource Label}" Text="PASSWORT" />
+                                        <PasswordBox x:Name="GatewayPasswordBox" ToolTip="Leer lassen, um das gespeicherte Passwort zu verwenden." />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Style="{StaticResource Label}" Text="ZERTIFIKAT-FINGERABDRUCK (NUR HTTPS, SHA-256)" Margin="0,10,0,0" />
+                                <TextBox x:Name="GatewayFingerprintBox" ToolTip="Nur für Gateways mit WebUI 2026. Steht in Home Assistant in den Gateway-Daten bzw. im Browser beim Zertifikat." />
+                                <CheckBox x:Name="GatewayRadioBox" Margin="0,10,0,10"
+                                          Content="Zusätzlich jeden Aktor per Funk abfragen (vollständige Linktabellen, dauert einige Minuten)" />
+                                <Button x:Name="GatewayBackupButton" Margin="0" Padding="18,11" HorizontalAlignment="Stretch" Click="GatewayBackup_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE968;" FontSize="16" Margin="0,0,10,0" />
+                                        <TextBlock Text="Gateway sichern" FontSize="15" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Expander>
                         <Button DockPanel.Dock="Bottom" x:Name="BackupButton" Style="{StaticResource PrimaryButton}" Margin="0" Padding="18,13" HorizontalAlignment="Stretch" Click="Backup_Click">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource Icon}" Text="&#xE74E;" FontSize="16" Foreground="#04130A" Margin="0,0,10,0" />

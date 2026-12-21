@@ -2501,6 +2501,11 @@ async def main_async(args: argparse.Namespace) -> int:
 
 def main() -> None:
     """Command line entry point."""
+    if len(sys.argv) > 1 and sys.argv[1] == "gateway":
+        # Read-only backup of the gateway itself (no Home Assistant involved).
+        from gateway_backup import main as gateway_main
+
+        raise SystemExit(gateway_main(sys.argv[2:]))
     args = parse_args()
     if sys.platform == "win32":
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]

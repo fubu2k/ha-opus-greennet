@@ -100,6 +100,7 @@ $engineTarget = Join-Path -Path $project -ChildPath 'engine'
 New-Item -ItemType Directory -Path $engineTarget -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path -Path $work -ChildPath 'engine\ha_integration_backup.exe') -Destination $engineTarget -Force
 Copy-Item -LiteralPath $engineSource -Destination $engineTarget -Force
+Copy-Item -LiteralPath (Join-Path -Path (Split-Path -Path $engineSource -Parent) -ChildPath 'gateway_backup.py') -Destination $engineTarget -Force
 
 Write-Information -MessageData '2/3 Oberfläche bauen (dotnet publish)' -InformationAction Continue
 if (Test-Path -LiteralPath $OutputPath) {

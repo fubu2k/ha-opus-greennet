@@ -16,6 +16,12 @@ public sealed class AppSettings
 
     /// <summary>Folder where new backups are written.</summary>
     public string? BackupFolder { get; set; }
+
+    /// <summary>Gateway address for the direct gateway backup, e.g. http://192.168.1.20:8080.</summary>
+    public string? GatewayUrl { get; set; }
+
+    /// <summary>SHA-256 fingerprint of a WebUI 2026 gateway's certificate (https only).</summary>
+    public string? GatewayFingerprint { get; set; }
 }
 
 /// <summary>Loads and saves <see cref="AppSettings"/>.</summary>

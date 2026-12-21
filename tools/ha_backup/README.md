@@ -168,6 +168,43 @@ Registry-IDs nicht als Änderung.
 mit Adresse und die, die Home Assistant im Netz gefunden, aber noch nicht
 eingerichtet hat.
 
+### Gateway direkt sichern
+
+Löscht man ein Gerät auf dem Gateway, sind dort Name, Raum, Profil, Schlüssel,
+gespeicherte Parameter und Linktabellen weg. Eine HA-Sicherung holt das nicht
+zurück. `gateway_backup.py` liest das Gateway deshalb selbst aus, nur mit
+`GET`, und ändert dort nichts:
+
+```powershell
+$env:GW_URL  = 'http://192.168.1.20:8080'   # WebUI 2026: https://… plus GW_FINGERPRINT
+$env:GW_USER = 'admin'                       # Passwort wird unsichtbar abgefragt
+python ha_integration_backup.py gateway backup            # nur Gateway-Cache, drei Abfragen
+python ha_integration_backup.py gateway backup --radio    # zusätzlich jeder Aktor per Funk
+python ha_integration_backup.py gateway show opus-gateway-….ogwb
+```
+
+Gesichert werden Systeminformationen, die Geräteliste (Namen, Räume, EEPs,
+Schlüssel, gespeicherte Parameter, bekannte Linktabellen) und die letzten
+Zustände. Mit `--radio` fragt das Skript jeden Aktor einzeln per Funk nach
+Parametern, vollständigen Linktabellen und Repeater-Einstellung und liest die
+Kalender von Heizzonen. Jede Anfrage geht genau einmal raus; was fehlschlägt,
+steht in der Datei unter `errors` (Exit-Code 3).
+
+Die Datei enthält Geräteschlüssel. Unter Windows wird sie mit DPAPI für den
+angemeldeten Benutzer verschlüsselt (nur er kann sie lesen, nur auf diesem PC).
+Anderswo verweigert das Skript das Speichern, außer mit `--unencrypted`.
+`show` gibt eine Zusammenfassung aus, `show --json` den Inhalt mit maskierten
+Schlüsseln.
+
+Zurückspielen gibt es noch nicht. Die Gateway-API kann kein Gerät anlegen: Ein
+gelöschtes Gerät muss erst wieder angelernt werden. Danach ließen sich Name,
+Parameter und Linktabellen über die API setzen, Raum und Kalender nicht.
+
+Netzwerk: Der PC braucht TCP 8080 zum Gateway (WebUI 2026: TCP 443). Bei 8080
+ist das unverschlüsseltes HTTP mit Basic-Auth. Liegen PC und Gateway in
+verschiedenen VLANs, reicht eine Regel PC → Gateway TCP 8080 plus
+Established/Related, keine Freigabe in die Gegenrichtung.
+
 ## Reihenfolge beim Restore
 
 1. Etagen, Labels, Kategorien, Bereiche (nur fehlende werden angelegt, Abgleich

@@ -22,6 +22,17 @@ Ist die Samba-Freigabe von Home Assistant erreichbar, trägt das Programm
 `\\<HA-Adresse>\config` als Blueprint-Ordner selbst ein; dann werden auch
 selbst geschriebene Blueprints mitgesichert.
 
+### Gateway direkt sichern
+
+Unter **2. Sichern** → **Gateway direkt sichern** liest das Programm das
+Gateway selbst aus: Geräte mit Namen, Räumen, Schlüsseln, gespeicherten
+Parametern und Linktabellen. Am Gateway ändert es nichts. Adresse, Benutzer und
+Passwort des Gateways eintragen (das Passwort wird DPAPI-verschlüsselt
+gespeichert), dann **Gateway sichern**. Mit dem Haken *per Funk* fragt es
+zusätzlich jeden Aktor einzeln ab; das dauert einige Minuten. Die Datei
+`opus-gateway-….ogwb` ist für deinen Windows-Benutzer verschlüsselt.
+Zurückspielen kann das Programm sie noch nicht.
+
 ## Wiederherstellen
 
 1. Gateway in Home Assistant neu hinzufügen und warten, bis die Geräte da sind.
@@ -41,5 +52,6 @@ Blueprints, Dashboards und Gateway-Einstellungen. Ändert nichts.
 
 Netzwerk: Der PC braucht nur TCP 8123 (bzw. 443) zu Home Assistant, für die
 Blueprint-Dateien zusätzlich SMB (TCP 445) zur Samba-Freigabe. Mit dem Gateway
-spricht das Programm nicht. Die automatische Suche nutzt mDNS (UDP 5353); über
+spricht das Programm nur bei **Gateway direkt sichern** (TCP 8080, bei
+WebUI 2026 TCP 443). Die automatische Suche nutzt mDNS (UDP 5353); über
 VLAN-Grenzen geht das nur mit mDNS-Reflektor, sonst die Adresse eintippen.

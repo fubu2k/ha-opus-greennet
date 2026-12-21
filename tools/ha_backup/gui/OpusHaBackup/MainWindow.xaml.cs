@@ -18,6 +18,7 @@ public partial class MainWindow : Window, IDisposable
     private readonly TokenStore _tokenStore;
     private readonly HaConnectionTester _tester;
     private readonly BackupEngine _engine;
+    private readonly GatewayCredentialStore _gatewayCredentials;
     private const string GatewayMarker = "@gateway ";
     private const string Integration = "opus_greennet";
     private static readonly SolidColorBrush OkBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)));
@@ -30,8 +31,14 @@ public partial class MainWindow : Window, IDisposable
     private bool _gatewayConfigured;
 
     /// <summary>Create the window.</summary>
-    public MainWindow(SettingsStore settingsStore, TokenStore tokenStore, HaConnectionTester tester, BackupEngine engine)
+    public MainWindow(
+        SettingsStore settingsStore,
+        TokenStore tokenStore,
+        HaConnectionTester tester,
+        BackupEngine engine,
+        GatewayCredentialStore gatewayCredentials)
     {
+        _gatewayCredentials = gatewayCredentials;
         _settingsStore = settingsStore;
         _tokenStore = tokenStore;
         _tester = tester;
@@ -47,6 +54,9 @@ public partial class MainWindow : Window, IDisposable
         CaBox.Text = settings.CaFile ?? string.Empty;
         FolderBox.Text = string.IsNullOrWhiteSpace(settings.BackupFolder) ? AppPaths.DefaultBackupFolder : settings.BackupFolder;
         ConfigDirBox.Text = settings.ConfigDir ?? string.Empty;
+        GatewayUrlBox.Text = settings.GatewayUrl ?? string.Empty;
+        GatewayFingerprintBox.Text = settings.GatewayFingerprint ?? string.Empty;
+        GatewayUserBox.Text = _gatewayCredentials.Load()?.User ?? string.Empty;
         if (settings.ConfigDir is null)
         {
             _ = SuggestConfigDirAsync(settings.HaUrl);
@@ -304,6 +314,13 @@ public partial class MainWindow : Window, IDisposable
         _gatewayHost = discovered.FirstOrDefault()?.Host;
         GatewayPanel.Visibility = Visibility.Visible;
         AddGatewayButton.Visibility = _gatewayConfigured ? Visibility.Collapsed : Visibility.Visible;
+        if (_gatewayConfigured && GatewayUrlBox.Text.Trim().Length == 0
+            && configured.FirstOrDefault(g => !string.IsNullOrWhiteSpace(g.Host))?.Host is { } host)
+        {
+            // Suggest the address Home Assistant uses; older gateways listen on 8080.
+            GatewayUrlBox.Text = host.Contains(':', StringComparison.Ordinal) ? $"http://{host}" : $"http://{host}:8080";
+        }
+
         if (_gatewayConfigured)
         {
             GatewayText.Text = string.Join(
@@ -514,6 +531,86 @@ public partial class MainWindow : Window, IDisposable
         }
     }
 
+    private async void GatewayBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = FolderBox.Text.Trim();
+        if (folder.Length == 0)
+        {
+            ShowError("Bitte einen Speicherort wählen.");
+            return;
+        }
+
+        var gatewayUrl = GatewayUrlBox.Text.Trim().TrimEnd('/');
+        if (!Uri.TryCreate(gatewayUrl, UriKind.Absolute, out var parsed)
+            || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps)
+            || parsed.AbsolutePath != "/" || parsed.Query.Length > 0 || parsed.UserInfo.Length > 0)
+        {
+            ShowError("Die Gateway-Adresse muss so aussehen: http://192.168.1.20:8080 oder https://192.168.1.20");
+            return;
+        }
+
+        var fingerprint = GatewayFingerprintBox.Text.Trim();
+        var user = GatewayUserBox.Text.Trim();
+        var password = GatewayPasswordBox.Password;
+        if (password.Length == 0 && _gatewayCredentials.Load() is { } saved && saved.User == user)
+        {
+            password = saved.Password;
+        }
+
+        if (parsed.Scheme == Uri.UriSchemeHttps && (user.Length == 0 || password.Length == 0))
+        {
+            ShowError("Für ein Gateway mit WebUI 2026 bitte Benutzer und Passwort eintragen.");
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            ShowError($"Der Speicherort lässt sich nicht anlegen: {ex.Message}");
+            return;
+        }
+
+        SaveLocalSettings();
+        var settings = _settingsStore.Load();
+        settings.GatewayUrl = gatewayUrl;
+        settings.GatewayFingerprint = fingerprint.Length == 0 ? null : fingerprint;
+        _settingsStore.Save(settings);
+        if (user.Length > 0 || password.Length > 0)
+        {
+            _gatewayCredentials.Save(new GatewayCredentials(user, password));
+        }
+
+        GatewayPasswordBox.Clear();
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["GW_URL"] = gatewayUrl,
+            ["GW_USER"] = user,
+            ["GW_PASSWORD"] = password,
+        };
+        if (fingerprint.Length > 0)
+        {
+            environment["GW_FINGERPRINT"] = fingerprint;
+        }
+
+        var file = Path.Combine(folder, $"opus-gateway-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.ogwb");
+        var arguments = new List<string> { "gateway", "backup", "-o", file };
+        if (GatewayRadioBox.IsChecked == true)
+        {
+            arguments.Add("--radio");
+        }
+
+        var exitCode = await RunEngineAsync(arguments, "Lese das Gateway (ändert nichts) …", gatewayEnvironment: environment);
+        if (exitCode is 0 or 3 && File.Exists(file))
+        {
+            StatusText.Text = exitCode == 0
+                ? $"Gateway gesichert: {file}"
+                : $"Gateway gesichert, einzelne Abfragen fehlten (siehe Protokoll): {file}";
+        }
+    }
+
     private async void Check_Click(object sender, RoutedEventArgs e)
     {
         var file = FileBox.Text.Trim();
@@ -589,18 +686,31 @@ public partial class MainWindow : Window, IDisposable
         return arguments;
     }
 
-    private async Task<int> RunEngineAsync(IReadOnlyList<string> arguments, string busyText, string? note = null)
+    private async Task<int> RunEngineAsync(
+        IReadOnlyList<string> arguments,
+        string busyText,
+        string? note = null,
+        IReadOnlyDictionary<string, string>? gatewayEnvironment = null)
     {
-        if (!TryGetConnection(quiet: false, out var url, out var caFile))
+        Uri? url = null;
+        string? caFile = null;
+        var token = string.Empty;
+        if (gatewayEnvironment is null)
         {
-            return -1;
-        }
+            // Everything but the gateway backup talks to Home Assistant.
+            if (!TryGetConnection(quiet: false, out var haUrl, out caFile))
+            {
+                return -1;
+            }
 
-        var token = _tokenStore.Load();
-        if (token is null)
-        {
-            ShowError("Bitte zuerst unter 1. das Zugriffstoken einfügen und speichern.");
-            return -1;
+            if (_tokenStore.Load() is not { } savedToken)
+            {
+                ShowError("Bitte zuerst unter 1. das Zugriffstoken einfügen und speichern.");
+                return -1;
+            }
+
+            url = haUrl;
+            token = savedToken;
         }
 
         SetBusy(true, busyText);
@@ -615,7 +725,7 @@ public partial class MainWindow : Window, IDisposable
         try
         {
             var exitCode = await _engine.RunAsync(
-                new EngineRun(url, token, caFile, arguments),
+                new EngineRun(url, token, caFile, arguments, gatewayEnvironment),
                 line =>
                 {
                     if (!line.StartsWith(GatewayMarker, StringComparison.Ordinal))
@@ -662,6 +772,7 @@ public partial class MainWindow : Window, IDisposable
     {
         Busy.IsIndeterminate = busy;
         BackupButton.IsEnabled = !busy;
+        GatewayBackupButton.IsEnabled = !busy;
         CheckButton.IsEnabled = !busy;
         CompareButton.IsEnabled = !busy;
         SaveConnectionButton.IsEnabled = !busy;
