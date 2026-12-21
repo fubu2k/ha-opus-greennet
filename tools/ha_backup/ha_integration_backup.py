@@ -66,9 +66,14 @@ CONFIG_KIND_PLATFORM = {
     "scene": "homeassistant",
 }
 CATEGORY_SCOPES = ("automation", "script", "scene", "helpers")
+BLUEPRINT_DOMAINS = ("automation", "script", "template")
 # Entity option domains that an integration owns; they are rebuilt, not copied.
 OWNED_OPTION_DOMAINS = frozenset({"switch_as_x"})
 OWNED_OPTION_SUFFIX = ".private"
+# Gateway options that switch on something the integration asks the user to
+# confirm after a warning. A restore never switches them on by itself.
+CONFIRMED_OPTIONS = frozenset({"allow_setting_writes"})
+DEFAULT_DASHBOARD_TITLE = "Übersicht"
 
 ENTITY_ID_RE = re.compile(r"(?<![\w.])([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?![\w.])")
 HEX_ID_RE = re.compile(r"(?<![0-9A-Za-z])([0-9a-f]{32})(?![0-9A-Za-z])")
@@ -282,6 +287,41 @@ def flow_payload(
         elif item.get("required") and "default" not in item:
             missing.append(name)
     return payload, missing
+
+
+KEEP = object()
+
+
+def custom_title(gateway: dict[str, Any]) -> str | None:
+    """Return a gateway title the user chose, None for the generated one.
+
+    The integration names a new entry after the gateway ID (the whole ID or
+    its last four characters, e.g. "Opus GreenNet (5569)"); such a title
+    belongs to the old gateway and is not carried over to a new one.
+    """
+    title = gateway.get("title")
+    prefix = gateway.get("prefix")
+    if not title:
+        return None
+    if prefix and (prefix in title or f"({prefix[-4:]})" in title):
+        return None
+    return title
+
+
+def flag_change(saved: str | None, current: str | None) -> Any:
+    """Decide how to set disabled_by or hidden_by; KEEP leaves it alone.
+
+    Home Assistant accepts only None and "user". An entity that was on in the
+    backup is switched on again, also when the integration switched it off
+    (the default for diagnostic entities). One the user switched off is
+    switched off again. Other reasons (integration, helper, config entry,
+    device) are set by Home Assistant itself and left alone.
+    """
+    if saved is None and current in ("user", "integration"):
+        return None
+    if saved == "user" and current is None:
+        return "user"
+    return KEEP
 
 
 @dataclass
@@ -502,6 +542,126 @@ async def read_entry_options(client: HAClient, entry_id: str) -> dict[str, Any]:
             )
 
 
+async def read_gateway_address(
+    client: HAClient, integration: str, entry_id: str
+) -> dict[str, Any]:
+    """Read a gateway's host and port from its reconfigure form.
+
+    Home Assistant exposes a config entry's data nowhere else. The form also
+    carries the stored password as a suggested value: only host and port are
+    taken, the rest of the answer is dropped right here.
+    """
+    status, result = await client.rest(
+        "POST",
+        "/api/config/config_entries/flow",
+        {"handler": integration, "entry_id": entry_id},
+    )
+    if status != 200 or not isinstance(result, dict):
+        return {}
+    flow_id = result.get("flow_id")
+    try:
+        if result.get("type") != "form":
+            return {}
+        fields = [
+            item
+            for item in result.get("data_schema") or []
+            if item.get("name") in ("host", "port")
+        ]
+        values = flow_values(fields)
+        return {key: values[key] for key in ("host", "port") if key in values}
+    finally:
+        if flow_id:
+            await client.rest("DELETE", f"/api/config/config_entries/flow/{flow_id}")
+
+
+async def discovered_gateways(client: HAClient, integration: str) -> list[str]:
+    """Return the addresses of gateways Home Assistant found but has not added."""
+    try:
+        flows = await client.ws("config_entries/flow/progress")
+    except HAError:
+        return []
+    hosts: list[str] = []
+    for flow in flows:
+        context = flow.get("context") or {}
+        host = (context.get("title_placeholders") or {}).get("host")
+        if flow.get("handler") == integration and host and host not in hosts:
+            hosts.append(str(host))
+    return hosts
+
+
+async def gateway_record(
+    client: HAClient, integration: str, entry: dict[str, Any], prefix: str | None
+) -> dict[str, Any]:
+    """Collect what the backup keeps about one gateway entry."""
+    record: dict[str, Any] = {
+        "entry_id": entry["entry_id"],
+        "title": entry["title"],
+        "prefix": prefix,
+        "disabled_by": entry.get("disabled_by"),
+        "pref_disable_new_entities": entry.get("pref_disable_new_entities"),
+        "pref_disable_polling": entry.get("pref_disable_polling"),
+        "options": {},
+    }
+    record.update(await read_gateway_address(client, integration, entry["entry_id"]))
+    if entry.get("supports_options"):
+        record["options"] = await read_entry_options(client, entry["entry_id"])
+    return record
+
+
+async def backup_dashboards(
+    client: HAClient,
+    entity_ids: set[str],
+    everything: bool,
+    warnings: list[str],
+    always: set[str | None] | None = None,
+) -> list[dict[str, Any]]:
+    """Save the dashboards that show at least one of the given entities.
+
+    Dashboards named in always are kept whatever they show (the compare uses
+    it for the dashboards of the saved backup).
+    """
+    try:
+        listed = await client.ws("lovelace/dashboards/list")
+    except HAError:
+        return []
+    candidates: list[dict[str, Any]] = [
+        {"url_path": None, "title": DEFAULT_DASHBOARD_TITLE, "mode": "storage"},
+        *listed,
+    ]
+    saved: list[dict[str, Any]] = []
+    for dash in candidates:
+        try:
+            config = await client.ws("lovelace/config", url_path=dash["url_path"])
+        except HAError:
+            # Not saved yet (the generated default view) or not readable.
+            continue
+        refs, _ = referenced_tokens(config)
+        if (
+            not everything
+            and not refs & entity_ids
+            and dash["url_path"] not in (always or set())
+        ):
+            continue
+        title = dash.get("title") or dash["url_path"] or DEFAULT_DASHBOARD_TITLE
+        if dash.get("mode") == "yaml":
+            warnings.append(
+                f"Dashboard '{title}' ist in YAML definiert. Es wird gesichert, "
+                "beim Restore aber nicht geschrieben."
+            )
+        saved.append(
+            {
+                "url_path": dash["url_path"],
+                "title": dash.get("title"),
+                "icon": dash.get("icon"),
+                "show_in_sidebar": dash.get("show_in_sidebar", True),
+                "require_admin": dash.get("require_admin", False),
+                "mode": dash.get("mode", "storage"),
+                "config": config,
+            }
+        )
+    return saved
+
+
 def select_gateways(
     entries: list[dict[str, Any]], integration: str, wanted: list[str]
 ) -> list[dict[str, Any]]:
@@ -565,21 +725,77 @@ def registry_record(entry: dict[str, Any]) -> dict[str, Any]:
     return {key: entry.get(key) for key in keep if key in entry}
 
 
-async def cmd_backup(client: HAClient, args: argparse.Namespace) -> int:
-    """Write a backup file."""
+async def backup_blueprint(
+    client: HAClient,
+    domain: str,
+    path: str,
+    entry: dict[str, Any],
+    config_dir: str | None,
+) -> dict[str, Any]:
+    """Save one blueprint: metadata plus its YAML where it can be read."""
+    meta = entry.get("metadata") or {}
+    record: dict[str, Any] = {
+        "domain": domain,
+        "path": path,
+        "name": meta.get("name"),
+        "source_url": meta.get("source_url"),
+        "content": None,
+        "origin": None,
+    }
+    if config_dir:
+        base = (Path(config_dir) / "blueprints" / domain).resolve()
+        file = (base / path).resolve()
+        # Only files below the blueprint folder, never a path that climbs out.
+        if file.is_relative_to(base) and file.is_file():
+            try:
+                record["content"] = file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                # Locked, not readable or not UTF-8: try the source URL instead.
+                record["content"] = None
+            else:
+                record["origin"] = "config_dir"
+                return record
+    if record["source_url"]:
+        try:
+            imported = await client.ws("blueprint/import", url=record["source_url"])
+        except HAError:
+            imported = None
+        if isinstance(imported, dict) and imported.get("raw_data"):
+            record["content"] = imported["raw_data"]
+            record["origin"] = "source_url"
+    return record
+
+
+async def build_backup(
+    client: HAClient, args: argparse.Namespace, *, verbose: bool = True
+) -> dict[str, Any] | None:
+    """Read everything that belongs to the integration into a backup dict."""
     integration: str = args.integration
     snap = await read_snapshot(client)
     gateways = select_gateways(snap.entries, integration, args.gateway)
     if not gateways:
         print(f"Keine Einträge der Integration '{integration}' gefunden.")
-        return 1
+        return None
+    prefixes = gateway_prefixes(snap, integration, {g["entry_id"] for g in gateways})
+    wanted_prefixes = getattr(args, "match_prefixes", None)
+    if wanted_prefixes:
+        # Compare: only the gateways of the saved backup. After a swap none
+        # matches; then all entries are compared.
+        matching = [g for g in gateways if prefixes[g["entry_id"]] in wanted_prefixes]
+        gateways = matching or gateways
     entry_ids = {g["entry_id"] for g in gateways}
-    prefixes = gateway_prefixes(snap, integration, entry_ids)
     prefix_list = [p for p in prefixes.values() if p]
     warnings: list[str] = []
-    print(f"Home Assistant {client.ha_version}, Integration {integration}")
-    for gw in gateways:
-        print(f"  Eintrag '{gw['title']}' ({gw['state']})")
+    gateway_records = [
+        await gateway_record(client, integration, gw, prefixes[gw["entry_id"]])
+        for gw in gateways
+    ]
+    if verbose:
+        print(f"Home Assistant {client.ha_version}, Integration {integration}")
+    for gw, record in zip(gateways, gateway_records, strict=True):
+        if verbose:
+            address = record.get("host") or "Adresse unbekannt"
+            print(f"  Eintrag '{gw['title']}' ({gw['state']}), Gateway {address}")
         if not prefixes[gw["entry_id"]]:
             warnings.append(
                 f"Für '{gw['title']}' wurde keine Gateway-ID gefunden. Zuordnung "
@@ -712,26 +928,42 @@ async def cmd_backup(client: HAClient, args: argparse.Namespace) -> int:
                     "(liegt in der configuration.yaml bzw. in packages)."
                 )
 
-    # Blueprints used by included automations and scripts.
+    # Blueprints: the ones used by included automations and scripts, or all
+    # of them with --everything. Their YAML comes from the config folder
+    # (exact copy) or, failing that, from the source URL they were imported from.
     blueprints: list[dict[str, Any]] = []
-    for kind in ("automation", "script"):
+    for kind in BLUEPRINT_DOMAINS:
         used = {
             cfg["config"]["use_blueprint"]["path"]
             for cfg in included_configs.values()
             if cfg["kind"] == kind
             and isinstance(cfg["config"].get("use_blueprint"), dict)
         }
-        if not used:
-            continue
         try:
             available = await client.ws("blueprint/list", domain=kind)
         except HAError:
             available = {}
-        for path in sorted(used):
-            meta = (available.get(path) or {}).get("metadata") or {}
-            blueprints.append(
-                {"domain": kind, "path": path, "source_url": meta.get("source_url")}
+        wanted = sorted(set(available) if args.everything else used)
+        for path in wanted:
+            record = await backup_blueprint(
+                client, kind, path, available.get(path) or {}, args.config_dir
             )
+            if record.get("content") is None:
+                warnings.append(
+                    f"Blueprint {kind}/{path}: Inhalt nicht lesbar (kein "
+                    "Konfigurationsordner, keine Quelle). Nur der Verweis ist "
+                    "gesichert."
+                )
+            blueprints.append(record)
+
+    # Dashboards that show any of the entities kept so far.
+    dashboards = await backup_dashboards(
+        client,
+        core_entities,
+        args.everything,
+        warnings,
+        getattr(args, "keep_dashboards", None),
+    )
 
     # Full registry entries for everything we keep.
     all_entity_ids = (
@@ -757,14 +989,8 @@ async def cmd_backup(client: HAClient, args: argparse.Namespace) -> int:
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "ha_version": client.ha_version,
         "integration": integration,
-        "gateways": [
-            {
-                "entry_id": g["entry_id"],
-                "title": g["title"],
-                "prefix": prefixes[g["entry_id"]],
-            }
-            for g in gateways
-        ],
+        "everything": bool(args.everything),
+        "gateways": gateway_records,
         "floors": snap.floors,
         "areas": snap.areas,
         "labels": snap.labels,
@@ -793,27 +1019,48 @@ async def cmd_backup(client: HAClient, args: argparse.Namespace) -> int:
             for eid, value in sorted(included_configs.items())
         ],
         "blueprints": blueprints,
-        "warnings": sorted(set(warnings)),
+        "dashboards": dashboards,
+        "warnings": [],
     }
-
-    out = Path(args.output or default_backup_name(integration))
-    write_private(out, json.dumps(backup, ensure_ascii=False, indent=1))
-    print(f"\nGesichert nach {out}")
-    print(f"  Geräte:          {len(backup['devices'])}")
-    print(f"  Entitäten:       {len(entity_records)}")
-    print(f"  Helfer (Eintrag):{len(included_helpers):>4}")
-    print(f"  Helfer (input_*):{len(included_storage):>4}")
-    for kind in CONFIG_KINDS:
-        count = sum(1 for c in included_configs.values() if c["kind"] == kind)
-        print(f"  {kind:<16} {count}")
-    print(f"  Bereiche:        {len(snap.areas)}")
     for helper in included_helpers.values():
         if "error" in helper["options"] or "menu" in helper["options"]:
             warnings.append(
                 f"Optionen von Helfer '{helper['title']}' ({helper['domain']}) "
                 "konnten nicht gelesen werden."
             )
-    for line in sorted(set(warnings)):
+    backup["warnings"] = sorted(set(warnings))
+    return backup
+
+
+async def cmd_backup(client: HAClient, args: argparse.Namespace) -> int:
+    """Write a backup file."""
+    backup = await build_backup(client, args)
+    if backup is None:
+        return 1
+    out = Path(args.output or default_backup_name(backup["integration"]))
+    write_private(out, json.dumps(backup, ensure_ascii=False, indent=1))
+    configs = backup["configs"]
+    blueprints = backup["blueprints"]
+    print(f"\nGesichert nach {out}")
+    print(f"  Geräte:          {len(backup['devices'])}")
+    print(f"  Entitäten:       {len(backup['entities'])}")
+    disabled = sum(1 for e in backup["entities"] if e.get("disabled_by"))
+    hidden = sum(1 for e in backup["entities"] if e.get("hidden_by"))
+    print(f"    davon deaktiviert {disabled}, versteckt {hidden}")
+    print(f"  Helfer (Eintrag):{len(backup['entry_helpers']):>4}")
+    print(f"  Helfer (input_*):{len(backup['storage_helpers']):>4}")
+    for kind in CONFIG_KINDS:
+        count = sum(1 for c in configs if c["kind"] == kind)
+        print(f"  {kind:<16} {count}")
+    print(f"  Etagen:          {len(backup['floors'])}")
+    print(f"  Bereiche:        {len(backup['areas'])}")
+    print(f"  Labels:          {len(backup['labels'])}")
+    print(f"  Dashboards:      {len(backup['dashboards'])}")
+    print(
+        f"  Blueprints:      {sum(1 for b in blueprints if b.get('content'))} "
+        f"von {len(blueprints)} mit Inhalt"
+    )
+    for line in backup["warnings"]:
         print(f"  Hinweis: {line}")
     return 0
 
@@ -972,11 +1219,9 @@ class Restorer:
         if categories and categories != (full.get("categories") or {}):
             changes["categories"] = categories
         for flag in ("hidden_by", "disabled_by"):
-            old, new = saved.get(flag), full.get(flag)
-            if old == "user" and new is None:
-                changes[flag] = "user"
-            elif old is None and new == "user":
-                changes[flag] = None
+            wanted_flag = flag_change(saved.get(flag), full.get(flag))
+            if wanted_flag is not KEEP:
+                changes[flag] = wanted_flag
         if changes:
             await self.ws_change(
                 "Entitäten angepasst",
@@ -1112,9 +1357,21 @@ class Restorer:
             self.snap.entries, self.integration, self.args.gateway
         )
         if not gateways:
+            found = await discovered_gateways(self.client, self.integration)
+            saved_hosts = [
+                g["host"] for g in self.backup.get("gateways", []) if g.get("host")
+            ]
+            hint = ""
+            if found:
+                hint = (
+                    f" Home Assistant hat ein Gateway unter {', '.join(found)} "
+                    "gefunden: Einstellungen > Geräte & Dienste > Entdeckt."
+                )
+            elif saved_hosts:
+                hint = f" Adresse laut Sicherung: {', '.join(saved_hosts)}."
             self.report.todo(
                 f"Kein Eintrag von {self.integration} vorhanden. Erst das Gateway "
-                "hinzufügen, dann den Restore wiederholen."
+                f"hinzufügen, dann den Restore wiederholen.{hint}"
             )
             return
         entry_ids = {g["entry_id"] for g in gateways}
@@ -1125,6 +1382,7 @@ class Restorer:
         ]
         for gw in gateways:
             self.report.info(f"Ziel: '{gw['title']}' ({gw['state']})")
+        await self.restore_gateway_settings(gateways)
 
         devices_by_key: dict[str, dict[str, Any]] = {}
         for device in self.snap.devices:
@@ -1154,11 +1412,11 @@ class Restorer:
             labels = self.maps.label_list(saved.get("labels") or [])
             if labels != sorted(target.get("labels") or []):
                 changes["labels"] = labels
-            old_dis, new_dis = saved.get("disabled_by"), target.get("disabled_by")
-            if old_dis == "user" and new_dis is None:
-                changes["disabled_by"] = "user"
-            elif old_dis is None and new_dis == "user":
-                changes["disabled_by"] = None
+            wanted_flag = flag_change(
+                saved.get("disabled_by"), target.get("disabled_by")
+            )
+            if wanted_flag is not KEEP:
+                changes["disabled_by"] = wanted_flag
             if changes:
                 await self.ws_change(
                     "Geräte angepasst",
@@ -1197,6 +1455,104 @@ class Restorer:
             self.report.todo(
                 f"{missing_entities} gesicherte Entitäten gibt es am Ziel nicht "
                 "(Geräte fehlen oder Funktionen sind anders)."
+            )
+
+    async def restore_gateway_settings(self, gateways: list[dict[str, Any]]) -> None:
+        """Copy title, entry preferences and options to the matching gateway."""
+        saved_gateways = self.backup.get("gateways", [])
+        target_prefix = gateway_prefixes(
+            self.snap, self.integration, {g["entry_id"] for g in gateways}
+        )
+        for saved in saved_gateways:
+            target = next(
+                (
+                    g
+                    for g in gateways
+                    if saved.get("prefix")
+                    and target_prefix.get(g["entry_id"]) == saved["prefix"]
+                ),
+                None,
+            )
+            if target is None and len(saved_gateways) == 1 and len(gateways) == 1:
+                target = gateways[0]
+            if target is None:
+                continue
+            label = f"Gateway '{target['title']}'"
+            if saved.get("host"):
+                current = await read_gateway_address(
+                    self.client, self.integration, target["entry_id"]
+                )
+                if current.get("host") and current["host"] != saved["host"]:
+                    self.report.info(
+                        f"{label} läuft jetzt unter {current['host']}, "
+                        f"gesichert war {saved['host']}."
+                    )
+            changes: dict[str, Any] = {}
+            title = custom_title(saved)
+            if title and title != target["title"]:
+                changes["title"] = title
+            for pref in ("pref_disable_new_entities", "pref_disable_polling"):
+                if saved.get(pref) is not None and saved[pref] != target.get(pref):
+                    changes[pref] = saved[pref]
+            if changes:
+                await self.ws_change(
+                    "Gateway-Einstellungen gesetzt",
+                    f"{label}: {', '.join(sorted(changes))}",
+                    "config_entries/update",
+                    entry_id=target["entry_id"],
+                    **changes,
+                )
+            await self.restore_gateway_options(target, saved, label)
+
+    async def restore_gateway_options(
+        self, target: dict[str, Any], saved: dict[str, Any], label: str
+    ) -> None:
+        """Submit the saved options through the options flow when they differ."""
+        wanted = (saved.get("options") or {}).get("values")
+        if not wanted or not target.get("supports_options"):
+            return
+        current = (await read_entry_options(self.client, target["entry_id"])).get(
+            "values"
+        )
+        if current is None or current == wanted:
+            return
+        values = dict(wanted)
+        for key in CONFIRMED_OPTIONS:
+            if values.get(key) and not current.get(key):
+                values[key] = current.get(key, False)
+                self.report.todo(
+                    f"{label}: '{key}' war in der Sicherung eingeschaltet. Das "
+                    "bestätigst du bitte selbst in den Optionen des Eintrags."
+                )
+        if values == current:
+            return
+        changed = sorted(k for k in values if values.get(k) != current.get(k))
+        self.report.action(
+            "Gateway-Einstellungen gesetzt", f"{label}: Optionen {', '.join(changed)}"
+        )
+        if self.dry_run:
+            return
+        status, result = await self.client.rest(
+            "POST",
+            "/api/config/config_entries/options/flow",
+            {"handler": target["entry_id"]},
+        )
+        if status != 200 or not isinstance(result, dict) or "flow_id" not in result:
+            self.report.error(f"{label}: Optionen nicht änderbar (HTTP {status})")
+            return
+        flow_id = result["flow_id"]
+        payload, _ = flow_payload(result.get("data_schema") or [], values, None)
+        status, result = await self.client.rest(
+            "POST", f"/api/config/config_entries/options/flow/{flow_id}", payload
+        )
+        if status != 200 or not isinstance(result, dict):
+            self.report.error(f"{label}: Optionen: HTTP {status}: {result}")
+        elif result.get("type") != "create_entry":
+            await self.client.rest(
+                "DELETE", f"/api/config/config_entries/options/flow/{flow_id}"
+            )
+            self.report.error(
+                f"{label}: Optionen nicht übernommen ({result.get('type')})"
             )
 
     # -- storage helpers ---------------------------------------------------
@@ -1430,8 +1786,8 @@ class Restorer:
 
     async def restore_configs(self) -> None:
         """Create missing scripts, scenes and automations."""
+        await self.restore_blueprints()
         self.report.step("Skripte, Szenen, Automationen")
-        await self.check_blueprints()
         configs = sorted(
             self.backup.get("configs", []), key=lambda c: CONFIG_KINDS.index(c["kind"])
         )
@@ -1467,6 +1823,78 @@ class Restorer:
             await self.adopt_entity(found[0] if found else None, saved, label)
 
         await self.repair_references(handled)
+        await self.restore_dashboards()
+
+    async def restore_dashboards(self) -> None:
+        """Create missing dashboards and point existing ones to the new IDs."""
+        saved = self.backup.get("dashboards", [])
+        if not saved:
+            return
+        self.report.step("Dashboards")
+        try:
+            listed = await self.client.ws("lovelace/dashboards/list")
+        except HAError as err:
+            self.report.error(f"Dashboards nicht lesbar: {err}")
+            return
+        existing = {d["url_path"]: d for d in listed}
+        for dash in saved:
+            url = dash.get("url_path")
+            title = dash.get("title") or url or DEFAULT_DASHBOARD_TITLE
+            label = f"Dashboard '{title}'"
+            if dash.get("mode") == "yaml":
+                self.report.todo(f"{label} ist YAML, bitte von Hand übernehmen.")
+                continue
+            wanted = self.maps.rewrite(dash["config"])
+            current: Any = None
+            if url is not None and url not in existing:
+                create: dict[str, Any] = {
+                    "url_path": url,
+                    "title": title,
+                    "show_in_sidebar": dash.get("show_in_sidebar", True),
+                    "require_admin": dash.get("require_admin", False),
+                    "mode": "storage",
+                }
+                if dash.get("icon"):
+                    create["icon"] = dash["icon"]
+                result = await self.ws_change(
+                    "Dashboards angelegt",
+                    f"{label} anlegen",
+                    "lovelace/dashboards/create",
+                    **create,
+                )
+                if result is None and not self.dry_run:
+                    continue
+            else:
+                try:
+                    current = await self.client.ws("lovelace/config", url_path=url)
+                except HAError as err:
+                    if "config_not_found" not in str(err):
+                        # Unreadable is not the same as empty: never write over it.
+                        self.report.error(f"{label}: nicht lesbar ({err})")
+                        continue
+                    current = None
+            if current == wanted:
+                continue
+            target = wanted
+            verb = "schreiben"
+            if current is not None and not self.overwrite:
+                target = self.maps.rewrite(current)
+                if target == current:
+                    self.report.info(
+                        f"{label} weicht von der Sicherung ab. Mit "
+                        "'Überschreiben' wird die gesicherte Fassung eingespielt."
+                    )
+                    continue
+                verb = "Verweise reparieren"
+            elif current is not None:
+                verb = "überschreiben"
+            await self.ws_change(
+                "Dashboards geschrieben",
+                f"{label} {verb}",
+                "lovelace/config/save",
+                url_path=url,
+                config=target,
+            )
 
     async def repair_references(self, skip: set[tuple[str, str]]) -> None:
         """Point existing automations, scripts and scenes to the new IDs.
@@ -1505,22 +1933,53 @@ class Restorer:
                 if status != 200:
                     self.report.error(f"{kind} '{name}': HTTP {status}: {body}")
 
-    async def check_blueprints(self) -> None:
-        """Warn about blueprints that are missing in the target."""
-        for blueprint in self.backup.get("blueprints", []):
-            try:
-                available = await self.client.ws(
-                    "blueprint/list", domain=blueprint["domain"]
-                )
-            except HAError:
-                available = {}
-            entry = available.get(blueprint["path"])
+    async def restore_blueprints(self) -> None:
+        """Put back blueprints that are missing in the target."""
+        saved = self.backup.get("blueprints", [])
+        if not saved:
+            return
+        self.report.step("Blueprints")
+        available: dict[str, dict[str, Any]] = {}
+        for blueprint in saved:
+            domain, path = blueprint["domain"], blueprint["path"]
+            if domain not in available:
+                try:
+                    available[domain] = await self.client.ws(
+                        "blueprint/list", domain=domain
+                    )
+                except HAError:
+                    available[domain] = {}
+            entry = available[domain].get(path)
             if entry and "error" not in entry:
                 continue
-            source = blueprint.get("source_url") or "Quelle unbekannt"
-            self.report.todo(
-                f"Blueprint {blueprint['domain']}/{blueprint['path']} fehlt. Erst "
-                f"importieren ({source}), sonst bleiben Automationen damit leer."
+            content = blueprint.get("content")
+            label = f"Blueprint {domain}/{path}"
+            if content is None and blueprint.get("source_url"):
+                if self.dry_run:
+                    self.report.action(
+                        "Blueprints angelegt",
+                        f"{label} von {blueprint['source_url']} importieren",
+                    )
+                    continue
+                try:
+                    imported = await self.client.ws(
+                        "blueprint/import", url=blueprint["source_url"]
+                    )
+                    content = imported.get("raw_data")
+                except HAError as err:
+                    self.report.error(f"{label}: Import fehlgeschlagen ({err})")
+                    continue
+            if not content:
+                self.report.todo(
+                    f"{label} fehlt und der Inhalt ist nicht in der Sicherung. "
+                    "Von Hand importieren, sonst bleiben Automationen damit leer."
+                )
+                continue
+            payload: dict[str, Any] = {"domain": domain, "path": path, "yaml": content}
+            if blueprint.get("source_url"):
+                payload["source_url"] = blueprint["source_url"]
+            await self.ws_change(
+                "Blueprints angelegt", f"{label} anlegen", "blueprint/save", **payload
             )
 
     # -- run ---------------------------------------------------------------
@@ -1574,6 +2033,337 @@ async def cmd_restore(client: HAClient, args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------
+# Compare
+# --------------------------------------------------------------------------
+
+ENTITY_COMPARE_FIELDS = (
+    "entity_id",
+    "name",
+    "icon",
+    "area",
+    "labels",
+    "aliases",
+    "device_class",
+    "hidden_by",
+    "disabled_by",
+    "options",
+)
+DEVICE_COMPARE_FIELDS = ("name_by_user", "area", "labels", "disabled_by")
+GATEWAY_COMPARE_FIELDS = (
+    "title",
+    "host",
+    "port",
+    "options",
+    "pref_disable_new_entities",
+    "pref_disable_polling",
+)
+COMPARE_LIST_LIMIT = 40
+
+
+class Comparison:
+    """Differences between a backup and the current state, by section."""
+
+    def __init__(self, old: dict[str, Any], new: dict[str, Any]) -> None:
+        """Compare two backups; old is the file, new the live state."""
+        self.old = old
+        self.new = new
+        self.sections: dict[str, list[str]] = {}
+        self.maps = Maps()
+        self._old_area = {a["area_id"]: a["name"] for a in old.get("areas", [])}
+        self._new_area = {a["area_id"]: a["name"] for a in new.get("areas", [])}
+        self._old_label = {lb["label_id"]: lb["name"] for lb in old.get("labels", [])}
+        self._new_label = {lb["label_id"]: lb["name"] for lb in new.get("labels", [])}
+
+    def add(self, section: str, line: str) -> None:
+        """Record one difference."""
+        self.sections.setdefault(section, []).append(line)
+
+    @property
+    def empty(self) -> bool:
+        """Whether nothing differs."""
+        return not self.sections
+
+    def _view(
+        self, record: dict[str, Any], fields: Iterable[str], *, old: bool
+    ) -> dict[str, Any]:
+        """Turn a record into comparable values (names instead of IDs)."""
+        areas = self._old_area if old else self._new_area
+        labels = self._old_label if old else self._new_label
+        view: dict[str, Any] = {}
+        for name in fields:
+            if name == "area":
+                view[name] = areas.get(record.get("area_id") or "", None)
+            elif name == "labels":
+                view[name] = sorted(
+                    labels.get(x, x) for x in record.get("labels") or []
+                )
+            elif name == "aliases":
+                view[name] = sorted(record.get("aliases") or [], key=str)
+            elif name == "options":
+                view[name] = {
+                    key: value
+                    for key, value in (record.get("options") or {}).items()
+                    if key not in OWNED_OPTION_DOMAINS
+                    and not key.endswith(OWNED_OPTION_SUFFIX)
+                }
+            else:
+                view[name] = record.get(name)
+        return view
+
+    def _diff_records(
+        self,
+        section: str,
+        label: str,
+        old: dict[str, Any],
+        new: dict[str, Any],
+        fields: Iterable[str],
+    ) -> None:
+        """Record which fields of one item changed."""
+        before = self._view(old, fields, old=True)
+        after = self._view(new, fields, old=False)
+        changed = [name for name in before if before[name] != after[name]]
+        if not changed:
+            return
+        parts = []
+        for name in changed:
+            if name in ("options",):
+                parts.append(name)
+            else:
+                parts.append(f"{name} {before[name]!r} -> {after[name]!r}")
+        self.add(section, f"~ {label}: {'; '.join(parts)}")
+
+    def _diff_named(self, section: str, key: str) -> None:
+        """Compare floors, areas or labels by their names."""
+        before = {item["name"] for item in self.old.get(key, [])}
+        after = {item["name"] for item in self.new.get(key, [])}
+        for name in sorted(after - before):
+            self.add(section, f"+ {name}")
+        for name in sorted(before - after):
+            self.add(section, f"- {name}")
+
+    def run(self) -> Comparison:
+        """Compare all sections."""
+        self._diff_named("Etagen", "floors")
+        self._diff_named("Bereiche", "areas")
+        self._diff_named("Labels", "labels")
+        self._diff_gateways()
+        self._diff_devices()
+        self._diff_entities()
+        self._diff_keyed(
+            "Helfer",
+            "entry_helpers",
+            lambda h: f"{h['domain']}|{h['title']}",
+            lambda h: h.get("options", {}).get("values"),
+            lambda h: f"{h['title']} ({h['domain']})",
+        )
+        self._diff_keyed(
+            "Helfer (input_*)",
+            "storage_helpers",
+            lambda h: h["entity_id"],
+            lambda h: h["item"],
+            lambda h: h["entity_id"],
+        )
+        self._diff_keyed(
+            "Automationen, Skripte, Szenen",
+            "configs",
+            lambda c: f"{c['kind']}|{c['key']}",
+            lambda c: c["config"],
+            lambda c: c["entity_id"],
+        )
+        self._diff_keyed(
+            "Blueprints",
+            "blueprints",
+            lambda b: f"{b['domain']}/{b['path']}",
+            lambda b: b.get("content"),
+            lambda b: f"{b['domain']}/{b['path']}",
+            skip_unknown=True,
+        )
+        self._diff_keyed(
+            "Dashboards",
+            "dashboards",
+            lambda d: d.get("url_path") or "",
+            lambda d: d["config"],
+            lambda d: d.get("title") or d.get("url_path") or DEFAULT_DASHBOARD_TITLE,
+        )
+        return self
+
+    def _diff_gateways(self) -> None:
+        old = self.old.get("gateways", [])
+        new = self.new.get("gateways", [])
+        for saved in old:
+            match = next(
+                (
+                    g
+                    for g in new
+                    if saved.get("prefix") and g.get("prefix") == saved["prefix"]
+                ),
+                None,
+            )
+            if match is None and len(old) == 1 and len(new) == 1:
+                match = new[0]
+                if saved.get("prefix") != match.get("prefix"):
+                    self.add(
+                        "Gateways",
+                        f"~ Gateway getauscht: {saved.get('prefix')} -> "
+                        f"{match.get('prefix')}",
+                    )
+            if match is None:
+                self.add("Gateways", f"- {saved['title']}")
+                continue
+            # Options come as the form values; compare only those. A title
+            # made from the gateway ID only counts when the user chose one.
+            before = {
+                **saved,
+                "title": custom_title(saved),
+                "options": (saved.get("options") or {}).get("values"),
+            }
+            after = {
+                **match,
+                "title": custom_title(match),
+                "options": (match.get("options") or {}).get("values"),
+            }
+            fields = [name for name in GATEWAY_COMPARE_FIELDS if name in saved]
+            self._diff_records("Gateways", saved["title"], before, after, fields)
+
+    def _diff_devices(self) -> None:
+        new_by_key = {k: d for d in self.new.get("devices", []) for k in d["keys"]}
+        seen: set[str] = set()
+        for saved in self.old.get("devices", []):
+            label = saved.get("name_by_user") or saved.get("name") or saved["id"]
+            match = next(
+                (new_by_key[k] for k in saved["keys"] if k in new_by_key), None
+            )
+            if match is None:
+                self.add("Geräte", f"- {label}")
+                continue
+            seen.add(match["id"])
+            if match["id"] != saved["id"]:
+                self.maps.hex_ids[saved["id"]] = match["id"]
+            self._diff_records("Geräte", label, saved, match, DEVICE_COMPARE_FIELDS)
+        for device in self.new.get("devices", []):
+            if device["id"] not in seen:
+                self.add(
+                    "Geräte", f"+ {device.get('name_by_user') or device.get('name')}"
+                )
+
+    def _diff_entities(self) -> None:
+        def key(entity: dict[str, Any]) -> str:
+            return entity.get("key") or entity["entity_id"]
+
+        old = {key(e): e for e in self.old.get("entities", [])}
+        new = {key(e): e for e in self.new.get("entities", [])}
+        for name in sorted(old.keys() - new.keys()):
+            self.add("Entitäten", f"- {old[name]['entity_id']}")
+        for name in sorted(new.keys() - old.keys()):
+            self.add("Entitäten", f"+ {new[name]['entity_id']}")
+        for name in sorted(old.keys() & new.keys()):
+            before, after = old[name], new[name]
+            if before.get("id") and after.get("id") and before["id"] != after["id"]:
+                self.maps.hex_ids[before["id"]] = after["id"]
+            if before["entity_id"] != after["entity_id"]:
+                self.maps.entity_ids[before["entity_id"]] = after["entity_id"]
+            self._diff_records(
+                "Entitäten", before["entity_id"], before, after, ENTITY_COMPARE_FIELDS
+            )
+
+    def _diff_keyed(
+        self,
+        section: str,
+        list_key: str,
+        key: Callable[[dict[str, Any]], str],
+        value: Callable[[dict[str, Any]], Any],
+        label: Callable[[dict[str, Any]], str],
+        *,
+        skip_unknown: bool = False,
+    ) -> None:
+        """Compare a list of items by key; old values see the new IDs."""
+        if list_key not in self.old:
+            # Older backups did not hold this section yet.
+            return
+        old = {key(item): item for item in self.old.get(list_key, [])}
+        new = {key(item): item for item in self.new.get(list_key, [])}
+        for name in sorted(old.keys() - new.keys()):
+            self.add(section, f"- {label(old[name])}")
+        for name in sorted(new.keys() - old.keys()):
+            self.add(section, f"+ {label(new[name])}")
+        for name in sorted(old.keys() & new.keys()):
+            before = value(old[name])
+            after = value(new[name])
+            if skip_unknown and (
+                before is None
+                or after is None
+                or old[name].get("origin") != new[name].get("origin")
+            ):
+                # Not comparable: a file copy against a download, or no content.
+                continue
+            if self.maps.rewrite(before) != after:
+                self.add(section, f"~ {label(new[name])}")
+
+    def print(self) -> None:
+        """Print the differences in a readable form."""
+        if self.empty:
+            print("\nKeine Unterschiede: der aktuelle Stand entspricht der Sicherung.")
+            return
+        print("\nUnterschiede (+ neu seit der Sicherung, - fehlt jetzt, ~ geändert):")
+        for section, lines in self.sections.items():
+            print(f"\n== {section} ({len(lines)})")
+            for line in lines[:COMPARE_LIST_LIMIT]:
+                print(f"  {line}")
+            if len(lines) > COMPARE_LIST_LIMIT:
+                print(f"  ... und {len(lines) - COMPARE_LIST_LIMIT} weitere")
+        total = sum(len(lines) for lines in self.sections.values())
+        print(f"\nZusammen {total} Unterschied{'' if total == 1 else 'e'}.")
+
+
+async def cmd_compare(client: HAClient, args: argparse.Namespace) -> int:
+    """Compare a backup file with the current state of Home Assistant."""
+    saved = load_backup(Path(args.file))
+    print(
+        f"Sicherung vom {saved.get('created_at')} (HA {saved.get('ha_version')}) "
+        f"gegen jetzt (HA {client.ha_version})"
+    )
+    args.integration = saved["integration"]
+    args.everything = bool(saved.get("everything"))
+    args.keep_dashboards = {d.get("url_path") for d in saved.get("dashboards", [])}
+    if not args.gateway:
+        args.match_prefixes = {
+            g["prefix"] for g in saved.get("gateways", []) if g.get("prefix")
+        }
+    current = await build_backup(client, args, verbose=False)
+    if current is None:
+        return 1
+    Comparison(saved, current).run().print()
+    return 0
+
+
+async def cmd_gateways(client: HAClient, args: argparse.Namespace) -> int:
+    """List configured and discovered gateways with their addresses.
+
+    Each gateway is also printed as one "@gateway {json}" line for the
+    Windows program, which shows the address and offers to add a gateway.
+    """
+    entries = await client.ws("config_entries/get", domain=args.integration)
+    for entry in entries:
+        address = await read_gateway_address(
+            client, args.integration, entry["entry_id"]
+        )
+        info = {
+            "kind": "entry",
+            "title": entry["title"],
+            "state": entry["state"],
+            "host": address.get("host"),
+        }
+        print(f"Eingerichtet: '{entry['title']}' unter {info['host'] or '?'}")
+        print("@gateway " + json.dumps(info, ensure_ascii=False))
+    for host in await discovered_gateways(client, args.integration):
+        print(f"Gefunden, noch nicht eingerichtet: {host}")
+        print("@gateway " + json.dumps({"kind": "discovered", "host": host}))
+    if not entries:
+        print(f"Kein Eintrag von {args.integration} eingerichtet.")
+    return 0
+
+
+# --------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------
 
@@ -1618,6 +2408,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="nur dieses Gateway (Titel oder Eintrags-ID), mehrfach möglich",
     )
     backup.add_argument(
+        "--config-dir",
+        default=os.environ.get("HA_CONFIG_DIR"),
+        help="HA-Konfigurationsordner, z. B. \\\\homeassistant\\config (Samba); "
+        "daraus werden Blueprints exakt gesichert. Standard: HA_CONFIG_DIR",
+    )
+    backup.add_argument(
         "--everything",
         action="store_true",
         help="alle UI-Automationen, Skripte, Szenen und Helfer sichern, "
@@ -1649,6 +2445,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=["structure", "integration", "helpers", "configs"],
         help="nur diese Teile einspielen, mehrfach möglich",
     )
+
+    compare = sub.add_parser(
+        "compare", help="Sicherung mit dem aktuellen Stand vergleichen (ändert nichts)"
+    )
+    compare.add_argument("file", help="Sicherungsdatei")
+    compare.add_argument(
+        "--gateway",
+        action="append",
+        default=[],
+        help="nur dieses Gateway (Titel oder Eintrags-ID)",
+    )
+    compare.add_argument(
+        "--config-dir",
+        default=os.environ.get("HA_CONFIG_DIR"),
+        help="HA-Konfigurationsordner, damit auch Blueprints verglichen werden",
+    )
+
+    gateways = sub.add_parser(
+        "gateways", help="eingerichtete und gefundene Gateways mit Adresse zeigen"
+    )
+    gateways.add_argument("--integration", default=DEFAULT_INTEGRATION)
     return parser.parse_args(argv)
 
 
@@ -1672,6 +2489,10 @@ async def main_async(args: argparse.Namespace) -> int:
         async with HAClient(args.url, token, context) as client:
             if args.command == "backup":
                 return await cmd_backup(client, args)
+            if args.command == "compare":
+                return await cmd_compare(client, args)
+            if args.command == "gateways":
+                return await cmd_gateways(client, args)
             return await cmd_restore(client, args)
     except HAError as err:
         print(f"Abbruch: {err}", file=sys.stderr)

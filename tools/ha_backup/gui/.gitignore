@@ -1,0 +1,8 @@
+# Build output: the .exe files are built locally or by GitHub Actions, never committed.
+build/
+dist/
+OpusHaBackup/bin/
+OpusHaBackup/obj/
+OpusHaBackup/engine/
+*.zip
+*.exe

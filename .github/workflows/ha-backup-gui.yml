@@ -1,0 +1,51 @@
+# Builds the Windows backup program (tools/ha_backup/gui) and offers it as a
+# workflow artifact. Nothing is committed back and no release is created.
+name: Backup program (Windows)
+
+on:
+  push:
+    paths:
+      - "tools/ha_backup/**"
+      - ".github/workflows/ha-backup-gui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ha-backup-gui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build
+        shell: pwsh
+        env:
+          PYTHON_EXE: ${{ steps.python.outputs.python-path }}
+        run: ./tools/ha_backup/gui/Build-OpusHaBackup.ps1 -PythonExe $env:PYTHON_EXE
+
+      - name: Upload program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OpusHaBackup
+          path: tools/ha_backup/gui/dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -17,17 +17,22 @@ danach ins Leere.
 | Helfer aus Einträgen | Schalter als X, Gruppen, Template-Helfer und andere UI-Helfer, die OPUS-Entitäten nutzen |
 | Helfer aus Listen | `input_boolean`, `input_number`, `input_select`, `input_text`, `input_datetime`, `input_button`, Zähler, Timer, Zeitpläne, soweit sie in den gesicherten Automationen vorkommen |
 | Automationen, Skripte, Szenen | alle über die Oberfläche gespeicherten, die OPUS-Geräte, OPUS-Entitäten oder die Helfer oben verwenden, dazu die Skripte und Szenen, die diese wiederum aufrufen |
-| Struktur | Etagen, Bereiche, Labels, Kategorien |
+| Blueprints | die Blueprints, die gesicherte Automationen und Skripte nutzen (mit `--everything` alle). Inhalt kommt exakt aus dem HA-Ordner `config` (`--config-dir`, z. B. Samba-Freigabe `\\homeassistant\config`) oder, ohne Ordner, über die Quell-Adresse, von der der Blueprint importiert wurde |
+| Dashboards | alle Dashboards (auch die Übersicht), die mindestens eine gesicherte Entität zeigen, mit Titel, Symbol, Seitenleiste und Admin-Schalter |
+| Gateway | Titel, Adresse und Port, Optionen des Eintrags (z. B. Schreibzugriff), „neue Entitäten aktivieren“ und „Polling“ |
+| Struktur | Etagen, Bereiche, Labels und Kategorien selbst (Name, Symbol, Farbe, Etage), nicht nur ihre Zuordnung. Ein frisches HA bekommt sie also komplett |
 
 Mit `--everything` landen alle UI-Automationen, -Skripte, -Szenen und -Helfer in
 der Sicherung, auch die ohne OPUS-Bezug.
 
-Nicht enthalten: Dashboards, Verlauf und Statistiken, in YAML definierte
+Nicht enthalten: Verlauf und Statistiken, in YAML definierte
 Helfer (die stehen ja schon in der `configuration.yaml`), Zählerstände von
-Verbrauchszählern und die Blueprints selbst. Fehlt ein Blueprint am Ziel, sagt
-der Restore das und nennt die Quelle.
+Verbrauchszählern. Selbst geschriebene Blueprints ohne Quell-Adresse landen nur
+mit `--config-dir` in der Sicherung; sonst meldet der Restore sie als „von Hand“.
 
-Die Sicherung enthält keine Zugangsdaten des Gateways. Sie enthält aber die
+Die Sicherung enthält keine Zugangsdaten des Gateways. Adresse und Port liest
+das Skript aus dem Dialog „Neu konfigurieren“ des Eintrags, das dort vorbelegte
+Passwort verwirft es sofort. Sie enthält aber die
 kompletten Automationen, also eventuell Namen, Telefonnummern oder
 Benachrichtigungstexte. Bewahre sie entsprechend auf.
 
@@ -66,6 +71,10 @@ deren IDs genauso aufgebaut sind.
   Regel „Client-Netz → HA-Adresse, TCP 8123, erlauben“ plus die übliche Regel
   für Established/Related zurück. Mehr braucht es nicht, das Skript spricht
   nicht mit dem Gateway.
+- Optional für die automatische Suche im Windows-Programm: mDNS (UDP 5353 an
+  224.0.0.251). Das bleibt im eigenen Netz; über VLAN-Grenzen hinweg nur mit
+  eingeschaltetem mDNS-Reflektor in UniFi (Einstellungen → Netzwerke → mDNS
+  für beide Netze). Ohne ihn trägt man die Adresse von Hand ein.
 
 ## Zugangsdaten
 
@@ -128,6 +137,14 @@ Weitere Schalter:
 | `--gateway NAME` | nur auf dieses Gateway zuordnen, wenn mehrere da sind |
 | `--only structure\|integration\|helpers\|configs` | nur diese Teile einspielen (mehrfach möglich) |
 
+Ist am Ziel noch kein OPUS-Eintrag da, nennt der Restore die Adresse, unter der
+Home Assistant ein Gateway gefunden hat, sonst die aus der Sicherung. Das
+Passwort des Gateways gibst du beim Hinzufügen in Home Assistant selbst ein.
+
+Die Optionen des Gateways spielt der Restore zurück. Schreibzugriff auf die
+Geräte schaltet er aber nie selbst ein: Den bestätigt man in Home Assistant
+nach der Warnung, das Skript meldet ihn als „von Hand“.
+
 Der Restore kann beliebig oft laufen. Was schon stimmt, wird übersprungen; beim
 zweiten Lauf steht in der Zusammenfassung „Nichts zu tun“.
 
@@ -135,16 +152,35 @@ Am Ende listet das Skript alles, was es nicht selbst lösen konnte, etwa
 Geräte, die am neuen Gateway nicht angelernt sind, belegte Entity-IDs oder
 fehlende Blueprints.
 
+### Vergleichen
+
+```bash
+python ha_integration_backup.py compare ha-backup-….json --config-dir \\homeassistant\config
+```
+
+Liest den aktuellen Stand und zeigt, was sich seit der Sicherung geändert hat,
+gegliedert nach Etagen, Bereichen, Labels, Gateway, Geräten, Entitäten,
+Helfern, Automationen, Blueprints und Dashboards (`+` neu, `-` fehlt jetzt,
+`~` geändert). Ändert nichts. Nach einem Gateway-Tausch zählen neue
+Registry-IDs nicht als Änderung.
+
+`python ha_integration_backup.py gateways` zeigt die eingerichteten Gateways
+mit Adresse und die, die Home Assistant im Netz gefunden, aber noch nicht
+eingerichtet hat.
+
 ## Reihenfolge beim Restore
 
 1. Etagen, Labels, Kategorien, Bereiche (nur fehlende werden angelegt, Abgleich
    über ID, dann über Namen)
 2. OPUS-Geräte und -Entitäten: zuordnen, Entity-IDs zurückbenennen, Einstellungen
-   übernehmen
+   übernehmen, Titel und Optionen des Gateways
 3. `input_*` und ähnliche Helfer anlegen
 4. Helfer aus Einträgen anlegen (Schalter als X zuerst, Gruppen und Templates,
    sobald alles da ist, worauf sie aufbauen), danach Entity-ID, Name, Bereich usw.
-5. Skripte, Szenen, Automationen anlegen und Verweise auf alte IDs reparieren
+5. Blueprints, dann Skripte, Szenen, Automationen anlegen und Verweise auf
+   alte IDs reparieren
+6. Dashboards anlegen bzw. ihre Verweise reparieren (mit `--overwrite` auf den
+   Stand der Sicherung setzen)
 
 ## Grenzen
 
@@ -155,6 +191,41 @@ fehlende Blueprints.
 - Bekommt ein Bereich am Ziel eine andere ID (zum Beispiel, weil er umbenannt
   wurde), schreibt das Skript `area_id` in Automationen um. Templates mit
   `area_entities('…')` prüft es nicht, darauf weist es hin.
-- `hidden_by`/`disabled_by` setzt das Skript nur, wenn sie vom Benutzer stammen.
-  Was eine Integration selbst versteckt (z. B. der Quellschalter bei Schalter
-  als X), regelt die Integration.
+- Deaktiviert und versteckt: Was in der Sicherung an war, schaltet der Restore
+  wieder an, auch wenn die Integration es von sich aus deaktiviert hat (z. B.
+  Diagnose-Entitäten). Was der Benutzer abgeschaltet hatte, schaltet er wieder
+  ab. Was eine Integration selbst versteckt (z. B. der Quellschalter bei
+  Schalter als X), regelt die Integration.
+- Dashboards im YAML-Modus werden gesichert, aber nicht zurückgeschrieben.
+
+## Windows-Programm mit Oberfläche
+
+Für alle, die keine Kommandozeile wollen, gibt es `OpusHaBackup.exe` (Ordner
+`gui/`). Es braucht beim Nutzer weder Python noch .NET: beides steckt in den
+beiden EXE-Dateien. Bedienung: [gui/BEDIENUNG.md](gui/BEDIENUNG.md).
+
+Das Token speichert das Programm mit Windows-DPAPI verschlüsselt unter
+`%LOCALAPPDATA%\OpusHaBackup\token.dat`, lesbar nur für den angemeldeten
+Windows-Benutzer. An die Engine geht es als Umgebungsvariable, nie als
+Kommandozeilen-Argument.
+
+### Wie aus dem Code die .exe wird
+
+Die EXE-Dateien liegen bewusst nicht im Repository. Es gibt zwei Wege:
+
+1. **Automatisch über GitHub Actions.** Bei jedem Push, der `tools/ha_backup/`
+   ändert, baut der Workflow „Backup program (Windows)“ das Programm auf einem
+   Windows-Rechner von GitHub. Unter *Actions → Lauf auswählen → Artifacts →
+   OpusHaBackup* liegt es als ZIP zum Download (14 Tage). Über
+   *Run workflow* lässt er sich auch von Hand starten.
+2. **Lokal auf einem Windows-PC** mit .NET SDK 8+ und Python 3.11+:
+
+   ```powershell
+   cd tools\ha_backup\gui
+   .\Build-OpusHaBackup.ps1
+   ```
+
+   Das Skript baut zuerst mit PyInstaller die Engine
+   `ha_integration_backup.exe` aus `ha_integration_backup.py`, dann mit
+   `dotnet publish` die Oberfläche als eigenständige `OpusHaBackup.exe`, und
+   packt beides in `OpusHaBackup.zip`. Ergebnis in `gui\dist\`.

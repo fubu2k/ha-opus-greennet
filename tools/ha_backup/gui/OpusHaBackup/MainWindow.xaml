@@ -1,0 +1,239 @@
+<Window x:Class="OpusHaBackup.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="OPUS Home Assistant Sicherung"
+        Width="1180" Height="1000" MinWidth="980" MinHeight="820"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WindowBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        TextOptions.TextFormattingMode="Display">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Hero header -->
+        <Border Grid.Row="0" Background="{StaticResource HeaderGradient}" Padding="32,26,32,30">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <!-- decorative glow -->
+                <Ellipse Grid.ColumnSpan="3" Width="420" Height="420" HorizontalAlignment="Right" Margin="0,-260,-120,-200" Opacity="0.18" IsHitTestVisible="False">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#A7F3D0" Offset="0" />
+                            <GradientStop Color="#00A7F3D0" Offset="1" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Border Width="64" Height="64" CornerRadius="18" Background="#26FFFFFF" BorderBrush="#40FFFFFF" BorderThickness="1" Margin="0,0,20,0">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE83D;" FontSize="30" HorizontalAlignment="Center" Foreground="White" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="OPUS Sicherung" FontSize="30" FontWeight="Bold" Foreground="White" />
+                    <TextBlock Margin="0,4,0,0" FontSize="14" Foreground="#D1FAE5" TextWrapping="Wrap"
+                               Text="Geräte, Namen, Räume, Helfer, Automationen und Blueprints rund um dein OPUS-Gateway sichern und mit einem Klick zurückholen." />
+                </StackPanel>
+                <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="16" Padding="14,7" Background="#33000000" BorderBrush="#40FFFFFF" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="#FBBF24" Margin="0,0,8,0" />
+                        <TextBlock x:Name="ConnectionStatus" Foreground="White" FontWeight="SemiBold" MaxWidth="300" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" Margin="24,20,24,22">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Step 1: connection -->
+            <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Border Style="{StaticResource StepBadge}"><TextBlock Text="1" FontWeight="Bold" Foreground="#04130A" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                        <TextBlock Text="Verbindung zu Home Assistant" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Style="{StaticResource Label}" Text="ADRESSE" />
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" x:Name="DiscoverButton" Style="{StaticResource IconButton}" Margin="8,0,0,0" Content="&#xE721;"
+                                        ToolTip="Home Assistant im Netz suchen (mDNS)" Click="Discover_Click" />
+                                <TextBox x:Name="UrlBox" ToolTip="z. B. http://homeassistant.local:8123 oder http://192.168.1.10:8123" />
+                            </DockPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Style="{StaticResource Label}" Text="ZUGRIFFSTOKEN" />
+                            <PasswordBox x:Name="TokenBox"
+                                         ToolTip="Home Assistant: Profil → Sicherheit → Langlebige Zugriffstoken → Token erstellen. Der Benutzer muss Administrator sein." />
+                        </StackPanel>
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="16,0,0,0">
+                            <Button x:Name="SaveConnectionButton" Style="{StaticResource PrimaryButton}" Click="SaveConnection_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE703;" Foreground="#04130A" Margin="0,0,8,0" />
+                                    <TextBlock Text="Speichern &amp; testen" Foreground="#04130A" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="ForgetTokenButton" Style="{StaticResource IconButton}" Margin="0" Content="&#xE74D;" ToolTip="Gespeichertes Token löschen" Click="ForgetToken_Click" />
+                        </StackPanel>
+                    </Grid>
+                    <Border x:Name="GatewayPanel" Visibility="Collapsed" Margin="0,14,0,0" CornerRadius="10" Background="#0F2A1E" BorderBrush="#1F5138" BorderThickness="1" Padding="12,10">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" x:Name="AddGatewayButton" Margin="12,0,0,0" Padding="12,6" Visibility="Collapsed" Click="AddGateway_Click"
+                                    ToolTip="Öffnet Home Assistant. Die Adresse liegt dann schon in der Zwischenablage.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" Margin="0,0,6,0" />
+                                    <TextBlock Text="Gateway in HA hinzufügen" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE839;" Foreground="{StaticResource AccentBrush}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="GatewayText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#CFF5DF" />
+                        </DockPanel>
+                    </Border>
+                    <Expander Margin="0,12,0,0" Header="Erweitert: HTTPS mit eigenem Zertifikat">
+                        <DockPanel Margin="0,10,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8E5;" ToolTip="Zertifikat auswählen" Click="PickCa_Click" />
+                            <TextBox x:Name="CaBox" ToolTip="Root-Zertifikat (PEM) deiner eigenen Zertifizierungsstelle. Leer lassen bei http oder öffentlichem Zertifikat." />
+                        </DockPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <!-- Steps 2 and 3 -->
+            <Grid Grid.Row="1" Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource Card}">
+                    <DockPanel LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,14">
+                            <Border Style="{StaticResource StepBadge}"><TextBlock Text="2" FontWeight="Bold" Foreground="#04130A" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                            <TextBlock Text="Sichern" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Label}" Text="SPEICHERORT" />
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Ordner im Explorer öffnen" Click="OpenFolder_Click" />
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xED25;" ToolTip="Speicherort wählen" Click="PickFolder_Click" />
+                            <TextBox x:Name="FolderBox" />
+                        </DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Label}" Text="BLUEPRINT-DATEIEN AUS (HA-ORDNER „CONFIG“, Z. B. SAMBA)" />
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xED25;" ToolTip="Ordner wählen" Click="PickConfigDir_Click" />
+                            <TextBox x:Name="ConfigDirBox"
+                                     ToolTip="Optional. Ohne Ordner werden Blueprints über ihre Quell-Adresse geladen; selbst geschriebene Blueprints gehen dann nicht." />
+                        </DockPanel>
+                        <CheckBox DockPanel.Dock="Top" x:Name="EverythingBox" Margin="0,0,0,18"
+                                  Content="Auch Automationen, Helfer und Blueprints ohne OPUS-Bezug sichern" />
+                        <Button DockPanel.Dock="Bottom" x:Name="BackupButton" Style="{StaticResource PrimaryButton}" Margin="0" Padding="18,13" HorizontalAlignment="Stretch" Click="Backup_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE74E;" FontSize="16" Foreground="#04130A" Margin="0,0,10,0" />
+                                <TextBlock Text="Jetzt sichern" FontSize="15" Foreground="#04130A" />
+                            </StackPanel>
+                        </Button>
+                    </DockPanel>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource Card}">
+                    <DockPanel LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,14">
+                            <Border Style="{StaticResource StepBadge}"><TextBlock Text="3" FontWeight="Bold" Foreground="#04130A" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                            <TextBlock Text="Wiederherstellen" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Label}" Text="SICHERUNGSDATEI" />
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8E5;" ToolTip="Sicherung auswählen" Click="PickFile_Click" />
+                            <TextBox x:Name="FileBox" TextChanged="FileBox_TextChanged" />
+                        </DockPanel>
+                        <CheckBox DockPanel.Dock="Top" x:Name="OverwriteBox" Margin="0,0,0,12"
+                                  Content="Vorhandene Automationen mit der Sicherung überschreiben"
+                                  Checked="OverwriteBox_Changed" Unchecked="OverwriteBox_Changed" />
+                        <Border DockPanel.Dock="Top" CornerRadius="10" Background="#14223A" BorderBrush="#1F3A5F" BorderThickness="1" Padding="12,10" Margin="0,0,0,18">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Foreground="#60A5FA" Margin="0,0,10,0" VerticalAlignment="Top" />
+                                <TextBlock Foreground="#BFD4F2" TextWrapping="Wrap" MaxWidth="440"
+                                           Text="Erst prüfen: das zeigt, was passieren würde, und ändert nichts. Danach lässt sich wiederherstellen." />
+                            </StackPanel>
+                        </Border>
+                        <Grid DockPanel.Dock="Bottom">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Button Grid.ColumnSpan="3" x:Name="CompareButton" Margin="0" Padding="18,11" Click="Compare_Click"
+                                    ToolTip="Zeigt, was sich seit der Sicherung geändert hat. Ändert nichts.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8F1;" FontSize="16" Margin="0,0,10,0" />
+                                    <TextBlock Text="Sicherung mit jetzt vergleichen" FontSize="15" />
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Row="2" x:Name="CheckButton" Margin="0" Padding="18,13" Click="Check_Click" ToolTip="Zeigt, was passieren würde. Ändert nichts.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE9D5;" FontSize="16" Margin="0,0,10,0" />
+                                    <TextBlock Text="1. Prüfen" FontSize="15" />
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Row="2" Grid.Column="2" x:Name="RestoreButton" Style="{StaticResource WarnButton}" Margin="0" Padding="18,13" IsEnabled="False" Click="Restore_Click"
+                                    ToolTip="Erst nach einer erfolgreichen Prüfung möglich.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE777;" FontSize="16" Foreground="#1A0A00" Margin="0,0,10,0" />
+                                    <TextBlock Text="2. Wiederherstellen" FontSize="15" Foreground="#1A0A00" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- Log -->
+            <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0" MinHeight="170">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="18,12,12,10">
+                        <Button DockPanel.Dock="Right" x:Name="CancelButton" Margin="8,0,0,0" Padding="12,6" IsEnabled="False" Click="Cancel_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" Margin="0,0,6,0" />
+                                <TextBlock Text="Abbrechen" />
+                            </StackPanel>
+                        </Button>
+                        <Button DockPanel.Dock="Right" Margin="0" Padding="12,6" Click="CopyLog_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" Margin="0,0,6,0" />
+                                <TextBlock Text="Protokoll kopieren" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE756;" Foreground="{StaticResource AccentBrush}" Margin="0,0,10,0" />
+                        <TextBlock x:Name="StatusText" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <ProgressBar DockPanel.Dock="Top" x:Name="Busy" Margin="18,0,18,8" />
+                    <Border Background="#060B16" CornerRadius="0,0,14,14" Padding="4">
+                        <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                 Foreground="#A7F3D0" Background="Transparent" BorderThickness="0" Padding="12,6"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
+                    </Border>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
