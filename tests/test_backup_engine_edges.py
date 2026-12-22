@@ -1,0 +1,1207 @@
+"""How the backup engine handles odd, missing and refused answers."""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from custom_components.opus_greennet.config_backup import ha_engine
+from custom_components.opus_greennet.config_backup.ha_engine import (
+    Comparison,
+    HAError,
+    Maps,
+    Report,
+    Restorer,
+    Snapshot,
+    backup_blueprint,
+    backup_dashboards,
+    build_backup,
+    category_payload,
+    compare_backup,
+    custom_title,
+    discovered_gateways,
+    flow_payload,
+    flow_values,
+    read_entry_options,
+    read_gateway_address,
+    same_data,
+    used_actions,
+    yaml_actions,
+)
+
+OPTIONS = "/api/config/config_entries/options/flow"
+FLOW = "/api/config/config_entries/flow"
+OLD_ID = "a" * 32
+NEW_ID = "b" * 32
+DEAD = HAError("down")
+
+
+class _Home:
+    """Answers commands and requests from two tables and notes the changes.
+
+    An answer is a value, an exception to raise or a function of the fields.
+    """
+
+    ha_version = "2026.12.3"
+
+    def __init__(
+        self,
+        ws: dict[str, Any] | None = None,
+        rest: dict[tuple[str, str], Any] | None = None,
+    ) -> None:
+        self.answers = ws or {}
+        self.views = rest or {}
+        self.sent: list[tuple[str, Any]] = []
+
+    @staticmethod
+    def _answer(answer: Any, fields: Any) -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(fields) if callable(answer) else answer
+
+    async def ws(self, msg_type: str, **fields: Any) -> Any:
+        self.sent.append((msg_type, fields))
+        empty: Any = {} if msg_type.endswith("get_entries") else []
+        return self._answer(self.answers.get(msg_type, empty), fields)
+
+    async def rest(self, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+        self.sent.append((f"{method} {path}", body))
+        answer = self._answer(self.views.get((method, path), (404, None)), body)
+        status, content = answer
+        return status, content
+
+    def sent_to(self, name: str) -> list[Any]:
+        """Return the fields of every call with this name."""
+        return [fields for command, fields in self.sent if command == name]
+
+
+def _steps(*answers: Any) -> Callable[[Any], Any]:
+    """Answer one after the other; the last one stays."""
+    left = list(answers)
+    return lambda _: left.pop(0) if len(left) > 1 else left[0]
+
+
+def _snapshot(**fields: Any) -> Snapshot:
+    empty: dict[str, Any] = {
+        "entities": [],
+        "devices": [],
+        "areas": [],
+        "floors": [],
+        "labels": [],
+        "categories": {},
+        "states": {},
+        "entries": [],
+    }
+    return Snapshot(**{**empty, **fields})
+
+
+def _restorer(
+    home: _Home,
+    backup: dict[str, Any] | None = None,
+    *,
+    apply: bool = True,
+    overwrite: bool = False,
+    load_yaml: Any = None,
+    **snapshot: Any,
+) -> Restorer:
+    saved = {"integration": "opus_greennet", "entities": [], "devices": [], "areas": []}
+    client: Any = home
+    restorer = Restorer(
+        client,
+        {**saved, **(backup or {})},
+        argparse.Namespace(apply=apply, overwrite=overwrite, load_yaml=load_yaml),
+    )
+    restorer.snap = _snapshot(**snapshot)
+    return restorer
+
+
+def _entity(entity_id: str, **fields: Any) -> dict[str, Any]:
+    domain = entity_id.split(".")[0]
+    return {
+        "entity_id": entity_id,
+        "platform": domain,
+        "unique_id": entity_id,
+        **fields,
+    }
+
+
+# -- forms, maps and reports ---------------------------------------------------------
+
+
+def test_form_fields_without_name_or_content_are_skipped() -> None:
+    """Texts and empty sections of a form hold no values."""
+    fields: list[dict[str, Any]] = [
+        {"type": "constant"},
+        {"name": "empty", "type": "expandable", "schema": []},
+        {"name": "size", "default": 1},
+        {"name": "note"},
+    ]
+    assert flow_values(fields) == {"size": 1}
+    assert flow_payload(fields, {"size": 2, "empty": "odd"}, None) == ({"size": 2}, [])
+
+
+def test_a_category_keeps_its_icon_and_a_missing_title_stays_missing() -> None:
+    """Only what was set is sent."""
+    assert category_payload("automation", {"name": "A", "icon": "mdi:a"}) == {
+        "scope": "automation",
+        "name": "A",
+        "icon": "mdi:a",
+    }
+    assert category_payload("scene", {"name": "A"}) == {"scope": "scene", "name": "A"}
+    assert custom_title({"title": None, "prefix": "A1B2C3D4"}) is None
+
+
+def test_floors_labels_and_areas_are_mapped_where_they_are_named() -> None:
+    """Single values, lists and values that are neither."""
+    maps = Maps(areas={"a": "A"}, floors={"f": "F"}, labels={"l": "L"})
+    target = {"floor_id": "f", "label_id": ["l", "x", 5], "area_id": None}
+    assert maps.rewrite([target, 7]) == [
+        {"floor_id": "F", "label_id": ["L", "x", 5], "area_id": None},
+        7,
+    ]
+
+
+def test_actions_from_an_input_are_named() -> None:
+    """Whoever checks a blueprint sees that its action is not fixed."""
+    config = {"actions": [{"action": object()}, {"service": 5}]}
+    assert used_actions(config) == {"an action from an input (!input)"}
+    assert yaml_actions("action: light.turn_on") == {"light.turn_on"}
+
+
+def test_repeated_objects_are_compared_once() -> None:
+    """YAML aliases of mappings do not multiply the work."""
+    old: Any = {"x": 1}
+    new: Any = {"x": 1}
+    for _ in range(60):
+        old, new = {"a": old, "b": old}, {"a": new, "b": new}
+    assert same_data(old, new)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_the_summary_lists_references_and_open_points(
+    capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    """Everything the user has to look at is in the last lines."""
+    report = Report(dry_run)
+    report.action("Helpers created", "create x")
+    report.actions.add("lock.unlock")
+    report.references.append("automation 'A': Lamp → Gate")
+    report.summary()
+    text = capsys.readouterr().out
+    assert "- lock.unlock" in text and "- automation 'A': Lamp → Gate" in text
+    assert ("This was a dry run" in text) is dry_run
+
+
+# -- reading -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ((500, "broken"), {"error": "HTTP 500"}),
+        (
+            (200, {"type": "menu", "flow_id": "1", "menu_options": ["a"]}),
+            {"menu": ["a"]},
+        ),
+        ((200, {"type": "abort"}), {"error": "The options flow ended with abort"}),
+    ],
+)
+async def test_unreadable_options_are_no_empty_options(
+    answer: Any, expected: dict[str, Any]
+) -> None:
+    """The reason is kept, and an open dialog is closed."""
+    home: Any = _Home(rest={("POST", OPTIONS): answer})
+    assert await read_entry_options(home, "entry") == expected
+    assert len(home.sent_to(f"DELETE {OPTIONS}/1")) == int("menu" in expected)
+
+
+@pytest.mark.parametrize("answer", [(500, None), (200, {"type": "abort"})])
+async def test_a_gateway_address_may_be_unknown(answer: Any) -> None:
+    """An entry without that dialog has no address, not a wrong one."""
+    home: Any = _Home(rest={("POST", FLOW): answer})
+    assert await read_gateway_address(home, "opus_greennet", "entry") == {}
+
+
+async def test_discovered_gateways_are_listed_once() -> None:
+    """Other integrations and dialogs without an address do not count."""
+
+    def flow(handler: str, host: str | None) -> dict[str, Any]:
+        return {
+            "handler": handler,
+            "context": {"title_placeholders": {"host": host} if host else None},
+        }
+
+    flows = [
+        flow("opus_greennet", "192.0.2.1"),
+        flow("opus_greennet", "192.0.2.1"),
+        flow("opus_greennet", None),
+        flow("hue", "192.0.2.2"),
+    ]
+    home: Any = _Home({"config_entries/flow/progress": flows})
+    assert await discovered_gateways(home, "opus_greennet") == ["192.0.2.1"]
+    home = _Home({"config_entries/flow/progress": DEAD})
+    assert await discovered_gateways(home, "opus_greennet") == []
+
+
+async def test_dashboards_that_cannot_be_read_or_written_are_told_apart() -> None:
+    """An unreadable one is left out, one in YAML is saved with a note."""
+
+    def config(fields: Any) -> Any:
+        if fields["url_path"] is None:
+            raise HAError("config_not_found")
+        return {"entity": "light.a"}
+
+    home: Any = _Home(
+        {
+            "lovelace/dashboards/list": [{"url_path": "wall", "mode": "yaml"}],
+            "lovelace/config": config,
+        }
+    )
+    warnings: list[str] = []
+    saved = await backup_dashboards(home, {"light.a"}, False, warnings)
+    assert [d["url_path"] for d in saved] == ["wall"]
+    assert "'wall' is defined in YAML" in warnings[0]
+
+
+async def test_a_blueprint_without_a_reachable_source_has_no_content() -> None:
+    """The reference is kept, so the user can see what is missing."""
+    entry = {"metadata": {"source_url": "https://example.invalid/a"}}
+    for answer in (DEAD, {}):
+        home: Any = _Home({"blueprint/import": answer})
+        record = await backup_blueprint(home, "script", "a.yaml", entry, None)
+        assert (record["content"], record["origin"]) == (None, None)
+
+
+GATEWAY = {
+    "entry_id": "gw",
+    "domain": "opus_greennet",
+    "title": "Cellar",
+    "state": "loaded",
+}
+
+
+def _built_home() -> _Home:
+    """One gateway without devices, and items that hang together."""
+    entities = [
+        _entity("light.lamp", platform="opus_greennet", config_entry_id="gw", id="1"),
+        _entity("sensor.mean", platform="min_max", config_entry_id="h1", id="2"),
+        _entity("sensor.other", platform="min_max", config_entry_id="h2", id="3"),
+        _entity("sensor.yaml", platform="template", id="4"),
+        _entity("automation.a", unique_id="a", id="5"),
+        _entity("automation.b", unique_id="b", id="6"),
+        _entity("automation.c", unique_id="c", id="7"),
+        _entity("automation.yaml", unique_id="gone", id="8"),
+        _entity("script.s", unique_id="s", id="9"),
+        _entity("input_number.n", unique_id="n", id="10"),
+    ]
+    helpers = [
+        {
+            "entry_id": entry,
+            "domain": "min_max",
+            "title": title,
+            "supports_options": True,
+        }
+        for entry, title in (("h1", "Mean"), ("h2", "Other"))
+    ]
+    uses = {
+        "automation/config/a": ["light.lamp", "script.s", "input_number.n"],
+        "automation/config/b": ["automation.a", "sensor.mean", "sensor.other"],
+        "automation/config/c": ["sun.sun"],
+        "script/config/s": ["sensor.yaml"],
+    }
+
+    def options(body: Any) -> Any:
+        if body["handler"] == "h1":
+            return 200, {
+                "type": "form",
+                "data_schema": [{"name": "entity_ids", "default": ["light.lamp"]}],
+            }
+        return 200, {"type": "abort"}
+
+    return _Home(
+        {
+            "config/entity_registry/list": entities,
+            "config/entity_registry/get_entries": lambda fields: {
+                entity["entity_id"]: entity
+                for entity in entities
+                # Removed while the backup was being made.
+                if entity["entity_id"] in fields["entity_ids"]
+                and entity["entity_id"] != "script.s"
+            },
+            "config_entries/get": lambda fields: helpers if fields else [GATEWAY],
+            "input_number/list": [{"id": "n", "name": "N"}],
+            "blueprint/list": DEAD,
+        },
+        {
+            ("POST", OPTIONS): options,
+            **{
+                ("GET", f"/api/config/{path}"): (200, {"uses": found})
+                for path, found in uses.items()
+            },
+        },
+    )
+
+
+async def test_a_backup_holds_what_hangs_together_and_names_the_rest() -> None:
+    """Items are followed in both directions; gaps become notes."""
+    home: Any = _built_home()
+    args = argparse.Namespace(
+        integration="opus_greennet", everything=False, skip=[], config_dir=None
+    )
+    backup = await build_backup(home, args)
+    assert backup is not None
+    assert [c["entity_id"] for c in backup["configs"]] == [
+        "automation.a",
+        "automation.b",
+        "script.s",
+    ]
+    assert [h["title"] for h in backup["entry_helpers"]] == ["Mean", "Other"]
+    assert [h["entity_id"] for h in backup["storage_helpers"]] == ["input_number.n"]
+    assert "script.s" not in {e["entity_id"] for e in backup["entities"]}
+    notes = "\n".join(backup["warnings"])
+    assert "No gateway ID was found for 'Cellar'" in notes
+    assert "sensor.yaml is defined in YAML" in notes
+    assert "The options of helper 'Other' (min_max) could not be read." in notes
+
+    args.skip = ["helpers"]
+    backup = await build_backup(home, args)
+    assert backup is not None
+    assert backup["entry_helpers"] == backup["storage_helpers"] == []
+    assert any("Helpers are not backed up" in line for line in backup["warnings"])
+
+
+async def test_a_blueprint_that_cannot_be_read_is_noted() -> None:
+    """The automation is saved, and the user learns what is missing."""
+    home: Any = _built_home()
+    home.views["GET", "/api/config/automation/config/a"] = (
+        200,
+        {"use_blueprint": {"path": "x.yaml", "input": {"light": "light.lamp"}}},
+    )
+    args = argparse.Namespace(
+        integration="opus_greennet", everything=False, config_dir=None
+    )
+    backup = await build_backup(home, args)
+    assert backup is not None
+    assert [b["path"] for b in backup["blueprints"]] == ["x.yaml"]
+    assert any("Blueprint automation/x.yaml" in line for line in backup["warnings"])
+
+
+async def test_after_a_swap_all_gateways_are_compared() -> None:
+    """If the saved gateway is not there, no present one is left out."""
+    home: Any = _built_home()
+    home.answers["config_entries/get"] = lambda fields: (
+        [] if fields else [GATEWAY, {**GATEWAY, "entry_id": "gw2", "title": "Attic"}]
+    )
+    saved = {
+        "integration": "opus_greennet",
+        "gateways": [{"entry_id": "old", "prefix": "A1B2C3D4", "title": "Old"}],
+    }
+    result = await compare_backup(home, saved, argparse.Namespace(config_dir=None))
+    assert result is not None
+    assert [g["title"] for g in result.new["gateways"]] == ["Cellar", "Attic"]
+    assert result.sections["Gateways"] == ["- Old"]
+
+
+# -- entities ------------------------------------------------------------------------
+
+
+async def test_a_taken_id_is_not_overwritten() -> None:
+    """What the backup creates then uses the ID the entity has now."""
+    lamp, other = _entity("light.lamp_2"), _entity("light.lamp")
+    restorer = _restorer(_Home(), entities=[lamp, other])
+    await restorer.adopt_entity(lamp, {"entity_id": "light.lamp"}, "Entity")
+    assert restorer.maps.entity("light.lamp") == "light.lamp_2"
+    assert "already taken" in restorer.report.manual[0]
+    assert restorer.report.counts == {}
+
+
+async def test_a_refused_new_name_keeps_the_settings_on_the_old_one() -> None:
+    """The settings go to the entity as it is really called."""
+    home = _Home({"config/entity_registry/update": _steps_refuse_rename})
+    current = _entity("light.lamp_2")
+    restorer = _restorer(home, entities=[current])
+    saved = {"entity_id": "light.lamp", "icon": "mdi:lamp"}
+    await restorer.adopt_entity(current, saved, "Entity")
+    _, adjusted = home.sent_to("config/entity_registry/update")
+    assert adjusted == {"entity_id": "light.lamp_2", "icon": "mdi:lamp"}
+    assert restorer.report.counts == {"Entities adjusted": 1}
+    assert len(restorer.report.errors) == 1
+
+
+def _steps_refuse_rename(fields: Any) -> Any:
+    if "new_entity_id" in fields:
+        raise HAError("refused")
+    return {}
+
+
+async def test_every_setting_of_an_entity_is_restored() -> None:
+    """Aliases, device class, categories, options and the on/off state."""
+    home = _Home()
+    current = _entity(
+        "cover.gate",
+        categories={"cover": "new"},
+        disabled_by="user",
+        aliases=["x"],
+        options={"cover": {"a": 1}},
+    )
+    restorer = _restorer(home, entities=[current])
+    saved = {
+        "entity_id": "cover.gate",
+        "aliases": ["gate"],
+        "device_class": "garage",
+        "disabled_by": None,
+        "categories": {"automation": "c1"},
+        "options": {
+            "cover": {"a": 1},
+            "conversation": {"should_expose": True},
+            "switch_as_x": {"entity_id": "switch.x"},
+            "sensor.private": {"y": 1},
+        },
+    }
+    await restorer.adopt_entity(current, saved, "Entity")
+    assert home.sent_to("config/entity_registry/update") == [
+        {
+            "entity_id": "cover.gate",
+            "aliases": ["gate"],
+            "device_class": "garage",
+            "disabled_by": None,
+            "categories": {"automation": "c1", "cover": None},
+        },
+        {
+            "entity_id": "cover.gate",
+            "options_domain": "conversation",
+            "options": {"should_expose": True},
+        },
+    ]
+
+
+# -- areas, devices and gateways ------------------------------------------------------
+
+
+async def test_an_area_with_the_same_name_is_used() -> None:
+    """Its ID may differ; references follow, templates are mentioned."""
+    restorer = _restorer(
+        _Home(),
+        {"areas": [{"area_id": "bath", "name": "Bath"}]},
+        areas=[{"area_id": "bath_2", "name": "BATH"}],
+    )
+    await restorer.restore_structure()
+    assert restorer.maps.area("bath") == "bath_2"
+    assert restorer.report.counts == {}
+    assert restorer.report.manual[0].endswith("bath")
+
+
+@pytest.mark.parametrize(
+    ("found", "hint"),
+    [
+        (["192.0.2.9"], "found a gateway at 192.0.2.9"),
+        ([], "Address according to the backup: 192.0.2.1"),
+    ],
+)
+async def test_without_a_gateway_the_user_learns_where_it_is(
+    found: list[str], hint: str
+) -> None:
+    """A discovered gateway is the better hint than the old address."""
+    flows = [
+        {"handler": "opus_greennet", "context": {"title_placeholders": {"host": host}}}
+        for host in found
+    ]
+    home = _Home({"config_entries/flow/progress": flows})
+    restorer = _restorer(home, {"gateways": [{"host": "192.0.2.1"}]})
+    await restorer.restore_integration()
+    assert hint in restorer.report.manual[0]
+
+
+def _device(device_id: str, ident: str, entry: str = "gw", **fields: Any) -> Any:
+    return {
+        "id": device_id,
+        "identifiers": [["opus_greennet", ident]],
+        "config_entries": [entry],
+        **fields,
+    }
+
+
+async def test_devices_get_their_settings_back() -> None:
+    """Name, area, labels and state; a missing device is named."""
+    home = _Home()
+    saved_devices = [
+        {
+            "id": OLD_ID,
+            "keys": ["@GW@_D1"],
+            "name": "Lamp",
+            "name_by_user": "Desk",
+            "area_id": "bath",
+            "labels": ["night"],
+            "disabled_by": "user",
+        },
+        {"id": "c" * 32, "keys": ["@GW@_D2"], "name": "Gone"},
+        {"id": "d" * 32, "keys": ["@GW@"], "name": "Gateway"},
+    ]
+    entities = [{"entity_id": "light.gone", "key": "light|@GW@_D2_0"}]
+    restorer = _restorer(
+        home,
+        {
+            "gateways": [{"entry_id": "old", "prefix": "GW1"}],
+            "devices": saved_devices,
+            "entities": entities,
+        },
+        entries=[GATEWAY],
+        devices=[_device("g", "GW2"), _device(NEW_ID, "GW2_D1", name="Lamp")],
+    )
+    await restorer.restore_integration()
+    assert home.sent_to("config/device_registry/update") == [
+        {
+            "device_id": NEW_ID,
+            "area_id": "bath",
+            "name_by_user": "Desk",
+            "labels": ["night"],
+            "disabled_by": "user",
+        }
+    ]
+    assert restorer.maps.hex_ids[OLD_ID] == NEW_ID
+    assert restorer.report.manual == [
+        "Device 'Gone' is missing on the gateway (not learned in?).",
+        "1 saved entities do not exist in the target (devices are missing or "
+        "have other functions).",
+    ]
+
+
+async def test_devices_of_a_missing_gateway_are_mentioned_once() -> None:
+    """One line for the gateway instead of one for each of its devices."""
+    owner = {"entity_id": "light.a", "key": "light|@GW@_D9", "device_id": OLD_ID}
+    restorer = _restorer(
+        _Home(),
+        {
+            "gateways": [
+                {"entry_id": "one", "prefix": "GW1", "title": "One"},
+                {"entry_id": "two", "prefix": "GW2", "title": "Two"},
+            ],
+            "devices": [{"id": OLD_ID, "keys": ["@GW@_D9"], "name": "Lamp"}],
+            "entities": [{**owner, "config_entry_id": "two"}],
+        },
+        entries=[GATEWAY],
+        devices=[_device("g", "GW1"), _device("x", "GW1_D1")],
+    )
+    await restorer.restore_integration()
+    (line,) = restorer.report.manual
+    assert "Gateway 'Two' is not set up" in line
+
+
+def _form(**values: Any) -> tuple[int, dict[str, Any]]:
+    fields = [{"name": name, "default": value} for name, value in values.items()]
+    return 200, {"type": "form", "flow_id": "1", "data_schema": fields}
+
+
+SAVED_GATEWAY = {
+    "entry_id": "old",
+    "prefix": "GW1",
+    "title": "My cellar",
+    "host": "192.0.2.1",
+    "pref_disable_polling": True,
+    "options": {"values": {"interval": 5, "allow_setting_writes": True}},
+}
+
+
+async def _gateway_settings(
+    home: _Home, saved: dict[str, Any], *, options: bool = True
+) -> Restorer:
+    restorer = _restorer(
+        home,
+        {"gateways": [saved]},
+        entries=[{**GATEWAY, "supports_options": options}],
+        devices=[_device("g", "GW1"), _device("x", "GW1_D1")],
+    )
+    await restorer.restore_integration()
+    return restorer
+
+
+async def test_gateway_settings_come_back_except_the_write_access(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Title and options are set; what needs a confirmation is left alone."""
+    home = _Home(
+        rest={
+            ("POST", FLOW): _form(host="192.0.2.2"),
+            ("POST", OPTIONS): _form(interval=1, allow_setting_writes=False),
+            ("POST", f"{OPTIONS}/1"): (200, {"type": "create_entry"}),
+        }
+    )
+    restorer = await _gateway_settings(home, SAVED_GATEWAY)
+    assert "now runs at 192.0.2.2, the backup has 192.0.2.1" in capsys.readouterr().out
+    assert home.sent_to("config_entries/update") == [
+        {"entry_id": "gw", "title": "My cellar", "pref_disable_polling": True}
+    ]
+    assert home.sent_to(f"POST {OPTIONS}/1") == [
+        {"interval": 5, "allow_setting_writes": False}
+    ]
+    assert "'allow_setting_writes' was on in the backup" in restorer.report.manual[0]
+    assert restorer.report.counts == {"Gateway settings applied": 2}
+
+
+async def test_gateway_options_are_only_written_when_they_differ() -> None:
+    """Unreadable, equal or only waiting for a confirmation: nothing is sent."""
+    saved = {**SAVED_GATEWAY, "title": "Cellar", "pref_disable_polling": None}
+    del saved["host"]
+    equal = _form(interval=5, allow_setting_writes=True)
+    unconfirmed = _form(interval=5, allow_setting_writes=False)
+    # Already confirmed there, so only the other option is written.
+    home = _Home(
+        rest={
+            ("POST", OPTIONS): _form(interval=1, allow_setting_writes=True),
+            ("POST", f"{OPTIONS}/1"): (200, {"type": "create_entry"}),
+        }
+    )
+    restorer = await _gateway_settings(home, saved)
+    assert home.sent_to(f"POST {OPTIONS}/1") == [saved["options"]["values"]]
+    assert restorer.report.manual == []
+    for answer in ((500, None), equal, unconfirmed):
+        home = _Home(rest={("POST", OPTIONS): answer})
+        restorer = await _gateway_settings(home, saved)
+        assert restorer.report.counts == {}
+        assert len(restorer.report.manual) == int(answer is unconfirmed)
+    home = _Home()
+    restorer = await _gateway_settings(home, saved, options=False)
+    assert restorer.report.counts == {} and home.sent_to(f"POST {OPTIONS}") == []
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "message"),
+    [
+        ((500, None), None, "options cannot be changed (HTTP 500)"),
+        (_form(a=1), (400, "bad"), "options: HTTP 400: bad"),
+        (_form(a=1), (200, {"type": "abort"}), "options not accepted (abort)"),
+        (
+            _form(a=1),
+            (200, {"type": "form", "errors": {"a": "bad"}}),
+            "options not accepted (form)",
+        ),
+    ],
+)
+async def test_refused_options_are_an_error_and_not_counted(
+    start: Any, end: Any, message: str
+) -> None:
+    """Nothing claims to be changed that Home Assistant did not take."""
+    home = _Home(rest={("POST", OPTIONS): start, ("POST", f"{OPTIONS}/1"): end})
+    restorer = _restorer(home)
+    await restorer.submit_options("e", {"a": 1}, {"a": 2}, "Helpers updated", "X")
+    assert restorer.report.counts == {}
+    assert restorer.report.errors == [f"X: {message}"]
+
+
+# -- helpers -------------------------------------------------------------------------
+
+
+def _number(key: str) -> dict[str, Any]:
+    return {
+        "entity_id": f"input_number.{key}",
+        "domain": "input_number",
+        "item": {"id": key, "name": key},
+    }
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_no_helper_is_created_while_the_list_is_unreadable(apply: bool) -> None:
+    """It might be there already and would then exist twice."""
+    home = _Home({"input_number/list": DEAD})
+    backup = {"storage_helpers": [_number("a"), _number("b")]}
+    restorer = _restorer(home, backup, apply=apply)
+    await restorer.restore_storage_helpers()
+    assert [name for name, _ in home.sent] == ["input_number/list"]
+    assert restorer.report.counts == {}
+    assert restorer.report.errors == ["input_number not available: down"]
+
+
+async def test_helpers_from_yaml_or_refused_ones_are_not_created() -> None:
+    """An ID in use stays, and a refusal is no reason to wait."""
+    home = _Home({"input_number/create": DEAD})
+    restorer = _restorer(
+        home,
+        {"storage_helpers": [_number("a"), _number("b")]},
+        states={"input_number.a": {}},
+    )
+    await restorer.restore_storage_helpers()
+    assert home.sent_to("input_number/create") == [{"name": "b"}]
+    assert home.sent_to("config/entity_registry/list") == []
+    assert restorer.report.errors == ["create input_number.b ('b'): down"]
+
+
+async def test_a_present_helper_is_left_alone_without_overwrite() -> None:
+    """Its values may differ; a new one may not show up in time."""
+    home = _Home(
+        {
+            "input_number/list": [{"id": "a", "name": "Changed"}],
+            "input_number/create": {"id": "b"},
+        }
+    )
+    backup = {
+        "storage_helpers": [_number("a"), _number("b")],
+        "entities": [{"entity_id": "input_number.b", "icon": "mdi:b"}],
+    }
+    restorer = _restorer(home, backup)
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(ha_engine, "REGISTRY_WAIT_SECONDS", -1)
+        await restorer.restore_storage_helpers()
+    changes = [name for name, _ in home.sent if name.endswith(("/update", "/create"))]
+    assert changes == ["input_number/create"]
+    assert restorer.report.errors == [] and restorer.planned == set()
+
+
+def _helper(domain: str = "min_max", **fields: Any) -> dict[str, Any]:
+    return {
+        "domain": domain,
+        "title": "Mean",
+        "helper_type": "sensor",
+        "entity_ids": ["sensor.mean"],
+        "options": {"values": {"a": 1}},
+        **fields,
+    }
+
+
+SWITCH_AS_LIGHT = {
+    "domain": "switch_as_x",
+    "title": "Lamp",
+    "helper_type": "light",
+    "entity_ids": ["light.lamp"],
+    "source_entity_id": "switch.lamp",
+    "options": {"menu": []},
+}
+
+
+def test_a_switch_that_is_already_a_light_is_found_by_its_source() -> None:
+    """The helper may have another entity ID than in the backup."""
+    options = {"switch_as_x": {"entity_id": "switch.lamp"}}
+    fields: dict[str, Any] = {"platform": "switch_as_x", "options": options}
+    light = _entity("light.other", **fields)
+    restorer = _restorer(_Home(), entities=[_entity("fan.lamp", **fields), light])
+    assert restorer.helper_exists(SWITCH_AS_LIGHT) is light
+    restorer.snap = _snapshot(entities=[_entity("light.other")])
+    assert restorer.helper_exists(SWITCH_AS_LIGHT) is None
+    # Older backups do not say whether the switch was inverted.
+    assert "invert" not in restorer.helper_values(SWITCH_AS_LIGHT)
+    inverted = {**SWITCH_AS_LIGHT, "invert": True}
+    assert restorer.helper_values(inverted)["invert"] is True
+
+
+def _helper_home(**answers: Any) -> _Home:
+    listed: dict[str, Any] = {"helper": {"min_max": {}, "switch_as_x": {}}}
+    return _Home(
+        {
+            "integration/descriptions": {"core": listed, "custom": {"helper": {}}},
+            **answers,
+        }
+    )
+
+
+async def test_helpers_wait_for_the_ones_they_use() -> None:
+    """The order in the file does not matter; a missing source is named."""
+    first = _helper(entity_ids=["sensor.one"], title="One")
+    second = _helper(
+        entity_ids=["sensor.two"],
+        title="Two",
+        options={"values": {"entity_ids": ["sensor.one"]}},
+    )
+    entities = [
+        {"entity_id": "sensor.one"},
+        {"entity_id": "sensor.two"},
+        {"entity_id": "switch.lamp"},
+    ]
+    restorer = _restorer(
+        _helper_home(),
+        {"entry_helpers": [second, SWITCH_AS_LIGHT, first], "entities": entities},
+        apply=False,
+    )
+    await restorer.restore_entry_helpers()
+    assert restorer.report.steps == [
+        "Helpers created: create Helper 'One' (min_max)",
+        "Helpers created: create Helper 'Two' (min_max)",
+    ]
+    assert restorer.report.manual == [
+        "Helper 'Lamp' (switch_as_x): switch.lamp is still missing, helper not created."
+    ]
+
+
+async def test_a_helper_without_saved_options_is_left_to_the_user() -> None:
+    """Guessed options would make another helper."""
+    home = _helper_home()
+    helper = _helper(options={"error": "HTTP 500"})
+    restorer = _restorer(home, {"entry_helpers": [helper]})
+    await restorer.restore_entry_helpers()
+    assert "the options are missing in the backup" in restorer.report.manual[0]
+    assert restorer.report.counts == {}
+
+
+CREATED = (200, {"type": "create_entry", "result": {"entry_id": "new"}})
+
+
+async def test_a_new_helper_keeps_working_without_its_title(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refused title is an error, the entity still gets its ID back."""
+    monkeypatch.setattr(ha_engine, "REGISTRY_WAIT_SECONDS", 0)
+    new = _entity("sensor.new", config_entry_id="new")
+    home = _helper_home(
+        **{"config_entries/update": DEAD, "config/entity_registry/list": [new]}
+    )
+    home.views["POST", FLOW] = CREATED
+    entities = [{"entity_id": "sensor.mean"}, {"entity_id": "binary_sensor.mean"}]
+    helper = _helper(entity_ids=[e["entity_id"] for e in entities])
+    restorer = _restorer(home, {"entry_helpers": [helper], "entities": entities})
+    await restorer.restore_entry_helpers()
+    label = "Helper 'Mean' (min_max)"
+    assert restorer.report.errors == [f"{label}: title not set (down)"]
+    # The binary sensor did not appear, so only the sensor is renamed.
+    assert home.sent_to("config/entity_registry/update") == [
+        {"entity_id": "sensor.new", "new_entity_id": "sensor.mean"}
+    ]
+
+
+STEP = f"{FLOW}/1"
+MENU = {"type": "menu", "flow_id": "1", "menu_options": ["sensor"]}
+REFUSED = {"type": "form", "step_id": "user", "errors": {"base": "bad"}}
+NEEDS_B = {"type": "form", "data_schema": [{"name": "b", "required": True}]}
+
+
+@pytest.mark.parametrize(
+    ("answers", "message", "closed"),
+    [
+        ([(500, "x")], "the flow does not start (HTTP 500: x)", False),
+        ([(200, {"type": "abort", "reason": "full"})], "aborted (full)", False),
+        ([(200, {**MENU, "menu_options": ["light"]})], "is not in the menu", True),
+        ([_form(a=1), (200, REFUSED)], "refused {'base': 'bad'}", True),
+        ([(200, MENU), (200, NEEDS_B)], "values are missing for ['b']", True),
+        ([_form(a=1), (200, {"type": "progress"})], "unexpected answer", True),
+        ([_form(a=1), (400, "bad")], "HTTP 400: bad", True),
+        ([(200, MENU)], "the flow does not end", True),
+    ],
+)
+async def test_a_flow_that_does_not_finish_creates_nothing(
+    answers: list[Any], message: str, closed: bool
+) -> None:
+    """Every dead end is reported and an open dialog is closed."""
+    if len(answers) > 1 and answers[1][1] is REFUSED:
+        # The first form is the same step as the refused one.
+        answers = [(200, {**answers[0][1], "step_id": "user"}), answers[1]]
+    home = _helper_home()
+    home.views["POST", FLOW] = answers[0]
+    home.views["POST", STEP] = answers[-1]
+    home.views["DELETE", STEP] = (200, {})
+    restorer = _restorer(home, {"entry_helpers": [_helper()]})
+    await restorer.restore_entry_helpers()
+    (error,) = restorer.report.errors
+    assert message in error
+    assert restorer.report.counts == {}
+    assert len(home.sent_to(f"DELETE {STEP}")) == int(closed)
+
+
+async def _update_helper(
+    home: _Home, options: dict[str, Any], **fields: Any
+) -> Restorer:
+    existing = _entity("sensor.mean", platform="min_max", **fields)
+    restorer = _restorer(
+        home,
+        {"entry_helpers": [_helper(options=options)]},
+        overwrite=True,
+        entities=[existing],
+        entries=[{"entry_id": "h"}],
+    )
+    await restorer.restore_entry_helpers()
+    return restorer
+
+
+async def test_options_of_a_present_helper_are_only_set_when_known() -> None:
+    """Unknown options on either side are left to the user."""
+    values = {"values": {"a": 1}}
+    home = _helper_home()
+    home.views["POST", OPTIONS] = (500, None)
+    for options, entry in (({"error": "x"}, "h"), (values, "h")):
+        restorer = await _update_helper(home, options, config_entry_id=entry)
+        assert "could not be compared" in restorer.report.manual[0]
+    # A helper without any options, and one that is not a config entry.
+    for options, entry in (({}, "h"), (values, None)):
+        restorer = await _update_helper(home, options, config_entry_id=entry)
+        assert restorer.report.manual == [] and restorer.report.counts == {}
+
+    home.views["POST", OPTIONS] = _form(a=1)
+    restorer = await _update_helper(home, values, config_entry_id="h")
+    assert restorer.report.counts == {}
+
+    # What was refused does not count as something the backup runs.
+    home.views["POST", OPTIONS] = _form(a=2)
+    home.views["POST", f"{OPTIONS}/1"] = (400, "bad")
+    action = {"values": {"a": {"action": "lock.unlock"}}}
+    restorer = await _update_helper(home, action, config_entry_id="h")
+    assert restorer.report.errors and restorer.report.actions == set()
+
+
+# -- automations, dashboards, blueprints --------------------------------------------
+
+
+async def test_a_refused_automation_is_an_error() -> None:
+    """It is neither counted nor waited for."""
+    home = _Home()
+    config = {
+        "kind": "automation",
+        "key": "1",
+        "entity_id": "automation.a",
+        "config": {"alias": "A"},
+    }
+    restorer = _restorer(home, {"configs": [config]})
+    await restorer.restore_configs()
+    assert restorer.report.errors == ["automation 'A': HTTP 404: None"]
+    assert restorer.report.counts == {}
+    assert home.sent_to("config/entity_registry/list") == []
+
+
+async def test_the_check_counts_on_an_automation_that_is_not_loaded() -> None:
+    """Its configuration is there, so a helper that uses it is not held back."""
+    config = {
+        "kind": "automation",
+        "key": "1",
+        "entity_id": "automation.a",
+        "config": {"alias": "A"},
+    }
+    path = "/api/config/automation/config/1"
+    home = _Home(rest={("GET", path): (200, {"alias": "A"})})
+    backup = {"configs": [config], "entities": [{"entity_id": "automation.a"}]}
+    restorer = _restorer(home, backup, apply=False)
+    await restorer.restore_configs()
+    assert restorer.planned == {"automation.a"}
+    assert restorer.report.counts == {}
+
+
+async def test_dead_references_are_repaired_where_possible() -> None:
+    """Items from YAML are skipped, a refusal is reported, live IDs are named."""
+    entities = [
+        _entity("automation.yaml", unique_id="yaml"),
+        _entity("automation.a", unique_id="a"),
+        _entity("automation.b", unique_id="b"),
+    ]
+    path = "/api/config/automation/config/"
+    home = _Home(
+        rest={
+            ("GET", f"{path}a"): (200, {"alias": "A", "device_id": OLD_ID}),
+            ("GET", f"{path}b"): (200, {"alias": "B"}),
+            ("POST", f"{path}a"): (400, "bad"),
+        }
+    )
+    for apply in (False, True):
+        restorer = _restorer(home, apply=apply, entities=entities)
+        restorer.replace_id({"id": OLD_ID}, {"id": NEW_ID}, ("Lamp", "Lamp"))
+        restorer.kept_ids = 2
+        await restorer.repair_references(set())
+        assert "2 devices or entities" in restorer.report.manual[0]
+        assert len(restorer.report.references) == 1
+        assert restorer.report.counts == ({} if apply else {"References repaired": 1})
+        errors = ["automation 'A': HTTP 400: bad"] if apply else []
+        assert restorer.report.errors == errors
+    assert home.sent_to(f"POST {path}a") == [{"alias": "A", "device_id": NEW_ID}]
+
+
+def _dashboard(url: str | None = "wall", **fields: Any) -> dict[str, Any]:
+    return {"url_path": url, "title": url, "config": {"title": "saved"}, **fields}
+
+
+async def _restore_dashboards(
+    home: _Home, *saved: dict[str, Any], overwrite: bool = False
+) -> Restorer:
+    restorer = _restorer(home, {"dashboards": list(saved)}, overwrite=overwrite)
+    await restorer.restore_dashboards()
+    return restorer
+
+
+async def test_dashboards_are_never_written_blindly() -> None:
+    """No list, YAML, a refused creation or an unreadable one: no write."""
+    restorer = await _restore_dashboards(
+        _Home({"lovelace/dashboards/list": DEAD}), _dashboard()
+    )
+    assert restorer.report.errors == ["Dashboards cannot be read: down"]
+
+    home = _Home({"lovelace/dashboards/create": DEAD, "lovelace/config": DEAD})
+    restorer = await _restore_dashboards(
+        home, _dashboard("yaml", mode="yaml"), _dashboard(), _dashboard(None)
+    )
+    assert restorer.report.manual == [
+        "Dashboard 'yaml' is YAML, please copy it by hand."
+    ]
+    assert restorer.report.errors == [
+        "create Dashboard 'wall': down",
+        "Dashboard 'Overview': cannot be read (down)",
+    ]
+    assert home.sent_to("lovelace/config/save") == []
+
+
+async def test_the_overview_is_written_only_when_it_is_empty_or_different() -> None:
+    """A generated overview has no configuration yet."""
+    home = _Home({"lovelace/config": HAError("lovelace/config: config_not_found")})
+    await _restore_dashboards(home, _dashboard(None))
+    assert home.sent_to("lovelace/config/save") == [
+        {"url_path": None, "config": {"title": "saved"}}
+    ]
+    home = _Home({"lovelace/config": {"title": "saved"}})
+    restorer = await _restore_dashboards(home, _dashboard(None))
+    assert restorer.report.counts == {}
+
+
+async def _restore_blueprint(
+    home: _Home, *, load_yaml: Any = None, overwrite: bool = True, **fields: Any
+) -> Restorer:
+    record = {"domain": "script", "path": "a.yaml", "content": "a: 1", **fields}
+    restorer = _restorer(
+        home, {"blueprints": [record]}, overwrite=overwrite, load_yaml=load_yaml
+    )
+    await restorer.restore_blueprints()
+    return restorer
+
+
+async def test_a_blueprint_is_searched_as_text_when_it_cannot_be_parsed() -> None:
+    """The check says that it only had a rough look."""
+    content = "actions:\n  - action: lock.unlock\n"
+    for load_yaml in (None, lambda _: None):
+        home = _Home({"blueprint/list": DEAD})
+        restorer = await _restore_blueprint(
+            home, content=content, load_yaml=load_yaml, source_url="https://a.invalid"
+        )
+        assert restorer.report.actions == {
+            "Blueprint script/a.yaml",
+            "lock.unlock",
+            "blueprint only searched roughly, please have a look",
+        }
+        assert home.sent_to("blueprint/save") == [
+            {
+                "domain": "script",
+                "path": "a.yaml",
+                "yaml": content,
+                "source_url": "https://a.invalid",
+            }
+        ]
+
+
+async def test_the_list_of_blueprints_is_read_once() -> None:
+    """Several of one kind do not ask again."""
+    home = _Home({"blueprint/list": {}})
+    records = [
+        {"domain": "script", "path": path, "content": "a: 1"} for path in ("a", "b")
+    ]
+    restorer = _restorer(home, {"blueprints": records})
+    await restorer.restore_blueprints()
+    assert len(home.sent_to("blueprint/list")) == 1
+    assert restorer.report.counts == {"Blueprints created": 2}
+
+
+async def test_a_broken_blueprint_is_replaced_only_with_overwrite() -> None:
+    """Home Assistant lists it with an error; the refusal is reported."""
+    for overwrite in (False, True):
+        home = _Home(
+            {"blueprint/list": {"a.yaml": {"error": "x"}}, "blueprint/save": DEAD}
+        )
+        restorer = await _restore_blueprint(home, overwrite=overwrite)
+        (sent,) = home.sent_to("blueprint/save")
+        assert ("allow_override" in sent) is overwrite
+        assert restorer.report.actions == set() and len(restorer.report.errors) == 1
+
+
+async def test_a_present_blueprint_needs_a_file_to_compare_with(tmp_path: Any) -> None:
+    """Without the folder nobody can tell whether it changed."""
+    home = _Home({"blueprint/list": {"a.yaml": {"metadata": {}}}})
+    restorer = await _restore_blueprint(home)
+    assert "could not be compared" in restorer.report.manual[0]
+
+    file = tmp_path / "blueprints/script/a.yaml"
+    file.parent.mkdir(parents=True)
+    for present, writes in (("a: 1\n", 0), ("a: 2\n", 1)):
+        file.write_text(present)
+        home.sent.clear()
+        record = {"domain": "script", "path": "a.yaml", "content": "a: 1"}
+        source = {"origin": "config_dir", "source_url": "https://a.invalid"}
+        restorer = _restorer(home, {"blueprints": [{**record, **source}]})
+        restorer.overwrite = True
+        restorer.args.config_dir = str(tmp_path)
+        await restorer.restore_blueprints()
+        sent = home.sent_to("blueprint/save")
+        assert len(sent) == writes and restorer.report.manual == []
+    assert sent[0]["source_url"] == "https://a.invalid"
+
+
+# -- compare -------------------------------------------------------------------------
+
+
+def test_the_comparison_names_what_is_gone_new_or_renamed() -> None:
+    """Floors, gateways, devices and entities, with the new ID after a rename."""
+    old: dict[str, Any] = {
+        "floors": [{"name": "Attic"}],
+        "gateways": [
+            {"entry_id": "a", "prefix": "GW1", "title": "One"},
+            {"entry_id": "b", "prefix": "GW2", "title": "Two", "options": {}},
+        ],
+        "devices": [{"id": OLD_ID, "keys": ["@GW@_D1"], "name": "Lamp"}],
+        "entities": [
+            {"entity_id": "light.a", "key": "light|@GW@_D1", "config_entry_id": "b"},
+            {"entity_id": "light.gone"},
+        ],
+        "configs": [
+            {
+                "kind": "script",
+                "key": "s",
+                "entity_id": "script.s",
+                "config": {"entity_id": "light.a"},
+            }
+        ],
+    }
+    script = {**old["configs"][0], "config": {"entity_id": "light.b"}}
+    new: dict[str, Any] = {
+        "floors": [{"name": "Cellar"}],
+        "gateways": [
+            {
+                "entry_id": "b",
+                "prefix": "GW2",
+                "title": "Two",
+                "options": {"values": {"interval": 5}},
+            }
+        ],
+        "devices": [{"id": NEW_ID, "keys": ["@GW@_D2"], "name": "Gate"}],
+        "entities": [
+            {"entity_id": "light.b", "key": "light|@GW@_D1", "config_entry_id": "b"}
+        ],
+        "configs": [script],
+    }
+    assert Comparison(old, new).run().sections == {
+        "Floors": ["+ Cellar", "- Attic"],
+        "Gateways": ["- One", "~ Two: options"],
+        "Devices": ["- Lamp", "+ Gate"],
+        "Entities": ["- light.gone", "~ light.a: entity_id 'light.a' -> 'light.b'"],
+    }
+    script["config"] = {"entity_id": "light.c"}
+    sections = Comparison(old, new).run().sections
+    assert sections["Automations, scripts, scenes"] == ["~ script.s"]
+
+
+@pytest.mark.parametrize(
+    ("change", "same"),
+    [
+        ({"content": "a:   1 # note"}, True),
+        ({"content": "a: 2"}, False),
+        ({"content": "a: ["}, False),
+        ({"content": None}, True),
+        ({"content": "a: 2", "origin": "source_url"}, True),
+    ],
+)
+def test_blueprints_are_compared_by_what_they_say(
+    change: dict[str, Any], same: bool
+) -> None:
+    """Home Assistant writes the file anew; that alone is no difference."""
+
+    def load(text: str) -> Any:
+        return None if text == "a: [" else text.partition("#")[0].split()
+
+    record = {
+        "domain": "script",
+        "path": "a.yaml",
+        "content": "a: 1",
+        "origin": "config_dir",
+    }
+    old, new = {"blueprints": [record]}, {"blueprints": [{**record, **change}]}
+    sections = Comparison(old, new, load).run().sections
+    assert sections == ({} if same else {"Blueprints": ["~ script/a.yaml"]})

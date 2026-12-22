@@ -378,15 +378,11 @@ GERMAN: dict[str, str] = {
     "Helpers (input_*)": "Helfer (input_*)",
     "Automations, scripts, scenes": "Automationen, Skripte, Szenen",
     "~ Gateway replaced: {prefix} -> {prefix_2}": "~ Gateway getauscht: {prefix} -> {prefix_2}",
-    "\nNo differences: the current state matches the backup.": "\nKeine Unterschiede: der aktuelle Stand entspricht der Sicherung.",
-    "\nDifferences (+ new since the backup, - missing now, ~ changed):": "\nUnterschiede (+ neu seit der Sicherung, - fehlt jetzt, ~ geändert):",
-    "  ... and {value} more": "  ... und {value} weitere",
     "Backup of {created_at} (HA {ha_version}) against now (HA {ha_version_2})": (
         "Sicherung vom {created_at} (HA {ha_version}) gegen jetzt (HA {ha_version_2})"
     ),
     "\n   This was a dry run. Nothing was changed.": "\n   Das war ein Trockenlauf. Geändert wurde nichts.",
     "Overview": "Übersicht",
-    "\nDifferences in total: {total}": "\nUnterschiede insgesamt: {total}",
     "overwrite {label}": "{label} überschreiben",
     "Automations/scripts/scenes written": "Automationen/Skripte/Szenen geschrieben",
     "write {label}": "{label} schreiben",

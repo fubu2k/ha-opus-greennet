@@ -557,7 +557,7 @@ async def test_restore_sets_up_nothing_but_helpers(
         raise ConnectionRefusedError
 
     def restore(apply: bool) -> ha_engine.Report:
-        args = Namespace(apply=apply, overwrite=False, only=None, gateway=[])
+        args = Namespace(apply=apply, overwrite=False)
         client: Any = InternalClient(hass, admin)
         restorer = ha_engine.Restorer(client, backup, args)
         asyncio.run(restorer.run())
