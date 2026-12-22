@@ -398,6 +398,10 @@ class OpusBackupPanel extends HTMLElement {
           el("li", {}, "Gateway-Sicherung öffnen, Gerät auswählen, prüfen und zurückschreiben."),
           el("li", {}, "Home-Assistant-Sicherung wiederherstellen.")),
         el("p", { className: "muted" }, "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.")),
+      el("div", { className: "tight" }, el("h3", {}, "Seite weg?"),
+        el("p", { className: "muted" }, "Sie erscheint nur, solange der Schreibzugriff eingeschaltet ist. Nach dem " +
+          "Hinzufügen eines Gateways ist er aus. Du schaltest ihn beim Gateway unter „Konfigurieren“ ein. " +
+          "Deine Sicherungen bleiben erhalten.")),
       this._info && el("p", { className: "muted" }, `Speicherort: ${this._info.folder}`),
     ], this._button("Schließen", () => this._dialog.close(), { primary: true }));
   }
