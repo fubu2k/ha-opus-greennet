@@ -841,8 +841,18 @@ async def test_gateway_restore_after_learning_in_again(
     ]
     with pytest.raises(JobError, match="zuerst prüfen"):
         manager.async_gateway_restore(check_id)
-    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
     assert (await _finish(manager))["result"]["devices"][0]["changes"] == []
+
+    # What is left to do by hand stays in the result of a restore.
+    manager.async_gateway_restore(check_id)
+    (left,) = (await _finish(manager))["result"]["devices"]
+    assert left["manual"] and not left["changes"]
+    gateway.devices.clear()
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+    manager.async_gateway_restore(check_id)
+    assert (await _finish(manager))["result"]["missing"] == ["Rollo Süd"]
 
 
 async def test_gateway_restore_leaves_a_changed_device_alone(

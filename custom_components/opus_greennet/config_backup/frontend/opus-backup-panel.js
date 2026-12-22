@@ -774,7 +774,7 @@ class OpusBackupPanel extends HTMLElement {
         `${count(job.result.errors, "Abfrage", "Abfragen")} ohne Antwort, der Rest ist gespeichert.`, close), this._log(job)];
     }
     if (!parts && job.kind === "gateway_restore") {
-      const wrong = job.result.devices.some((device) => device.errors.length);
+      const wrong = job.result.missing.length > 0 || job.result.devices.some((device) => device.errors.length);
       parts = [this._jobHead(job, wrong ? "warn" : "good", wrong ? "mdi:alert" : "mdi:check",
         wrong ? "Nicht alles hat geklappt." : null, close), ...this._gatewayResult(job), this._log(job)];
     }
@@ -859,8 +859,9 @@ class OpusBackupPanel extends HTMLElement {
         el("ul", {}, ...errors.map((line) => el("li", {}, line)))),
       kinds.length ? el("p", {}, check ? "Das würde sich ändern:" : "Das wurde geändert:")
         // What is left to do by hand means Home Assistant does not match the backup yet.
-        : manual.length ? el("p", {}, check ? "Automatisch gibt es nichts zu ändern." : "Automatisch wurde nichts geändert.")
-        : !errors.length && this._note("good", "Alles ist schon so wie in der Sicherung."),
+        : manual.length ? el("p", {}, check ? "Automatisch gibt es nichts zu ändern." : "Es wurde keine Änderung bestätigt.")
+        : !errors.length && this._note("good", job.result.overwrite ? "Es gibt nichts zu ändern. Genaueres zeigt „Nur vergleichen“."
+          : "Es fehlt nichts. Vorhandenes bleibt, wie es ist, auch wenn es abweicht. Unterschiede zeigt „Nur vergleichen“."),
       kinds.length > 0 && el("ul", { className: "lines" },
         ...kinds.map(([kind, number]) => el("li", {}, el("b", {}, String(number)), el("span", {}, kind)))),
       manual.length > 0 && this._note("warn", el("strong", {}, "Das machst du selbst:"),

@@ -649,4 +649,34 @@ def test_summary_claims_a_match_only_when_nothing_is_open(
     if errors:
         report.error("Liste nicht lesbar")
     report.summary()
-    assert ("alles ist schon so" in capsys.readouterr().out) is matches
+    assert ("Nichts zu tun" in capsys.readouterr().out) is matches
+
+
+async def test_a_refused_change_is_not_counted() -> None:
+    """Only what Home Assistant accepted shows up as changed."""
+
+    class _Client:
+        async def ws(self, msg_type: str, **payload: object) -> object:
+            if payload.get("name") == "abgelehnt":
+                raise HAError(f"{msg_type}: abgelehnt")
+            return {}
+
+    restorer = Restorer(
+        _Client(),  # type: ignore[arg-type]
+        {"integration": "opus_greennet", "entities": []},
+        argparse.Namespace(apply=True, overwrite=False),
+    )
+    for name in ("abgelehnt", "gut", "abgelehnt"):
+        await restorer.ws_change("Helfer angelegt", name, "x/create", name=name)
+    assert restorer.report.counts == {"Helfer angelegt": 1}
+    assert len(restorer.report.errors) == 2
+    await restorer.ws_change("Bereiche angelegt", "y", "y/create", name="abgelehnt")
+    assert "Bereiche angelegt" not in restorer.report.counts
+
+
+def test_summary_without_overwrite_claims_no_match(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Existing items are not compared, so they may differ."""
+    Report(dry_run=True, keeps_existing=True).summary()
+    assert "Nichts zu tun" not in capsys.readouterr().out

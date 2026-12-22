@@ -432,9 +432,11 @@ class Report:
 
     apply_hint = "Mit --apply wird es ausgeführt."
 
-    def __init__(self, dry_run: bool) -> None:
+    def __init__(self, dry_run: bool, keeps_existing: bool = False) -> None:
         """Start an empty report."""
         self.dry_run = dry_run
+        # Without overwrite, existing items are left alone and not reported.
+        self.keeps_existing = keeps_existing
         self.counts: dict[str, int] = {}
         self.manual: list[str] = []
         self.errors: list[str] = []
@@ -448,6 +450,12 @@ class Report:
         prefix = "[Trockenlauf] würde" if self.dry_run else "  ->"
         say(f"{prefix} {text}")
         self.counts[kind] = self.counts.get(kind, 0) + 1
+
+    def undo(self, kind: str) -> None:
+        """Take back a change that was recorded and then failed."""
+        self.counts[kind] -= 1
+        if not self.counts[kind]:
+            del self.counts[kind]
 
     def info(self, text: str) -> None:
         """Print a note."""
@@ -467,9 +475,16 @@ class Report:
         """Print the final summary."""
         say("\n== Zusammenfassung")
         if not self.counts and (self.manual or self.errors):
-            say("   Automatisch geändert wird nichts.")
+            # A write without an answer may have arrived, so claim no more than this.
+            say(
+                "   Automatisch geändert wird nichts."
+                if self.dry_run
+                else "   Keine Änderung bestätigt."
+            )
+        elif not self.counts and self.keeps_existing:
+            say("   Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.")
         elif not self.counts:
-            say("   Nichts zu tun, alles ist schon so wie in der Sicherung.")
+            say("   Nichts zu tun.")
         for kind, count in sorted(self.counts.items()):
             say(f"   {kind}: {count}")
         if self.manual:
@@ -1217,7 +1232,7 @@ class Restorer:
         self.args = args
         self.dry_run = not args.apply
         self.overwrite = args.overwrite
-        self.report = Report(self.dry_run)
+        self.report = Report(self.dry_run, keeps_existing=not args.overwrite)
         self.maps = Maps()
         self.snap: Snapshot
         self.integration: str = backup["integration"]
@@ -1247,6 +1262,7 @@ class Restorer:
         try:
             return await self.client.ws(msg_type, **payload)
         except HAError as err:
+            self.report.undo(kind)
             self.report.error(f"{text}: {err}")
             return None
 
@@ -1675,6 +1691,7 @@ class Restorer:
             {"handler": target["entry_id"]},
         )
         if status != 200 or not isinstance(result, dict) or "flow_id" not in result:
+            self.report.undo("Gateway-Einstellungen gesetzt")
             self.report.error(f"{label}: Optionen nicht änderbar (HTTP {status})")
             return
         flow_id = result["flow_id"]
@@ -1683,8 +1700,10 @@ class Restorer:
             "POST", f"/api/config/config_entries/options/flow/{flow_id}", payload
         )
         if status != 200 or not isinstance(result, dict):
+            self.report.undo("Gateway-Einstellungen gesetzt")
             self.report.error(f"{label}: Optionen: HTTP {status}: {result}")
         elif result.get("type") != "create_entry":
+            self.report.undo("Gateway-Einstellungen gesetzt")
             await self.client.rest(
                 "DELETE", f"/api/config/config_entries/options/flow/{flow_id}"
             )
@@ -1916,6 +1935,7 @@ class Restorer:
             return
         entry_id = await self.run_config_flow(helper, values, label)
         if entry_id is None:
+            self.report.undo("Helfer angelegt")
             return
         try:
             # The flow names the entry itself, e.g. after the wrapped switch.
@@ -2035,6 +2055,7 @@ class Restorer:
                 continue
             status, body = await self.client.rest("POST", path, new_cfg)
             if status != 200:
+                self.report.undo("Automationen/Skripte/Szenen geschrieben")
                 self.report.error(f"{label}: HTTP {status}: {body}")
                 continue
             found = await self.wait_for_entity(
@@ -2151,6 +2172,7 @@ class Restorer:
                     continue
                 status, body = await self.client.rest("POST", path, fixed)
                 if status != 200:
+                    self.report.undo("Verweise repariert")
                     self.report.error(f"{kind} '{name}': HTTP {status}: {body}")
 
     async def restore_blueprints(self) -> None:

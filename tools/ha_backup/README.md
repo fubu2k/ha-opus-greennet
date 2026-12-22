@@ -150,7 +150,9 @@ nach der Warnung, das Skript meldet ihn als „von Hand“.
 
 Der Restore kann beliebig oft laufen. Was schon stimmt, wird übersprungen; beim
 zweiten Lauf steht in der Zusammenfassung „Nichts zu tun“, oder „Automatisch
-geändert wird nichts“, solange noch etwas von Hand offen ist.
+geändert wird nichts“, solange noch etwas von Hand offen ist. Ohne
+`--overwrite` heißt es „Es fehlt nichts“, denn abweichende Inhalte vorhandener Automationen,
+Skripte, Szenen und Helfer bleiben dann stehen.
 
 Am Ende listet das Skript alles, was es nicht selbst lösen konnte, etwa
 Geräte, die am neuen Gateway nicht angelernt sind, belegte Entity-IDs oder
