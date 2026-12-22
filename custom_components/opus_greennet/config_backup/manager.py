@@ -17,11 +17,14 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
+import probatio as vol
 import yaml  # type: ignore[import-untyped]
 from homeassistant.auth.models import User
+from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import Input
 
 from ..api import OpusApiError
@@ -44,6 +47,7 @@ from .texts import LANGUAGE, tr
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LINES = 10_000
+MAX_BLUEPRINT_PARTS = 10_000
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
@@ -138,6 +142,34 @@ def _load_yaml(text: str) -> Any:
         return yaml.load(text, Loader=_BlueprintLoader)  # noqa: S506
     except yaml.YAMLError, ValueError, RecursionError:
         return None
+
+
+def _is_small(data: Any) -> bool:
+    """Whether data stays small when repeated objects are written out."""
+    left = [data]
+    for _ in range(MAX_BLUEPRINT_PARTS):
+        if not left:
+            return True
+        item = left.pop()
+        if isinstance(item, dict):
+            left.extend(item.values())
+        elif isinstance(item, list):
+            left.extend(item)
+    return False
+
+
+def _load_blueprint(text: str) -> Any:
+    """Parse a blueprint for a comparison, with all defaults filled in.
+
+    Home Assistant before 2026.12 writes them into the file when it saves one.
+    """
+    data = _load_yaml(text)
+    if not isinstance(data, dict) or not _is_small(data.get("blueprint")):
+        return data
+    try:
+        return BLUEPRINT_SCHEMA(data)
+    except vol.Invalid, HomeAssistantError:
+        return data
 
 
 class BackupManager:
@@ -300,9 +332,9 @@ class BackupManager:
     def _engine_args(self, **values: Any) -> Namespace:
         return Namespace(
             integration=DOMAIN,
-            gateway=[],
             config_dir=self.hass.config.config_dir,
             load_yaml=_load_yaml,
+            load_blueprint=_load_blueprint,
             **values,
         )
 
@@ -392,7 +424,7 @@ class BackupManager:
                 restorer = ha_engine.Restorer(
                     client,
                     saved,
-                    self._engine_args(apply=apply, overwrite=overwrite, only=None),
+                    self._engine_args(apply=apply, overwrite=overwrite),
                 )
                 await self._async_engine(say, restorer.run)
                 return restorer.report

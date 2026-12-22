@@ -166,12 +166,12 @@ class _FakeClient:
 
 async def test_blueprint_read_from_config_dir(tmp_path) -> None:
     """A blueprint file below the config folder is copied exactly."""
-    folder = tmp_path / "blueprints" / "automation" / "marc"
+    folder = tmp_path / "blueprints" / "automation" / "demo"
     folder.mkdir(parents=True)
     (folder / "aus.yaml").write_text("blueprint:\n  name: Aus\n", encoding="utf-8")
     client = _FakeClient("unused")
     record = await backup_blueprint(
-        client, "automation", "marc/aus.yaml", {"metadata": {}}, str(tmp_path)
+        client, "automation", "demo/aus.yaml", {"metadata": {}}, str(tmp_path)
     )
     assert record["content"] == "blueprint:\n  name: Aus\n"
     assert record["origin"] == "config_dir"

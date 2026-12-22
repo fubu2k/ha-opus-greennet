@@ -596,7 +596,8 @@ async def backup_dashboards(
     """
     try:
         listed = await client.ws("lovelace/dashboards/list")
-    except HAError:
+    except HAError as err:
+        warnings.append(tr("Dashboards cannot be read: {err}", err=err))
         return []
     candidates: list[dict[str, Any]] = [
         {"url_path": None, "title": tr("Overview"), "mode": "storage"},
@@ -606,8 +607,13 @@ async def backup_dashboards(
     for dash in candidates:
         try:
             config = await client.ws("lovelace/config", url_path=dash["url_path"])
-        except HAError:
-            # Not saved yet (the generated default view) or not readable.
+        except HAError as err:
+            if "config_not_found" not in str(err):
+                label = f"Dashboard '{dash.get('title') or dash['url_path']}'"
+                warnings.append(
+                    tr("{label}: cannot be read ({err})", label=label, err=err)
+                )
+            # Otherwise not saved yet: the generated default view.
             continue
         refs, _ = referenced_tokens(config)
         if (
@@ -640,18 +646,10 @@ async def backup_dashboards(
 
 
 def select_gateways(
-    entries: list[dict[str, Any]], integration: str, wanted: list[str]
+    entries: list[dict[str, Any]], integration: str
 ) -> list[dict[str, Any]]:
-    """Pick the integration's config entries, optionally by ID or title."""
-    found = [e for e in entries if e["domain"] == integration]
-    if wanted:
-        lowered = {value.casefold() for value in wanted}
-        found = [
-            e
-            for e in found
-            if e["entry_id"].casefold() in lowered or e["title"].casefold() in lowered
-        ]
-    return found
+    """Pick the integration's config entries."""
+    return [e for e in entries if e["domain"] == integration]
 
 
 def gateway_prefixes(
@@ -896,6 +894,15 @@ def same_data(old: Any, new: Any, seen: set[tuple[int, int]] | None = None) -> b
     return type(old) is type(new) and bool(old == new)
 
 
+def same_yaml(old: str, new: str, load: Callable[[str], Any] | None) -> bool:
+    """Home Assistant rewrites a saved blueprint: compare what it says."""
+    if load is not None:
+        before, after = load(old), load(new)
+        if before is not None and after is not None:
+            return same_data(before, after)
+    return old.strip() == new.strip()
+
+
 # Fallback for YAML that cannot be parsed here.
 UNREAD_TAG_RE = re.compile(r"!<?(?:include\w*|secret|env_var)\b")
 
@@ -949,7 +956,7 @@ async def build_backup(
     """Read everything that belongs to the integration into a backup dict."""
     integration: str = args.integration
     snap = await read_snapshot(client)
-    gateways = select_gateways(snap.entries, integration, args.gateway)
+    gateways = select_gateways(snap.entries, integration)
     if not gateways:
         say(
             tr(
@@ -1034,7 +1041,12 @@ async def build_backup(
     for domain in STORAGE_HELPER_DOMAINS:
         try:
             items = await client.ws(f"{domain}/list")
-        except HAError:
+        except HAError as err:
+            if "unknown_command" not in str(err):
+                # Not just switched off: say that these are missing.
+                warnings.append(
+                    tr("{domain} not available: {err}", domain=domain, err=err)
+                )
             continue
         for item in items:
             reg = snap.find_entity(domain, item["id"])
@@ -1595,9 +1607,7 @@ class Restorer:
         self.report.step(
             tr("Devices and entities of {integration}", integration=self.integration)
         )
-        gateways = select_gateways(
-            self.snap.entries, self.integration, self.args.gateway
-        )
+        gateways = select_gateways(self.snap.entries, self.integration)
         if not gateways:
             found = await discovered_gateways(self.client, self.integration)
             saved_hosts = [
@@ -1905,7 +1915,7 @@ class Restorer:
     async def restore_storage_helpers(self) -> None:
         """Create input_* and similar helpers that are missing."""
         self.report.step(tr("Helpers (input_*, counters, timers, schedules)"))
-        lists: dict[str, list[dict[str, Any]]] = {}
+        lists: dict[str, list[dict[str, Any]] | None] = {}
         for record in self.backup.get("storage_helpers", []):
             domain = record["domain"]
             item = record["item"]
@@ -1917,8 +1927,11 @@ class Restorer:
                     self.report.error(
                         tr("{domain} not available: {err}", domain=domain, err=err)
                     )
-                    lists[domain] = []
-            existing = next((i for i in lists[domain] if i["id"] == item["id"]), None)
+                    lists[domain] = None
+            if (present := lists[domain]) is None:
+                # Unreadable is not the same as empty: it could be there already.
+                continue
+            existing = next((i for i in present if i["id"] == item["id"]), None)
             if existing is not None:
                 if self.overwrite and existing != item:
                     fields = {k: v for k, v in item.items() if k != "id"}
@@ -2077,9 +2090,7 @@ class Restorer:
         """Create Switch as X, group, template and other helpers."""
         self.report.step(tr("Helpers (switch as X, groups, templates, ...)"))
         pending = await self.known_helpers()
-        for _ in range(len(pending) + 1):
-            if not pending:
-                break
+        while pending:
             waiting: list[dict[str, Any]] = []
             for helper in pending:
                 if self.helper_exists(helper) is None and not self.helper_ready(helper):
@@ -2334,6 +2345,13 @@ class Restorer:
             saved = self.backup_entities.get(record["entity_id"])
             path = config_path(kind, key)
             status, current_cfg = await self.client.rest("GET", path)
+            if status not in (200, 404):
+                # Unreadable is not the same as missing: never write over it.
+                err = f"HTTP {status}: {current_cfg}"
+                self.report.error(
+                    tr("{label}: cannot be read ({err})", label=label, err=err)
+                )
+                continue
             exists = status == 200
             new_cfg = self.maps.rewrite(record["config"])
             if exists and (not self.overwrite or current_cfg == new_cfg):
@@ -2569,15 +2587,6 @@ class Restorer:
                 payload,
             )
 
-    def same_yaml(self, old: str, new: str) -> bool:
-        """Home Assistant rewrites a saved blueprint: compare what it says."""
-        load = getattr(self.args, "load_yaml", None)
-        if load is not None:
-            before, after = load(old), load(new)
-            if before is not None and after is not None:
-                return same_data(before, after)
-        return old.strip() == new.strip()
-
     def blueprint_actions(self, text: str) -> set[str]:
         """Return what a blueprint runs, parsed where a YAML loader is at hand."""
         load = getattr(self.args, "load_yaml", None)
@@ -2624,7 +2633,8 @@ class Restorer:
         config_dir = getattr(self.args, "config_dir", None)
         current = read_blueprint(config_dir, domain, path) if config_dir else None
         content = blueprint.get("content")
-        if current is not None and content and self.same_yaml(current, content):
+        load = getattr(self.args, "load_blueprint", None)
+        if current is not None and content and same_yaml(current, content, load):
             return
         # A copy from the source address is not what was in the folder.
         if current is None or not content or blueprint.get("origin") != "config_dir":
@@ -2666,22 +2676,13 @@ class Restorer:
         for line in self.backup.get("warnings", []):
             self.report.info(tr("Note from the backup: {line}", line=line))
         await self.refresh()
-        sections = set(
-            self.args.only or ["structure", "integration", "helpers", "configs"]
-        )
-        if "structure" in sections:
-            await self.restore_structure()
-        else:
-            self.maps.areas = {a["area_id"]: a["area_id"] for a in self.backup["areas"]}
-        if "integration" in sections:
-            await self.restore_integration()
-            await self.refresh()
-        if "helpers" in sections:
-            await self.restore_storage_helpers()
-            await self.restore_entry_helpers()
-            await self.refresh()
-        if "configs" in sections:
-            await self.restore_configs()
+        await self.restore_structure()
+        await self.restore_integration()
+        await self.refresh()
+        await self.restore_storage_helpers()
+        await self.restore_entry_helpers()
+        await self.refresh()
+        await self.restore_configs()
         self.report.summary()
         return 1 if self.report.errors else 0
 
@@ -2721,16 +2722,26 @@ GATEWAY_COMPARE_FIELDS = (
     "pref_disable_new_entities",
     "pref_disable_polling",
 )
-COMPARE_LIST_LIMIT = 40
+
+
+def blueprint_name(blueprint: dict[str, Any]) -> str:
+    """Name a blueprint by the folder and file it is in."""
+    return f"{blueprint['domain']}/{blueprint['path']}"
 
 
 class Comparison:
     """Differences between a backup and the current state, by section."""
 
-    def __init__(self, old: dict[str, Any], new: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        old: dict[str, Any],
+        new: dict[str, Any],
+        load_blueprint: Callable[[str], Any] | None = None,
+    ) -> None:
         """Compare two backups; old is the file, new the live state."""
         self.old = old
         self.new = new
+        self._load_blueprint = load_blueprint
         self.sections: dict[str, list[str]] = {}
         self.maps = Maps()
         self._match = GatewayMatch(old, new.get("gateways", []))
@@ -2742,11 +2753,6 @@ class Comparison:
     def add(self, section: str, line: str) -> None:
         """Record one difference."""
         self.sections.setdefault(section, []).append(line)
-
-    @property
-    def empty(self) -> bool:
-        """Whether nothing differs."""
-        return not self.sections
 
     def _view(
         self, record: dict[str, Any], fields: Iterable[str], *, old: bool
@@ -2838,10 +2844,10 @@ class Comparison:
         self._diff_keyed(
             "Blueprints",
             "blueprints",
-            lambda b: f"{b['domain']}/{b['path']}",
-            lambda b: b.get("content"),
-            lambda b: f"{b['domain']}/{b['path']}",
-            skip_unknown=True,
+            blueprint_name,
+            blueprint_name,
+            blueprint_name,
+            self._same_blueprint,
         )
         self._diff_keyed(
             "Dashboards",
@@ -2963,10 +2969,12 @@ class Comparison:
         key: Callable[[dict[str, Any]], str],
         value: Callable[[dict[str, Any]], Any],
         label: Callable[[dict[str, Any]], str],
-        *,
-        skip_unknown: bool = False,
+        same: Callable[[dict[str, Any], dict[str, Any]], bool] | None = None,
     ) -> None:
-        """Compare a list of items by key; old values see the new IDs."""
+        """Compare a list of items by key; old values see the new IDs.
+
+        ``same`` compares two items in another way than by their values.
+        """
         if list_key not in self.old:
             # Older backups did not hold this section yet.
             return
@@ -2977,32 +2985,19 @@ class Comparison:
         for name in sorted(new.keys() - old.keys()):
             self.add(section, f"+ {label(new[name])}")
         for name in sorted(old.keys() & new.keys()):
-            before = value(old[name])
-            after = value(new[name])
-            if skip_unknown and (
-                before is None
-                or after is None
-                or old[name].get("origin") != new[name].get("origin")
-            ):
-                # Not comparable: a file copy against a download, or no content.
-                continue
-            if self.maps.rewrite(before) != after:
+            if same is not None:
+                equal = same(old[name], new[name])
+            else:
+                equal = self.maps.rewrite(value(old[name])) == value(new[name])
+            if not equal:
                 self.add(section, f"~ {label(new[name])}")
 
-    def print(self) -> None:
-        """Print the differences in a readable form."""
-        if self.empty:
-            say(tr("\nNo differences: the current state matches the backup."))
-            return
-        say(tr("\nDifferences (+ new since the backup, - missing now, ~ changed):"))
-        for section, lines in self.sections.items():
-            say(f"\n== {section} ({len(lines)})")
-            for line in lines[:COMPARE_LIST_LIMIT]:
-                say(f"  {line}")
-            if len(lines) > COMPARE_LIST_LIMIT:
-                say(tr("  ... and {value} more", value=len(lines) - COMPARE_LIST_LIMIT))
-        total = sum(len(lines) for lines in self.sections.values())
-        say(tr("\nDifferences in total: {total}", total=total))
+    def _same_blueprint(self, old: dict[str, Any], new: dict[str, Any]) -> bool:
+        before, after = old.get("content"), new.get("content")
+        if before is None or after is None or old.get("origin") != new.get("origin"):
+            # Not comparable: a file copy against a download, or no content.
+            return True
+        return same_yaml(before, after, self._load_blueprint)
 
 
 async def compare_backup(
@@ -3021,9 +3016,10 @@ async def compare_backup(
     args.everything = bool(saved.get("everything"))
     args.skip = saved.get("skipped") or []
     args.keep_dashboards = {d.get("url_path") for d in saved.get("dashboards", [])}
-    if not args.gateway:
-        args.match_prefixes = {
-            g["prefix"] for g in saved.get("gateways", []) if g.get("prefix")
-        }
+    args.match_prefixes = {
+        g["prefix"] for g in saved.get("gateways", []) if g.get("prefix")
+    }
     current = await build_backup(client, args, verbose=False)
-    return None if current is None else Comparison(saved, current).run()
+    if current is None:
+        return None
+    return Comparison(saved, current, getattr(args, "load_blueprint", None)).run()
