@@ -149,7 +149,8 @@ Geräte schaltet er aber nie selbst ein: Den bestätigt man in Home Assistant
 nach der Warnung, das Skript meldet ihn als „von Hand“.
 
 Der Restore kann beliebig oft laufen. Was schon stimmt, wird übersprungen; beim
-zweiten Lauf steht in der Zusammenfassung „Nichts zu tun“.
+zweiten Lauf steht in der Zusammenfassung „Nichts zu tun“, oder „Automatisch
+geändert wird nichts“, solange noch etwas von Hand offen ist.
 
 Am Ende listet das Skript alles, was es nicht selbst lösen konnte, etwa
 Geräte, die am neuen Gateway nicht angelernt sind, belegte Entity-IDs oder

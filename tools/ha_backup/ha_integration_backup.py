@@ -466,7 +466,9 @@ class Report:
     def summary(self) -> None:
         """Print the final summary."""
         say("\n== Zusammenfassung")
-        if not self.counts:
+        if not self.counts and (self.manual or self.errors):
+            say("   Automatisch geändert wird nichts.")
+        elif not self.counts:
             say("   Nichts zu tun, alles ist schon so wie in der Sicherung.")
         for kind, count in sorted(self.counts.items()):
             say(f"   {kind}: {count}")

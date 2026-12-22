@@ -858,6 +858,8 @@ class OpusBackupPanel extends HTMLElement {
       errors.length > 0 && this._note("bad", `${count(errors.length, "Fehler", "Fehler")}:`,
         el("ul", {}, ...errors.map((line) => el("li", {}, line)))),
       kinds.length ? el("p", {}, check ? "Das würde sich ändern:" : "Das wurde geändert:")
+        // What is left to do by hand means Home Assistant does not match the backup yet.
+        : manual.length ? el("p", {}, check ? "Automatisch gibt es nichts zu ändern." : "Automatisch wurde nichts geändert.")
         : !errors.length && this._note("good", "Alles ist schon so wie in der Sicherung."),
       kinds.length > 0 && el("ul", { className: "lines" },
         ...kinds.map(([kind, number]) => el("li", {}, el("b", {}, String(number)), el("span", {}, kind)))),
@@ -969,7 +971,8 @@ class OpusBackupPanel extends HTMLElement {
         list(check ? "Das würde geschrieben:" : "Geschrieben und zurückgelesen:", device.changes),
         list("Das machst du selbst:", device.manual),
         device.errors.length > 0 && this._note("bad", device.errors.join(" ")),
-        !device.errors.length && !device.changes.length && this._note("good", "Stimmt schon mit der Sicherung überein."))),
+        !device.errors.length && !device.changes.length && !device.manual.length &&
+          this._note("good", "Stimmt schon mit der Sicherung überein."))),
     ];
   }
 }

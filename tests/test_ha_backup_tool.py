@@ -17,6 +17,7 @@ from tools.ha_backup.ha_integration_backup import (
     HAClient,
     HAError,
     Maps,
+    Report,
     Restorer,
     Snapshot,
     backup_blueprint,
@@ -632,3 +633,20 @@ async def test_no_helper_is_set_up_without_the_list() -> None:
     assert client.started == client.changes == []
     assert restorer.report.counts == {}
     assert "keine Antwort" in restorer.report.errors[0]
+
+
+@pytest.mark.parametrize(
+    ("manual", "errors", "matches"),
+    [(False, False, True), (True, False, False), (False, True, False)],
+)
+def test_summary_claims_a_match_only_when_nothing_is_open(
+    capsys: pytest.CaptureFixture[str], manual: bool, errors: bool, matches: bool
+) -> None:
+    """A skipped or failed item means the backup is not fully there."""
+    report = Report(dry_run=True)
+    if manual:
+        report.todo("Helfer übersprungen")
+    if errors:
+        report.error("Liste nicht lesbar")
+    report.summary()
+    assert ("alles ist schon so" in capsys.readouterr().out) is matches
