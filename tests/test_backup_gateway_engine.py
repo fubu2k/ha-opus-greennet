@@ -8,6 +8,8 @@ import pytest
 
 from custom_components.opus_greennet.config_backup import gateway_engine as gb
 
+pytestmark = pytest.mark.usefixtures("german_backup_texts")
+
 ACTUATOR = "0000AA01"
 SENSOR = "0000BB02"
 HEATZONE = "0000CC03"

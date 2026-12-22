@@ -26,6 +26,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from urllib.parse import quote
 
+from .texts import tr
+
 FORMAT_NAME = "opus-gateway-backup"
 FORMAT_VERSION = 1
 
@@ -53,9 +55,11 @@ def decode_backup(data: bytes) -> dict[str, Any]:
     """Decode a decrypted backup and check its format."""
     backup = json.loads(data.decode("utf-8"))
     if not isinstance(backup, dict) or backup.get("format") != FORMAT_NAME:
-        raise GatewayError("Keine Gateway-Sicherung.")
+        raise GatewayError(tr("Not a gateway backup."))
     if backup.get("version") != FORMAT_VERSION:
-        raise GatewayError(f"Unbekannte Version {backup.get('version')}.")
+        raise GatewayError(
+            tr("Unknown version {version}.", version=backup.get("version"))
+        )
     return backup
 
 
@@ -78,7 +82,7 @@ def device_list(document: Any) -> list[dict[str, Any]]:
     """Return the device objects of a /devices answer with a valid ID."""
     devices = document.get("devices") if isinstance(document, dict) else None
     if not isinstance(devices, list):
-        raise GatewayError("/devices: keine Geräteliste in der Antwort.")
+        raise GatewayError(tr("/devices: no device list in the answer."))
     return [d for d in devices if device_id(d)]
 
 
@@ -108,10 +112,10 @@ async def read_gateway(
     """Read everything the gateway offers; radio reads only with ``radio``."""
     errors: list[dict[str, str]] = []
     info = await client.get("/system/info")
-    progress("Systeminformationen gelesen.")
+    progress(tr("System information read."))
     devices_doc = await client.get("/devices")
     devices = device_list(devices_doc)
-    progress(f"Geräteliste gelesen: {len(devices)} Geräte.")
+    progress(tr("Device list read: {count} devices.", count=len(devices)))
     try:
         states: Any = strip_envelope(await client.get("/devices/states"))
     except GatewayError as err:
@@ -123,8 +127,11 @@ async def read_gateway(
     if radio:
         actuators = [d for d in devices if is_actuator(d)]
         progress(
-            f"Funkabfrage bei {len(actuators)} Aktoren, eine nach der anderen. "
-            "Das dauert einige Minuten."
+            tr(
+                "Reading {count} actuators over the radio, one after the "
+                "other. This takes a few minutes.",
+                count=len(actuators),
+            )
         )
         for number, device in enumerate(actuators, start=1):
             did = device_id(device)
@@ -146,7 +153,13 @@ async def read_gateway(
                 await pause(0.2)
             radio_data[did] = entry
             progress(
-                f"  [{number}/{len(actuators)}] {name}: {len(entry)} Teile gelesen"
+                tr(
+                    "  [{number}/{count}] {name}: {count_2} parts read",
+                    number=number,
+                    count=len(actuators),
+                    name=name,
+                    count_2=len(entry),
+                )
             )
         try:
             heating = device_list(
@@ -166,7 +179,9 @@ async def read_gateway(
             except GatewayError as err:
                 errors.append({"path": path, "error": str(err)})
         if heating:
-            progress(f"Kalender von {len(calendars)} Heizzonen gelesen.")
+            progress(
+                tr("Calendars of {count} heating zones read.", count=len(calendars))
+            )
 
     return {
         "format": FORMAT_NAME,
@@ -201,23 +216,38 @@ def summary(backup: dict[str, Any]) -> list[str]:
         1 for d in devices if (d.get("configuration") or {}).get("parameters")
     )
     lines = [
-        f"Sicherung vom {backup.get('created')} "
-        f"({backup.get('gateway_header') or 'Gateway'})",
-        f"Geräte: {len(devices)} (mit Namen {named}, mit Raum {located}, "
-        f"mit gespeicherten Parametern {with_cfg})",
-        "Profile: " + ", ".join(f"{eep} ×{n}" for eep, n in eeps.most_common()),
-        f"Zustände: {'ja' if backup.get('states') else 'nein'}",
+        tr(
+            "Backup of {created} ({gateway_header})",
+            created=backup.get("created"),
+            gateway_header=backup.get("gateway_header") or "Gateway",
+        ),
+        tr(
+            "Devices: {count} (with name {named}, with room {located}, with "
+            "stored parameters {with_cfg})",
+            count=len(devices),
+            named=named,
+            located=located,
+            with_cfg=with_cfg,
+        ),
+        tr("Profiles: ") + ", ".join(f"{eep} ×{n}" for eep, n in eeps.most_common()),
+        tr("States: yes") if backup.get("states") else tr("States: no"),
     ]
     if backup.get("radio"):
         reads = backup.get("radio_reads") or {}
         complete = sum(
             1 for r in reads.values() if "configuration" in r and "linkTables" in r
         )
-        lines.append(f"Funkabfrage: {complete} von {len(reads)} Aktoren vollständig")
-        lines.append(f"Kalender: {len(backup.get('calendars') or {})}")
+        lines.append(
+            tr(
+                "Radio readout: {complete} of {count} actuators complete",
+                complete=complete,
+                count=len(reads),
+            )
+        )
+        lines.append(tr("Calendars: {count}", count=len(backup.get("calendars") or {})))
     else:
-        lines.append("Funkabfrage: nicht ausgeführt (nur Gateway-Cache)")
+        lines.append(tr("Radio readout: not done (gateway cache only)"))
     errors = backup.get("errors") or []
-    lines.append(f"Fehler: {len(errors)}")
+    lines.append(tr("Errors: {count}", count=len(errors)))
     lines.extend(f"  {e.get('path')}: {e.get('error')}" for e in errors[:20])
     return lines

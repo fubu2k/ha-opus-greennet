@@ -19,6 +19,7 @@ from ..const import DOMAIN
 from .ha_engine import OPTIONAL_PARTS
 from .manager import BackupManager, JobError
 from .store import MAX_FILE_BYTES, BackupFileError
+from .texts import set_language, tr
 
 PREFIX = f"{DOMAIN}/config_backup"
 VIEW_URL = f"/api/{DOMAIN}/config_backup"
@@ -40,6 +41,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             connection: websocket_api.ActiveConnection,
             msg: dict[str, Any],
         ) -> None:
+            # Runs in a task of its own, and a job inherits the language from it.
+            set_language(msg.get("language"))
             try:
                 result = await handler(connection, msg)
             except (JobError, BackupFileError) as err:
@@ -53,7 +56,11 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             type_,
             handle,
             websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
-                {vol.Required("type"): type_, **schema}
+                {
+                    vol.Required("type"): type_,
+                    vol.Optional("language"): vol.All(str, vol.Length(max=35)),
+                    **schema,
+                }
             ),
         )
 
@@ -198,10 +205,10 @@ class BackupDownloadView(HomeAssistantView):
     @require_admin
     async def get(self, request: web.Request, backup_id: str) -> web.Response:
         """Return the file as an attachment."""
+        set_language(request.query.get("language"))
         store = self._manager.store
-        hass = self._manager.hass
         try:
-            data = await hass.async_add_executor_job(store.read, backup_id)
+            data = await self._manager.async_executor(store.read, backup_id)
         except BackupFileError as err:
             return self.json_message(str(err), HTTPStatus.NOT_FOUND)
         return web.Response(
@@ -231,12 +238,13 @@ class BackupUploadView(HomeAssistantView):
     @require_admin
     async def post(self, request: web.Request) -> web.Response:
         """Check and store the request body."""
+        set_language(request.query.get("language"))
         data = bytearray()
         async for chunk in request.content.iter_chunked(1024 * 1024):
             data.extend(chunk)
             if len(data) > MAX_FILE_BYTES:
                 return self.json_message(
-                    "Die Datei ist zu groß.", HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+                    tr("The file is too large."), HTTPStatus.REQUEST_ENTITY_TOO_LARGE
                 )
         try:
             backup_id = await self._manager.async_import(bytes(data))

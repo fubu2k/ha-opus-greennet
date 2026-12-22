@@ -30,6 +30,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from .texts import tr
+
 if TYPE_CHECKING:
     from .client import InternalClient
 
@@ -67,7 +69,6 @@ OWNED_OPTION_SUFFIX = ".private"
 # Gateway options that switch on something the integration asks the user to
 # confirm after a warning. A restore never switches them on by itself.
 CONFIRMED_OPTIONS = frozenset({"allow_setting_writes"})
-DEFAULT_DASHBOARD_TITLE = "Übersicht"
 # What a backup may leave out. Gateways, devices, entities, floors, areas and
 # labels are always in it: nothing else could be matched without them.
 OPTIONAL_PARTS = ("helpers", "configs", "dashboards")
@@ -326,8 +327,6 @@ class Maps:
 class Report:
     """Collects what the run did or would do."""
 
-    apply_hint = "Geändert wurde nichts."
-
     def __init__(self, dry_run: bool, keeps_existing: bool = False) -> None:
         """Start an empty report."""
         self.dry_run = dry_run
@@ -353,7 +352,7 @@ class Report:
 
     def action(self, kind: str, text: str) -> None:
         """Record a change."""
-        prefix = "[Trockenlauf] würde" if self.dry_run else "  ->"
+        prefix = tr("[dry run] would") if self.dry_run else "  ->"
         say(f"{prefix} {text}")
         self.counts[kind] = self.counts.get(kind, 0) + 1
         self.steps.append(f"{kind}: {text}")
@@ -375,43 +374,43 @@ class Report:
 
     def error(self, text: str) -> None:
         """Record a failure."""
-        say(f"   FEHLER: {text}")
+        say(tr("   ERROR: {text}", text=text))
         self.errors.append(text)
 
     def summary(self) -> None:
         """Print the final summary."""
-        say("\n== Zusammenfassung")
+        say(tr("\n== Summary"))
         if not self.counts and (self.manual or self.errors):
             # A write without an answer may have arrived, so claim no more than this.
             say(
-                "   Automatisch geändert wird nichts."
+                tr("   Nothing is changed automatically.")
                 if self.dry_run
-                else "   Keine Änderung bestätigt."
+                else tr("   No change confirmed.")
             )
         elif not self.counts and self.keeps_existing:
-            say("   Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.")
+            say(tr("   Nothing is missing. Existing items stay, even if they differ."))
         elif not self.counts:
-            say("   Nichts zu tun.")
+            say(tr("   Nothing to do."))
         for kind, count in sorted(self.counts.items()):
             say(f"   {kind}: {count}")
         if self.actions:
-            say("\n   Die Inhalte aus der Sicherung führen aus:")
+            say(tr("\n   The content of the backup runs:"))
             for line in sorted(self.actions):
                 say(f"   - {line}")
         if self.references:
-            say("\n   Vorhandenes zeigt danach auf andere Geräte oder Entitäten:")
+            say(tr("\n   Existing items will then point to other devices or entities:"))
             for line in self.references:
                 say(f"   - {line}")
         if self.manual:
-            say(f"\n   Von Hand zu erledigen ({len(self.manual)}):")
+            say(tr("\n   To be done by hand ({count}):", count=len(self.manual)))
             for line in self.manual:
                 say(f"   - {line}")
         if self.errors:
-            say(f"\n   Fehler ({len(self.errors)}):")
+            say(tr("\n   Errors ({count}):", count=len(self.errors)))
             for line in self.errors:
                 say(f"   - {line}")
         if self.dry_run:
-            say(f"\n   Das war ein Trockenlauf. {self.apply_hint}")
+            say(tr("\n   This was a dry run. Nothing was changed."))
 
 
 # --------------------------------------------------------------------------
@@ -507,7 +506,9 @@ async def read_entry_options(client: InternalClient, entry_id: str) -> dict[str,
             }
         if result.get("type") == "menu":
             return {"menu": result.get("menu_options")}
-        return {"error": f"Optionsfluss endete mit {result.get('type')}"}
+        return {
+            "error": tr("The options flow ended with {type}", type=result.get("type"))
+        }
     finally:
         if flow_id:
             await client.rest(
@@ -598,7 +599,7 @@ async def backup_dashboards(
     except HAError:
         return []
     candidates: list[dict[str, Any]] = [
-        {"url_path": None, "title": DEFAULT_DASHBOARD_TITLE, "mode": "storage"},
+        {"url_path": None, "title": tr("Overview"), "mode": "storage"},
         *listed,
     ]
     saved: list[dict[str, Any]] = []
@@ -615,11 +616,14 @@ async def backup_dashboards(
             and dash["url_path"] not in (always or set())
         ):
             continue
-        title = dash.get("title") or dash["url_path"] or DEFAULT_DASHBOARD_TITLE
+        title = dash.get("title") or dash["url_path"] or tr("Overview")
         if dash.get("mode") == "yaml":
             warnings.append(
-                f"Dashboard '{title}' ist in YAML definiert. Es wird gesichert, "
-                "beim Restore aber nicht geschrieben."
+                tr(
+                    "Dashboard '{title}' is defined in YAML. It is backed up "
+                    "but not written by a restore.",
+                    title=title,
+                )
             )
         saved.append(
             {
@@ -826,7 +830,7 @@ def embedded_pages(config: Any) -> set[str]:
         return set()
     found = {page for item in config.values() for page in embedded_pages(item)}
     if config.get("type") == "iframe":
-        found.add(f"zeigt die Webseite {config.get('url')}")
+        found.add(tr("shows the web page {url}", url=config.get("url")))
     return found
 
 
@@ -852,7 +856,7 @@ def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
         elif key in ("action", "service") and not isinstance(
             value, (str, list, dict, type(None))
         ):
-            found.add("eine Aktion aus einer Eingabe (!input)")
+            found.add(tr("an action from an input (!input)"))
         elif key == "scene" and isinstance(value, str):
             found.add("scene.turn_on")
         elif key == "use_blueprint" and isinstance(value, dict):
@@ -862,7 +866,13 @@ def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
     if {"device_id", "domain", "type"} <= config.keys() and not (
         config.keys() & {"trigger", "platform", "condition"}
     ):
-        found.add(f"{config['domain']}: {config['type']} (Geräteaktion)")
+        found.add(
+            tr(
+                "{domain}: {type} (device action)",
+                domain=config["domain"],
+                type=config["type"],
+            )
+        )
     return found
 
 
@@ -895,7 +905,7 @@ def yaml_actions(text: str) -> set[str]:
     name = r"""(?<![\w-])(?:action|service|service_template)['"]?[ \t]*:[ \t]*['"]?"""
     found = set(re.findall(name + r"([a-z0-9_]+\.[a-z0-9_]+)", text))
     if re.search(name + r"\{[{%]", text):
-        found.add("eine Aktion, deren Name erst beim Ausführen entsteht")
+        found.add(tr("an action whose name is only known when it runs"))
     return found
 
 
@@ -941,7 +951,12 @@ async def build_backup(
     snap = await read_snapshot(client)
     gateways = select_gateways(snap.entries, integration, args.gateway)
     if not gateways:
-        say(f"Keine Einträge der Integration '{integration}' gefunden.")
+        say(
+            tr(
+                "No entries of the integration '{integration}' found.",
+                integration=integration,
+            )
+        )
         return None
     prefixes = gateway_prefixes(snap, integration, {g["entry_id"] for g in gateways})
     wanted_prefixes = getattr(args, "match_prefixes", None)
@@ -962,12 +977,22 @@ async def build_backup(
         say(f"Home Assistant {client.ha_version}, Integration {integration}")
     for gw, record in zip(gateways, gateway_records, strict=True):
         if verbose:
-            address = record.get("host") or "Adresse unbekannt"
-            say(f"  Eintrag '{gw['title']}' ({gw['state']}), Gateway {address}")
+            address = record.get("host") or tr("address unknown")
+            say(
+                tr(
+                    "  Entry '{title}' ({state}), gateway {address}",
+                    title=gw["title"],
+                    state=gw["state"],
+                    address=address,
+                )
+            )
         if not prefixes[gw["entry_id"]]:
             warnings.append(
-                f"Für '{gw['title']}' wurde keine Gateway-ID gefunden. Zuordnung "
-                "läuft dann über die volle unique_id (nur gleiches Gateway)."
+                tr(
+                    "No gateway ID was found for '{title}'. Matching then "
+                    "uses the full unique_id (same gateway only).",
+                    title=gw["title"],
+                )
             )
 
     # Integration devices and entities.
@@ -1090,8 +1115,11 @@ async def build_backup(
                 and not snap.by_entity_id[ref].get("config_entry_id")
             ):
                 warnings.append(
-                    f"{ref} ist in YAML definiert und wird nicht gesichert "
-                    "(liegt in der configuration.yaml bzw. in packages)."
+                    tr(
+                        "{ref} is defined in YAML and is not backed up (it "
+                        "is in configuration.yaml or in packages).",
+                        ref=ref,
+                    )
                 )
 
     # Left out on request. This comes after the search for what belongs
@@ -1102,8 +1130,10 @@ async def build_backup(
     if "helpers" in skipped:
         if (included_helpers or included_storage) and included_configs:
             warnings.append(
-                "Helfer sind nicht gesichert. Automationen, die welche nutzen, "
-                "laufen nach dem Wiederherstellen nur, wenn die Helfer noch da sind."
+                tr(
+                    "Helpers are not backed up. Automations that use some "
+                    "only work after a restore if the helpers still exist."
+                )
             )
         included_helpers.clear()
         included_storage.clear()
@@ -1131,9 +1161,13 @@ async def build_backup(
             )
             if record.get("content") is None:
                 warnings.append(
-                    f"Blueprint {kind}/{path}: Inhalt nicht lesbar (kein "
-                    "Konfigurationsordner, keine Quelle). Nur der Verweis ist "
-                    "gesichert."
+                    tr(
+                        "Blueprint {kind}/{path}: content cannot be read (no "
+                        "configuration folder, no source). Only the "
+                        "reference is backed up.",
+                        kind=kind,
+                        path=path,
+                    )
                 )
             blueprints.append(record)
 
@@ -1209,8 +1243,11 @@ async def build_backup(
     for helper in included_helpers.values():
         if "error" in helper["options"] or "menu" in helper["options"]:
             warnings.append(
-                f"Optionen von Helfer '{helper['title']}' ({helper['domain']}) "
-                "konnten nicht gelesen werden."
+                tr(
+                    "The options of helper '{title}' ({domain}) could not be read.",
+                    title=helper["title"],
+                    domain=helper["domain"],
+                )
             )
     backup["warnings"] = sorted(set(warnings))
     return backup
@@ -1274,7 +1311,11 @@ class Restorer:
             self.kept_ids += 1
             return
         self.maps.hex_ids[old] = new
-        self.replaced[old] = f"{names[0]} (laut Sicherung) → {names[1]}"
+        self.replaced[old] = tr(
+            "{names} (according to the backup) → {names_2}",
+            names=names[0],
+            names_2=names[1],
+        )
 
     def repair(self, label: str, current: Any) -> Any:
         """Return existing content with dead registry IDs replaced; list them.
@@ -1347,16 +1388,25 @@ class Restorer:
         if entity_id != wanted:
             if self.taken(wanted) and wanted not in self.planned:
                 self.report.todo(
-                    f"{label}: {entity_id} kann nicht in {wanted} umbenannt werden, "
-                    "die ID ist schon vergeben. Was aus der Sicherung angelegt wird, "
-                    f"nutzt {entity_id}. Vorhandene Automationen und Dashboards "
-                    f"bleiben bei {wanted}, bitte prüfen."
+                    tr(
+                        "{label}: {entity_id} cannot be renamed to {wanted}, "
+                        "that ID is already taken. What is created from the "
+                        "backup uses {entity_id}. Existing automations and "
+                        "dashboards stay with {wanted}, please check.",
+                        label=label,
+                        entity_id=entity_id,
+                        wanted=wanted,
+                    )
                 )
                 self.maps.entity_ids[wanted] = entity_id
             else:
                 result = await self.ws_change(
-                    "Entitäten umbenannt",
-                    f"{entity_id} in {wanted} umbenennen",
+                    tr("Entities renamed"),
+                    tr(
+                        "rename {entity_id} to {wanted}",
+                        entity_id=entity_id,
+                        wanted=wanted,
+                    ),
                     "config/entity_registry/update",
                     entity_id=entity_id,
                     new_entity_id=wanted,
@@ -1407,8 +1457,12 @@ class Restorer:
                 changes[flag] = wanted_flag
         if changes:
             await self.ws_change(
-                "Entitäten angepasst",
-                f"{entity_id} anpassen: {', '.join(sorted(changes))}",
+                tr("Entities adjusted"),
+                tr(
+                    "adjust {entity_id}: {names}",
+                    entity_id=entity_id,
+                    names=", ".join(sorted(changes)),
+                ),
                 "config/entity_registry/update",
                 entity_id=entity_id,
                 **changes,
@@ -1422,8 +1476,12 @@ class Restorer:
             ):
                 continue
             await self.ws_change(
-                "Entitäts-Optionen gesetzt",
-                f"{entity_id}: Optionen '{domain}' setzen",
+                tr("Entity options set"),
+                tr(
+                    "{entity_id}: set options '{domain}'",
+                    entity_id=entity_id,
+                    domain=domain,
+                ),
                 "config/entity_registry/update",
                 entity_id=entity_id,
                 options_domain=domain,
@@ -1434,14 +1492,14 @@ class Restorer:
 
     async def restore_structure(self) -> None:
         """Create missing floors, labels, categories and areas."""
-        self.report.step("Etagen, Labels, Kategorien, Bereiche")
+        self.report.step(tr("Floors, labels, categories, areas"))
         snap = self.snap
         await self._restore_named(
             self.backup.get("floors", []),
             snap.floors,
             id_key="floor_id",
             mapping=self.maps.floors,
-            kind="Etagen angelegt",
+            kind=tr("Floors created"),
             msg_type="config/floor_registry/create",
             build=lambda f: {
                 "name": f["name"],
@@ -1455,7 +1513,7 @@ class Restorer:
             snap.labels,
             id_key="label_id",
             mapping=self.maps.labels,
-            kind="Labels angelegt",
+            kind=tr("Labels created"),
             msg_type="config/label_registry/create",
             build=lambda lb: {
                 key: lb.get(key)
@@ -1469,7 +1527,7 @@ class Restorer:
                 snap.categories.get(scope, []),
                 id_key="category_id",
                 mapping=self.maps.categories,
-                kind="Kategorien angelegt",
+                kind=tr("Categories created"),
                 msg_type="config/category_registry/create",
                 build=partial(category_payload, scope),
             )
@@ -1478,7 +1536,7 @@ class Restorer:
             snap.areas,
             id_key="area_id",
             mapping=self.maps.areas,
-            kind="Bereiche angelegt",
+            kind=tr("Areas created"),
             msg_type="config/area_registry/create",
             build=lambda a: {
                 "name": a["name"],
@@ -1491,12 +1549,15 @@ class Restorer:
         changed_areas = {k: v for k, v in self.maps.areas.items() if k != v}
         if changed_areas:
             self.report.info(
-                "Bereiche mit neuer ID (Verweise werden umgeschrieben): "
+                tr("Areas with a new ID (references are rewritten): ")
                 + ", ".join(f"{k} -> {v}" for k, v in changed_areas.items())
             )
             self.report.todo(
-                "Templates mit area_entities('...') o. ä. auf die neuen "
-                "Bereichs-IDs prüfen: " + ", ".join(changed_areas)
+                tr(
+                    "Check templates with area_entities('...') or similar "
+                    "for the new area IDs: "
+                )
+                + ", ".join(changed_areas)
             )
 
     async def _restore_named(
@@ -1523,7 +1584,7 @@ class Restorer:
                 continue
             payload = {k: v for k, v in build(item).items() if v is not None}
             result = await self.ws_change(
-                kind, f"'{item.get('name')}' anlegen", msg_type, **payload
+                kind, tr("create '{name}'", name=item.get("name")), msg_type, **payload
             )
             mapping[old_id] = result[id_key] if isinstance(result, dict) else old_id
 
@@ -1531,7 +1592,9 @@ class Restorer:
 
     async def restore_integration(self) -> None:
         """Match devices and entities of the integration and apply settings."""
-        self.report.step(f"Geräte und Entitäten von {self.integration}")
+        self.report.step(
+            tr("Devices and entities of {integration}", integration=self.integration)
+        )
         gateways = select_gateways(
             self.snap.entries, self.integration, self.args.gateway
         )
@@ -1542,15 +1605,23 @@ class Restorer:
             ]
             hint = ""
             if found:
-                hint = (
-                    f" Home Assistant hat ein Gateway unter {', '.join(found)} "
-                    "gefunden: Einstellungen > Geräte & Dienste > Entdeckt."
+                hint = tr(
+                    " Home Assistant found a gateway at {names}: "
+                    "Settings > Devices & services > Discovered.",
+                    names=", ".join(found),
                 )
             elif saved_hosts:
-                hint = f" Adresse laut Sicherung: {', '.join(saved_hosts)}."
+                hint = tr(
+                    " Address according to the backup: {names}.",
+                    names=", ".join(saved_hosts),
+                )
             self.report.todo(
-                f"Kein Eintrag von {self.integration} vorhanden. Erst das Gateway "
-                f"hinzufügen, dann den Restore wiederholen.{hint}"
+                tr(
+                    "There is no entry of {integration}. Add the gateway "
+                    "first, then repeat the restore.{hint}",
+                    integration=self.integration,
+                    hint=hint,
+                )
             )
             return
         entry_ids = {g["entry_id"] for g in gateways}
@@ -1561,13 +1632,17 @@ class Restorer:
             [{"entry_id": entry, "prefix": prefix_of[entry]} for entry in prefix_of],
         )
         for gw in gateways:
-            self.report.info(f"Ziel: '{gw['title']}' ({gw['state']})")
+            self.report.info(
+                tr("Target: '{title}' ({state})", title=gw["title"], state=gw["state"])
+            )
         for saved_gateway in self.backup.get("gateways", []):
             if match.absent(saved_gateway.get("entry_id")):
                 self.report.todo(
-                    f"Gateway '{saved_gateway.get('title')}' ist nicht eingerichtet. "
-                    "Seine Geräte werden ausgelassen. Gateway hinzufügen und noch "
-                    "einmal wiederherstellen."
+                    tr(
+                        "Gateway '{title}' is not set up. Its devices are "
+                        "left out. Add the gateway and restore again.",
+                        title=saved_gateway.get("title"),
+                    )
                 )
         await self.restore_gateway_settings(gateways, match)
 
@@ -1594,8 +1669,11 @@ class Restorer:
             if target is None:
                 missing_devices += 1
                 self.report.todo(
-                    f"Gerät '{saved.get('name_by_user') or saved.get('name')}' fehlt "
-                    "am Gateway (nicht angelernt?)."
+                    tr(
+                        "Device '{name_by_user}' is missing on the gateway "
+                        "(not learned in?).",
+                        name_by_user=saved.get("name_by_user") or saved.get("name"),
+                    )
                 )
                 continue
             self.replace_id(
@@ -1622,9 +1700,12 @@ class Restorer:
                 changes["disabled_by"] = wanted_flag
             if changes:
                 await self.ws_change(
-                    "Geräte angepasst",
-                    f"Gerät '{saved.get('name_by_user') or saved.get('name')}' "
-                    f"anpassen: {', '.join(sorted(changes))}",
+                    tr("Devices adjusted"),
+                    tr(
+                        "adjust device '{name_by_user}': {names}",
+                        name_by_user=saved.get("name_by_user") or saved.get("name"),
+                        names=", ".join(sorted(changes)),
+                    ),
                     "config/device_registry/update",
                     device_id=target["id"],
                     **changes,
@@ -1658,17 +1739,24 @@ class Restorer:
             self.client, [target["entity_id"] for target, _ in matched]
         )
         for target, saved in matched:
-            await self.adopt_entity(target, saved, "Entität")
+            await self.adopt_entity(target, saved, tr("Entity"))
         self.extended = {}
         self.report.info(
-            f"{len(matched)} von {len(saved_entities)} Entitäten zugeordnet, "
-            f"{len(self.backup['devices']) - missing_devices} von "
-            f"{len(self.backup['devices'])} Geräten."
+            tr(
+                "{count} of {count_2} entities matched, {value} of {count_3} devices.",
+                count=len(matched),
+                count_2=len(saved_entities),
+                value=len(self.backup["devices"]) - missing_devices,
+                count_3=len(self.backup["devices"]),
+            )
         )
         if missing_entities:
             self.report.todo(
-                f"{missing_entities} gesicherte Entitäten gibt es am Ziel nicht "
-                "(Geräte fehlen oder Funktionen sind anders)."
+                tr(
+                    "{missing_entities} saved entities do not exist in the "
+                    "target (devices are missing or have other functions).",
+                    missing_entities=missing_entities,
+                )
             )
 
     async def restore_gateway_settings(
@@ -1687,8 +1775,12 @@ class Restorer:
                 )
                 if current.get("host") and current["host"] != saved["host"]:
                     self.report.info(
-                        f"{label} läuft jetzt unter {current['host']}, "
-                        f"gesichert war {saved['host']}."
+                        tr(
+                            "{label} now runs at {host}, the backup has {host_2}.",
+                            label=label,
+                            host=current["host"],
+                            host_2=saved["host"],
+                        )
                     )
             changes: dict[str, Any] = {}
             title = custom_title(saved)
@@ -1699,7 +1791,7 @@ class Restorer:
                     changes[pref] = saved[pref]
             if changes:
                 await self.ws_change(
-                    "Gateway-Einstellungen gesetzt",
+                    tr("Gateway settings applied"),
                     f"{label}: {', '.join(sorted(changes))}",
                     "config_entries/update",
                     entry_id=target["entry_id"],
@@ -1724,13 +1816,17 @@ class Restorer:
             if values.get(key) and not current.get(key):
                 values[key] = current.get(key, False)
                 self.report.todo(
-                    f"{label}: '{key}' war in der Sicherung eingeschaltet. Das "
-                    "bestätigst du bitte selbst in den Optionen des Eintrags."
+                    tr(
+                        "{label}: '{key}' was on in the backup. Please "
+                        "confirm that yourself in the options of the entry.",
+                        label=label,
+                        key=key,
+                    )
                 )
         if values == current:
             return
         await self.submit_options(
-            target["entry_id"], current, values, "Gateway-Einstellungen gesetzt", label
+            target["entry_id"], current, values, tr("Gateway settings applied"), label
         )
 
     async def submit_options(
@@ -1744,7 +1840,9 @@ class Restorer:
         """Walk an entry's options flow with ``values``, or only report it."""
         keys = {*values, *current}
         changed = sorted(k for k in keys if values.get(k) != current.get(k))
-        self.report.action(kind, f"{label}: Optionen {', '.join(changed)}")
+        self.report.action(
+            kind, tr("{label}: options {names}", label=label, names=", ".join(changed))
+        )
         if self.dry_run:
             return
         status, result = await self.client.rest(
@@ -1754,7 +1852,13 @@ class Restorer:
         )
         if status != 200 or not isinstance(result, dict) or "flow_id" not in result:
             self.report.undo(kind)
-            self.report.error(f"{label}: Optionen nicht änderbar (HTTP {status})")
+            self.report.error(
+                tr(
+                    "{label}: options cannot be changed (HTTP {status})",
+                    label=label,
+                    status=status,
+                )
+            )
             return
         flow_id = result["flow_id"]
         payload, _ = flow_payload(result.get("data_schema") or [], values, None)
@@ -1763,14 +1867,25 @@ class Restorer:
         )
         if status != 200 or not isinstance(result, dict):
             self.report.undo(kind)
-            self.report.error(f"{label}: Optionen: HTTP {status}: {result}")
+            self.report.error(
+                tr(
+                    "{label}: options: HTTP {status}: {result}",
+                    label=label,
+                    status=status,
+                    result=result,
+                )
+            )
         elif result.get("type") == "form" and not result.get("errors"):
             self.report.undo(kind)
             await self.client.rest(
                 "DELETE", f"/api/config/config_entries/options/flow/{flow_id}"
             )
             self.report.todo(
-                f"{label}: Die Optionen haben mehrere Schritte, bitte selbst setzen."
+                tr(
+                    "{label}: the options have several steps, please set "
+                    "them yourself.",
+                    label=label,
+                )
             )
         elif result.get("type") != "create_entry":
             self.report.undo(kind)
@@ -1778,14 +1893,18 @@ class Restorer:
                 "DELETE", f"/api/config/config_entries/options/flow/{flow_id}"
             )
             self.report.error(
-                f"{label}: Optionen nicht übernommen ({result.get('type')})"
+                tr(
+                    "{label}: options not accepted ({type})",
+                    label=label,
+                    type=result.get("type"),
+                )
             )
 
     # -- storage helpers ---------------------------------------------------
 
     async def restore_storage_helpers(self) -> None:
         """Create input_* and similar helpers that are missing."""
-        self.report.step("Helfer (input_*, Zähler, Timer, Zeitpläne)")
+        self.report.step(tr("Helpers (input_*, counters, timers, schedules)"))
         lists: dict[str, list[dict[str, Any]]] = {}
         for record in self.backup.get("storage_helpers", []):
             domain = record["domain"]
@@ -1795,31 +1914,43 @@ class Restorer:
                 try:
                     lists[domain] = await self.client.ws(f"{domain}/list")
                 except HAError as err:
-                    self.report.error(f"{domain} nicht verfügbar: {err}")
+                    self.report.error(
+                        tr("{domain} not available: {err}", domain=domain, err=err)
+                    )
                     lists[domain] = []
             existing = next((i for i in lists[domain] if i["id"] == item["id"]), None)
             if existing is not None:
                 if self.overwrite and existing != item:
                     fields = {k: v for k, v in item.items() if k != "id"}
                     await self.ws_change(
-                        "Helfer aktualisiert",
-                        f"{record['entity_id']} auf Stand der Sicherung bringen",
+                        tr("Helpers updated"),
+                        tr(
+                            "set {entity_id} back to the backup",
+                            entity_id=record["entity_id"],
+                        ),
                         f"{domain}/update",
                         **{f"{domain}_id": item["id"]},
                         **fields,
                     )
                 current = self.snap.find_entity(domain, item["id"])
-                await self.adopt_entity(current, saved, "Helfer")
+                await self.adopt_entity(current, saved, tr("Helper"))
                 continue
             if self.taken(record["entity_id"]):
                 self.report.info(
-                    f"{record['entity_id']} existiert schon (YAML?), nicht angelegt."
+                    tr(
+                        "{entity_id} already exists (YAML?), not created.",
+                        entity_id=record["entity_id"],
+                    )
                 )
                 continue
             fields = {k: v for k, v in item.items() if k != "id"}
             result = await self.ws_change(
-                "Helfer angelegt",
-                f"{record['entity_id']} anlegen ('{item.get('name')}')",
+                tr("Helpers created"),
+                tr(
+                    "create {entity_id} ('{name}')",
+                    entity_id=record["entity_id"],
+                    name=item.get("name"),
+                ),
                 f"{domain}/create",
                 **fields,
             )
@@ -1828,7 +1959,9 @@ class Restorer:
                 continue
             if isinstance(result, dict):
                 found = await self.wait_for_entity(domain, unique_id=result["id"])
-                await self.adopt_entity(found[0] if found else None, saved, "Helfer")
+                await self.adopt_entity(
+                    found[0] if found else None, saved, tr("Helper")
+                )
 
     # -- config entry helpers ----------------------------------------------
 
@@ -1856,8 +1989,8 @@ class Restorer:
             entity_id = entity["entity_id"]
             failures = len(self.report.errors)
             await self.ws_change(
-                "Reste gelöschter Helfer entfernt",
-                f"{entity_id} entfernen (der Helfer dazu fehlt)",
+                tr("Leftovers of deleted helpers removed"),
+                tr("remove {entity_id} (its helper is gone)", entity_id=entity_id),
                 "config/entity_registry/remove",
                 entity_id=entity_id,
             )
@@ -1920,7 +2053,9 @@ class Restorer:
         try:
             listed = await self.client.ws("integration/descriptions")
         except HAError as err:
-            self.report.error(f"Helfer übersprungen, Integrationen unlesbar: {err}")
+            self.report.error(
+                tr("Helpers skipped, integrations cannot be read: {err}", err=err)
+            )
             return []
         domains = {*listed["core"]["helper"], *listed["custom"]["helper"]}
         known: list[dict[str, Any]] = []
@@ -1929,15 +2064,18 @@ class Restorer:
                 known.append(helper)
                 continue
             self.refuse(
-                f"Helfer '{helper['title']}' übersprungen: Die Integration "
-                f"'{helper['domain']}' ist in diesem Home Assistant kein Helfer "
-                "oder nicht installiert."
+                tr(
+                    "Helper '{title}' skipped: the integration '{domain}' is "
+                    "not a helper in this Home Assistant or is not installed.",
+                    title=helper["title"],
+                    domain=helper["domain"],
+                )
             )
         return known
 
     async def restore_entry_helpers(self) -> None:
         """Create Switch as X, group, template and other helpers."""
-        self.report.step("Helfer (Schalter als X, Gruppen, Templates, ...)")
+        self.report.step(tr("Helpers (switch as X, groups, templates, ...)"))
         pending = await self.known_helpers()
         for _ in range(len(pending) + 1):
             if not pending:
@@ -1956,7 +2094,11 @@ class Restorer:
 
     async def restore_entry_helper(self, helper: dict[str, Any]) -> None:
         """Create or adjust one config entry helper."""
-        label = f"Helfer '{helper['title']}' ({helper['domain']})"
+        label = tr(
+            "Helper '{title}' ({domain})",
+            title=helper["title"],
+            domain=helper["domain"],
+        )
         saved_entities = [
             self.backup_entities[eid]
             for eid in helper["entity_ids"]
@@ -1982,7 +2124,11 @@ class Restorer:
             "error" in helper["options"] or "menu" in helper["options"]
         ):
             self.report.todo(
-                f"{label}: Optionen fehlen in der Sicherung, von Hand anlegen."
+                tr(
+                    "{label}: the options are missing in the backup, create "
+                    "it by hand.",
+                    label=label,
+                )
             )
             return
         source = values.get("entity_id")
@@ -1991,14 +2137,20 @@ class Restorer:
             and not self.taken(str(source))
             and source not in self.planned
         ):
-            self.report.todo(f"{label}: {source} fehlt noch, Helfer nicht angelegt.")
+            self.report.todo(
+                tr(
+                    "{label}: {source} is still missing, helper not created.",
+                    label=label,
+                    source=source,
+                )
+            )
             return
         await self.remove_leftovers(helper)
         self.report.action(
-            "Helfer angelegt",
-            f"{label} anlegen"
+            tr("Helpers created"),
+            tr("create {label}", label=label)
             + (
-                f" für {values.get('entity_id')}"
+                tr(" for {entity_id}", entity_id=values.get("entity_id"))
                 if helper["domain"] == "switch_as_x"
                 else ""
             ),
@@ -2009,7 +2161,7 @@ class Restorer:
             return
         entry_id = await self.run_config_flow(helper, values, label)
         if entry_id is None:
-            self.report.undo("Helfer angelegt")
+            self.report.undo(tr("Helpers created"))
             return
         self.report.actions |= used_actions(values)
         try:
@@ -2018,7 +2170,9 @@ class Restorer:
                 "config_entries/update", entry_id=entry_id, title=helper["title"]
             )
         except HAError as err:
-            self.report.error(f"{label}: Titel nicht gesetzt ({err})")
+            self.report.error(
+                tr("{label}: title not set ({err})", label=label, err=err)
+            )
         created = await self.wait_for_entity(helper["domain"], entry_id=entry_id)
         for saved in saved_entities:
             current = next(
@@ -2048,7 +2202,11 @@ class Restorer:
             unreadable = current is None
         if unreadable:
             self.report.todo(
-                f"{label}: Optionen ließen sich nicht vergleichen, bitte selbst prüfen."
+                tr(
+                    "{label}: the options could not be compared, please "
+                    "check yourself.",
+                    label=label,
+                )
             )
         if current is None or not entry_id:
             return
@@ -2059,7 +2217,7 @@ class Restorer:
             return
         failures = len(self.report.errors), len(self.report.manual)
         await self.submit_options(
-            entry_id, current, values, "Helfer aktualisiert", label
+            entry_id, current, values, tr("Helpers updated"), label
         )
         if (len(self.report.errors), len(self.report.manual)) == failures:
             self.report.actions |= used_actions(values)
@@ -2074,7 +2232,14 @@ class Restorer:
             {"handler": helper["domain"], "show_advanced_options": True},
         )
         if status != 200 or not isinstance(result, dict):
-            self.report.error(f"{label}: Flow startet nicht (HTTP {status}: {result})")
+            self.report.error(
+                tr(
+                    "{label}: the flow does not start (HTTP {status}: {result})",
+                    label=label,
+                    status=status,
+                    result=result,
+                )
+            )
             return None
         flow_id = result.get("flow_id")
         submitted_steps: set[str] = set()
@@ -2086,32 +2251,57 @@ class Restorer:
                     return str(result["result"]["entry_id"])
                 if kind == "abort":
                     flow_id = None
-                    self.report.error(f"{label}: abgebrochen ({result.get('reason')})")
+                    self.report.error(
+                        tr(
+                            "{label}: aborted ({reason})",
+                            label=label,
+                            reason=result.get("reason"),
+                        )
+                    )
                     return None
                 if kind == "menu":
                     options = result.get("menu_options") or []
                     choices = list(options)
                     if helper.get("helper_type") not in choices:
                         self.report.error(
-                            f"{label}: Typ '{helper.get('helper_type')}' "
-                            f"nicht im Menü {choices}"
+                            tr(
+                                "{label}: type '{helper_type}' is not in the "
+                                "menu {choices}",
+                                label=label,
+                                helper_type=helper.get("helper_type"),
+                                choices=choices,
+                            )
                         )
                         return None
                     payload: dict[str, Any] = {"next_step_id": helper["helper_type"]}
                 elif kind == "form":
                     step = str(result.get("step_id"))
                     if result.get("errors") and step in submitted_steps:
-                        self.report.error(f"{label}: abgelehnt {result['errors']}")
+                        self.report.error(
+                            tr(
+                                "{label}: refused {errors}",
+                                label=label,
+                                errors=result["errors"],
+                            )
+                        )
                         return None
                     payload, missing = flow_payload(
                         result.get("data_schema") or [], values, helper["title"]
                     )
                     if missing:
-                        self.report.error(f"{label}: Werte fehlen für {missing}")
+                        self.report.error(
+                            tr(
+                                "{label}: values are missing for {missing}",
+                                label=label,
+                                missing=missing,
+                            )
+                        )
                         return None
                     submitted_steps.add(step)
                 else:
-                    self.report.error(f"{label}: unerwartete Antwort {kind}")
+                    self.report.error(
+                        tr("{label}: unexpected answer {kind}", label=label, kind=kind)
+                    )
                     return None
                 status, result = await self.client.rest(
                     "POST", f"/api/config/config_entries/flow/{flow_id}", payload
@@ -2119,7 +2309,7 @@ class Restorer:
                 if status != 200 or not isinstance(result, dict):
                     self.report.error(f"{label}: HTTP {status}: {result}")
                     return None
-            self.report.error(f"{label}: Flow endet nicht")
+            self.report.error(tr("{label}: the flow does not end", label=label))
             return None
         finally:
             if flow_id:
@@ -2132,7 +2322,7 @@ class Restorer:
     async def restore_configs(self) -> None:
         """Create missing scripts, scenes and automations."""
         await self.restore_blueprints()
-        self.report.step("Skripte, Szenen, Automationen")
+        self.report.step(tr("Scripts, scenes, automations"))
         configs = sorted(
             self.backup.get("configs", []), key=lambda c: CONFIG_KINDS.index(c["kind"])
         )
@@ -2151,23 +2341,26 @@ class Restorer:
                 await self.adopt_entity(current, saved, label)
                 continue
             handled.add((kind, key))
-            verb = "überschreiben" if exists else "anlegen"
+            text = (
+                tr("overwrite {label}", label=label)
+                if exists
+                else tr("create {label}", label=label)
+            )
             actions = used_actions(new_cfg)
             if kind == "scene":
                 actions |= {
-                    f"{entity_domain(entity)} (Szene)"
+                    tr("{entity_domain} (scene)", entity_domain=entity_domain(entity))
                     for entity in new_cfg.get("entities") or {}
                 }
-            self.report.action(
-                "Automationen/Skripte/Szenen geschrieben", f"{label} {verb}"
-            )
+            written = tr("Automations/scripts/scenes written")
+            self.report.action(written, text)
             if self.dry_run:
                 self.planned.add(record["entity_id"])
                 self.report.actions |= actions
                 continue
             status, body = await self.client.rest("POST", path, new_cfg)
             if status != 200:
-                self.report.undo("Automationen/Skripte/Szenen geschrieben")
+                self.report.undo(written)
                 self.report.error(f"{label}: HTTP {status}: {body}")
                 continue
             self.report.actions |= actions
@@ -2188,15 +2381,17 @@ class Restorer:
         try:
             listed = await self.client.ws("lovelace/dashboards/list")
         except HAError as err:
-            self.report.error(f"Dashboards nicht lesbar: {err}")
+            self.report.error(tr("Dashboards cannot be read: {err}", err=err))
             return
         existing = {d["url_path"]: d for d in listed}
         for dash in saved:
             url = dash.get("url_path")
-            title = dash.get("title") or url or DEFAULT_DASHBOARD_TITLE
+            title = dash.get("title") or url or tr("Overview")
             label = f"Dashboard '{title}'"
             if dash.get("mode") == "yaml":
-                self.report.todo(f"{label} ist YAML, bitte von Hand übernehmen.")
+                self.report.todo(
+                    tr("{label} is YAML, please copy it by hand.", label=label)
+                )
                 continue
             wanted = self.maps.rewrite(dash["config"])
             current: Any = None
@@ -2211,8 +2406,8 @@ class Restorer:
                 if dash.get("icon"):
                     create["icon"] = dash["icon"]
                 result = await self.ws_change(
-                    "Dashboards angelegt",
-                    f"{label} anlegen",
+                    tr("Dashboards created"),
+                    tr("create {label}", label=label),
                     "lovelace/dashboards/create",
                     **create,
                 )
@@ -2224,32 +2419,37 @@ class Restorer:
                 except HAError as err:
                     if "config_not_found" not in str(err):
                         # Unreadable is not the same as empty: never write over it.
-                        self.report.error(f"{label}: nicht lesbar ({err})")
+                        self.report.error(
+                            tr("{label}: cannot be read ({err})", label=label, err=err)
+                        )
                         continue
                     current = None
             if current == wanted:
                 continue
             target = wanted
-            verb = "schreiben"
+            text = tr("write {label}", label=label)
             if current is not None and not self.overwrite:
                 target = self.repair(label, current)
                 if target == current:
                     self.report.info(
-                        f"{label} weicht von der Sicherung ab. Mit "
-                        "'Überschreiben' wird die gesicherte Fassung eingespielt."
+                        tr(
+                            '{label} differs from the backup. "Overwrite" '
+                            "brings the saved version back.",
+                            label=label,
+                        )
                     )
                     continue
-                verb = "Verweise reparieren"
+                text = tr("repair references in {label}", label=label)
             elif current is not None:
-                verb = "überschreiben"
+                text = tr("overwrite {label}", label=label)
             if target is wanted:
                 self.report.actions |= {
                     f"{label}: {line}"
                     for line in used_actions(wanted) | embedded_pages(wanted)
                 }
             await self.ws_change(
-                "Dashboards geschrieben",
-                f"{label} {verb}",
+                tr("Dashboards written"),
+                text,
                 "lovelace/config/save",
                 url_path=url,
                 config=target,
@@ -2264,9 +2464,12 @@ class Restorer:
         """
         if self.kept_ids:
             self.report.todo(
-                f"{self.kept_ids} Geräte oder Entitäten aus der Sicherung sind noch "
-                "unter ihrer alten internen ID vorhanden. Automationen und "
-                "Dashboards zeigen weiter dorthin."
+                tr(
+                    "{kept_ids} devices or entities of the backup still "
+                    "exist under their old internal ID. Automations and "
+                    "dashboards keep pointing there.",
+                    kept_ids=self.kept_ids,
+                )
             )
         if not self.maps.hex_ids:
             return
@@ -2289,14 +2492,18 @@ class Restorer:
                 if fixed == current:
                     continue
                 self.report.action(
-                    "Verweise repariert",
-                    f"{kind} '{name}': alte Geräte-/Entitäts-IDs ersetzen",
+                    tr("References repaired"),
+                    tr(
+                        "{kind} '{name}': replace old device and entity IDs",
+                        kind=kind,
+                        name=name,
+                    ),
                 )
                 if self.dry_run:
                     continue
                 status, body = await self.client.rest("POST", path, fixed)
                 if status != 200:
-                    self.report.undo("Verweise repariert")
+                    self.report.undo(tr("References repaired"))
                     self.report.error(f"{kind} '{name}': HTTP {status}: {body}")
 
     async def restore_blueprints(self) -> None:
@@ -2315,7 +2522,9 @@ class Restorer:
                 if config_dir is None
                 else blueprint_file(config_dir, domain, path) is None
             ):
-                self.refuse(f"{label} übersprungen: Der Pfad verlässt den Ordner.")
+                self.refuse(
+                    tr("{label} skipped: the path leaves the folder.", label=label)
+                )
                 continue
             if domain not in available:
                 try:
@@ -2335,9 +2544,17 @@ class Restorer:
                 # what it delivers would not have been part of the check.
                 source = blueprint.get("source_url")
                 self.report.todo(
-                    f"{label} fehlt und der Inhalt ist nicht in der Sicherung. "
-                    "Von Hand importieren, sonst bleiben Automationen damit leer."
-                    + (f" Quelle laut Sicherung: {source}" if source else "")
+                    tr(
+                        "{label} is missing and its content is not in the "
+                        "backup. Import it by hand, otherwise automations "
+                        "that use it stay empty.",
+                        label=label,
+                    )
+                    + (
+                        tr(" Source according to the backup: {source}", source=source)
+                        if source
+                        else ""
+                    )
                 )
                 continue
             payload: dict[str, Any] = {"domain": domain, "path": path, "yaml": content}
@@ -2346,7 +2563,10 @@ class Restorer:
             if blueprint.get("source_url"):
                 payload["source_url"] = blueprint["source_url"]
             await self.save_blueprint(
-                "Blueprints angelegt", f"{label} anlegen", label, payload
+                tr("Blueprints created"),
+                tr("create {label}", label=label),
+                label,
+                payload,
             )
 
     def same_yaml(self, old: str, new: str) -> bool:
@@ -2365,7 +2585,9 @@ class Restorer:
             parsed = load(text)
             if parsed is not None:
                 return used_actions(parsed)
-        return yaml_actions(text) | {"Blueprint nur grob durchsucht, bitte ansehen"}
+        return yaml_actions(text) | {
+            tr("blueprint only searched roughly, please have a look")
+        }
 
     def blueprint_tags(self, text: str) -> set[str]:
         """Return the tags of a blueprint that Home Assistant would follow."""
@@ -2381,9 +2603,13 @@ class Restorer:
         """Write one blueprint and note what it will run."""
         if tags := self.blueprint_tags(payload["yaml"]):
             self.refuse(
-                f"{label} übersprungen: Er liest mit {', '.join(sorted(tags))} "
-                "weitere Dateien, Geheimnisse oder Umgebungsvariablen. Bitte "
-                "ansehen und von Hand anlegen."
+                tr(
+                    "{label} skipped: it reads more files, secrets or "
+                    "environment variables with {names}. Please have a look "
+                    "and create it by hand.",
+                    label=label,
+                    names=", ".join(sorted(tags)),
+                )
             )
             return
         failures = len(self.report.errors)
@@ -2403,8 +2629,11 @@ class Restorer:
         # A copy from the source address is not what was in the folder.
         if current is None or not content or blueprint.get("origin") != "config_dir":
             self.report.todo(
-                f"{label} ist vorhanden, ließ sich aber nicht mit der Sicherung "
-                "vergleichen. Bitte selbst prüfen."
+                tr(
+                    "{label} exists but could not be compared with the "
+                    "backup. Please check yourself.",
+                    label=label,
+                )
             )
             return
         payload: dict[str, Any] = {
@@ -2416,8 +2645,8 @@ class Restorer:
         if blueprint.get("source_url"):
             payload["source_url"] = blueprint["source_url"]
         await self.save_blueprint(
-            "Blueprints überschrieben",
-            f"{label} überschreiben (Kommentare im YAML gehen verloren)",
+            tr("Blueprints overwritten"),
+            tr("overwrite {label} (comments in the YAML get lost)", label=label),
             label,
             payload,
         )
@@ -2427,12 +2656,15 @@ class Restorer:
     async def run(self) -> int:
         """Run all restore steps."""
         say(
-            f"Sicherung vom {self.backup.get('created_at')} "
-            f"(HA {self.backup.get('ha_version')}), "
-            f"Ziel HA {self.client.ha_version}"
+            tr(
+                "Backup of {created_at} (HA {ha_version}), target HA {ha_version_2}",
+                created_at=self.backup.get("created_at"),
+                ha_version=self.backup.get("ha_version"),
+                ha_version_2=self.client.ha_version,
+            )
         )
         for line in self.backup.get("warnings", []):
-            self.report.info(f"Hinweis aus der Sicherung: {line}")
+            self.report.info(tr("Note from the backup: {line}", line=line))
         await self.refresh()
         sections = set(
             self.args.only or ["structure", "integration", "helpers", "configs"]
@@ -2576,28 +2808,28 @@ class Comparison:
 
     def run(self) -> Comparison:
         """Compare all sections."""
-        self._diff_named("Etagen", "floors")
-        self._diff_named("Bereiche", "areas")
+        self._diff_named(tr("Floors"), "floors")
+        self._diff_named(tr("Areas"), "areas")
         self._diff_named("Labels", "labels")
         self._diff_gateways()
         self._diff_devices()
         self._diff_entities()
         self._diff_keyed(
-            "Helfer",
+            tr("Helpers"),
             "entry_helpers",
             lambda h: f"{h['domain']}|{h['title']}",
             lambda h: h.get("options", {}).get("values"),
             lambda h: f"{h['title']} ({h['domain']})",
         )
         self._diff_keyed(
-            "Helfer (input_*)",
+            tr("Helpers (input_*)"),
             "storage_helpers",
             lambda h: h["entity_id"],
             lambda h: h["item"],
             lambda h: h["entity_id"],
         )
         self._diff_keyed(
-            "Automationen, Skripte, Szenen",
+            tr("Automations, scripts, scenes"),
             "configs",
             lambda c: f"{c['kind']}|{c['key']}",
             lambda c: c["config"],
@@ -2616,7 +2848,7 @@ class Comparison:
             "dashboards",
             lambda d: d.get("url_path") or "",
             lambda d: d["config"],
-            lambda d: d.get("title") or d.get("url_path") or DEFAULT_DASHBOARD_TITLE,
+            lambda d: d.get("title") or d.get("url_path") or tr("Overview"),
         )
         return self
 
@@ -2627,8 +2859,11 @@ class Comparison:
             if match is not None and saved.get("prefix") != match.get("prefix"):
                 self.add(
                     "Gateways",
-                    f"~ Gateway getauscht: {saved.get('prefix')} -> "
-                    f"{match.get('prefix')}",
+                    tr(
+                        "~ Gateway replaced: {prefix} -> {prefix_2}",
+                        prefix=saved.get("prefix"),
+                        prefix_2=match.get("prefix"),
+                    ),
                 )
             if match is None:
                 self.add("Gateways", f"- {saved['title']}")
@@ -2673,16 +2908,19 @@ class Comparison:
                 None,
             )
             if match is None:
-                self.add("Geräte", f"- {label}")
+                self.add(tr("Devices"), f"- {label}")
                 continue
             seen.add(match["id"])
             if match["id"] != saved["id"]:
                 self.maps.hex_ids[saved["id"]] = match["id"]
-            self._diff_records("Geräte", label, saved, match, DEVICE_COMPARE_FIELDS)
+            self._diff_records(
+                tr("Devices"), label, saved, match, DEVICE_COMPARE_FIELDS
+            )
         for device in self.new.get("devices", []):
             if device["id"] not in seen:
                 self.add(
-                    "Geräte", f"+ {device.get('name_by_user') or device.get('name')}"
+                    tr("Devices"),
+                    f"+ {device.get('name_by_user') or device.get('name')}",
                 )
 
     def _diff_entities(self) -> None:
@@ -2701,9 +2939,9 @@ class Comparison:
             found = next((e for e in targets if (key, e) in new), owner or "")
             old[key, found] = entity
         for name in sorted(old.keys() - new.keys()):
-            self.add("Entitäten", f"- {old[name]['entity_id']}")
+            self.add(tr("Entities"), f"- {old[name]['entity_id']}")
         for name in sorted(new.keys() - old.keys()):
-            self.add("Entitäten", f"+ {new[name]['entity_id']}")
+            self.add(tr("Entities"), f"+ {new[name]['entity_id']}")
         for name in sorted(old.keys() & new.keys()):
             before, after = old[name], new[name]
             if before.get("id") and after.get("id") and before["id"] != after["id"]:
@@ -2711,7 +2949,11 @@ class Comparison:
             if before["entity_id"] != after["entity_id"]:
                 self.maps.entity_ids[before["entity_id"]] = after["entity_id"]
             self._diff_records(
-                "Entitäten", before["entity_id"], before, after, ENTITY_COMPARE_FIELDS
+                tr("Entities"),
+                before["entity_id"],
+                before,
+                after,
+                ENTITY_COMPARE_FIELDS,
             )
 
     def _diff_keyed(
@@ -2750,17 +2992,17 @@ class Comparison:
     def print(self) -> None:
         """Print the differences in a readable form."""
         if self.empty:
-            say("\nKeine Unterschiede: der aktuelle Stand entspricht der Sicherung.")
+            say(tr("\nNo differences: the current state matches the backup."))
             return
-        say("\nUnterschiede (+ neu seit der Sicherung, - fehlt jetzt, ~ geändert):")
+        say(tr("\nDifferences (+ new since the backup, - missing now, ~ changed):"))
         for section, lines in self.sections.items():
             say(f"\n== {section} ({len(lines)})")
             for line in lines[:COMPARE_LIST_LIMIT]:
                 say(f"  {line}")
             if len(lines) > COMPARE_LIST_LIMIT:
-                say(f"  ... und {len(lines) - COMPARE_LIST_LIMIT} weitere")
+                say(tr("  ... and {value} more", value=len(lines) - COMPARE_LIST_LIMIT))
         total = sum(len(lines) for lines in self.sections.values())
-        say(f"\nZusammen {total} Unterschied{'' if total == 1 else 'e'}.")
+        say(tr("\nDifferences in total: {total}", total=total))
 
 
 async def compare_backup(
@@ -2768,8 +3010,12 @@ async def compare_backup(
 ) -> Comparison | None:
     """Compare a loaded backup with the current state of Home Assistant."""
     say(
-        f"Sicherung vom {saved.get('created_at')} (HA {saved.get('ha_version')}) "
-        f"gegen jetzt (HA {client.ha_version})"
+        tr(
+            "Backup of {created_at} (HA {ha_version}) against now (HA {ha_version_2})",
+            created_at=saved.get("created_at"),
+            ha_version=saved.get("ha_version"),
+            ha_version_2=client.ha_version,
+        )
     )
     args.integration = saved["integration"]
     args.everything = bool(saved.get("everything"))

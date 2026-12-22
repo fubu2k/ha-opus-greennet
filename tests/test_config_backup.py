@@ -60,6 +60,8 @@ from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES, DOM
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import configure_bridge, setup_bridge, wait_for_entity
 
+pytestmark = pytest.mark.usefixtures("german_backup_texts")
+
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORD = "korrekt-pferd-batterie"
 DEVICE = "0511A001"
@@ -570,7 +572,7 @@ async def test_restore_sets_up_nothing_but_helpers(
         patches.setattr(io, "open", guarded_open)
         patches.setattr("builtins.open", guarded_open)
         for apply in (False, True):
-            report = await hass.async_add_executor_job(restore, apply)
+            report = await BackupManager(hass).async_executor(restore, apply)
             assert report.counts == {}
             lines = report.errors if apply else report.manual
             refused = [line for line in lines if "'Nachtlicht'" in line]

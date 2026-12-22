@@ -14,20 +14,203 @@ const LIST_LENGTH = 5;
 
 /** What a job is called while it runs, when it is done and when it failed. */
 const JOBS = {
-  create: ["Home Assistant wird gesichert", "Home Assistant ist gesichert", "Sichern fehlgeschlagen"],
-  compare: ["Wird verglichen", "Verglichen", "Vergleichen fehlgeschlagen"],
-  check: ["Wird geprüft", "Geprüft", "Prüfen fehlgeschlagen"],
-  restore: ["Wird wiederhergestellt", "Wiederhergestellt", "Wiederherstellen fehlgeschlagen"],
-  gateway_create: ["Gateway wird gesichert", "Gateway ist gesichert", "Sichern fehlgeschlagen"],
-  gateway_check: ["Geräte werden geprüft", "Geprüft", "Prüfen fehlgeschlagen"],
-  gateway_restore: ["Wird ins Gateway geschrieben", "Zurückgeschrieben", "Zurückschreiben fehlgeschlagen"],
+  create: ["Backing up Home Assistant", "Home Assistant is backed up", "Backup failed"],
+  compare: ["Comparing", "Compared", "Comparison failed"],
+  check: ["Checking", "Checked", "Check failed"],
+  restore: ["Restoring", "Restored", "Restore failed"],
+  gateway_create: ["Backing up the gateway", "The gateway is backed up", "Backup failed"],
+  gateway_check: ["Checking the devices", "Checked", "Check failed"],
+  gateway_restore: ["Writing to the gateway", "Written back", "Writing back failed"],
 };
 
 /** Parts of a Home Assistant backup that can be left out. */
 const PARTS = {
-  helpers: "Helfer",
-  configs: "Automationen, Skripte, Szenen",
+  helpers: "Helpers",
+  configs: "Automations, scripts, scenes",
   dashboards: "Dashboards",
+};
+
+/** German texts; the English ones are in the code. */
+const GERMAN = {
+  "Backing up Home Assistant": "Home Assistant wird gesichert",
+  "Home Assistant is backed up": "Home Assistant ist gesichert",
+  "Backup failed": "Sichern fehlgeschlagen",
+  "Comparing": "Wird verglichen",
+  "Compared": "Verglichen",
+  "Comparison failed": "Vergleichen fehlgeschlagen",
+  "Checking": "Wird geprüft",
+  "Checked": "Geprüft",
+  "Check failed": "Prüfen fehlgeschlagen",
+  "Restoring": "Wird wiederhergestellt",
+  "Restored": "Wiederhergestellt",
+  "Restore failed": "Wiederherstellen fehlgeschlagen",
+  "Backing up the gateway": "Gateway wird gesichert",
+  "The gateway is backed up": "Gateway ist gesichert",
+  "Checking the devices": "Geräte werden geprüft",
+  "Writing to the gateway": "Wird ins Gateway geschrieben",
+  "Written back": "Zurückgeschrieben",
+  "Writing back failed": "Zurückschreiben fehlgeschlagen",
+  "Helpers": "Helfer",
+  "Automations, scripts, scenes": "Automationen, Skripte, Szenen",
+  "Names, areas, helpers, automations and dashboards around your OPUS devices. You need it when the gateway was deleted or replaced in Home Assistant.":
+    "Namen, Bereiche, Helfer, Automationen und Dashboards rund um deine OPUS-Geräte. Brauchst du, wenn das Gateway in Home Assistant gelöscht oder getauscht wurde.",
+  "What the gateway knows about each device. You need it when a device was deleted there. Name, settings and buttons come back. You set room, heating calendar and repeater by hand.":
+    "Was das Gateway über jedes Gerät weiß. Brauchst du, wenn ein Gerät dort gelöscht wurde. Zurück kommen Name, Einstellungen und Taster. Raum, Heizkalender und Repeater stellst du von Hand ein.",
+  "It only appears while write access is on. After you add a gateway, it is off. You turn it on at the gateway under “Configure”. Your backups are kept.":
+    "Sie erscheint nur, solange der Schreibzugriff eingeschaltet ist. Nach dem Hinzufügen eines Gateways ist er aus. Du schaltest ihn beim Gateway unter „Konfigurieren“ ein. Deine Sicherungen bleiben erhalten.",
+  "The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.":
+    "Die Sicherung wird verschlüsselt. Heb das Passwort gut auf, ohne es lässt sie sich nicht mehr öffnen.",
+  "Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.":
+    "Ohne HTTPS geht das Passwort unverschlüsselt durch dein Netz. Nimm eins, das du sonst nirgends nutzt.",
+  "Turn on write access first: Settings > Devices & services > {title} > Configure.":
+    "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > {title} > Konfigurieren.",
+  "Stored in: {folder}": "Speicherort: {folder}",
+  "At least {number} characters, please.": "Bitte mindestens {number} Zeichen.",
+  "{gateway} connected": "{gateway} verbunden",
+  "{gateway} not connected": "{gateway} nicht verbunden",
+  "Last backup {when}": "Zuletzt {when}",
+  "Show all {number}": "Alle {number} anzeigen",
+  ", without {parts}": ", ohne {parts}",
+  " and ": " und ",
+  "{queries} without an answer, the rest is saved.": "{queries} ohne Antwort, der Rest ist gespeichert.",
+  "query": "Abfrage",
+  "queries": "Abfragen",
+  "{name} is missing on the gateway": "{name} fehlt am Gateway",
+  "{number} devices are missing on the gateway": "{number} Geräte fehlen am Gateway",
+  "Select {name}": "{name} auswählen",
+  "{name} is missing on the gateway. Learn the device in first.":
+    "{name} fehlt am Gateway. Lerne das Gerät zuerst an.",
+  "{devices} selected": "{devices} ausgewählt",
+  "device": "Gerät",
+  "devices": "Geräte",
+  "helper": "Helfer",
+  "helpers": "Helfer",
+  "automation or script": "Automation oder Skript",
+  "automations and scripts": "Automationen und Skripte",
+  "error": "Fehler",
+  "errors": "Fehler",
+  "setting": "Einstellung",
+  "settings": "Einstellungen",
+  "wireless button or sensor": "Funktaster oder Sensor",
+  "wireless buttons or sensors": "Funktaster oder Sensoren",
+  "Back": "Zurück",
+  "Password of the backup": "Passwort der Sicherung",
+  "Search for a device or room": "Gerät oder Raum suchen",
+  "Help": "Hilfe",
+  "Unknown error": "Unbekannter Fehler",
+  "Cancel": "Abbrechen",
+  "In short": "Kurz erklärt",
+  "Device deleted in the gateway?": "Gerät im Gateway gelöscht?",
+  "Learn it in again: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.":
+    "Neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken.",
+  "Learn it in again: start learn mode in the gateway, then press the learn button on the device.":
+    "Neu anlernen: Lernmodus im Gateway starten, dann die Lerntaste am Gerät drücken.",
+  "Open the gateway backup, select the device, check it and write it back.":
+    "Gateway-Sicherung öffnen, Gerät auswählen, prüfen und zurückschreiben.",
+  "Restore the Home Assistant backup.": "Home-Assistant-Sicherung wiederherstellen.",
+  "This only works with the same device, not with a replacement.":
+    "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.",
+  "Page gone?": "Seite weg?",
+  "Close": "Schließen",
+  "New password": "Neues Passwort",
+  "Repeat password": "Passwort wiederholen",
+  "Thorough backup": "Gründlich sichern",
+  "Queries every device by radio, including repeaters and heating calendars. Takes a few minutes.":
+    "Fragt jedes Gerät per Funk ab, auch Repeater und Heizkalender. Dauert einige Minuten.",
+  "Back up": "Sichern",
+  "The passwords do not match.": "Die Passwörter sind verschieden.",
+  "Back up gateway": "Gateway sichern",
+  "Restore now?": "Jetzt wiederherstellen?",
+  "Home Assistant will be changed as the check has shown.":
+    "Home Assistant wird so geändert, wie es die Prüfung gezeigt hat.",
+  "It is best to create a full Home Assistant backup first.":
+    "Leg vorher am besten ein volles Home-Assistant-Backup an.",
+  "Restore": "Wiederherstellen",
+  "Write to the gateway now?": "Jetzt ins Gateway schreiben?",
+  "The checked values go to these devices by radio. Wrong values can change how they behave.":
+    "Die geprüften Werte gehen per Funk an diese Geräte. Falsche Werte können ihr Verhalten ändern.",
+  "Write back": "Zurückschreiben",
+  "Delete the backup?": "Sicherung löschen?",
+  "This cannot be undone.": "Das lässt sich nicht rückgängig machen.",
+  "Delete": "Löschen",
+  "The file is too large.": "Die Datei ist zu groß.",
+  "The backup has been uploaded.": "Die Sicherung ist hochgeladen.",
+  "Home Assistant backup": "Home-Assistant-Sicherung",
+  "Gateway backup": "Gateway-Sicherung",
+  "This backup no longer exists.": "Diese Sicherung gibt es nicht mehr.",
+  "To the overview": "Zur Übersicht",
+  "No gateway set up": "Kein Gateway eingerichtet",
+  "Your backups are still here. Add the gateway again to use them.":
+    "Deine Sicherungen sind noch da. Füge das Gateway wieder hinzu, um sie zu nutzen.",
+  "Add gateway": "Gateway hinzufügen",
+  "Everything has been backed up once": "Alles einmal gesichert",
+  "Gateway not backed up yet": "Gateway noch nicht gesichert",
+  "Home Assistant not backed up yet": "Home Assistant noch nicht gesichert",
+  "Nothing backed up yet": "Noch nichts gesichert",
+  "Never backed up": "Noch nie gesichert",
+  "Devices, names, areas and labels are always included. Also:":
+    "Geräte, Namen, Bereiche und Labels sind immer dabei. Dazu:",
+  "Only what uses OPUS devices": "Nur was OPUS-Geräte nutzt",
+  "Back up now": "Jetzt sichern",
+  "Name, room, settings, button links and keys of every device.":
+    "Name, Raum, Einstellungen, Taster-Verknüpfungen und Schlüssel jedes Geräts.",
+  "Encrypted with your password. Nothing is changed on the gateway.":
+    "Mit deinem Passwort verschlüsselt. Am Gateway wird nichts geändert.",
+  "Backups": "Sicherungen",
+  "Upload": "Hochladen",
+  "Your backups will appear here.": "Hier erscheinen deine Sicherungen.",
+  "Encrypted": "Verschlüsselt",
+  "Download": "Herunterladen",
+  "Log": "Protokoll",
+  "Hide": "Ausblenden",
+  "View": "Ansehen",
+  "Not everything worked.": "Nicht alles hat geklappt.",
+  "Another job is running right now.": "Gerade läuft ein anderer Vorgang.",
+  "Check": "Prüfen",
+  "The check first shows you what would change. Nothing happens yet.":
+    "Prüfen zeigt dir zuerst, was sich ändern würde. Dabei passiert noch nichts.",
+  "Overwrite what exists": "Vorhandenes überschreiben",
+  "Off: what already exists stays as it is.": "Aus: Was es schon gibt, bleibt, wie es ist.",
+  "Only possible once the gateway is connected again.": "Geht erst, wenn das Gateway wieder verbunden ist.",
+  "Compare only": "Nur vergleichen",
+  "Bring back": "Zurückholen",
+  "What is in it": "Das ist drin",
+  "No differences from the backup.": "Keine Unterschiede zur Sicherung.",
+  "new": "neu",
+  "missing": "fehlt",
+  "changed": "geändert",
+  "This is different since the backup:": "Das ist seit der Sicherung anders:",
+  "This would change:": "Das würde sich ändern:",
+  "This was changed:": "Das wurde geändert:",
+  "There is nothing to change automatically.": "Automatisch gibt es nichts zu ändern.",
+  "No change was confirmed.": "Es wurde keine Änderung bestätigt.",
+  "There is nothing to change. “Compare only” shows the details.":
+    "Es gibt nichts zu ändern. Genaueres zeigt „Nur vergleichen“.",
+  "Nothing is missing. What exists stays as it is, even if it differs. “Compare only” shows the differences.":
+    "Es fehlt nichts. Vorhandenes bleibt, wie es ist, auch wenn es abweicht. Unterschiede zeigt „Nur vergleichen“.",
+  "What would come back runs:": "Was zurückgeholt würde, führt aus:",
+  "What came back runs:": "Das Zurückgeholte führt aus:",
+  "What exists would then point to other devices:": "Vorhandenes würde danach auf andere Geräte zeigen:",
+  "What exists now points to other devices:": "Vorhandenes zeigt jetzt auf andere Geräte:",
+  "You do this yourself:": "Das machst du selbst:",
+  "Select": "Auswählen",
+  "Bring back devices": "Geräte zurückholen",
+  "Open backup": "Sicherung öffnen",
+  "Open": "Öffnen",
+  "Learn in again first: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.":
+    "Erst neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken.",
+  "Learn in again first: start learn mode in the gateway, then press the learn button on the device.":
+    "Erst neu anlernen: Lernmodus im Gateway starten, dann die Lerntaste am Gerät drücken.",
+  "It is learned in": "Ist angelernt",
+  "The gateway is not answering right now. Check its power and network.":
+    "Das Gateway antwortet gerade nicht. Schau, ob es Strom und Netzwerk hat.",
+  "More about this backup": "Mehr zu dieser Sicherung",
+  "Select a device": "Gerät auswählen",
+  "This would be written:": "Das würde geschrieben:",
+  "Written and read back:": "Geschrieben und zurückgelesen:",
+  "Already matches the backup.": "Stimmt schon mit der Sicherung überein.",
+  "Today, {time}": "Heute, {time}",
+  "Yesterday, {time}": "Gestern, {time}",
 };
 
 const STYLE = `
@@ -182,21 +365,42 @@ const icon = (name) => el("ha-icon", { icon: name });
 const badge = (name, tone = "", small = false) =>
   el("span", { className: `badge ${tone}${small ? " small" : ""}` }, icon(name));
 
-/** "Heute, 08:36", "Gestern, 21:10" or "12. Dezember 2026, 07:00". */
-function when(value) {
-  const date = new Date(value);
-  const time = date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  const day = new Date();
-  if (date.toDateString() === day.toDateString()) return `Heute, ${time}`;
-  day.setDate(day.getDate() - 1);
-  if (date.toDateString() === day.toDateString()) return `Gestern, ${time}`;
-  return `${date.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" })}, ${time}`;
+/** Language of the page: German, or English for everyone else. */
+let german = false;
+let locale = {};
+
+const t = (text, values = {}) => ((german && GERMAN[text]) || text)
+  .replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
+
+const languageQuery = () => new URLSearchParams({ language: locale.language });
+
+/** Follow the 12 or 24 hour clock of the user's profile. */
+function hourCycle() {
+  const format = locale.time_format;
+  if (format === "12") return "h12";
+  if (format === "24") return "h23";
+  const language = format === "system" ? undefined : locale.language;
+  return new Intl.DateTimeFormat(language, { hour: "numeric" }).resolvedOptions().hour12 ? "h12" : "h23";
 }
 
-/** "heute" and "gestern" are lower case inside a sentence. */
-const inText = (text) => text.replace(/^(Heute|Gestern)/, (word) => word.toLowerCase());
+/** "Today, 08:36", "Yesterday, 21:10" or "December 12, 2026, 07:00". */
+function when(value) {
+  const date = new Date(value);
+  const language = german || /^en\b/.test(locale.language || "") ? locale.language : "en";
+  const cycle = hourCycle();
+  const time = date.toLocaleTimeString(language,
+    { hour: cycle === "h12" ? "numeric" : "2-digit", minute: "2-digit", hourCycle: cycle });
+  const day = new Date();
+  if (date.toDateString() === day.toDateString()) return t("Today, {time}", { time });
+  day.setDate(day.getDate() - 1);
+  if (date.toDateString() === day.toDateString()) return t("Yesterday, {time}", { time });
+  return `${date.toLocaleDateString(language, { day: "numeric", month: "long", year: "numeric" })}, ${time}`;
+}
 
-const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
+/** "today" and "yesterday" are lower case inside a sentence. */
+const inText = (text) => text.replace(/^(Today|Yesterday|Heute|Gestern)/, (word) => word.toLowerCase());
+
+const count = (number, one, many) => `${number} ${t(number === 1 ? one : many)}`;
 
 class OpusBackupPanel extends HTMLElement {
   constructor() {
@@ -224,7 +428,22 @@ class OpusBackupPanel extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
+    this._setLocale(hass);
     if (this.isConnected) this._connect();
+  }
+
+  /** Show the page in the user's language, also when it changes. */
+  _setLocale(hass) {
+    const next = { language: hass.locale?.language || hass.language || "en", time_format: hass.locale?.time_format };
+    if (next.language === locale.language && next.time_format === locale.time_format) return;
+    locale = next;
+    german = /^de\b/i.test(locale.language);
+    if (!this._main) return;
+    // Titles inside a backup come from Home Assistant in the old language.
+    this._contents = null;
+    this.shadowRoot.replaceChildren();
+    this._build();
+    if (this._connection) this._refresh();
   }
 
   set narrow(narrow) {
@@ -262,7 +481,7 @@ class OpusBackupPanel extends HTMLElement {
     this._menu = document.createElement("ha-menu-button");
     this._menu.hass = this._hass;
     this._menu.narrow = this._narrow;
-    this._back = this._iconButton("mdi:arrow-left", "Zurück", () => this._go());
+    this._back = this._iconButton("mdi:arrow-left", t("Back"), () => this._go());
     this._heading = el("div", { className: "title" }, TITLE);
     this._main = el("main");
     this._dialog = el("dialog");
@@ -271,17 +490,17 @@ class OpusBackupPanel extends HTMLElement {
     // Password and search fields are reused, so rendering does not lose what
     // is being typed. Only the password of an opened gateway backup is kept,
     // in memory, until it is closed.
-    this._openField = this._passwordField("Passwort der Sicherung");
+    this._openField = this._passwordField(t("Password of the backup"));
     this._openField.addEventListener("keydown", (event) => { if (event.key === "Enter") this._open(); });
-    this._search = el("input", { type: "search", placeholder: "Gerät oder Raum suchen",
+    this._search = el("input", { type: "search", placeholder: t("Search for a device or room"),
       oninput: () => this._filter() });
-    this._search.setAttribute("aria-label", "Gerät oder Raum suchen");
+    this._search.setAttribute("aria-label", t("Search for a device or room"));
     this._file = el("input", { type: "file", accept: ".json,.ogwp", hidden: true,
       onchange: () => this._upload() });
     this.shadowRoot.append(
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, this._back, this._heading,
-        this._iconButton("mdi:help-circle-outline", "Hilfe", () => this._help())),
+        this._iconButton("mdi:help-circle-outline", t("Help"), () => this._help())),
       this._main,
       this._dialog,
       this._file,
@@ -307,7 +526,8 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _ws(command, data = {}) {
-    return this._hass.connection.sendMessagePromise({ type: `${PREFIX}/${command}`, ...data });
+    return this._hass.connection.sendMessagePromise(
+      { type: `${PREFIX}/${command}`, language: locale.language, ...data });
   }
 
   _navigate(path) {
@@ -340,7 +560,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _fail(err) {
-    this._message = { tone: "bad", text: (err && err.message) || "Unbekannter Fehler" };
+    this._message = { tone: "bad", text: (err && err.message) || t("Unknown error") };
     this._render();
   }
 
@@ -376,51 +596,46 @@ class OpusBackupPanel extends HTMLElement {
 
   _confirm(title, lines, label, action, danger = false) {
     this._show(title, lines.map((line) => el("p", {}, line)),
-      this._button("Abbrechen", () => this._dialog.close(), { plain: true }),
+      this._button(t("Cancel"), () => this._dialog.close(), { plain: true }),
       this._button(label, () => { this._dialog.close(); action(); }, { primary: !danger, danger }));
   }
 
   _help() {
     const learn = this._info?.gateways.some((gateway) => gateway.learn_mode);
-    this._show("Kurz erklärt", [
+    this._show(t("In short"), [
       el("div", { className: "tight" }, el("h3", {}, "Home Assistant"),
-        el("p", { className: "muted" }, "Namen, Bereiche, Helfer, Automationen und Dashboards rund um deine OPUS-Geräte. " +
-          "Brauchst du, wenn das Gateway in Home Assistant gelöscht oder getauscht wurde.")),
+        el("p", { className: "muted" }, t("Names, areas, helpers, automations and dashboards around your OPUS devices. You need it when the gateway was deleted or replaced in Home Assistant."))),
       el("div", { className: "tight" }, el("h3", {}, "Gateway"),
-        el("p", { className: "muted" }, "Was das Gateway über jedes Gerät weiß. Brauchst du, wenn ein Gerät dort " +
-          "gelöscht wurde. Zurück kommen Name, Einstellungen und Taster. Raum, Heizkalender und Repeater " +
-          "stellst du von Hand ein.")),
-      el("div", { className: "tight" }, el("h3", {}, "Gerät im Gateway gelöscht?"),
+        el("p", { className: "muted" }, t("What the gateway knows about each device. You need it when a device was deleted there. Name, settings and buttons come back. You set room, heating calendar and repeater by hand."))),
+      el("div", { className: "tight" }, el("h3", {}, t("Device deleted in the gateway?")),
         el("ol", { className: "muted" },
           el("li", {}, learn
-            ? "Neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken."
-            : "Neu anlernen: Lernmodus im Gateway starten, dann die Lerntaste am Gerät drücken."),
-          el("li", {}, "Gateway-Sicherung öffnen, Gerät auswählen, prüfen und zurückschreiben."),
-          el("li", {}, "Home-Assistant-Sicherung wiederherstellen.")),
-        el("p", { className: "muted" }, "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.")),
-      el("div", { className: "tight" }, el("h3", {}, "Seite weg?"),
-        el("p", { className: "muted" }, "Sie erscheint nur, solange der Schreibzugriff eingeschaltet ist. Nach dem " +
-          "Hinzufügen eines Gateways ist er aus. Du schaltest ihn beim Gateway unter „Konfigurieren“ ein. " +
-          "Deine Sicherungen bleiben erhalten.")),
-      this._info && el("p", { className: "muted" }, `Speicherort: ${this._info.folder}`),
-    ], this._button("Schließen", () => this._dialog.close(), { primary: true }));
+            ? t("Learn it in again: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.")
+            : t("Learn it in again: start learn mode in the gateway, then press the learn button on the device.")),
+          el("li", {}, t("Open the gateway backup, select the device, check it and write it back.")),
+          el("li", {}, t("Restore the Home Assistant backup."))),
+        el("p", { className: "muted" }, t("This only works with the same device, not with a replacement."))),
+      el("div", { className: "tight" }, el("h3", {}, t("Page gone?")),
+        el("p", { className: "muted" }, t("It only appears while write access is on. After you add a gateway, it is off. You turn it on at the gateway under “Configure”. Your backups are kept."))),
+      this._info && el("p", { className: "muted" }, t("Stored in: {folder}", { folder: this._info.folder })),
+    ], this._button(t("Close"), () => this._dialog.close(), { primary: true }));
   }
 
   _gatewayDialog() {
-    const first = this._passwordField("Neues Passwort", "new-password");
-    const second = this._passwordField("Passwort wiederholen", "new-password");
-    const radio = this._switch("Gründlich sichern",
-      "Fragt jedes Gerät per Funk ab, auch Repeater und Heizkalender. Dauert einige Minuten.", false);
+    const first = this._passwordField(t("New password"), "new-password");
+    const second = this._passwordField(t("Repeat password"), "new-password");
+    const radio = this._switch(t("Thorough backup"),
+      t("Queries every device by radio, including repeaters and heating calendars. Takes a few minutes."), false);
     const gateways = this._loaded;
     const target = this._gatewaySelect(gateways[0].entry_id, () => {});
     const error = el("div", { className: "note bad", role: "alert", hidden: true }, icon(ICONS.bad), el("div"));
     const complain = (text) => { error.lastChild.textContent = text; error.hidden = false; };
-    const save = this._button("Sichern", async () => {
+    const save = this._button(t("Back up"), async () => {
       const password = first.value;
       if (password.length < this._info.min_password_length) {
-        return complain(`Bitte mindestens ${this._info.min_password_length} Zeichen.`);
+        return complain(t("At least {number} characters, please.", { number: this._info.min_password_length }));
       }
-      if (password !== second.value) return complain("Die Passwörter sind verschieden.");
+      if (password !== second.value) return complain(t("The passwords do not match."));
       save.disabled = true;
       try {
         await this._ws("gateway_create", { entry_id: target ? target.value : gateways[0].entry_id,
@@ -429,19 +644,17 @@ class OpusBackupPanel extends HTMLElement {
         this._dialog.close();
       } catch (err) {
         save.disabled = false;
-        complain(err.message || "Unbekannter Fehler");
+        complain(err.message || t("Unknown error"));
       }
       return undefined;
     }, { primary: true });
-    this._show("Gateway sichern", [
+    this._show(t("Back up gateway"), [
       target,
-      el("p", { className: "muted" }, "Die Sicherung wird verschlüsselt. Heb das Passwort gut auf, ohne es " +
-        "lässt sie sich nicht mehr öffnen."),
+      el("p", { className: "muted" }, t("The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.")),
       first, second,
-      !window.isSecureContext && this._note("warn", "Ohne HTTPS geht das Passwort unverschlüsselt durch dein Netz. " +
-        "Nimm eins, das du sonst nirgends nutzt."),
+      !window.isSecureContext && this._note("warn", t("Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.")),
       radio, error,
-    ], this._button("Abbrechen", () => this._dialog.close(), { plain: true }), save);
+    ], this._button(t("Cancel"), () => this._dialog.close(), { plain: true }), save);
     first.focus();
   }
 
@@ -452,10 +665,10 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _restore(job) {
-    this._confirm("Jetzt wiederherstellen?", [
-      "Home Assistant wird so geändert, wie es die Prüfung gezeigt hat.",
-      "Leg vorher am besten ein volles Home-Assistant-Backup an.",
-    ], "Wiederherstellen", () => this._run(() => this._ws("restore",
+    this._confirm(t("Restore now?"), [
+      t("Home Assistant will be changed as the check has shown."),
+      t("It is best to create a full Home Assistant backup first."),
+    ], t("Restore"), () => this._run(() => this._ws("restore",
       { backup_id: job.backup_id, apply: true, overwrite: job.result.overwrite, check_id: job.id })));
   }
 
@@ -517,15 +730,15 @@ class OpusBackupPanel extends HTMLElement {
 
   _gatewayRestore(job) {
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
-    this._confirm("Jetzt ins Gateway schreiben?", [names.join(", "),
-      "Die geprüften Werte gehen per Funk an diese Geräte. Falsche Werte können ihr Verhalten ändern."],
-    "Zurückschreiben", () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
+    this._confirm(t("Write to the gateway now?"), [names.join(", "),
+      t("The checked values go to these devices by radio. Wrong values can change how they behave.")],
+    t("Write back"), () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
   }
 
   _download(id) {
     this._run(async () => {
       const signed = await this._hass.connection.sendMessagePromise(
-        { type: "auth/sign_path", path: `${VIEW_URL}/${id}`, expires: 30 });
+        { type: "auth/sign_path", path: `${VIEW_URL}/${id}?${languageQuery()}`, expires: 30 });
       const link = el("a", { href: signed.path, download: "" });
       this.shadowRoot.append(link);
       link.click();
@@ -534,8 +747,8 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _delete(backup) {
-    this._confirm("Sicherung löschen?", [`${this._name(backup)}, ${inText(when(backup.stored_at))}`,
-      "Das lässt sich nicht rückgängig machen."], "Löschen", () => this._run(async () => {
+    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(when(backup.stored_at))}`,
+      t("This cannot be undone.")], t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
       if (this._selected === backup.id) this._go();
       await this._refresh();
@@ -547,11 +760,11 @@ class OpusBackupPanel extends HTMLElement {
     this._file.value = "";
     if (!file) return;
     this._run(async () => {
-      if (file.size > MAX_UPLOAD) throw new Error("Die Datei ist zu groß.");
-      const response = await this._hass.fetchWithAuth(VIEW_URL, { method: "POST", body: file });
+      if (file.size > MAX_UPLOAD) throw new Error(t("The file is too large."));
+      const response = await this._hass.fetchWithAuth(`${VIEW_URL}?${languageQuery()}`, { method: "POST", body: file });
       const answer = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(answer.message || `HTTP ${response.status}`);
-      this._message = { tone: "good", text: "Die Sicherung ist hochgeladen." };
+      this._message = { tone: "good", text: t("The backup has been uploaded.") };
       await this._refresh();
     });
   }
@@ -623,13 +836,13 @@ class OpusBackupPanel extends HTMLElement {
     const backup = this._info && this._selected ? this._backup : null;
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
-    this._heading.textContent = !backup ? TITLE : backup.kind === "ha" ? "Home-Assistant-Sicherung" : "Gateway-Sicherung";
+    this._heading.textContent = !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
       else if (!backup) {
-        parts.push(this._note("warn", "Diese Sicherung gibt es nicht mehr."),
-          el("div", {}, this._button("Zur Übersicht", () => this._go(), { primary: true })));
+        parts.push(this._note("warn", t("This backup no longer exists.")),
+          el("div", {}, this._button(t("To the overview"), () => this._go(), { primary: true })));
       } else parts.push(...this._detail(backup));
     }
     this._main.replaceChildren(...parts.filter(Boolean));
@@ -655,29 +868,29 @@ class OpusBackupPanel extends HTMLElement {
     if (!gateways.length) {
       return el("div", { className: "card stack" },
         el("div", { className: "head" }, badge("mdi:lan-disconnect", "warn"), el("div", { className: "tight" },
-          el("h1", {}, "Kein Gateway eingerichtet"),
-          el("p", { className: "muted" }, "Deine Sicherungen sind noch da. Füge das Gateway wieder hinzu, um sie zu nutzen."))),
-        el("div", {}, this._button("Gateway hinzufügen", () => this._navigate("/config/integrations/dashboard"),
+          el("h1", {}, t("No gateway set up")),
+          el("p", { className: "muted" }, t("Your backups are still here. Add the gateway again to use them.")))),
+        el("div", {}, this._button(t("Add gateway"), () => this._navigate("/config/integrations/dashboard"),
           { primary: true, name: "mdi:plus" })));
     }
-    const title = ha && gateway ? "Alles einmal gesichert" : ha ? "Gateway noch nicht gesichert"
-      : gateway ? "Home Assistant noch nicht gesichert" : "Noch nichts gesichert";
+    const title = ha && gateway ? t("Everything has been backed up once") : ha ? t("Gateway not backed up yet")
+      : gateway ? t("Home Assistant not backed up yet") : t("Nothing backed up yet");
     return el("div", { className: "head" },
       badge(ha && gateway ? "mdi:shield-check" : "mdi:shield-alert", ha && gateway ? "good" : "warn"),
       el("div", { className: "tight" }, el("h1", {}, title),
         ...gateways.map((g) => el("p", { className: "muted" }, el("span", { className: `dot${g.loaded ? "" : " off"}` }),
-          `${g.title} ${g.loaded ? "verbunden" : "nicht verbunden"}`))));
+          t(g.loaded ? "{gateway} connected" : "{gateway} not connected", { gateway: g.title })))));
   }
 
   _last(date) {
-    return el("p", { className: "muted" }, date ? `Zuletzt ${inText(when(date))}` : "Noch nie gesichert");
+    return el("p", { className: "muted" }, date ? t("Last backup {when}", { when: inText(when(date)) }) : t("Never backed up"));
   }
 
   _haCard(last) {
     return el("section", { className: "card" },
       el("div", { className: "head" }, badge("mdi:home-assistant"),
         el("div", { className: "tight" }, el("h2", {}, "Home Assistant"), this._last(last))),
-      el("p", {}, "Geräte, Namen, Bereiche und Labels sind immer dabei. Dazu:"),
+      el("p", {}, t("Devices, names, areas and labels are always included. Also:")),
       el("div", { className: "row" }, ...Object.entries(PARTS).map(([key, title]) => {
         const on = !this._skip.has(key);
         const chip = el("button", { type: "button", className: "chip", disabled: this._busy, onclick: () => {
@@ -685,14 +898,14 @@ class OpusBackupPanel extends HTMLElement {
           else this._skip.delete(key);
           this._render();
           this.shadowRoot.querySelector(`[data-part=${key}]`)?.focus();
-        } }, icon(on ? "mdi:check" : "mdi:plus"), title);
+        } }, icon(on ? "mdi:check" : "mdi:plus"), t(title));
         chip.dataset.part = key;
         chip.setAttribute("aria-pressed", String(on));
         return chip;
       })),
-      this._switch("Nur was OPUS-Geräte nutzt", null, this._onlyOpus,
+      this._switch(t("Only what uses OPUS devices"), null, this._onlyOpus,
         (checked) => { this._onlyOpus = checked; }, this._busy),
-      el("div", { className: "push" }, this._button("Jetzt sichern", () => this._create(),
+      el("div", { className: "push" }, this._button(t("Back up now"), () => this._create(),
         { primary: true, disabled: this._busy, name: "mdi:content-save" })));
   }
 
@@ -700,9 +913,9 @@ class OpusBackupPanel extends HTMLElement {
     return el("section", { className: "card" },
       el("div", { className: "head" }, badge("mdi:router-wireless"),
         el("div", { className: "tight" }, el("h2", {}, "Gateway"), this._last(last))),
-      el("p", {}, "Name, Raum, Einstellungen, Taster-Verknüpfungen und Schlüssel jedes Geräts."),
-      el("p", { className: "muted" }, "Mit deinem Passwort verschlüsselt. Am Gateway wird nichts geändert."),
-      el("div", { className: "push" }, this._button("Gateway sichern", () => this._gatewayDialog(),
+      el("p", {}, t("Name, room, settings, button links and keys of every device.")),
+      el("p", { className: "muted" }, t("Encrypted with your password. Nothing is changed on the gateway.")),
+      el("div", { className: "push" }, this._button(t("Back up gateway"), () => this._gatewayDialog(),
         { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
 
@@ -710,21 +923,21 @@ class OpusBackupPanel extends HTMLElement {
     const { backups } = this._info;
     const shown = this._showAll ? backups : backups.slice(0, LIST_LENGTH);
     return el("section", { className: "card stack" },
-      el("div", { className: "head" }, el("h2", { style: "flex: 1" }, "Sicherungen"),
-        this._button("Hochladen", () => this._file.click(), { disabled: this._busy, name: "mdi:upload" })),
+      el("div", { className: "head" }, el("h2", { style: "flex: 1" }, t("Backups")),
+        this._button(t("Upload"), () => this._file.click(), { disabled: this._busy, name: "mdi:upload" })),
       backups.length ? el("div", { className: "list" }, ...shown.map((backup) => this._item(backup)))
-        : el("p", { className: "muted" }, "Hier erscheinen deine Sicherungen."),
-      backups.length > shown.length && el("div", {}, this._button(`Alle ${backups.length} anzeigen`,
+        : el("p", { className: "muted" }, t("Your backups will appear here.")),
+      backups.length > shown.length && el("div", {}, this._button(t("Show all {number}", { number: backups.length }),
         () => { this._showAll = true; this._render(); }, { plain: true })));
   }
 
   _summary(backup) {
     if (backup.error) return backup.error;
-    if (backup.kind !== "ha") return "Verschlüsselt";
+    if (backup.kind !== "ha") return t("Encrypted");
     const { devices, helpers, configs } = backup.counts;
-    const left = backup.skipped.length ? `, ohne ${backup.skipped.map((key) => PARTS[key] || key).join(" und ")}` : "";
-    return `${count(devices, "Gerät", "Geräte")}, ${count(helpers, "Helfer", "Helfer")}, ` +
-      `${count(configs, "Automation oder Skript", "Automationen und Skripte")}${left}`;
+    const left = backup.skipped.length ? t(", without {parts}", { parts: backup.skipped.map((key) => t(PARTS[key] || key)).join(t(" and ")) }) : "";
+    return `${count(devices, "device", "devices")}, ${count(helpers, "helper", "helpers")}, ` +
+      `${count(configs, "automation or script", "automations and scripts")}${left}`;
   }
 
   _item(backup) {
@@ -733,8 +946,8 @@ class OpusBackupPanel extends HTMLElement {
         badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(when(backup.stored_at))}`),
           el("span", { className: "muted" }, this._summary(backup)))),
-      this._iconButton("mdi:download", "Herunterladen", () => this._download(backup.id)),
-      this._iconButton("mdi:delete-outline", "Löschen", () => this._delete(backup), this._busy));
+      this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
+      this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
   }
 
   // -- jobs -----------------------------------------------------------------
@@ -742,12 +955,12 @@ class OpusBackupPanel extends HTMLElement {
   _log(job) {
     if (!this._lines.length) return null;
     if (job.state === "failed") this._unfolded.add(`log-${job.id}`);
-    return this._fold(`log-${job.id}`, "Protokoll", el("pre", { tabIndex: 0 }, this._lines.join("\n").trim()));
+    return this._fold(`log-${job.id}`, t("Log"), el("pre", { tabIndex: 0 }, this._lines.join("\n").trim()));
   }
 
   _jobHead(job, tone, name, text, ...actions) {
     const [running, done, failed] = JOBS[job.kind] || [job.kind, job.kind, job.kind];
-    const title = { running, done, failed }[job.state];
+    const title = t({ running, done, failed }[job.state]);
     return el("div", { className: "head" }, badge(name, tone, true),
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
   }
@@ -765,18 +978,18 @@ class OpusBackupPanel extends HTMLElement {
   _homeJob() {
     const job = this._job;
     if (!job || job.id === this._closedJob) return null;
-    const close = this._iconButton("mdi:close", "Ausblenden", () => { this._closedJob = job.id; this._render(); });
+    const close = this._iconButton("mdi:close", t("Hide"), () => { this._closedJob = job.id; this._render(); });
     const known = this._info.backups.some((backup) => backup.id === job.backup_id);
-    const view = known && this._button("Ansehen", () => this._go(job.backup_id));
+    const view = known && this._button(t("View"), () => this._go(job.backup_id));
     let parts = this._jobState(job, view, close);
     if (!parts && job.kind === "gateway_create" && job.result.errors) {
       parts = [this._jobHead(job, "warn", "mdi:alert",
-        `${count(job.result.errors, "Abfrage", "Abfragen")} ohne Antwort, der Rest ist gespeichert.`, close), this._log(job)];
+        t("{queries} without an answer, the rest is saved.", { queries: count(job.result.errors, "query", "queries") }), close), this._log(job)];
     }
     if (!parts && job.kind === "gateway_restore") {
       const wrong = job.result.missing.length > 0 || job.result.devices.some((device) => device.errors.length);
       parts = [this._jobHead(job, wrong ? "warn" : "good", wrong ? "mdi:alert" : "mdi:check",
-        wrong ? "Nicht alles hat geklappt." : null, close), ...this._gatewayResult(job), this._log(job)];
+        wrong ? t("Not everything worked.") : null, close), ...this._gatewayResult(job), this._log(job)];
     }
     parts = parts || [this._jobHead(job, "good", "mdi:check", null, view, close), !known && this._log(job)];
     return el("section", { className: "card stack" }, ...parts);
@@ -794,10 +1007,10 @@ class OpusBackupPanel extends HTMLElement {
       badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless"),
       el("div", { className: "tight" }, el("h1", {}, when(backup.stored_at)),
         el("p", { className: "muted" }, this._summary(backup))),
-      this._iconButton("mdi:download", "Herunterladen", () => this._download(backup.id)),
-      this._iconButton("mdi:delete-outline", "Löschen", () => this._delete(backup), this._busy));
+      this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
+      this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
     if (backup.error) return [head, this._note("bad", backup.error)];
-    const other = this._busy && !own && this._note("info", "Gerade läuft ein anderer Vorgang.");
+    const other = this._busy && !own && this._note("info", t("Another job is running right now."));
     const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again);
     return [head, other, ...rest];
   }
@@ -805,32 +1018,32 @@ class OpusBackupPanel extends HTMLElement {
   _haDetail(backup, job, again) {
     const connected = this._loaded.length > 0;
     const step = !job || job.kind === "compare" ? 0 : job.kind === "check" ? (job.state === "done" ? 1 : 0) : 2;
-    const parts = [this._steps(["Prüfen", "Ansehen", "Wiederherstellen"], step)];
+    const parts = [this._steps([t("Check"), t("View"), t("Restore")], step)];
     if (job) {
       parts.push(...(this._jobState(job) || this._haResult(job)));
       if (job.state !== "running") {
         const pending = job.kind === "check" && job.state === "done" && Object.keys(job.result.counts).length > 0;
         parts.push(el("div", { className: "row" },
-          pending && this._button("Wiederherstellen", () => this._restore(job),
+          pending && this._button(t("Restore"), () => this._restore(job),
             { primary: true, disabled: this._busy || !connected, name: "mdi:backup-restore" }),
-          this._button("Schließen", again, { plain: pending })));
+          this._button(t("Close"), again, { plain: pending })));
       }
     } else {
       const start = (command, data) => () => this._run(() => this._ws(command, { backup_id: backup.id, ...data }));
       parts.push(
-        el("p", {}, "Prüfen zeigt dir zuerst, was sich ändern würde. Dabei passiert noch nichts."),
-        this._switch("Vorhandenes überschreiben", "Aus: Was es schon gibt, bleibt, wie es ist.", this._overwrite,
+        el("p", {}, t("The check first shows you what would change. Nothing happens yet.")),
+        this._switch(t("Overwrite what exists"), t("Off: what already exists stays as it is."), this._overwrite,
           (checked) => { this._overwrite = checked; }, this._busy),
-        !connected && this._note("warn", "Geht erst, wenn das Gateway wieder verbunden ist."),
+        !connected && this._note("warn", t("Only possible once the gateway is connected again.")),
         el("div", { className: "row" },
-          this._button("Prüfen", () => start("restore", { apply: false, overwrite: this._overwrite })(),
+          this._button(t("Check"), () => start("restore", { apply: false, overwrite: this._overwrite })(),
             { primary: true, disabled: this._busy || !connected, name: "mdi:magnify" }),
-          this._button("Nur vergleichen", start("compare", {}), { disabled: this._busy || !connected, name: "mdi:compare" })));
+          this._button(t("Compare only"), start("compare", {}), { disabled: this._busy || !connected, name: "mdi:compare" })));
     }
     const contents = Object.entries(this._contents || {}).filter(([, items]) => items.length);
     return [
-      el("section", { className: "card stack" }, el("h2", {}, "Zurückholen"), ...parts),
-      contents.length > 0 && el("section", { className: "card" }, el("h2", {}, "Das ist drin"),
+      el("section", { className: "card stack" }, el("h2", {}, t("Bring back")), ...parts),
+      contents.length > 0 && el("section", { className: "card" }, el("h2", {}, t("What is in it")),
         ...contents.map(([title, items]) => this._fold(`in-${title}`, `${title} (${items.length})`,
           el("ul", {}, ...items.map((item) => el("li", {}, item)))))),
     ];
@@ -839,10 +1052,10 @@ class OpusBackupPanel extends HTMLElement {
   _haResult(job) {
     if (job.kind === "compare") {
       const sections = Object.entries(job.result.sections);
-      if (!sections.length) return [this._note("good", "Keine Unterschiede zur Sicherung."), this._log(job)];
-      const marks = { "+": "neu", "-": "fehlt", "~": "geändert" };
+      if (!sections.length) return [this._note("good", t("No differences from the backup.")), this._log(job)];
+      const marks = { "+": t("new"), "-": t("missing"), "~": t("changed") };
       return [
-        el("p", {}, "Das ist seit der Sicherung anders:"),
+        el("p", {}, t("This is different since the backup:")),
         el("div", {}, ...sections.map(([title, lines]) => this._fold(`diff-${title}`, `${title} (${lines.length})`,
           el("ul", { className: "lines" }, ...lines.map((line) => {
             const mark = marks[line.trimStart()[0]];
@@ -855,29 +1068,29 @@ class OpusBackupPanel extends HTMLElement {
     const kinds = Object.entries(counts);
     const check = job.kind === "check";
     return [
-      errors.length > 0 && this._note("bad", `${count(errors.length, "Fehler", "Fehler")}:`,
+      errors.length > 0 && this._note("bad", `${count(errors.length, "error", "errors")}:`,
         el("ul", {}, ...errors.map((line) => el("li", {}, line)))),
-      kinds.length ? el("p", {}, check ? "Das würde sich ändern:" : "Das wurde geändert:")
+      kinds.length ? el("p", {}, check ? t("This would change:") : t("This was changed:"))
         // What is left to do by hand means Home Assistant does not match the backup yet.
-        : manual.length ? el("p", {}, check ? "Automatisch gibt es nichts zu ändern." : "Es wurde keine Änderung bestätigt.")
-        : !errors.length && this._note("good", job.result.overwrite ? "Es gibt nichts zu ändern. Genaueres zeigt „Nur vergleichen“."
-          : "Es fehlt nichts. Vorhandenes bleibt, wie es ist, auch wenn es abweicht. Unterschiede zeigt „Nur vergleichen“."),
+        : manual.length ? el("p", {}, check ? t("There is nothing to change automatically.") : t("No change was confirmed."))
+        : !errors.length && this._note("good", job.result.overwrite ? t("There is nothing to change. “Compare only” shows the details.")
+          : t("Nothing is missing. What exists stays as it is, even if it differs. “Compare only” shows the differences.")),
       kinds.length > 0 && el("ul", { className: "lines" },
         ...kinds.map(([kind, number]) => el("li", {}, el("b", {}, String(number)), el("span", {}, kind)))),
       actions.length > 0 && this._note("warn", el("strong", {},
-        check ? "Was zurückgeholt würde, führt aus:" : "Das Zurückgeholte führt aus:"),
+        check ? t("What would come back runs:") : t("What came back runs:")),
         el("ul", { style: "padding-left: 18px" }, ...actions.map((line) => el("li", {}, line)))),
       references.length > 0 && this._note("warn", el("strong", {},
-        check ? "Vorhandenes würde danach auf andere Geräte zeigen:" : "Vorhandenes zeigt jetzt auf andere Geräte:"),
+        check ? t("What exists would then point to other devices:") : t("What exists now points to other devices:")),
         el("ul", { style: "padding-left: 18px" }, ...references.map((line) => el("li", {}, line)))),
-      manual.length > 0 && this._note("warn", el("strong", {}, "Das machst du selbst:"),
+      manual.length > 0 && this._note("warn", el("strong", {}, t("You do this yourself:")),
         el("ul", { style: "padding-left: 18px" }, ...manual.map((line) => el("li", {}, line)))),
       this._log(job)];
   }
 
   _gatewayDetail(job, again) {
     const step = !job ? 0 : job.kind === "gateway_check" ? 1 : 2;
-    const steps = this._steps(["Auswählen", "Prüfen", "Zurückschreiben"], step);
+    const steps = this._steps([t("Select"), t("Check"), t("Write back")], step);
     if (job && job.kind !== "gateway_create") {
       const parts = this._jobState(job) || [...this._gatewayResult(job), this._log(job)];
       if (job.state !== "running") {
@@ -885,20 +1098,19 @@ class OpusBackupPanel extends HTMLElement {
         const pending = job.kind === "gateway_check" && job.state === "done" &&
           job.result.devices.some((device) => device.changes.length);
         if (pending && gateway && !gateway.writes_allowed) {
-          parts.push(this._note("warn", "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > " +
-            `${TITLE} > Konfigurieren.`));
+          parts.push(this._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure.", { title: TITLE })));
         }
         parts.push(el("div", { className: "row" },
-          pending && this._button("Zurückschreiben", () => this._gatewayRestore(job), { primary: true, name: "mdi:upload-network",
+          pending && this._button(t("Write back"), () => this._gatewayRestore(job), { primary: true, name: "mdi:upload-network",
             disabled: this._busy || !gateway || !gateway.loaded || !gateway.writes_allowed }),
-          this._button("Schließen", again, { plain: pending })));
+          this._button(t("Close"), again, { plain: pending })));
       }
-      return [el("section", { className: "card stack" }, el("h2", {}, "Geräte zurückholen"), steps, ...parts)];
+      return [el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps, ...parts)];
     }
     if (!this._opened) {
-      return [el("section", { className: "card stack" }, el("h2", {}, "Sicherung öffnen"),
+      return [el("section", { className: "card stack" }, el("h2", {}, t("Open backup")),
         el("div", { className: "row" }, el("div", { className: "field" }, this._openField),
-          this._button("Öffnen", () => this._open(), { primary: true, name: "mdi:lock-open-variant" })))];
+          this._button(t("Open"), () => this._open(), { primary: true, name: "mdi:lock-open-variant" })))];
     }
     return this._devices(steps);
   }
@@ -908,7 +1120,7 @@ class OpusBackupPanel extends HTMLElement {
     const missing = this._missing();
     const learn = this._info.gateways.find((gateway) => gateway.entry_id === this._target)?.learn_mode;
     this._chosenText = el("span", {});
-    this._checkButton = this._button("Prüfen", () => this._run(() => this._ws("gateway_check", {
+    this._checkButton = this._button(t("Check"), () => this._run(() => this._ws("gateway_check", {
       backup_id: this._selected, entry_id: this._target, password: this._password, devices: [...this._chosen] })),
     { primary: true, name: "mdi:magnify" });
     this._rows = [...missing, ...devices.filter((device) => !missing.includes(device))]
@@ -917,21 +1129,21 @@ class OpusBackupPanel extends HTMLElement {
       missing.length > 0 && el("section", { className: "card stack" },
         el("div", { className: "head" }, badge("mdi:access-point-plus", "warn"),
           el("div", { className: "tight" },
-            el("h2", {}, missing.length === 1 ? `${missing[0].name || missing[0].id} fehlt am Gateway`
-              : `${missing.length} Geräte fehlen am Gateway`),
+            el("h2", {}, missing.length === 1 ? t("{name} is missing on the gateway", { name: missing[0].name || missing[0].id })
+              : t("{number} devices are missing on the gateway", { number: missing.length })),
             el("p", { className: "muted" }, learn
-              ? "Erst neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken."
-              : "Erst neu anlernen: Lernmodus im Gateway starten, dann die Lerntaste am Gerät drücken."))),
-        el("div", {}, this._button("Ist angelernt", () => this._run(() => this._load(this._selected, this._password)),
+              ? t("Learn in again first: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.")
+              : t("Learn in again first: start learn mode in the gateway, then press the learn button on the device.")))),
+        el("div", {}, this._button(t("It is learned in"), () => this._run(() => this._load(this._selected, this._password)),
           { disabled: this._busy, name: "mdi:refresh" }))),
-      el("section", { className: "card stack" }, el("h2", {}, "Geräte zurückholen"), steps,
-        !this._target && this._note("warn", "Geht erst, wenn das Gateway wieder verbunden ist."),
+      el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
+        !this._target && this._note("warn", t("Only possible once the gateway is connected again.")),
         this._target && this._opened.unreachable.includes(this._target) &&
-          this._note("warn", "Das Gateway antwortet gerade nicht. Schau, ob es Strom und Netzwerk hat."),
+          this._note("warn", t("The gateway is not answering right now. Check its power and network.")),
         this._gatewaySelect(this._target, (value) => { this._target = value; this._chosen.clear(); this._render(); }),
         devices.length > 8 && this._search,
         el("div", { className: "list" }, ...this._rows),
-        this._fold("summary", "Mehr zu dieser Sicherung", el("ul", {}, ...summary.map((line) => el("li", {}, line))))),
+        this._fold("summary", t("More about this backup"), el("ul", {}, ...summary.map((line) => el("li", {}, line))))),
       el("div", { className: "foot" }, this._chosenText, this._checkButton),
     ];
   }
@@ -943,16 +1155,16 @@ class OpusBackupPanel extends HTMLElement {
         else this._chosen.delete(device.id);
         this._filter();
       } });
-    mark.setAttribute("aria-label", `${device.name || device.id} auswählen`);
+    mark.setAttribute("aria-label", t("Select {name}", { name: device.name || device.id }));
     // Links are wireless buttons and sensors. The rocker on the device itself is
     // part of its settings, so "0" would only confuse.
     const facts = [device.location,
-      device.parameters > 0 && count(device.parameters, "Einstellung", "Einstellungen"),
-      device.links > 0 && count(device.links, "Funktaster oder Sensor", "Funktaster oder Sensoren"), device.id];
+      device.parameters > 0 && count(device.parameters, "setting", "settings"),
+      device.links > 0 && count(device.links, "wireless button or sensor", "wireless buttons or sensors"), device.id];
     const row = el("label", { className: `device${missing ? " missing" : ""}` }, mark,
       el("span", { className: "tight" }, el("span", {}, device.name || device.id),
         el("span", { className: "muted" }, facts.filter(Boolean).join(" · "))),
-      missing && el("span", { className: "tag" }, "fehlt"));
+      missing && el("span", { className: "tag" }, t("missing")));
     row.dataset.text = `${device.name || ""} ${device.location || ""} ${device.id}`.toLowerCase();
     return row;
   }
@@ -963,7 +1175,7 @@ class OpusBackupPanel extends HTMLElement {
     const text = this._search.value.trim().toLowerCase();
     for (const row of this._rows) row.hidden = !row.dataset.text.includes(text);
     this._chosenText.textContent = this._chosen.size
-      ? `${count(this._chosen.size, "Gerät", "Geräte")} ausgewählt` : "Gerät auswählen";
+      ? t("{devices} selected", { devices: count(this._chosen.size, "device", "devices") }) : t("Select a device");
     this._checkButton.disabled = this._busy || !this._target || !this._chosen.size;
   }
 
@@ -973,13 +1185,13 @@ class OpusBackupPanel extends HTMLElement {
     const list = (title, lines) => lines.length > 0 && el("div", { className: "tight" },
       el("p", { className: "muted" }, title), el("ul", { style: "padding-left: 20px" }, ...lines.map((line) => el("li", {}, line))));
     return [
-      ...missing.map((name) => this._note("warn", `${name} fehlt am Gateway. Lerne das Gerät zuerst an.`)),
+      ...missing.map((name) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name }))),
       ...devices.map((device) => el("div", { className: "tight" }, el("h3", {}, device.name),
-        list(check ? "Das würde geschrieben:" : "Geschrieben und zurückgelesen:", device.changes),
-        list("Das machst du selbst:", device.manual),
+        list(check ? t("This would be written:") : t("Written and read back:"), device.changes),
+        list(t("You do this yourself:"), device.manual),
         device.errors.length > 0 && this._note("bad", device.errors.join(" ")),
         !device.errors.length && !device.changes.length && !device.manual.length &&
-          this._note("good", "Stimmt schon mit der Sicherung überein."))),
+          this._note("good", t("Already matches the backup.")))),
     ];
   }
 }

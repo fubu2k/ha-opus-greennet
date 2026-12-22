@@ -23,6 +23,7 @@ from homeassistant.util.aiohttp import MockRequest
 from yarl import URL
 
 from .ha_engine import HAError
+from .texts import tr
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,7 +112,7 @@ class InternalClient:
             async with asyncio.timeout(COMMAND_TIMEOUT):
                 data = await answer
         except TimeoutError as err:
-            raise HAError(f"{msg_type}: keine Antwort") from err
+            raise HAError(tr("{msg_type}: no answer", msg_type=msg_type)) from err
         finally:
             connection.async_handle_close()
         if not data.get("success"):

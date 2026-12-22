@@ -23,6 +23,7 @@ from ..api import OpusApiError, OpusGatewayClient
 from ..coordinator import OpusGreenNetCoordinator
 from ..protocol import MASKED_GATEWAY_ID
 from .gateway_engine import DEVICE_ID_RE, device_id, is_actuator
+from .texts import tr
 
 type Say = Callable[[str], None]
 type Link = dict[str, Any]
@@ -37,27 +38,27 @@ LINK_PARAMETER_FIELDS = frozenset({"key", "value"})
 LINK_PARAMETER_NOTES = frozenset({"description", "meaning", "unit"})
 # Names for the page; any other setting is shown with its own key.
 PARAMETER_NAMES = {
-    "dimmerMode": "Dimmverfahren",
-    "functionExternalInput": "Funktion externer Eingang",
-    "functionRockerA": "Funktion Wippe A",
-    "functionRockerB": "Funktion Wippe B",
-    "illuminationThreshold": "Helligkeitsschwelle",
-    "ledChannel": "LED-Kanal",
-    "ledColor": "LED-Farbe",
-    "longPress": "Zeit langer Druck",
-    "lowerLimit": "Untere Dimmgrenze",
-    "maxHoldingTime": "Maximale Haltezeit",
-    "operationMode": "Betriebsart",
-    "rampingTime": "Dimmrampe",
-    "rotationTime": "Drehzeit der Lamellen",
+    "dimmerMode": "Dimming mode",
+    "functionExternalInput": "External input function",
+    "functionRockerA": "Rocker A function",
+    "functionRockerB": "Rocker B function",
+    "illuminationThreshold": "Brightness threshold",
+    "ledChannel": "LED channel",
+    "ledColor": "LED colour",
+    "longPress": "Long press time",
+    "lowerLimit": "Lower dimming limit",
+    "maxHoldingTime": "Maximum holding time",
+    "operationMode": "Operating mode",
+    "rampingTime": "Dimming ramp",
+    "rotationTime": "Slat rotation time",
     "routingTime": "Routing",
-    "shortPress": "Zeit kurzer Druck",
-    "switchOffWarning": "Ausschaltwarnung",
-    "switchOffWarningSignal": "Dauer des Warnsignals",
+    "shortPress": "Short press time",
+    "switchOffWarning": "Switch-off warning",
+    "switchOffWarningSignal": "Warning signal duration",
     "timer": "Timer",
-    "timerLong": "Timer bei langem Druck",
-    "upperLimit": "Obere Dimmgrenze",
-    "verticalMovementTime": "Laufzeit",
+    "timerLong": "Timer after a long press",
+    "upperLimit": "Upper dimming limit",
+    "verticalMovementTime": "Travel time",
 }
 # Measured by the device itself, not a setting.
 READ_ONLY_PARAMETERS = frozenset({"lastVerticalMovementTime"})
@@ -223,9 +224,9 @@ def _describe_link(link: Link) -> str:
     """Name everything that is written for a link."""
     parts = [str(link["eep"])]
     if "channel" in link:
-        parts.append(f"Kanal {link['channel']}")
+        parts.append(tr("channel {channel}", channel=link["channel"]))
     parts.extend(
-        f"Wippe {value}" if key == "rocker" else f"{key} = {value}"
+        tr("rocker {value}", value=value) if key == "rocker" else f"{key} = {value}"
         for key, value in _link_parameters(link).items()
     )
     return f"{link['deviceId']} ({', '.join(parts)})"
@@ -247,17 +248,24 @@ def merge_links(
             continue
         if (clean := _clean_link(link)) is None:
             manual.append(
-                f"{link['deviceId']} enthält unbekannte Angaben, bitte von Hand "
-                "verknüpfen."
+                tr(
+                    "{deviceid} has unknown details, please link it by hand.",
+                    deviceid=link["deviceId"],
+                )
             )
         elif same:
             manual.append(
-                f"{_describe_link(clean)} ist schon mit anderen Werten verknüpft, "
-                "bitte von Hand prüfen."
+                tr(
+                    "{describe_link} is already linked with other values, "
+                    "please check by hand.",
+                    describe_link=_describe_link(clean),
+                )
             )
         else:
             merged.append(clean)
-            changes.append(f"{_describe_link(clean)} ergänzen")
+            changes.append(
+                tr("{describe_link}: add", describe_link=_describe_link(clean))
+            )
     return merged, changes, manual
 
 
@@ -300,8 +308,12 @@ async def async_plan(
     plan = DevicePlan(raw_id, saved.name or raw_id)
     if saved.eep != (eep := _first_eep(present)):
         plan.errors.append(
-            f"Das Gerät ist mit einem anderen Profil angelernt ({eep}) als in der "
-            f"Sicherung ({saved.eep}). Es wird nichts geschrieben."
+            tr(
+                "The device is learned in with another profile ({eep}) than "
+                "in the backup ({eep_2}). Nothing is written.",
+                eep=eep,
+                eep_2=saved.eep,
+            )
         )
         return plan
     if saved.name and saved.name != _text(present.get("friendlyId")):
@@ -309,16 +321,21 @@ async def async_plan(
         plan.changes.append(f"Name: {present.get('friendlyId')} → {saved.name}")
     if saved.location and saved.location != _text(present.get("location")):
         plan.manual.append(
-            f"Raum „{saved.location}“ im Gateway von Hand setzen, das Gateway "
-            "nimmt ihn hier nicht an."
+            tr(
+                "Set the room “{location}” in the gateway by hand, the "
+                "gateway does not accept it here.",
+                location=saved.location,
+            )
         )
     if saved.actuator:
         await _plan_parameters(coordinator, saved, plan)
         await _plan_links(coordinator, saved, plan)
     elif saved.parameters:
         plan.manual.append(
-            "Einstellungen dieses Sensors von Hand prüfen: Er schläft meist und ist "
-            "per Funk nicht verlässlich erreichbar."
+            tr(
+                "Check the settings of this sensor by hand: it sleeps most "
+                "of the time and cannot be reached reliably over the radio."
+            )
         )
     return plan
 
@@ -342,18 +359,23 @@ async def _plan_parameters(
             return
         document = await coordinator.async_get_device_parameters(plan.device_id)
     except (HomeAssistantError, OpusApiError) as err:
-        plan.errors.append(f"Einstellungen nicht lesbar: {err}")
+        plan.errors.append(tr("Settings cannot be read: {err}", err=err))
         return
     catalog = {
         entry.get("key"): _objects(entry.get("values"))
         for entry in _objects(document.get("parameters"))
     }
     for key, value in different.items():
-        name = PARAMETER_NAMES.get(key, key)
+        name = tr(PARAMETER_NAMES.get(key, key))
         allowed, step = _allowed(value, catalog.get(key, []))
         if key not in current or not allowed:
             plan.manual.append(
-                f"{name} = {value}: nimmt das Gerät so nicht an, bitte von Hand prüfen."
+                tr(
+                    "{name} = {value}: the device does not accept this, "
+                    "please check by hand.",
+                    name=name,
+                    value=value,
+                )
             )
         elif not _same(current[key], value, step):
             plan.parameters[key] = value
@@ -370,20 +392,20 @@ async def _plan_links(
             plan.device_id, mask=False
         )
     except (HomeAssistantError, OpusApiError) as err:
-        plan.errors.append(f"Verknüpfungen nicht lesbar: {err}")
+        plan.errors.append(tr("Links cannot be read: {err}", err=err))
         return
     block: Any = document.get("linkTables")
     if not isinstance(block, dict) or not all(
         isinstance(block.get(side, []), list) for side in SIDES
     ):
         # Unreadable is not the same as empty: never write over it.
-        plan.errors.append("Verknüpfungen nicht lesbar: unerwartete Antwort.")
+        plan.errors.append(tr("Links cannot be read: unexpected answer."))
         return
     # As the device holds them, nothing left out.
     current: dict[str, list[Any]] = {side: block.get(side, []) for side in SIDES}
     tables: dict[str, list[Link]] = {}
     changed = False
-    for side, title in zip(SIDES, ("Taster/Sensor", "Empfänger"), strict=True):
+    for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
         tables[side], changes, manual = merge_links(current[side], saved.links[side])
         plan.changes.extend(f"{title} {line}" for line in changes)
         plan.manual.extend(f"{title} {line}" for line in manual)
@@ -404,7 +426,7 @@ async def async_apply(
         except (HomeAssistantError, OpusApiError) as err:
             errors.append(f"{title}: {err}")
         else:
-            say(f"  {title} gesendet")
+            say(tr("  {title} sent", title=title))
 
     device = plan.device_id
     if plan.name is not None:
@@ -414,7 +436,7 @@ async def async_apply(
             {"key": key, "value": value} for key, value in plan.parameters.items()
         ]
         await write(
-            "Einstellungen",
+            tr("Settings"),
             coordinator.async_set_device_configuration(
                 device, {"configuration": {"parameters": parameters}}
             ),
@@ -422,7 +444,7 @@ async def async_apply(
     if plan.tables is not None:
         tables: dict[str, Any] = dict(plan.tables)
         await write(
-            "Verknüpfungen", coordinator.async_set_device_link_tables(device, tables)
+            tr("Links"), coordinator.async_set_device_link_tables(device, tables)
         )
     return errors
 

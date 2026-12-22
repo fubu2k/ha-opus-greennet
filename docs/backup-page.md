@@ -2,7 +2,11 @@
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 saves and restores what Home Assistant and the gateway keep about your devices,
-without a separate program and without an access token. The page is in German only.
+without a separate program and without an access token.
+
+The page follows the language in the user's Home Assistant profile: German for
+German users, English for everyone else. That includes messages, warnings and the
+log. Notes saved inside a backup stay in the language they were written in.
 
 The entry is shown only while **write access to device settings** is enabled for
 at least one gateway (Settings > Devices & services > Opus GreenNet Bridge >
@@ -29,12 +33,11 @@ through the steps. The help button explains the rest in a few sentences.
 
 ## Restoring the Home Assistant backup
 
-**Prüfen** (check) counts what would change and lists what the automations,
+**Check** counts what would change and lists what the automations,
 scripts, scenes and dashboards to be written will run, including embedded web
 pages. Read that list before you restore a
 file you did not create yourself. It is a list of names to look at, not a
-security check. With **Vorhandenes überschreiben**
-(overwrite), existing helpers, their options and changed blueprints are set back
+security check. With **Overwrite what exists**, existing helpers, their options and changed blueprints are set back
 as well.
 
 After a gateway was added again, its devices have new internal IDs. Existing
@@ -51,9 +54,9 @@ other files, secrets or environment variables.
 The gateway cannot create a device from a backup. The order is:
 
 1. Learn the device in again (learn mode of the gateway).
-2. Open the gateway backup, press **Ist angelernt** (learned in), which selects
-   the device, then **Prüfen** (check, only reads).
-3. **Zurückschreiben** (write back).
+2. Open the gateway backup, press **It is learned in**, which selects the
+   device, then **Check** (only reads).
+3. **Write back**.
 4. Check and restore the Home Assistant backup for areas, helpers and
    automations.
 

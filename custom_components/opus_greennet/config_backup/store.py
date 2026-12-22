@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from homeassistant.util import dt as dt_util
 
 from . import gateway_engine, ha_engine
+from .texts import LANGUAGE, tr
 
 type BackupKind = Literal["ha", "gateway"]
 
@@ -74,7 +75,10 @@ def encrypt(data: bytes, password: str) -> bytes:
     """Encrypt with a password; the header is authenticated as well."""
     if len(password) < MIN_PASSWORD_LENGTH:
         raise BackupFileError(
-            f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen."
+            tr(
+                "The password needs at least {min_password_length} characters.",
+                min_password_length=MIN_PASSWORD_LENGTH,
+            )
         )
     header = MAGIC + secrets.token_bytes(SALT_BYTES)
     nonce = secrets.token_bytes(NONCE_BYTES)
@@ -87,15 +91,13 @@ def decrypt(data: bytes, password: str) -> bytes:
     header_end = len(MAGIC) + SALT_BYTES
     body = header_end + NONCE_BYTES
     if not data.startswith(MAGIC) or len(data) < body + TAG_BYTES:
-        raise BackupFileError("Das ist keine verschlüsselte Gateway-Sicherung.")
+        raise BackupFileError(tr("This is not an encrypted gateway backup."))
     header, nonce = data[:header_end], data[header_end:body]
     key = _key(password, header[len(MAGIC) :])
     try:
         return AESGCM(key).decrypt(nonce, data[body:], header)
     except InvalidTag as err:
-        raise BackupFileError(
-            "Falsches Passwort, oder die Datei ist beschädigt."
-        ) from err
+        raise BackupFileError(tr("Wrong password, or the file is damaged.")) from err
 
 
 def parse_ha_backup(data: bytes) -> dict[str, Any]:
@@ -103,39 +105,39 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
     try:
         backup = json.loads(data)
     except (ValueError, RecursionError) as err:
-        raise BackupFileError("Die Datei ist kein gültiges JSON.") from err
+        raise BackupFileError(tr("The file is not valid JSON.")) from err
     if not isinstance(backup, dict) or backup.get("format") != ha_engine.FORMAT_NAME:
-        raise BackupFileError("Die Datei ist keine OPUS-Sicherung.")
+        raise BackupFileError(tr("The file is not an OPUS backup."))
     version = backup.get("format_version")
     if not isinstance(version, int) or version > ha_engine.FORMAT_VERSION:
-        raise BackupFileError("Die Sicherung stammt von einer neueren Version.")
+        raise BackupFileError(tr("The backup comes from a newer version."))
     if backup.get("integration") != ha_engine.DEFAULT_INTEGRATION:
-        raise BackupFileError("Die Sicherung gehört zu einer anderen Integration.")
+        raise BackupFileError(tr("The backup belongs to another integration."))
     for key, fields in REQUIRED_FIELDS.items():
         if key not in backup and key not in REQUIRED_LISTS:
             continue
         if not _is_list_of(backup.get(key), fields):
-            raise BackupFileError(f"Die Sicherung ist unvollständig ({key}).")
+            raise BackupFileError(tr("The backup is incomplete ({key}).", key=key))
     categories = backup.get("categories", {})
     if not isinstance(categories, dict) or not all(
         _is_list_of(items, {"category_id": str, "name": str})
         for items in categories.values()
     ):
-        raise BackupFileError("Die Sicherung ist beschädigt (categories).")
+        raise BackupFileError(tr("The backup is damaged (categories)."))
     for key in ("skipped", "warnings"):
         value = backup.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-            raise BackupFileError(f"Die Sicherung ist unvollständig ({key}).")
+            raise BackupFileError(tr("The backup is incomplete ({key}).", key=key))
     if any(c["kind"] not in ha_engine.CONFIG_KINDS for c in backup.get("configs", [])):
-        raise BackupFileError("Die Sicherung ist beschädigt (configs).")
+        raise BackupFileError(tr("The backup is damaged (configs)."))
     if not all(_valid_blueprint(b) for b in backup.get("blueprints", [])):
-        raise BackupFileError("Die Sicherung ist beschädigt (blueprints).")
+        raise BackupFileError(tr("The backup is damaged (blueprints)."))
     if any(
         not ha_engine.valid_storage_helper(h)
         or not isinstance(h["item"].get("id"), str)
         for h in backup.get("storage_helpers", [])
     ):
-        raise BackupFileError("Die Sicherung ist beschädigt (storage_helpers).")
+        raise BackupFileError(tr("The backup is damaged (storage_helpers)."))
     return backup
 
 
@@ -161,11 +163,11 @@ def parse_gateway_backup(data: bytes, password: str) -> dict[str, Any]:
     try:
         backup = gateway_engine.decode_backup(plain)
     except (gateway_engine.GatewayError, ValueError, RecursionError) as err:
-        raise BackupFileError("Der Inhalt ist keine Gateway-Sicherung.") from err
+        raise BackupFileError(tr("The content is not a gateway backup.")) from err
     if not _is_list_of(backup.get("devices"), {}) or not _is_list_of(
         backup.get("errors", []), {}
     ):
-        raise BackupFileError("Die Gateway-Sicherung ist beschädigt.")
+        raise BackupFileError(tr("The gateway backup is damaged."))
     return backup
 
 
@@ -175,12 +177,12 @@ class BackupStore:
     def __init__(self, folder: Path) -> None:
         """Use ``folder``; it is created with the first backup."""
         self.folder = folder
-        self._described: dict[tuple[str, int, int], dict[str, Any]] = {}
+        self._described: dict[tuple[str, int, int, str], dict[str, Any]] = {}
 
     def path(self, backup_id: str) -> Path:
         """Return the file of a backup ID; anything else than an ID is refused."""
         if (match := ID_RE.fullmatch(backup_id)) is None:
-            raise BackupFileError("Unbekannte Sicherung.")
+            raise BackupFileError(tr("Unknown backup."))
         kind: BackupKind = "ha" if match[1] == "ha" else "gateway"
         return self.folder / f"{backup_id}{SUFFIX[kind]}"
 
@@ -189,10 +191,10 @@ class BackupStore:
         path = self.path(backup_id)
         try:
             if path.is_symlink() or path.stat().st_size > MAX_FILE_BYTES:
-                raise BackupFileError("Die Sicherung ist nicht lesbar.")
+                raise BackupFileError(tr("The backup cannot be read."))
             return path.read_bytes()
         except FileNotFoundError as err:
-            raise BackupFileError("Die Sicherung gibt es nicht mehr.") from err
+            raise BackupFileError(tr("The backup no longer exists.")) from err
 
     def write(self, kind: BackupKind, data: bytes) -> str:
         """Store a new backup completely or not at all; owner access only."""
@@ -219,8 +221,11 @@ class BackupStore:
             return self.write("gateway", data)
         if data.startswith(WINDOWS_FILE_MAGIC):
             raise BackupFileError(
-                "Diese Gateway-Sicherung hat das Windows-Programm verschlüsselt. "
-                "Nur der Windows-Benutzer, der sie angelegt hat, kann sie lesen."
+                tr(
+                    "This gateway backup was encrypted by the Windows "
+                    "program. Only the Windows user who created it can read "
+                    "it."
+                )
             )
         parse_ha_backup(data)
         return self.write("ha", data)
@@ -230,20 +235,20 @@ class BackupStore:
         try:
             self.path(backup_id).unlink()
         except FileNotFoundError as err:
-            raise BackupFileError("Die Sicherung gibt es nicht mehr.") from err
+            raise BackupFileError(tr("The backup no longer exists.")) from err
 
     def describe_all(self) -> list[dict[str, Any]]:
         """Describe all backups, newest first."""
         if not self.folder.is_dir():
             return []
-        found: dict[tuple[str, int, int], dict[str, Any]] = {}
+        found: dict[tuple[str, int, int, str], dict[str, Any]] = {}
         for path in self.folder.iterdir():
             if (match := ID_RE.fullmatch(path.stem)) is None or path.is_symlink():
                 continue
             if path != self.path(path.stem):
                 continue
             stat = path.stat()
-            key = (path.stem, stat.st_mtime_ns, stat.st_size)
+            key = (path.stem, stat.st_mtime_ns, stat.st_size, LANGUAGE.get())
             found[key] = self._described.get(key) or self._describe(
                 path.stem, match[1], stat.st_size
             )

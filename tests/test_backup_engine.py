@@ -41,6 +41,8 @@ from custom_components.opus_greennet.config_backup.store import (
     parse_ha_backup,
 )
 
+pytestmark = pytest.mark.usefixtures("german_backup_texts")
+
 OLD_DEVICE = "d94d081ea0ce9c756eaceda145a50ed0"
 NEW_DEVICE = "665b351c873c6b17292db378911ff2f4"
 

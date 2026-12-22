@@ -8,8 +8,10 @@ import json
 import logging
 from argparse import Namespace
 from collections.abc import Awaitable, Callable
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -37,6 +39,7 @@ from .store import (
     parse_gateway_backup,
     parse_ha_backup,
 )
+from .texts import LANGUAGE, tr
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +63,7 @@ type GatewayCheck = tuple[
     float,
     list[tuple[gateway_restore.SavedDevice, gateway_restore.DevicePlan]],
     list[str],  # chosen devices that are missing on the gateway
+    str,  # language of the texts in the plans
 ]
 
 
@@ -74,6 +78,7 @@ class RestoreCheck:
     digest: str
     time: float
     plan: tuple[Any, ...]
+    language: str
 
 
 class JobError(Exception):
@@ -150,6 +155,13 @@ class BackupManager:
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
 
+    async def async_executor[**P, T](
+        self, target: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        """Run blocking code in a worker thread, in the caller's language."""
+        work = partial(copy_context().run, target, *args, **kwargs)
+        return await self.hass.async_add_executor_job(work)
+
     # -- state for the page --------------------------------------------------
 
     @callback
@@ -195,7 +207,7 @@ class BackupManager:
         """Return everything the page shows besides the job."""
         return {
             "gateways": self.gateways(),
-            "backups": await self.hass.async_add_executor_job(self.store.describe_all),
+            "backups": await self.async_executor(self.store.describe_all),
             "folder": str(self.store.folder),
             "min_password_length": MIN_PASSWORD_LENGTH,
         }
@@ -210,7 +222,9 @@ class BackupManager:
         backup_id: str | None = None,
     ) -> str:
         if self.running:
-            raise JobError("Es läuft schon ein Vorgang. Warte, bis er fertig ist.")
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
         job: dict[str, Any] = {
             "id": uuid4().hex,
             "kind": kind,
@@ -252,12 +266,14 @@ class BackupManager:
             job["state"] = "failed"
         except Exception:
             _LOGGER.exception("Backup job %s failed", job["kind"])
-            job["error"] = "Unerwarteter Fehler, Details stehen im Protokoll."
+            job["error"] = tr(
+                "Unexpected error, see the Home Assistant log for details."
+            )
             job["state"] = "failed"
         finally:
             if job["state"] == "running":
                 job["state"] = "failed"
-                job["error"] = "Der Vorgang wurde abgebrochen."
+                job["error"] = tr("The job was cancelled.")
             self._notify_soon()
 
     async def _async_engine[T](self, say: Say, work: Callable[[], Awaitable[T]]) -> T:
@@ -272,14 +288,14 @@ class BackupManager:
             ha_engine.OUTPUT.set(lambda text: _hand_over(loop, say, text))
             return await work()
 
-        return await self.hass.async_add_executor_job(lambda: asyncio.run(run()))
+        return await self.async_executor(lambda: asyncio.run(run()))
 
     async def _async_load(self, backup_id: str) -> tuple[dict[str, Any], str]:
         def load() -> tuple[dict[str, Any], str]:
             data = self.store.read(backup_id)
             return parse_ha_backup(data), hashlib.sha256(data).hexdigest()
 
-        return await self.hass.async_add_executor_job(load)
+        return await self.async_executor(load)
 
     def _engine_args(self, **values: Any) -> Namespace:
         return Namespace(
@@ -306,16 +322,16 @@ class BackupManager:
             )
             if backup is None:
                 raise JobError(
-                    "Es ist kein OPUS-Gateway eingerichtet, es gibt nichts zu sichern."
+                    tr("No OPUS gateway is set up, there is nothing to back up.")
                 )
 
             def save() -> str:
                 data = json.dumps(backup, ensure_ascii=False, indent=1).encode()
                 return self.store.write("ha", data)
 
-            backup_id = await self.hass.async_add_executor_job(save)
+            backup_id = await self.async_executor(save)
             for line in backup["warnings"]:
-                say(f"Hinweis: {line}")
+                say(tr("Note: {line}", line=line))
             return {"backup_id": backup_id, "warnings": backup["warnings"]}
 
         return self._start("create", work)
@@ -332,7 +348,7 @@ class BackupManager:
                 lambda: ha_engine.compare_backup(client, saved, self._engine_args()),
             )
             if result is None:
-                raise JobError("Es ist kein OPUS-Gateway eingerichtet.")
+                raise JobError(tr("No OPUS gateway is set up."))
             return {"sections": result.sections}
 
         return self._start("compare", work, backup_id)
@@ -361,14 +377,15 @@ class BackupManager:
             != (check_id, user.id, backup_id, overwrite)
             or monotonic() - checked.time > CHECK_SECONDS
         ):
-            raise JobError("Bitte zuerst prüfen, dann wiederherstellen.")
+            raise JobError(tr("Please check first, then restore."))
         if apply and not any(gateway["loaded"] for gateway in self.gateways()):
-            raise JobError(
-                "Das Gateway ist nicht verbunden. Füge es zuerst wieder hinzu."
-            )
+            raise JobError(tr("The gateway is not connected. Add it again first."))
 
         async def work(say: Say) -> JobResult:
             self._checked = None
+            if apply and checked is not None:
+                # The plans are compared as text: keep the language of the check.
+                LANGUAGE.set(checked.language)
             saved, digest = await self._async_load(backup_id)
 
             async def run(apply: bool, say: Say) -> ha_engine.Report:
@@ -383,13 +400,17 @@ class BackupManager:
             if apply:
                 if checked is None or checked.digest != digest:
                     raise JobError(
-                        "Die Sicherung wurde seit dem Prüfen geändert. "
-                        "Bitte neu prüfen."
+                        tr(
+                            "The backup was changed since the check. Please "
+                            "check again."
+                        )
                     )
                 if (await run(False, lambda _: None)).plan != checked.plan:
                     raise JobError(
-                        "Home Assistant hat sich seit dem Prüfen geändert. Es wurde "
-                        "nichts geschrieben, bitte neu prüfen."
+                        tr(
+                            "Home Assistant has changed since the check. "
+                            "Nothing was written, please check again."
+                        )
                     )
             report = await run(apply, say)
             if not apply:
@@ -402,6 +423,7 @@ class BackupManager:
                     digest=digest,
                     time=monotonic(),
                     plan=report.plan,
+                    language=LANGUAGE.get(),
                 )
             return {
                 "counts": report.counts,
@@ -419,7 +441,10 @@ class BackupManager:
         """Read the gateway and store the result encrypted with ``password``."""
         if len(password) < MIN_PASSWORD_LENGTH:
             raise JobError(
-                f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen."
+                tr(
+                    "The password needs at least {min_password_length} characters.",
+                    min_password_length=MIN_PASSWORD_LENGTH,
+                )
             )
         reader: Any = _GatewayReader(self._coordinator(entry_id))
 
@@ -432,7 +457,7 @@ class BackupManager:
                 data = json.dumps(backup, ensure_ascii=False).encode()
                 return self.store.write("gateway", encrypt(data, password))
 
-            backup_id = await self.hass.async_add_executor_job(save)
+            backup_id = await self.async_executor(save)
             summary = gateway_engine.summary(backup)
             for line in summary:
                 say(line)
@@ -447,7 +472,7 @@ class BackupManager:
             or entry.domain != DOMAIN
             or entry.state is not ConfigEntryState.LOADED
         ):
-            raise JobError("Das Gateway ist nicht verbunden.")
+            raise JobError(tr("The gateway is not connected."))
         coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
         return coordinator
 
@@ -458,7 +483,7 @@ class BackupManager:
         """Compare the chosen devices with a gateway backup; writes nothing."""
         coordinator = self._coordinator(entry_id)
         if not devices:
-            raise JobError("Wähle mindestens ein Gerät aus.")
+            raise JobError(tr("Select at least one device."))
 
         def load() -> dict[str, gateway_restore.SavedDevice]:
             return gateway_restore.saved_devices(
@@ -467,7 +492,7 @@ class BackupManager:
 
         async def work(say: Say) -> JobResult:
             self._gateway_check = None
-            saved = await self.hass.async_add_executor_job(load)
+            saved = await self.async_executor(load)
             present = await self._async_gateway_call(
                 gateway_restore.async_present_devices(coordinator)
             )
@@ -475,12 +500,12 @@ class BackupManager:
             missing = []
             for number, key in enumerate(dict.fromkeys(devices), start=1):
                 if (device := saved.get(key.upper())) is None:
-                    raise JobError("Ein gewähltes Gerät steht nicht in der Sicherung.")
+                    raise JobError(tr("A selected device is not in the backup."))
                 label = device.name or device.device_id
                 say(f"[{number}/{len(devices)}] {label}")
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
-                    say("  fehlt am Gateway: zuerst anlernen")
+                    say(tr("  missing on the gateway: learn it in first"))
                     continue
                 plan = await gateway_restore.async_plan(coordinator, device, now)
                 planned.append((device, plan))
@@ -493,6 +518,7 @@ class BackupManager:
                 monotonic(),
                 planned,
                 missing,
+                LANGUAGE.get(),
             )
             return {
                 "entry_id": entry_id,
@@ -515,18 +541,22 @@ class BackupManager:
             or check[0] != check_id
             or monotonic() - check[2] > CHECK_SECONDS
         ):
-            raise JobError("Bitte zuerst prüfen, dann zurückschreiben.")
-        _, entry_id, _, planned, missing = check
+            raise JobError(tr("Please check first, then write back."))
+        _, entry_id, _, planned, missing, language = check
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None or not setting_writes_allowed(entry):
             raise JobError(
-                "Der Schreibzugriff auf Geräte ist aus. Schalte ihn unter "
-                "Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > "
-                "Konfigurieren ein."
+                tr(
+                    "Write access to devices is off. Turn it on under "
+                    "Settings > Devices & services > Opus GreenNet Bridge > "
+                    "Configure."
+                )
             )
 
         async def work(say: Say) -> JobResult:
+            # The plans are compared as text, so stay in the language of the check.
+            LANGUAGE.set(language)
             self._gateway_check = None
             results = []
             for device, plan in planned:
@@ -541,13 +571,16 @@ class BackupManager:
                 now = await self._async_replan(coordinator, device, plan.device_id)
                 if now is None or now.errors or now.writes != plan.writes:
                     reason = (
-                        "Nicht erreichbar."
+                        tr("Not reachable.")
                         if now is None or now.errors
-                        else "Hat sich seit dem Prüfen geändert."
+                        else tr("Changed since the check.")
                     )
                     result["changes"] = []
                     result["errors"] = [
-                        f"{reason} Es wurde nichts geschrieben, bitte neu prüfen."
+                        tr(
+                            "{reason} Nothing was written, please check again.",
+                            reason=reason,
+                        )
                     ]
                     say(f"  {result['errors'][0]}")
                     continue
@@ -557,11 +590,14 @@ class BackupManager:
                     # Sent is not the same as arrived: claim nothing.
                     result["changes"] = []
                     errors.append(
-                        "Das Gerät ließ sich danach nicht auslesen. Es kann sein, dass "
-                        "nur ein Teil angekommen ist. Bitte neu prüfen."
+                        tr(
+                            "The device could not be read afterwards. "
+                            "Possibly only a part has arrived. Please check "
+                            "again."
+                        )
                     )
                 else:
-                    errors.extend(f"Nicht übernommen: {c}" for c in after.changes)
+                    errors.extend(tr("Not accepted: {c}", c=c) for c in after.changes)
                     result["changes"] = [
                         line for line in plan.changes if line not in after.changes
                     ]
@@ -569,7 +605,7 @@ class BackupManager:
                 for line in errors:
                     say(f"  {line}")
                 if not errors:
-                    say("  zurückgelesen und bestätigt")
+                    say(tr("  read back and confirmed"))
             return {"devices": results, "missing": missing}
 
         return self._start("gateway_restore", work)
@@ -578,7 +614,7 @@ class BackupManager:
         try:
             return await call
         except OpusApiError as err:
-            raise JobError(f"Das Gateway antwortet nicht: {err}") from err
+            raise JobError(tr("The gateway does not answer: {err}", err=err)) from err
 
     async def _async_replan(
         self,
@@ -642,17 +678,17 @@ class BackupManager:
                 "unreachable": unreachable,
             }
 
-        return await self.hass.async_add_executor_job(show)
+        return await self.async_executor(show)
 
     async def async_delete(self, backup_id: str) -> None:
         """Delete one backup file."""
         if self.running:
-            raise JobError("Während eines Vorgangs lässt sich nichts löschen.")
-        await self.hass.async_add_executor_job(self.store.delete, backup_id)
+            raise JobError(tr("Nothing can be deleted while a job is running."))
+        await self.async_executor(self.store.delete, backup_id)
 
     async def async_import(self, data: bytes) -> str:
         """Store an uploaded backup file."""
-        return await self.hass.async_add_executor_job(self.store.import_file, data)
+        return await self.async_executor(self.store.import_file, data)
 
 
 def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
@@ -669,15 +705,19 @@ def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
         {**c, "name": c["config"].get("alias") or c["config"].get("name")}
         for c in backup.get("configs") or []
     ]
-    kinds = {"automation": "Automationen", "script": "Skripte", "scene": "Szenen"}
+    kinds = {
+        "automation": tr("Automations"),
+        "script": tr("Scripts"),
+        "scene": tr("Scenes"),
+    }
     result = {
         "Gateways": names("gateways", "title"),
-        "Geräte": names("devices", "name_by_user", "name"),
-        "Entitäten": names("entities", "entity_id"),
-        "Etagen": names("floors", "name"),
-        "Bereiche": names("areas", "name"),
+        tr("Devices"): names("devices", "name_by_user", "name"),
+        tr("Entities"): names("entities", "entity_id"),
+        tr("Floors"): names("floors", "name"),
+        tr("Areas"): names("areas", "name"),
         "Labels": names("labels", "name"),
-        "Helfer": names("entry_helpers", "title")
+        tr("Helpers"): names("entry_helpers", "title")
         + names("storage_helpers", "entity_id"),
         **{
             title: sorted(
@@ -687,7 +727,7 @@ def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
         },
         "Blueprints": names("blueprints", "path"),
         "Dashboards": [
-            d.get("title") or d.get("url_path") or ha_engine.DEFAULT_DASHBOARD_TITLE
+            d.get("title") or d.get("url_path") or tr("Overview")
             for d in backup.get("dashboards") or []
         ],
     }
