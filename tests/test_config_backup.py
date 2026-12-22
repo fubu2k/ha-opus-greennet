@@ -455,6 +455,56 @@ async def test_core_and_custom_helpers_come_back(
     assert helpers() == before
     assert set(registry.entities) == entities
 
+    # Changed options of an existing helper come back only with overwrite.
+    (dice,) = hass.config_entries.async_entries("random")
+    # One value changed, one optional field filled in that was empty before.
+    changed = {**dice.options, "maximum": 99, "unit_of_measurement": "m"}
+    hass.config_entries.async_update_entry(dice, options=changed)
+    await hass.async_block_till_done()
+    for overwrite in (False, True):
+        for apply in (False, True):
+            manager.async_restore(admin, backup_id, apply=apply, overwrite=overwrite)
+            job = await _finish(manager)
+            assert job["state"] == "done" and not job["result"]["errors"], job
+        await hass.async_block_till_done()
+        assert job["result"]["counts"].get("Helfer aktualisiert", 0) == int(overwrite)
+        assert (helpers() == before) is overwrite
+
+
+async def test_a_changed_blueprint_comes_back_with_overwrite(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    """The page reads the folder, so it can tell whether a blueprint changed."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    await setup_bridge(hass, gateway)
+    file = Path(hass.config.path("blueprints/automation/opus/test.yaml"))
+    original = (
+        "blueprint:\n  name: Test\n  domain: automation\n"
+        "triggers: []\n# Kommentar\nactions: []\n"
+    )
+    file.parent.mkdir(parents=True)
+    file.write_text(original)
+    assert await async_setup_component(hass, "automation", {})
+    manager = BackupManager(hass)
+    manager.async_create(admin, everything=True)
+    job = await _finish(manager)
+    assert job["state"] == "done", job
+    backup_id = job["result"]["backup_id"]
+
+    file.write_text(original.replace("name: Test", "name: Anders"))
+    for overwrite in (False, True):
+        for apply in (False, True):
+            manager.async_restore(admin, backup_id, apply=apply, overwrite=overwrite)
+            job = await _finish(manager)
+            assert job["state"] == "done" and not job["result"]["errors"], job
+        await hass.async_block_till_done()
+        assert ("name: Test" in file.read_text()) is overwrite
+
+    # Home Assistant wrote the file anew; that alone is not a difference.
+    manager.async_restore(admin, backup_id, apply=False, overwrite=True)
+    result = (await _finish(manager))["result"]
+    assert result["counts"] == {} and result["actions"] == []
+
 
 async def test_restore_sets_up_nothing_but_helpers(
     hass: HomeAssistant, admin: User, monkeypatch: pytest.MonkeyPatch

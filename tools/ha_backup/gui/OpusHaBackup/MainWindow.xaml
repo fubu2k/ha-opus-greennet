@@ -137,7 +137,7 @@
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
                             <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xED25;" ToolTip="Ordner wählen" Click="PickConfigDir_Click" />
                             <TextBox x:Name="ConfigDirBox"
-                                     ToolTip="Optional, z. B. die Samba-Freigabe \\192.168.1.10\config. Ohne Ordner werden Blueprints über ihre Quell-Adresse geladen; selbst geschriebene Blueprints gehen dann nicht." />
+                                     TextChanged="ConfigDirBox_TextChanged" ToolTip="Optional, z. B. die Samba-Freigabe \\192.168.1.10\config. Ohne Ordner werden Blueprints über ihre Quell-Adresse geladen; selbst geschriebene Blueprints gehen dann nicht." />
                         </DockPanel>
                         <CheckBox DockPanel.Dock="Top" x:Name="EverythingBox" Margin="0,0,0,18"
                                   Content="Auch Automationen, Helfer und Blueprints ohne OPUS-Bezug sichern" />
@@ -200,7 +200,7 @@
                             <TextBox x:Name="FileBox" TextChanged="FileBox_TextChanged" />
                         </DockPanel>
                         <CheckBox DockPanel.Dock="Top" x:Name="OverwriteBox" Margin="0,0,0,12"
-                                  Content="Vorhandene Automationen mit der Sicherung überschreiben"
+                                  Content="Vorhandenes (Automationen, Skripte, Szenen, Helfer, Blueprints) überschreiben"
                                   Checked="OverwriteBox_Changed" Unchecked="OverwriteBox_Changed" />
                         <Border DockPanel.Dock="Top" CornerRadius="10" Background="#14223A" BorderBrush="#1F3A5F" BorderThickness="1" Padding="12,10" Margin="0,0,0,18">
                             <StackPanel Orientation="Horizontal">

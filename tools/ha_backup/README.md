@@ -136,7 +136,7 @@ Weitere Schalter:
 
 | Schalter | Wirkung |
 | --- | --- |
-| `--overwrite` | vorhandene Automationen, Skripte, Szenen und `input_*` auf den Stand der Sicherung setzen. Ohne den Schalter bleiben sie, wie sie sind, nur Bereich, Labels und Verweise werden angepasst |
+| `--overwrite` | vorhandene Automationen, Skripte, Szenen, Blueprints und Helfer auf den Stand der Sicherung setzen (Blueprints nur mit `--config-dir`; das Kommandozeilen-Tool vergleicht den Text, ein Blueprint mit Kommentaren kann deshalb bei jedem Lauf wieder als geändert erscheinen). Ohne den Schalter bleiben sie, wie sie sind, nur Bereich, Labels und Verweise werden angepasst |
 | `--gateway NAME` | nur auf dieses Gateway zuordnen, wenn mehrere da sind |
 | `--only structure\|integration\|helpers\|configs` | nur diese Teile einspielen (mehrfach möglich) |
 

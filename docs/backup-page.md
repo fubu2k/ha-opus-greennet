@@ -26,6 +26,15 @@ The start page shows the state, one card per kind of backup and the list of
 backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
 through the steps. The help button explains the rest in a few sentences.
 
+## Restoring the Home Assistant backup
+
+**Prüfen** (check) counts what would change and lists what the automations,
+scripts and scenes to be written will run. Read that list before you restore a
+file you did not create yourself. It is a list of names to look at, not a
+security check. With **Vorhandenes überschreiben**
+(overwrite), existing helpers, their options and changed blueprints are set back
+as well.
+
 ## A device was deleted on the gateway
 
 The gateway cannot create a device from a backup. The order is:

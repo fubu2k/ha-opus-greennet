@@ -851,7 +851,7 @@ class OpusBackupPanel extends HTMLElement {
           }))))),
         this._log(job)];
     }
-    const { counts, manual, errors } = job.result;
+    const { counts, manual, errors, actions = [] } = job.result;
     const kinds = Object.entries(counts);
     const check = job.kind === "check";
     return [
@@ -864,6 +864,9 @@ class OpusBackupPanel extends HTMLElement {
           : "Es fehlt nichts. Vorhandenes bleibt, wie es ist, auch wenn es abweicht. Unterschiede zeigt „Nur vergleichen“."),
       kinds.length > 0 && el("ul", { className: "lines" },
         ...kinds.map(([kind, number]) => el("li", {}, el("b", {}, String(number)), el("span", {}, kind)))),
+      actions.length > 0 && this._note("warn", el("strong", {},
+        check ? "Was zurückgeholt würde, führt aus:" : "Das Zurückgeholte führt aus:"),
+        el("ul", { style: "padding-left: 18px" }, ...actions.map((line) => el("li", {}, line)))),
       manual.length > 0 && this._note("warn", el("strong", {}, "Das machst du selbst:"),
         el("ul", { style: "padding-left: 18px" }, ...manual.map((line) => el("li", {}, line)))),
       this._log(job)];

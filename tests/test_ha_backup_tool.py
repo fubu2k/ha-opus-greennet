@@ -22,6 +22,8 @@ from tools.ha_backup.ha_integration_backup import (
     Snapshot,
     backup_blueprint,
     backup_dashboards,
+    blueprint_file,
+    cmd_restore,
     config_path,
     custom_title,
     device_keys,
@@ -31,9 +33,13 @@ from tools.ha_backup.ha_integration_backup import (
     flow_payload,
     flow_values,
     load_backup,
+    parse_args,
     portable,
     read_gateway_address,
     referenced_tokens,
+    same_data,
+    used_actions,
+    yaml_actions,
 )
 
 OLD_DEVICE = "d94d081ea0ce9c756eaceda145a50ed0"
@@ -680,3 +686,141 @@ def test_summary_without_overwrite_claims_no_match(
     """Existing items are not compared, so they may differ."""
     Report(dry_run=True, keeps_existing=True).summary()
     assert "Nichts zu tun" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("domain", "path"),
+    [
+        ("automation", r"\\attacker\share\x.yaml"),
+        ("automation", "//attacker/share/x.yaml"),
+        ("automation", r"C:\Windows\win.ini"),
+        ("automation", "/etc/passwd"),
+        ("automation", "../../secrets.yaml"),
+        ("automation", r"a\..\..\secrets.yaml"),
+        ("..", "secrets.yaml"),
+    ],
+)
+def test_a_blueprint_path_cannot_leave_its_folder(
+    tmp_path, domain: str, path: str
+) -> None:
+    """Such a path is refused as text, before anything is resolved."""
+    assert blueprint_file(str(tmp_path), domain, path) is None
+
+
+def test_the_check_names_what_automations_do() -> None:
+    """Services, device actions, scenes and blueprints, but no button ids."""
+    config = {
+        "triggers": [
+            {"trigger": "device", "device_id": "d", "domain": "lock", "type": "x"}
+        ],
+        "actions": [
+            {"action": "lock.unlock"},
+            {"device_id": "d", "domain": "cover", "type": "open"},
+            {"choose": [{"sequence": [{"service": "shell_command.run"}]}]},
+            {"action": "notify.me", "data": {"actions": [{"action": "OPEN"}]}},
+            {"scene": "scene.abend"},
+        ],
+    }
+    assert used_actions(config) == {
+        "lock.unlock",
+        "cover: open (Geräteaktion)",
+        "shell_command.run",
+        "notify.me",
+        "scene.turn_on",
+    }
+    assert used_actions({"use_blueprint": {"path": "a.yaml"}}) == {"Blueprint a.yaml"}
+
+
+async def test_a_leftover_that_stays_keeps_its_id() -> None:
+    """A refused removal must not free the entity ID."""
+
+    class _Client:
+        async def ws(self, msg_type: str, **payload: object) -> object:
+            raise HAError(f"{msg_type}: abgelehnt")
+
+    restorer = Restorer(
+        _Client(),  # type: ignore[arg-type]
+        {"integration": "opus_greennet", "entities": []},
+        argparse.Namespace(apply=True, overwrite=False),
+    )
+    leftover = {"entity_id": "sensor.a", "platform": "random", "config_entry_id": "x"}
+    restorer.snap = Snapshot([leftover], [], [], [], [], {}, {}, [])
+    await restorer.remove_leftovers({"domain": "random", "entity_ids": ["sensor.a"]})
+    assert restorer.taken("sensor.a")
+    assert restorer.report.counts == {}
+
+
+async def test_the_tool_restores_only_the_expected_integration(tmp_path) -> None:
+    """A file cannot choose which integration gets its options changed."""
+    file = tmp_path / "backup.json"
+    file.write_text(
+        json.dumps(
+            {
+                "format": "ha-integration-backup",
+                "format_version": 1,
+                "integration": "esphome",
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = parse_args(["restore", str(file), "--apply"])
+    with pytest.raises(SystemExit, match="esphome"):
+        await cmd_restore(None, args)  # type: ignore[arg-type]
+
+
+def test_blueprint_actions_are_listed_without_parsing() -> None:
+    """The check names what a blueprint would run."""
+    text = """
+actions:
+  - action: shell_command.run
+  - service: "lock.unlock"
+  - {action: light.turn_on}
+  - action: "{{ dienst }}"
+  - default_action: nicht.gemeint
+"""
+    assert yaml_actions(text) == {
+        "shell_command.run",
+        "lock.unlock",
+        "light.turn_on",
+        "eine Aktion, deren Name erst beim Ausführen entsteht",
+    }
+
+
+def test_nested_yaml_aliases_do_not_stall_the_check() -> None:
+    """A crafted blueprint repeats one object exponentially often."""
+
+    def bomb() -> object:
+        node: object = [{"action": "lock.unlock"}]
+        for _ in range(60):
+            node = [node, node]
+        return node
+
+    assert used_actions(bomb()) == {"lock.unlock"}
+    assert same_data(bomb(), bomb())
+    assert not same_data(bomb(), [bomb()])
+    loop: list[object] = []
+    loop.append(loop)
+    assert used_actions(loop) == set()
+
+
+async def test_options_with_a_second_step_are_left_to_the_user() -> None:
+    """A flow that asks for more is a to-do, not an error."""
+
+    class _Client:
+        async def rest(
+            self, method: str, path: str, payload: object = None
+        ) -> tuple[int, object]:
+            if path.endswith("/flow"):
+                return 200, {"flow_id": "1", "data_schema": []}
+            return 200, {"type": "form", "step_id": "presets"}
+
+    restorer = Restorer(
+        _Client(),  # type: ignore[arg-type]
+        {"integration": "opus_greennet", "entities": []},
+        argparse.Namespace(apply=True, overwrite=True),
+    )
+    await restorer.submit_options(
+        "entry", {"a": 1}, {"a": 2}, "Helfer aktualisiert", "Heizung"
+    )
+    assert restorer.report.counts == {} and restorer.report.errors == []
+    assert "mehrere Schritte" in restorer.report.manual[0]

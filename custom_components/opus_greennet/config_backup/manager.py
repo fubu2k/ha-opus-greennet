@@ -18,6 +18,8 @@ from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.yaml import parse_yaml
 
 from ..api import OpusApiError
 from ..const import DOMAIN
@@ -87,6 +89,14 @@ class _GatewayReader:
             if not isinstance(err, OpusApiError):
                 _LOGGER.debug("Gateway backup read failed", exc_info=True)
             raise gateway_engine.GatewayError(f"{path}: {err}") from err
+
+
+def _load_yaml(text: str) -> Any:
+    """Parse YAML like Home Assistant does, or return None."""
+    try:
+        return parse_yaml(text)
+    except HomeAssistantError, RecursionError:
+        return None
 
 
 class BackupManager:
@@ -241,6 +251,7 @@ class BackupManager:
             integration=DOMAIN,
             gateway=[],
             config_dir=self.hass.config.config_dir,
+            load_yaml=_load_yaml,
             **values,
         )
 
@@ -330,6 +341,7 @@ class BackupManager:
                 "counts": report.counts,
                 "manual": report.manual,
                 "errors": report.errors,
+                "actions": sorted(report.actions),
                 "overwrite": overwrite,
             }
 
