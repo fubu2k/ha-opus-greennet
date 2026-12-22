@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from importlib import import_module
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from urllib.parse import quote
 
@@ -440,6 +440,8 @@ class Report:
         self.counts: dict[str, int] = {}
         self.manual: list[str] = []
         self.errors: list[str] = []
+        # What the automations, scripts and scenes to be written will do.
+        self.actions: set[str] = set()
 
     def step(self, title: str) -> None:
         """Print a section header."""
@@ -487,6 +489,10 @@ class Report:
             say("   Nichts zu tun.")
         for kind, count in sorted(self.counts.items()):
             say(f"   {kind}: {count}")
+        if self.actions:
+            say("\n   Die Inhalte aus der Sicherung führen aus:")
+            for line in sorted(self.actions):
+                say(f"   - {line}")
         if self.manual:
             say(f"\n   Von Hand zu erledigen ({len(self.manual)}):")
             for line in self.manual:
@@ -844,6 +850,101 @@ def registry_record(entry: dict[str, Any]) -> dict[str, Any]:
     return {key: entry.get(key) for key in keep if key in entry}
 
 
+def blueprint_file(config_dir: str, domain: str, path: str) -> Path | None:
+    """Return the file of one blueprint, or None for a path that leaves its folder.
+
+    Domain and path come from Home Assistant or a file. They are checked as text
+    first: resolving "\\\\host\\share" on Windows would already contact that host.
+    """
+    if domain not in BLUEPRINT_DOMAINS:
+        return None
+    for flavour in (PurePosixPath, PureWindowsPath):
+        parts = flavour(path)
+        if parts.anchor or ".." in parts.parts:
+            return None
+    base = (Path(config_dir) / "blueprints" / domain).resolve()
+    file = (base / path).resolve()
+    # A link below the folder could still point out of it.
+    return file if file.is_relative_to(base) else None
+
+
+def read_blueprint(config_dir: str, domain: str, path: str) -> str | None:
+    """Read one blueprint from the configuration folder, if it can be read."""
+    file = blueprint_file(config_dir, domain, path)
+    if file is None or not file.is_file():
+        return None
+    try:
+        return file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        # Locked, not readable or not UTF-8.
+        return None
+
+
+def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
+    """Return what an automation or script does when it runs."""
+    found: set[str] = set()
+    # YAML aliases repeat one object over and over: visit each only once.
+    seen = set() if seen is None else seen
+    if isinstance(config, (dict, list)):
+        if id(config) in seen:
+            return found
+        seen.add(id(config))
+    if isinstance(config, list):
+        for item in config:
+            found |= used_actions(item, seen)
+    if not isinstance(config, dict):
+        return found
+    for key, value in config.items():
+        if key in ("action", "service", "service_template") and isinstance(value, str):
+            # Buttons of a notification also have an "action"; services have a dot.
+            if "." in value or "{" in value:
+                found.add(value)
+        elif key in ("action", "service") and not isinstance(
+            value, (str, list, dict, type(None))
+        ):
+            found.add("eine Aktion aus einer Eingabe (!input)")
+        elif key == "scene" and isinstance(value, str):
+            found.add("scene.turn_on")
+        elif key == "use_blueprint" and isinstance(value, dict):
+            found.add(f"Blueprint {value.get('path')}")
+        found |= used_actions(value, seen)
+    # A device action names no service; triggers and conditions look alike.
+    if {"device_id", "domain", "type"} <= config.keys() and not (
+        config.keys() & {"trigger", "platform", "condition"}
+    ):
+        found.add(f"{config['domain']}: {config['type']} (Geräteaktion)")
+    return found
+
+
+def same_data(old: Any, new: Any, seen: set[tuple[int, int]] | None = None) -> bool:
+    """Compare parsed YAML; unlike ``==`` it stays fast with nested aliases."""
+    seen = set() if seen is None else seen
+    if isinstance(old, dict) and isinstance(new, dict):
+        if (id(old), id(new)) in seen:
+            return True
+        seen.add((id(old), id(new)))
+        return old.keys() == new.keys() and all(
+            same_data(value, new[key], seen) for key, value in old.items()
+        )
+    if isinstance(old, list) and isinstance(new, list):
+        if (id(old), id(new)) in seen:
+            return True
+        seen.add((id(old), id(new)))
+        return len(old) == len(new) and all(
+            same_data(a, b, seen) for a, b in zip(old, new, strict=True)
+        )
+    return type(old) is type(new) and bool(old == new)
+
+
+def yaml_actions(text: str) -> set[str]:
+    """Return the service names written in a blueprint, without parsing it."""
+    name = r"""(?<![\w-])(?:action|service|service_template)['"]?[ \t]*:[ \t]*['"]?"""
+    found = set(re.findall(name + r"([a-z0-9_]+\.[a-z0-9_]+)", text))
+    if re.search(name + r"\{[{%]", text):
+        found.add("eine Aktion, deren Name erst beim Ausführen entsteht")
+    return found
+
+
 async def backup_blueprint(
     client: HAClient,
     domain: str,
@@ -862,18 +963,11 @@ async def backup_blueprint(
         "origin": None,
     }
     if config_dir:
-        base = (Path(config_dir) / "blueprints" / domain).resolve()
-        file = (base / path).resolve()
-        # Only files below the blueprint folder, never a path that climbs out.
-        if file.is_relative_to(base) and file.is_file():
-            try:
-                record["content"] = file.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                # Locked, not readable or not UTF-8: try the source URL instead.
-                record["content"] = None
-            else:
-                record["origin"] = "config_dir"
-                return record
+        # Unreadable: try the source URL instead.
+        record["content"] = read_blueprint(config_dir, domain, path)
+        if record["content"] is not None:
+            record["origin"] = "config_dir"
+            return record
     if record["source_url"]:
         try:
             imported = await client.ws("blueprint/import", url=record["source_url"])
@@ -1679,19 +1773,31 @@ class Restorer:
                 )
         if values == current:
             return
-        changed = sorted(k for k in values if values.get(k) != current.get(k))
-        self.report.action(
-            "Gateway-Einstellungen gesetzt", f"{label}: Optionen {', '.join(changed)}"
+        await self.submit_options(
+            target["entry_id"], current, values, "Gateway-Einstellungen gesetzt", label
         )
+
+    async def submit_options(
+        self,
+        entry_id: str,
+        current: dict[str, Any],
+        values: dict[str, Any],
+        kind: str,
+        label: str,
+    ) -> None:
+        """Walk an entry's options flow with ``values``, or only report it."""
+        keys = {*values, *current}
+        changed = sorted(k for k in keys if values.get(k) != current.get(k))
+        self.report.action(kind, f"{label}: Optionen {', '.join(changed)}")
         if self.dry_run:
             return
         status, result = await self.client.rest(
             "POST",
             "/api/config/config_entries/options/flow",
-            {"handler": target["entry_id"]},
+            {"handler": entry_id},
         )
         if status != 200 or not isinstance(result, dict) or "flow_id" not in result:
-            self.report.undo("Gateway-Einstellungen gesetzt")
+            self.report.undo(kind)
             self.report.error(f"{label}: Optionen nicht änderbar (HTTP {status})")
             return
         flow_id = result["flow_id"]
@@ -1700,10 +1806,18 @@ class Restorer:
             "POST", f"/api/config/config_entries/options/flow/{flow_id}", payload
         )
         if status != 200 or not isinstance(result, dict):
-            self.report.undo("Gateway-Einstellungen gesetzt")
+            self.report.undo(kind)
             self.report.error(f"{label}: Optionen: HTTP {status}: {result}")
+        elif result.get("type") == "form" and not result.get("errors"):
+            self.report.undo(kind)
+            await self.client.rest(
+                "DELETE", f"/api/config/config_entries/options/flow/{flow_id}"
+            )
+            self.report.todo(
+                f"{label}: Die Optionen haben mehrere Schritte, bitte selbst setzen."
+            )
         elif result.get("type") != "create_entry":
-            self.report.undo("Gateway-Einstellungen gesetzt")
+            self.report.undo(kind)
             await self.client.rest(
                 "DELETE", f"/api/config/config_entries/options/flow/{flow_id}"
             )
@@ -1784,12 +1898,15 @@ class Restorer:
             ):
                 continue
             entity_id = entity["entity_id"]
+            failures = len(self.report.errors)
             await self.ws_change(
                 "Reste gelöschter Helfer entfernt",
                 f"{entity_id} entfernen (der Helfer dazu fehlt)",
                 "config/entity_registry/remove",
                 entity_id=entity_id,
             )
+            if len(self.report.errors) > failures:
+                continue  # Still registered: its ID stays taken.
             self.snap.entities = [e for e in self.snap.entities if e is not entity]
             self.snap.states.pop(entity_id, None)
 
@@ -1903,6 +2020,8 @@ class Restorer:
                 None,
             )
             await self.adopt_entity(existing, saved, label)
+            if self.overwrite:
+                await self.update_helper_options(helper, existing, label)
             return
         values = self.helper_values(helper)
         if helper["domain"] != "switch_as_x" and (
@@ -1932,11 +2051,13 @@ class Restorer:
         )
         if self.dry_run:
             self.planned.update(e["entity_id"] for e in saved_entities)
+            self.report.actions |= used_actions(values)
             return
         entry_id = await self.run_config_flow(helper, values, label)
         if entry_id is None:
             self.report.undo("Helfer angelegt")
             return
+        self.report.actions |= used_actions(values)
         try:
             # The flow names the entry itself, e.g. after the wrapped switch.
             await self.client.ws(
@@ -1958,6 +2079,36 @@ class Restorer:
             await self.adopt_entity(current, saved, label)
             if current is not None:
                 created.remove(current)
+
+    async def update_helper_options(
+        self, helper: dict[str, Any], existing: dict[str, Any], label: str
+    ) -> None:
+        """Set the options of an existing helper back to the saved ones."""
+        options = helper.get("options") or {}
+        wanted = options.get("values")
+        entry_id = existing.get("config_entry_id")
+        unreadable = "error" in options or "menu" in options
+        current = None
+        if wanted is not None and entry_id:
+            current = (await read_entry_options(self.client, entry_id)).get("values")
+            unreadable = current is None
+        if unreadable:
+            self.report.todo(
+                f"{label}: Optionen ließen sich nicht vergleichen, bitte selbst prüfen."
+            )
+        if current is None or not entry_id:
+            return
+        # The saved fields as a whole: what is not among them was empty then,
+        # and Home Assistant clears an optional field that is left out.
+        values = self.maps.rewrite(wanted)
+        if values == current:
+            return
+        failures = len(self.report.errors), len(self.report.manual)
+        await self.submit_options(
+            entry_id, current, values, "Helfer aktualisiert", label
+        )
+        if (len(self.report.errors), len(self.report.manual)) == failures:
+            self.report.actions |= used_actions(values)
 
     async def run_config_flow(
         self, helper: dict[str, Any], values: dict[str, Any], label: str
@@ -2047,17 +2198,25 @@ class Restorer:
                 continue
             handled.add((kind, key))
             verb = "überschreiben" if exists else "anlegen"
+            actions = used_actions(new_cfg)
+            if kind == "scene":
+                actions |= {
+                    f"{entity_domain(entity)} (Szene)"
+                    for entity in new_cfg.get("entities") or {}
+                }
             self.report.action(
                 "Automationen/Skripte/Szenen geschrieben", f"{label} {verb}"
             )
             if self.dry_run:
                 self.planned.add(record["entity_id"])
+                self.report.actions |= actions
                 continue
             status, body = await self.client.rest("POST", path, new_cfg)
             if status != 200:
                 self.report.undo("Automationen/Skripte/Szenen geschrieben")
                 self.report.error(f"{label}: HTTP {status}: {body}")
                 continue
+            self.report.actions |= actions
             found = await self.wait_for_entity(
                 CONFIG_KIND_PLATFORM[kind], unique_id=key
             )
@@ -2193,11 +2352,14 @@ class Restorer:
                     available[domain] = {}
             entry = available[domain].get(path)
             if entry and "error" not in entry:
+                if self.overwrite:
+                    await self.update_blueprint(blueprint)
                 continue
             content = blueprint.get("content")
             label = f"Blueprint {domain}/{path}"
             if content is None and blueprint.get("source_url"):
                 if self.dry_run:
+                    self.report.actions.add(f"{label} (Inhalt noch nicht geprüft)")
                     self.report.action(
                         "Blueprints angelegt",
                         f"{label} von {blueprint['source_url']} importieren",
@@ -2218,11 +2380,71 @@ class Restorer:
                 )
                 continue
             payload: dict[str, Any] = {"domain": domain, "path": path, "yaml": content}
+            if entry and self.overwrite:
+                payload["allow_override"] = True
             if blueprint.get("source_url"):
                 payload["source_url"] = blueprint["source_url"]
-            await self.ws_change(
-                "Blueprints angelegt", f"{label} anlegen", "blueprint/save", **payload
+            await self.save_blueprint(
+                "Blueprints angelegt", f"{label} anlegen", label, payload
             )
+
+    def same_yaml(self, old: str, new: str) -> bool:
+        """Home Assistant rewrites a saved blueprint: compare what it says."""
+        load = getattr(self.args, "load_yaml", None)
+        if load is not None:
+            before, after = load(old), load(new)
+            if before is not None and after is not None:
+                return same_data(before, after)
+        return old.strip() == new.strip()
+
+    def blueprint_actions(self, text: str) -> set[str]:
+        """Return what a blueprint runs, parsed where a YAML loader is at hand."""
+        load = getattr(self.args, "load_yaml", None)
+        if load is not None:
+            parsed = load(text)
+            if parsed is not None:
+                return used_actions(parsed)
+        return yaml_actions(text) | {"Blueprint nur grob durchsucht, bitte ansehen"}
+
+    async def save_blueprint(
+        self, kind: str, text: str, label: str, payload: dict[str, Any]
+    ) -> None:
+        """Write one blueprint and note what it will run."""
+        failures = len(self.report.errors)
+        await self.ws_change(kind, text, "blueprint/save", **payload)
+        if len(self.report.errors) == failures:
+            self.report.actions |= {label, *self.blueprint_actions(payload["yaml"])}
+
+    async def update_blueprint(self, blueprint: dict[str, Any]) -> None:
+        """Set an existing blueprint back to the saved content if it differs."""
+        domain, path = blueprint["domain"], blueprint["path"]
+        label = f"Blueprint {domain}/{path}"
+        config_dir = getattr(self.args, "config_dir", None)
+        current = read_blueprint(config_dir, domain, path) if config_dir else None
+        content = blueprint.get("content")
+        if current is not None and content and self.same_yaml(current, content):
+            return
+        # A copy from the source address is not what was in the folder.
+        if current is None or not content or blueprint.get("origin") != "config_dir":
+            self.report.todo(
+                f"{label} ist vorhanden, ließ sich aber nicht mit der Sicherung "
+                "vergleichen. Bitte selbst prüfen."
+            )
+            return
+        payload: dict[str, Any] = {
+            "domain": domain,
+            "path": path,
+            "yaml": content,
+            "allow_override": True,
+        }
+        if blueprint.get("source_url"):
+            payload["source_url"] = blueprint["source_url"]
+        await self.save_blueprint(
+            "Blueprints überschrieben",
+            f"{label} überschreiben (Kommentare im YAML gehen verloren)",
+            label,
+            payload,
+        )
 
     # -- run ---------------------------------------------------------------
 
@@ -2283,6 +2505,12 @@ def load_backup(path: Path) -> dict[str, Any]:
 async def cmd_restore(client: HAClient, args: argparse.Namespace) -> int:
     """Restore a backup file."""
     backup = load_backup(Path(args.file))
+    # The file names the integration whose entries and options get changed.
+    if backup["integration"] != args.integration:
+        raise SystemExit(
+            f"Die Sicherung gehört zur Integration '{backup['integration']}'. "
+            "Wenn das stimmt, mit --integration angeben."
+        )
     return await Restorer(client, backup, args).run()
 
 
@@ -2710,14 +2938,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "restore", help="Sicherung einspielen (Standard: Trockenlauf)"
     )
     restore.add_argument("file", help="Sicherungsdatei")
+    restore.add_argument("--integration", default=DEFAULT_INTEGRATION)
+    restore.add_argument(
+        "--config-dir",
+        default=os.environ.get("HA_CONFIG_DIR"),
+        help="HA-Konfigurationsordner, damit --overwrite auch Blueprints vergleicht",
+    )
     restore.add_argument(
         "--apply", action="store_true", help="Änderungen wirklich ausführen"
     )
     restore.add_argument(
         "--overwrite",
         action="store_true",
-        help="vorhandene Automationen, Skripte, Szenen und input_* mit der "
-        "Sicherung überschreiben",
+        help="vorhandene Automationen, Skripte, Szenen, Blueprints und Helfer "
+        "mit der Sicherung überschreiben",
     )
     restore.add_argument(
         "--gateway",

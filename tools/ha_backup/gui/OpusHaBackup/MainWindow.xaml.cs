@@ -28,6 +28,7 @@ public partial class MainWindow : Window, IDisposable
     private CancellationTokenSource? _running;
     private string? _checkedFile;
     private string? _checkedUrl;
+    private List<string>? _checkedArguments;
     private string? _gatewayHost;
     private bool _gatewayConfigured;
 
@@ -74,13 +75,16 @@ public partial class MainWindow : Window, IDisposable
             : "Bereit.";
     }
 
-    private AppSettings CurrentSettings() => new()
+    private AppSettings CurrentSettings()
     {
-        HaUrl = UrlBox.Text.Trim(),
-        CaFile = string.IsNullOrWhiteSpace(CaBox.Text) ? null : CaBox.Text.Trim(),
-        ConfigDir = string.IsNullOrWhiteSpace(ConfigDirBox.Text) ? null : ConfigDirBox.Text.Trim(),
-        BackupFolder = FolderBox.Text.Trim(),
-    };
+        // Start from the saved ones: the gateway fields are not part of this form.
+        var settings = _settingsStore.Load();
+        settings.HaUrl = UrlBox.Text.Trim();
+        settings.CaFile = string.IsNullOrWhiteSpace(CaBox.Text) ? null : CaBox.Text.Trim();
+        settings.ConfigDir = string.IsNullOrWhiteSpace(ConfigDirBox.Text) ? null : ConfigDirBox.Text.Trim();
+        settings.BackupFolder = FolderBox.Text.Trim();
+        return settings;
+    }
 
     /// <summary>
     /// The address the engine may send the token to: only the saved one, and
@@ -507,6 +511,9 @@ public partial class MainWindow : Window, IDisposable
 
     private void OverwriteBox_Changed(object sender, RoutedEventArgs e) => ResetCheck();
 
+    // The folder decides which blueprints are compared, so a check is only good for one.
+    private void ConfigDirBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => ResetCheck();
+
     private void ResetCheck()
     {
         _checkedFile = null;
@@ -656,7 +663,9 @@ public partial class MainWindow : Window, IDisposable
             return;
         }
 
-        var exitCode = await RunEngineAsync(RestoreArguments(file, apply: false), "Prüfe (ändert nichts) …");
+        // Kept as run: a box changed during the check must not count as checked.
+        var arguments = RestoreArguments(file, apply: false);
+        var exitCode = await RunEngineAsync(arguments, "Prüfe (ändert nichts) …");
         if (!_gatewayConfigured)
         {
             await RefreshGatewaysAsync();
@@ -665,6 +674,7 @@ public partial class MainWindow : Window, IDisposable
         if (exitCode == 0)
         {
             _checkedFile = file;
+            _checkedArguments = arguments;
             _checkedUrl = _settingsStore.Load().HaUrl;
             RestoreButton.IsEnabled = true;
             StatusText.Text = "Prüfung fertig. Wenn die Liste passt: „2. Wiederherstellen“.";
@@ -675,6 +685,8 @@ public partial class MainWindow : Window, IDisposable
     {
         var file = FileBox.Text.Trim();
         if (_checkedFile is null
+            || _checkedArguments is null
+            || !_checkedArguments.SequenceEqual(RestoreArguments(file, apply: false))
             || !string.Equals(_checkedFile, file, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(_checkedUrl, _settingsStore.Load().HaUrl, StringComparison.OrdinalIgnoreCase)
             || !TryGetConnection(quiet: true, out _, out _))
@@ -717,6 +729,14 @@ public partial class MainWindow : Window, IDisposable
         if (OverwriteBox.IsChecked == true)
         {
             arguments.Add("--overwrite");
+        }
+
+        var configDir = ConfigDirBox.Text.Trim();
+        if (configDir.Length > 0)
+        {
+            // Lets the engine compare blueprints before it overwrites them.
+            arguments.Add("--config-dir");
+            arguments.Add(configDir);
         }
 
         return arguments;
