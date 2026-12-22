@@ -16,13 +16,18 @@ separate program and without an access token. The page is in German only.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 
+The start page shows the state, one card per kind of backup and the list of
+backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
+through the steps. The help button explains the rest in a few sentences.
+
 ## A device was deleted on the gateway
 
 The gateway cannot create a device from a backup. The order is:
 
 1. Learn the device in again (learn mode of the gateway).
-2. Open the gateway backup, choose the device, **Prüfen** (check, only reads).
-3. **Ins Gateway zurückschreiben** (write back).
+2. Open the gateway backup, press **Ist angelernt** (learned in), which selects
+   the device, then **Prüfen** (check, only reads).
+3. **Zurückschreiben** (write back).
 4. Check and restore the Home Assistant backup for areas, helpers and
    automations.
 

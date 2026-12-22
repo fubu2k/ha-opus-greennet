@@ -1,5 +1,5 @@
 /**
- * Backup page of the Opus GreenNet integration.
+ * Page of the Opus GreenNet integration: save and restore.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from Home Assistant or a backup file is set as text, never as HTML.
@@ -7,83 +7,160 @@
 
 const PREFIX = "opus_greennet/config_backup";
 const VIEW_URL = "/api/opus_greennet/config_backup";
+const PAGE_URL = "/opus-backup";
+const TITLE = "Opus GreenNet Bridge";
 const MAX_UPLOAD = 64 * 1024 * 1024;
+const LIST_LENGTH = 5;
 
-const JOB_TITLES = {
-  create: "Home Assistant sichern",
-  compare: "Vergleichen",
-  check: "Prüfen",
-  restore: "Wiederherstellen",
-  gateway_create: "Gateway sichern",
-  gateway_check: "Gateway-Rücksicherung prüfen",
-  gateway_restore: "Ins Gateway zurückschreiben",
+/** What a job is called while it runs, when it is done and when it failed. */
+const JOBS = {
+  create: ["Home Assistant wird gesichert", "Home Assistant ist gesichert", "Sichern fehlgeschlagen"],
+  compare: ["Wird verglichen", "Verglichen", "Vergleichen fehlgeschlagen"],
+  check: ["Wird geprüft", "Geprüft", "Prüfen fehlgeschlagen"],
+  restore: ["Wird wiederhergestellt", "Wiederhergestellt", "Wiederherstellen fehlgeschlagen"],
+  gateway_create: ["Gateway wird gesichert", "Gateway ist gesichert", "Sichern fehlgeschlagen"],
+  gateway_check: ["Geräte werden geprüft", "Geprüft", "Prüfen fehlgeschlagen"],
+  gateway_restore: ["Wird ins Gateway geschrieben", "Zurückgeschrieben", "Zurückschreiben fehlgeschlagen"],
 };
 
-const TITLE = "Opus GreenNet Bridge";
-
-/** What a Home Assistant backup holds; parts with a key can be left out. */
-const PARTS = [
-  { title: "Gateway-Eintrag", text: "Name, Adresse und Optionen, ohne Passwort" },
-  { title: "Geräte und Entitäten", text: "Namen, Entitäts-IDs, Bereiche, Labels, Symbole, ausgeblendet oder deaktiviert" },
-  { title: "Etagen, Bereiche, Labels, Kategorien", text: "damit alles wieder am richtigen Platz landet" },
-  { key: "helpers", title: "Helfer", text: "zum Beispiel „Schalter als Licht“, Gruppen, Zähler und Timer" },
-  { key: "configs", title: "Automationen, Skripte, Szenen", text: "samt den Blueprints, die sie nutzen" },
-  { key: "dashboards", title: "Dashboards", text: "alle, die OPUS-Geräte zeigen" },
-];
-const PART_NAMES = Object.fromEntries(PARTS.filter((p) => p.key).map((p) => [p.key, p.title]));
+/** Parts of a Home Assistant backup that can be left out. */
+const PARTS = {
+  helpers: "Helfer",
+  configs: "Automationen, Skripte, Szenen",
+  dashboards: "Dashboards",
+};
 
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
-    color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
-  .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
-    height: var(--header-height, 56px); padding: 0 12px; box-sizing: border-box;
+    color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
+    --tint: color-mix(in srgb, var(--primary-color) 12%, transparent);
+    --good: var(--success-color, #43a047); --warn: var(--warning-color, #ffa600);
+    --bad: var(--error-color, #db4437); --soft: var(--secondary-background-color); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
+    height: var(--header-height, 56px); padding: 0 12px;
     background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); font-size: 20px; }
-  main { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
+  .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
-  section { background: var(--card-background-color); border-radius: 12px; padding: 16px;
-    border: 1px solid var(--divider-color); min-width: 0; }
-  h2 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
-  h3 { margin: 16px 0 4px; font-size: 15px; font-weight: 500; }
-  p { margin: 4px 0 12px; line-height: 1.45; overflow-wrap: anywhere; }
-  .muted { color: var(--secondary-text-color); font-size: 14px; }
+  .card { background: var(--card-background-color); border-radius: 20px; padding: 24px; min-width: 0;
+    border: 1px solid var(--divider-color); }
+  .cards { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+  .cards > .card { display: flex; flex-direction: column; gap: 16px; }
+  h1, h2, h3, p, ul, ol { margin: 0; }
+  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h2 { font-size: 18px; font-weight: 500; line-height: 1.3; }
+  h3 { font-size: 15px; font-weight: 500; }
+  p, li { line-height: 1.5; overflow-wrap: anywhere; }
+  .muted { color: var(--secondary-text-color); font-size: 14px; line-height: 1.45; }
+  .stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .tight { display: grid; gap: 4px; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .item { border-top: 1px solid var(--divider-color); padding: 12px 0; display: flex;
-    flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
-  .item > div { min-width: 0; max-width: 100%; }
-  .item > div:first-child { min-width: 220px; flex: 1; }
-  .item.selected { box-shadow: inset 4px 0 0 var(--primary-color); padding-left: 12px; }
-  button { font: inherit; font-size: 14px; min-height: 40px; padding: 0 16px; cursor: pointer;
-    border-radius: 20px; border: 1px solid var(--divider-color); background: transparent;
-    color: var(--primary-text-color); }
-  button.primary { background: var(--primary-color); border-color: var(--primary-color);
-    color: var(--text-primary-color, #fff); }
-  button.danger { color: var(--error-color); border-color: var(--error-color); }
+  .head { display: flex; gap: 16px; align-items: center; min-width: 0; }
+  .head > .tight { flex: 1; }
+  .push { margin-top: auto; }
+  .badge { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px;
+    background: var(--tint); color: var(--primary-color); --mdc-icon-size: 26px; }
+  .badge.good { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .badge.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .badge.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .badge.small { width: 40px; height: 40px; border-radius: 12px; --mdc-icon-size: 22px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px;
+    background: var(--good); vertical-align: 1px; }
+  .dot.off { background: var(--bad); }
+  button { font: inherit; color: inherit; cursor: pointer; }
   button:disabled { opacity: .45; cursor: default; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-  input[type=password] { font: inherit; min-height: 40px; padding: 0 12px; border-radius: 8px;
-    border: 1px solid var(--divider-color); background: var(--primary-background-color);
-    color: inherit; box-sizing: border-box; width: min(320px, 100%); }
-  label.check { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; line-height: 1.4; }
-  .note { border-left: 4px solid var(--warning-color); padding: 8px 12px; margin: 8px 0;
-    background: var(--secondary-background-color); border-radius: 4px; line-height: 1.45; }
-  .note.error { border-color: var(--error-color); }
-  .note.ok { border-color: var(--success-color); }
-  pre { margin: 8px 0 0; padding: 12px; max-height: 360px; overflow: auto; font-size: 12.5px;
-    background: var(--secondary-background-color); border-radius: 8px; white-space: pre-wrap;
-    overflow-wrap: anywhere; }
-  ul { margin: 4px 0; padding-left: 20px; line-height: 1.5; }
-  ol { margin: 4px 0; padding-left: 22px; line-height: 1.5; }
-  li { margin: 2px 0; overflow-wrap: anywhere; }
-  summary { cursor: pointer; padding: 6px 0; }
-  .help > summary { font-size: 18px; font-weight: 500; }
-  select { font: inherit; min-height: 40px; border-radius: 8px; padding: 0 8px;
-    border: 1px solid var(--divider-color); background: var(--primary-background-color); color: inherit; }
-  .scroll { overflow: auto; max-height: 480px; }
-  table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--divider-color); }
-  [hidden] { display: none !important; }
+  button:focus-visible, input:focus-visible, summary:focus-visible, select:focus-visible {
+    outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
+    padding: 0 20px; border-radius: 22px; border: 0; background: var(--tint); color: var(--primary-text-color);
+    font-size: 15px; font-weight: 500; --mdc-icon-size: 20px; transition: filter .15s; }
+  .btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .btn.danger { background: var(--bad); color: #fff; }
+  .btn.plain { background: transparent; }
+  .icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%;
+    background: transparent; --mdc-icon-size: 24px; }
+  .icon:hover:not(:disabled) { background: var(--tint); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px 0 10px;
+    border-radius: 18px; border: 1px solid var(--divider-color); background: transparent; font-size: 14px;
+    text-align: left; --mdc-icon-size: 18px; }
+  .chip[aria-pressed=true] { background: var(--tint); border-color: transparent; }
+  .chip[aria-pressed=true] ha-icon { color: var(--primary-color); }
+  .chip[aria-pressed=false] { color: var(--secondary-text-color); }
+  .switch { display: flex; gap: 16px; align-items: center; justify-content: space-between; cursor: pointer; }
+  .switch input { flex: none; appearance: none; margin: 0; width: 44px; height: 26px; border-radius: 13px;
+    background: var(--disabled-color, #bdbdbd); position: relative; cursor: pointer; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked { background: var(--primary-color); }
+  .switch input:checked::after { transform: translateX(18px); }
+  .switch input:disabled { opacity: .5; }
+  input[type=password], input[type=search], select { font: inherit; min-height: 48px; width: 100%; padding: 0 16px;
+    border-radius: 12px; border: 1px solid var(--divider-color); background: var(--primary-background-color);
+    color: inherit; }
+  .field { flex: 1; min-width: min(220px, 100%); }
+  .list { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .item { display: flex; align-items: center; gap: 4px; border-radius: 14px; }
+  .item:hover { background: var(--soft); }
+  .item .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; padding: 10px 8px; border: 0;
+    background: transparent; text-align: left; opacity: 1; border-radius: 14px; }
+  .device { display: flex; align-items: center; gap: 16px; padding: 12px 8px; border-radius: 14px; cursor: pointer; }
+  .device:hover { background: var(--soft); }
+  .device.missing { cursor: default; }
+  .device input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .device > .tight { flex: 1; }
+  .tag { flex: none; font-size: 13px; padding: 4px 10px; border-radius: 12px;
+    background: color-mix(in srgb, var(--warn) 20%, transparent); }
+  .note { display: flex; gap: 12px; padding: 14px 16px; border-radius: 14px; line-height: 1.45; font-size: 14px;
+    background: var(--tint); --mdc-icon-size: 20px; }
+  .note > ha-icon { flex: none; color: var(--primary-color); }
+  .note > div { min-width: 0; overflow-wrap: anywhere; }
+  .note.good { background: color-mix(in srgb, var(--good) 12%, transparent); }
+  .note.good > ha-icon { color: var(--good); }
+  .note.warn { background: color-mix(in srgb, var(--warn) 15%, transparent); }
+  .note.warn > ha-icon { color: var(--warn); }
+  .note.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+  .note.bad > ha-icon { color: var(--bad); }
+  .steps { display: flex; gap: 8px; list-style: none; padding: 0; }
+  .steps li { flex: 1; display: grid; gap: 8px; font-size: 13px; color: var(--secondary-text-color); }
+  .steps li::before { content: ""; height: 4px; border-radius: 2px; background: var(--divider-color); }
+  .steps li.on::before { background: var(--primary-color); }
+  .steps li.now { color: var(--primary-text-color); font-weight: 500; }
+  .progress { height: 4px; border-radius: 2px; background: var(--tint); overflow: hidden; }
+  .progress::after { content: ""; display: block; height: 100%; width: 35%; border-radius: 2px;
+    background: var(--primary-color); animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  @media (prefers-reduced-motion: reduce) { .progress::after { animation: none; width: 100%; opacity: .5; } }
+  .lines { list-style: none; padding: 0; display: grid; gap: 6px; }
+  .lines li { display: flex; gap: 10px; font-size: 14px; }
+  .lines li > :last-child { min-width: 0; }
+  .lines b { flex: none; min-width: 28px; font-weight: 500; color: var(--primary-color); text-align: right; }
+  details { border-radius: 14px; }
+  summary { cursor: pointer; padding: 10px 0; font-size: 14px; color: var(--secondary-text-color); }
+  details > ul { padding: 0 0 8px 20px; font-size: 14px; }
+  details > .lines { padding-left: 4px; }
+  pre { margin: 0; padding: 14px; max-height: 320px; overflow: auto; font-size: 12.5px; background: var(--soft);
+    border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .foot { position: sticky; bottom: 12px; display: flex; gap: 12px; align-items: center;
+    justify-content: space-between; padding: 12px 12px 12px 20px; border-radius: 28px;
+    background: var(--card-background-color); border: 1px solid var(--divider-color);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
+  dialog { border: 0; border-radius: 24px; padding: 24px; width: min(480px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px); overflow: auto; background: var(--card-background-color);
+    color: var(--primary-text-color); }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  dialog .row.end { justify-content: flex-end; }
+  dialog ol { padding-left: 20px; display: grid; gap: 6px; }
+  @media (max-width: 600px) {
+    main { padding: 16px 12px 40px; gap: 14px; } .cards { gap: 14px; } .card { padding: 18px; border-radius: 18px; }
+  }
 `;
+
+const ICONS = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information" };
 
 /** Create an element; children are nodes or plain text. */
 function el(tag, props = {}, ...children) {
@@ -97,9 +174,29 @@ function el(tag, props = {}, ...children) {
       node.setAttribute(key, value);
     }
   }
-  node.append(...children.filter((child) => child !== null && child !== undefined));
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
   return node;
 }
+
+const icon = (name) => el("ha-icon", { icon: name });
+const badge = (name, tone = "", small = false) =>
+  el("span", { className: `badge ${tone}${small ? " small" : ""}` }, icon(name));
+
+/** "Heute, 08:36", "Gestern, 21:10" or "12. Dezember 2026, 07:00". */
+function when(value) {
+  const date = new Date(value);
+  const time = date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const day = new Date();
+  if (date.toDateString() === day.toDateString()) return `Heute, ${time}`;
+  day.setDate(day.getDate() - 1);
+  if (date.toDateString() === day.toDateString()) return `Gestern, ${time}`;
+  return `${date.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" })}, ${time}`;
+}
+
+/** "heute" and "gestern" are lower case inside a sentence. */
+const inText = (text) => text.replace(/^(Heute|Gestern)/, (word) => word.toLowerCase());
+
+const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
 
 class OpusBackupPanel extends HTMLElement {
   constructor() {
@@ -108,6 +205,7 @@ class OpusBackupPanel extends HTMLElement {
     this._info = null;
     this._job = null;
     this._lines = [];
+    this._closedJob = null;
     this._selected = null;
     this._overwrite = false;
     this._opened = null;
@@ -115,8 +213,9 @@ class OpusBackupPanel extends HTMLElement {
     this._chosen = new Set();
     this._contents = null;
     this._skip = new Set();
-    this._everything = false;
-    this._helpOpen = null;
+    this._onlyOpus = true;
+    this._showAll = false;
+    this._unfolded = new Set();
     this._message = null;
     this._unsubscribe = null;
     this._connection = null;
@@ -133,6 +232,18 @@ class OpusBackupPanel extends HTMLElement {
     if (this._menu) this._menu.narrow = narrow;
   }
 
+  /** Each backup has its own address, so the back button works. */
+  set route(route) {
+    const id = (route?.path || "").replace(/^\//, "") || null;
+    if (id === this._selected) return;
+    this._closeBackup();
+    this._selected = id;
+    this._message = null;
+    if (this._info) this._loadContents();
+    this._render();
+    window.scrollTo(0, 0);
+  }
+
   connectedCallback() {
     if (!this._main) this._build();
     this._connect();
@@ -142,6 +253,7 @@ class OpusBackupPanel extends HTMLElement {
     const unsubscribe = this._unsubscribe;
     this._unsubscribe = null;
     this._connection = null;
+    this._dialog.close();
     this._closeBackup();
     if (unsubscribe) unsubscribe.then((stop) => stop()).catch(() => {});
   }
@@ -150,25 +262,35 @@ class OpusBackupPanel extends HTMLElement {
     this._menu = document.createElement("ha-menu-button");
     this._menu.hass = this._hass;
     this._menu.narrow = this._narrow;
+    this._back = this._iconButton("mdi:arrow-left", "Zurück", () => this._go());
+    this._heading = el("div", { className: "title" }, TITLE);
     this._main = el("main");
-    // Password fields live outside the re-rendered part. Only the password of
-    // an opened gateway backup is kept, in memory, until it is closed.
-    this._newPassword = this._passwordField("Neues Passwort");
-    this._newPassword2 = this._passwordField("Passwort wiederholen");
-    this._radio = el("input", { type: "checkbox" });
+    this._dialog = el("dialog");
+    // Nothing typed into a dialog outlives it.
+    this._dialog.addEventListener("close", () => this._dialog.replaceChildren());
+    // Password and search fields are reused, so rendering does not lose what
+    // is being typed. Only the password of an opened gateway backup is kept,
+    // in memory, until it is closed.
+    this._openField = this._passwordField("Passwort der Sicherung");
+    this._openField.addEventListener("keydown", (event) => { if (event.key === "Enter") this._open(); });
+    this._search = el("input", { type: "search", placeholder: "Gerät oder Raum suchen",
+      oninput: () => this._filter() });
+    this._search.setAttribute("aria-label", "Gerät oder Raum suchen");
     this._file = el("input", { type: "file", accept: ".json,.ogwp", hidden: true,
       onchange: () => this._upload() });
     this.shadowRoot.append(
       el("style", { textContent: STYLE }),
-      el("div", { className: "bar" }, this._menu, TITLE),
+      el("div", { className: "bar" }, this._menu, this._back, this._heading,
+        this._iconButton("mdi:help-circle-outline", "Hilfe", () => this._help())),
       this._main,
+      this._dialog,
       this._file,
     );
     this._render();
   }
 
-  _passwordField(label) {
-    const field = el("input", { type: "password", placeholder: label, autocomplete: "new-password" });
+  _passwordField(label, autocomplete = "off") {
+    const field = el("input", { type: "password", placeholder: label, autocomplete });
     field.setAttribute("aria-label", label);
     return field;
   }
@@ -188,11 +310,19 @@ class OpusBackupPanel extends HTMLElement {
     return this._hass.connection.sendMessagePromise({ type: `${PREFIX}/${command}`, ...data });
   }
 
+  _navigate(path) {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  _go(id) {
+    this._navigate(id ? `${PAGE_URL}/${encodeURIComponent(id)}` : PAGE_URL);
+  }
+
   async _refresh() {
     try {
       this._info = await this._ws("info");
-      const ids = this._info.backups.map((backup) => backup.id);
-      if (!ids.includes(this._selected)) this._closeBackup();
+      this._loadContents();
     } catch (err) {
       this._fail(err);
     }
@@ -210,7 +340,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _fail(err) {
-    this._message = { error: true, text: (err && err.message) || "Unbekannter Fehler" };
+    this._message = { tone: "bad", text: (err && err.message) || "Unbekannter Fehler" };
     this._render();
   }
 
@@ -227,41 +357,133 @@ class OpusBackupPanel extends HTMLElement {
     return Boolean(this._job && this._job.state === "running");
   }
 
+  get _loaded() {
+    return this._info.gateways.filter((gateway) => gateway.loaded);
+  }
+
+  get _backup() {
+    return this._info.backups.find((backup) => backup.id === this._selected);
+  }
+
+  // -- dialogs --------------------------------------------------------------
+
+  _show(title, content, ...buttons) {
+    this._dialog.replaceChildren(el("div", { className: "stack" }, el("h2", {}, title), ...content,
+      el("div", { className: "row end" }, ...buttons)));
+    this._dialog.setAttribute("aria-label", title);
+    if (!this._dialog.open) this._dialog.showModal();
+  }
+
+  _confirm(title, lines, label, action, danger = false) {
+    this._show(title, lines.map((line) => el("p", {}, line)),
+      this._button("Abbrechen", () => this._dialog.close(), { plain: true }),
+      this._button(label, () => { this._dialog.close(); action(); }, { primary: !danger, danger }));
+  }
+
+  _help() {
+    const learn = this._info?.gateways.some((gateway) => gateway.learn_mode);
+    this._show("Kurz erklärt", [
+      el("div", { className: "tight" }, el("h3", {}, "Home Assistant"),
+        el("p", { className: "muted" }, "Namen, Bereiche, Helfer, Automationen und Dashboards rund um deine OPUS-Geräte. " +
+          "Brauchst du, wenn das Gateway in Home Assistant gelöscht oder getauscht wurde.")),
+      el("div", { className: "tight" }, el("h3", {}, "Gateway"),
+        el("p", { className: "muted" }, "Was das Gateway über jedes Gerät weiß. Brauchst du, wenn ein Gerät dort " +
+          "gelöscht wurde. Zurück kommen Name, Einstellungen und Taster. Raum, Heizkalender und Repeater " +
+          "stellst du von Hand ein.")),
+      el("div", { className: "tight" }, el("h3", {}, "Gerät im Gateway gelöscht?"),
+        el("ol", { className: "muted" },
+          el("li", {}, learn
+            ? "Neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken."
+            : "Neu anlernen: Lernmodus im Gateway starten, dann die Lerntaste am Gerät drücken."),
+          el("li", {}, "Gateway-Sicherung öffnen, Gerät auswählen, prüfen und zurückschreiben."),
+          el("li", {}, "Home-Assistant-Sicherung wiederherstellen.")),
+        el("p", { className: "muted" }, "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.")),
+      this._info && el("p", { className: "muted" }, `Speicherort: ${this._info.folder}`),
+    ], this._button("Schließen", () => this._dialog.close(), { primary: true }));
+  }
+
+  _gatewayDialog() {
+    const first = this._passwordField("Neues Passwort", "new-password");
+    const second = this._passwordField("Passwort wiederholen", "new-password");
+    const radio = this._switch("Gründlich sichern",
+      "Fragt jedes Gerät per Funk ab, auch Repeater und Heizkalender. Dauert einige Minuten.", false);
+    const gateways = this._loaded;
+    const target = this._gatewaySelect(gateways[0].entry_id, () => {});
+    const error = el("div", { className: "note bad", role: "alert", hidden: true }, icon(ICONS.bad), el("div"));
+    const complain = (text) => { error.lastChild.textContent = text; error.hidden = false; };
+    const save = this._button("Sichern", async () => {
+      const password = first.value;
+      if (password.length < this._info.min_password_length) {
+        return complain(`Bitte mindestens ${this._info.min_password_length} Zeichen.`);
+      }
+      if (password !== second.value) return complain("Die Passwörter sind verschieden.");
+      save.disabled = true;
+      try {
+        await this._ws("gateway_create", { entry_id: target ? target.value : gateways[0].entry_id,
+          password, radio: radio.querySelector("input").checked });
+        this._message = null;
+        this._dialog.close();
+      } catch (err) {
+        save.disabled = false;
+        complain(err.message || "Unbekannter Fehler");
+      }
+      return undefined;
+    }, { primary: true });
+    this._show("Gateway sichern", [
+      target,
+      el("p", { className: "muted" }, "Die Sicherung wird verschlüsselt. Heb das Passwort gut auf, ohne es " +
+        "lässt sie sich nicht mehr öffnen."),
+      first, second,
+      !window.isSecureContext && this._note("warn", "Ohne HTTPS geht das Passwort unverschlüsselt durch dein Netz. " +
+        "Nimm eins, das du sonst nirgends nutzt."),
+      radio, error,
+    ], this._button("Abbrechen", () => this._dialog.close(), { plain: true }), save);
+    first.focus();
+  }
+
   // -- actions --------------------------------------------------------------
 
-  _restore(apply) {
-    if (apply && !window.confirm(
-      "Die geprüften Änderungen jetzt in Home Assistant ausführen?\n\n" +
-      "Lege vorher ein vollständiges Home-Assistant-Backup an.")) return;
-    this._run(() => this._ws("restore",
-      { backup_id: this._selected, apply, overwrite: this._overwrite }));
+  _create() {
+    this._run(() => this._ws("create", { skip: [...this._skip], everything: !this._onlyOpus }));
   }
 
-  _gatewayCreate(entryId) {
-    const password = this._newPassword.value;
-    this._run(async () => {
-      if (password.length < this._info.min_password_length) {
-        throw new Error(`Das Passwort braucht mindestens ${this._info.min_password_length} Zeichen.`);
-      }
-      if (password !== this._newPassword2.value) {
-        throw new Error("Die beiden Passwörter sind verschieden.");
-      }
-      await this._ws("gateway_create", { entry_id: entryId, password, radio: this._radio.checked });
-      this._newPassword.value = "";
-      this._newPassword2.value = "";
-    });
+  _restore(job) {
+    this._confirm("Jetzt wiederherstellen?", [
+      "Home Assistant wird so geändert, wie es die Prüfung gezeigt hat.",
+      "Leg vorher am besten ein volles Home-Assistant-Backup an.",
+    ], "Wiederherstellen", () => this._run(() => this._ws("restore",
+      { backup_id: job.backup_id, apply: true, overwrite: job.result.overwrite })));
   }
 
-  _open(id, field) {
-    const password = field.value;
-    field.value = "";
-    this._run(async () => {
-      const content = await this._ws("gateway_show", { backup_id: id, password });
-      if (this._selected !== id) return;
-      this._opened = { id, ...content };
-      this._password = password;
-      this._render();
-    });
+  _open() {
+    const id = this._selected;
+    const password = this._openField.value;
+    this._openField.value = "";
+    if (!password) return;
+    // Opening starts with the selection, not with the result of last time.
+    if (this._job?.kind === "gateway_restore" && !this._busy) this._closedJob = this._job.id;
+    this._run(() => this._load(id, password));
+  }
+
+  async _load(id, password) {
+    const content = await this._ws("gateway_show", { backup_id: id, password });
+    if (this._selected !== id) return;
+    // A device that was learned in since the last look is most likely the one
+    // to be written back.
+    const missing = this._opened ? this._missing().map((device) => device.id) : [];
+    this._opened = content;
+    this._password = password;
+    if (!this._loaded.some((gateway) => gateway.entry_id === this._target)) {
+      this._target = this._loaded[0]?.entry_id;
+    }
+    const still = this._missing().map((device) => device.id);
+    missing.filter((device) => !still.includes(device)).forEach((device) => this._chosen.add(device));
+    still.forEach((device) => this._chosen.delete(device));
+    this._render();
+  }
+
+  _missing() {
+    return this._target ? this._opened.devices.filter((d) => !d.present_on.includes(this._target)) : [];
   }
 
   _closeBackup() {
@@ -271,29 +493,29 @@ class OpusBackupPanel extends HTMLElement {
     this._contents = null;
     this._chosen.clear();
     this._overwrite = false;
+    this._unfolded.clear();
+    if (this._openField) {
+      this._openField.value = "";
+      this._search.value = "";
+    }
   }
 
-  _showContents(id) {
-    if (this._contents) return;
+  _loadContents() {
+    const id = this._selected;
+    if (!id || this._contents || this._backup?.kind !== "ha" || this._backup.error) return;
     this._run(async () => {
       const content = await this._ws("show", { backup_id: id });
       if (this._selected !== id) return;
-      this._contents = content;
+      this._contents = content.contents;
       this._render();
     });
   }
 
-  _gatewayCheck(backupId, entryId) {
-    this._run(() => this._ws("gateway_check", { backup_id: backupId, entry_id: entryId,
-      password: this._password, devices: [...this._chosen] }));
-  }
-
   _gatewayRestore(job) {
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
-    if (!window.confirm(
-      `Die geprüften Änderungen jetzt per Funk in ${names.length} Gerät(e) schreiben?\n\n` +
-      `${names.join(", ")}\n\nFalsche Werte können ein Gerät anders reagieren lassen als gewohnt.`)) return;
-    this._run(() => this._ws("gateway_restore", { check_id: job.id }));
+    this._confirm("Jetzt ins Gateway schreiben?", [names.join(", "),
+      "Die geprüften Werte gehen per Funk an diese Geräte. Falsche Werte können ihr Verhalten ändern."],
+    "Zurückschreiben", () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
   }
 
   _download(id) {
@@ -307,12 +529,13 @@ class OpusBackupPanel extends HTMLElement {
     });
   }
 
-  _delete(id) {
-    if (!window.confirm("Diese Sicherung endgültig löschen?")) return;
-    this._run(async () => {
-      await this._ws("delete", { backup_id: id });
+  _delete(backup) {
+    this._confirm("Sicherung löschen?", [`${this._name(backup)}, ${inText(when(backup.stored_at))}`,
+      "Das lässt sich nicht rückgängig machen."], "Löschen", () => this._run(async () => {
+      await this._ws("delete", { backup_id: backup.id });
+      if (this._selected === backup.id) this._go();
       await this._refresh();
-    });
+    }), true);
   }
 
   _upload() {
@@ -324,352 +547,421 @@ class OpusBackupPanel extends HTMLElement {
       const response = await this._hass.fetchWithAuth(VIEW_URL, { method: "POST", body: file });
       const answer = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(answer.message || `HTTP ${response.status}`);
-      this._message = { text: "Die Sicherung ist hochgeladen." };
+      this._message = { tone: "good", text: "Die Sicherung ist hochgeladen." };
       await this._refresh();
     });
+  }
+
+  // -- building blocks ------------------------------------------------------
+
+  _button(text, onclick, { primary, danger, plain, disabled, name } = {}) {
+    return el("button", { type: "button", onclick, disabled: Boolean(disabled),
+      className: `btn${primary ? " primary" : danger ? " danger" : plain ? " plain" : ""}` },
+    name && icon(name), text);
+  }
+
+  _iconButton(name, label, onclick, disabled = false) {
+    const button = el("button", { type: "button", className: "icon", title: label, onclick, disabled }, icon(name));
+    button.setAttribute("aria-label", label);
+    return button;
+  }
+
+  _note(tone, ...content) {
+    return el("div", { className: `note ${tone}`, role: tone === "bad" ? "alert" : "status" },
+      icon(ICONS[tone] || ICONS.info), el("div", {}, ...content));
+  }
+
+  _switch(title, text, checked, onchange, disabled = false) {
+    const input = el("input", { type: "checkbox", checked, disabled });
+    input.setAttribute("role", "switch");
+    if (onchange) input.addEventListener("change", () => onchange(input.checked));
+    return el("label", { className: "switch" }, el("span", { className: "tight" }, el("span", {}, title),
+      text && el("span", { className: "muted" }, text)), input);
+  }
+
+  _gatewaySelect(selected, onchange) {
+    if (this._loaded.length < 2) return null;
+    const box = el("select", { onchange: (event) => onchange(event.target.value) },
+      ...this._loaded.map((gateway) => el("option", { value: gateway.entry_id,
+        selected: gateway.entry_id === selected }, gateway.title)));
+    box.setAttribute("aria-label", "Gateway");
+    return box;
+  }
+
+  /** A <details> that keeps its state over rendering. */
+  _fold(key, title, ...content) {
+    const box = el("details", { open: this._unfolded.has(key) }, el("summary", {}, title), ...content);
+    box.addEventListener("toggle", () => {
+      if (!box.isConnected) return;
+      if (box.open) this._unfolded.add(key);
+      else this._unfolded.delete(key);
+    });
+    return box;
+  }
+
+  _steps(names, now) {
+    return el("ol", { className: "steps" }, ...names.map((name, index) => {
+      const step = el("li", { className: index < now ? "on" : index === now ? "on now" : "" }, name);
+      if (index === now) step.setAttribute("aria-current", "step");
+      return step;
+    }));
+  }
+
+  _name(backup) {
+    return backup.kind === "ha" ? "Home Assistant" : "Gateway";
   }
 
   // -- rendering ------------------------------------------------------------
 
   _render() {
     if (!this._main) return;
-    // Keep the focus and what is being typed: the password fields are reused.
     const focused = this.shadowRoot.activeElement;
-    const parts = [this._message && this._note(this._message)];
+    const backup = this._info && this._selected ? this._backup : null;
+    this._menu.hidden = Boolean(this._selected);
+    this._back.hidden = !this._selected;
+    this._heading.textContent = !backup ? TITLE : backup.kind === "ha" ? "Home-Assistant-Sicherung" : "Gateway-Sicherung";
+    const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
-      parts.push(this._helpSection(), this._gatewaySection());
-      if (this._info.gateways.length) parts.push(this._gatewayBackupSection());
-      parts.push(this._jobSection(), this._backupSection());
+      if (!this._selected) parts.push(...this._home());
+      else if (!backup) {
+        parts.push(this._note("warn", "Diese Sicherung gibt es nicht mehr."),
+          el("div", {}, this._button("Zur Übersicht", () => this._go(), { primary: true })));
+      } else parts.push(...this._detail(backup));
     }
     this._main.replaceChildren(...parts.filter(Boolean));
+    this._filter();
     const log = this.shadowRoot.querySelector("pre");
     if (log && this._busy) log.scrollTop = log.scrollHeight;
     if (focused && focused.isConnected && focused !== this.shadowRoot.activeElement) focused.focus();
   }
 
-  _note({ text, error }) {
-    return el("div", { className: `note ${error ? "error" : "ok"}`, role: error ? "alert" : "status" }, text);
+  _home() {
+    const { gateways, backups } = this._info;
+    const latest = (kind) => backups.filter((b) => b.kind === kind && !b.error)
+      .map((b) => b.stored_at).sort((a, b) => new Date(b) - new Date(a))[0];
+    const ha = latest("ha");
+    const gateway = latest("gateway");
+    return [this._status(ha, gateway), this._homeJob(),
+      gateways.length > 0 && el("div", { className: "cards" }, this._haCard(ha), this._gatewayCard(gateway)),
+      this._list()];
   }
 
-  _button(text, onclick, { primary, danger, disabled } = {}) {
-    return el("button", { type: "button", onclick, disabled: Boolean(disabled),
-      className: primary ? "primary" : danger ? "danger" : "" }, text);
-  }
-
-  /** A <details> that keeps its state over re-rendering. */
-  _helpSection() {
-    const learn = this._info.gateways.some((gateway) => gateway.learn_mode);
-    const open = this._helpOpen ?? !this._info.backups.length;
-    const box = el("details", { open, className: "help" },
-      el("summary", {}, "So funktionieren Sichern und Zurücksichern"),
-      el("p", {}, "Es gibt zwei Sicherungen, weil deine Einstellungen an zwei Orten liegen. Am besten machst du beide."),
-      el("div", { className: "scroll" }, el("table", {},
-        el("tr", {}, ...["", "Home Assistant", "Gateway"].map((name) => el("th", {}, name))),
-        ...[
-          ["Was drin ist", "Alles, was du in Home Assistant um deine OPUS-Geräte herum eingerichtet hast",
-            "Was das Gateway über jedes Gerät weiß: Name, Raum, Profil, Einstellungen, verknüpfte Taster, Geräteschlüssel"],
-          ["Wann du sie brauchst", "Gateway in Home Assistant gelöscht, neu hinzugefügt oder getauscht",
-            "Ein Gerät wurde im Gateway gelöscht oder neu angelernt"],
-          ["Was zurückkommt", "Alles aus der Sicherung", "Name, Einstellungen und verknüpfte Taster. " +
-            "Raum, Heizkalender und Repeater setzt du von Hand"],
-          ["Schutz", "Nicht verschlüsselt", "Mit deinem Passwort verschlüsselt"],
-        ].map((row) => el("tr", {}, ...row.map((text, i) => el(i ? "td" : "th", {}, text)))))),
-      el("h3", {}, "Zurücksichern in Home Assistant"),
-      el("ol", {},
-        el("li", {}, "Das Gateway muss in Home Assistant eingerichtet und verbunden sein."),
-        el("li", {}, "Unten bei der Sicherung auf „Einspielen …“ gehen und „1. Prüfen“ drücken. Das zeigt nur, was sich ändern würde."),
-        el("li", {}, "Passt die Liste, „2. Wiederherstellen“ drücken.")),
-      el("h3", {}, "Ein Gerät wurde im Gateway gelöscht"),
-      el("p", {}, "Eine Sicherung kann ein gelöschtes Gerät nicht neu anlegen. Es muss sich erst wieder beim " +
-        "Gateway anmelden, danach kommen die gesicherten Daten zurück:"),
-      el("ol", {},
-        el("li", {}, learn
-          ? "Gerät anlernen: beim Gateway-Gerät in Home Assistant „Lernmodus starten“ drücken und innerhalb von 3 Minuten die Lerntaste am Gerät drücken."
-          : "Gerät anlernen: den Lernmodus in der Oberfläche deines Gateways starten und die Lerntaste am Gerät drücken."),
-        el("li", {}, "Unten die Gateway-Sicherung mit „Öffnen …“ und deinem Passwort öffnen und das Gerät ankreuzen."),
-        el("li", {}, "„1. Prüfen“ drücken, die Liste ansehen, dann „2. Ins Gateway zurückschreiben“."),
-        el("li", {}, "Zum Schluss die Home-Assistant-Sicherung prüfen und einspielen. Das bringt Bereiche, Helfer und Automationen des Geräts zurück.")),
-      el("p", { className: "muted" }, "Das klappt nur mit demselben Gerät. Ein Ersatzgerät hat eine andere " +
-        "Geräte-ID und muss neu eingerichtet werden."));
-    box.addEventListener("toggle", () => { this._helpOpen = box.open; });
-    return el("section", {}, box);
-  }
-
-  _gatewaySection() {
+  _status(ha, gateway) {
     const { gateways } = this._info;
     if (!gateways.length) {
-      return el("section", {},
-        el("h2", {}, "Kein OPUS-Gateway eingerichtet"),
-        el("p", {}, "Deine Sicherungen sind noch da. Füge das Gateway unter Einstellungen > " +
-          "Geräte & Dienste wieder hinzu und komm dann hierher zurück, um sie einzuspielen."),
-        this._button("Zu Geräte & Dienste", () => {
-          window.history.pushState(null, "", "/config/integrations/dashboard");
-          window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-        }, { primary: true }));
+      return el("div", { className: "card stack" },
+        el("div", { className: "head" }, badge("mdi:lan-disconnect", "warn"), el("div", { className: "tight" },
+          el("h1", {}, "Kein Gateway eingerichtet"),
+          el("p", { className: "muted" }, "Deine Sicherungen sind noch da. Füge das Gateway wieder hinzu, um sie zu nutzen."))),
+        el("div", {}, this._button("Gateway hinzufügen", () => this._navigate("/config/integrations/dashboard"),
+          { primary: true, name: "mdi:plus" })));
     }
-    return el("section", {},
-      el("h2", {}, "Home Assistant sichern"),
-      ...gateways.map((gateway) => el("p", { className: "muted" },
-        `${gateway.title} (${gateway.host || "Adresse unbekannt"}): ` +
-        (gateway.loaded ? "verbunden" : "nicht verbunden"))),
-      el("p", {}, "Mach das, bevor du das Gateway löschst oder tauschst. Das wird gesichert:"),
-      ...PARTS.map(({ key, title, text }) => el("label", { className: "check" },
-        el("input", { type: "checkbox", checked: !key || !this._skip.has(key), disabled: !key || this._busy,
-          onchange: (event) => {
-            if (event.target.checked) this._skip.delete(key);
-            else this._skip.add(key);
-          } }),
-        el("span", {}, el("strong", {}, title), `: ${text}${key ? "" : " (immer dabei)"}`))),
-      el("label", { className: "check" },
-        el("input", { type: "checkbox", checked: this._everything, disabled: this._busy,
-          onchange: (event) => { this._everything = event.target.checked; } }),
-        el("span", {}, el("strong", {}, "Auch ohne OPUS-Bezug"),
-          ": bei den angekreuzten Teilen alles sichern, nicht nur was OPUS-Geräte nutzt")),
-      this._button("Jetzt sichern", () => this._run(() => this._ws("create",
-        { skip: [...this._skip], everything: this._everything })),
-        { primary: true, disabled: this._busy }));
+    const title = ha && gateway ? "Alles einmal gesichert" : ha ? "Gateway noch nicht gesichert"
+      : gateway ? "Home Assistant noch nicht gesichert" : "Noch nichts gesichert";
+    return el("div", { className: "head" },
+      badge(ha && gateway ? "mdi:shield-check" : "mdi:shield-alert", ha && gateway ? "good" : "warn"),
+      el("div", { className: "tight" }, el("h1", {}, title),
+        ...gateways.map((g) => el("p", { className: "muted" }, el("span", { className: `dot${g.loaded ? "" : " off"}` }),
+          `${g.title} ${g.loaded ? "verbunden" : "nicht verbunden"}`))));
   }
 
-  _jobSection() {
+  _last(date) {
+    return el("p", { className: "muted" }, date ? `Zuletzt ${inText(when(date))}` : "Noch nie gesichert");
+  }
+
+  _haCard(last) {
+    return el("section", { className: "card" },
+      el("div", { className: "head" }, badge("mdi:home-assistant"),
+        el("div", { className: "tight" }, el("h2", {}, "Home Assistant"), this._last(last))),
+      el("p", {}, "Geräte, Namen, Bereiche und Labels sind immer dabei. Dazu:"),
+      el("div", { className: "row" }, ...Object.entries(PARTS).map(([key, title]) => {
+        const on = !this._skip.has(key);
+        const chip = el("button", { type: "button", className: "chip", disabled: this._busy, onclick: () => {
+          if (on) this._skip.add(key);
+          else this._skip.delete(key);
+          this._render();
+          this.shadowRoot.querySelector(`[data-part=${key}]`)?.focus();
+        } }, icon(on ? "mdi:check" : "mdi:plus"), title);
+        chip.dataset.part = key;
+        chip.setAttribute("aria-pressed", String(on));
+        return chip;
+      })),
+      this._switch("Nur was OPUS-Geräte nutzt", null, this._onlyOpus,
+        (checked) => { this._onlyOpus = checked; }, this._busy),
+      el("div", { className: "push" }, this._button("Jetzt sichern", () => this._create(),
+        { primary: true, disabled: this._busy, name: "mdi:content-save" })));
+  }
+
+  _gatewayCard(last) {
+    return el("section", { className: "card" },
+      el("div", { className: "head" }, badge("mdi:router-wireless"),
+        el("div", { className: "tight" }, el("h2", {}, "Gateway"), this._last(last))),
+      el("p", {}, "Name, Raum, Einstellungen, Taster-Verknüpfungen und Schlüssel jedes Geräts."),
+      el("p", { className: "muted" }, "Mit deinem Passwort verschlüsselt. Am Gateway wird nichts geändert."),
+      el("div", { className: "push" }, this._button("Gateway sichern", () => this._gatewayDialog(),
+        { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
+  }
+
+  _list() {
+    const { backups } = this._info;
+    const shown = this._showAll ? backups : backups.slice(0, LIST_LENGTH);
+    return el("section", { className: "card stack" },
+      el("div", { className: "head" }, el("h2", { style: "flex: 1" }, "Sicherungen"),
+        this._button("Hochladen", () => this._file.click(), { disabled: this._busy, name: "mdi:upload" })),
+      backups.length ? el("div", { className: "list" }, ...shown.map((backup) => this._item(backup)))
+        : el("p", { className: "muted" }, "Hier erscheinen deine Sicherungen."),
+      backups.length > shown.length && el("div", {}, this._button(`Alle ${backups.length} anzeigen`,
+        () => { this._showAll = true; this._render(); }, { plain: true })));
+  }
+
+  _summary(backup) {
+    if (backup.error) return backup.error;
+    if (backup.kind !== "ha") return "Verschlüsselt";
+    const { devices, helpers, configs } = backup.counts;
+    const left = backup.skipped.length ? `, ohne ${backup.skipped.map((key) => PARTS[key] || key).join(" und ")}` : "";
+    return `${count(devices, "Gerät", "Geräte")}, ${count(helpers, "Helfer", "Helfer")}, ` +
+      `${count(configs, "Automation oder Skript", "Automationen und Skripte")}${left}`;
+  }
+
+  _item(backup) {
+    return el("div", { className: "item" },
+      el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: () => this._go(backup.id) },
+        badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
+        el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(when(backup.stored_at))}`),
+          el("span", { className: "muted" }, this._summary(backup)))),
+      this._iconButton("mdi:download", "Herunterladen", () => this._download(backup.id)),
+      this._iconButton("mdi:delete-outline", "Löschen", () => this._delete(backup), this._busy));
+  }
+
+  // -- jobs -----------------------------------------------------------------
+
+  _log(job) {
+    if (!this._lines.length) return null;
+    if (job.state === "failed") this._unfolded.add(`log-${job.id}`);
+    return this._fold(`log-${job.id}`, "Protokoll", el("pre", { tabIndex: 0 }, this._lines.join("\n").trim()));
+  }
+
+  _jobHead(job, tone, name, text, ...actions) {
+    const [running, done, failed] = JOBS[job.kind] || [job.kind, job.kind, job.kind];
+    const title = { running, done, failed }[job.state];
+    return el("div", { className: "head" }, badge(name, tone, true),
+      el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
+  }
+
+  /** Progress and failure look the same for every job. */
+  _jobState(job, ...actions) {
+    if (job.state === "running") {
+      const last = this._lines.findLast((line) => line.trim());
+      return [this._jobHead(job, "", "mdi:progress-clock", (last || "").trim()), el("div", { className: "progress" }), this._log(job)];
+    }
+    if (job.state === "failed") return [this._jobHead(job, "bad", "mdi:alert-circle", job.error, ...actions), this._log(job)];
+    return null;
+  }
+
+  _homeJob() {
     const job = this._job;
-    if (!job) return null;
-    const result = job.result || {};
-    const state = { running: "läuft …", done: "fertig", failed: "fehlgeschlagen" }[job.state];
-    const parts = [el("h2", {}, `${JOB_TITLES[job.kind] || job.kind}: ${state}`)];
-    if (job.error) parts.push(this._note({ error: true, text: job.error }));
-    if (job.state === "done") {
-      if (job.kind === "compare") parts.push(...this._compareResult(result.sections));
-      if (job.kind === "check" || job.kind === "restore") parts.push(...this._restoreResult(job));
-      if (job.kind === "create") parts.push(this._note({ text: "Die Sicherung ist gespeichert." }));
-      if (job.kind === "gateway_check" || job.kind === "gateway_restore") {
-        parts.push(...this._gatewayResult(job));
-      }
-      if (job.kind === "gateway_create") {
-        parts.push(this._note(result.errors
-          ? { error: true, text: `Gespeichert, aber ${result.errors} Abfragen schlugen fehl (siehe Ablauf).` }
-          : { text: "Die Gateway-Sicherung ist verschlüsselt gespeichert." }));
-      }
+    if (!job || job.id === this._closedJob) return null;
+    const close = this._iconButton("mdi:close", "Ausblenden", () => { this._closedJob = job.id; this._render(); });
+    const known = this._info.backups.some((backup) => backup.id === job.backup_id);
+    const view = known && this._button("Ansehen", () => this._go(job.backup_id));
+    let parts = this._jobState(job, view, close);
+    if (!parts && job.kind === "gateway_create" && job.result.errors) {
+      parts = [this._jobHead(job, "warn", "mdi:alert",
+        `${count(job.result.errors, "Abfrage", "Abfragen")} ohne Antwort, der Rest ist gespeichert.`, close), this._log(job)];
     }
-    const log = el("details", { open: this._busy || job.state === "failed" || this._logOpen === job.id },
-      el("summary", {}, "Ablauf"), el("pre", { tabIndex: 0 }, this._lines.join("\n").trim()));
-    log.addEventListener("toggle", () => {
-      if (!this._busy) this._logOpen = log.open ? job.id : null;
-    });
-    if (this._lines.length) parts.push(log);
-    return el("section", {}, ...parts);
+    if (!parts && job.kind === "gateway_restore") {
+      const wrong = job.result.devices.some((device) => device.errors.length);
+      parts = [this._jobHead(job, wrong ? "warn" : "good", wrong ? "mdi:alert" : "mdi:check",
+        wrong ? "Nicht alles hat geklappt." : null, close), ...this._gatewayResult(job), this._log(job)];
+    }
+    parts = parts || [this._jobHead(job, "good", "mdi:check", null, view, close), !known && this._log(job)];
+    return el("section", { className: "card stack" }, ...parts);
   }
 
-  _compareResult(sections) {
-    const names = Object.keys(sections);
-    if (!names.length) return [this._note({ text: "Keine Unterschiede zur Sicherung." })];
+  // -- one backup -----------------------------------------------------------
+
+  _detail(backup) {
+    const job = this._job;
+    const own = job && job.id !== this._closedJob && (job.backup_id === backup.id ||
+      // This job does not name its backup; it belongs to the one that is open.
+      (job.kind === "gateway_restore" && this._opened)) ? job : null;
+    const again = () => { this._closedJob = job.id; this._render(); };
+    const head = el("div", { className: "head" },
+      badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless"),
+      el("div", { className: "tight" }, el("h1", {}, when(backup.stored_at)),
+        el("p", { className: "muted" }, this._summary(backup))),
+      this._iconButton("mdi:download", "Herunterladen", () => this._download(backup.id)),
+      this._iconButton("mdi:delete-outline", "Löschen", () => this._delete(backup), this._busy));
+    if (backup.error) return [head, this._note("bad", backup.error)];
+    const other = this._busy && !own && this._note("info", "Gerade läuft ein anderer Vorgang.");
+    const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again);
+    return [head, other, ...rest];
+  }
+
+  _haDetail(backup, job, again) {
+    const connected = this._loaded.length > 0;
+    const step = !job || job.kind === "compare" ? 0 : job.kind === "check" ? (job.state === "done" ? 1 : 0) : 2;
+    const parts = [this._steps(["Prüfen", "Ansehen", "Wiederherstellen"], step)];
+    if (job) {
+      parts.push(...(this._jobState(job) || this._haResult(job)));
+      if (job.state !== "running") {
+        const pending = job.kind === "check" && job.state === "done" && Object.keys(job.result.counts).length > 0;
+        parts.push(el("div", { className: "row" },
+          pending && this._button("Wiederherstellen", () => this._restore(job),
+            { primary: true, disabled: this._busy || !connected, name: "mdi:backup-restore" }),
+          this._button("Schließen", again, { plain: pending })));
+      }
+    } else {
+      const start = (command, data) => () => this._run(() => this._ws(command, { backup_id: backup.id, ...data }));
+      parts.push(
+        el("p", {}, "Prüfen zeigt dir zuerst, was sich ändern würde. Dabei passiert noch nichts."),
+        this._switch("Vorhandenes überschreiben", "Aus: Was es schon gibt, bleibt, wie es ist.", this._overwrite,
+          (checked) => { this._overwrite = checked; }, this._busy),
+        !connected && this._note("warn", "Geht erst, wenn das Gateway wieder verbunden ist."),
+        el("div", { className: "row" },
+          this._button("Prüfen", () => start("restore", { apply: false, overwrite: this._overwrite })(),
+            { primary: true, disabled: this._busy || !connected, name: "mdi:magnify" }),
+          this._button("Nur vergleichen", start("compare", {}), { disabled: this._busy || !connected, name: "mdi:compare" })));
+    }
+    const contents = Object.entries(this._contents || {}).filter(([, items]) => items.length);
     return [
-      el("p", { className: "muted" }, "+ neu seit der Sicherung, - fehlt jetzt, ~ geändert"),
-      ...names.map((name) => el("details", {},
-        el("summary", {}, `${name} (${sections[name].length})`),
-        el("ul", {}, ...sections[name].map((line) => el("li", {}, line))))),
+      el("section", { className: "card stack" }, el("h2", {}, "Zurückholen"), ...parts),
+      contents.length > 0 && el("section", { className: "card" }, el("h2", {}, "Das ist drin"),
+        ...contents.map(([title, items]) => this._fold(`in-${title}`, `${title} (${items.length})`,
+          el("ul", {}, ...items.map((item) => el("li", {}, item)))))),
     ];
   }
 
-  _restoreResult(job) {
+  _haResult(job) {
+    if (job.kind === "compare") {
+      const sections = Object.entries(job.result.sections);
+      if (!sections.length) return [this._note("good", "Keine Unterschiede zur Sicherung."), this._log(job)];
+      const marks = { "+": "neu", "-": "fehlt", "~": "geändert" };
+      return [
+        el("p", {}, "Das ist seit der Sicherung anders:"),
+        el("div", {}, ...sections.map(([title, lines]) => this._fold(`diff-${title}`, `${title} (${lines.length})`,
+          el("ul", { className: "lines" }, ...lines.map((line) => {
+            const mark = marks[line.trimStart()[0]];
+            return el("li", {}, mark && el("b", { style: "min-width: 64px; text-align: left" }, mark),
+              el("span", {}, mark ? line.trimStart().slice(1).trim() : line));
+          }))))),
+        this._log(job)];
+    }
     const { counts, manual, errors } = job.result;
-    const kinds = Object.keys(counts);
+    const kinds = Object.entries(counts);
     const check = job.kind === "check";
-    const parts = [];
-    if (errors.length) {
-      parts.push(this._note({ error: true, text: `${errors.length} Fehler:` }),
-        el("ul", {}, ...errors.map((line) => el("li", {}, line))));
+    return [
+      errors.length > 0 && this._note("bad", `${count(errors.length, "Fehler", "Fehler")}:`,
+        el("ul", {}, ...errors.map((line) => el("li", {}, line)))),
+      kinds.length ? el("p", {}, check ? "Das würde sich ändern:" : "Das wurde geändert:")
+        : !errors.length && this._note("good", "Alles ist schon so wie in der Sicherung."),
+      kinds.length > 0 && el("ul", { className: "lines" },
+        ...kinds.map(([kind, number]) => el("li", {}, el("b", {}, String(number)), el("span", {}, kind)))),
+      manual.length > 0 && this._note("warn", el("strong", {}, "Das machst du selbst:"),
+        el("ul", { style: "padding-left: 18px" }, ...manual.map((line) => el("li", {}, line)))),
+      this._log(job)];
+  }
+
+  _gatewayDetail(job, again) {
+    const step = !job ? 0 : job.kind === "gateway_check" ? 1 : 2;
+    const steps = this._steps(["Auswählen", "Prüfen", "Zurückschreiben"], step);
+    if (job && job.kind !== "gateway_create") {
+      const parts = this._jobState(job) || [...this._gatewayResult(job), this._log(job)];
+      if (job.state !== "running") {
+        const gateway = this._info.gateways.find((g) => g.entry_id === job.result?.entry_id);
+        const pending = job.kind === "gateway_check" && job.state === "done" &&
+          job.result.devices.some((device) => device.changes.length);
+        if (pending && gateway && !gateway.writes_allowed) {
+          parts.push(this._note("warn", "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > " +
+            `${TITLE} > Konfigurieren.`));
+        }
+        parts.push(el("div", { className: "row" },
+          pending && this._button("Zurückschreiben", () => this._gatewayRestore(job), { primary: true, name: "mdi:upload-network",
+            disabled: this._busy || !gateway || !gateway.loaded || !gateway.writes_allowed }),
+          this._button("Schließen", again, { plain: pending })));
+      }
+      return [el("section", { className: "card stack" }, el("h2", {}, "Geräte zurückholen"), steps, ...parts)];
     }
-    if (kinds.length) {
-      parts.push(el("p", {}, check ? "Das würde geändert. Bisher ist nichts passiert:" : "Das wurde geändert:"),
-        el("ul", {}, ...kinds.map((kind) => el("li", {}, `${kind}: ${counts[kind]}`))));
-    } else {
-      parts.push(this._note({ text: "Nichts zu tun, alles ist so wie in der Sicherung." }));
+    if (!this._opened) {
+      return [el("section", { className: "card stack" }, el("h2", {}, "Sicherung öffnen"),
+        el("div", { className: "row" }, el("div", { className: "field" }, this._openField),
+          this._button("Öffnen", () => this._open(), { primary: true, name: "mdi:lock-open-variant" })))];
     }
-    if (manual.length) {
-      parts.push(el("h3", {}, "Das musst du selbst erledigen"),
-        el("ul", {}, ...manual.map((line) => el("li", {}, line))));
-    }
-    return parts;
+    return this._devices(steps);
+  }
+
+  _devices(steps) {
+    const { devices, summary } = this._opened;
+    const missing = this._missing();
+    const learn = this._info.gateways.find((gateway) => gateway.entry_id === this._target)?.learn_mode;
+    this._chosenText = el("span", {});
+    this._checkButton = this._button("Prüfen", () => this._run(() => this._ws("gateway_check", {
+      backup_id: this._selected, entry_id: this._target, password: this._password, devices: [...this._chosen] })),
+    { primary: true, name: "mdi:magnify" });
+    this._rows = [...missing, ...devices.filter((device) => !missing.includes(device))]
+      .map((device) => this._device(device, missing.includes(device)));
+    return [
+      missing.length > 0 && el("section", { className: "card stack" },
+        el("div", { className: "head" }, badge("mdi:access-point-plus", "warn"),
+          el("div", { className: "tight" },
+            el("h2", {}, missing.length === 1 ? `${missing[0].name || missing[0].id} fehlt am Gateway`
+              : `${missing.length} Geräte fehlen am Gateway`),
+            el("p", { className: "muted" }, learn
+              ? "Erst neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken."
+              : "Erst neu anlernen: Lernmodus im Gateway starten, dann die Lerntaste am Gerät drücken."))),
+        el("div", {}, this._button("Ist angelernt", () => this._run(() => this._load(this._selected, this._password)),
+          { disabled: this._busy, name: "mdi:refresh" }))),
+      el("section", { className: "card stack" }, el("h2", {}, "Geräte zurückholen"), steps,
+        !this._target && this._note("warn", "Geht erst, wenn das Gateway wieder verbunden ist."),
+        this._gatewaySelect(this._target, (value) => { this._target = value; this._chosen.clear(); this._render(); }),
+        devices.length > 8 && this._search,
+        el("div", { className: "list" }, ...this._rows),
+        this._fold("summary", "Mehr zu dieser Sicherung", el("ul", {}, ...summary.map((line) => el("li", {}, line))))),
+      el("div", { className: "foot" }, this._chosenText, this._checkButton),
+    ];
+  }
+
+  _device(device, missing) {
+    const mark = el("input", { type: "checkbox", checked: this._chosen.has(device.id),
+      disabled: missing || this._busy || !this._target, onchange: () => {
+        if (mark.checked) this._chosen.add(device.id);
+        else this._chosen.delete(device.id);
+        this._filter();
+      } });
+    mark.setAttribute("aria-label", `${device.name || device.id} auswählen`);
+    const facts = [device.location, count(device.parameters, "Einstellung", "Einstellungen"),
+      count(device.links, "Taster", "Taster"), device.id];
+    const row = el("label", { className: `device${missing ? " missing" : ""}` }, mark,
+      el("span", { className: "tight" }, el("span", {}, device.name || device.id),
+        el("span", { className: "muted" }, facts.filter(Boolean).join(" · "))),
+      missing && el("span", { className: "tag" }, "fehlt"));
+    row.dataset.text = `${device.name || ""} ${device.location || ""} ${device.id}`.toLowerCase();
+    return row;
+  }
+
+  /** Apply the search and the number of chosen devices without rendering. */
+  _filter() {
+    if (!this._opened || !this._rows) return;
+    const text = this._search.value.trim().toLowerCase();
+    for (const row of this._rows) row.hidden = !row.dataset.text.includes(text);
+    this._chosenText.textContent = this._chosen.size
+      ? `${count(this._chosen.size, "Gerät", "Geräte")} ausgewählt` : "Gerät auswählen";
+    this._checkButton.disabled = this._busy || !this._target || !this._chosen.size;
   }
 
   _gatewayResult(job) {
     const { devices, missing } = job.result;
     const check = job.kind === "gateway_check";
-    const parts = missing.map((name) => this._note({ error: true,
-      text: `${name} fehlt am Gateway. Lerne das Gerät zuerst an und prüfe dann noch einmal.` }));
-    const list = (title, lines) => lines.length
-      ? [el("p", {}, title), el("ul", {}, ...lines.map((line) => el("li", {}, line)))] : [];
-    for (const device of devices) {
-      parts.push(el("h3", {}, device.name),
-        ...list(check ? "Das würde geschrieben. Bisher ist nichts passiert:" : "Geschrieben und zurückgelesen:", device.changes),
-        ...list("Von Hand:", device.manual));
-      if (device.errors.length) parts.push(this._note({ error: true, text: device.errors.join(" ") }));
-      else if (!device.changes.length) parts.push(this._note({ text: "Nichts zu schreiben, das Gerät stimmt mit der Sicherung überein." }));
-    }
-    if (!check) return parts;
-    const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
-    if (!devices.some((device) => device.changes.length)) return parts;
-    if (gateway && !gateway.writes_allowed) {
-      parts.push(this._note({ error: true, text: "Zurückschreiben geht erst, wenn du unter Einstellungen > " +
-        `Geräte & Dienste > ${TITLE} > Konfigurieren den Schreibzugriff auf Geräte einschaltest.` }));
-    }
-    parts.push(this._button("2. Ins Gateway zurückschreiben", () => this._gatewayRestore(job),
-      { primary: true, disabled: this._busy || !gateway || !gateway.loaded || !gateway.writes_allowed }));
-    return parts;
-  }
-
-  _backupSection() {
-    const { backups, folder } = this._info;
-    return el("section", {},
-      el("h2", {}, "Sicherungen"),
-      el("p", { className: "muted" }, `Sie liegen in ${folder}, auch wenn du das Gateway löschst. ` +
-        "Lade wichtige Sicherungen zusätzlich herunter."),
-      el("div", { className: "row", style: "margin-bottom: 12px" },
-        this._button("Sicherung hochladen", () => this._file.click(), { disabled: this._busy })),
-      ...(backups.length ? backups.map((backup) => this._backupItem(backup))
-        : [el("p", {}, "Noch keine Sicherung vorhanden.")]));
-  }
-
-  _backupItem(backup) {
-    const selected = backup.id === this._selected;
-    const date = new Date(backup.stored_at).toLocaleString("de-DE");
-    const isHa = backup.kind === "ha";
-    let detail = "Verschlüsselt mit deinem Passwort";
-    if (backup.error) detail = backup.error;
-    else if (isHa) {
-      const { devices, entities, helpers, configs, dashboards } = backup.counts;
-      detail = `${devices} Geräte, ${entities} Entitäten, ${helpers} Helfer, ` +
-        `${configs} Automationen/Skripte/Szenen, ${dashboards} Dashboards`;
-      if (backup.skipped.length) {
-        detail += `. Weggelassen: ${backup.skipped.map((key) => PART_NAMES[key] || key).join(", ")}`;
-      }
-    }
-    const buttons = el("div", { className: "row" });
-    if (!backup.error) {
-      buttons.append(this._button(selected ? "Schließen" : isHa ? "Einspielen …" : "Öffnen …", () => {
-        this._closeBackup();
-        if (!selected) this._selected = backup.id;
-        this._render();
-      }));
-    }
-    buttons.append(
-      this._button("Herunterladen", () => this._download(backup.id)),
-      this._button("Löschen", () => this._delete(backup.id), { danger: true, disabled: this._busy }));
-    const item = el("div", { className: `item${selected ? " selected" : ""}` },
-      el("div", {}, el("strong", {}, `${isHa ? "Home Assistant" : "Gateway"}, ${date}`),
-        el("div", { className: "muted" }, detail)),
-      buttons);
-    if (selected) item.append(isHa ? this._restoreBox(backup) : this._openBox(backup));
-    return item;
-  }
-
-  _restoreBox(backup) {
-    const job = this._job;
-    const checked = Boolean(job && job.kind === "check" && job.state === "done" &&
-      job.backup_id === backup.id && job.result.overwrite === this._overwrite);
-    const pending = checked && Object.keys(job.result.counts).length > 0;
-    const connected = this._info.gateways.some((gateway) => gateway.loaded);
-    const contents = el("details", { open: Boolean(this._contents) },
-      el("summary", {}, "Was ist in dieser Sicherung?"),
-      ...Object.entries(this._contents?.contents || {}).map(([title, items]) => el("details", {},
-        el("summary", {}, `${title} (${items.length})`),
-        el("ul", {}, ...items.map((item) => el("li", {}, item))))));
-    contents.addEventListener("toggle", () => { if (contents.open) this._showContents(backup.id); });
-    return el("div", { style: "flex-basis: 100%" },
-      contents,
-      el("label", { className: "check" },
-        el("input", { type: "checkbox", checked: this._overwrite, disabled: this._busy,
-          onchange: (event) => { this._overwrite = event.target.checked; this._render(); } }),
-        "Vorhandene Automationen, Skripte, Szenen, Helfer und Dashboards mit der Sicherung überschreiben"),
-      el("div", { className: "row" },
-        this._button("Vergleichen", () => this._run(() => this._ws("compare", { backup_id: backup.id })),
-          { disabled: this._busy || !connected }),
-        this._button("1. Prüfen", () => this._restore(false),
-          { primary: !pending, disabled: this._busy || !connected }),
-        this._button("2. Wiederherstellen", () => this._restore(true),
-          { primary: pending, disabled: this._busy || !connected || !pending })),
-      el("p", { className: "muted" }, connected
-        ? "Prüfen ändert nichts und zeigt, was Wiederherstellen tun würde."
-        : "Geht erst, wenn das Gateway wieder verbunden ist."));
-  }
-
-  _openBox(backup) {
-    const box = el("div", { style: "flex-basis: 100%" });
-    if (this._opened && this._opened.id === backup.id) {
-      box.append(...this._openedBackup(backup));
-      return box;
-    }
-    if (this._openField?.id !== backup.id) {
-      this._openField = { id: backup.id, field: this._passwordField("Passwort der Sicherung") };
-      this._openField.field.autocomplete = "off";
-    }
-    const { field } = this._openField;
-    box.append(el("div", { className: "row" }, field,
-      this._button("Öffnen", () => this._open(backup.id, field), { primary: true })));
-    return box;
-  }
-
-  _openedBackup(backup) {
-    const { summary, devices } = this._opened;
-    const loaded = this._info.gateways.filter((gateway) => gateway.loaded);
-    if (!loaded.some((gateway) => gateway.entry_id === this._target)) {
-      this._target = loaded[0]?.entry_id;
-    }
-    const target = loaded.length > 1 ? el("select", { "aria-label": "Ziel-Gateway",
-      onchange: (event) => { this._target = event.target.value; this._chosen.clear(); this._render(); } },
-    ...loaded.map((gateway) => el("option", { value: gateway.entry_id,
-      selected: gateway.entry_id === this._target }, gateway.title))) : null;
-    const check = this._button("1. Prüfen", () => this._gatewayCheck(backup.id, this._target),
-      { primary: true, disabled: this._busy || !this._target || !this._chosen.size });
-    const row = (device) => {
-      const present = device.present_on.includes(this._target);
-      const mark = el("input", { type: "checkbox", checked: this._chosen.has(device.id),
-        disabled: !present || this._busy, onchange: (event) => {
-          if (event.target.checked) this._chosen.add(device.id);
-          else this._chosen.delete(device.id);
-          check.disabled = this._busy || !this._chosen.size;
-        } });
-      mark.setAttribute("aria-label", `${device.name || device.id} auswählen`);
-      return el("tr", {}, el("td", {}, mark), ...[device.name, device.location, device.id, device.eep,
-        String(device.parameters), String(device.links), present ? "ja" : "fehlt, erst anlernen"]
-        .map((value) => el("td", {}, value || "")));
-    };
+    const list = (title, lines) => lines.length > 0 && el("div", { className: "tight" },
+      el("p", { className: "muted" }, title), el("ul", { style: "padding-left: 20px" }, ...lines.map((line) => el("li", {}, line))));
     return [
-      el("details", {}, el("summary", {}, "Zusammenfassung"),
-        el("ul", {}, ...summary.map((line) => el("li", {}, line)))),
-      el("p", {}, "Kreuze die Geräte an, deren Daten zurück ins Gateway sollen. Ein Gerät, das fehlt, " +
-        "musst du zuerst anlernen. Prüfen liest nur, braucht aber pro Gerät einige Sekunden Funk."),
-      el("div", { className: "scroll" }, el("table", {},
-        el("tr", {}, ...["", "Name", "Raum", "Geräte-ID", "Profil", "Einstellungen", "Taster", "Am Gateway"]
-          .map((name) => el("th", {}, name))),
-        ...devices.map(row))),
-      el("div", { className: "row", style: "margin-top: 12px" }, target, check),
+      ...missing.map((name) => this._note("warn", `${name} fehlt am Gateway. Lerne das Gerät zuerst an.`)),
+      ...devices.map((device) => el("div", { className: "tight" }, el("h3", {}, device.name),
+        list(check ? "Das würde geschrieben:" : "Geschrieben und zurückgelesen:", device.changes),
+        list("Das machst du selbst:", device.manual),
+        device.errors.length > 0 && this._note("bad", device.errors.join(" ")),
+        !device.errors.length && !device.changes.length && this._note("good", "Stimmt schon mit der Sicherung überein."))),
     ];
-  }
-
-  _gatewayBackupSection() {
-    const loaded = this._info.gateways.filter((gateway) => gateway.loaded);
-    return el("section", {},
-      el("h2", {}, "Gateway sichern"),
-      el("p", {}, "Liest für jedes Gerät aus dem Gateway, ohne dort etwas zu ändern:"),
-      el("ul", {},
-        el("li", {}, "Name, Raum, Geräte-ID und Profil"),
-        el("li", {}, "Einstellungen, zum Beispiel Laufzeiten, Dimmrampen, Timer und LED-Farbe"),
-        el("li", {}, "Verknüpfungen: welcher Taster oder Sensor das Gerät direkt schaltet"),
-        el("li", {}, "Geräteschlüssel und den letzten Zustand"),
-        el("li", {}, "mit Funkabfrage auch Repeater und Heizkalender")),
-      el("p", {}, "Zurückschreiben lassen sich Name, Einstellungen und Verknüpfungen."),
-      el("p", {}, "Die Sicherung wird mit einem eigenen Passwort verschlüsselt. Heb es im Passwortmanager auf: " +
-        "Ohne das Passwort kommt niemand mehr an den Inhalt."),
-      window.isSecureContext ? null : el("div", { className: "note" },
-        "Diese Seite läuft ohne HTTPS. Das Passwort geht damit unverschlüsselt durch dein Netz bis zu " +
-        "Home Assistant. Nimm eins, das du sonst nirgends verwendest."),
-      el("div", { className: "row" }, this._newPassword, this._newPassword2),
-      el("label", { className: "check" }, this._radio,
-        "Zusätzlich jeden Aktor per Funk abfragen (genauer, dauert einige Minuten)"),
-      el("div", { className: "row" }, ...loaded.map((gateway) => this._button(
-        loaded.length > 1 ? `${gateway.title} sichern` : "Gateway sichern",
-        () => this._gatewayCreate(gateway.entry_id), { primary: true, disabled: this._busy }))));
   }
 }
 
