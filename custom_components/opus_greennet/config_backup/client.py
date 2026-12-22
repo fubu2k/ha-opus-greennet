@@ -1,9 +1,8 @@
 """Home Assistant's own API, called in-process on behalf of an administrator.
 
-The backup engine speaks the WebSocket and REST API. Outside Home Assistant it
-needs a long-lived token for that; here the same command and view handlers are
-called directly with the user who pressed the button, so their validation and
-permission checks stay in force and no token exists.
+The backup engine speaks the WebSocket and REST API. The command and view
+handlers are called directly with the user who pressed the button, so their
+validation and permission checks stay in force and no token exists.
 """
 
 from __future__ import annotations
@@ -58,7 +57,7 @@ class _InternalRequest(MockRequest):
 
 
 class InternalClient:
-    """Drop-in replacement for the engine's ``HAClient``.
+    """What the engine uses to talk to Home Assistant.
 
     The engine runs in a worker thread with its own event loop, because it
     walks through every entity and automation. Each call hops to Home

@@ -1,4 +1,0 @@
-# The backup tool runs outside Home Assistant on Python 3.11 and newer, so it
-# must not use syntax that only 3.14 knows (e.g. except A, B: without brackets).
-extend = "../../pyproject.toml"
-target-version = "py311"

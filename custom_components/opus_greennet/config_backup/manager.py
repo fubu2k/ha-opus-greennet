@@ -333,7 +333,6 @@ class BackupManager:
                 self._engine_args(apply=apply, overwrite=overwrite, only=None),
             )
             report = restorer.report
-            report.apply_hint = "Geändert wurde nichts."
             await self._async_engine(say, restorer.run)
             if not apply:
                 self._checked = (backup_id, digest, overwrite)

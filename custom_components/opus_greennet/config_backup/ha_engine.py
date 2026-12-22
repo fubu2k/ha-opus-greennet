@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Back up and restore what Home Assistant keeps around one integration.
 
 The backup covers the integration's devices and entities (names, entity IDs,
@@ -11,40 +10,29 @@ labels and categories they live in.
 The restore matches devices and entities by their unique ID with the gateway
 prefix taken off, so a backup also fits after the gateway was deleted and added
 again, or after it was replaced by another gateway that learned the same
-EnOcean devices. A restore is a dry run unless ``--apply`` is given.
+EnOcean devices. A restore is a dry run unless ``args.apply`` is set.
 
-Only the Home Assistant API is used (WebSocket and REST), so the script runs on
-any machine that reaches Home Assistant. Credentials come from the environment
-(``HA_URL``, ``HA_TOKEN``, optional ``HA_CA_FILE``) or a hidden prompt.
+Only the Home Assistant API is used, called in-process by ``client.py``.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import getpass
 import json
-import os
 import re
-import ssl
-import sys
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
-from importlib import import_module
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-try:
-    import aiohttp
-except ImportError:  # pragma: no cover - only hit outside a prepared venv
-    sys.stderr.write(
-        "Das Paket 'aiohttp' fehlt. Installieren mit: python -m pip install aiohttp\n"
-    )
-    raise SystemExit(2) from None
+if TYPE_CHECKING:
+    from .client import InternalClient
+
 
 FORMAT_NAME = "ha-integration-backup"
 FORMAT_VERSION = 1
@@ -84,7 +72,6 @@ OPTIONAL_PARTS = ("helpers", "configs", "dashboards")
 
 ENTITY_ID_RE = re.compile(r"(?<![\w.])([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?![\w.])")
 HEX_ID_RE = re.compile(r"(?<![0-9A-Za-z])([0-9a-f]{32})(?![0-9A-Za-z])")
-WS_MAX_MSG = 256 * 1024 * 1024
 REGISTRY_WAIT_SECONDS = 15.0
 
 
@@ -92,8 +79,7 @@ class HAError(Exception):
     """Raised when Home Assistant answers with an error."""
 
 
-# Where the output goes; the command line prints it, the integration's page
-# collects it per job.
+# Where the output goes; the page collects it per job.
 OUTPUT: ContextVar[Callable[[str], None] | None] = ContextVar("OUTPUT", default=None)
 
 
@@ -103,104 +89,6 @@ def say(text: str = "") -> None:
         print(text)
     else:
         sink(text)
-
-
-# --------------------------------------------------------------------------
-# Connection
-# --------------------------------------------------------------------------
-
-
-class HAClient:
-    """Minimal Home Assistant WebSocket and REST client."""
-
-    def __init__(self, url: str, token: str, ssl_context: ssl.SSLContext | None):
-        """Store connection settings; connect in __aenter__."""
-        self._url = url.rstrip("/")
-        self._token = token
-        self._ssl = ssl_context
-        self._session: aiohttp.ClientSession | None = None
-        self._ws: aiohttp.ClientWebSocketResponse | None = None
-        self._msg_id = 0
-        self._lock = asyncio.Lock()
-
-    async def __aenter__(self) -> HAClient:
-        """Open the session and authenticate the WebSocket."""
-        timeout = aiohttp.ClientTimeout(total=None, sock_connect=15)
-        self._session = aiohttp.ClientSession(
-            headers={"Authorization": f"Bearer {self._token}"}, timeout=timeout
-        )
-        ws_url = (
-            self._url.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
-            + "/api/websocket"
-        )
-        try:
-            self._ws = await self._session.ws_connect(
-                ws_url, ssl=self._ssl if self._ssl else True, max_msg_size=WS_MAX_MSG
-            )
-            hello = await self._ws.receive_json()
-            if hello.get("type") != "auth_required":
-                raise HAError(f"Unerwartete Begrüßung: {hello.get('type')}")
-            await self._ws.send_json({"type": "auth", "access_token": self._token})
-            answer = await self._ws.receive_json()
-        except (aiohttp.ClientError, TimeoutError) as err:
-            await self._session.close()
-            raise HAError(f"Keine Verbindung zu Home Assistant: {err}") from err
-        if answer.get("type") != "auth_ok":
-            await self._session.close()
-            raise HAError("Anmeldung abgelehnt. Token prüfen (HA_TOKEN).")
-        self.ha_version = answer.get("ha_version", "?")
-        return self
-
-    async def __aexit__(self, *exc: object) -> None:
-        """Close WebSocket and session."""
-        if self._ws is not None:
-            await self._ws.close()
-        if self._session is not None:
-            await self._session.close()
-
-    async def ws(self, msg_type: str, **payload: Any) -> Any:
-        """Send one WebSocket command and return its result."""
-        assert self._ws is not None
-        async with self._lock:
-            self._msg_id += 1
-            msg_id = self._msg_id
-            # Last, so that no payload field can replace the command.
-            await self._ws.send_json({**payload, "id": msg_id, "type": msg_type})
-            while True:
-                msg = await self._ws.receive()
-                if msg.type in (
-                    aiohttp.WSMsgType.CLOSE,
-                    aiohttp.WSMsgType.CLOSED,
-                    aiohttp.WSMsgType.ERROR,
-                ):
-                    raise HAError("WebSocket-Verbindung wurde getrennt")
-                data = json.loads(msg.data)
-                if data.get("id") != msg_id or data.get("type") != "result":
-                    continue
-                if not data.get("success"):
-                    error = data.get("error") or {}
-                    raise HAError(
-                        f"{msg_type}: {error.get('code')} {error.get('message')}"
-                    )
-                return data.get("result")
-
-    async def rest(
-        self, method: str, path: str, payload: Any | None = None
-    ) -> tuple[int, Any]:
-        """Call the REST API; return status and decoded body."""
-        assert self._session is not None
-        async with self._session.request(
-            method,
-            f"{self._url}{path}",
-            json=payload,
-            ssl=self._ssl if self._ssl else True,
-        ) as resp:
-            text = await resp.text()
-            try:
-                body: Any = json.loads(text) if text else None
-            except json.JSONDecodeError:
-                body = text
-            return resp.status, body
 
 
 # --------------------------------------------------------------------------
@@ -430,7 +318,7 @@ class Maps:
 class Report:
     """Collects what the run did or would do."""
 
-    apply_hint = "Mit --apply wird es ausgeführt."
+    apply_hint = "Geändert wurde nichts."
 
     def __init__(self, dry_run: bool, keeps_existing: bool = False) -> None:
         """Start an empty report."""
@@ -547,7 +435,7 @@ class Snapshot:
         return None
 
 
-async def read_snapshot(client: HAClient) -> Snapshot:
+async def read_snapshot(client: InternalClient) -> Snapshot:
     """Read everything the backup and restore compare against."""
     entities = await client.ws("config/entity_registry/list")
     devices = await client.ws("config/device_registry/list")
@@ -567,7 +455,7 @@ async def read_snapshot(client: HAClient) -> Snapshot:
 
 
 async def extended_entities(
-    client: HAClient, entity_ids: Iterable[str]
+    client: InternalClient, entity_ids: Iterable[str]
 ) -> dict[str, dict[str, Any]]:
     """Fetch full registry entries (aliases, device class) in chunks."""
     ids = sorted(set(entity_ids))
@@ -580,7 +468,7 @@ async def extended_entities(
     return result
 
 
-async def read_entry_options(client: HAClient, entry_id: str) -> dict[str, Any]:
+async def read_entry_options(client: InternalClient, entry_id: str) -> dict[str, Any]:
     """Read a config entry's options by opening and aborting its options flow."""
     status, result = await client.rest(
         "POST",
@@ -607,7 +495,7 @@ async def read_entry_options(client: HAClient, entry_id: str) -> dict[str, Any]:
 
 
 async def read_gateway_address(
-    client: HAClient, integration: str, entry_id: str
+    client: InternalClient, integration: str, entry_id: str
 ) -> dict[str, Any]:
     """Read a gateway's host and port from its reconfigure form.
 
@@ -638,7 +526,7 @@ async def read_gateway_address(
             await client.rest("DELETE", f"/api/config/config_entries/flow/{flow_id}")
 
 
-async def discovered_gateways(client: HAClient, integration: str) -> list[str]:
+async def discovered_gateways(client: InternalClient, integration: str) -> list[str]:
     """Return the addresses of gateways Home Assistant found but has not added."""
     try:
         flows = await client.ws("config_entries/flow/progress")
@@ -654,7 +542,7 @@ async def discovered_gateways(client: HAClient, integration: str) -> list[str]:
 
 
 async def gateway_record(
-    client: HAClient, integration: str, entry: dict[str, Any], prefix: str | None
+    client: InternalClient, integration: str, entry: dict[str, Any], prefix: str | None
 ) -> dict[str, Any]:
     """Collect what the backup keeps about one gateway entry."""
     record: dict[str, Any] = {
@@ -673,7 +561,7 @@ async def gateway_record(
 
 
 async def backup_dashboards(
-    client: HAClient,
+    client: InternalClient,
     entity_ids: set[str],
     everything: bool,
     warnings: list[str],
@@ -875,7 +763,7 @@ def read_blueprint(config_dir: str, domain: str, path: str) -> str | None:
         return None
     try:
         return file.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         # Locked, not readable or not UTF-8.
         return None
 
@@ -946,7 +834,7 @@ def yaml_actions(text: str) -> set[str]:
 
 
 async def backup_blueprint(
-    client: HAClient,
+    client: InternalClient,
     domain: str,
     path: str,
     entry: dict[str, Any],
@@ -980,7 +868,7 @@ async def backup_blueprint(
 
 
 async def build_backup(
-    client: HAClient, args: argparse.Namespace, *, verbose: bool = True
+    client: InternalClient, args: argparse.Namespace, *, verbose: bool = True
 ) -> dict[str, Any] | None:
     """Read everything that belongs to the integration into a backup dict."""
     integration: str = args.integration
@@ -1155,7 +1043,7 @@ async def build_backup(
         included_storage.clear()
 
     # Blueprints: the ones used by included automations and scripts, or all
-    # of them with --everything. Their YAML comes from the config folder
+    # of them with ``everything``. Their YAML comes from the config folder
     # (exact copy) or, failing that, from the source URL they were imported from.
     blueprints: list[dict[str, Any]] = []
     for kind in BLUEPRINT_DOMAINS:
@@ -1262,53 +1150,6 @@ async def build_backup(
     return backup
 
 
-async def cmd_backup(client: HAClient, args: argparse.Namespace) -> int:
-    """Write a backup file."""
-    backup = await build_backup(client, args)
-    if backup is None:
-        return 1
-    out = Path(args.output or default_backup_name(backup["integration"]))
-    write_private(out, json.dumps(backup, ensure_ascii=False, indent=1))
-    configs = backup["configs"]
-    blueprints = backup["blueprints"]
-    say(f"\nGesichert nach {out}")
-    say(f"  Geräte:          {len(backup['devices'])}")
-    say(f"  Entitäten:       {len(backup['entities'])}")
-    disabled = sum(1 for e in backup["entities"] if e.get("disabled_by"))
-    hidden = sum(1 for e in backup["entities"] if e.get("hidden_by"))
-    say(f"    davon deaktiviert {disabled}, versteckt {hidden}")
-    say(f"  Helfer (Eintrag):{len(backup['entry_helpers']):>4}")
-    say(f"  Helfer (input_*):{len(backup['storage_helpers']):>4}")
-    for kind in CONFIG_KINDS:
-        count = sum(1 for c in configs if c["kind"] == kind)
-        say(f"  {kind:<16} {count}")
-    say(f"  Etagen:          {len(backup['floors'])}")
-    say(f"  Bereiche:        {len(backup['areas'])}")
-    say(f"  Labels:          {len(backup['labels'])}")
-    say(f"  Dashboards:      {len(backup['dashboards'])}")
-    say(
-        f"  Blueprints:      {sum(1 for b in blueprints if b.get('content'))} "
-        f"von {len(blueprints)} mit Inhalt"
-    )
-    for line in backup["warnings"]:
-        say(f"  Hinweis: {line}")
-    return 0
-
-
-def default_backup_name(integration: str) -> str:
-    """Build a file name with a timestamp."""
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    return f"ha-backup-{integration}-{stamp}.json"
-
-
-def write_private(path: Path, text: str) -> None:
-    """Write a file readable only by the current user where the OS supports it."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    fd = os.open(path, flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
-
-
 # --------------------------------------------------------------------------
 # Restore
 # --------------------------------------------------------------------------
@@ -1318,7 +1159,7 @@ class Restorer:
     """Plans and applies a restore."""
 
     def __init__(
-        self, client: HAClient, backup: dict[str, Any], args: argparse.Namespace
+        self, client: InternalClient, backup: dict[str, Any], args: argparse.Namespace
     ) -> None:
         """Prepare a restore run."""
         self.client = client
@@ -2488,32 +2329,6 @@ def valid_storage_helper(record: dict[str, Any]) -> bool:
     return record["domain"] in STORAGE_HELPER_DOMAINS and "type" not in record["item"]
 
 
-def load_backup(path: Path) -> dict[str, Any]:
-    """Read and check a backup file."""
-    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("format") != FORMAT_NAME:
-        raise SystemExit(f"{path} ist keine Sicherung dieses Skripts.")
-    if data.get("format_version", 0) > FORMAT_VERSION:
-        raise SystemExit(
-            "Die Sicherung ist neuer als dieses Skript. Skript aktualisieren."
-        )
-    if not all(map(valid_storage_helper, data.get("storage_helpers", []))):
-        raise SystemExit(f"{path} ist beschädigt (storage_helpers).")
-    return data
-
-
-async def cmd_restore(client: HAClient, args: argparse.Namespace) -> int:
-    """Restore a backup file."""
-    backup = load_backup(Path(args.file))
-    # The file names the integration whose entries and options get changed.
-    if backup["integration"] != args.integration:
-        raise SystemExit(
-            f"Die Sicherung gehört zur Integration '{backup['integration']}'. "
-            "Wenn das stimmt, mit --integration angeben."
-        )
-    return await Restorer(client, backup, args).run()
-
-
 # --------------------------------------------------------------------------
 # Compare
 # --------------------------------------------------------------------------
@@ -2814,7 +2629,7 @@ class Comparison:
 
 
 async def compare_backup(
-    client: HAClient, saved: dict[str, Any], args: argparse.Namespace
+    client: InternalClient, saved: dict[str, Any], args: argparse.Namespace
 ) -> Comparison | None:
     """Compare a loaded backup with the current state of Home Assistant."""
     say(
@@ -2831,204 +2646,3 @@ async def compare_backup(
         }
     current = await build_backup(client, args, verbose=False)
     return None if current is None else Comparison(saved, current).run()
-
-
-async def cmd_compare(client: HAClient, args: argparse.Namespace) -> int:
-    """Compare a backup file with the current state of Home Assistant."""
-    result = await compare_backup(client, load_backup(Path(args.file)), args)
-    if result is None:
-        return 1
-    result.print()
-    return 0
-
-
-async def cmd_gateways(client: HAClient, args: argparse.Namespace) -> int:
-    """List configured and discovered gateways with their addresses.
-
-    Each gateway is also printed as one "@gateway {json}" line for the
-    Windows program, which shows the address and offers to add a gateway.
-    """
-    entries = await client.ws("config_entries/get", domain=args.integration)
-    for entry in entries:
-        address = await read_gateway_address(
-            client, args.integration, entry["entry_id"]
-        )
-        info = {
-            "kind": "entry",
-            "title": entry["title"],
-            "state": entry["state"],
-            "host": address.get("host"),
-        }
-        say(f"Eingerichtet: '{entry['title']}' unter {info['host'] or '?'}")
-        say("@gateway " + json.dumps(info, ensure_ascii=False))
-    for host in await discovered_gateways(client, args.integration):
-        say(f"Gefunden, noch nicht eingerichtet: {host}")
-        say("@gateway " + json.dumps({"kind": "discovered", "host": host}))
-    if not entries:
-        say(f"Kein Eintrag von {args.integration} eingerichtet.")
-    return 0
-
-
-# --------------------------------------------------------------------------
-# Entry point
-# --------------------------------------------------------------------------
-
-
-def build_ssl_context(url: str, ca_file: str | None) -> ssl.SSLContext | None:
-    """Return a verifying TLS context; a custom CA file is added on request."""
-    if not url.startswith("https://"):
-        return None
-    context = ssl.create_default_context()
-    if ca_file:
-        context.load_verify_locations(cafile=ca_file)
-    return context
-
-
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse the command line."""
-    parser = argparse.ArgumentParser(
-        description=(
-            "Sichert Geräte, Entitäten, Bereiche, Helfer und Automationen einer "
-            "Integration und spielt sie wieder ein."
-        )
-    )
-    parser.add_argument(
-        "--url",
-        default=os.environ.get("HA_URL"),
-        help="z. B. http://homeassistant.local:8123 (Standard: HA_URL)",
-    )
-    parser.add_argument(
-        "--ca-file",
-        default=os.environ.get("HA_CA_FILE"),
-        help="eigene Root-CA (PEM) für https, Standard: HA_CA_FILE",
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    backup = sub.add_parser("backup", help="Sicherung schreiben")
-    backup.add_argument("-o", "--output", help="Zieldatei (Standard: mit Zeitstempel)")
-    backup.add_argument("--integration", default=DEFAULT_INTEGRATION)
-    backup.add_argument(
-        "--gateway",
-        action="append",
-        default=[],
-        help="nur dieses Gateway (Titel oder Eintrags-ID), mehrfach möglich",
-    )
-    backup.add_argument(
-        "--config-dir",
-        default=os.environ.get("HA_CONFIG_DIR"),
-        help="HA-Konfigurationsordner, z. B. \\\\homeassistant\\config (Samba); "
-        "daraus werden Blueprints exakt gesichert. Standard: HA_CONFIG_DIR",
-    )
-    backup.add_argument(
-        "--everything",
-        action="store_true",
-        help="alle UI-Automationen, Skripte, Szenen und Helfer sichern, "
-        "nicht nur die mit Bezug zur Integration",
-    )
-    backup.add_argument(
-        "--skip",
-        action="append",
-        default=[],
-        choices=OPTIONAL_PARTS,
-        help="diesen Teil weglassen (Helfer; Automationen, Skripte, Szenen und "
-        "Blueprints; Dashboards), mehrfach möglich",
-    )
-
-    restore = sub.add_parser(
-        "restore", help="Sicherung einspielen (Standard: Trockenlauf)"
-    )
-    restore.add_argument("file", help="Sicherungsdatei")
-    restore.add_argument("--integration", default=DEFAULT_INTEGRATION)
-    restore.add_argument(
-        "--config-dir",
-        default=os.environ.get("HA_CONFIG_DIR"),
-        help="HA-Konfigurationsordner, damit --overwrite auch Blueprints vergleicht",
-    )
-    restore.add_argument(
-        "--apply", action="store_true", help="Änderungen wirklich ausführen"
-    )
-    restore.add_argument(
-        "--overwrite",
-        action="store_true",
-        help="vorhandene Automationen, Skripte, Szenen, Blueprints und Helfer "
-        "mit der Sicherung überschreiben",
-    )
-    restore.add_argument(
-        "--gateway",
-        action="append",
-        default=[],
-        help="nur auf dieses Gateway zuordnen (Titel oder Eintrags-ID)",
-    )
-    restore.add_argument(
-        "--only",
-        action="append",
-        choices=["structure", "integration", "helpers", "configs"],
-        help="nur diese Teile einspielen, mehrfach möglich",
-    )
-
-    compare = sub.add_parser(
-        "compare", help="Sicherung mit dem aktuellen Stand vergleichen (ändert nichts)"
-    )
-    compare.add_argument("file", help="Sicherungsdatei")
-    compare.add_argument(
-        "--gateway",
-        action="append",
-        default=[],
-        help="nur dieses Gateway (Titel oder Eintrags-ID)",
-    )
-    compare.add_argument(
-        "--config-dir",
-        default=os.environ.get("HA_CONFIG_DIR"),
-        help="HA-Konfigurationsordner, damit auch Blueprints verglichen werden",
-    )
-
-    gateways = sub.add_parser(
-        "gateways", help="eingerichtete und gefundene Gateways mit Adresse zeigen"
-    )
-    gateways.add_argument("--integration", default=DEFAULT_INTEGRATION)
-    return parser.parse_args(argv)
-
-
-def read_token() -> str:
-    """Take the token from HA_TOKEN or ask for it without echo."""
-    token = os.environ.get("HA_TOKEN", "").strip()
-    if token:
-        return token
-    if not sys.stdin.isatty():
-        raise SystemExit("HA_TOKEN ist nicht gesetzt.")
-    return getpass.getpass("Langlebiges Zugriffstoken (Eingabe unsichtbar): ").strip()
-
-
-async def main_async(args: argparse.Namespace) -> int:
-    """Connect and run the chosen command."""
-    if not args.url:
-        raise SystemExit("HA-Adresse fehlt: HA_URL setzen oder --url angeben.")
-    token = read_token()
-    context = build_ssl_context(args.url, args.ca_file)
-    try:
-        async with HAClient(args.url, token, context) as client:
-            if args.command == "backup":
-                return await cmd_backup(client, args)
-            if args.command == "compare":
-                return await cmd_compare(client, args)
-            if args.command == "gateways":
-                return await cmd_gateways(client, args)
-            return await cmd_restore(client, args)
-    except HAError as err:
-        print(f"Abbruch: {err}", file=sys.stderr)
-        return 1
-
-
-def main() -> None:
-    """Command line entry point."""
-    if len(sys.argv) > 1 and sys.argv[1] == "gateway":
-        # Read-only backup of the gateway itself (no Home Assistant involved).
-        raise SystemExit(import_module("gateway_backup").main(sys.argv[2:]))
-    args = parse_args()
-    if sys.platform == "win32":
-        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-    raise SystemExit(asyncio.run(main_async(args)))
-
-
-if __name__ == "__main__":
-    main()

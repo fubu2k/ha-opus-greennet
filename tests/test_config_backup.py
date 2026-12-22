@@ -57,7 +57,6 @@ from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import configure_bridge, setup_bridge, wait_for_entity
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "custom_components/opus_greennet/config_backup"
 PASSWORD = "korrekt-pferd-batterie"
 DEVICE = "0511A001"
 DEVICE_KEY = "DEADBEEF"
@@ -108,20 +107,6 @@ HELPERS: dict[str, dict[str, Any]] = {
     "timer": {"duration": "0:05:00", "restore": True},
     "schedule": {"monday": [{"from": "08:00:00", "to": "09:00:00", "data": {"a": 1}}]},
 }
-
-
-@pytest.mark.parametrize(
-    ("copy", "original"),
-    [
-        ("ha_engine.py", "ha_integration_backup.py"),
-        ("gateway_engine.py", "gateway_backup.py"),
-    ],
-)
-def test_engines_match_the_stand_alone_tool(copy: str, original: str) -> None:
-    """Both programs read and write the same files, so the code is the same."""
-    assert (PACKAGE / copy).read_bytes() == (
-        ROOT / "tools/ha_backup" / original
-    ).read_bytes(), f"copy tools/ha_backup/{original} to config_backup/{copy}"
 
 
 # -- files ---------------------------------------------------------------------

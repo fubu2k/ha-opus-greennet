@@ -1,9 +1,7 @@
 """Backup page in the Home Assistant sidebar (administrators only).
 
-``ha_engine.py`` and ``gateway_engine.py`` are identical copies of
-``tools/ha_backup/ha_integration_backup.py`` and ``gateway_backup.py``: the
-stand-alone tool and this page share one format and one behaviour.
-``tests/test_config_backup.py`` fails when they drift apart.
+``ha_engine.py`` saves, compares and restores what Home Assistant keeps,
+``gateway_engine.py`` reads the gateway and ``gateway_restore.py`` writes back.
 """
 
 from __future__ import annotations

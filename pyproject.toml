@@ -22,13 +22,6 @@ fail_under = 97
 target-version = "py314"
 line-length = 88
 
-[tool.ruff.format]
-# Identical copies of the stand-alone tool, which keeps Python 3.11 syntax.
-exclude = [
-  "custom_components/opus_greennet/config_backup/ha_engine.py",
-  "custom_components/opus_greennet/config_backup/gateway_engine.py",
-]
-
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 

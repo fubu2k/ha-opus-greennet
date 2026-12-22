@@ -36,6 +36,8 @@ SALT_BYTES = 16
 NONCE_BYTES = 12
 TAG_BYTES = 16
 MIN_PASSWORD_LENGTH = 12
+# Start of a file from the former Windows program; only named when refused.
+WINDOWS_FILE_MAGIC = b"OGWB-DPAPI-1\n"
 
 
 # What the engine reads without asking, per list of a Home Assistant backup.
@@ -148,7 +150,7 @@ def parse_gateway_backup(data: bytes, password: str) -> dict[str, Any]:
     """Decrypt and decode a gateway backup."""
     plain = decrypt(data, password)
     try:
-        backup = gateway_engine.decode_file(plain)
+        backup = gateway_engine.decode_backup(plain)
     except (gateway_engine.GatewayError, ValueError, RecursionError) as err:
         raise BackupFileError("Der Inhalt ist keine Gateway-Sicherung.") from err
     if not _is_list_of(backup.get("devices"), {}) or not _is_list_of(
@@ -206,7 +208,7 @@ class BackupStore:
         """Store an uploaded backup after checking what it is."""
         if data.startswith(MAGIC):
             return self.write("gateway", data)
-        if data.startswith(gateway_engine.FILE_MAGIC):
+        if data.startswith(WINDOWS_FILE_MAGIC):
             raise BackupFileError(
                 "Diese Gateway-Sicherung hat das Windows-Programm verschlüsselt. "
                 "Nur der Windows-Benutzer, der sie angelegt hat, kann sie lesen."

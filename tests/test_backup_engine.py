@@ -1,20 +1,17 @@
-"""Tests for the pure helpers of tools/ha_backup/ha_integration_backup.py."""
+"""Tests for the pure helpers of config_backup/ha_engine.py."""
 
 from __future__ import annotations
 
 import argparse
 import json
-from types import SimpleNamespace
 
-import aiohttp
 import pytest
 
-from tools.ha_backup.ha_integration_backup import (
+from custom_components.opus_greennet.config_backup.ha_engine import (
     GATEWAY_PLACEHOLDER,
     KEEP,
     Comparison,
     GatewayMatch,
-    HAClient,
     HAError,
     Maps,
     Report,
@@ -23,7 +20,6 @@ from tools.ha_backup.ha_integration_backup import (
     backup_blueprint,
     backup_dashboards,
     blueprint_file,
-    cmd_restore,
     config_path,
     custom_title,
     device_keys,
@@ -32,14 +28,16 @@ from tools.ha_backup.ha_integration_backup import (
     flag_change,
     flow_payload,
     flow_values,
-    load_backup,
-    parse_args,
     portable,
     read_gateway_address,
     referenced_tokens,
     same_data,
     used_actions,
     yaml_actions,
+)
+from custom_components.opus_greennet.config_backup.store import (
+    BackupFileError,
+    parse_ha_backup,
 )
 
 OLD_DEVICE = "d94d081ea0ce9c756eaceda145a50ed0"
@@ -449,43 +447,19 @@ async def test_leftover_of_a_deleted_helper_does_not_count_as_the_helper() -> No
     assert restorer.report.counts == {"Reste gelöschter Helfer entfernt": 1}
 
 
-class _WebSocket:
-    """Records what is sent and answers every command with success."""
-
-    def __init__(self) -> None:
-        self.sent: list[dict[str, object]] = []
-
-    async def send_json(self, message: dict[str, object]) -> None:
-        self.sent.append(message)
-
-    async def receive(self) -> SimpleNamespace:
-        answer = {"id": len(self.sent), "type": "result", "success": True}
-        return SimpleNamespace(type=aiohttp.WSMsgType.TEXT, data=json.dumps(answer))
-
-
-async def test_payload_cannot_replace_the_command() -> None:
-    """The caller's command is sent, whatever the fields are called."""
-    client = HAClient("http://127.0.0.1", "token", None)
-    socket = _WebSocket()
-    client._ws = socket  # type: ignore[assignment]
-    await client.ws(
-        "input_boolean/create", name="Urlaub", type="config/auth/create", id=7
-    )
-    assert socket.sent == [{"id": 1, "type": "input_boolean/create", "name": "Urlaub"}]
-
-
-def _helper_file(path, domain: str, item: dict[str, object]):
+def _helper_file(domain: str, item: dict[str, object]) -> bytes:
     record = {"entity_id": f"{domain}.urlaub", "domain": domain, "item": item}
     backup = {
         "format": "ha-integration-backup",
         "format_version": 1,
         "integration": "opus_greennet",
+        "gateways": [],
+        "areas": [],
+        "devices": [],
         "entities": [],
         "storage_helpers": [record],
     }
-    file = path / "backup.json"
-    file.write_text(json.dumps(backup), encoding="utf-8")
-    return file
+    return json.dumps(backup).encode()
 
 
 @pytest.mark.parametrize(
@@ -496,11 +470,11 @@ def _helper_file(path, domain: str, item: dict[str, object]):
     ],
 )
 def test_a_file_with_another_command_is_refused(
-    tmp_path, domain: str, item: dict[str, object]
+    domain: str, item: dict[str, object]
 ) -> None:
     """Neither the domain nor a field of a helper may name another command."""
-    with pytest.raises(SystemExit, match="storage_helpers"):
-        load_backup(_helper_file(tmp_path, domain, item))
+    with pytest.raises(BackupFileError, match="storage_helpers"):
+        parse_ha_backup(_helper_file(domain, item))
 
 
 class _HelperClient:
@@ -528,15 +502,15 @@ class _HelperClient:
 @pytest.mark.parametrize("apply", [False, True])
 @pytest.mark.parametrize("present", [False, True])
 async def test_helpers_are_restored_with_all_their_fields(
-    tmp_path, apply: bool, present: bool
+    apply: bool, present: bool
 ) -> None:
     """An ordinary helper is created or updated exactly as it was saved."""
     fields = {"name": "Urlaub", "min": 0.0, "max": 9.0, "step": 1.0, "mode": "box"}
-    file = _helper_file(tmp_path, "input_number", {"id": "urlaub", **fields})
+    file = _helper_file("input_number", {"id": "urlaub", **fields})
     client = _HelperClient([{"id": "urlaub", "name": "Alt"}] if present else [])
     restorer = Restorer(
         client,  # type: ignore[arg-type]
-        load_backup(file),
+        parse_ha_backup(file),
         argparse.Namespace(apply=apply, overwrite=True),
     )
     restorer.snap = Snapshot([], [], [], [], [], {}, {}, [])
@@ -748,24 +722,6 @@ async def test_a_leftover_that_stays_keeps_its_id() -> None:
     await restorer.remove_leftovers({"domain": "random", "entity_ids": ["sensor.a"]})
     assert restorer.taken("sensor.a")
     assert restorer.report.counts == {}
-
-
-async def test_the_tool_restores_only_the_expected_integration(tmp_path) -> None:
-    """A file cannot choose which integration gets its options changed."""
-    file = tmp_path / "backup.json"
-    file.write_text(
-        json.dumps(
-            {
-                "format": "ha-integration-backup",
-                "format_version": 1,
-                "integration": "esphome",
-            }
-        ),
-        encoding="utf-8",
-    )
-    args = parse_args(["restore", str(file), "--apply"])
-    with pytest.raises(SystemExit, match="esphome"):
-        await cmd_restore(None, args)  # type: ignore[arg-type]
 
 
 def test_blueprint_actions_are_listed_without_parsing() -> None:

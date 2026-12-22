@@ -1,8 +1,8 @@
 # Backup page (prototype)
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
-does what [tools/ha_backup](../tools/ha_backup/README.md) does, without a
-separate program and without an access token. The page is in German only.
+saves and restores what Home Assistant and the gateway keep about your devices,
+without a separate program and without an access token. The page is in German only.
 
 The entry is shown only while **write access to device settings** is enabled for
 at least one gateway (Settings > Devices & services > Opus GreenNet Bridge >
