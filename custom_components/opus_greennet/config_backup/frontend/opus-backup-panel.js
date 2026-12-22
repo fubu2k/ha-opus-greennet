@@ -483,7 +483,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _missing() {
-    return this._target ? this._opened.devices.filter((d) => !d.present_on.includes(this._target)) : [];
+    return this._target && !this._opened.unreachable.includes(this._target) ? this._opened.devices.filter((d) => !d.present_on.includes(this._target)) : [];
   }
 
   _closeBackup() {
@@ -913,6 +913,8 @@ class OpusBackupPanel extends HTMLElement {
           { disabled: this._busy, name: "mdi:refresh" }))),
       el("section", { className: "card stack" }, el("h2", {}, "Geräte zurückholen"), steps,
         !this._target && this._note("warn", "Geht erst, wenn das Gateway wieder verbunden ist."),
+        this._target && this._opened.unreachable.includes(this._target) &&
+          this._note("warn", "Das Gateway antwortet gerade nicht. Schau, ob es Strom und Netzwerk hat."),
         this._gatewaySelect(this._target, (value) => { this._target = value; this._chosen.clear(); this._render(); }),
         devices.length > 8 && this._search,
         el("div", { className: "list" }, ...this._rows),

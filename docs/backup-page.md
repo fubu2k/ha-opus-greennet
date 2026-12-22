@@ -48,6 +48,17 @@ Tested against the simulated gateway only. That firmware 1.21.x accepts
 `POST /devices/{id}` with just a name and `PUT /devices/{id}/linkTables` with
 the entries as read has not been verified on hardware.
 
+## When something goes wrong
+
+- A damaged or altered file is refused on upload. One already in the folder is
+  listed with its error, the other backups stay usable.
+- Power or network loss during a write or restore: check again and run it once
+  more. What already arrived is left alone, the rest is completed.
+- A gateway that does not answer is named as such. Its devices are not reported
+  as missing.
+- With several gateways each saved gateway is matched to its own counterpart. A
+  gateway that is not set up is left out with a notice.
+
 ## Deleting the gateway
 
 The page belongs to the integration, not to a gateway entry:

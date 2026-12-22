@@ -30,8 +30,8 @@ from .store import (
     MIN_PASSWORD_LENGTH,
     BackupFileError,
     BackupStore,
-    decrypt,
     encrypt,
+    parse_gateway_backup,
     parse_ha_backup,
 )
 
@@ -381,8 +381,9 @@ class BackupManager:
             raise JobError("Wähle mindestens ein Gerät aus.")
 
         def load() -> dict[str, gateway_restore.SavedDevice]:
-            data = decrypt(self.store.read(backup_id), password)
-            return gateway_restore.saved_devices(gateway_engine.decode_file(data))
+            return gateway_restore.saved_devices(
+                parse_gateway_backup(self.store.read(backup_id), password)
+            )
 
         async def work(say: Say) -> JobResult:
             self._gateway_check = None
@@ -449,20 +450,28 @@ class BackupManager:
                 result = plan.as_dict()
                 results.append(result)
                 now = await self._async_replan(coordinator, device, plan.device_id)
-                if now is None or now.writes != plan.writes:
+                if now is None or now.errors or now.writes != plan.writes:
+                    reason = (
+                        "Nicht erreichbar."
+                        if now is None or now.errors
+                        else "Hat sich seit dem Prüfen geändert."
+                    )
                     result["changes"] = []
                     result["errors"] = [
-                        "Hat sich seit dem Prüfen geändert oder ist nicht erreichbar. "
-                        "Es wurde nichts geschrieben, bitte neu prüfen."
+                        f"{reason} Es wurde nichts geschrieben, bitte neu prüfen."
                     ]
                     say(f"  {result['errors'][0]}")
                     continue
                 errors = await gateway_restore.async_apply(coordinator, plan, say)
                 after = await self._async_replan(coordinator, device, plan.device_id)
-                if after is None:
-                    errors.append("Ergebnis nicht lesbar, bitte noch einmal prüfen.")
+                if after is None or after.errors:
+                    # Sent is not the same as arrived: claim nothing.
+                    result["changes"] = []
+                    errors.append(
+                        "Das Gerät ließ sich danach nicht auslesen. Es kann sein, dass "
+                        "nur ein Teil angekommen ist. Bitte neu prüfen."
+                    )
                 else:
-                    errors.extend(after.errors)
                     errors.extend(f"Nicht übernommen: {c}" for c in after.changes)
                     result["changes"] = [
                         line for line in plan.changes if line not in after.changes
@@ -511,18 +520,20 @@ class BackupManager:
         # The gateway's own list, not Home Assistant's: a device deleted there
         # may still be known here for a while.
         present: dict[str, set[str]] = {}
+        # One gateway that is off must not keep the backup of another one shut.
+        unreachable: list[str] = []
         for gateway in self.gateways():
             if gateway["loaded"]:
                 coordinator = self._coordinator(gateway["entry_id"])
-                present[gateway["entry_id"]] = set(
-                    await self._async_gateway_call(
-                        gateway_restore.async_present_devices(coordinator)
+                try:
+                    present[gateway["entry_id"]] = set(
+                        await gateway_restore.async_present_devices(coordinator)
                     )
-                )
+                except OpusApiError:
+                    unreachable.append(gateway["entry_id"])
 
         def show() -> dict[str, Any]:
-            data = decrypt(self.store.read(backup_id), password)
-            backup = gateway_engine.decode_file(data)
+            backup = parse_gateway_backup(self.store.read(backup_id), password)
             saved = gateway_restore.saved_devices(backup)
             devices = [
                 {
@@ -536,7 +547,11 @@ class BackupManager:
                 }
                 for key, device in saved.items()
             ]
-            return {"summary": gateway_engine.summary(backup), "devices": devices}
+            return {
+                "summary": gateway_engine.summary(backup),
+                "devices": devices,
+                "unreachable": unreachable,
+            }
 
         return await self.hass.async_add_executor_job(show)
 

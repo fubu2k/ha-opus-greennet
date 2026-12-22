@@ -142,6 +142,10 @@ def test_symlinks_are_not_followed(tmp_path: Path) -> None:
         (json.dumps({**MINIMAL, "format_version": 2}).encode(), "neueren"),
         (json.dumps({**MINIMAL, "integration": "hue"}).encode(), "anderen"),
         (json.dumps({**MINIMAL, "areas": "x"}).encode(), "unvollständig"),
+        (json.dumps({**MINIMAL, "entry_helpers": 5}).encode(), "entry_helpers"),
+        (json.dumps({**MINIMAL, "devices": [{}]}).encode(), "devices"),
+        (json.dumps({**MINIMAL, "skipped": 5}).encode(), "skipped"),
+        (json.dumps({**MINIMAL, "categories": {"x": 1}}).encode(), "categories"),
         (b"OGWB-DPAPI-1\nxx", "Windows"),
     ],
 )
@@ -150,6 +154,25 @@ def test_import_refuses_other_files(tmp_path: Path, data: bytes, message: str) -
     with pytest.raises(BackupFileError, match=message):
         BackupStore(tmp_path / "backups").import_file(data)
     assert not (tmp_path / "backups").exists()
+
+
+def test_a_damaged_file_does_not_hide_the_others(tmp_path: Path) -> None:
+    """One bad file in the folder is listed with its error, not as a crash."""
+    files = BackupStore(tmp_path)
+    good = files.write("ha", json.dumps(MINIMAL).encode())
+    bad = files.write("ha", json.dumps({**MINIMAL, "configs": 5}).encode())
+    listed = {entry["id"]: entry.get("error") for entry in files.describe_all()}
+    assert listed[good] is None
+    assert "configs" in str(listed[bad])
+
+
+@pytest.mark.parametrize(
+    "content", [b"kein json", b'{"format": 1,', b'{"format": "x"}', b"[]"]
+)
+def test_an_encrypted_file_with_other_content_is_refused(content: bytes) -> None:
+    """The right password does not make any content a gateway backup."""
+    with pytest.raises(BackupFileError, match="keine Gateway-Sicherung"):
+        store.parse_gateway_backup(store.encrypt(content, PASSWORD), PASSWORD)
 
 
 # -- with a real Home Assistant core and a fake gateway --------------------------
@@ -563,3 +586,85 @@ async def test_gateway_restore_never_writes_over_an_unreadable_table(
     (plan,) = (await _finish(manager))["result"]["devices"]
     assert "nicht lesbar" in plan["errors"][0]
     assert not any("Taster" in line for line in plan["changes"])
+
+
+async def test_gateway_restore_claims_nothing_when_the_gateway_goes_down(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Sent but not read back is not reported as written, nor sent again."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+    path = f"/devices/{DEVICE}"
+
+    async def power_off(method: str, requested: str, body: Any) -> None:
+        if method == "PUT":
+            gateway.drop_connection.update(
+                {path, f"{path}/configuration", f"{path}/linkTables"}
+            )
+
+    gateway.on_request = power_off
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert result["changes"] == []
+    assert "nicht auslesen" in result["errors"][-1]
+    writes = _writes(gateway)
+    assert len(writes) == len(set(writes))
+
+
+async def test_gateway_backup_opens_while_the_gateway_is_off(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """An unreachable gateway is named; its devices are not called missing."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.drop_connection.add("/devices")
+    shown = await manager.async_gateway_show(backup_id, PASSWORD)
+    assert shown["unreachable"] == [entry_id]
+    assert [device["id"] for device in shown["devices"]] == [DEVICE]
+
+
+async def test_two_gateways_keep_their_own_settings(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    """Every gateway has the same diagnostic entities; they must not mix."""
+    other = FakeGateway(eurid="AABB0022", password="AABB0022")
+    await other.start()
+    try:
+        gateway.devices = [device_object(DEVICE, "D2-01-0E", friendly_id="Eins")]
+        other.devices = [device_object(DEVICE, "D2-01-0E", friendly_id="Zwei")]
+        await setup_bridge(hass, gateway)
+        await setup_bridge(hass, other)
+        registry = er.async_get(hass)
+        names = {}
+        for eurid in (gateway.eurid, other.eurid):
+            unique_id = f"{eurid}_gateway_uptime"
+            entity_id = await wait_for_entity(hass, "sensor", unique_id)
+            names[entity_id] = f"Laufzeit {eurid}"
+            registry.async_update_entity(entity_id, name=names[entity_id])
+
+        manager = BackupManager(hass)
+        manager.async_create(admin, everything=False)
+        backup_id = (await _finish(manager))["result"]["backup_id"]
+        manager.async_compare(admin, backup_id)
+        assert (await _finish(manager))["result"]["sections"] == {}
+        for entity_id in names:
+            registry.async_update_entity(entity_id, name=None)
+        for apply in (False, True):
+            manager.async_restore(admin, backup_id, apply=apply, overwrite=False)
+            job = await _finish(manager)
+            assert job["state"] == "done" and job["result"]["manual"] == [], job
+        assert {e: registry.entities[e].name for e in names} == names
+
+        entry = next(
+            e
+            for e in hass.config_entries.async_entries("opus_greennet")
+            if other.eurid in str(e.unique_id)
+        )
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+        manager.async_restore(admin, backup_id, apply=False, overwrite=False)
+        (manual,) = (await _finish(manager))["result"]["manual"]
+        assert "nicht eingerichtet" in manual
+    finally:
+        await other.stop()

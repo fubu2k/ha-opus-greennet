@@ -38,6 +38,28 @@ TAG_BYTES = 16
 MIN_PASSWORD_LENGTH = 12
 
 
+# What the engine reads without asking, per list of a Home Assistant backup.
+REQUIRED_FIELDS: dict[str, dict[str, type]] = {
+    "gateways": {"title": str},
+    "floors": {"floor_id": str, "name": str},
+    "areas": {"area_id": str, "name": str},
+    "labels": {"label_id": str, "name": str},
+    "devices": {"id": str, "keys": list},
+    "entities": {"entity_id": str},
+    "entry_helpers": {
+        "domain": str,
+        "title": str,
+        "entity_ids": list,
+        "options": dict,
+    },
+    "storage_helpers": {"entity_id": str, "domain": str, "item": dict},
+    "configs": {"entity_id": str, "kind": str, "key": str, "config": dict},
+    "blueprints": {"domain": str, "path": str},
+    "dashboards": {"config": dict},
+}
+REQUIRED_LISTS = ("gateways", "areas", "devices", "entities")
+
+
 class BackupFileError(Exception):
     """A backup file cannot be used; the text is meant for the user."""
 
@@ -87,10 +109,52 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
         raise BackupFileError("Die Sicherung stammt von einer neueren Version.")
     if backup.get("integration") != ha_engine.DEFAULT_INTEGRATION:
         raise BackupFileError("Die Sicherung gehört zu einer anderen Integration.")
-    for key in ("gateways", "areas", "devices", "entities"):
-        value = backup.get(key)
-        if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
+    for key, fields in REQUIRED_FIELDS.items():
+        if key not in backup and key not in REQUIRED_LISTS:
+            continue
+        if not _is_list_of(backup.get(key), fields):
             raise BackupFileError(f"Die Sicherung ist unvollständig ({key}).")
+    categories = backup.get("categories", {})
+    if not isinstance(categories, dict) or not all(
+        _is_list_of(items, {"category_id": str, "name": str})
+        for items in categories.values()
+    ):
+        raise BackupFileError("Die Sicherung ist beschädigt (categories).")
+    for key in ("skipped", "warnings"):
+        value = backup.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise BackupFileError(f"Die Sicherung ist unvollständig ({key}).")
+    if any(c["kind"] not in ha_engine.CONFIG_KINDS for c in backup.get("configs", [])):
+        raise BackupFileError("Die Sicherung ist beschädigt (configs).")
+    if any(
+        h["domain"] not in ha_engine.STORAGE_HELPER_DOMAINS
+        or not isinstance(h["item"].get("id"), str)
+        for h in backup.get("storage_helpers", [])
+    ):
+        raise BackupFileError("Die Sicherung ist beschädigt (storage_helpers).")
+    return backup
+
+
+def _is_list_of(value: Any, fields: dict[str, type]) -> bool:
+    """Whether ``value`` is a list of objects that all have ``fields``."""
+    return isinstance(value, list) and all(
+        isinstance(item, dict)
+        and all(isinstance(item.get(name), kind) for name, kind in fields.items())
+        for item in value
+    )
+
+
+def parse_gateway_backup(data: bytes, password: str) -> dict[str, Any]:
+    """Decrypt and decode a gateway backup."""
+    plain = decrypt(data, password)
+    try:
+        backup = gateway_engine.decode_file(plain)
+    except (gateway_engine.GatewayError, ValueError, RecursionError) as err:
+        raise BackupFileError("Der Inhalt ist keine Gateway-Sicherung.") from err
+    if not _is_list_of(backup.get("devices"), {}) or not _is_list_of(
+        backup.get("errors", []), {}
+    ):
+        raise BackupFileError("Die Gateway-Sicherung ist beschädigt.")
     return backup
 
 

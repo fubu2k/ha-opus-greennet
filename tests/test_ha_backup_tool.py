@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import argparse
+
 from tools.ha_backup.ha_integration_backup import (
     GATEWAY_PLACEHOLDER,
     KEEP,
     Comparison,
+    GatewayMatch,
     Maps,
+    Restorer,
+    Snapshot,
     backup_blueprint,
     backup_dashboards,
+    config_path,
     custom_title,
     device_keys,
     entity_key,
@@ -362,3 +368,67 @@ async def test_unreadable_blueprint_file_falls_back_to_source_url(tmp_path) -> N
     )
     assert record["content"] == "blueprint: {}"
     assert record["origin"] == "source_url"
+
+
+def test_gateways_are_paired_by_id_then_by_what_is_left() -> None:
+    """One swapped gateway is found; two swapped ones cannot be told apart."""
+    saved = {
+        "gateways": [
+            {"entry_id": "a", "prefix": "EAG1"},
+            {"entry_id": "b", "prefix": "EAG2"},
+        ]
+    }
+    one_new = GatewayMatch(
+        saved,
+        [{"entry_id": "x", "prefix": "EAG9"}, {"entry_id": "y", "prefix": "EAG1"}],
+    )
+    assert one_new.pairs == {"a": "y", "b": "x"}
+    both_new = GatewayMatch(
+        saved,
+        [{"entry_id": "x", "prefix": "EAG8"}, {"entry_id": "y", "prefix": "EAG9"}],
+    )
+    assert both_new.candidates("a", ["@GW@_D1"]) == ["x", "y"]
+    assert both_new.candidates("a", ["sensor|@GW@_gateway_uptime"]) == []
+    one_gone = GatewayMatch(saved, [{"entry_id": "y", "prefix": "EAG1"}])
+    assert one_gone.absent("b") and not one_gone.absent("a")
+    assert one_gone.candidates("b", ["@GW@_D1"]) == []
+
+
+def test_a_key_from_a_file_stays_one_part_of_the_path() -> None:
+    """A made-up automation ID cannot reach another part of the API."""
+    assert config_path("automation", "1700") == "/api/config/automation/config/1700"
+    assert config_path("automation", "../../x?y") == (
+        "/api/config/automation/config/..%2F..%2Fx%3Fy"
+    )
+
+
+async def test_leftover_of_a_deleted_helper_does_not_count_as_the_helper() -> None:
+    """After a power cut the entity can outlive its config entry."""
+    helper = {"domain": "switch_as_x", "entity_ids": ["light.a"], "title": "A"}
+    entity = {
+        "entity_id": "light.a",
+        "platform": "switch_as_x",
+        "config_entry_id": "weg",
+    }
+    args = argparse.Namespace(apply=False, overwrite=False)
+    restorer = Restorer(
+        None,  # type: ignore[arg-type]
+        {"integration": "opus_greennet", "entities": []},
+        args,
+    )
+    restorer.snap = Snapshot(
+        entities=[entity],
+        devices=[],
+        areas=[],
+        floors=[],
+        labels=[],
+        categories={},
+        states={"light.a": {}},
+        entries=[{"entry_id": "weg"}],
+    )
+    assert restorer.helper_exists(helper) is entity
+    restorer.snap.entries = []
+    assert restorer.helper_exists(helper) is None
+    await restorer.remove_leftovers(helper)
+    assert not restorer.taken("light.a")
+    assert restorer.report.counts == {"Reste gelöschter Helfer entfernt": 1}

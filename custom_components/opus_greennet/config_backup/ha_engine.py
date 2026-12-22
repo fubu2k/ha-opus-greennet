@@ -36,6 +36,7 @@ from functools import partial
 from importlib import import_module
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 try:
     import aiohttp
@@ -209,6 +210,12 @@ class HAClient:
 def entity_domain(entity_id: str) -> str:
     """Return the domain part of an entity ID."""
     return entity_id.split(".", 1)[0]
+
+
+def config_path(kind: str, key: str) -> str:
+    """Return the REST path of one automation, script or scene."""
+    # The key can come from a file: it must stay one part of the path.
+    return f"/api/config/{kind}/config/{quote(key, safe='')}"
 
 
 def referenced_tokens(obj: Any) -> tuple[set[str], set[str]]:
@@ -727,6 +734,67 @@ def gateway_prefixes(
     return prefixes
 
 
+class GatewayMatch:
+    """Which saved gateway corresponds to which present one.
+
+    Portable keys leave the gateway ID out, so with several gateways they are
+    only unique together with the gateway they belong to: every gateway has the
+    same diagnostic entities, and one sensor can be learned in on two of them.
+    """
+
+    def __init__(self, backup: dict[str, Any], present: list[dict[str, Any]]) -> None:
+        """Pair equal gateway IDs, then the one left over on each side."""
+        self.pairs: dict[str, str] = {}
+        free = list(present)
+        left: list[str] = []
+        for saved in backup.get("gateways", []):
+            entry_id = saved.get("entry_id") or ""
+            prefix = saved.get("prefix")
+            same = next((g for g in free if prefix and g.get("prefix") == prefix), None)
+            if same is None:
+                left.append(entry_id)
+                continue
+            free.remove(same)
+            self.pairs[entry_id] = same.get("entry_id") or ""
+        if len(left) == 1 and len(free) == 1:
+            self.pairs[left.pop()] = free.pop().get("entry_id") or ""
+        self._all = [g.get("entry_id") or "" for g in present]
+        self._free = [g.get("entry_id") or "" for g in free]
+        self._left = set(left)
+        self.owners = device_owners(backup)
+
+    def candidates(self, entry_id: str | None, keys: Iterable[str]) -> list[str]:
+        """Return the present entries that may hold an item of a saved one."""
+        if entry_id in self.pairs:
+            return [self.pairs[entry_id]]
+        if entry_id not in self._left:
+            return self._all
+        # Several gateways were replaced at once. A device can be found by its
+        # own ID; what belongs to the gateway itself cannot be told apart.
+        return [] if any(own_gateway_key(key) for key in keys) else self._free
+
+    def absent(self, entry_id: str | None) -> bool:
+        """Whether a saved gateway has no present counterpart at all."""
+        return entry_id in self._left and not self._free
+
+
+def own_gateway_key(key: str) -> bool:
+    """Whether a device or entity key belongs to the gateway device itself."""
+    uid = key.rsplit("|", 1)[-1]
+    return uid == GATEWAY_PLACEHOLDER or uid.startswith(
+        f"{GATEWAY_PLACEHOLDER}_gateway_"
+    )
+
+
+def device_owners(backup: dict[str, Any]) -> dict[str, str]:
+    """Return the config entry of each saved device, taken from its entities."""
+    return {
+        entity["device_id"]: entity["config_entry_id"]
+        for entity in backup.get("entities", [])
+        if "key" in entity and entity.get("device_id") and entity.get("config_entry_id")
+    }
+
+
 # --------------------------------------------------------------------------
 # Backup
 # --------------------------------------------------------------------------
@@ -812,10 +880,11 @@ async def build_backup(
     prefixes = gateway_prefixes(snap, integration, {g["entry_id"] for g in gateways})
     wanted_prefixes = getattr(args, "match_prefixes", None)
     if wanted_prefixes:
-        # Compare: only the gateways of the saved backup. After a swap none
-        # matches; then all entries are compared.
+        # Compare: only the gateways of the saved backup. After a swap one of
+        # them does not match; then all entries are compared.
         matching = [g for g in gateways if prefixes[g["entry_id"]] in wanted_prefixes]
-        gateways = matching or gateways
+        if len(matching) == len(wanted_prefixes):
+            gateways = matching
     entry_ids = {g["entry_id"] for g in gateways}
     prefix_list = [p for p in prefixes.values() if p]
     warnings: list[str] = []
@@ -888,9 +957,7 @@ async def build_backup(
         for reg in snap.entities:
             if reg["platform"] != platform or entity_domain(reg["entity_id"]) != kind:
                 continue
-            status, body = await client.rest(
-                "GET", f"/api/config/{kind}/config/{reg['unique_id']}"
-            )
+            status, body = await client.rest("GET", config_path(kind, reg["unique_id"]))
             if status != 200 or not isinstance(body, dict):
                 continue
             configs[reg["entity_id"]] = {
@@ -1232,6 +1299,8 @@ class Restorer:
                 )
                 if result is not None or self.dry_run:
                     entity_id = wanted
+                if self.dry_run:
+                    self.planned.add(wanted)
         if saved.get("id") and current.get("id") and saved["id"] != current["id"]:
             self.maps.hex_ids[saved["id"]] = current["id"]
         await self.apply_entity_settings(entity_id, current, saved)
@@ -1422,25 +1491,43 @@ class Restorer:
             )
             return
         entry_ids = {g["entry_id"] for g in gateways}
-        prefixes = [
-            p
-            for p in gateway_prefixes(self.snap, self.integration, entry_ids).values()
-            if p
-        ]
+        prefix_of = gateway_prefixes(self.snap, self.integration, entry_ids)
+        prefixes = [p for p in prefix_of.values() if p]
+        match = GatewayMatch(
+            self.backup,
+            [{"entry_id": entry, "prefix": prefix_of[entry]} for entry in prefix_of],
+        )
         for gw in gateways:
             self.report.info(f"Ziel: '{gw['title']}' ({gw['state']})")
-        await self.restore_gateway_settings(gateways)
+        for saved_gateway in self.backup.get("gateways", []):
+            if match.absent(saved_gateway.get("entry_id")):
+                self.report.todo(
+                    f"Gateway '{saved_gateway.get('title')}' ist nicht eingerichtet. "
+                    "Seine Geräte werden ausgelassen. Gateway hinzufügen und noch "
+                    "einmal wiederherstellen."
+                )
+        await self.restore_gateway_settings(gateways, match)
 
-        devices_by_key: dict[str, dict[str, Any]] = {}
+        devices_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         for device in self.snap.devices:
-            if entry_ids.intersection(device.get("config_entries", [])):
+            for entry_id in entry_ids.intersection(device.get("config_entries", [])):
                 for key in device_keys(device, self.integration, prefixes):
-                    devices_by_key.setdefault(key, device)
+                    devices_by_key.setdefault((entry_id, key), device)
         missing_devices = 0
         for saved in self.backup["devices"]:
+            owner = match.owners.get(saved["id"])
             target = next(
-                (devices_by_key[k] for k in saved["keys"] if k in devices_by_key), None
+                (
+                    devices_by_key[entry_id, key]
+                    for entry_id in match.candidates(owner, saved["keys"])
+                    for key in saved["keys"]
+                    if (entry_id, key) in devices_by_key
+                ),
+                None,
             )
+            if target is None and match.absent(owner):
+                missing_devices += 1
+                continue
             if target is None:
                 missing_devices += 1
                 self.report.todo(
@@ -1474,17 +1561,28 @@ class Restorer:
                     **changes,
                 )
 
-        entities_by_key: dict[str, dict[str, Any]] = {}
+        entities_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         for entity in self.snap.entities:
-            if entity.get("config_entry_id") in entry_ids:
-                entities_by_key.setdefault(entity_key(entity, prefixes), entity)
+            entry_id = entity.get("config_entry_id")
+            if entry_id is not None and entry_id in entry_ids:
+                entities_by_key.setdefault(
+                    (entry_id, entity_key(entity, prefixes)), entity
+                )
         saved_entities = [e for e in self.backup["entities"] if "key" in e]
         matched: list[tuple[dict[str, Any], dict[str, Any]]] = []
         missing_entities = 0
         for saved in saved_entities:
-            target = entities_by_key.get(saved["key"])
+            key, owner = saved["key"], saved.get("config_entry_id")
+            target = next(
+                (
+                    entities_by_key[entry_id, key]
+                    for entry_id in match.candidates(owner, [key])
+                    if (entry_id, key) in entities_by_key
+                ),
+                None,
+            )
             if target is None:
-                missing_entities += 1
+                missing_entities += not match.absent(owner)
                 continue
             matched.append((target, saved))
         self.extended = await extended_entities(
@@ -1504,24 +1602,13 @@ class Restorer:
                 "(Geräte fehlen oder Funktionen sind anders)."
             )
 
-    async def restore_gateway_settings(self, gateways: list[dict[str, Any]]) -> None:
+    async def restore_gateway_settings(
+        self, gateways: list[dict[str, Any]], match: GatewayMatch
+    ) -> None:
         """Copy title, entry preferences and options to the matching gateway."""
-        saved_gateways = self.backup.get("gateways", [])
-        target_prefix = gateway_prefixes(
-            self.snap, self.integration, {g["entry_id"] for g in gateways}
-        )
-        for saved in saved_gateways:
-            target = next(
-                (
-                    g
-                    for g in gateways
-                    if saved.get("prefix")
-                    and target_prefix.get(g["entry_id"]) == saved["prefix"]
-                ),
-                None,
-            )
-            if target is None and len(saved_gateways) == 1 and len(gateways) == 1:
-                target = gateways[0]
+        by_id = {g["entry_id"]: g for g in gateways}
+        for saved in self.backup.get("gateways", []):
+            target = by_id.get(match.pairs.get(saved.get("entry_id") or "", ""))
             if target is None:
                 continue
             label = f"Gateway '{target['title']}'"
@@ -1653,11 +1740,46 @@ class Restorer:
 
     # -- config entry helpers ----------------------------------------------
 
+    def is_leftover(self, entity: dict[str, Any]) -> bool:
+        """Whether an entity outlived its config entry.
+
+        Home Assistant saves entries and entities at different times. After a
+        power cut the entity of a deleted helper can still be registered.
+        """
+        entry_id = entity.get("config_entry_id")
+        return entry_id is not None and all(
+            entry["entry_id"] != entry_id for entry in self.snap.entries
+        )
+
+    async def remove_leftovers(self, helper: dict[str, Any]) -> None:
+        """Free the entity IDs that leftovers of this helper still hold."""
+        for saved_id in helper["entity_ids"]:
+            entity = self.snap.by_entity_id.get(self.maps.entity(saved_id))
+            if (
+                entity is None
+                or entity["platform"] != helper["domain"]
+                or not self.is_leftover(entity)
+            ):
+                continue
+            entity_id = entity["entity_id"]
+            await self.ws_change(
+                "Reste gelöschter Helfer entfernt",
+                f"{entity_id} entfernen (der Helfer dazu fehlt)",
+                "config/entity_registry/remove",
+                entity_id=entity_id,
+            )
+            self.snap.entities = [e for e in self.snap.entities if e is not entity]
+            self.snap.states.pop(entity_id, None)
+
     def helper_exists(self, helper: dict[str, Any]) -> dict[str, Any] | None:
         """Find an existing helper entity of the same kind."""
         for saved_id in helper["entity_ids"]:
             current = self.snap.by_entity_id.get(self.maps.entity(saved_id))
-            if current and current["platform"] == helper["domain"]:
+            if (
+                current
+                and current["platform"] == helper["domain"]
+                and not self.is_leftover(current)
+            ):
                 return current
         if helper["domain"] == "switch_as_x" and helper.get("source_entity_id"):
             source = self.maps.entity(helper["source_entity_id"])
@@ -1667,6 +1789,7 @@ class Restorer:
                     entity["platform"] == "switch_as_x"
                     and wrapped.get("entity_id") == source
                     and entity_domain(entity["entity_id"]) == helper["helper_type"]
+                    and not self.is_leftover(entity)
                 ):
                     return entity
         return None
@@ -1737,6 +1860,15 @@ class Restorer:
                 f"{label}: Optionen fehlen in der Sicherung, von Hand anlegen."
             )
             return
+        source = values.get("entity_id")
+        if (
+            helper["domain"] == "switch_as_x"
+            and not self.taken(str(source))
+            and source not in self.planned
+        ):
+            self.report.todo(f"{label}: {source} fehlt noch, Helfer nicht angelegt.")
+            return
+        await self.remove_leftovers(helper)
         self.report.action(
             "Helfer angelegt",
             f"{label} anlegen"
@@ -1752,6 +1884,13 @@ class Restorer:
         entry_id = await self.run_config_flow(helper, values, label)
         if entry_id is None:
             return
+        try:
+            # The flow names the entry itself, e.g. after the wrapped switch.
+            await self.client.ws(
+                "config_entries/update", entry_id=entry_id, title=helper["title"]
+            )
+        except HAError as err:
+            self.report.error(f"{label}: Titel nicht gesetzt ({err})")
         created = await self.wait_for_entity(helper["domain"], entry_id=entry_id)
         for saved in saved_entities:
             current = next(
@@ -1845,7 +1984,7 @@ class Restorer:
             config = record["config"]
             label = f"{kind} '{config.get('alias') or config.get('name') or key}'"
             saved = self.backup_entities.get(record["entity_id"])
-            path = f"/api/config/{kind}/config/{key}"
+            path = config_path(kind, key)
             status, current_cfg = await self.client.rest("GET", path)
             exists = status == 200
             new_cfg = self.maps.rewrite(record["config"])
@@ -1963,7 +2102,7 @@ class Restorer:
                     or (kind, key) in skip
                 ):
                     continue
-                path = f"/api/config/{kind}/config/{key}"
+                path = config_path(kind, key)
                 status, current = await self.client.rest("GET", path)
                 if status != 200 or not isinstance(current, dict):
                     continue
@@ -2117,6 +2256,7 @@ class Comparison:
         self.new = new
         self.sections: dict[str, list[str]] = {}
         self.maps = Maps()
+        self._match = GatewayMatch(old, new.get("gateways", []))
         self._old_area = {a["area_id"]: a["name"] for a in old.get("areas", [])}
         self._new_area = {a["area_id"]: a["name"] for a in new.get("areas", [])}
         self._old_label = {lb["label_id"]: lb["name"] for lb in old.get("labels", [])}
@@ -2236,25 +2376,15 @@ class Comparison:
         return self
 
     def _diff_gateways(self) -> None:
-        old = self.old.get("gateways", [])
-        new = self.new.get("gateways", [])
-        for saved in old:
-            match = next(
-                (
-                    g
-                    for g in new
-                    if saved.get("prefix") and g.get("prefix") == saved["prefix"]
-                ),
-                None,
-            )
-            if match is None and len(old) == 1 and len(new) == 1:
-                match = new[0]
-                if saved.get("prefix") != match.get("prefix"):
-                    self.add(
-                        "Gateways",
-                        f"~ Gateway getauscht: {saved.get('prefix')} -> "
-                        f"{match.get('prefix')}",
-                    )
+        new = {g.get("entry_id") or "": g for g in self.new.get("gateways", [])}
+        for saved in self.old.get("gateways", []):
+            match = new.get(self._match.pairs.get(saved.get("entry_id") or "", "-"))
+            if match is not None and saved.get("prefix") != match.get("prefix"):
+                self.add(
+                    "Gateways",
+                    f"~ Gateway getauscht: {saved.get('prefix')} -> "
+                    f"{match.get('prefix')}",
+                )
             if match is None:
                 self.add("Gateways", f"- {saved['title']}")
                 continue
@@ -2274,12 +2404,28 @@ class Comparison:
             self._diff_records("Gateways", saved["title"], before, after, fields)
 
     def _diff_devices(self) -> None:
-        new_by_key = {k: d for d in self.new.get("devices", []) for k in d["keys"]}
+        owners = device_owners(self.new)
+        entries = [g.get("entry_id") or "" for g in self.new.get("gateways", [])]
+        new_by_key = {
+            (entry_id, key): device
+            for device in self.new.get("devices", [])
+            for entry_id in (
+                [owners[device["id"]]] if device["id"] in owners else entries
+            )
+            for key in device["keys"]
+        }
         seen: set[str] = set()
         for saved in self.old.get("devices", []):
             label = saved.get("name_by_user") or saved.get("name") or saved["id"]
+            owner = self._match.owners.get(saved["id"])
             match = next(
-                (new_by_key[k] for k in saved["keys"] if k in new_by_key), None
+                (
+                    new_by_key[entry_id, key]
+                    for entry_id in self._match.candidates(owner, saved["keys"])
+                    for key in saved["keys"]
+                    if (entry_id, key) in new_by_key
+                ),
+                None,
             )
             if match is None:
                 self.add("Geräte", f"- {label}")
@@ -2295,11 +2441,20 @@ class Comparison:
                 )
 
     def _diff_entities(self) -> None:
-        def key(entity: dict[str, Any]) -> str:
-            return str(entity.get("key") or entity["entity_id"])
-
-        old = {key(e): e for e in self.old.get("entities", [])}
-        new = {key(e): e for e in self.new.get("entities", [])}
+        new: dict[tuple[str, str], dict[str, Any]] = {}
+        for entity in self.new.get("entities", []):
+            entry_id = entity.get("config_entry_id") if "key" in entity else None
+            new[entity.get("key") or entity["entity_id"], entry_id or ""] = entity
+        old: dict[tuple[str, str], dict[str, Any]] = {}
+        for entity in self.old.get("entities", []):
+            key = entity.get("key")
+            if key is None:
+                old[entity["entity_id"], ""] = entity
+                continue
+            owner = entity.get("config_entry_id")
+            targets = self._match.candidates(owner, [key])
+            found = next((e for e in targets if (key, e) in new), owner or "")
+            old[key, found] = entity
         for name in sorted(old.keys() - new.keys()):
             self.add("Entitäten", f"- {old[name]['entity_id']}")
         for name in sorted(new.keys() - old.keys()):
