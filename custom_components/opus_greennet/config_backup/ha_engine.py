@@ -596,7 +596,8 @@ async def backup_dashboards(
     """
     try:
         listed = await client.ws("lovelace/dashboards/list")
-    except HAError:
+    except HAError as err:
+        warnings.append(tr("Dashboards cannot be read: {err}", err=err))
         return []
     candidates: list[dict[str, Any]] = [
         {"url_path": None, "title": tr("Overview"), "mode": "storage"},
@@ -606,8 +607,13 @@ async def backup_dashboards(
     for dash in candidates:
         try:
             config = await client.ws("lovelace/config", url_path=dash["url_path"])
-        except HAError:
-            # Not saved yet (the generated default view) or not readable.
+        except HAError as err:
+            if "config_not_found" not in str(err):
+                label = f"Dashboard '{dash.get('title') or dash['url_path']}'"
+                warnings.append(
+                    tr("{label}: cannot be read ({err})", label=label, err=err)
+                )
+            # Otherwise not saved yet: the generated default view.
             continue
         refs, _ = referenced_tokens(config)
         if (
@@ -1035,7 +1041,12 @@ async def build_backup(
     for domain in STORAGE_HELPER_DOMAINS:
         try:
             items = await client.ws(f"{domain}/list")
-        except HAError:
+        except HAError as err:
+            if "unknown_command" not in str(err):
+                # Not just switched off: say that these are missing.
+                warnings.append(
+                    tr("{domain} not available: {err}", domain=domain, err=err)
+                )
             continue
         for item in items:
             reg = snap.find_entity(domain, item["id"])
@@ -2334,6 +2345,13 @@ class Restorer:
             saved = self.backup_entities.get(record["entity_id"])
             path = config_path(kind, key)
             status, current_cfg = await self.client.rest("GET", path)
+            if status not in (200, 404):
+                # Unreadable is not the same as missing: never write over it.
+                err = f"HTTP {status}: {current_cfg}"
+                self.report.error(
+                    tr("{label}: cannot be read ({err})", label=label, err=err)
+                )
+                continue
             exists = status == 200
             new_cfg = self.maps.rewrite(record["config"])
             if exists and (not self.overwrite or current_cfg == new_cfg):

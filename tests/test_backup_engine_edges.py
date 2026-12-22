@@ -1205,3 +1205,60 @@ def test_blueprints_are_compared_by_what_they_say(
     old, new = {"blueprints": [record]}, {"blueprints": [{**record, **change}]}
     sections = Comparison(old, new, load).run().sections
     assert sections == ({} if same else {"Blueprints": ["~ script/a.yaml"]})
+
+
+# -- unreadable is not the same as missing -------------------------------------------
+
+
+async def test_a_backup_says_what_it_could_not_read() -> None:
+    """Otherwise it would look complete; a helper that is off is no gap."""
+    home: Any = _built_home()
+    home.answers |= {
+        "input_number/list": HAError("input_number/list: no answer"),
+        "counter/list": HAError("counter/list: unknown_command Unknown command."),
+        "lovelace/dashboards/list": DEAD,
+    }
+    args = argparse.Namespace(
+        integration="opus_greennet", everything=False, skip=[], config_dir=None
+    )
+    backup = await build_backup(home, args)
+    assert backup is not None
+    assert "Dashboards cannot be read: down" in backup["warnings"]
+    helpers = [line for line in backup["warnings"] if "not available" in line]
+    assert helpers == ["input_number not available: input_number/list: no answer"]
+
+
+async def test_a_dashboard_that_could_not_be_read_is_named() -> None:
+    """One that was never saved is not worth a note."""
+
+    def config(fields: Any) -> Any:
+        raise HAError("config_not_found" if fields["url_path"] is None else "down")
+
+    listed = [{"url_path": "wall", "title": "Wall"}, {"url_path": "hall"}]
+    home: Any = _Home({"lovelace/dashboards/list": listed, "lovelace/config": config})
+    warnings: list[str] = []
+    assert await backup_dashboards(home, {"light.a"}, False, warnings) == []
+    assert warnings == [
+        "Dashboard 'Wall': cannot be read (down)",
+        "Dashboard 'hall': cannot be read (down)",
+    ]
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_an_automation_that_cannot_be_read_is_not_written(apply: bool) -> None:
+    """It may be there already and would be overwritten without being asked."""
+    config = {
+        "kind": "automation",
+        "key": "1",
+        "entity_id": "automation.a",
+        "config": {"alias": "A"},
+    }
+    path = "/api/config/automation/config/1"
+    home = _Home(rest={("GET", path): (500, "broken")})
+    restorer = _restorer(home, {"configs": [config]}, apply=apply)
+    await restorer.restore_configs()
+    assert [name for name, _ in home.sent] == [f"GET {path}"]
+    assert restorer.report.counts == {}
+    assert restorer.report.errors == [
+        "automation 'A': cannot be read (HTTP 500: broken)"
+    ]
