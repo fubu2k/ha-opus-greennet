@@ -929,8 +929,11 @@ class OpusBackupPanel extends HTMLElement {
         this._filter();
       } });
     mark.setAttribute("aria-label", `${device.name || device.id} auswählen`);
-    const facts = [device.location, count(device.parameters, "Einstellung", "Einstellungen"),
-      count(device.links, "Taster", "Taster"), device.id];
+    // Links are wireless buttons and sensors. The rocker on the device itself is
+    // part of its settings, so "0" would only confuse.
+    const facts = [device.location,
+      device.parameters > 0 && count(device.parameters, "Einstellung", "Einstellungen"),
+      device.links > 0 && count(device.links, "Funktaster oder Sensor", "Funktaster oder Sensoren"), device.id];
     const row = el("label", { className: `device${missing ? " missing" : ""}` }, mark,
       el("span", { className: "tight" }, el("span", {}, device.name || device.id),
         el("span", { className: "muted" }, facts.filter(Boolean).join(" · "))),
