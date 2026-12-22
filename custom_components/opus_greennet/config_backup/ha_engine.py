@@ -77,6 +77,9 @@ OWNED_OPTION_SUFFIX = ".private"
 # confirm after a warning. A restore never switches them on by itself.
 CONFIRMED_OPTIONS = frozenset({"allow_setting_writes"})
 DEFAULT_DASHBOARD_TITLE = "Übersicht"
+# What a backup may leave out. Gateways, devices, entities, floors, areas and
+# labels are always in it: nothing else could be matched without them.
+OPTIONAL_PARTS = ("helpers", "configs", "dashboards")
 
 ENTITY_ID_RE = re.compile(r"(?<![\w.])([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?![\w.])")
 HEX_ID_RE = re.compile(r"(?<![0-9A-Za-z])([0-9a-f]{32})(?![0-9A-Za-z])")
@@ -958,6 +961,20 @@ async def build_backup(
                     "(liegt in der configuration.yaml bzw. in packages)."
                 )
 
+    # Left out on request. This comes after the search for what belongs
+    # together, so the other parts hold the same as in a full backup.
+    skipped = set(getattr(args, "skip", None) or ())
+    if "configs" in skipped:
+        included_configs.clear()
+    if "helpers" in skipped:
+        if (included_helpers or included_storage) and included_configs:
+            warnings.append(
+                "Helfer sind nicht gesichert. Automationen, die welche nutzen, "
+                "laufen nach dem Wiederherstellen nur, wenn die Helfer noch da sind."
+            )
+        included_helpers.clear()
+        included_storage.clear()
+
     # Blueprints: the ones used by included automations and scripts, or all
     # of them with --everything. Their YAML comes from the config folder
     # (exact copy) or, failing that, from the source URL they were imported from.
@@ -973,7 +990,8 @@ async def build_backup(
             available = await client.ws("blueprint/list", domain=kind)
         except HAError:
             available = {}
-        wanted = sorted(set(available) if args.everything else used)
+        take_all = args.everything and "configs" not in skipped
+        wanted = sorted(set(available) if take_all else used)
         for path in wanted:
             record = await backup_blueprint(
                 client, kind, path, available.get(path) or {}, args.config_dir
@@ -987,13 +1005,15 @@ async def build_backup(
             blueprints.append(record)
 
     # Dashboards that show any of the entities kept so far.
-    dashboards = await backup_dashboards(
-        client,
-        core_entities,
-        args.everything,
-        warnings,
-        getattr(args, "keep_dashboards", None),
-    )
+    dashboards: list[dict[str, Any]] = []
+    if "dashboards" not in skipped:
+        dashboards = await backup_dashboards(
+            client,
+            core_entities,
+            args.everything,
+            warnings,
+            getattr(args, "keep_dashboards", None),
+        )
 
     # Full registry entries for everything we keep.
     all_entity_ids = (
@@ -1020,6 +1040,7 @@ async def build_backup(
         "ha_version": client.ha_version,
         "integration": integration,
         "everything": bool(args.everything),
+        "skipped": sorted(skipped),
         "gateways": gateway_records,
         "floors": snap.floors,
         "areas": snap.areas,
@@ -2352,6 +2373,7 @@ async def compare_backup(
     )
     args.integration = saved["integration"]
     args.everything = bool(saved.get("everything"))
+    args.skip = saved.get("skipped") or []
     args.keep_dashboards = {d.get("url_path") for d in saved.get("dashboards", [])}
     if not args.gateway:
         args.match_prefixes = {
@@ -2452,6 +2474,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="alle UI-Automationen, Skripte, Szenen und Helfer sichern, "
         "nicht nur die mit Bezug zur Integration",
+    )
+    backup.add_argument(
+        "--skip",
+        action="append",
+        default=[],
+        choices=OPTIONAL_PARTS,
+        help="diesen Teil weglassen (Helfer; Automationen, Skripte, Szenen und "
+        "Blueprints; Dashboards), mehrfach möglich",
     )
 
     restore = sub.add_parser(

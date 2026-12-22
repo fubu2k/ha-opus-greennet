@@ -1,17 +1,47 @@
 # Backup page (prototype)
 
-Administrators get an **OPUS Sicherung** entry in the Home Assistant sidebar. It
+Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 does what [tools/ha_backup](../tools/ha_backup/README.md) does, without a
 separate program and without an access token. The page is in German only.
 
-- **Save**: devices, entities, areas, helpers, automations, scripts, scenes,
-  blueprints and dashboards around the gateway.
+- **Save**: gateway entry, devices, entities, floors, areas and labels, and
+  optionally helpers, automations/scripts/scenes (with blueprints) and
+  dashboards. Each optional part can be left out. The page shows what a backup
+  holds.
 - **Compare**: what changed since a backup. Changes nothing.
 - **Check, then restore**: a restore only runs right after a check of the same
   file with the same options. It continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
-  device keys, read only. It helps when devices have to be learned again; the
-  gateway has no way to import it.
+  device keys, read only.
+- **Write back to the gateway**: name, parameters and link tables of chosen
+  devices, after a check.
+
+## A device was deleted on the gateway
+
+The gateway cannot create a device from a backup. The order is:
+
+1. Learn the device in again (learn mode of the gateway).
+2. Open the gateway backup, choose the device, **Prüfen** (check, only reads).
+3. **Ins Gateway zurückschreiben** (write back).
+4. Check and restore the Home Assistant backup for areas, helpers and
+   automations.
+
+Rules for writing back:
+
+- Write access to device settings has to be on, and only what the last check
+  (at most 15 minutes old) showed is written. Each device is compared once more
+  right before; if anything moved, nothing is written to it.
+- Every request is sent once and read back. What did not arrive is reported.
+- Parameters are written only if the device reports them and its catalog allows
+  the value. Link tables are merged: present links stay, saved links are added,
+  and the link to the gateway of the backup is never copied.
+- Another profile under the same device ID stops the device. A replacement
+  device has another ID and is not covered.
+- Room, heating calendar and repeater mode are not written.
+
+Tested against the simulated gateway only. That firmware 1.21.x accepts
+`POST /devices/{id}` with just a name and `PUT /devices/{id}/linkTables` with
+the entries as read has not been verified on hardware.
 
 ## Deleting the gateway
 

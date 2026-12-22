@@ -358,12 +358,14 @@ async def read_gateway(
         for number, device in enumerate(actuators, start=1):
             did = device_id(device)
             assert did is not None
+            # Ask with the ID exactly as the gateway writes it.
+            raw_id = quote(str(device["deviceId"]))
             name = str(device.get("friendlyId") or did)
             entry: dict[str, Any] = {}
             for part in RADIO_PARTS:
                 if part == "repeaterState" and "repeaterState" not in device:
                     continue
-                path = f"/devices/{quote(did)}/{part}"
+                path = f"/devices/{raw_id}/{part}"
                 try:
                     entry[part] = strip_envelope(
                         await client.get(path, timeout=RADIO_TIMEOUT)
@@ -385,7 +387,7 @@ async def read_gateway(
         for device in heating:
             did = device_id(device)
             assert did is not None
-            path = f"/devices/{quote(did)}/calendar"
+            path = f"/devices/{quote(str(device['deviceId']))}/calendar"
             try:
                 calendars[did] = strip_envelope(
                     await client.get(path, timeout=RADIO_TIMEOUT)

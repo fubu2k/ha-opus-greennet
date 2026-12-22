@@ -293,7 +293,15 @@ async def test_gateway_backup_is_encrypted_and_only_reads(
 
     shown = await manager.async_gateway_show(backup_id, PASSWORD)
     assert shown["devices"] == [
-        {"id": DEVICE, "name": "Licht", "location": "Bad", "eeps": ["D2-01-0E"]}
+        {
+            "id": DEVICE,
+            "name": "Licht",
+            "location": "Bad",
+            "eep": "D2-01-0E",
+            "parameters": 0,
+            "links": 0,
+            "present_on": [entry.entry_id],
+        }
     ]
     assert DEVICE_KEY not in json.dumps(shown)
     await manager.async_delete(backup_id)
@@ -322,3 +330,236 @@ async def test_internal_client_keeps_permission_checks(
     assert ar.async_get(hass).async_get_area_by_name("Neu") is None
     created, status = await hass.async_add_executor_job(run, admin)
     assert created["name"] == "Neu" and status != 401
+
+
+async def test_parts_can_be_left_out(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    """A backup without helpers says so and compares without false differences."""
+    gateway.devices = [device_object(DEVICE, "D2-01-0E", friendly_id="Licht")]
+    await setup_bridge(hass, gateway)
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {}})
+    ws = InternalClient(hass, admin)
+
+    def add_helper() -> Any:
+        return asyncio.run(ws.ws("input_boolean/create", name="Urlaub"))
+
+    await hass.async_add_executor_job(add_helper)
+    manager = BackupManager(hass)
+    counts = []
+    for skip in ([], ["helpers", "configs", "dashboards"]):
+        manager.async_create(admin, everything=True, skip=skip)
+        job = await _finish(manager)
+        assert job["state"] == "done", job
+        backup_id = job["result"]["backup_id"]
+        info = next(
+            b for b in (await manager.async_info())["backups"] if b["id"] == backup_id
+        )
+        assert info["skipped"] == sorted(skip)
+        counts.append(info["counts"]["helpers"])
+        manager.async_compare(admin, backup_id)
+        assert (await _finish(manager))["result"]["sections"] == {}
+        shown = await manager.async_show(backup_id)
+        assert shown["contents"]["Geräte"]
+        assert ("Helfer" in shown["contents"]) is not bool(skip)
+    assert counts == [1, 0]
+
+
+# -- gateway restore -------------------------------------------------------------
+
+LINK = {
+    "deviceId": "FEF00001",
+    "eep": "F6-02-01",
+    "parameters": [{"key": "rocker", "value": "A0AI"}],
+}
+NEW_LINK = {**LINK, "deviceId": "FEF00002"}
+
+
+def _saved_state(eurid: str) -> dict[str, Any]:
+    return device_object(
+        DEVICE,
+        "D2-05-02",
+        friendly_id="Rollo Süd",
+        location="Bad",
+        remanCode=DEVICE_KEY,
+        configuration={
+            "parameters": [
+                {"key": "verticalMovementTime", "value": 25.5},
+                {"key": "routingTime", "value": "off"},
+                {"key": "functionRockerA", "value": 0},
+                {"key": "lastVerticalMovementTime", "value": 19.1},
+            ]
+        },
+        linkTables={
+            "inbound": [LINK],
+            "outbound": [{"deviceId": eurid, "eep": "D2-05-02"}],
+        },
+    )
+
+
+def _learned_again(eurid: str) -> dict[str, Any]:
+    return device_object(
+        DEVICE,
+        "D2-05-02",
+        friendly_id="Neues Gerät",
+        configuration={
+            "parameters": [
+                {"key": "verticalMovementTime", "value": 12.0},
+                {"key": "routingTime", "value": "off"},
+                {"key": "functionRockerA", "value": "inactive"},
+                {"key": "lastVerticalMovementTime", "value": 0.0},
+            ]
+        },
+        linkTables={
+            "inbound": [NEW_LINK],
+            "outbound": [{"deviceId": eurid, "eep": "D2-05-02"}],
+        },
+    )
+
+
+async def _gateway_backup(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> tuple[BackupManager, str, str]:
+    """Back up one device, then delete it on the gateway."""
+    gateway.devices = [_saved_state(gateway.eurid)]
+    gateway.responses[f"/devices/{DEVICE}/parameters"] = json.loads(
+        (ROOT / "tests/fixtures/parameters_d2_05_02.json").read_text()
+    )
+    entry = await setup_bridge(hass, gateway)
+    manager = BackupManager(hass)
+    manager.async_gateway_create(entry.entry_id, PASSWORD, radio=True)
+    job = await _finish(manager)
+    assert job["state"] == "done", job
+    gateway.devices.clear()
+    gateway.requests.clear()
+    return manager, entry.entry_id, job["result"]["backup_id"]
+
+
+def _writes(gateway: FakeGateway) -> list[tuple[str, str]]:
+    return [(m, path) for m, path, _ in gateway.requests if m != "GET"]
+
+
+async def test_gateway_restore_after_learning_in_again(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Name, settings and links come back; present links and gateway stay."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+
+    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    job = await _finish(manager)
+    assert job["result"]["missing"] == ["Rollo Süd"] and not job["result"]["devices"]
+
+    gateway.devices.append(_learned_again(gateway.eurid))
+    with pytest.raises(JobError, match="mindestens ein"):
+        manager.async_gateway_check(entry_id, backup_id, PASSWORD, [])
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    job = await _finish(manager)
+    assert job["state"] == "done", job
+    (plan,) = job["result"]["devices"]
+    assert plan["changes"] == [
+        "Name: Neues Gerät → Rollo Süd",
+        "Laufzeit: 12.0 → 25.5",
+        "Taster/Sensor FEF00001 (Wippe A0AI) ergänzen",
+    ]
+    assert len(plan["manual"]) == 2 and not plan["errors"]
+    assert DEVICE_KEY not in json.dumps(job)
+    assert _writes(gateway) == []
+
+    with pytest.raises(JobError, match="zuerst prüfen"):
+        manager.async_gateway_restore("andere")
+    manager.async_gateway_restore(check_id)
+    job = await _finish(manager)
+    assert job["state"] == "done", job
+    (result,) = job["result"]["devices"]
+    assert not result["errors"] and result["changes"] == plan["changes"]
+    device = gateway.devices[0]
+    assert device["friendlyId"] == "Rollo Süd"
+    assert device["configuration"]["parameters"][0]["value"] == 25.5
+    assert device["linkTables"] == {
+        "inbound": [NEW_LINK, LINK],
+        "outbound": [{"deviceId": gateway.eurid, "eep": "D2-05-02"}],
+    }
+    # Each write exactly once, and a check is only good for one restore.
+    assert _writes(gateway) == [
+        ("POST", f"/devices/{DEVICE}"),
+        ("PUT", f"/devices/{DEVICE}/configuration"),
+        ("PUT", f"/devices/{DEVICE}/linkTables"),
+    ]
+    with pytest.raises(JobError, match="zuerst prüfen"):
+        manager.async_gateway_restore(check_id)
+    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    assert (await _finish(manager))["result"]["devices"][0]["changes"] == []
+
+
+async def test_gateway_restore_leaves_a_changed_device_alone(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """What was checked is what gets written, or nothing."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+    gateway.devices[0]["linkTables"]["inbound"].clear()
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert "seit dem Prüfen" in result["errors"][0] and result["changes"] == []
+    assert _writes(gateway) == []
+
+
+async def test_gateway_restore_reports_a_refused_write(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A write the gateway ignores or refuses is not reported as done."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+
+    async def refuse(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path.endswith("/linkTables"):
+            gateway.status[path] = 400
+        else:
+            gateway.status.pop(f"/devices/{DEVICE}/linkTables", None)
+
+    gateway.on_request = refuse
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert any("Verknüpfungen" in line for line in result["errors"])
+    assert any("Nicht übernommen" in line for line in result["errors"])
+    assert len(result["changes"]) == 2
+
+
+async def test_gateway_restore_needs_write_access_and_the_same_profile(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Write access off and another profile both stop before any write."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+    entry = hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "allow_setting_writes": False}
+    )
+    with pytest.raises(JobError, match="Schreibzugriff"):
+        manager.async_gateway_restore(check_id)
+
+    gateway.devices[0]["eeps"][0]["eep"] = "D2-01-01"
+    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    (plan,) = (await _finish(manager))["result"]["devices"]
+    assert "anderen Profil" in plan["errors"][0] and plan["changes"] == []
+    assert _writes(gateway) == []
+
+
+async def test_gateway_restore_never_writes_over_an_unreadable_table(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Links that cannot be read are an error, not an empty table."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    gateway.responses[f"/devices/{DEVICE}/linkTables"] = {"header": {"httpStatus": 200}}
+    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    (plan,) = (await _finish(manager))["result"]["devices"]
+    assert "nicht lesbar" in plan["errors"][0]
+    assert not any("Taster" in line for line in plan["changes"])

@@ -22,6 +22,9 @@ danach ins Leere.
 | Gateway | Titel, Adresse und Port, Optionen des Eintrags (z. B. Schreibzugriff), „neue Entitäten aktivieren“ und „Polling“ |
 | Struktur | Etagen, Bereiche, Labels und Kategorien selbst (Name, Symbol, Farbe, Etage), nicht nur ihre Zuordnung. Ein frisches HA bekommt sie also komplett |
 
+Mit `--skip helpers`, `--skip configs` oder `--skip dashboards` lässt du Teile weg
+(mehrfach möglich). Geräte, Entitäten und die Struktur sind immer dabei.
+
 Mit `--everything` landen alle UI-Automationen, -Skripte, -Szenen und -Helfer in
 der Sicherung, auch die ohne OPUS-Bezug.
 

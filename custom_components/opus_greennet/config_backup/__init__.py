@@ -55,7 +55,7 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
     async_register_built_in_panel(
         hass,
         component_name="custom",
-        sidebar_title="OPUS Sicherung",
+        sidebar_title="Opus GreenNet Bridge",
         sidebar_icon="mdi:shield-home",
         frontend_url_path=PANEL_URL_PATH,
         config={
