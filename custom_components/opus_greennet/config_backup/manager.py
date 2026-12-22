@@ -56,6 +56,7 @@ type GatewayCheck = tuple[
     str,
     float,
     list[tuple[gateway_restore.SavedDevice, gateway_restore.DevicePlan]],
+    list[str],  # chosen devices that are missing on the gateway
 ]
 
 
@@ -407,7 +408,13 @@ class BackupManager:
                 for line in (*plan.changes, *plan.manual, *plan.errors):
                     say(f"  {line}")
             assert self.job is not None
-            self._gateway_check = (self.job["id"], entry_id, monotonic(), planned)
+            self._gateway_check = (
+                self.job["id"],
+                entry_id,
+                monotonic(),
+                planned,
+                missing,
+            )
             return {
                 "entry_id": entry_id,
                 "devices": [plan.as_dict() for _, plan in planned],
@@ -430,7 +437,7 @@ class BackupManager:
             or monotonic() - check[2] > GATEWAY_CHECK_SECONDS
         ):
             raise JobError("Bitte zuerst prüfen, dann zurückschreiben.")
-        _, entry_id, _, planned = check
+        _, entry_id, _, planned, missing = check
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None or not setting_writes_allowed(entry):
@@ -445,6 +452,9 @@ class BackupManager:
             results = []
             for device, plan in planned:
                 if not plan.changes:
+                    # Nothing to write, but open steps stay on the screen.
+                    if plan.manual or plan.errors:
+                        results.append(plan.as_dict())
                     continue
                 say(plan.label)
                 result = plan.as_dict()
@@ -481,7 +491,7 @@ class BackupManager:
                     say(f"  {line}")
                 if not errors:
                     say("  zurückgelesen und bestätigt")
-            return {"devices": results, "missing": []}
+            return {"devices": results, "missing": missing}
 
         return self._start("gateway_restore", work)
 

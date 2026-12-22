@@ -127,7 +127,7 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
     if any(c["kind"] not in ha_engine.CONFIG_KINDS for c in backup.get("configs", [])):
         raise BackupFileError("Die Sicherung ist beschädigt (configs).")
     if any(
-        h["domain"] not in ha_engine.STORAGE_HELPER_DOMAINS
+        not ha_engine.valid_storage_helper(h)
         or not isinstance(h["item"].get("id"), str)
         for h in backup.get("storage_helpers", [])
     ):

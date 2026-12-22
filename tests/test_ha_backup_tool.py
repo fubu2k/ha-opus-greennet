@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import json
+from types import SimpleNamespace
+
+import aiohttp
+import pytest
 
 from tools.ha_backup.ha_integration_backup import (
     GATEWAY_PLACEHOLDER,
     KEEP,
     Comparison,
     GatewayMatch,
+    HAClient,
+    HAError,
     Maps,
+    Report,
     Restorer,
     Snapshot,
     backup_blueprint,
@@ -22,6 +30,7 @@ from tools.ha_backup.ha_integration_backup import (
     flag_change,
     flow_payload,
     flow_values,
+    load_backup,
     portable,
     read_gateway_address,
     referenced_tokens,
@@ -432,3 +441,242 @@ async def test_leftover_of_a_deleted_helper_does_not_count_as_the_helper() -> No
     await restorer.remove_leftovers(helper)
     assert not restorer.taken("light.a")
     assert restorer.report.counts == {"Reste gelöschter Helfer entfernt": 1}
+
+
+class _WebSocket:
+    """Records what is sent and answers every command with success."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, object]] = []
+
+    async def send_json(self, message: dict[str, object]) -> None:
+        self.sent.append(message)
+
+    async def receive(self) -> SimpleNamespace:
+        answer = {"id": len(self.sent), "type": "result", "success": True}
+        return SimpleNamespace(type=aiohttp.WSMsgType.TEXT, data=json.dumps(answer))
+
+
+async def test_payload_cannot_replace_the_command() -> None:
+    """The caller's command is sent, whatever the fields are called."""
+    client = HAClient("http://127.0.0.1", "token", None)
+    socket = _WebSocket()
+    client._ws = socket  # type: ignore[assignment]
+    await client.ws(
+        "input_boolean/create", name="Urlaub", type="config/auth/create", id=7
+    )
+    assert socket.sent == [{"id": 1, "type": "input_boolean/create", "name": "Urlaub"}]
+
+
+def _helper_file(path, domain: str, item: dict[str, object]):
+    record = {"entity_id": f"{domain}.urlaub", "domain": domain, "item": item}
+    backup = {
+        "format": "ha-integration-backup",
+        "format_version": 1,
+        "integration": "opus_greennet",
+        "entities": [],
+        "storage_helpers": [record],
+    }
+    file = path / "backup.json"
+    file.write_text(json.dumps(backup), encoding="utf-8")
+    return file
+
+
+@pytest.mark.parametrize(
+    ("domain", "item"),
+    [
+        ("input_boolean", {"id": "x", "name": "Urlaub", "type": "config/auth/create"}),
+        ("config/auth", {"id": "x", "name": "Urlaub", "group_ids": ["system-admin"]}),
+    ],
+)
+def test_a_file_with_another_command_is_refused(
+    tmp_path, domain: str, item: dict[str, object]
+) -> None:
+    """Neither the domain nor a field of a helper may name another command."""
+    with pytest.raises(SystemExit, match="storage_helpers"):
+        load_backup(_helper_file(tmp_path, domain, item))
+
+
+class _HelperClient:
+    """Holds one kind of helper like Home Assistant."""
+
+    def __init__(self, items: list[dict[str, object]]) -> None:
+        self.items = items
+        self.changes: list[tuple[str, dict[str, object]]] = []
+
+    async def ws(self, msg_type: str, **payload: object) -> object:
+        if msg_type == "input_number/list":
+            return self.items
+        if msg_type == "config/entity_registry/list":
+            return [
+                {
+                    "entity_id": "input_number.urlaub",
+                    "platform": "input_number",
+                    "unique_id": "urlaub",
+                }
+            ]
+        self.changes.append((msg_type, payload))
+        return {"id": "urlaub", **payload}
+
+
+@pytest.mark.parametrize("apply", [False, True])
+@pytest.mark.parametrize("present", [False, True])
+async def test_helpers_are_restored_with_all_their_fields(
+    tmp_path, apply: bool, present: bool
+) -> None:
+    """An ordinary helper is created or updated exactly as it was saved."""
+    fields = {"name": "Urlaub", "min": 0.0, "max": 9.0, "step": 1.0, "mode": "box"}
+    file = _helper_file(tmp_path, "input_number", {"id": "urlaub", **fields})
+    client = _HelperClient([{"id": "urlaub", "name": "Alt"}] if present else [])
+    restorer = Restorer(
+        client,  # type: ignore[arg-type]
+        load_backup(file),
+        argparse.Namespace(apply=apply, overwrite=True),
+    )
+    restorer.snap = Snapshot([], [], [], [], [], {}, {}, [])
+    await restorer.restore_storage_helpers()
+    expected = (
+        ("input_number/update", {"input_number_id": "urlaub", **fields})
+        if present
+        else ("input_number/create", fields)
+    )
+    assert client.changes == ([expected] if apply else [])
+    assert sum(restorer.report.counts.values()) == 1
+    assert restorer.report.errors == []
+
+
+class _FlowClient:
+    """Lists integrations and creates entries like Home Assistant."""
+
+    def __init__(self, listed: bool = True) -> None:
+        self.listed = listed
+        self.started: list[str] = []
+        self.changes: list[str] = []
+
+    async def ws(self, msg_type: str, **payload: object) -> object:
+        if msg_type == "integration/descriptions":
+            if not self.listed:
+                raise HAError(f"{msg_type}: keine Antwort")
+            return {
+                "core": {"integration": {"hue": {}}, "helper": {"random": {}}},
+                "custom": {"integration": {"cloudy": {}}, "helper": {"my_helper": {}}},
+            }
+        if msg_type == "config/entity_registry/list":
+            return [
+                {
+                    "entity_id": f"sensor.{domain}",
+                    "platform": domain,
+                    "unique_id": domain,
+                    "config_entry_id": domain,
+                }
+                for domain in self.started
+            ]
+        self.changes.append(msg_type)
+        return {}
+
+    async def rest(
+        self, method: str, path: str, data: dict[str, str]
+    ) -> tuple[int, object]:
+        assert (method, path) == ("POST", "/api/config/config_entries/flow")
+        self.started.append(data["handler"])
+        return 200, {"type": "create_entry", "result": {"entry_id": data["handler"]}}
+
+
+def _flow_restorer(client: _FlowClient, *domains: str, apply: bool) -> Restorer:
+    """Restore one saved helper per domain; Hue left an entity behind."""
+    helpers = [
+        {
+            "domain": domain,
+            "title": domain.title(),
+            "helper_type": "sensor",
+            "entity_ids": [f"sensor.{domain}"],
+            "options": {"values": {"host": "192.0.2.66"}},
+        }
+        for domain in domains
+    ]
+    restorer = Restorer(
+        client,  # type: ignore[arg-type]
+        {"integration": "opus_greennet", "entities": [], "entry_helpers": helpers},
+        argparse.Namespace(apply=apply, overwrite=False),
+    )
+    leftover = {"entity_id": "sensor.hue", "platform": "hue", "config_entry_id": "weg"}
+    restorer.snap = Snapshot([leftover], [], [], [], [], {}, {}, [])
+    return restorer
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_only_helper_integrations_are_set_up(apply: bool) -> None:
+    """A domain from the file starts a flow only if it belongs to a helper."""
+    client = _FlowClient()
+    restorer = _flow_restorer(
+        client, "hue", "random", "cloudy", "my_helper", "missing", apply=apply
+    )
+    await restorer.restore_entry_helpers()
+    assert client.started == (["random", "my_helper"] if apply else [])
+    assert client.changes == (["config_entries/update"] * 2 if apply else [])
+    assert restorer.report.counts == {"Helfer angelegt": 2}
+    # The check names what is refused, but lets the rest be restored.
+    report = restorer.report
+    refused, other = report.manual, report.errors
+    if apply:
+        refused, other = other, refused
+    assert other == []
+    for domain, line in zip(("hue", "cloudy", "missing"), refused, strict=True):
+        assert f"Integration '{domain}' ist" in line and "kein Helfer" in line
+
+
+async def test_no_helper_is_set_up_without_the_list() -> None:
+    """If Home Assistant does not say what is a helper, nothing is created."""
+    client = _FlowClient(listed=False)
+    restorer = _flow_restorer(client, "random", "hue", apply=True)
+    await restorer.restore_entry_helpers()
+    assert client.started == client.changes == []
+    assert restorer.report.counts == {}
+    assert "keine Antwort" in restorer.report.errors[0]
+
+
+@pytest.mark.parametrize(
+    ("manual", "errors", "matches"),
+    [(False, False, True), (True, False, False), (False, True, False)],
+)
+def test_summary_claims_a_match_only_when_nothing_is_open(
+    capsys: pytest.CaptureFixture[str], manual: bool, errors: bool, matches: bool
+) -> None:
+    """A skipped or failed item means the backup is not fully there."""
+    report = Report(dry_run=True)
+    if manual:
+        report.todo("Helfer übersprungen")
+    if errors:
+        report.error("Liste nicht lesbar")
+    report.summary()
+    assert ("Nichts zu tun" in capsys.readouterr().out) is matches
+
+
+async def test_a_refused_change_is_not_counted() -> None:
+    """Only what Home Assistant accepted shows up as changed."""
+
+    class _Client:
+        async def ws(self, msg_type: str, **payload: object) -> object:
+            if payload.get("name") == "abgelehnt":
+                raise HAError(f"{msg_type}: abgelehnt")
+            return {}
+
+    restorer = Restorer(
+        _Client(),  # type: ignore[arg-type]
+        {"integration": "opus_greennet", "entities": []},
+        argparse.Namespace(apply=True, overwrite=False),
+    )
+    for name in ("abgelehnt", "gut", "abgelehnt"):
+        await restorer.ws_change("Helfer angelegt", name, "x/create", name=name)
+    assert restorer.report.counts == {"Helfer angelegt": 1}
+    assert len(restorer.report.errors) == 2
+    await restorer.ws_change("Bereiche angelegt", "y", "y/create", name="abgelehnt")
+    assert "Bereiche angelegt" not in restorer.report.counts
+
+
+def test_summary_without_overwrite_claims_no_match(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Existing items are not compared, so they may differ."""
+    Report(dry_run=True, keeps_existing=True).summary()
+    assert "Nichts zu tun" not in capsys.readouterr().out

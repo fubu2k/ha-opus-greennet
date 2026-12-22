@@ -13,14 +13,16 @@ Den Ordner mit `OpusHaBackup.exe` und dem Unterordner `engine` zusammen lassen.
    eintragen, z. B. `http://192.168.1.10:8123`. Token einfügen und
    **Speichern und testen** klicken. Danach zeigt das Programm das OPUS-Gateway
    mit seiner Adresse an. Das Token wird mit Windows-DPAPI verschlüsselt
-   und kann nur von deinem Windows-Benutzer gelesen werden.
+   und kann nur von deinem Windows-Benutzer gelesen werden. Es gilt nur für
+   diese Adresse: Änderst du sie später, fragt das Programm neu nach dem Token.
 
 ## Sichern
 
 **2. Sichern** → **Jetzt sichern**. Die Datei landet in `Dokumente\OPUS-Sicherungen`.
-Ist die Samba-Freigabe von Home Assistant erreichbar, trägt das Programm
-`\\<HA-Adresse>\config` als Blueprint-Ordner selbst ein; dann werden auch
-selbst geschriebene Blueprints mitgesichert.
+Sollen auch selbst geschriebene Blueprints mitgesichert werden, trage die
+Samba-Freigabe von Home Assistant als Blueprint-Ordner ein:
+`\\<HA-Adresse>\config`. Das Programm sucht sie nicht selbst, weil Windows sich
+beim Öffnen einer Freigabe automatisch mit deinem Benutzer dort anmeldet.
 
 ### Gateway direkt sichern
 

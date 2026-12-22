@@ -164,7 +164,8 @@ class HAClient:
         async with self._lock:
             self._msg_id += 1
             msg_id = self._msg_id
-            await self._ws.send_json({"id": msg_id, "type": msg_type, **payload})
+            # Last, so that no payload field can replace the command.
+            await self._ws.send_json({**payload, "id": msg_id, "type": msg_type})
             while True:
                 msg = await self._ws.receive()
                 if msg.type in (
@@ -431,9 +432,11 @@ class Report:
 
     apply_hint = "Mit --apply wird es ausgeführt."
 
-    def __init__(self, dry_run: bool) -> None:
+    def __init__(self, dry_run: bool, keeps_existing: bool = False) -> None:
         """Start an empty report."""
         self.dry_run = dry_run
+        # Without overwrite, existing items are left alone and not reported.
+        self.keeps_existing = keeps_existing
         self.counts: dict[str, int] = {}
         self.manual: list[str] = []
         self.errors: list[str] = []
@@ -447,6 +450,12 @@ class Report:
         prefix = "[Trockenlauf] würde" if self.dry_run else "  ->"
         say(f"{prefix} {text}")
         self.counts[kind] = self.counts.get(kind, 0) + 1
+
+    def undo(self, kind: str) -> None:
+        """Take back a change that was recorded and then failed."""
+        self.counts[kind] -= 1
+        if not self.counts[kind]:
+            del self.counts[kind]
 
     def info(self, text: str) -> None:
         """Print a note."""
@@ -465,8 +474,17 @@ class Report:
     def summary(self) -> None:
         """Print the final summary."""
         say("\n== Zusammenfassung")
-        if not self.counts:
-            say("   Nichts zu tun, alles ist schon so wie in der Sicherung.")
+        if not self.counts and (self.manual or self.errors):
+            # A write without an answer may have arrived, so claim no more than this.
+            say(
+                "   Automatisch geändert wird nichts."
+                if self.dry_run
+                else "   Keine Änderung bestätigt."
+            )
+        elif not self.counts and self.keeps_existing:
+            say("   Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.")
+        elif not self.counts:
+            say("   Nichts zu tun.")
         for kind, count in sorted(self.counts.items()):
             say(f"   {kind}: {count}")
         if self.manual:
@@ -1214,7 +1232,7 @@ class Restorer:
         self.args = args
         self.dry_run = not args.apply
         self.overwrite = args.overwrite
-        self.report = Report(self.dry_run)
+        self.report = Report(self.dry_run, keeps_existing=not args.overwrite)
         self.maps = Maps()
         self.snap: Snapshot
         self.integration: str = backup["integration"]
@@ -1244,6 +1262,7 @@ class Restorer:
         try:
             return await self.client.ws(msg_type, **payload)
         except HAError as err:
+            self.report.undo(kind)
             self.report.error(f"{text}: {err}")
             return None
 
@@ -1672,6 +1691,7 @@ class Restorer:
             {"handler": target["entry_id"]},
         )
         if status != 200 or not isinstance(result, dict) or "flow_id" not in result:
+            self.report.undo("Gateway-Einstellungen gesetzt")
             self.report.error(f"{label}: Optionen nicht änderbar (HTTP {status})")
             return
         flow_id = result["flow_id"]
@@ -1680,8 +1700,10 @@ class Restorer:
             "POST", f"/api/config/config_entries/options/flow/{flow_id}", payload
         )
         if status != 200 or not isinstance(result, dict):
+            self.report.undo("Gateway-Einstellungen gesetzt")
             self.report.error(f"{label}: Optionen: HTTP {status}: {result}")
         elif result.get("type") != "create_entry":
+            self.report.undo("Gateway-Einstellungen gesetzt")
             await self.client.rest(
                 "DELETE", f"/api/config/config_entries/options/flow/{flow_id}"
             )
@@ -1812,10 +1834,40 @@ class Restorer:
         needed = {ref for ref in refs if ref in known}
         return all(self.taken(ref) or ref in self.planned for ref in needed)
 
+    async def known_helpers(self) -> list[dict[str, Any]]:
+        """Return the saved helpers that Home Assistant lists as helpers.
+
+        The domain can come from a file and decides which config flow is
+        started with the saved values. A backup holds nothing but helpers, so
+        any other integration is refused before anything is done with it.
+        """
+        saved: list[dict[str, Any]] = list(self.backup.get("entry_helpers", []))
+        if not saved:
+            return []
+        try:
+            listed = await self.client.ws("integration/descriptions")
+        except HAError as err:
+            self.report.error(f"Helfer übersprungen, Integrationen unlesbar: {err}")
+            return []
+        domains = {*listed["core"]["helper"], *listed["custom"]["helper"]}
+        # An error in the dry run would keep the rest from being restored.
+        refuse = self.report.todo if self.dry_run else self.report.error
+        known: list[dict[str, Any]] = []
+        for helper in saved:
+            if helper["domain"] in domains:
+                known.append(helper)
+                continue
+            refuse(
+                f"Helfer '{helper['title']}' übersprungen: Die Integration "
+                f"'{helper['domain']}' ist in diesem Home Assistant kein Helfer "
+                "oder nicht installiert."
+            )
+        return known
+
     async def restore_entry_helpers(self) -> None:
         """Create Switch as X, group, template and other helpers."""
         self.report.step("Helfer (Schalter als X, Gruppen, Templates, ...)")
-        pending = list(self.backup.get("entry_helpers", []))
+        pending = await self.known_helpers()
         for _ in range(len(pending) + 1):
             if not pending:
                 break
@@ -1883,6 +1935,7 @@ class Restorer:
             return
         entry_id = await self.run_config_flow(helper, values, label)
         if entry_id is None:
+            self.report.undo("Helfer angelegt")
             return
         try:
             # The flow names the entry itself, e.g. after the wrapped switch.
@@ -2002,6 +2055,7 @@ class Restorer:
                 continue
             status, body = await self.client.rest("POST", path, new_cfg)
             if status != 200:
+                self.report.undo("Automationen/Skripte/Szenen geschrieben")
                 self.report.error(f"{label}: HTTP {status}: {body}")
                 continue
             found = await self.wait_for_entity(
@@ -2118,6 +2172,7 @@ class Restorer:
                     continue
                 status, body = await self.client.rest("POST", path, fixed)
                 if status != 200:
+                    self.report.undo("Verweise repariert")
                     self.report.error(f"{kind} '{name}': HTTP {status}: {body}")
 
     async def restore_blueprints(self) -> None:
@@ -2201,6 +2256,16 @@ class Restorer:
         return 1 if self.report.errors else 0
 
 
+def valid_storage_helper(record: dict[str, Any]) -> bool:
+    """Whether a saved input_* or similar helper is one the backup writes.
+
+    Domain and fields can come from a file and end up in a WebSocket message:
+    the domain names the command, and "type", which no such helper has, would
+    replace it.
+    """
+    return record["domain"] in STORAGE_HELPER_DOMAINS and "type" not in record["item"]
+
+
 def load_backup(path: Path) -> dict[str, Any]:
     """Read and check a backup file."""
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
@@ -2210,6 +2275,8 @@ def load_backup(path: Path) -> dict[str, Any]:
         raise SystemExit(
             "Die Sicherung ist neuer als dieses Skript. Skript aktualisieren."
         )
+    if not all(map(valid_storage_helper, data.get("storage_helpers", []))):
+        raise SystemExit(f"{path} ist beschädigt (storage_helpers).")
     return data
 
 

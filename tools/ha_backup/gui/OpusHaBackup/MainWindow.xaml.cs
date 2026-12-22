@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows.Controls;
@@ -50,19 +51,14 @@ public partial class MainWindow : Window, IDisposable
     private void LoadSettings()
     {
         var settings = _settingsStore.Load();
-        UrlBox.Text = settings.HaUrl;
+        UrlBox.Text = settings.HaUrl ?? AppSettings.SuggestedHaUrl;
         CaBox.Text = settings.CaFile ?? string.Empty;
         FolderBox.Text = string.IsNullOrWhiteSpace(settings.BackupFolder) ? AppPaths.DefaultBackupFolder : settings.BackupFolder;
         ConfigDirBox.Text = settings.ConfigDir ?? string.Empty;
         GatewayUrlBox.Text = settings.GatewayUrl ?? string.Empty;
         GatewayFingerprintBox.Text = settings.GatewayFingerprint ?? string.Empty;
         GatewayUserBox.Text = _gatewayCredentials.Load()?.User ?? string.Empty;
-        if (settings.ConfigDir is null)
-        {
-            _ = SuggestConfigDirAsync(settings.HaUrl);
-        }
-
-        if (string.IsNullOrWhiteSpace(settings.HaUrl))
+        if (string.IsNullOrWhiteSpace(UrlBox.Text))
         {
             _ = DiscoverAsync(quiet: true);
         }
@@ -102,14 +98,15 @@ public partial class MainWindow : Window, IDisposable
         {
             if (!quiet)
             {
-                ShowError("Adresse oder Zertifikat wurden geändert. Bitte erst unter 1. „Speichern & testen“ klicken.");
+                ShowError("Adresse oder Zertifikat sind noch nicht gespeichert. Bitte erst unter 1. „Speichern & testen“ klicken.");
             }
 
             return false;
         }
 
         if (Uri.TryCreate(saved.HaUrl, UriKind.Absolute, out var parsed)
-            && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+            && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)
+            && parsed.UserInfo.Length == 0)
         {
             url = parsed;
             return true;
@@ -134,16 +131,53 @@ public partial class MainWindow : Window, IDisposable
 
     private bool TryGetUrl(out Uri url)
     {
+        // No user info: "http://homeassistant.local@other.host" only looks familiar.
         if (Uri.TryCreate(UrlBox.Text.Trim(), UriKind.Absolute, out var parsed)
-            && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+            && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)
+            && parsed.UserInfo.Length == 0)
         {
             url = parsed;
             return true;
         }
 
         url = null!;
-        ShowError("Die Adresse muss mit http:// oder https:// beginnen, z. B. http://homeassistant.local:8123");
+        ShowError("Die Adresse muss mit http:// oder https:// beginnen und darf keinen Benutzernamen enthalten, z. B. http://homeassistant.local:8123");
         return false;
+    }
+
+    /// <summary>
+    /// Whether the saved token belongs to this address: same scheme, host and port.
+    /// A discovered address is not authenticated, any device in the network can offer one.
+    /// </summary>
+    private bool IsSavedOrigin(Uri url) =>
+        Uri.TryCreate(_settingsStore.Load().HaUrl, UriKind.Absolute, out var saved)
+        && Uri.Compare(url, saved, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0;
+
+    /// <summary>Save address and token so that a failure never pairs a token with a foreign address.</summary>
+    private bool TrySaveConnection(AppSettings settings, bool newOrigin, string newToken)
+    {
+        try
+        {
+            if (newOrigin)
+            {
+                _tokenStore.Delete();
+            }
+
+            _settingsStore.Save(settings);
+            if (newToken.Length > 0)
+            {
+                _tokenStore.Save(newToken);
+                TokenBox.Clear();
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            SetConnection(ConnectionState.Failed, "Nicht gespeichert");
+            ShowError($"Adresse und Token ließen sich nicht speichern: {ex.Message} Bitte Token noch einmal einfügen und speichern.");
+            return false;
+        }
     }
 
     private async void SaveConnection_Click(object sender, RoutedEventArgs e)
@@ -161,11 +195,25 @@ public partial class MainWindow : Window, IDisposable
             return;
         }
 
-        _settingsStore.Save(settings);
-        if (TokenBox.Password.Length > 0)
+        var newToken = TokenBox.Password.Trim();
+        var newOrigin = !IsSavedOrigin(url);
+        if (newOrigin && newToken.Length == 0)
         {
-            _tokenStore.Save(TokenBox.Password);
-            TokenBox.Clear();
+            // Nothing is saved: otherwise a second click would send the old token.
+            SetConnection(ConnectionState.Missing, "Bitte Token einfügen");
+            if (_tokenStore.HasToken)
+            {
+                ShowError($"Für die Adresse {url.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped)} ist noch kein Token gespeichert. "
+                    + "Das vorhandene Token wird nicht dorthin geschickt. Wenn das wirklich dein Home Assistant ist, füge ein Token ein. "
+                    + "Hast du das alte nicht mehr, lege in Home Assistant ein neues an.");
+            }
+
+            return;
+        }
+
+        if (!TrySaveConnection(settings, newOrigin, newToken))
+        {
+            return;
         }
 
         var token = _tokenStore.Load();
@@ -243,13 +291,17 @@ public partial class MainWindow : Window, IDisposable
 
     private void UseDiscovered(DiscoveredHa item)
     {
-        // Only filled in: nothing connects until "Speichern & testen".
-        UrlBox.Text = item.Url.ToString().TrimEnd('/');
-        StatusText.Text = $"Gefunden: {item.Name}. Jetzt Token einfügen und „Speichern & testen“.";
-        if (ConfigDirBox.Text.Length == 0)
+        // Only filled in: nothing connects until "Speichern & testen". Never open a
+        // share on this host: Windows would send it the user's NTLM response.
+        var address = item.Url.ToString().TrimEnd('/');
+        if (!string.Equals(UrlBox.Text.Trim(), address, StringComparison.OrdinalIgnoreCase))
         {
-            _ = SuggestConfigDirAsync(UrlBox.Text);
+            // A token pasted while the search ran was meant for the address shown then.
+            TokenBox.Clear();
         }
+
+        UrlBox.Text = address;
+        StatusText.Text = $"Gefunden: {item.Name}. Jetzt Token einfügen und „Speichern & testen“.";
     }
 
     private async Task RefreshGatewaysAsync()
@@ -418,27 +470,11 @@ public partial class MainWindow : Window, IDisposable
         }
     }
 
-    /// <summary>Fill in the Samba share of the Home Assistant host if it answers quickly.</summary>
-    private async Task SuggestConfigDirAsync(string haUrl)
-    {
-        if (!Uri.TryCreate(haUrl, UriKind.Absolute, out var url) || url.Host.Length == 0)
-        {
-            return;
-        }
-
-        var share = $@"\\{url.Host}\config";
-        // An unreachable host can block a UNC lookup for many seconds: never on the UI thread.
-        var found = await DirectoryExistsAsync(Path.Combine(share, "blueprints"), TimeSpan.FromSeconds(4));
-        if (found && ConfigDirBox.Text.Length == 0)
-        {
-            ConfigDirBox.Text = share;
-        }
-    }
-
     private static async Task<bool> DirectoryExistsAsync(string path, TimeSpan timeout)
     {
         try
         {
+            // An unreachable host can block a UNC lookup for many seconds: never on the UI thread.
             return await Task.Run(() => Directory.Exists(path)).WaitAsync(timeout);
         }
         catch (TimeoutException)
