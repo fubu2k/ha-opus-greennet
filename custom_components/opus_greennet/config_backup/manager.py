@@ -1,0 +1,739 @@
+"""Runs one backup job at a time and keeps its output for the page."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+from argparse import Namespace
+from collections.abc import Awaitable, Callable
+from contextvars import copy_context
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from time import monotonic
+from typing import Any
+from uuid import uuid4
+
+import yaml  # type: ignore[import-untyped]
+from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_HOST
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.util.yaml import Input
+
+from ..api import OpusApiError
+from ..const import DOMAIN
+from ..coordinator import OpusGreenNetCoordinator
+from ..write_access import setting_writes_allowed
+from . import gateway_engine, gateway_restore, ha_engine
+from .client import InternalClient
+from .store import (
+    FOLDER,
+    MIN_PASSWORD_LENGTH,
+    BackupFileError,
+    BackupStore,
+    encrypt,
+    parse_gateway_backup,
+    parse_ha_backup,
+)
+from .texts import LANGUAGE, tr
+
+_LOGGER = logging.getLogger(__name__)
+
+MAX_LINES = 10_000
+NOTIFY_SECONDS = 0.2
+# A check is only good for writing this long.
+CHECK_SECONDS = 900
+RADIO_PATHS: dict[str, Callable[..., Awaitable[Any]]] = {
+    "configuration": OpusGreenNetCoordinator.async_get_device_configuration,
+    "linkTables": OpusGreenNetCoordinator.async_get_device_link_tables,
+    "repeaterState": OpusGreenNetCoordinator.async_get_repeater_state,
+}
+
+type JobResult = dict[str, Any]
+type Say = Callable[[str], None]
+
+
+type GatewayCheck = tuple[
+    str,
+    str,
+    float,
+    list[tuple[gateway_restore.SavedDevice, gateway_restore.DevicePlan]],
+    list[str],  # chosen devices that are missing on the gateway
+    str,  # language of the texts in the plans
+]
+
+
+@dataclass(frozen=True)
+class RestoreCheck:
+    """What a check covered and what it showed."""
+
+    job_id: str
+    user_id: str
+    backup_id: str
+    overwrite: bool
+    digest: str
+    time: float
+    plan: tuple[Any, ...]
+    language: str
+
+
+class JobError(Exception):
+    """A job cannot start or finish; the text is meant for the user."""
+
+
+class _GatewayReader:
+    """Reads the gateway through the integration's own connection.
+
+    Radio reads use the coordinator's queue, so switching a light still comes
+    first while a backup runs.
+    """
+
+    def __init__(self, coordinator: OpusGreenNetCoordinator) -> None:
+        self._coordinator = coordinator
+
+    async def get(self, path: str, *, timeout: float = 15.0, query: str = "") -> Any:
+        """Read one document; never writes and never repeats."""
+        parts = path.strip("/").split("/")
+        try:
+            if len(parts) == 3 and (read := RADIO_PATHS.get(parts[2])) is not None:
+                return await read(self._coordinator, parts[1])
+            return await self._coordinator.client.async_get(
+                path + (f"?{query}" if query else ""), timeout=timeout
+            )
+        except Exception as err:
+            if not isinstance(err, OpusApiError):
+                _LOGGER.debug("Gateway backup read failed", exc_info=True)
+            raise gateway_engine.GatewayError(f"{path}: {err}") from err
+
+
+class _BlueprintLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
+    """Reads a blueprint without following it.
+
+    Home Assistant's own loader opens the files that ``!include`` or
+    ``!secret`` name, and a blueprint can come from a backup file.
+    """
+
+
+def _input(loader: Any, node: Any) -> Input:
+    return Input(loader.construct_scalar(node))
+
+
+def _unread(_: Any, suffix: str, node: Any) -> ha_engine.UnreadTag:
+    # Lists and mappings may nest themselves many times over: name them only.
+    value = node.value if isinstance(node.value, str) else "…"
+    return ha_engine.UnreadTag(f"!{suffix}", value)
+
+
+_BlueprintLoader.add_constructor("!input", _input)
+_BlueprintLoader.add_multi_constructor("!", _unread)
+
+
+def _load_yaml(text: str) -> Any:
+    """Parse the YAML of a blueprint, or return None."""
+    try:
+        return yaml.load(text, Loader=_BlueprintLoader)  # noqa: S506
+    except yaml.YAMLError, ValueError, RecursionError:
+        return None
+
+
+class BackupManager:
+    """Everything the page can do."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Prepare the store; nothing is written before the first backup."""
+        self.hass = hass
+        self.store = BackupStore(Path(hass.config.path(FOLDER)))
+        self.job: dict[str, Any] | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._listeners: set[Callable[[], None]] = set()
+        self._notify_handle: asyncio.TimerHandle | None = None
+        self._checked: RestoreCheck | None = None
+        # The last gateway check: (job ID, entry ID, time, devices with plan).
+        self._gateway_check: GatewayCheck | None = None
+
+    async def async_executor[**P, T](
+        self, target: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        """Run blocking code in a worker thread, in the caller's language."""
+        work = partial(copy_context().run, target, *args, **kwargs)
+        return await self.hass.async_add_executor_job(work)
+
+    # -- state for the page --------------------------------------------------
+
+    @callback
+    def async_listen(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener`` when the job changes, at most every 0.2 s."""
+        self._listeners.add(listener)
+        return lambda: self._listeners.discard(listener)
+
+    @callback
+    def _notify(self) -> None:
+        self._notify_handle = None
+        for listener in list(self._listeners):
+            listener()
+
+    @callback
+    def _notify_soon(self) -> None:
+        if self._notify_handle is None:
+            self._notify_handle = self.hass.loop.call_later(
+                NOTIFY_SECONDS, self._notify
+            )
+
+    @property
+    def running(self) -> bool:
+        """Whether a job is running."""
+        return self.job is not None and self.job["state"] == "running"
+
+    @callback
+    def gateways(self) -> list[dict[str, Any]]:
+        """Return the gateways that are set up right now."""
+        return [
+            {
+                "entry_id": entry.entry_id,
+                "title": entry.title,
+                "host": entry.data.get(CONF_HOST),
+                "loaded": entry.state is ConfigEntryState.LOADED,
+                "writes_allowed": setting_writes_allowed(entry),
+                "learn_mode": hasattr(OpusGreenNetCoordinator, "async_set_learn_mode"),
+            }
+            for entry in self.hass.config_entries.async_entries(DOMAIN)
+        ]
+
+    async def async_info(self) -> dict[str, Any]:
+        """Return everything the page shows besides the job."""
+        return {
+            "gateways": self.gateways(),
+            "backups": await self.async_executor(self.store.describe_all),
+            "folder": str(self.store.folder),
+            "min_password_length": MIN_PASSWORD_LENGTH,
+        }
+
+    # -- jobs ----------------------------------------------------------------
+
+    @callback
+    def _start(
+        self,
+        kind: str,
+        work: Callable[[Say], Awaitable[JobResult]],
+        backup_id: str | None = None,
+    ) -> str:
+        if self.running:
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
+        job: dict[str, Any] = {
+            "id": uuid4().hex,
+            "kind": kind,
+            "backup_id": backup_id,
+            "state": "running",
+            "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "lines": [],
+            "result": None,
+            "error": None,
+        }
+        self.job = job
+        # Owned by Home Assistant, not by the browser: closing the page or
+        # losing the connection does not stop a restore halfway.
+        self._task = self.hass.async_create_background_task(
+            self._async_run(job, work), f"{DOMAIN} backup {kind}"
+        )
+        self._notify_soon()
+        return str(job["id"])
+
+    async def _async_run(
+        self, job: dict[str, Any], work: Callable[[Say], Awaitable[JobResult]]
+    ) -> None:
+        def say(text: str) -> None:
+            lines: list[str] = job["lines"]
+            if len(lines) < MAX_LINES:
+                lines.extend(text.split("\n"))
+            self._notify_soon()
+
+        try:
+            job["result"] = await work(say)
+            job["state"] = "done"
+        except (
+            JobError,
+            BackupFileError,
+            ha_engine.HAError,
+            gateway_engine.GatewayError,
+        ) as err:
+            job["error"] = str(err)
+            job["state"] = "failed"
+        except Exception:
+            _LOGGER.exception("Backup job %s failed", job["kind"])
+            job["error"] = tr(
+                "Unexpected error, see the Home Assistant log for details."
+            )
+            job["state"] = "failed"
+        finally:
+            if job["state"] == "running":
+                job["state"] = "failed"
+                job["error"] = tr("The job was cancelled.")
+            self._notify_soon()
+
+    async def _async_engine[T](self, say: Say, work: Callable[[], Awaitable[T]]) -> T:
+        """Run engine code in a worker thread with its own event loop.
+
+        The engine compares every entity with every automation; on Home
+        Assistant's own loop that would hold up everything else.
+        """
+        loop = self.hass.loop
+
+        async def run() -> T:
+            ha_engine.OUTPUT.set(lambda text: _hand_over(loop, say, text))
+            return await work()
+
+        return await self.async_executor(lambda: asyncio.run(run()))
+
+    async def _async_load(self, backup_id: str) -> tuple[dict[str, Any], str]:
+        def load() -> tuple[dict[str, Any], str]:
+            data = self.store.read(backup_id)
+            return parse_ha_backup(data), hashlib.sha256(data).hexdigest()
+
+        return await self.async_executor(load)
+
+    def _engine_args(self, **values: Any) -> Namespace:
+        return Namespace(
+            integration=DOMAIN,
+            gateway=[],
+            config_dir=self.hass.config.config_dir,
+            load_yaml=_load_yaml,
+            **values,
+        )
+
+    @callback
+    def async_create(
+        self, user: User, *, everything: bool, skip: list[str] | None = None
+    ) -> str:
+        """Back up what Home Assistant keeps around the gateways."""
+        client: Any = InternalClient(self.hass, user)
+
+        async def work(say: Say) -> JobResult:
+            backup = await self._async_engine(
+                say,
+                lambda: ha_engine.build_backup(
+                    client, self._engine_args(everything=everything, skip=skip or [])
+                ),
+            )
+            if backup is None:
+                raise JobError(
+                    tr("No OPUS gateway is set up, there is nothing to back up.")
+                )
+
+            def save() -> str:
+                data = json.dumps(backup, ensure_ascii=False, indent=1).encode()
+                return self.store.write("ha", data)
+
+            backup_id = await self.async_executor(save)
+            for line in backup["warnings"]:
+                say(tr("Note: {line}", line=line))
+            return {"backup_id": backup_id, "warnings": backup["warnings"]}
+
+        return self._start("create", work)
+
+    @callback
+    def async_compare(self, user: User, backup_id: str) -> str:
+        """Compare a backup with the current state; changes nothing."""
+        client: Any = InternalClient(self.hass, user)
+
+        async def work(say: Say) -> JobResult:
+            saved, _ = await self._async_load(backup_id)
+            result = await self._async_engine(
+                say,
+                lambda: ha_engine.compare_backup(client, saved, self._engine_args()),
+            )
+            if result is None:
+                raise JobError(tr("No OPUS gateway is set up."))
+            return {"sections": result.sections}
+
+        return self._start("compare", work, backup_id)
+
+    @callback
+    def async_restore(
+        self,
+        user: User,
+        backup_id: str,
+        *,
+        apply: bool,
+        overwrite: bool,
+        check_id: str | None = None,
+    ) -> str:
+        """Check (dry run) or run a restore.
+
+        A restore only runs right after the check it names, by the same user
+        and with the same file and options. The check is repeated first: if it
+        shows anything else now, nothing is changed.
+        """
+        client: Any = InternalClient(self.hass, user)
+        checked = self._checked
+        if apply and (
+            checked is None
+            or (checked.job_id, checked.user_id, checked.backup_id, checked.overwrite)
+            != (check_id, user.id, backup_id, overwrite)
+            or monotonic() - checked.time > CHECK_SECONDS
+        ):
+            raise JobError(tr("Please check first, then restore."))
+        if apply and not any(gateway["loaded"] for gateway in self.gateways()):
+            raise JobError(tr("The gateway is not connected. Add it again first."))
+
+        async def work(say: Say) -> JobResult:
+            self._checked = None
+            if apply and checked is not None:
+                # The plans are compared as text: keep the language of the check.
+                LANGUAGE.set(checked.language)
+            saved, digest = await self._async_load(backup_id)
+
+            async def run(apply: bool, say: Say) -> ha_engine.Report:
+                restorer = ha_engine.Restorer(
+                    client,
+                    saved,
+                    self._engine_args(apply=apply, overwrite=overwrite, only=None),
+                )
+                await self._async_engine(say, restorer.run)
+                return restorer.report
+
+            if apply:
+                if checked is None or checked.digest != digest:
+                    raise JobError(
+                        tr(
+                            "The backup was changed since the check. Please "
+                            "check again."
+                        )
+                    )
+                if (await run(False, lambda _: None)).plan != checked.plan:
+                    raise JobError(
+                        tr(
+                            "Home Assistant has changed since the check. "
+                            "Nothing was written, please check again."
+                        )
+                    )
+            report = await run(apply, say)
+            if not apply:
+                assert self.job is not None
+                self._checked = RestoreCheck(
+                    job_id=self.job["id"],
+                    user_id=user.id,
+                    backup_id=backup_id,
+                    overwrite=overwrite,
+                    digest=digest,
+                    time=monotonic(),
+                    plan=report.plan,
+                    language=LANGUAGE.get(),
+                )
+            return {
+                "counts": report.counts,
+                "manual": report.manual,
+                "errors": report.errors,
+                "actions": sorted(report.actions),
+                "references": report.references,
+                "overwrite": overwrite,
+            }
+
+        return self._start("restore" if apply else "check", work, backup_id)
+
+    @callback
+    def async_gateway_create(self, entry_id: str, password: str, *, radio: bool) -> str:
+        """Read the gateway and store the result encrypted with ``password``."""
+        if len(password) < MIN_PASSWORD_LENGTH:
+            raise JobError(
+                tr(
+                    "The password needs at least {min_password_length} characters.",
+                    min_password_length=MIN_PASSWORD_LENGTH,
+                )
+            )
+        reader: Any = _GatewayReader(self._coordinator(entry_id))
+
+        async def work(say: Say) -> JobResult:
+            backup = await gateway_engine.read_gateway(
+                reader, radio=radio, progress=say
+            )
+
+            def save() -> str:
+                data = json.dumps(backup, ensure_ascii=False).encode()
+                return self.store.write("gateway", encrypt(data, password))
+
+            backup_id = await self.async_executor(save)
+            summary = gateway_engine.summary(backup)
+            for line in summary:
+                say(line)
+            return {"backup_id": backup_id, "errors": len(backup["errors"])}
+
+        return self._start("gateway_create", work)
+
+    def _coordinator(self, entry_id: str) -> OpusGreenNetCoordinator:
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if (
+            entry is None
+            or entry.domain != DOMAIN
+            or entry.state is not ConfigEntryState.LOADED
+        ):
+            raise JobError(tr("The gateway is not connected."))
+        coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+        return coordinator
+
+    @callback
+    def async_gateway_check(
+        self, entry_id: str, backup_id: str, password: str, devices: list[str]
+    ) -> str:
+        """Compare the chosen devices with a gateway backup; writes nothing."""
+        coordinator = self._coordinator(entry_id)
+        if not devices:
+            raise JobError(tr("Select at least one device."))
+
+        def load() -> dict[str, gateway_restore.SavedDevice]:
+            return gateway_restore.saved_devices(
+                parse_gateway_backup(self.store.read(backup_id), password)
+            )
+
+        async def work(say: Say) -> JobResult:
+            self._gateway_check = None
+            saved = await self.async_executor(load)
+            present = await self._async_gateway_call(
+                gateway_restore.async_present_devices(coordinator)
+            )
+            planned = []
+            missing = []
+            for number, key in enumerate(dict.fromkeys(devices), start=1):
+                if (device := saved.get(key.upper())) is None:
+                    raise JobError(tr("A selected device is not in the backup."))
+                label = device.name or device.device_id
+                say(f"[{number}/{len(devices)}] {label}")
+                if (now := present.get(device.device_id)) is None:
+                    missing.append(label)
+                    say(tr("  missing on the gateway: learn it in first"))
+                    continue
+                plan = await gateway_restore.async_plan(coordinator, device, now)
+                planned.append((device, plan))
+                for line in (*plan.changes, *plan.manual, *plan.errors):
+                    say(f"  {line}")
+            assert self.job is not None
+            self._gateway_check = (
+                self.job["id"],
+                entry_id,
+                monotonic(),
+                planned,
+                missing,
+                LANGUAGE.get(),
+            )
+            return {
+                "entry_id": entry_id,
+                "devices": [plan.as_dict() for _, plan in planned],
+                "missing": missing,
+            }
+
+        return self._start("gateway_check", work, backup_id)
+
+    @callback
+    def async_gateway_restore(self, check_id: str) -> str:
+        """Write what the check with this ID showed, and read it back.
+
+        Each device is compared once more right before writing. If anything
+        moved since the check, that device is left alone.
+        """
+        check = self._gateway_check
+        if (
+            check is None
+            or check[0] != check_id
+            or monotonic() - check[2] > CHECK_SECONDS
+        ):
+            raise JobError(tr("Please check first, then write back."))
+        _, entry_id, _, planned, missing, language = check
+        coordinator = self._coordinator(entry_id)
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if entry is None or not setting_writes_allowed(entry):
+            raise JobError(
+                tr(
+                    "Write access to devices is off. Turn it on under "
+                    "Settings > Devices & services > Opus GreenNet Bridge > "
+                    "Configure."
+                )
+            )
+
+        async def work(say: Say) -> JobResult:
+            # The plans are compared as text, so stay in the language of the check.
+            LANGUAGE.set(language)
+            self._gateway_check = None
+            results = []
+            for device, plan in planned:
+                if not plan.changes:
+                    # Nothing to write, but open steps stay on the screen.
+                    if plan.manual or plan.errors:
+                        results.append(plan.as_dict())
+                    continue
+                say(plan.label)
+                result = plan.as_dict()
+                results.append(result)
+                now = await self._async_replan(coordinator, device, plan.device_id)
+                if now is None or now.errors or now.writes != plan.writes:
+                    reason = (
+                        tr("Not reachable.")
+                        if now is None or now.errors
+                        else tr("Changed since the check.")
+                    )
+                    result["changes"] = []
+                    result["errors"] = [
+                        tr(
+                            "{reason} Nothing was written, please check again.",
+                            reason=reason,
+                        )
+                    ]
+                    say(f"  {result['errors'][0]}")
+                    continue
+                errors = await gateway_restore.async_apply(coordinator, plan, say)
+                after = await self._async_replan(coordinator, device, plan.device_id)
+                if after is None or after.errors:
+                    # Sent is not the same as arrived: claim nothing.
+                    result["changes"] = []
+                    errors.append(
+                        tr(
+                            "The device could not be read afterwards. "
+                            "Possibly only a part has arrived. Please check "
+                            "again."
+                        )
+                    )
+                else:
+                    errors.extend(tr("Not accepted: {c}", c=c) for c in after.changes)
+                    result["changes"] = [
+                        line for line in plan.changes if line not in after.changes
+                    ]
+                result["errors"] = errors
+                for line in errors:
+                    say(f"  {line}")
+                if not errors:
+                    say(tr("  read back and confirmed"))
+            return {"devices": results, "missing": missing}
+
+        return self._start("gateway_restore", work)
+
+    async def _async_gateway_call[T](self, call: Awaitable[T]) -> T:
+        try:
+            return await call
+        except OpusApiError as err:
+            raise JobError(tr("The gateway does not answer: {err}", err=err)) from err
+
+    async def _async_replan(
+        self,
+        coordinator: OpusGreenNetCoordinator,
+        device: gateway_restore.SavedDevice,
+        raw_id: str,
+    ) -> gateway_restore.DevicePlan | None:
+        try:
+            now = await gateway_restore.async_present_device(coordinator, raw_id)
+        except OpusApiError:
+            return None
+        if now is None:
+            return None
+        return await gateway_restore.async_plan(coordinator, device, now)
+
+    # -- direct answers --------------------------------------------------------
+
+    async def async_show(self, backup_id: str) -> dict[str, Any]:
+        """Return the names of what a Home Assistant backup holds."""
+        saved, _ = await self._async_load(backup_id)
+        return {"contents": _contents(saved), "skipped": saved.get("skipped") or []}
+
+    async def async_gateway_show(self, backup_id: str, password: str) -> dict[str, Any]:
+        """Open a gateway backup and list its devices.
+
+        Device keys stay out: only a fixed set of fields leaves this method.
+        """
+        # The gateway's own list, not Home Assistant's: a device deleted there
+        # may still be known here for a while.
+        present: dict[str, set[str]] = {}
+        # One gateway that is off must not keep the backup of another one shut.
+        unreachable: list[str] = []
+        for gateway in self.gateways():
+            if gateway["loaded"]:
+                coordinator = self._coordinator(gateway["entry_id"])
+                try:
+                    present[gateway["entry_id"]] = set(
+                        await gateway_restore.async_present_devices(coordinator)
+                    )
+                except OpusApiError:
+                    unreachable.append(gateway["entry_id"])
+
+        def show() -> dict[str, Any]:
+            backup = parse_gateway_backup(self.store.read(backup_id), password)
+            saved = gateway_restore.saved_devices(backup)
+            devices = [
+                {
+                    "id": device.device_id,
+                    "name": device.name,
+                    "location": device.location,
+                    "eep": device.eep,
+                    "parameters": len(device.parameters),
+                    "links": len(device.links["inbound"]),
+                    "present_on": [e for e, ids in present.items() if key in ids],
+                }
+                for key, device in saved.items()
+            ]
+            return {
+                "summary": gateway_engine.summary(backup),
+                "devices": devices,
+                "unreachable": unreachable,
+            }
+
+        return await self.async_executor(show)
+
+    async def async_delete(self, backup_id: str) -> None:
+        """Delete one backup file."""
+        if self.running:
+            raise JobError(tr("Nothing can be deleted while a job is running."))
+        await self.async_executor(self.store.delete, backup_id)
+
+    async def async_import(self, data: bytes) -> str:
+        """Store an uploaded backup file."""
+        return await self.async_executor(self.store.import_file, data)
+
+
+def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
+    """Name everything in a Home Assistant backup, by kind."""
+
+    def names(key: str, *fields: str) -> list[str]:
+        found = []
+        for item in backup.get(key) or []:
+            values = (item.get(name) for name in fields)
+            found.append(str(next((v for v in values if v), "?")))
+        return sorted(found, key=str.casefold)
+
+    configs = [
+        {**c, "name": c["config"].get("alias") or c["config"].get("name")}
+        for c in backup.get("configs") or []
+    ]
+    kinds = {
+        "automation": tr("Automations"),
+        "script": tr("Scripts"),
+        "scene": tr("Scenes"),
+    }
+    result = {
+        "Gateways": names("gateways", "title"),
+        tr("Devices"): names("devices", "name_by_user", "name"),
+        tr("Entities"): names("entities", "entity_id"),
+        tr("Floors"): names("floors", "name"),
+        tr("Areas"): names("areas", "name"),
+        "Labels": names("labels", "name"),
+        tr("Helpers"): names("entry_helpers", "title")
+        + names("storage_helpers", "entity_id"),
+        **{
+            title: sorted(
+                str(c["name"] or c["entity_id"]) for c in configs if c["kind"] == kind
+            )
+            for kind, title in kinds.items()
+        },
+        "Blueprints": names("blueprints", "path"),
+        "Dashboards": [
+            d.get("title") or d.get("url_path") or tr("Overview")
+            for d in backup.get("dashboards") or []
+        ],
+    }
+    return {title: items for title, items in result.items() if items}
+
+
+def _hand_over(loop: asyncio.AbstractEventLoop, say: Say, text: str) -> None:
+    """Pass one piece of output from the worker thread to Home Assistant."""
+    loop.call_soon_threadsafe(say, text)

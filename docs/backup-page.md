@@ -1,0 +1,122 @@
+# Backup page (prototype)
+
+Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
+saves and restores what Home Assistant and the gateway keep about your devices,
+without a separate program and without an access token.
+
+The page follows the language in the user's Home Assistant profile: German for
+German users, English for everyone else. That includes messages, warnings and the
+log. Notes saved inside a backup stay in the language they were written in.
+
+The entry is shown only while **write access to device settings** is enabled for
+at least one gateway (Settings > Devices & services > Opus GreenNet Bridge >
+Configure). It appears and disappears right away, without a restart. A gateway
+set up before that option existed counts as enabled. Hiding the page is no
+protection of its own: its commands always need an administrator.
+
+- **Save**: gateway entry, devices, entities, floors, areas and labels, and
+  optionally helpers, automations/scripts/scenes (with blueprints) and
+  dashboards. Each optional part can be left out. The page shows what a backup
+  holds.
+- **Compare**: what changed since a backup. Changes nothing.
+- **Check, then restore**: a restore only runs within 15 minutes after its own
+  check: same administrator, same file, same options. The check is repeated right
+  before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
+- **Save the gateway**: names, rooms, profiles, parameters, link tables and
+  device keys, read only.
+- **Write back to the gateway**: name, parameters and link tables of chosen
+  devices, after a check.
+
+The start page shows the state, one card per kind of backup and the list of
+backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
+through the steps. The help button explains the rest in a few sentences.
+
+## Restoring the Home Assistant backup
+
+**Check** counts what would change and lists what the automations,
+scripts, scenes and dashboards to be written will run, including embedded web
+pages. Read that list before you restore a
+file you did not create yourself. It is a list of names to look at, not a
+security check. With **Overwrite what exists**, existing helpers, their options and changed blueprints are set back
+as well.
+
+After a gateway was added again, its devices have new internal IDs. Existing
+automations and dashboards that still name an ID that is gone are pointed to the
+new device, and the check lists each one with old and new name. An ID that still
+exists is never replaced.
+
+Some blueprints are left to you, with a notice: those without content in the
+backup (nothing is downloaded, the notice names the source) and those that read
+other files, secrets or environment variables.
+
+## A device was deleted on the gateway
+
+The gateway cannot create a device from a backup. The order is:
+
+1. Learn the device in again (learn mode of the gateway).
+2. Open the gateway backup, press **It is learned in**, which selects the
+   device, then **Check** (only reads).
+3. **Write back**.
+4. Check and restore the Home Assistant backup for areas, helpers and
+   automations.
+
+Rules for writing back:
+
+- Write access to device settings has to be on, and only what the last check
+  (at most 15 minutes old) showed is written. Each device is compared once more
+  right before; if anything moved, nothing is written to it.
+- Every request is sent once and read back. What did not arrive is reported.
+- Parameters are written only if the device reports them and its catalog allows
+  the value. Link tables are merged: present links stay exactly as they are,
+  saved links are added, and the link to the gateway of the backup is never
+  copied. A saved link with unknown fields, or one that is present with other
+  values, is left to you.
+- Another profile under the same device ID stops the device. A replacement
+  device has another ID and is not covered.
+- Room, heating calendar and repeater mode are not written.
+
+Tested against the simulated gateway only. That firmware 1.21.x accepts
+`POST /devices/{id}` with just a name and `PUT /devices/{id}/linkTables` with
+the entries as read has not been verified on hardware.
+
+## When something goes wrong
+
+- A damaged or altered file is refused on upload. One already in the folder is
+  listed with its error, the other backups stay usable.
+- A saved helper is created only if Home Assistant lists its integration as a
+  helper. The check already names any other integration, or one that is not
+  installed. Its entry is left out, the rest is restored.
+- Power or network loss during a write or restore: check again and run it once
+  more. What already arrived is left alone, the rest is completed.
+- A gateway that does not answer is named as such. Its devices are not reported
+  as missing.
+- With several gateways each saved gateway is matched to its own counterpart. A
+  gateway that is not set up is left out with a notice.
+
+## Deleting the gateway
+
+| Situation | Page |
+|---|---|
+| Gateway deleted | gone, the backups stay |
+| Gateway added again | still gone: a new entry starts without write access |
+| Write access enabled again | back at once, with all backups |
+
+A restore needs a connected gateway anyway, so the gap only affects looking at
+and downloading backups. The files stay in the configuration folder.
+
+## Files and protection
+
+Backups are in `<config>/opus_greennet_backups`, readable by the owner only. An
+update or removal of the integration does not touch them, and a full Home
+Assistant backup includes them.
+
+- `ha-*.json` is not encrypted. It holds automations and dashboards as they
+  are, including anything secret written into them.
+- `gateway-*.ogwp` holds device keys and is encrypted with a password of at
+  least 12 characters (scrypt, AES-256-GCM). The password is not stored. Without
+  it the content is lost.
+
+Without HTTPS the password crosses the network unencrypted between browser and
+Home Assistant; the page says so. No additional ports or firewall rules are
+needed: the browser talks to Home Assistant, and Home Assistant uses its existing
+connection to the gateway.

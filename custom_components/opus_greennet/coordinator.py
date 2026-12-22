@@ -3580,12 +3580,51 @@ class OpusGreenNetCoordinator:
         )
         return {"keyOverrides": protocol.key_overrides(document)}
 
-    async def async_get_device_link_tables(self, device_id: str) -> JsonObject:
-        """Read the link tables stored on a device (read only).
+    async def async_rename_gateway_device(
+        self, device_id: str, friendly_id: str
+    ) -> None:
+        """Give a device a name on the gateway; sent once, never repeated.
+
+        Only used by the gateway restore of the backup page.
+        """
+        self._require_write_access(device_id)
+        path = OpusGatewayClient.device_path(device_id)
+        body = {"device": {"friendlyId": friendly_id}}
+        await self._async_radio_request(
+            device_id,
+            lambda: self.client.async_post(path, body),
+            priority=PRIORITY_QUERY,
+            kind="device_rename",
+            values={"friendlyId": friendly_id},
+        )
+
+    async def async_set_device_link_tables(
+        self, device_id: str, tables: JsonObject
+    ) -> None:
+        """Write the link tables of a device; sent once, never repeated.
+
+        ``tables`` has to be the complete wanted table (unmasked): whether the
+        gateway replaces or extends the stored one is not documented. Only used
+        by the gateway restore of the backup page.
+        """
+        self._require_write_access(device_id)
+        path = OpusGatewayClient.device_path(device_id, "linkTables")
+        body = {"linkTables": tables}
+        await self._async_radio_request(
+            device_id,
+            lambda: self.client.async_put(path, body, timeout=RECOM_TIMEOUT),
+            priority=PRIORITY_QUERY,
+            kind="link_tables_write",
+        )
+
+    async def async_get_device_link_tables(
+        self, device_id: str, *, mask: bool = True
+    ) -> JsonObject:
+        """Read the link tables stored on a device.
 
         The wall switches a device listens to and the devices it reports to.
-        The gateway's own EURID is masked in the answer. There is deliberately
-        no write counterpart.
+        The gateway's own EURID is masked in the answer unless ``mask`` is off,
+        which only the gateway restore needs.
         """
         path = OpusGatewayClient.device_path(device_id, "linkTables")
         document = await self._async_radio_request(
@@ -3594,6 +3633,8 @@ class OpusGreenNetCoordinator:
             priority=PRIORITY_QUERY,
             kind="link_tables_read",
         )
+        if not mask:
+            return document
         masked = protocol.mask_gateway_id(document, self.eag_id)
         # mask_gateway_id keeps the type of a JSON object.
         return masked if isinstance(masked, dict) else document
