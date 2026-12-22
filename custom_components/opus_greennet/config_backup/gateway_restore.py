@@ -5,13 +5,14 @@ learned in again first. After that this module compares it with the backup and
 writes only what differs. Every write is sent once, never repeated, and read
 back afterwards.
 
-Link tables are merged, never replaced: what the device holds now stays, saved
-links are added. That is safe whether the gateway replaces or extends the
-stored table, which its documentation does not say.
+Link tables are merged, never replaced: what the device holds now stays exactly
+as it is, saved links are added. That is safe whether the gateway replaces or
+extends the stored table, which its documentation does not say.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -21,12 +22,19 @@ from homeassistant.exceptions import HomeAssistantError
 from ..api import OpusApiError, OpusGatewayClient
 from ..coordinator import OpusGreenNetCoordinator
 from ..protocol import MASKED_GATEWAY_ID
-from .gateway_engine import device_id, is_actuator
+from .gateway_engine import DEVICE_ID_RE, device_id, is_actuator
 
 type Say = Callable[[str], None]
 type Link = dict[str, Any]
 
 SIDES = ("inbound", "outbound")
+EEP_RE = re.compile(r"[0-9A-F]{2}-[0-9A-F]{2}-[0-9A-F]{2}", re.IGNORECASE)
+# Fields of a link and of its parameters that are written, and those that only
+# explain a value. A link with any other field is left to the user.
+LINK_FIELDS = frozenset({"deviceId", "eep", "channel", "parameters"})
+LINK_NOTES = frozenset({"friendlyId"})
+LINK_PARAMETER_FIELDS = frozenset({"key", "value"})
+LINK_PARAMETER_NOTES = frozenset({"description", "meaning", "unit"})
 # Names for the page; any other setting is shown with its own key.
 PARAMETER_NAMES = {
     "dimmerMode": "Dimmverfahren",
@@ -169,8 +177,10 @@ def _link_parameters(link: Link) -> dict[str, Any]:
     return {str(p.get("key")): p.get("value") for p in _objects(link.get("parameters"))}
 
 
-def _link_identity(link: Link) -> tuple[Any, ...]:
+def _link_identity(link: Any) -> tuple[Any, ...] | None:
     """Tell links apart: a wall switch may be linked once per rocker."""
+    if not isinstance(link, dict) or not isinstance(link.get("deviceId"), str):
+        return None
     return (
         link["deviceId"].casefold(),
         link.get("eep"),
@@ -179,24 +189,76 @@ def _link_identity(link: Link) -> tuple[Any, ...]:
     )
 
 
+def _clean_link(link: Link) -> Link | None:
+    """Return a saved link with checked fields only, None if it is unusual."""
+    parameters = link.get("parameters", [])
+    if (
+        link.keys() - LINK_FIELDS - LINK_NOTES
+        or not DEVICE_ID_RE.fullmatch(link["deviceId"])
+        or not isinstance(link.get("eep"), str)
+        or not EEP_RE.fullmatch(link["eep"])
+        or not isinstance(link.get("channel", 0), (int, str))
+        or not isinstance(parameters, list)
+    ):
+        return None
+    for entry in parameters:
+        if (
+            not isinstance(entry, dict)
+            or entry.keys() - LINK_PARAMETER_FIELDS - LINK_PARAMETER_NOTES
+            or not isinstance(entry.get("key"), str)
+            or not isinstance(entry.get("value"), (str, int, float))
+        ):
+            return None
+    clean: Link = {
+        key: link[key] for key in ("deviceId", "eep", "channel") if key in link
+    }
+    if "parameters" in link:
+        clean["parameters"] = [
+            {"key": entry["key"], "value": entry["value"]} for entry in parameters
+        ]
+    return clean
+
+
+def _describe_link(link: Link) -> str:
+    """Name everything that is written for a link."""
+    parts = [str(link["eep"])]
+    if "channel" in link:
+        parts.append(f"Kanal {link['channel']}")
+    parts.extend(
+        f"Wippe {value}" if key == "rocker" else f"{key} = {value}"
+        for key, value in _link_parameters(link).items()
+    )
+    return f"{link['deviceId']} ({', '.join(parts)})"
+
+
 def merge_links(
-    current: Iterable[Link], saved: Iterable[Link]
-) -> tuple[list[Link], list[str]]:
-    """Add saved links to the current ones; return them and what changed."""
-    merged = {_link_identity(link): link for link in current}
+    current: Iterable[Any], saved: Iterable[Link]
+) -> tuple[list[Any], list[str], list[str]]:
+    """Add saved links to the current ones, which stay as they are.
+
+    Returns the links, what was added and what is left to the user.
+    """
+    merged = list(current)
     changes: list[str] = []
+    manual: list[str] = []
     for link in saved:
-        identity = _link_identity(link)
-        known = merged.get(identity)
-        if known is not None and _link_parameters(known) == _link_parameters(link):
+        same = [m for m in merged if _link_identity(m) == _link_identity(link)]
+        if any(_link_parameters(m) == _link_parameters(link) for m in same):
             continue
-        merged[identity] = link
-        rocker = identity[3]
-        changes.append(
-            f"{link['deviceId']}{f' (Wippe {rocker})' if rocker else ''} "
-            + ("ergänzen" if known is None else "ändern")
-        )
-    return list(merged.values()), changes
+        if (clean := _clean_link(link)) is None:
+            manual.append(
+                f"{link['deviceId']} enthält unbekannte Angaben, bitte von Hand "
+                "verknüpfen."
+            )
+        elif same:
+            manual.append(
+                f"{_describe_link(clean)} ist schon mit anderen Werten verknüpft, "
+                "bitte von Hand prüfen."
+            )
+        else:
+            merged.append(clean)
+            changes.append(f"{_describe_link(clean)} ergänzen")
+    return merged, changes, manual
 
 
 def _is_number(value: Any) -> bool:
@@ -310,16 +372,21 @@ async def _plan_links(
     except (HomeAssistantError, OpusApiError) as err:
         plan.errors.append(f"Verknüpfungen nicht lesbar: {err}")
         return
-    if not isinstance(document.get("linkTables"), dict):
+    block: Any = document.get("linkTables")
+    if not isinstance(block, dict) or not all(
+        isinstance(block.get(side, []), list) for side in SIDES
+    ):
         # Unreadable is not the same as empty: never write over it.
         plan.errors.append("Verknüpfungen nicht lesbar: unerwartete Antwort.")
         return
-    current = _links(document)
+    # As the device holds them, nothing left out.
+    current: dict[str, list[Any]] = {side: block.get(side, []) for side in SIDES}
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, ("Taster/Sensor", "Empfänger"), strict=True):
-        tables[side], changes = merge_links(current[side], saved.links[side])
+        tables[side], changes, manual = merge_links(current[side], saved.links[side])
         plan.changes.extend(f"{title} {line}" for line in changes)
+        plan.manual.extend(f"{title} {line}" for line in manual)
         changed = changed or bool(changes)
     if changed:
         plan.tables = tables

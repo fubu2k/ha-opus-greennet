@@ -9,6 +9,7 @@ import socket
 import stat
 from argparse import Namespace
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -43,10 +44,13 @@ from custom_components.opus_greennet.config_backup import (
     store,
 )
 from custom_components.opus_greennet.config_backup.client import InternalClient
+from custom_components.opus_greennet.config_backup.gateway_restore import merge_links
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
 from custom_components.opus_greennet.config_backup.manager import (
+    CHECK_SECONDS,
     BackupManager,
     JobError,
+    _load_yaml,
 )
 from custom_components.opus_greennet.config_backup.store import (
     BackupFileError,
@@ -263,6 +267,13 @@ async def test_page_follows_the_write_access(
     assert async_panel_exists(hass, PANEL_URL_PATH)
 
 
+def _last(manager: BackupManager) -> str:
+    """The ID of the last job, which a restore has to name as its check."""
+    assert manager.job is not None
+    job_id: str = manager.job["id"]
+    return job_id
+
+
 async def _finish(manager: BackupManager) -> dict[str, Any]:
     async with asyncio.timeout(20):
         while manager.running:
@@ -315,7 +326,9 @@ async def test_backup_delete_gateway_and_restore(
     backup_id = job["result"]["backup_id"]
 
     with pytest.raises(JobError, match="zuerst prüfen"):
-        manager.async_restore(admin, backup_id, apply=True, overwrite=False)
+        manager.async_restore(
+            admin, backup_id, apply=True, overwrite=False, check_id=_last(manager)
+        )
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -325,7 +338,9 @@ async def test_backup_delete_gateway_and_restore(
     manager.async_restore(admin, backup_id, apply=False, overwrite=False)
     assert (await _finish(manager))["result"]["manual"]
     with pytest.raises(JobError, match="nicht verbunden"):
-        manager.async_restore(admin, backup_id, apply=True, overwrite=False)
+        manager.async_restore(
+            admin, backup_id, apply=True, overwrite=False, check_id=_last(manager)
+        )
 
     # Home Assistant remembers removed entities; a fresh one proves the restore.
     registry.deleted_entities.clear()
@@ -335,8 +350,12 @@ async def test_backup_delete_gateway_and_restore(
     assert (await _finish(manager))["result"]["counts"]["Entitäten umbenannt"] == 1
     assert "switch.werkbank" not in registry.entities
     with pytest.raises(JobError, match="zuerst prüfen"):
-        manager.async_restore(admin, backup_id, apply=True, overwrite=True)
-    manager.async_restore(admin, backup_id, apply=True, overwrite=False)
+        manager.async_restore(
+            admin, backup_id, apply=True, overwrite=True, check_id=_last(manager)
+        )
+    manager.async_restore(
+        admin, backup_id, apply=True, overwrite=False, check_id=_last(manager)
+    )
     job = await _finish(manager)
     assert job["state"] == "done" and not job["result"]["errors"], job
     restored = registry.entities["switch.werkbank"]
@@ -432,7 +451,9 @@ async def test_core_and_custom_helpers_come_back(
     await hass.async_block_till_done()
     assert helpers() == {}
     for apply in (False, True):
-        manager.async_restore(admin, backup_id, apply=apply, overwrite=False)
+        manager.async_restore(
+            admin, backup_id, apply=apply, overwrite=False, check_id=_last(manager)
+        )
         job = await _finish(manager)
         assert job["state"] == "done" and not job["result"]["errors"], job
         assert job["result"]["counts"]["Helfer angelegt"] == 3
@@ -448,7 +469,13 @@ async def test_core_and_custom_helpers_come_back(
     await hass.async_block_till_done()
     for overwrite in (False, True):
         for apply in (False, True):
-            manager.async_restore(admin, backup_id, apply=apply, overwrite=overwrite)
+            manager.async_restore(
+                admin,
+                backup_id,
+                apply=apply,
+                overwrite=overwrite,
+                check_id=_last(manager),
+            )
             job = await _finish(manager)
             assert job["state"] == "done" and not job["result"]["errors"], job
         await hass.async_block_till_done()
@@ -479,7 +506,13 @@ async def test_a_changed_blueprint_comes_back_with_overwrite(
     file.write_text(original.replace("name: Test", "name: Anders"))
     for overwrite in (False, True):
         for apply in (False, True):
-            manager.async_restore(admin, backup_id, apply=apply, overwrite=overwrite)
+            manager.async_restore(
+                admin,
+                backup_id,
+                apply=apply,
+                overwrite=overwrite,
+                check_id=_last(manager),
+            )
             job = await _finish(manager)
             assert job["state"] == "done" and not job["result"]["errors"], job
         await hass.async_block_till_done()
@@ -558,8 +591,70 @@ async def test_restore_refuses_a_file_changed_after_the_check(
     job = await _finish(manager)
     assert job["state"] == "done", job["error"]
     manager.store.path(backup_id).write_text(json.dumps({**MINIMAL, "x": 1}))
-    manager.async_restore(admin, backup_id, apply=True, overwrite=False)
+    manager.async_restore(
+        admin, backup_id, apply=True, overwrite=False, check_id=_last(manager)
+    )
     assert "geändert" in (await _finish(manager))["error"]
+
+
+async def test_restore_needs_its_own_fresh_check(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another check, another user, an old check and a changed state all stop it."""
+    await setup_bridge(hass, gateway)
+    other = await hass.auth.async_create_user("Zweiter", group_ids=["system-admin"])
+    manager = BackupManager(hass)
+    area = {"area_id": "werkstatt", "name": "Werkstatt"}
+    data = json.dumps({**MINIMAL, "areas": [area]}).encode()
+    backup_id = await manager.async_import(data)
+    options: Any = {"apply": True, "overwrite": False}
+
+    async def check() -> str:
+        manager.async_restore(admin, backup_id, apply=False, overwrite=False)
+        job = await _finish(manager)
+        assert job["result"]["counts"] == {"Bereiche angelegt": 1}, job
+        return _last(manager)
+
+    check_id = await check()
+    for user, named in ((admin, None), (admin, "andere"), (other, check_id)):
+        with pytest.raises(JobError, match="zuerst prüfen"):
+            manager.async_restore(user, backup_id, check_id=named, **options)
+    checked = manager._checked
+    assert checked is not None
+    old = replace(checked, time=checked.time - CHECK_SECONDS - 1)
+    monkeypatch.setattr(manager, "_checked", old)
+    with pytest.raises(JobError, match="zuerst prüfen"):
+        manager.async_restore(admin, backup_id, check_id=check_id, **options)
+
+    check_id = await check()
+    areas = ar.async_get(hass)
+    created = areas.async_create("Werkstatt")
+    manager.async_restore(admin, backup_id, check_id=check_id, **options)
+    assert "hat sich seit dem Prüfen" in (await _finish(manager))["error"]
+    areas.async_delete(created.id)
+
+    check_id = await check()
+    manager.async_restore(admin, backup_id, check_id=check_id, **options)
+    job = await _finish(manager)
+    assert job["state"] == "done" and not job["result"]["errors"], job
+    assert areas.async_get_area_by_name("Werkstatt") is not None
+
+
+def test_a_blueprint_is_parsed_without_opening_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tags that name a file or a secret stay unread."""
+    monkeypatch.setattr("builtins.open", AsyncMock(side_effect=AssertionError))
+    parsed = _load_yaml("a: !include /etc/passwd\nb: !secret x\nc: !input d\n")
+    assert ha_engine.unread_tags(parsed) == {"!include", "!secret"}
+    assert parsed["c"].name == "d"
+    hidden = "%TAG !e! !\n---\na: !e!include x\nb: !<!secret> y\n"
+    assert ha_engine.unread_tags(_load_yaml(hidden)) == {"!include", "!secret"}
+    assert _load_yaml("a: !!python/name:os.system") is None
+    assert _load_yaml("a: [") is None
 
 
 async def test_gateway_backup_is_encrypted_and_only_reads(
@@ -671,7 +766,9 @@ async def test_check_and_restore_refuse_a_file_with_another_command(
     manager.async_restore(admin, backup_id, apply=False, overwrite=False)
     assert "storage_helpers" in (await _finish(manager))["error"]
     with pytest.raises(JobError, match="zuerst prüfen"):
-        manager.async_restore(admin, backup_id, apply=True, overwrite=False)
+        manager.async_restore(
+            admin, backup_id, apply=True, overwrite=False, check_id=_last(manager)
+        )
     assert await hass.auth.async_get_users() == users
 
 
@@ -701,7 +798,13 @@ async def test_every_kind_of_helper_comes_back(
 
     async def restore(overwrite: bool) -> dict[str, int]:
         for apply in (False, True):
-            manager.async_restore(admin, backup_id, apply=apply, overwrite=overwrite)
+            manager.async_restore(
+                admin,
+                backup_id,
+                apply=apply,
+                overwrite=overwrite,
+                check_id=_last(manager),
+            )
             job = await _finish(manager)
             assert job["state"] == "done" and not job["result"]["errors"], job
         counts: dict[str, int] = job["result"]["counts"]
@@ -762,6 +865,49 @@ LINK = {
     "parameters": [{"key": "rocker", "value": "A0AI"}],
 }
 NEW_LINK = {**LINK, "deviceId": "FEF00002"}
+
+
+def _with(link: dict[str, Any], **parameters: Any) -> dict[str, Any]:
+    rows = [{"key": key, "value": value} for key, value in parameters.items()]
+    return {**link, "parameters": rows}
+
+
+def test_present_links_stay_exactly_as_they_are() -> None:
+    """Doubled and odd entries are kept, another value is never changed."""
+    present = [LINK, LINK, "seltsam", {"deviceId": 5}]
+    saved = [LINK, _with(LINK, rocker="A0AI", centralOn=True), NEW_LINK]
+    merged, changes, manual = merge_links(present, saved)
+    assert merged == [*present, NEW_LINK]
+    assert changes == ["FEF00002 (F6-02-01, Wippe A0AI) ergänzen"]
+    assert len(manual) == 1 and "centralOn = True" in manual[0]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"deviceId": "FEF00001/x"},
+        {"eep": "beliebig"},
+        {"eep": None},
+        {"channel": [1]},
+        {"command": "x"},
+        {"parameters": "x"},
+        {"parameters": [{"key": "a", "value": {"b": 1}}]},
+        {"parameters": [{"key": "a", "value": 1, "c": 2}]},
+    ],
+)
+def test_unusual_saved_links_are_not_written(change: dict[str, Any]) -> None:
+    """Only links with known fields and values reach the gateway."""
+    merged, changes, manual = merge_links([], [{**LINK, **change}])
+    assert (merged, changes, len(manual)) == ([], [], 1)
+
+
+def test_a_saved_link_is_written_without_its_explanations() -> None:
+    """Everything that is written is named, explanations are left out."""
+    noted = {**LINK["parameters"][0], "meaning": "x", "description": "y"}
+    link = {**LINK, "channel": 1, "friendlyId": "Taster", "parameters": [noted]}
+    merged, changes, _ = merge_links([], [link])
+    assert merged == [{**LINK, "channel": 1}]
+    assert changes == ["FEF00001 (F6-02-01, Kanal 1, Wippe A0AI) ergänzen"]
 
 
 def _saved_state(eurid: str) -> dict[str, Any]:
@@ -848,7 +994,7 @@ async def test_gateway_restore_after_learning_in_again(
     assert plan["changes"] == [
         "Name: Neues Gerät → Rollo Süd",
         "Laufzeit: 12.0 → 25.5",
-        "Taster/Sensor FEF00001 (Wippe A0AI) ergänzen",
+        "Taster/Sensor FEF00001 (F6-02-01, Wippe A0AI) ergänzen",
     ]
     assert len(plan["manual"]) == 2 and not plan["errors"]
     assert DEVICE_KEY not in json.dumps(job)
@@ -1027,7 +1173,9 @@ async def test_two_gateways_keep_their_own_settings(
         for entity_id in names:
             registry.async_update_entity(entity_id, name=None)
         for apply in (False, True):
-            manager.async_restore(admin, backup_id, apply=apply, overwrite=False)
+            manager.async_restore(
+                admin, backup_id, apply=apply, overwrite=False, check_id=_last(manager)
+            )
             job = await _finish(manager)
             assert job["state"] == "done" and job["result"]["manual"] == [], job
         assert {e: registry.entities[e].name for e in names} == names

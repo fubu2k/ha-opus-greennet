@@ -8,18 +8,19 @@ import json
 import logging
 from argparse import Namespace
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import Any
 from uuid import uuid4
 
+import yaml  # type: ignore[import-untyped]
 from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.util.yaml import parse_yaml
+from homeassistant.util.yaml import Input
 
 from ..api import OpusApiError
 from ..const import DOMAIN
@@ -41,8 +42,8 @@ _LOGGER = logging.getLogger(__name__)
 
 MAX_LINES = 10_000
 NOTIFY_SECONDS = 0.2
-# A gateway check is only good for writing this long.
-GATEWAY_CHECK_SECONDS = 900
+# A check is only good for writing this long.
+CHECK_SECONDS = 900
 RADIO_PATHS: dict[str, Callable[..., Awaitable[Any]]] = {
     "configuration": OpusGreenNetCoordinator.async_get_device_configuration,
     "linkTables": OpusGreenNetCoordinator.async_get_device_link_tables,
@@ -60,6 +61,19 @@ type GatewayCheck = tuple[
     list[tuple[gateway_restore.SavedDevice, gateway_restore.DevicePlan]],
     list[str],  # chosen devices that are missing on the gateway
 ]
+
+
+@dataclass(frozen=True)
+class RestoreCheck:
+    """What a check covered and what it showed."""
+
+    job_id: str
+    user_id: str
+    backup_id: str
+    overwrite: bool
+    digest: str
+    time: float
+    plan: tuple[Any, ...]
 
 
 class JobError(Exception):
@@ -91,11 +105,33 @@ class _GatewayReader:
             raise gateway_engine.GatewayError(f"{path}: {err}") from err
 
 
+class _BlueprintLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
+    """Reads a blueprint without following it.
+
+    Home Assistant's own loader opens the files that ``!include`` or
+    ``!secret`` name, and a blueprint can come from a backup file.
+    """
+
+
+def _input(loader: Any, node: Any) -> Input:
+    return Input(loader.construct_scalar(node))
+
+
+def _unread(_: Any, suffix: str, node: Any) -> ha_engine.UnreadTag:
+    # Lists and mappings may nest themselves many times over: name them only.
+    value = node.value if isinstance(node.value, str) else "…"
+    return ha_engine.UnreadTag(f"!{suffix}", value)
+
+
+_BlueprintLoader.add_constructor("!input", _input)
+_BlueprintLoader.add_multi_constructor("!", _unread)
+
+
 def _load_yaml(text: str) -> Any:
-    """Parse YAML like Home Assistant does, or return None."""
+    """Parse the YAML of a blueprint, or return None."""
     try:
-        return parse_yaml(text)
-    except HomeAssistantError, RecursionError:
+        return yaml.load(text, Loader=_BlueprintLoader)  # noqa: S506
+    except yaml.YAMLError, ValueError, RecursionError:
         return None
 
 
@@ -110,8 +146,7 @@ class BackupManager:
         self._task: asyncio.Task[None] | None = None
         self._listeners: set[Callable[[], None]] = set()
         self._notify_handle: asyncio.TimerHandle | None = None
-        # What the last check covered: (backup ID, content hash, overwrite).
-        self._checked: tuple[str, str, bool] | None = None
+        self._checked: RestoreCheck | None = None
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
 
@@ -304,16 +339,28 @@ class BackupManager:
 
     @callback
     def async_restore(
-        self, user: User, backup_id: str, *, apply: bool, overwrite: bool
+        self,
+        user: User,
+        backup_id: str,
+        *,
+        apply: bool,
+        overwrite: bool,
+        check_id: str | None = None,
     ) -> str:
         """Check (dry run) or run a restore.
 
-        A restore only runs right after a check of the same file with the same
-        options, so nobody applies changes they could not see before.
+        A restore only runs right after the check it names, by the same user
+        and with the same file and options. The check is repeated first: if it
+        shows anything else now, nothing is changed.
         """
         client: Any = InternalClient(self.hass, user)
         checked = self._checked
-        if apply and (checked is None or checked[0::2] != (backup_id, overwrite)):
+        if apply and (
+            checked is None
+            or (checked.job_id, checked.user_id, checked.backup_id, checked.overwrite)
+            != (check_id, user.id, backup_id, overwrite)
+            or monotonic() - checked.time > CHECK_SECONDS
+        ):
             raise JobError("Bitte zuerst prüfen, dann wiederherstellen.")
         if apply and not any(gateway["loaded"] for gateway in self.gateways()):
             raise JobError(
@@ -323,24 +370,45 @@ class BackupManager:
         async def work(say: Say) -> JobResult:
             self._checked = None
             saved, digest = await self._async_load(backup_id)
-            if apply and (checked is None or checked[1] != digest):
-                raise JobError(
-                    "Die Sicherung wurde seit dem Prüfen geändert. Bitte neu prüfen."
+
+            async def run(apply: bool, say: Say) -> ha_engine.Report:
+                restorer = ha_engine.Restorer(
+                    client,
+                    saved,
+                    self._engine_args(apply=apply, overwrite=overwrite, only=None),
                 )
-            restorer = ha_engine.Restorer(
-                client,
-                saved,
-                self._engine_args(apply=apply, overwrite=overwrite, only=None),
-            )
-            report = restorer.report
-            await self._async_engine(say, restorer.run)
+                await self._async_engine(say, restorer.run)
+                return restorer.report
+
+            if apply:
+                if checked is None or checked.digest != digest:
+                    raise JobError(
+                        "Die Sicherung wurde seit dem Prüfen geändert. "
+                        "Bitte neu prüfen."
+                    )
+                if (await run(False, lambda _: None)).plan != checked.plan:
+                    raise JobError(
+                        "Home Assistant hat sich seit dem Prüfen geändert. Es wurde "
+                        "nichts geschrieben, bitte neu prüfen."
+                    )
+            report = await run(apply, say)
             if not apply:
-                self._checked = (backup_id, digest, overwrite)
+                assert self.job is not None
+                self._checked = RestoreCheck(
+                    job_id=self.job["id"],
+                    user_id=user.id,
+                    backup_id=backup_id,
+                    overwrite=overwrite,
+                    digest=digest,
+                    time=monotonic(),
+                    plan=report.plan,
+                )
             return {
                 "counts": report.counts,
                 "manual": report.manual,
                 "errors": report.errors,
                 "actions": sorted(report.actions),
+                "references": report.references,
                 "overwrite": overwrite,
             }
 
@@ -445,7 +513,7 @@ class BackupManager:
         if (
             check is None
             or check[0] != check_id
-            or monotonic() - check[2] > GATEWAY_CHECK_SECONDS
+            or monotonic() - check[2] > CHECK_SECONDS
         ):
             raise JobError("Bitte zuerst prüfen, dann zurückschreiben.")
         _, entry_id, _, planned, missing = check

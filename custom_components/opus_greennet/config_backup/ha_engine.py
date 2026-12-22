@@ -51,6 +51,8 @@ STORAGE_HELPER_DOMAINS = (
     "schedule",
 )
 CONFIG_KINDS = ("script", "scene", "automation")
+# "perform_action" is what a dashboard button calls.
+ACTION_KEYS = ("action", "service", "service_template", "perform_action")
 # Registry platform of the entities each kind creates.
 CONFIG_KIND_PLATFORM = {
     "automation": "automation",
@@ -219,7 +221,7 @@ def custom_title(gateway: dict[str, Any]) -> str | None:
     """Return a gateway title the user chose, None for the generated one.
 
     The integration names a new entry after the gateway ID (the whole ID or
-    its last four characters, e.g. "Opus GreenNet (5569)"); such a title
+    its last four characters, e.g. "Opus GreenNet (C3D4)"); such a title
     belongs to the old gateway and is not carried over to a new one.
     """
     title = gateway.get("title")
@@ -257,6 +259,8 @@ class Maps:
     floors: dict[str, str] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     categories: dict[str, str] = field(default_factory=dict)
+    # Registry IDs that were found and replaced.
+    used: set[str] = field(default_factory=set)
 
     def area(self, value: str | None) -> str | None:
         """Map an area ID."""
@@ -274,11 +278,15 @@ class Maps:
         """Map an entity ID."""
         return self.entity_ids.get(entity_id, entity_id)
 
+    def _hex_id(self, match: re.Match[str]) -> str:
+        old = match.group(1)
+        if old in self.hex_ids:
+            self.used.add(old)
+        return self.hex_ids.get(old, old)
+
     def _string(self, text: str) -> str:
         if self.hex_ids:
-            text = HEX_ID_RE.sub(
-                lambda m: self.hex_ids.get(m.group(1), m.group(1)), text
-            )
+            text = HEX_ID_RE.sub(self._hex_id, text)
         if self.entity_ids:
             text = ENTITY_ID_RE.sub(
                 lambda m: self.entity_ids.get(m.group(1), m.group(1)), text
@@ -330,6 +338,14 @@ class Report:
         self.errors: list[str] = []
         # What the automations, scripts and scenes to be written will do.
         self.actions: set[str] = set()
+        # Which existing automations and dashboards get pointed to what.
+        self.references: list[str] = []
+        self.steps: list[str] = []
+
+    @property
+    def plan(self) -> tuple[Any, ...]:
+        """What the run would do, for comparing two dry runs."""
+        return (self.steps, self.actions, self.references)
 
     def step(self, title: str) -> None:
         """Print a section header."""
@@ -340,6 +356,7 @@ class Report:
         prefix = "[Trockenlauf] würde" if self.dry_run else "  ->"
         say(f"{prefix} {text}")
         self.counts[kind] = self.counts.get(kind, 0) + 1
+        self.steps.append(f"{kind}: {text}")
 
     def undo(self, kind: str) -> None:
         """Take back a change that was recorded and then failed."""
@@ -380,6 +397,10 @@ class Report:
         if self.actions:
             say("\n   Die Inhalte aus der Sicherung führen aus:")
             for line in sorted(self.actions):
+                say(f"   - {line}")
+        if self.references:
+            say("\n   Vorhandenes zeigt danach auf andere Geräte oder Entitäten:")
+            for line in self.references:
                 say(f"   - {line}")
         if self.manual:
             say(f"\n   Von Hand zu erledigen ({len(self.manual)}):")
@@ -738,18 +759,27 @@ def registry_record(entry: dict[str, Any]) -> dict[str, Any]:
     return {key: entry.get(key) for key in keep if key in entry}
 
 
+def valid_blueprint_path(domain: str, path: str) -> bool:
+    """Whether domain and path, taken as text, name a file in the folder."""
+    return (
+        domain in BLUEPRINT_DOMAINS
+        and bool(path)
+        and "\0" not in path
+        and not any(
+            parts.anchor or ".." in parts.parts
+            for parts in (PurePosixPath(path), PureWindowsPath(path))
+        )
+    )
+
+
 def blueprint_file(config_dir: str, domain: str, path: str) -> Path | None:
     """Return the file of one blueprint, or None for a path that leaves its folder.
 
     Domain and path come from Home Assistant or a file. They are checked as text
     first: resolving "\\\\host\\share" on Windows would already contact that host.
     """
-    if domain not in BLUEPRINT_DOMAINS:
+    if not valid_blueprint_path(domain, path):
         return None
-    for flavour in (PurePosixPath, PureWindowsPath):
-        parts = flavour(path)
-        if parts.anchor or ".." in parts.parts:
-            return None
     base = (Path(config_dir) / "blueprints" / domain).resolve()
     file = (base / path).resolve()
     # A link below the folder could still point out of it.
@@ -768,6 +798,38 @@ def read_blueprint(config_dir: str, domain: str, path: str) -> str | None:
         return None
 
 
+@dataclass(frozen=True)
+class UnreadTag:
+    """A YAML tag that would read a file, a secret or the environment."""
+
+    tag: str
+    value: str
+
+
+def unread_tags(config: Any, seen: set[int] | None = None) -> set[str]:
+    """Return the tags in parsed YAML that were left unread."""
+    if isinstance(config, UnreadTag):
+        return {config.tag}
+    seen = set() if seen is None else seen
+    if not isinstance(config, (dict, list)) or id(config) in seen:
+        return set()
+    seen.add(id(config))
+    items = [*config, *config.values()] if isinstance(config, dict) else config
+    return {tag for item in items for tag in unread_tags(item, seen)}
+
+
+def embedded_pages(config: Any) -> set[str]:
+    """Return the web pages a dashboard shows."""
+    if isinstance(config, list):
+        return {page for item in config for page in embedded_pages(item)}
+    if not isinstance(config, dict):
+        return set()
+    found = {page for item in config.values() for page in embedded_pages(item)}
+    if config.get("type") == "iframe":
+        found.add(f"zeigt die Webseite {config.get('url')}")
+    return found
+
+
 def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
     """Return what an automation or script does when it runs."""
     found: set[str] = set()
@@ -783,7 +845,7 @@ def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
     if not isinstance(config, dict):
         return found
     for key, value in config.items():
-        if key in ("action", "service", "service_template") and isinstance(value, str):
+        if key in ACTION_KEYS and isinstance(value, str):
             # Buttons of a notification also have an "action"; services have a dot.
             if "." in value or "{" in value:
                 found.add(value)
@@ -822,6 +884,10 @@ def same_data(old: Any, new: Any, seen: set[tuple[int, int]] | None = None) -> b
             same_data(a, b, seen) for a, b in zip(old, new, strict=True)
         )
     return type(old) is type(new) and bool(old == new)
+
+
+# Fallback for YAML that cannot be parsed here.
+UNREAD_TAG_RE = re.compile(r"!<?(?:include\w*|secret|env_var)\b")
 
 
 def yaml_actions(text: str) -> set[str]:
@@ -1176,6 +1242,9 @@ class Restorer:
         self.planned: set[str] = set()
         # Full registry entries fetched ahead, by entity ID.
         self.extended: dict[str, dict[str, Any]] = {}
+        # Name in the backup and in the target of every ID that gets replaced.
+        self.replaced: dict[str, str] = {}
+        self.kept_ids = 0
 
     # -- generic -----------------------------------------------------------
 
@@ -1186,6 +1255,46 @@ class Restorer:
     def taken(self, entity_id: str) -> bool:
         """Whether an entity ID is in use in the target."""
         return entity_id in self.snap.by_entity_id or entity_id in self.snap.states
+
+    def replace_id(
+        self, saved: dict[str, Any], current: dict[str, Any], names: tuple[Any, Any]
+    ) -> None:
+        """Point references to a saved registry ID to its counterpart.
+
+        The backup decides which ID stands for which device. An ID that still
+        exists is never replaced: a crafted file could otherwise turn working
+        automations to another device.
+        """
+        old, new = saved.get("id"), current.get("id")
+        if not old or not new or old == new:
+            return
+        if any(
+            item.get("id") == old for item in (*self.snap.devices, *self.snap.entities)
+        ):
+            self.kept_ids += 1
+            return
+        self.maps.hex_ids[old] = new
+        self.replaced[old] = f"{names[0]} (laut Sicherung) → {names[1]}"
+
+    def repair(self, label: str, current: Any) -> Any:
+        """Return existing content with dead registry IDs replaced; list them.
+
+        Entity IDs are left alone here: one that needs replacing is in use, so
+        existing content may well mean the entity that has it now.
+        """
+        maps = Maps(hex_ids=self.maps.hex_ids)
+        fixed = maps.rewrite(current)
+        self.report.references.extend(
+            f"{label}: {self.replaced[old]}" for old in sorted(maps.used)
+        )
+        return fixed
+
+    def refuse(self, text: str) -> None:
+        """Report something from the backup that is left out.
+
+        An error in the dry run would keep the rest from being restored.
+        """
+        (self.report.todo if self.dry_run else self.report.error)(text)
 
     async def ws_change(
         self, kind: str, text: str, msg_type: str, **payload: Any
@@ -1239,8 +1348,9 @@ class Restorer:
             if self.taken(wanted) and wanted not in self.planned:
                 self.report.todo(
                     f"{label}: {entity_id} kann nicht in {wanted} umbenannt werden, "
-                    "die ID ist schon vergeben. Verweise werden auf "
-                    f"{entity_id} umgeschrieben."
+                    "die ID ist schon vergeben. Was aus der Sicherung angelegt wird, "
+                    f"nutzt {entity_id}. Vorhandene Automationen und Dashboards "
+                    f"bleiben bei {wanted}, bitte prüfen."
                 )
                 self.maps.entity_ids[wanted] = entity_id
             else:
@@ -1255,8 +1365,7 @@ class Restorer:
                     entity_id = wanted
                 if self.dry_run:
                     self.planned.add(wanted)
-        if saved.get("id") and current.get("id") and saved["id"] != current["id"]:
-            self.maps.hex_ids[saved["id"]] = current["id"]
+        self.replace_id(saved, current, (wanted, entity_id))
         await self.apply_entity_settings(entity_id, current, saved)
 
     async def apply_entity_settings(
@@ -1489,8 +1598,14 @@ class Restorer:
                     "am Gateway (nicht angelernt?)."
                 )
                 continue
-            if saved["id"] != target["id"]:
-                self.maps.hex_ids[saved["id"]] = target["id"]
+            self.replace_id(
+                saved,
+                target,
+                (
+                    saved.get("name_by_user") or saved.get("name"),
+                    target.get("name_by_user") or target.get("name"),
+                ),
+            )
             changes: dict[str, Any] = {}
             area = self.maps.area(saved.get("area_id"))
             if area != target.get("area_id"):
@@ -1808,14 +1923,12 @@ class Restorer:
             self.report.error(f"Helfer übersprungen, Integrationen unlesbar: {err}")
             return []
         domains = {*listed["core"]["helper"], *listed["custom"]["helper"]}
-        # An error in the dry run would keep the rest from being restored.
-        refuse = self.report.todo if self.dry_run else self.report.error
         known: list[dict[str, Any]] = []
         for helper in saved:
             if helper["domain"] in domains:
                 known.append(helper)
                 continue
-            refuse(
+            self.refuse(
                 f"Helfer '{helper['title']}' übersprungen: Die Integration "
                 f"'{helper['domain']}' ist in diesem Home Assistant kein Helfer "
                 "oder nicht installiert."
@@ -2119,7 +2232,7 @@ class Restorer:
             target = wanted
             verb = "schreiben"
             if current is not None and not self.overwrite:
-                target = self.maps.rewrite(current)
+                target = self.repair(label, current)
                 if target == current:
                     self.report.info(
                         f"{label} weicht von der Sicherung ab. Mit "
@@ -2129,6 +2242,11 @@ class Restorer:
                 verb = "Verweise reparieren"
             elif current is not None:
                 verb = "überschreiben"
+            if target is wanted:
+                self.report.actions |= {
+                    f"{label}: {line}"
+                    for line in used_actions(wanted) | embedded_pages(wanted)
+                }
             await self.ws_change(
                 "Dashboards geschrieben",
                 f"{label} {verb}",
@@ -2142,9 +2260,15 @@ class Restorer:
 
         After a gateway was added again its devices and entities get new
         registry IDs; device triggers, conditions and actions still hold the
-        old ones. Only IDs from the backup are replaced, nothing else changes.
+        old ones. Only IDs that no longer exist are replaced.
         """
-        if not self.maps.hex_ids and not self.maps.entity_ids:
+        if self.kept_ids:
+            self.report.todo(
+                f"{self.kept_ids} Geräte oder Entitäten aus der Sicherung sind noch "
+                "unter ihrer alten internen ID vorhanden. Automationen und "
+                "Dashboards zeigen weiter dorthin."
+            )
+        if not self.maps.hex_ids:
             return
         for kind in CONFIG_KINDS:
             platform = CONFIG_KIND_PLATFORM[kind]
@@ -2160,10 +2284,10 @@ class Restorer:
                 status, current = await self.client.rest("GET", path)
                 if status != 200 or not isinstance(current, dict):
                     continue
-                fixed = self.maps.rewrite(current)
+                name = current.get("alias") or current.get("name") or key
+                fixed = self.repair(f"{kind} '{name}'", current)
                 if fixed == current:
                     continue
-                name = current.get("alias") or current.get("name") or key
                 self.report.action(
                     "Verweise repariert",
                     f"{kind} '{name}': alte Geräte-/Entitäts-IDs ersetzen",
@@ -2184,6 +2308,15 @@ class Restorer:
         available: dict[str, dict[str, Any]] = {}
         for blueprint in saved:
             domain, path = blueprint["domain"], blueprint["path"]
+            label = f"Blueprint {domain}/{path}"
+            config_dir = getattr(self.args, "config_dir", None)
+            if (
+                not valid_blueprint_path(domain, path)
+                if config_dir is None
+                else blueprint_file(config_dir, domain, path) is None
+            ):
+                self.refuse(f"{label} übersprungen: Der Pfad verlässt den Ordner.")
+                continue
             if domain not in available:
                 try:
                     available[domain] = await self.client.ws(
@@ -2197,27 +2330,14 @@ class Restorer:
                     await self.update_blueprint(blueprint)
                 continue
             content = blueprint.get("content")
-            label = f"Blueprint {domain}/{path}"
-            if content is None and blueprint.get("source_url"):
-                if self.dry_run:
-                    self.report.actions.add(f"{label} (Inhalt noch nicht geprüft)")
-                    self.report.action(
-                        "Blueprints angelegt",
-                        f"{label} von {blueprint['source_url']} importieren",
-                    )
-                    continue
-                try:
-                    imported = await self.client.ws(
-                        "blueprint/import", url=blueprint["source_url"]
-                    )
-                    content = imported.get("raw_data")
-                except HAError as err:
-                    self.report.error(f"{label}: Import fehlgeschlagen ({err})")
-                    continue
             if not content:
+                # Never fetched from here: the address comes from the file, and
+                # what it delivers would not have been part of the check.
+                source = blueprint.get("source_url")
                 self.report.todo(
                     f"{label} fehlt und der Inhalt ist nicht in der Sicherung. "
                     "Von Hand importieren, sonst bleiben Automationen damit leer."
+                    + (f" Quelle laut Sicherung: {source}" if source else "")
                 )
                 continue
             payload: dict[str, Any] = {"domain": domain, "path": path, "yaml": content}
@@ -2247,10 +2367,25 @@ class Restorer:
                 return used_actions(parsed)
         return yaml_actions(text) | {"Blueprint nur grob durchsucht, bitte ansehen"}
 
+    def blueprint_tags(self, text: str) -> set[str]:
+        """Return the tags of a blueprint that Home Assistant would follow."""
+        load = getattr(self.args, "load_yaml", None)
+        parsed = None if load is None else load(text)
+        if parsed is not None:
+            return unread_tags(parsed)
+        return set(UNREAD_TAG_RE.findall(text))
+
     async def save_blueprint(
         self, kind: str, text: str, label: str, payload: dict[str, Any]
     ) -> None:
         """Write one blueprint and note what it will run."""
+        if tags := self.blueprint_tags(payload["yaml"]):
+            self.refuse(
+                f"{label} übersprungen: Er liest mit {', '.join(sorted(tags))} "
+                "weitere Dateien, Geheimnisse oder Umgebungsvariablen. Bitte "
+                "ansehen und von Hand anlegen."
+            )
+            return
         failures = len(self.report.errors)
         await self.ws_change(kind, text, "blueprint/save", **payload)
         if len(self.report.errors) == failures:

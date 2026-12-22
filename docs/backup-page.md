@@ -15,8 +15,9 @@ protection of its own: its commands always need an administrator.
   dashboards. Each optional part can be left out. The page shows what a backup
   holds.
 - **Compare**: what changed since a backup. Changes nothing.
-- **Check, then restore**: a restore only runs right after a check of the same
-  file with the same options. It continues when the browser is closed.
+- **Check, then restore**: a restore only runs within 15 minutes after its own
+  check: same administrator, same file, same options. The check is repeated right
+  before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only.
 - **Write back to the gateway**: name, parameters and link tables of chosen
@@ -29,11 +30,21 @@ through the steps. The help button explains the rest in a few sentences.
 ## Restoring the Home Assistant backup
 
 **Prüfen** (check) counts what would change and lists what the automations,
-scripts and scenes to be written will run. Read that list before you restore a
+scripts, scenes and dashboards to be written will run, including embedded web
+pages. Read that list before you restore a
 file you did not create yourself. It is a list of names to look at, not a
 security check. With **Vorhandenes überschreiben**
 (overwrite), existing helpers, their options and changed blueprints are set back
 as well.
+
+After a gateway was added again, its devices have new internal IDs. Existing
+automations and dashboards that still name an ID that is gone are pointed to the
+new device, and the check lists each one with old and new name. An ID that still
+exists is never replaced.
+
+Some blueprints are left to you, with a notice: those without content in the
+backup (nothing is downloaded, the notice names the source) and those that read
+other files, secrets or environment variables.
 
 ## A device was deleted on the gateway
 
@@ -53,8 +64,10 @@ Rules for writing back:
   right before; if anything moved, nothing is written to it.
 - Every request is sent once and read back. What did not arrive is reported.
 - Parameters are written only if the device reports them and its catalog allows
-  the value. Link tables are merged: present links stay, saved links are added,
-  and the link to the gateway of the backup is never copied.
+  the value. Link tables are merged: present links stay exactly as they are,
+  saved links are added, and the link to the gateway of the backup is never
+  copied. A saved link with unknown fields, or one that is present with other
+  values, is left to you.
 - Another profile under the same device ID stops the device. A replacement
   device has another ID and is not covered.
 - Room, heating calendar and repeater mode are not written.

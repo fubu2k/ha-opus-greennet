@@ -128,6 +128,8 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
             raise BackupFileError(f"Die Sicherung ist unvollständig ({key}).")
     if any(c["kind"] not in ha_engine.CONFIG_KINDS for c in backup.get("configs", [])):
         raise BackupFileError("Die Sicherung ist beschädigt (configs).")
+    if not all(_valid_blueprint(b) for b in backup.get("blueprints", [])):
+        raise BackupFileError("Die Sicherung ist beschädigt (blueprints).")
     if any(
         not ha_engine.valid_storage_helper(h)
         or not isinstance(h["item"].get("id"), str)
@@ -135,6 +137,13 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
     ):
         raise BackupFileError("Die Sicherung ist beschädigt (storage_helpers).")
     return backup
+
+
+def _valid_blueprint(record: dict[str, Any]) -> bool:
+    return ha_engine.valid_blueprint_path(record["domain"], record["path"]) and all(
+        isinstance(record.get(key), (str, type(None)))
+        for key in ("content", "source_url")
+    )
 
 
 def _is_list_of(value: Any, fields: dict[str, type]) -> bool:

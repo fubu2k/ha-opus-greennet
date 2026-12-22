@@ -83,6 +83,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             msg["backup_id"],
             apply=msg["apply"],
             overwrite=msg["overwrite"],
+            check_id=msg.get("check_id"),
         )
 
     async def delete(_: Any, msg: dict[str, Any]) -> Any:
@@ -124,6 +125,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             **backup_id,
             vol.Required("apply"): bool,
             vol.Optional("overwrite", default=False): bool,
+            vol.Optional("check_id"): str,
         },
         restore,
     )

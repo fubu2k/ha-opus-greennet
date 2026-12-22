@@ -23,6 +23,7 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     config_path,
     custom_title,
     device_keys,
+    embedded_pages,
     entity_key,
     find_gateway_prefix,
     flag_change,
@@ -215,7 +216,7 @@ def test_generated_gateway_title_is_not_carried_over() -> None:
     """A title made from the gateway ID belongs to that gateway only."""
     assert custom_title({"title": "OPUS EAG123", "prefix": "EAG123"}) is None
     assert custom_title({"title": "Keller", "prefix": "EAG123"}) == "Keller"
-    assert custom_title({"title": "Opus GreenNet (5569)", "prefix": "05215569"}) is None
+    assert custom_title({"title": "Opus GreenNet (C3D4)", "prefix": "A1B2C3D4"}) is None
 
 
 class _RestClient:
@@ -780,3 +781,107 @@ async def test_options_with_a_second_step_are_left_to_the_user() -> None:
     )
     assert restorer.report.counts == {} and restorer.report.errors == []
     assert "mehrere Schritte" in restorer.report.manual[0]
+
+
+FILE_HEADER = {
+    "format": "ha-integration-backup",
+    "format_version": 1,
+    "integration": "opus_greennet",
+}
+
+
+def _restorer(client: object, *, apply: bool, **args: object) -> Restorer:
+    restorer = Restorer(
+        client,  # type: ignore[arg-type]
+        {**_backup(), **FILE_HEADER},
+        argparse.Namespace(apply=apply, overwrite=False, **args),
+    )
+    restorer.snap = Snapshot([], [], [], [], [], {}, {}, [])
+    return restorer
+
+
+@pytest.mark.parametrize("alive", [False, True])
+def test_only_ids_that_are_gone_are_replaced(alive: bool) -> None:
+    """A file cannot point a working automation to another device."""
+    restorer = _restorer(None, apply=False)
+    if alive:
+        restorer.snap.devices.append({"id": OLD_DEVICE, "name": "Licht"})
+    restorer.replace_id({"id": OLD_DEVICE}, {"id": NEW_DEVICE}, ("Licht", "Tor"))
+    automation = {"actions": [{"device_id": OLD_DEVICE}]}
+    fixed = restorer.repair("automation 'Abend'", automation)
+    if alive:
+        assert fixed == automation
+        assert restorer.report.references == [] and restorer.kept_ids == 1
+    else:
+        assert fixed == {"actions": [{"device_id": NEW_DEVICE}]}
+        assert restorer.report.references == [
+            "automation 'Abend': Licht (laut Sicherung) → Tor"
+        ]
+
+
+class _BlueprintClient:
+    """Has no blueprints and notes every other command."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def ws(self, msg_type: str, **payload: object) -> object:
+        if msg_type == "blueprint/list":
+            return {}
+        self.calls.append(msg_type)
+        return {"raw_data": "blueprint: {}"}
+
+
+@pytest.mark.parametrize("apply", [False, True])
+@pytest.mark.parametrize(
+    ("record", "message"),
+    [
+        ({"path": "../../x.yaml", "content": "a: 1"}, "verlässt den Ordner"),
+        ({"path": "C:\\x.yaml", "content": "a: 1"}, "verlässt den Ordner"),
+        ({"path": "x.yaml", "content": None}, "https://example.invalid/x"),
+        ({"path": "x.yaml", "content": "a: !secret wlan"}, "!secret"),
+        ({"path": "x.yaml", "content": "a: !include_dir_list b"}, "!include_dir_list"),
+    ],
+)
+async def test_a_blueprint_that_cannot_be_checked_is_left_to_the_user(
+    record: dict[str, object], message: str, apply: bool
+) -> None:
+    """Nothing is written and nothing is fetched from the internet."""
+    client = _BlueprintClient()
+    restorer = _restorer(client, apply=apply)
+    source = "https://example.invalid/x"
+    restorer.backup["blueprints"] = [
+        {"domain": "automation", "source_url": source, **record}
+    ]
+    await restorer.restore_blueprints()
+    (line,) = restorer.report.manual + restorer.report.errors
+    assert message in line
+    assert client.calls == [] and restorer.report.counts == {}
+
+
+@pytest.mark.parametrize(
+    "change", [{"path": "../x.yaml"}, {"path": "\\\\host\\x"}, {"content": 5}]
+)
+def test_a_file_with_a_bad_blueprint_is_refused(change: dict[str, object]) -> None:
+    """The upload already stops at such a file."""
+    record = {"domain": "automation", "path": "x.yaml", "content": "a: 1", **change}
+    with pytest.raises(BackupFileError, match="blueprints"):
+        parse_ha_backup(
+            json.dumps({**_backup(blueprints=[record]), **FILE_HEADER}).encode()
+        )
+
+
+def test_the_check_names_what_dashboards_do() -> None:
+    """Buttons and embedded web pages of a dashboard are listed."""
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {"tap_action": {"perform_action": "lock.unlock"}},
+                    {"type": "iframe", "url": "https://example.invalid"},
+                ]
+            }
+        ]
+    }
+    assert used_actions(config) == {"lock.unlock"}
+    assert embedded_pages(config) == {"zeigt die Webseite https://example.invalid"}

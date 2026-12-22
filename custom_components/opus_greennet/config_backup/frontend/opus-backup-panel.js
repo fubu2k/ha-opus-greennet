@@ -456,7 +456,7 @@ class OpusBackupPanel extends HTMLElement {
       "Home Assistant wird so geändert, wie es die Prüfung gezeigt hat.",
       "Leg vorher am besten ein volles Home-Assistant-Backup an.",
     ], "Wiederherstellen", () => this._run(() => this._ws("restore",
-      { backup_id: job.backup_id, apply: true, overwrite: job.result.overwrite })));
+      { backup_id: job.backup_id, apply: true, overwrite: job.result.overwrite, check_id: job.id })));
   }
 
   _open() {
@@ -851,7 +851,7 @@ class OpusBackupPanel extends HTMLElement {
           }))))),
         this._log(job)];
     }
-    const { counts, manual, errors, actions = [] } = job.result;
+    const { counts, manual, errors, actions = [], references = [] } = job.result;
     const kinds = Object.entries(counts);
     const check = job.kind === "check";
     return [
@@ -867,6 +867,9 @@ class OpusBackupPanel extends HTMLElement {
       actions.length > 0 && this._note("warn", el("strong", {},
         check ? "Was zurückgeholt würde, führt aus:" : "Das Zurückgeholte führt aus:"),
         el("ul", { style: "padding-left: 18px" }, ...actions.map((line) => el("li", {}, line)))),
+      references.length > 0 && this._note("warn", el("strong", {},
+        check ? "Vorhandenes würde danach auf andere Geräte zeigen:" : "Vorhandenes zeigt jetzt auf andere Geräte:"),
+        el("ul", { style: "padding-left: 18px" }, ...references.map((line) => el("li", {}, line)))),
       manual.length > 0 && this._note("warn", el("strong", {}, "Das machst du selbst:"),
         el("ul", { style: "padding-left: 18px" }, ...manual.map((line) => el("li", {}, line)))),
       this._log(job)];
