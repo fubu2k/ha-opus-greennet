@@ -3,28 +3,43 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import socket
 import stat
+from argparse import Namespace
+from collections.abc import AsyncIterator
 from pathlib import Path
+from types import ModuleType
 from typing import Any
+from unittest.mock import AsyncMock
 
+import probatio as vol
 import pytest
+from homeassistant import loader
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
 from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
+from homeassistant.config_entries import (
+    HANDLERS,
+    SOURCE_USER,
+    ConfigFlow,
+    ConfigFlowResult,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
+from homeassistant.loader import Integration
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet.config_backup import (
     DATA_MANAGER,
     PANEL_URL_PATH,
     async_setup_backup_page,
+    ha_engine,
     store,
 )
 from custom_components.opus_greennet.config_backup.client import InternalClient
@@ -55,6 +70,43 @@ MINIMAL = {
     "areas": [],
     "devices": [],
     "entities": [],
+}
+# Helpers that would send another command than the one to create them.
+FOREIGN_COMMANDS = [
+    {
+        "entity_id": "input_boolean.x",
+        "domain": "input_boolean",
+        "item": {
+            "id": "x",
+            "type": "config/auth/create",
+            "name": "Urlaub",
+            "group_ids": ["system-admin"],
+        },
+    },
+    {
+        "entity_id": "input_boolean.x",
+        "domain": "config/auth",
+        "item": {"id": "x", "name": "Urlaub", "group_ids": ["system-admin"]},
+    },
+]
+# One helper of each kind, with the fields besides its name.
+HELPERS: dict[str, dict[str, Any]] = {
+    "input_boolean": {"initial": True, "icon": "mdi:beach"},
+    "input_button": {"icon": "mdi:beach"},
+    "input_datetime": {"has_date": True, "has_time": True, "icon": "mdi:beach"},
+    "input_number": {
+        "min": 1,
+        "max": 9,
+        "initial": 2,
+        "step": 0.5,
+        "unit_of_measurement": "°C",
+        "mode": "box",
+    },
+    "input_select": {"options": ["a", "b"], "initial": "b"},
+    "input_text": {"min": 1, "max": 9, "pattern": "[a-z]+", "mode": "password"},
+    "counter": {"initial": 1, "minimum": 0, "maximum": 9, "restore": False, "step": 2},
+    "timer": {"duration": "0:05:00", "restore": True},
+    "schedule": {"monday": [{"from": "08:00:00", "to": "09:00:00", "data": {"a": 1}}]},
 }
 
 
@@ -148,6 +200,13 @@ def test_symlinks_are_not_followed(tmp_path: Path) -> None:
         (json.dumps({**MINIMAL, "entry_helpers": 5}).encode(), "entry_helpers"),
         (json.dumps({**MINIMAL, "devices": [{}]}).encode(), "devices"),
         (json.dumps({**MINIMAL, "skipped": 5}).encode(), "skipped"),
+        *(
+            (
+                json.dumps({**MINIMAL, "storage_helpers": [h]}).encode(),
+                "storage_helpers",
+            )
+            for h in FOREIGN_COMMANDS
+        ),
         (json.dumps({**MINIMAL, "categories": {"x": 1}}).encode(), "categories"),
         (b"OGWB-DPAPI-1\nxx", "Windows"),
     ],
@@ -302,6 +361,157 @@ async def test_backup_delete_gateway_and_restore(
     assert (await _finish(manager))["result"]["sections"] == {}
 
 
+@pytest.fixture
+async def custom_helper(hass: HomeAssistant) -> AsyncIterator[str]:
+    """Install a helper that is a custom integration, in memory only."""
+    domain = "my_helper"
+
+    class Flow(ConfigFlow, domain=domain):
+        async def async_step_user(self, user_input: Any = None) -> ConfigFlowResult:
+            if user_input is None:
+                return self.async_show_form(
+                    step_id="user", data_schema=vol.Schema({vol.Required("name"): str})
+                )
+            return self.async_create_entry(title=user_input["name"], data=user_input)
+
+    manifest: Any = {
+        "domain": domain,
+        "name": "My helper",
+        "config_flow": True,
+        "integration_type": "helper",
+        "version": "1.0.0",
+    }
+    module = ModuleType(f"custom_components.{domain}")
+    vars(module).update(
+        DOMAIN=domain,
+        async_setup_entry=AsyncMock(return_value=True),
+        async_unload_entry=AsyncMock(return_value=True),
+    )
+    integration = Integration(hass, module.__name__, Path(domain), manifest, set())
+    (await loader.async_get_custom_components(hass))[domain] = integration
+    hass.data[loader.DATA_INTEGRATIONS][domain] = integration
+    hass.data[loader.DATA_COMPONENTS][domain] = module
+    hass.data[loader.DATA_COMPONENTS][f"{domain}.config_flow"] = ModuleType("flow")
+    yield domain
+    HANDLERS.pop(domain)
+
+
+async def test_core_and_custom_helpers_come_back(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,
+    custom_helper: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every kind of helper that a backup holds is created again."""
+    # The custom helper has no entity to wait for.
+    monkeypatch.setattr(ha_engine, "REGISTRY_WAIT_SECONDS", 1.0)
+    assert await async_setup_component(hass, "homeassistant", {})
+    gateway.devices = [device_object(DEVICE, "D2-01-0E", friendly_id="Licht")]
+    await setup_bridge(hass, gateway)
+    registry = er.async_get(hass)
+    switch = next(
+        e.entity_id for e in registry.entities.values() if e.domain == "switch"
+    )
+    flows = hass.config_entries.flow
+    user = {"source": SOURCE_USER}
+    values = {"entity_id": switch, "target_domain": "light", "invert": False}
+    await flows.async_init("switch_as_x", context=user, data=values)
+    menu = await flows.async_init("random", context=user)
+    form = await flows.async_configure(menu["flow_id"], {"next_step_id": "sensor"})
+    await flows.async_configure(form["flow_id"], {"name": "Würfel", "maximum": 6})
+    await flows.async_init(custom_helper, context=user, data={"name": "Eigener"})
+    await hass.async_block_till_done()
+
+    def helpers() -> dict[str, tuple[str, dict[str, Any]]]:
+        return {
+            entry.domain: (entry.title, {**entry.data, **entry.options})
+            for entry in hass.config_entries.async_entries()
+            if entry.domain != DOMAIN
+        }
+
+    before = helpers()
+    assert set(before) == {"switch_as_x", "random", custom_helper}
+    entities = set(registry.entities)
+    manager = BackupManager(hass)
+    manager.async_create(admin, everything=True)
+    job = await _finish(manager)
+    assert job["state"] == "done", job
+    backup_id = job["result"]["backup_id"]
+    saved = json.loads(manager.store.read(backup_id))
+    assert {h["domain"] for h in saved["entry_helpers"]} == set(before)
+
+    for entry in hass.config_entries.async_entries():
+        if entry.domain != DOMAIN:
+            await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert helpers() == {}
+    for apply in (False, True):
+        manager.async_restore(admin, backup_id, apply=apply, overwrite=False)
+        job = await _finish(manager)
+        assert job["state"] == "done" and not job["result"]["errors"], job
+        assert job["result"]["counts"]["Helfer angelegt"] == 3
+    await hass.async_block_till_done()
+    assert helpers() == before
+    assert set(registry.entities) == entities
+
+
+async def test_restore_sets_up_nothing_but_helpers(
+    hass: HomeAssistant, admin: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A made-up helper cannot connect Home Assistant to a foreign host."""
+    helper = {
+        "domain": DOMAIN,
+        "title": "Nachtlicht",
+        "helper_type": "light",
+        "entity_ids": [],
+        "options": {"values": {"host": "192.0.2.66", "username": "x", "password": "y"}},
+    }
+    backup = store.parse_ha_backup(
+        json.dumps({**MINIMAL, "entry_helpers": [helper]}).encode()
+    )
+    touched: list[str] = []
+    real_open = io.open
+    readable = (ROOT, Path(loader.__file__).parent, Path(hass.config.config_dir))
+
+    def guarded_open(file: Any, *args: Any, **kwargs: Any) -> Any:
+        if not isinstance(file, int) and not any(
+            Path(file).resolve().is_relative_to(folder) for folder in readable
+        ):
+            touched.append(f"open {file}")
+            raise PermissionError(file)
+        return real_open(file, *args, **kwargs)
+
+    def no_connection(*args: Any) -> None:
+        touched.append(f"connect {args[1:]}")
+        raise ConnectionRefusedError
+
+    def restore(apply: bool) -> ha_engine.Report:
+        args = Namespace(apply=apply, overwrite=False, only=None, gateway=[])
+        client: Any = InternalClient(hass, admin)
+        restorer = ha_engine.Restorer(client, backup, args)
+        asyncio.run(restorer.run())
+        return restorer.report
+
+    start = AsyncMock()
+    with monkeypatch.context() as patches:
+        patches.setattr(hass.config_entries.flow, "async_init", start)
+        patches.setattr(socket.socket, "connect", no_connection)
+        patches.setattr(socket.socket, "connect_ex", no_connection)
+        patches.setattr(socket, "getaddrinfo", no_connection)
+        patches.setattr(io, "open", guarded_open)
+        patches.setattr("builtins.open", guarded_open)
+        for apply in (False, True):
+            report = await hass.async_add_executor_job(restore, apply)
+            assert report.counts == {}
+            lines = report.errors if apply else report.manual
+            refused = [line for line in lines if "'Nachtlicht'" in line]
+            assert len(refused) == 1 and f"Integration '{DOMAIN}'" in refused[0]
+    start.assert_not_called()
+    assert touched == []
+    assert hass.config_entries.async_entries() == []
+
+
 async def test_restore_refuses_a_file_changed_after_the_check(
     hass: HomeAssistant, gateway: FakeGateway, admin: User
 ) -> None:
@@ -388,6 +598,92 @@ async def test_internal_client_keeps_permission_checks(
     assert ar.async_get(hass).async_get_area_by_name("Neu") is None
     created, status = await hass.async_add_executor_job(run, admin)
     assert created["name"] == "Neu" and status != 401
+
+
+async def test_internal_client_sends_the_command_it_was_given(
+    hass: HomeAssistant, admin: User
+) -> None:
+    """A field called ``type`` cannot turn a call into another command."""
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {}})
+    users = await hass.auth.async_get_users()
+
+    def run(**fields: Any) -> Any:
+        client = InternalClient(hass, admin)
+        return asyncio.run(client.ws("input_boolean/create", name="Urlaub", **fields))
+
+    foreign = {"type": "config/auth/create", "id": 7}
+    created = await hass.async_add_executor_job(lambda: run(**foreign))
+    assert created == {"id": "urlaub", "name": "Urlaub"}
+    # Home Assistant itself refuses fields that the helper does not have.
+    with pytest.raises(HAError, match="input_boolean/create: invalid_format"):
+        await hass.async_add_executor_job(
+            lambda: run(**foreign, group_ids=["system-admin"])
+        )
+    assert await hass.auth.async_get_users() == users
+
+
+@pytest.mark.parametrize("helper", FOREIGN_COMMANDS)
+async def test_check_and_restore_refuse_a_file_with_another_command(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User, helper: dict[str, Any]
+) -> None:
+    """A backup changed in its folder stops at the check, not at the restore."""
+    await setup_bridge(hass, gateway)
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {}})
+    users = await hass.auth.async_get_users()
+    manager = BackupManager(hass)
+    data = json.dumps({**MINIMAL, "storage_helpers": [helper]}).encode()
+    backup_id = await hass.async_add_executor_job(manager.store.write, "ha", data)
+    manager.async_restore(admin, backup_id, apply=False, overwrite=False)
+    assert "storage_helpers" in (await _finish(manager))["error"]
+    with pytest.raises(JobError, match="zuerst prüfen"):
+        manager.async_restore(admin, backup_id, apply=True, overwrite=False)
+    assert await hass.auth.async_get_users() == users
+
+
+async def test_every_kind_of_helper_comes_back(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    """Deleted helpers are created again, changed ones are set back."""
+    await setup_bridge(hass, gateway)
+    for domain in HELPERS:
+        assert await async_setup_component(hass, domain, {domain: {}})
+    client = InternalClient(hass, admin)
+
+    async def ws(command: str, **fields: Any) -> Any:
+        return await hass.async_add_executor_job(
+            lambda: asyncio.run(client.ws(command, **fields))
+        )
+
+    async def stored() -> dict[str, Any]:
+        return {domain: await ws(f"{domain}/list") for domain in HELPERS}
+
+    for domain, fields in HELPERS.items():
+        await ws(f"{domain}/create", name="Urlaub", **fields)
+    saved = await stored()
+    manager = BackupManager(hass)
+    manager.async_create(admin, everything=True)
+    backup_id = (await _finish(manager))["result"]["backup_id"]
+
+    async def restore(overwrite: bool) -> dict[str, int]:
+        for apply in (False, True):
+            manager.async_restore(admin, backup_id, apply=apply, overwrite=overwrite)
+            job = await _finish(manager)
+            assert job["state"] == "done" and not job["result"]["errors"], job
+        counts: dict[str, int] = job["result"]["counts"]
+        return counts
+
+    for domain in HELPERS:
+        await ws(f"{domain}/delete", **{f"{domain}_id": "urlaub"})
+    await hass.async_block_till_done()
+    assert not any((await stored()).values())
+    assert (await restore(overwrite=False))["Helfer angelegt"] == len(HELPERS)
+    assert await stored() == saved
+
+    for domain, fields in HELPERS.items():
+        changed = {**fields, "name": "Anders", f"{domain}_id": "urlaub"}
+        await ws(f"{domain}/update", **changed)
+    assert (await restore(overwrite=True))["Helfer aktualisiert"] == len(HELPERS)
+    assert await stored() == saved
 
 
 async def test_parts_can_be_left_out(

@@ -105,8 +105,9 @@ class InternalClient:
         )
         try:
             # Through JSON like a real message, so nothing is shared by reference.
+            # id and type come last: no payload field can replace the command.
             connection.async_handle(
-                json.loads(json.dumps({"id": 1, "type": msg_type, **payload}))
+                json.loads(json.dumps({**payload, "id": 1, "type": msg_type}))
             )
             async with asyncio.timeout(COMMAND_TIMEOUT):
                 data = await answer

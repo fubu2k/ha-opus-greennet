@@ -164,7 +164,8 @@ class HAClient:
         async with self._lock:
             self._msg_id += 1
             msg_id = self._msg_id
-            await self._ws.send_json({"id": msg_id, "type": msg_type, **payload})
+            # Last, so that no payload field can replace the command.
+            await self._ws.send_json({**payload, "id": msg_id, "type": msg_type})
             while True:
                 msg = await self._ws.receive()
                 if msg.type in (
@@ -1812,10 +1813,40 @@ class Restorer:
         needed = {ref for ref in refs if ref in known}
         return all(self.taken(ref) or ref in self.planned for ref in needed)
 
+    async def known_helpers(self) -> list[dict[str, Any]]:
+        """Return the saved helpers that Home Assistant lists as helpers.
+
+        The domain can come from a file and decides which config flow is
+        started with the saved values. A backup holds nothing but helpers, so
+        any other integration is refused before anything is done with it.
+        """
+        saved: list[dict[str, Any]] = list(self.backup.get("entry_helpers", []))
+        if not saved:
+            return []
+        try:
+            listed = await self.client.ws("integration/descriptions")
+        except HAError as err:
+            self.report.error(f"Helfer übersprungen, Integrationen unlesbar: {err}")
+            return []
+        domains = {*listed["core"]["helper"], *listed["custom"]["helper"]}
+        # An error in the dry run would keep the rest from being restored.
+        refuse = self.report.todo if self.dry_run else self.report.error
+        known: list[dict[str, Any]] = []
+        for helper in saved:
+            if helper["domain"] in domains:
+                known.append(helper)
+                continue
+            refuse(
+                f"Helfer '{helper['title']}' übersprungen: Die Integration "
+                f"'{helper['domain']}' ist in diesem Home Assistant kein Helfer "
+                "oder nicht installiert."
+            )
+        return known
+
     async def restore_entry_helpers(self) -> None:
         """Create Switch as X, group, template and other helpers."""
         self.report.step("Helfer (Schalter als X, Gruppen, Templates, ...)")
-        pending = list(self.backup.get("entry_helpers", []))
+        pending = await self.known_helpers()
         for _ in range(len(pending) + 1):
             if not pending:
                 break
@@ -2201,6 +2232,16 @@ class Restorer:
         return 1 if self.report.errors else 0
 
 
+def valid_storage_helper(record: dict[str, Any]) -> bool:
+    """Whether a saved input_* or similar helper is one the backup writes.
+
+    Domain and fields can come from a file and end up in a WebSocket message:
+    the domain names the command, and "type", which no such helper has, would
+    replace it.
+    """
+    return record["domain"] in STORAGE_HELPER_DOMAINS and "type" not in record["item"]
+
+
 def load_backup(path: Path) -> dict[str, Any]:
     """Read and check a backup file."""
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
@@ -2210,6 +2251,8 @@ def load_backup(path: Path) -> dict[str, Any]:
         raise SystemExit(
             "Die Sicherung ist neuer als dieses Skript. Skript aktualisieren."
         )
+    if not all(map(valid_storage_helper, data.get("storage_helpers", []))):
+        raise SystemExit(f"{path} ist beschädigt (storage_helpers).")
     return data
 
 

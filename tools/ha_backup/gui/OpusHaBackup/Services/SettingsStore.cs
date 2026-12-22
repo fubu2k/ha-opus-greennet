@@ -5,8 +5,11 @@ namespace OpusHaBackup.Services;
 /// <summary>Non-secret settings, kept as JSON in the user's data folder.</summary>
 public sealed class AppSettings
 {
-    /// <summary>Home Assistant base address.</summary>
-    public string HaUrl { get; set; } = "http://homeassistant.local:8123";
+    /// <summary>Address the window suggests while none is saved. The token is never sent there unasked.</summary>
+    public const string SuggestedHaUrl = "http://homeassistant.local:8123";
+
+    /// <summary>Home Assistant base address the saved token belongs to, or null while none is saved.</summary>
+    public string? HaUrl { get; set; }
 
     /// <summary>Optional PEM file with an own root CA for HTTPS.</summary>
     public string? CaFile { get; set; }

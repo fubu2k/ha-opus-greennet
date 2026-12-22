@@ -228,6 +228,8 @@ Established/Related, keine Freigabe in die Gegenrichtung.
   liest die Sicherung deren Einstellungen aus dem Optionsdialog. Bei Schalter
   als X, Gruppen und Template-Helfern ist das getestet. Exotische Helfer, deren
   Optionsdialog mit einem Menü beginnt, meldet das Skript als „von Hand anlegen“.
+  Führt Home Assistant die Integration nicht als Helfer oder fehlt sie, wird der
+  Eintrag übersprungen; das meldet schon der Trockenlauf.
 - Bekommt ein Bereich am Ziel eine andere ID (zum Beispiel, weil er umbenannt
   wurde), schreibt das Skript `area_id` in Automationen um. Templates mit
   `area_entities('…')` prüft es nicht, darauf weist es hin.

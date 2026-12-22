@@ -58,6 +58,9 @@ the entries as read has not been verified on hardware.
 
 - A damaged or altered file is refused on upload. One already in the folder is
   listed with its error, the other backups stay usable.
+- A saved helper is created only if Home Assistant lists its integration as a
+  helper. The check already names any other integration, or one that is not
+  installed. Its entry is left out, the rest is restored.
 - Power or network loss during a write or restore: check again and run it once
   more. What already arrived is left alone, the rest is completed.
 - A gateway that does not answer is named as such. Its devices are not reported
