@@ -1,0 +1,207 @@
+"""Backup files: names, reading and writing, and encryption with a password.
+
+The files live in ``<config>/opus_greennet_backups``. That folder belongs to no
+config entry and is not replaced by an update of the integration, so backups
+survive deleting the gateway, and they are part of a full Home Assistant backup.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+from homeassistant.util import dt as dt_util
+
+from . import gateway_engine, ha_engine
+
+type BackupKind = Literal["ha", "gateway"]
+
+FOLDER = "opus_greennet_backups"
+SUFFIX: dict[BackupKind, str] = {"ha": ".json", "gateway": ".ogwp"}
+ID_RE = re.compile(r"(ha|gateway)-\d{8}-\d{6}-[0-9a-f]{4}", re.ASCII)
+MAX_FILE_BYTES = 64 * 1024 * 1024
+
+# Encrypted file: magic, salt, nonce, AES-256-GCM ciphertext with its tag. The
+# key comes from the password with scrypt (64 MiB, OWASP's N=2^16, r=8, p=2).
+MAGIC = b"OGWB-PASSWORD-1\n"
+SALT_BYTES = 16
+NONCE_BYTES = 12
+TAG_BYTES = 16
+MIN_PASSWORD_LENGTH = 12
+
+
+class BackupFileError(Exception):
+    """A backup file cannot be used; the text is meant for the user."""
+
+
+def _key(password: str, salt: bytes) -> bytes:
+    return Scrypt(salt=salt, length=32, n=2**16, r=8, p=2).derive(password.encode())
+
+
+def encrypt(data: bytes, password: str) -> bytes:
+    """Encrypt with a password; the header is authenticated as well."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise BackupFileError(
+            f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen."
+        )
+    header = MAGIC + secrets.token_bytes(SALT_BYTES)
+    nonce = secrets.token_bytes(NONCE_BYTES)
+    key = _key(password, header[len(MAGIC) :])
+    return header + nonce + AESGCM(key).encrypt(nonce, data, header)
+
+
+def decrypt(data: bytes, password: str) -> bytes:
+    """Decrypt; a wrong password and a changed file look the same."""
+    header_end = len(MAGIC) + SALT_BYTES
+    body = header_end + NONCE_BYTES
+    if not data.startswith(MAGIC) or len(data) < body + TAG_BYTES:
+        raise BackupFileError("Das ist keine verschlüsselte Gateway-Sicherung.")
+    header, nonce = data[:header_end], data[header_end:body]
+    key = _key(password, header[len(MAGIC) :])
+    try:
+        return AESGCM(key).decrypt(nonce, data[body:], header)
+    except InvalidTag as err:
+        raise BackupFileError(
+            "Falsches Passwort, oder die Datei ist beschädigt."
+        ) from err
+
+
+def parse_ha_backup(data: bytes) -> dict[str, Any]:
+    """Decode a Home Assistant backup and check what the engine relies on."""
+    try:
+        backup = json.loads(data)
+    except (ValueError, RecursionError) as err:
+        raise BackupFileError("Die Datei ist kein gültiges JSON.") from err
+    if not isinstance(backup, dict) or backup.get("format") != ha_engine.FORMAT_NAME:
+        raise BackupFileError("Die Datei ist keine OPUS-Sicherung.")
+    version = backup.get("format_version")
+    if not isinstance(version, int) or version > ha_engine.FORMAT_VERSION:
+        raise BackupFileError("Die Sicherung stammt von einer neueren Version.")
+    if backup.get("integration") != ha_engine.DEFAULT_INTEGRATION:
+        raise BackupFileError("Die Sicherung gehört zu einer anderen Integration.")
+    for key in ("gateways", "areas", "devices", "entities"):
+        value = backup.get(key)
+        if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
+            raise BackupFileError(f"Die Sicherung ist unvollständig ({key}).")
+    return backup
+
+
+class BackupStore:
+    """Synchronous access to the backup folder; call it in the executor."""
+
+    def __init__(self, folder: Path) -> None:
+        """Use ``folder``; it is created with the first backup."""
+        self.folder = folder
+        self._described: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+    def path(self, backup_id: str) -> Path:
+        """Return the file of a backup ID; anything else than an ID is refused."""
+        if (match := ID_RE.fullmatch(backup_id)) is None:
+            raise BackupFileError("Unbekannte Sicherung.")
+        kind: BackupKind = "ha" if match[1] == "ha" else "gateway"
+        return self.folder / f"{backup_id}{SUFFIX[kind]}"
+
+    def read(self, backup_id: str) -> bytes:
+        """Return the content of one backup."""
+        path = self.path(backup_id)
+        try:
+            if path.is_symlink() or path.stat().st_size > MAX_FILE_BYTES:
+                raise BackupFileError("Die Sicherung ist nicht lesbar.")
+            return path.read_bytes()
+        except FileNotFoundError as err:
+            raise BackupFileError("Die Sicherung gibt es nicht mehr.") from err
+
+    def write(self, kind: BackupKind, data: bytes) -> str:
+        """Store a new backup completely or not at all; owner access only."""
+        self.folder.mkdir(mode=0o700, exist_ok=True)
+        stamp = dt_util.now().strftime("%Y%m%d-%H%M%S")
+        backup_id = f"{kind}-{stamp}-{secrets.token_hex(2)}"
+        target = self.path(backup_id)
+        part = target.with_suffix(".part")
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            part.replace(target)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
+        return backup_id
+
+    def import_file(self, data: bytes) -> str:
+        """Store an uploaded backup after checking what it is."""
+        if data.startswith(MAGIC):
+            return self.write("gateway", data)
+        if data.startswith(gateway_engine.FILE_MAGIC):
+            raise BackupFileError(
+                "Diese Gateway-Sicherung hat das Windows-Programm verschlüsselt. "
+                "Nur der Windows-Benutzer, der sie angelegt hat, kann sie lesen."
+            )
+        parse_ha_backup(data)
+        return self.write("ha", data)
+
+    def delete(self, backup_id: str) -> None:
+        """Delete one backup."""
+        try:
+            self.path(backup_id).unlink()
+        except FileNotFoundError as err:
+            raise BackupFileError("Die Sicherung gibt es nicht mehr.") from err
+
+    def describe_all(self) -> list[dict[str, Any]]:
+        """Describe all backups, newest first."""
+        if not self.folder.is_dir():
+            return []
+        found: dict[tuple[str, int, int], dict[str, Any]] = {}
+        for path in self.folder.iterdir():
+            if (match := ID_RE.fullmatch(path.stem)) is None or path.is_symlink():
+                continue
+            if path != self.path(path.stem):
+                continue
+            stat = path.stat()
+            key = (path.stem, stat.st_mtime_ns, stat.st_size)
+            found[key] = self._described.get(key) or self._describe(
+                path.stem, match[1], stat.st_size
+            )
+        self._described = found
+        return sorted(found.values(), key=lambda b: b["id"].split("-", 1)[1])[::-1]
+
+    def _describe(self, backup_id: str, kind: str, size: int) -> dict[str, Any]:
+        created = datetime.strptime(
+            "-".join(backup_id.split("-")[1:3]), "%Y%m%d-%H%M%S"
+        )
+        info: dict[str, Any] = {
+            "id": backup_id,
+            "kind": kind,
+            "size": size,
+            "stored_at": created.isoformat(),
+        }
+        if kind != "ha":
+            return info
+        try:
+            backup = parse_ha_backup(self.read(backup_id))
+        except BackupFileError as err:
+            return {**info, "error": str(err)}
+        return {
+            **info,
+            "created_at": backup.get("created_at"),
+            "ha_version": backup.get("ha_version"),
+            "gateways": [g.get("title") for g in backup["gateways"]],
+            "counts": {
+                "devices": len(backup["devices"]),
+                "entities": len(backup["entities"]),
+                "helpers": len(backup.get("entry_helpers") or [])
+                + len(backup.get("storage_helpers") or []),
+                "configs": len(backup.get("configs") or []),
+                "dashboards": len(backup.get("dashboards") or []),
+            },
+        }

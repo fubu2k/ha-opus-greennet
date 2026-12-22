@@ -517,7 +517,7 @@ def encode_file(backup: dict[str, Any], *, encrypt: bool) -> bytes:
     raw = json.dumps(backup, ensure_ascii=False, indent=1).encode("utf-8")
     if not encrypt:
         return raw
-    if sys.platform != "win32":
+    if os.name != "nt":
         raise GatewayError(
             "Verschlüsseln geht nur unter Windows (DPAPI). Anderswo nur mit "
             "--unencrypted, die Datei enthält dann Geräteschlüssel im Klartext."
@@ -528,7 +528,7 @@ def encode_file(backup: dict[str, Any], *, encrypt: bool) -> bytes:
 def decode_file(data: bytes) -> dict[str, Any]:
     """Read an encrypted or plain backup file."""
     if data.startswith(FILE_MAGIC):
-        if sys.platform != "win32":
+        if os.name != "nt":
             raise GatewayError("Verschlüsselte Sicherung: nur unter Windows lesbar.")
         data = _dpapi(data[len(FILE_MAGIC) :], protect=False)
     elif not data.lstrip().startswith(PLAIN_MAGIC):

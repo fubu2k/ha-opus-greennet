@@ -1,0 +1,136 @@
+"""Home Assistant's own API, called in-process on behalf of an administrator.
+
+The backup engine speaks the WebSocket and REST API. Outside Home Assistant it
+needs a long-lived token for that; here the same command and view handlers are
+called directly with the user who pressed the button, so their validation and
+permission checks stay in force and no token exists.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Coroutine
+from typing import Any
+
+from aiohttp import web
+from homeassistant.auth.models import User
+from homeassistant.components.websocket_api.connection import ActiveConnection
+from homeassistant.const import __version__
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.http import KEY_AUTHENTICATED, KEY_HASS
+from homeassistant.util.aiohttp import MockRequest
+from yarl import URL
+
+from .ha_engine import HAError
+
+_LOGGER = logging.getLogger(__name__)
+
+COMMAND_TIMEOUT = 120.0
+
+
+class _InternalRequest(MockRequest):
+    """A request that never left Home Assistant, made by ``user``."""
+
+    def __init__(
+        self, hass: HomeAssistant, user: User, method: str, path: str, body: bytes
+    ) -> None:
+        super().__init__(
+            body,
+            "opus_greennet",
+            method=method,
+            headers={"Content-Type": "application/json"},
+            url=path,
+        )
+        self.app = {KEY_HASS: hass}
+        self.rel_url = URL(path)
+        self.path = self.rel_url.path
+        self.match_info: Any = {}
+        self._values: dict[str, Any] = {KEY_AUTHENTICATED: True, "hass_user": user}
+
+    def __getitem__(self, key: str) -> Any:
+        return self._values[key]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Return a request value like aiohttp's mapping interface."""
+        return self._values.get(key, default)
+
+
+class InternalClient:
+    """Drop-in replacement for the engine's ``HAClient``.
+
+    The engine runs in a worker thread with its own event loop, because it
+    walks through every entity and automation. Each call hops to Home
+    Assistant's loop and back.
+    """
+
+    ha_version = __version__
+
+    def __init__(self, hass: HomeAssistant, user: User) -> None:
+        """Remember who asked; the engine only runs for administrators."""
+        self._hass = hass
+        self._user = user
+
+    async def ws(self, msg_type: str, **payload: Any) -> Any:
+        """Run one WebSocket command and return its result."""
+        return await self._on_hass_loop(self._async_ws(msg_type, payload))
+
+    async def rest(
+        self, method: str, path: str, payload: Any | None = None
+    ) -> tuple[int, Any]:
+        """Call a REST view and return status and decoded body."""
+        return await self._on_hass_loop(self._async_rest(method, path, payload))
+
+    async def _on_hass_loop[T](self, coro: Coroutine[Any, Any, T]) -> T:
+        return await asyncio.wrap_future(
+            asyncio.run_coroutine_threadsafe(coro, self._hass.loop)
+        )
+
+    async def _async_ws(self, msg_type: str, payload: dict[str, Any]) -> Any:
+        answer: asyncio.Future[dict[str, Any]] = self._hass.loop.create_future()
+
+        def receive(message: bytes | str | dict[str, Any]) -> None:
+            data = message if isinstance(message, dict) else json.loads(message)
+            if data.get("type") == "result" and not answer.done():
+                answer.set_result(data)
+
+        connection = ActiveConnection(
+            _LOGGER,  # type: ignore[arg-type]
+            self._hass,
+            receive,
+            self._user,
+            None,
+            None,
+        )
+        try:
+            # Through JSON like a real message, so nothing is shared by reference.
+            connection.async_handle(
+                json.loads(json.dumps({"id": 1, "type": msg_type, **payload}))
+            )
+            async with asyncio.timeout(COMMAND_TIMEOUT):
+                data = await answer
+        except TimeoutError as err:
+            raise HAError(f"{msg_type}: keine Antwort") from err
+        finally:
+            connection.async_handle_close()
+        if not data.get("success"):
+            error = data.get("error") or {}
+            raise HAError(f"{msg_type}: {error.get('code')} {error.get('message')}")
+        return data.get("result")
+
+    async def _async_rest(
+        self, method: str, path: str, payload: Any | None
+    ) -> tuple[int, Any]:
+        body = b"" if payload is None else json.dumps(payload).encode()
+        request: Any = _InternalRequest(self._hass, self._user, method, path, body)
+        request.match_info = await self._hass.http.app.router.resolve(request)
+        try:
+            response = await request.match_info.handler(request)
+        except web.HTTPException as err:
+            return err.status, err.text
+        text = getattr(response, "text", None)
+        try:
+            return response.status, json.loads(text) if text else None
+        except json.JSONDecodeError:
+            return response.status, text

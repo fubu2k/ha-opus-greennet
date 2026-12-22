@@ -383,7 +383,8 @@ Looking for an automation you can import? Browse the
    example *Switch as X*), and device triggers in automations lose their
    target. Before deleting an entry you want to add again, or before moving to
    a replacement gateway, save these with
-   [tools/ha_backup](tools/ha_backup/README.md) and restore them afterwards.
+   [tools/ha_backup](tools/ha_backup/README.md) or the
+   [backup page](docs/backup-page.md) (prototype) and restore them afterwards.
 2. Remove the integration in the Marketplace (or delete
    `custom_components/opus_greennet`)
    and restart Home Assistant.

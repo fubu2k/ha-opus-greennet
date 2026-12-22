@@ -20,6 +20,7 @@ custom_components/opus_greennet/
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers
+├── config_backup/        # Prototype: backup page in the sidebar (see docs/backup-page.md); ha_engine.py and gateway_engine.py are identical copies of tools/ha_backup
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
 ├── enocean_device.py     # Device and channel data model
@@ -67,7 +68,7 @@ pytest -v --cov --cov-report=json:coverage.json
 python script/check_coverage.py coverage.json
 ```
 
-The suite has 3,766 tests. They run against real Home Assistant core and an
+The suite has 3,822 tests. They run against real Home Assistant core and an
 in-process gateway that serves the REST API and its event stream over real HTTP
 (`tests/fake_gateway.py`).
 

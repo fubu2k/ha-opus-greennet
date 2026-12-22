@@ -29,8 +29,11 @@ import re
 import ssl
 import sys
 from collections.abc import Callable, Iterable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +86,19 @@ REGISTRY_WAIT_SECONDS = 15.0
 
 class HAError(Exception):
     """Raised when Home Assistant answers with an error."""
+
+
+# Where the output goes; the command line prints it, the integration's page
+# collects it per job.
+OUTPUT: ContextVar[Callable[[str], None] | None] = ContextVar("OUTPUT", default=None)
+
+
+def say(text: str = "") -> None:
+    """Hand one piece of output to the caller, or print it."""
+    if (sink := OUTPUT.get()) is None:
+        print(text)
+    else:
+        sink(text)
 
 
 # --------------------------------------------------------------------------
@@ -289,6 +305,14 @@ def flow_payload(
     return payload, missing
 
 
+def category_payload(scope: str, category: dict[str, Any]) -> dict[str, Any]:
+    """Build the values that create a category."""
+    payload = {"scope": scope, "name": category["name"]}
+    if category.get("icon"):
+        payload["icon"] = category["icon"]
+    return payload
+
+
 KEEP = object()
 
 
@@ -305,7 +329,7 @@ def custom_title(gateway: dict[str, Any]) -> str | None:
         return None
     if prefix and (prefix in title or f"({prefix[-4:]})" in title):
         return None
-    return title
+    return str(title)
 
 
 def flag_change(saved: str | None, current: str | None) -> Any:
@@ -338,6 +362,10 @@ class Maps:
     def area(self, value: str | None) -> str | None:
         """Map an area ID."""
         return self.areas.get(value, value) if value else value
+
+    def floor(self, value: str | None) -> str | None:
+        """Map a floor ID."""
+        return self.floors.get(value, value) if value else value
 
     def label_list(self, values: Iterable[str]) -> list[str]:
         """Map label IDs."""
@@ -391,6 +419,8 @@ class Maps:
 class Report:
     """Collects what the run did or would do."""
 
+    apply_hint = "Mit --apply wird es ausgeführt."
+
     def __init__(self, dry_run: bool) -> None:
         """Start an empty report."""
         self.dry_run = dry_run
@@ -400,45 +430,45 @@ class Report:
 
     def step(self, title: str) -> None:
         """Print a section header."""
-        print(f"\n== {title}")
+        say(f"\n== {title}")
 
     def action(self, kind: str, text: str) -> None:
         """Record a change."""
         prefix = "[Trockenlauf] würde" if self.dry_run else "  ->"
-        print(f"{prefix} {text}")
+        say(f"{prefix} {text}")
         self.counts[kind] = self.counts.get(kind, 0) + 1
 
     def info(self, text: str) -> None:
         """Print a note."""
-        print(f"   {text}")
+        say(f"   {text}")
 
     def todo(self, text: str) -> None:
         """Record something the user has to do by hand."""
-        print(f"   !! {text}")
+        say(f"   !! {text}")
         self.manual.append(text)
 
     def error(self, text: str) -> None:
         """Record a failure."""
-        print(f"   FEHLER: {text}")
+        say(f"   FEHLER: {text}")
         self.errors.append(text)
 
     def summary(self) -> None:
         """Print the final summary."""
-        print("\n== Zusammenfassung")
+        say("\n== Zusammenfassung")
         if not self.counts:
-            print("   Nichts zu tun, alles ist schon so wie in der Sicherung.")
+            say("   Nichts zu tun, alles ist schon so wie in der Sicherung.")
         for kind, count in sorted(self.counts.items()):
-            print(f"   {kind}: {count}")
+            say(f"   {kind}: {count}")
         if self.manual:
-            print(f"\n   Von Hand zu erledigen ({len(self.manual)}):")
+            say(f"\n   Von Hand zu erledigen ({len(self.manual)}):")
             for line in self.manual:
-                print(f"   - {line}")
+                say(f"   - {line}")
         if self.errors:
-            print(f"\n   Fehler ({len(self.errors)}):")
+            say(f"\n   Fehler ({len(self.errors)}):")
             for line in self.errors:
-                print(f"   - {line}")
+                say(f"   - {line}")
         if self.dry_run:
-            print("\n   Das war ein Trockenlauf. Mit --apply wird es ausgeführt.")
+            say(f"\n   Das war ein Trockenlauf. {self.apply_hint}")
 
 
 # --------------------------------------------------------------------------
@@ -774,7 +804,7 @@ async def build_backup(
     snap = await read_snapshot(client)
     gateways = select_gateways(snap.entries, integration, args.gateway)
     if not gateways:
-        print(f"Keine Einträge der Integration '{integration}' gefunden.")
+        say(f"Keine Einträge der Integration '{integration}' gefunden.")
         return None
     prefixes = gateway_prefixes(snap, integration, {g["entry_id"] for g in gateways})
     wanted_prefixes = getattr(args, "match_prefixes", None)
@@ -791,11 +821,11 @@ async def build_backup(
         for gw in gateways
     ]
     if verbose:
-        print(f"Home Assistant {client.ha_version}, Integration {integration}")
+        say(f"Home Assistant {client.ha_version}, Integration {integration}")
     for gw, record in zip(gateways, gateway_records, strict=True):
         if verbose:
             address = record.get("host") or "Adresse unbekannt"
-            print(f"  Eintrag '{gw['title']}' ({gw['state']}), Gateway {address}")
+            say(f"  Eintrag '{gw['title']}' ({gw['state']}), Gateway {address}")
         if not prefixes[gw["entry_id"]]:
             warnings.append(
                 f"Für '{gw['title']}' wurde keine Gateway-ID gefunden. Zuordnung "
@@ -1041,27 +1071,27 @@ async def cmd_backup(client: HAClient, args: argparse.Namespace) -> int:
     write_private(out, json.dumps(backup, ensure_ascii=False, indent=1))
     configs = backup["configs"]
     blueprints = backup["blueprints"]
-    print(f"\nGesichert nach {out}")
-    print(f"  Geräte:          {len(backup['devices'])}")
-    print(f"  Entitäten:       {len(backup['entities'])}")
+    say(f"\nGesichert nach {out}")
+    say(f"  Geräte:          {len(backup['devices'])}")
+    say(f"  Entitäten:       {len(backup['entities'])}")
     disabled = sum(1 for e in backup["entities"] if e.get("disabled_by"))
     hidden = sum(1 for e in backup["entities"] if e.get("hidden_by"))
-    print(f"    davon deaktiviert {disabled}, versteckt {hidden}")
-    print(f"  Helfer (Eintrag):{len(backup['entry_helpers']):>4}")
-    print(f"  Helfer (input_*):{len(backup['storage_helpers']):>4}")
+    say(f"    davon deaktiviert {disabled}, versteckt {hidden}")
+    say(f"  Helfer (Eintrag):{len(backup['entry_helpers']):>4}")
+    say(f"  Helfer (input_*):{len(backup['storage_helpers']):>4}")
     for kind in CONFIG_KINDS:
         count = sum(1 for c in configs if c["kind"] == kind)
-        print(f"  {kind:<16} {count}")
-    print(f"  Etagen:          {len(backup['floors'])}")
-    print(f"  Bereiche:        {len(backup['areas'])}")
-    print(f"  Labels:          {len(backup['labels'])}")
-    print(f"  Dashboards:      {len(backup['dashboards'])}")
-    print(
+        say(f"  {kind:<16} {count}")
+    say(f"  Etagen:          {len(backup['floors'])}")
+    say(f"  Bereiche:        {len(backup['areas'])}")
+    say(f"  Labels:          {len(backup['labels'])}")
+    say(f"  Dashboards:      {len(backup['dashboards'])}")
+    say(
         f"  Blueprints:      {sum(1 for b in blueprints if b.get('content'))} "
         f"von {len(blueprints)} mit Inhalt"
     )
     for line in backup["warnings"]:
-        print(f"  Hinweis: {line}")
+        say(f"  Hinweis: {line}")
     return 0
 
 
@@ -1288,11 +1318,7 @@ class Restorer:
                 mapping=self.maps.categories,
                 kind="Kategorien angelegt",
                 msg_type="config/category_registry/create",
-                build=lambda c, scope=scope: {
-                    "scope": scope,
-                    "name": c["name"],
-                    **({"icon": c["icon"]} if c.get("icon") else {}),
-                },
+                build=partial(category_payload, scope),
             )
         await self._restore_named(
             self.backup.get("areas", []),
@@ -1303,7 +1329,7 @@ class Restorer:
             msg_type="config/area_registry/create",
             build=lambda a: {
                 "name": a["name"],
-                "floor_id": self.maps.floors.get(a.get("floor_id"), a.get("floor_id")),
+                "floor_id": self.maps.floor(a.get("floor_id")),
                 "icon": a.get("icon"),
                 "aliases": a.get("aliases") or [],
                 "labels": self.maps.label_list(a.get("labels") or []),
@@ -1632,7 +1658,8 @@ class Restorer:
             values["target_domain"] = helper.get("helper_type")
             if helper.get("invert") is not None:
                 values.setdefault("invert", helper["invert"])
-        return self.maps.rewrite(values)
+        rewritten: dict[str, Any] = self.maps.rewrite(values)
+        return rewritten
 
     def helper_ready(self, helper: dict[str, Any]) -> bool:
         """Whether every entity a helper refers to exists (or will)."""
@@ -1986,7 +2013,7 @@ class Restorer:
 
     async def run(self) -> int:
         """Run all restore steps."""
-        print(
+        say(
             f"Sicherung vom {self.backup.get('created_at')} "
             f"(HA {self.backup.get('ha_version')}), "
             f"Ziel HA {self.client.ha_version}"
@@ -2016,7 +2043,7 @@ class Restorer:
 
 def load_backup(path: Path) -> dict[str, Any]:
     """Read and check a backup file."""
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     if data.get("format") != FORMAT_NAME:
         raise SystemExit(f"{path} ist keine Sicherung dieses Skripts.")
     if data.get("format_version", 0) > FORMAT_VERSION:
@@ -2248,7 +2275,7 @@ class Comparison:
 
     def _diff_entities(self) -> None:
         def key(entity: dict[str, Any]) -> str:
-            return entity.get("key") or entity["entity_id"]
+            return str(entity.get("key") or entity["entity_id"])
 
         old = {key(e): e for e in self.old.get("entities", [])}
         new = {key(e): e for e in self.new.get("entities", [])}
@@ -2302,23 +2329,24 @@ class Comparison:
     def print(self) -> None:
         """Print the differences in a readable form."""
         if self.empty:
-            print("\nKeine Unterschiede: der aktuelle Stand entspricht der Sicherung.")
+            say("\nKeine Unterschiede: der aktuelle Stand entspricht der Sicherung.")
             return
-        print("\nUnterschiede (+ neu seit der Sicherung, - fehlt jetzt, ~ geändert):")
+        say("\nUnterschiede (+ neu seit der Sicherung, - fehlt jetzt, ~ geändert):")
         for section, lines in self.sections.items():
-            print(f"\n== {section} ({len(lines)})")
+            say(f"\n== {section} ({len(lines)})")
             for line in lines[:COMPARE_LIST_LIMIT]:
-                print(f"  {line}")
+                say(f"  {line}")
             if len(lines) > COMPARE_LIST_LIMIT:
-                print(f"  ... und {len(lines) - COMPARE_LIST_LIMIT} weitere")
+                say(f"  ... und {len(lines) - COMPARE_LIST_LIMIT} weitere")
         total = sum(len(lines) for lines in self.sections.values())
-        print(f"\nZusammen {total} Unterschied{'' if total == 1 else 'e'}.")
+        say(f"\nZusammen {total} Unterschied{'' if total == 1 else 'e'}.")
 
 
-async def cmd_compare(client: HAClient, args: argparse.Namespace) -> int:
-    """Compare a backup file with the current state of Home Assistant."""
-    saved = load_backup(Path(args.file))
-    print(
+async def compare_backup(
+    client: HAClient, saved: dict[str, Any], args: argparse.Namespace
+) -> Comparison | None:
+    """Compare a loaded backup with the current state of Home Assistant."""
+    say(
         f"Sicherung vom {saved.get('created_at')} (HA {saved.get('ha_version')}) "
         f"gegen jetzt (HA {client.ha_version})"
     )
@@ -2330,9 +2358,15 @@ async def cmd_compare(client: HAClient, args: argparse.Namespace) -> int:
             g["prefix"] for g in saved.get("gateways", []) if g.get("prefix")
         }
     current = await build_backup(client, args, verbose=False)
-    if current is None:
+    return None if current is None else Comparison(saved, current).run()
+
+
+async def cmd_compare(client: HAClient, args: argparse.Namespace) -> int:
+    """Compare a backup file with the current state of Home Assistant."""
+    result = await compare_backup(client, load_backup(Path(args.file)), args)
+    if result is None:
         return 1
-    Comparison(saved, current).run().print()
+    result.print()
     return 0
 
 
@@ -2353,13 +2387,13 @@ async def cmd_gateways(client: HAClient, args: argparse.Namespace) -> int:
             "state": entry["state"],
             "host": address.get("host"),
         }
-        print(f"Eingerichtet: '{entry['title']}' unter {info['host'] or '?'}")
-        print("@gateway " + json.dumps(info, ensure_ascii=False))
+        say(f"Eingerichtet: '{entry['title']}' unter {info['host'] or '?'}")
+        say("@gateway " + json.dumps(info, ensure_ascii=False))
     for host in await discovered_gateways(client, args.integration):
-        print(f"Gefunden, noch nicht eingerichtet: {host}")
-        print("@gateway " + json.dumps({"kind": "discovered", "host": host}))
+        say(f"Gefunden, noch nicht eingerichtet: {host}")
+        say("@gateway " + json.dumps({"kind": "discovered", "host": host}))
     if not entries:
-        print(f"Kein Eintrag von {args.integration} eingerichtet.")
+        say(f"Kein Eintrag von {args.integration} eingerichtet.")
     return 0
 
 
@@ -2503,9 +2537,7 @@ def main() -> None:
     """Command line entry point."""
     if len(sys.argv) > 1 and sys.argv[1] == "gateway":
         # Read-only backup of the gateway itself (no Home Assistant involved).
-        from gateway_backup import main as gateway_main
-
-        raise SystemExit(gateway_main(sys.argv[2:]))
+        raise SystemExit(import_module("gateway_backup").main(sys.argv[2:]))
     args = parse_args()
     if sys.platform == "win32":
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
