@@ -4,6 +4,12 @@ Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sideb
 does what [tools/ha_backup](../tools/ha_backup/README.md) does, without a
 separate program and without an access token. The page is in German only.
 
+The entry is shown only while **write access to device settings** is enabled for
+at least one gateway (Settings > Devices & services > Opus GreenNet Bridge >
+Configure). It appears and disappears right away, without a restart. A gateway
+set up before that option existed counts as enabled. Hiding the page is no
+protection of its own: its commands always need an administrator.
+
 - **Save**: gateway entry, devices, entities, floors, areas and labels, and
   optionally helpers, automations/scripts/scenes (with blueprints) and
   dashboards. Each optional part can be left out. The page shows what a backup
@@ -61,13 +67,11 @@ the entries as read has not been verified on hardware.
 
 ## Deleting the gateway
 
-The page belongs to the integration, not to a gateway entry:
-
 | Situation | Page |
 |---|---|
-| Gateway deleted, Home Assistant still running | available |
-| Gateway deleted, Home Assistant restarted | gone: Home Assistant only loads integrations with an entry |
-| Gateway added again | back at once, with all backups |
+| Gateway deleted | gone, the backups stay |
+| Gateway added again | still gone: a new entry starts without write access |
+| Write access enabled again | back at once, with all backups |
 
 A restore needs a connected gateway anyway, so the gap only affects looking at
 and downloading backups. The files stay in the configuration folder.

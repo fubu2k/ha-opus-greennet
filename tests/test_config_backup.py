@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
+from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
@@ -22,6 +23,7 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet.config_backup import (
     DATA_MANAGER,
+    PANEL_URL_PATH,
     async_setup_backup_page,
     store,
 )
@@ -35,8 +37,9 @@ from custom_components.opus_greennet.config_backup.store import (
     BackupFileError,
     BackupStore,
 )
+from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES, DOMAIN
 from tests.fake_gateway import FakeGateway, device_object
-from tests.ha_helpers import setup_bridge, wait_for_entity
+from tests.ha_helpers import configure_bridge, setup_bridge, wait_for_entity
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "custom_components/opus_greennet/config_backup"
@@ -182,6 +185,38 @@ async def test_no_page_without_the_frontend(hass: HomeAssistant) -> None:
     """The integration itself keeps working without a frontend."""
     await async_setup_backup_page(hass)
     assert DATA_MANAGER not in hass.data
+
+
+async def test_page_follows_the_write_access(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    """The sidebar entry is there only while a gateway may write settings."""
+    hass.config.components.add("frontend")
+    entry = await setup_bridge(hass, gateway)
+    assert DATA_MANAGER in hass.data
+    panel = hass.data[DATA_PANELS][PANEL_URL_PATH]
+    assert panel.require_admin
+
+    def allow(value: bool) -> None:
+        hass.config_entries.async_update_entry(
+            entry, options={CONF_ALLOW_SETTING_WRITES: value}
+        )
+
+    allow(False)
+    assert not async_panel_exists(hass, PANEL_URL_PATH)
+    allow(True)
+    assert async_panel_exists(hass, PANEL_URL_PATH)
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not async_panel_exists(hass, PANEL_URL_PATH)
+
+    # A gateway that was added again starts without write access.
+    await configure_bridge(hass, gateway, allow_writes=False)
+    await hass.async_block_till_done()
+    assert not async_panel_exists(hass, PANEL_URL_PATH)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    allow(True)
+    assert async_panel_exists(hass, PANEL_URL_PATH)
 
 
 async def _finish(manager: BackupManager) -> dict[str, Any]:
