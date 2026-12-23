@@ -34,8 +34,8 @@ const GERMAN = {
   "Writing back failed": "Zurückschreiben fehlgeschlagen",
   "What the gateway knows about each device. You need it when a device was deleted there. Name, settings and buttons come back. You set room, heating calendar and repeater by hand.":
     "Was das Gateway über jedes Gerät weiß. Brauchst du, wenn ein Gerät dort gelöscht wurde. Zurück kommen Name, Einstellungen und Taster. Raum, Heizkalender und Repeater stellst du von Hand ein.",
-  "It only appears while write access is on. After you add a gateway, it is off. You turn it on at the gateway under “Configure”. Your backups are kept.":
-    "Sie erscheint nur, solange der Schreibzugriff eingeschaltet ist. Nach dem Hinzufügen eines Gateways ist er aus. Du schaltest ihn beim Gateway unter „Konfigurieren“ ein. Deine Sicherungen bleiben erhalten.",
+  "It is there as long as a gateway is set up. If you deleted the gateway, add it again. Your backups are kept.":
+    "Sie ist da, solange ein Gateway eingerichtet ist. Hast du das Gateway gelöscht, füge es wieder hinzu. Deine Sicherungen bleiben erhalten.",
   "The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.":
     "Die Sicherung wird verschlüsselt. Heb das Passwort gut auf, ohne es lässt sie sich nicht mehr öffnen.",
   "Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.":
@@ -126,13 +126,18 @@ const GERMAN = {
   "Not everything worked.": "Nicht alles hat geklappt.",
   "Another job is running right now.": "Gerade läuft ein anderer Vorgang.",
   "Check": "Prüfen",
-  "Only possible once the gateway is connected again.": "Geht erst, wenn das Gateway wieder verbunden ist.",
   "missing": "fehlt",
   "You do this yourself:": "Das machst du selbst:",
   "Select": "Auswählen",
   "Bring back devices": "Geräte zurückholen",
   "Open backup": "Sicherung öffnen",
   "Open": "Öffnen",
+  "Opening …": "Wird geöffnet …",
+  "Compare with a gateway …": "Mit einem Gateway vergleichen …",
+  "No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.":
+    "Kein Vergleich möglich: Das Gateway dieser Sicherung ist hier nicht eingerichtet. Welche Geräte fehlen, lässt sich darum nicht sagen.",
+  "To compare with another gateway and write back to it, choose it below.":
+    "Um mit einem anderen Gateway zu vergleichen und dort zurückzuschreiben, wähle es unten aus.",
   "Learn in again first: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.":
     "Erst neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken.",
   "It is learned in": "Ist angelernt",
@@ -566,7 +571,7 @@ class OpusBackupPanel extends HTMLElement {
           el("li", {}, t("Open the gateway backup, select the device, check it and write it back."))),
         el("p", { className: "muted" }, t("This only works with the same device, not with a replacement."))),
       el("div", { className: "tight" }, el("h3", {}, t("Page gone?")),
-        el("p", { className: "muted" }, t("It only appears while write access is on. After you add a gateway, it is off. You turn it on at the gateway under “Configure”. Your backups are kept."))),
+        el("p", { className: "muted" }, t("It is there as long as a gateway is set up. If you deleted the gateway, add it again. Your backups are kept."))),
       this._info && el("p", { className: "muted" }, t("Stored in: {folder}", { folder: this._info.folder })),
     ], this._button(t("Close"), () => this._dialog.close(), { primary: true }));
   }
@@ -614,10 +619,19 @@ class OpusBackupPanel extends HTMLElement {
     const id = this._selected;
     const password = this._openField.value;
     this._openField.value = "";
-    if (!password) return;
+    if (!password || this._opening) return;
     // Opening starts with the selection, not with the result of last time.
     if (this._job?.kind === "gateway_restore" && !this._busy) this._closedJob = this._job.id;
-    this._run(() => this._load(id, password));
+    this._run(async () => {
+      this._opening = true;
+      this._render();
+      try {
+        await this._load(id, password);
+      } finally {
+        this._opening = false;
+        this._render();
+      }
+    });
   }
 
   async _load(id, password) {
@@ -631,7 +645,7 @@ class OpusBackupPanel extends HTMLElement {
     this._opened = content;
     this._password = password;
     if (this._target !== content.source && !this._loaded.some((gateway) => gateway.entry_id === this._target)) {
-      this._target = content.source || this._loaded[0]?.entry_id;
+      this._target = content.source;
     }
     const still = this._missing().map((device) => device.id);
     missing.filter((device) => !still.includes(device)).forEach((device) => this._chosen.add(device));
@@ -639,8 +653,21 @@ class OpusBackupPanel extends HTMLElement {
     this._render();
   }
 
+  /** Whether the chosen gateway said which devices it has. */
+  get _compared() {
+    return this._opened.compared.includes(this._target);
+  }
+
+  _compareWith(entryId) {
+    this._target = entryId;
+    this._chosen.clear();
+    this._render();
+    // It did not answer before, or was added after the backup was opened.
+    if (!this._compared) this._run(() => this._load(this._selected, this._password));
+  }
+
   _missing() {
-    return this._target && !this._opened.unreachable.includes(this._target) ? this._opened.devices.filter((d) => !d.present_on.includes(this._target)) : [];
+    return this._compared ? this._opened.devices.filter((d) => !d.present_on.includes(this._target)) : [];
   }
 
   _closeBackup() {
@@ -727,8 +754,9 @@ class OpusBackupPanel extends HTMLElement {
 
   _gatewaySelect(selected, onchange) {
     const gateways = this._info.gateways.filter((gateway) => gateway.loaded || gateway.entry_id === selected);
-    if (gateways.length < 2) return null;
+    if (gateways.length < (selected ? 2 : 1)) return null;
     const box = el("select", { onchange: (event) => onchange(event.target.value) },
+      !selected && el("option", { value: "", selected: true, disabled: true }, t("Compare with a gateway …")),
       ...gateways.map((gateway) => el("option", { value: gateway.entry_id,
         selected: gateway.entry_id === selected }, gateway.title)));
     box.setAttribute("aria-label", "Gateway");
@@ -795,8 +823,7 @@ class OpusBackupPanel extends HTMLElement {
           { primary: true, name: "mdi:plus" })));
     }
     // The list cannot tell which gateway an encrypted backup belongs to.
-    const title = !last ? t("Gateway not backed up yet")
-      : gateways.length > 1 ? t("Gateway backups are stored") : t("The gateway is backed up");
+    const title = last ? t("Gateway backups are stored") : t("Gateway not backed up yet");
     return el("div", { className: "head" },
       badge(last ? "mdi:shield-check" : "mdi:shield-alert", last ? "good" : "warn"),
       el("div", { className: "tight" }, el("h1", {}, title),
@@ -925,7 +952,7 @@ class OpusBackupPanel extends HTMLElement {
     if (!this._opened) {
       return [el("section", { className: "card stack" }, el("h2", {}, t("Open backup")),
         el("div", { className: "row" }, el("div", { className: "field" }, this._openField),
-          this._button(t("Open"), () => this._open(), { primary: true, name: "mdi:lock-open-variant" })))];
+          this._button(t(this._opening ? "Opening …" : "Open"), () => this._open(), { primary: true, disabled: this._opening, name: "mdi:lock-open-variant" })))];
     }
     return this._devices(steps);
   }
@@ -949,10 +976,12 @@ class OpusBackupPanel extends HTMLElement {
         el("div", {}, this._button(t("It is learned in"), () => this._run(() => this._load(this._selected, this._password)),
           { disabled: this._busy, name: "mdi:refresh" }))),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
-        !this._target && this._note("warn", t("Only possible once the gateway is connected again.")),
-        this._target && this._opened.unreachable.includes(this._target) &&
+        !this._target && this._note("warn",
+          el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
+          this._loaded.length > 0 && el("p", {}, t("To compare with another gateway and write back to it, choose it below."))),
+        this._target && !this._compared &&
           this._note("warn", t("The gateway is not answering right now. Check its power and network.")),
-        this._gatewaySelect(this._target, (value) => { this._target = value; this._chosen.clear(); this._render(); }),
+        this._gatewaySelect(this._target, (value) => this._compareWith(value)),
         devices.length > 8 && this._search,
         el("div", { className: "list" }, ...this._rows),
         this._fold("summary", t("More about this backup"), el("ul", {}, ...summary.map((line) => el("li", {}, line))))),

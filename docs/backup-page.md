@@ -4,11 +4,9 @@ Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sideb
 saves what the gateway keeps about your devices, which no Home Assistant backup
 contains, and writes most of it back after a deleted device was learned in again.
 
-The entry is shown only while **write access to device settings** is enabled for
-at least one gateway (Settings > Devices & services > Opus GreenNet Bridge >
-Configure). It appears and disappears right away, without a restart. A gateway
-set up before that option existed counts as enabled. Hiding the page is no
-protection of its own: its commands always need an administrator.
+The entry is there as long as a gateway is set up, whether or not **write access
+to device settings** is enabled. The page and its commands always need an
+administrator.
 
 The page follows the language in the user's Home Assistant profile: German for
 German users, English for everyone else.
@@ -41,6 +39,11 @@ backup.
 If you delete a **host device**, all its associated devices are gone as well. Each
 one has to be learned in again.
 
+The page compares the backup with the gateway it came from. If that gateway is not
+set up in Home Assistant, the page says that no comparison is possible and reports
+no device as missing. You can then choose another gateway to compare with and to
+write back to, for example a replacement.
+
 1. Learn the device in again (**Start learn mode** at the gateway in Home
    Assistant, then the learn button on the device).
 2. Open the gateway backup, press **It is learned in**, which selects the
@@ -52,6 +55,9 @@ Rules for writing back:
 - Write access to device settings has to be on, and only what the last check
   (at most 15 minutes old) showed is written. Each device is compared once more
   right before; if anything moved, nothing is written to it.
+- Settings changed in Home Assistant meanwhile wait until the device is done. Links
+  are read again right before they are sent; if a button was linked in between, they
+  are not sent.
 - Every request is sent once and read back. What did not arrive is reported.
 - Parameters are written only if the device reports them and its catalog allows
   the value. Link tables are merged: present links stay exactly as they are,
@@ -87,8 +93,9 @@ tables were written to the simulated gateway only: that firmware 1.21.x accepts
 
 Backups are in `<config>/opus_greennet_backups`, readable by the owner only. An
 update or removal of the integration does not touch them, and a full Home
-Assistant backup includes them. After a deleted gateway was added again, write
-access is off. Once you turn it on, the page is back with all backups.
+Assistant backup includes them. After a deleted gateway was added again, the page
+is back with all backups. A backup larger than 64 MiB is refused instead of stored,
+because it could not be opened again.
 
 `gateway-*.ogwp` holds device keys and is encrypted with a password of at least
 12 characters (scrypt, AES-256-GCM). The password is not stored. Without it the

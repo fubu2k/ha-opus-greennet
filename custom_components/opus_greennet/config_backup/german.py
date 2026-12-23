@@ -12,8 +12,13 @@ GERMAN: dict[str, str] = {
     "The gateway backup is damaged.": "Die Gateway-Sicherung ist beschädigt.",
     "Unknown backup.": "Unbekannte Sicherung.",
     "The backup cannot be read.": "Die Sicherung ist nicht lesbar.",
+    "The backup is too large to be stored.": "Die Sicherung ist zu groß zum Speichern.",
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
+    "The gateway does not answer.": "Das Gateway antwortet nicht.",
+    "The gateway refused the login.": "Das Gateway hat die Anmeldung abgelehnt.",
+    "The gateway answered with an error: {text}": "Das Gateway hat mit einem Fehler geantwortet: {text}",
+    "The answer holds no data.": "Die Antwort enthält keine Daten.",
     "Unexpected error, see the Home Assistant log for details.": "Unerwarteter Fehler, Details stehen im Protokoll.",
     "The job was cancelled.": "Der Vorgang wurde abgebrochen.",
     "The gateway is not connected.": "Das Gateway ist nicht verbunden.",
@@ -34,9 +39,9 @@ GERMAN: dict[str, str] = {
         "Der Schreibzugriff auf Geräte ist aus. Schalte ihn unter Einstellungen > "
         "Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren ein."
     ),
-    "Not reachable.": "Nicht erreichbar.",
+    "The gateway does not know the device any more.": "Das Gateway kennt das Gerät nicht mehr.",
+    "Changed in the meantime, so they were not sent.": "Haben sich inzwischen geändert und wurden darum nicht gesendet.",
     "Changed since the check.": "Hat sich seit dem Prüfen geändert.",
-    "{reason} Nothing was written, please check again.": "{reason} Es wurde nichts geschrieben, bitte neu prüfen.",
     (
         "The device could not be read afterwards. Possibly only a part has "
         "arrived. Please check again."
@@ -46,7 +51,6 @@ GERMAN: dict[str, str] = {
     ),
     "Not accepted: {c}": "Nicht übernommen: {c}",
     "  read back and confirmed": "  zurückgelesen und bestätigt",
-    "The gateway does not answer: {err}": "Das Gateway antwortet nicht: {err}",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
     "Not a gateway backup.": "Keine Gateway-Sicherung.",
     "Unknown version {version}.": "Unbekannte Version {version}.",
