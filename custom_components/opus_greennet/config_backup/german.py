@@ -21,8 +21,13 @@ GERMAN: dict[str, str] = {
     "The gateway backup is damaged.": "Die Gateway-Sicherung ist beschädigt.",
     "Unknown backup.": "Unbekannte Sicherung.",
     "The backup cannot be read.": "Die Sicherung ist nicht lesbar.",
+    "The backup is too large to be stored.": "Die Sicherung ist zu groß zum Speichern.",
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
+    "The gateway does not answer.": "Das Gateway antwortet nicht.",
+    "The gateway refused the login.": "Das Gateway hat die Anmeldung abgelehnt.",
+    "The gateway answered with an error: {text}": "Das Gateway hat mit einem Fehler geantwortet: {text}",
+    "The answer holds no data.": "Die Antwort enthält keine Daten.",
     "Unexpected error, see the Home Assistant log for details.": "Unerwarteter Fehler, Details stehen im Protokoll.",
     "The job was cancelled.": "Der Vorgang wurde abgebrochen.",
     "No OPUS gateway is set up, there is nothing to back up.": "Es ist kein OPUS-Gateway eingerichtet, es gibt nichts zu sichern.",
@@ -56,9 +61,9 @@ GERMAN: dict[str, str] = {
         "Der Schreibzugriff auf Geräte ist aus. Schalte ihn unter Einstellungen > "
         "Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren ein."
     ),
-    "Not reachable.": "Nicht erreichbar.",
+    "The gateway does not know the device any more.": "Das Gateway kennt das Gerät nicht mehr.",
+    "Changed in the meantime, so they were not sent.": "Haben sich inzwischen geändert und wurden darum nicht gesendet.",
     "Changed since the check.": "Hat sich seit dem Prüfen geändert.",
-    "{reason} Nothing was written, please check again.": "{reason} Es wurde nichts geschrieben, bitte neu prüfen.",
     (
         "The device could not be read afterwards. Possibly only a part has "
         "arrived. Please check again."
@@ -68,7 +73,6 @@ GERMAN: dict[str, str] = {
     ),
     "Not accepted: {c}": "Nicht übernommen: {c}",
     "  read back and confirmed": "  zurückgelesen und bestätigt",
-    "The gateway does not answer: {err}": "Das Gateway antwortet nicht: {err}",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
     "Automations": "Automationen",
     "Scripts": "Skripte",
@@ -401,4 +405,14 @@ GERMAN: dict[str, str] = {
     "Area '{name}': its sensor {entity_id} does not exist.": "Bereich '{name}': Der Sensor {entity_id} ist nicht vorhanden.",
     "Area '{name}': set {names}": "Bereich '{name}': {names} setzen",
     "Area sensors set": "Sensoren von Bereichen gesetzt",
+    "Automations turned off": "Automationen ausgeschaltet",
+    "turn off {label}, as in the backup": "{label} ausschalten, wie in der Sicherung",
+    "Floors, labels, categories, areas updated": "Etagen, Labels, Kategorien, Bereiche angepasst",
+    "set '{name}' back to the backup: {names}": "'{name}' auf den Stand der Sicherung setzen: {names}",
+    "Not backed up, because they are in YAML files that Home Assistant does not edit: {names}": "Nicht gesichert, weil sie in YAML-Dateien stehen, die Home Assistant nicht bearbeitet: {names}",
+    "Not backed up, because Home Assistant could not read them (HTTP {status}): {names}. A !secret in the same file is a common reason.": "Nicht gesichert, weil Home Assistant sie nicht lesen konnte (HTTP {status}): {names}. Oft liegt es an einem !secret in derselben Datei.",
+    "{label}: the ID {wanted} is already taken, it will get another one. Existing automations and dashboards stay with {wanted}, please check.": "{label}: Die ID {wanted} ist schon vergeben, es wird eine andere. Vorhandene Automationen und Dashboards bleiben bei {wanted}, bitte prüfen.",
+    "{entity_id} is not created: there is another helper named '{name}' with other values, please check.": "{entity_id} wird nicht angelegt: Es gibt einen anderen Helfer namens '{name}' mit anderen Werten, bitte prüfen.",
+    "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
+    "{label}: set {names}": "{label}: {names} setzen",
 }

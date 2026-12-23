@@ -392,22 +392,37 @@ def test_gateways_are_paired_by_id_then_by_what_is_left() -> None:
         "gateways": [
             {"entry_id": "a", "prefix": "EAG1"},
             {"entry_id": "b", "prefix": "EAG2"},
-        ]
+        ],
+        "devices": [{"id": "d", "keys": ["@GW@_D1"]}],
+        "entities": [
+            {
+                "entity_id": "light.d",
+                "key": "light|@GW@_D1",
+                "device_id": "d",
+                "config_entry_id": "b",
+            }
+        ],
     }
-    one_new = GatewayMatch(
-        saved,
-        [{"entry_id": "x", "prefix": "EAG9"}, {"entry_id": "y", "prefix": "EAG1"}],
-    )
+    present = [{"entry_id": "x", "prefix": "EAG9"}, {"entry_id": "y", "prefix": "EAG1"}]
+    one_new = GatewayMatch(saved, present, {"x": {"@GW@_D1"}})
     assert one_new.pairs == {"a": "y", "b": "x"}
+    # With none of the saved devices it is another gateway, not the replacement.
+    for keys in (set(), {"@GW@_D7"}, {"@GW@_gateway_uptime"}):
+        other = GatewayMatch(saved, present, {"x": keys})
+        assert other.pairs == {"a": "y"}
     both_new = GatewayMatch(
         saved,
         [{"entry_id": "x", "prefix": "EAG8"}, {"entry_id": "y", "prefix": "EAG9"}],
+        {},
     )
     assert both_new.candidates("a", ["@GW@_D1"]) == ["x", "y"]
     assert both_new.candidates("a", ["sensor|@GW@_gateway_uptime"]) == []
-    one_gone = GatewayMatch(saved, [{"entry_id": "y", "prefix": "EAG1"}])
+    one_gone = GatewayMatch(saved, [{"entry_id": "y", "prefix": "EAG1"}], {})
     assert one_gone.absent("b") and not one_gone.absent("a")
     assert one_gone.candidates("b", ["@GW@_D1"]) == []
+    # The only one on both sides needs no devices to be the replacement.
+    only = {**saved, "gateways": saved["gateways"][:1]}
+    assert GatewayMatch(only, present[:1], {}).pairs == {"a": "x"}
 
 
 def test_a_key_from_a_file_stays_one_part_of_the_path() -> None:
@@ -560,6 +575,8 @@ class _FlowClient:
     async def rest(
         self, method: str, path: str, data: dict[str, str]
     ) -> tuple[int, object]:
+        if path.endswith("/options/flow"):
+            return 200, {"type": "abort"}
         assert (method, path) == ("POST", "/api/config/config_entries/flow")
         self.started.append(data["handler"])
         return 200, {"type": "create_entry", "result": {"entry_id": data["handler"]}}
