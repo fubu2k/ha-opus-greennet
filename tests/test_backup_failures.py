@@ -72,10 +72,11 @@ from tests.test_config_backup import (
     _gateway_backup,
     _learned_again,
     _writes,
+    _no_rests,
     admin,
 )
 
-__all__ = ["admin"]
+__all__ = ["_no_rests", "admin"]
 
 type Say = Callable[[str], None]
 
