@@ -349,7 +349,7 @@ class BackupStore:
         return {
             **info,
             "created_at": backup.get("created_at"),
-            "ha_version": backup.get("ha_version"),
+            "ha_version": gateway_engine.as_text(backup.get("ha_version")),
             "gateways": [g.get("title") for g in backup["gateways"]],
             "skipped": [str(part) for part in backup.get("skipped") or []],
             "counts": {

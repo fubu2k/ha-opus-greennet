@@ -372,6 +372,7 @@ const STYLE = `
   dialog ol { padding-left: 20px; display: grid; gap: 6px; }
   @media (max-width: 600px) {
     main { padding: 16px 12px 40px; gap: 14px; } .cards { gap: 14px; } .card { padding: 18px; border-radius: 18px; }
+    .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
   }
 `;
 
@@ -440,7 +441,7 @@ const made = (backup) => (backup.uploaded ? t("Uploaded {when}", { when: inText(
 const firmware = (backup, opened) => t("Firmware {version}", { version: opened?.firmware || backup.firmware || t("unknown") });
 
 /** What was running when a backup was made: the gateway's firmware or Home Assistant. */
-const version = (backup) => (backup.kind === "ha" ? `Home Assistant ${backup.ha_version || t("unknown")}` : firmware(backup));
+const version = (backup, opened) => (backup.kind === "ha" ? `Home Assistant ${backup.ha_version || t("unknown")}` : firmware(backup, opened));
 
 /** Names a control by what it does and what it belongs to, to find it again. */
 const FOCUSABLE = "button, input, select, summary, pre";
@@ -915,9 +916,9 @@ class OpusBackupPanel extends HTMLElement {
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
     const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
-    const saved = this._opened?.firmware || backup?.firmware;
+    const saved = job.result.firmware;
     this._confirm(t("Write to the gateway now?"), [
-      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, this._opened)}` }),
+      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, job.result)}` }),
       t("To: {gateway}", { gateway: `${gateway.title}, ${firmware(gateway)}` }),
       saved && gateway.firmware && saved !== gateway.firmware && t("The gateway had another firmware when the backup was made. Look at the checked values closely."),
       names.join(", "),
@@ -937,7 +938,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _delete(backup) {
-    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup)}`,
+    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup, this._selected === backup.id && this._opened)}`,
       t("This cannot be undone.")], t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
       if (this._selected === backup.id) this._go();

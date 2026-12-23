@@ -44,16 +44,19 @@ administrator.
   radio or from settings the gateway had stored within the last 24 hours. **Successful,
   with a note**: stored values are older or of unknown age, which is always so for links
   and the repeater mode of a silent actuator. **Incomplete**: something is missing, or
-  the gateway stopped answering. For a backup without radio reads it only says whether
+  the gateway stopped answering. Only in the second case the list marks the backup as
+  incomplete. For a backup without radio reads it only says whether
   the gateway delivered everything.
-  The log and the opened backup name devices and rooms as in Home Assistant, and as on
-  the gateway where Home Assistant does not know them.
+  The log names devices and rooms as in Home Assistant, and as on the gateway where
+  Home Assistant does not know them. In an opened backup the saved name and room come
+  first, other ones in Home Assistant are shown beside them.
   After four failed reads in a row the page waits 10 seconds and checks that the
   gateway still answers. If the gateway leaves a read without any answer for 45
   seconds, the page waits a minute and does not ask that device again in this
   backup; the second time the backup ends.
   If the gateway stops answering meanwhile, the backup ends there and keeps what was
-  read. The page calls it **incomplete** and does not count it as the last backup.
+  read. The page calls such a backup **incomplete** and does not count it as the last
+  one.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 

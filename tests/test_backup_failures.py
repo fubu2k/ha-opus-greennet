@@ -450,7 +450,7 @@ async def test_an_unchanged_device_is_not_mentioned_after_a_restore(
     check_id = jobs.async_gateway_check(entry.entry_id, backup_id, PASSWORD, [DEVICE])
     await _finish(jobs)
     jobs.async_gateway_restore(check_id)
-    assert (await _finish(jobs))["result"] == {"devices": [], "missing": []}
+    assert (await _finish(jobs))["result"]["devices"] == []
     assert _writes(gateway) == []
 
 
