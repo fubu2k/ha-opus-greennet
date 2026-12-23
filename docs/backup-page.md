@@ -29,6 +29,9 @@ administrator.
   listed as an error if that fails as well. If an actuator stays silent at the first
   part of such an attempt, its other parts are skipped until the next one, which then
   begins with one of them.
+  What is still missing then comes from what the gateway itself had stored, usually
+  from the last read that worked. The log and the opened backup name these devices and
+  parts, and for settings the time of the stored values.
   After four failed reads in a row the page waits 10 seconds and checks that the
   gateway still answers. If the gateway leaves a read without any answer for 45
   seconds, the page waits a minute and does not ask that device again in this

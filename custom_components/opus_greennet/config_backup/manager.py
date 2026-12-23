@@ -887,6 +887,7 @@ class BackupManager:
                 key: (device, shown(device))
                 for key, device in saved_devices(backup).items()
             }
+            notes = gateway_engine.stored_notes(backup)
             devices = [
                 {
                     "id": device.device_id,
@@ -901,6 +902,7 @@ class BackupManager:
                         if ids and key in ids
                     ],
                     "values": values,
+                    "notes": notes.get(key, []),
                 }
                 for key, (device, values) in saved.items()
             ]
