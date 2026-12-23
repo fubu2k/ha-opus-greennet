@@ -25,7 +25,7 @@ administrator.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
   A thorough one also asks every actuator by radio. What an actuator did not answer
-  is asked again at the end, up to five times with half a minute in between, and
+  is asked again at the end, up to two times with half a minute in between, and
   listed as an error if that fails as well. If an actuator stays silent at the first
   part of such an attempt, its other parts are skipped until the next one, which then
   begins with one of them.
