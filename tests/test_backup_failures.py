@@ -71,8 +71,8 @@ from tests.test_config_backup import (
     _finish,
     _gateway_backup,
     _learned_again,
-    _writes,
     _no_rests,
+    _writes,
     admin,
 )
 
