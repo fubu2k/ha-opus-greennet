@@ -211,11 +211,12 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
         sent_keys, read_keys = (Counter(map(_link_key, t)) for t in (sent, read))
         # One of two that were the same is no loss.
         lost = dict.fromkeys(k for k in map(_link_key, before) if k not in read_keys)
-        reported = {
+        # A list, because an unusual link can hold values that no set takes.
+        reported = [
             _link_identity(link)
             for link in sent
             if (key := _link_key(link)) not in read_keys and key not in lost
-        }
+        ]
         extra = Counter(
             _link_key(link) for link in read if _link_identity(link) not in reported
         )
@@ -236,7 +237,12 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
 def side_effects(now: DevicePlan, after: DevicePlan) -> list[str]:
     """Name what is different after writing although it was not written."""
     return [
-        tr("{name} is now {new}, before it was {old}.", name=name, new=new, old=old)
+        tr(
+            "{name} is now {new}, before it was {old}.",
+            name=name,
+            new="-" if new is None else new,
+            old="-" if old is None else old,
+        )
         for key, (name, old) in now.present.items()
         if key not in now.changes
         and not _same(new := after.present.get(key, (name, old))[1], old)

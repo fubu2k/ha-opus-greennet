@@ -20,7 +20,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from ..api import REQUEST_TIMEOUT, OpusApiError
 from ..const import CONF_EAG_ID, DOMAIN
-from ..coordinator import OpusGreenNetCoordinator
+from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore
 from .errors import async_error_text
@@ -66,6 +66,7 @@ type GatewayCheck = tuple[
     list[str],  # chosen devices that are missing on the gateway
     str,  # language of the texts in the plans
     str,  # the backup
+    Callable[[str], str],  # hides the IDs of the gateways
 ]
 
 
@@ -122,6 +123,12 @@ def _sendable[T](value: T) -> T:
     text = json.dumps(value, ensure_ascii=False).encode(errors="replace")
     sendable: T = json.loads(text)
     return sendable
+
+
+def _masked(result: dict[str, Any], mask: Callable[[str], str]) -> dict[str, Any]:
+    """Hide the gateways' IDs in all that the page shows of a device."""
+    shown: dict[str, Any] = json.loads(mask(json.dumps(result, ensure_ascii=False)))
+    return shown
 
 
 class BackupManager:
@@ -304,6 +311,23 @@ class BackupManager:
         coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
         return coordinator
 
+    def _mask(
+        self, coordinator: OpusGreenNetCoordinator, source: str | None
+    ) -> Callable[[str], str]:
+        """Return what hides the gateways' IDs, which are their passwords.
+
+        A device can still be linked to the gateway of the backup or to another
+        one that is set up here.
+        """
+        entries = self.hass.config_entries.async_entries(DOMAIN)
+        others = [source, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
+
+        def mask(text: str) -> str:
+            text = coordinator.mask_gateway_identifiers(text)
+            return mask_gateway_identifiers(text, *others)
+
+        return mask
+
     @callback
     def async_gateway_check(
         self, entry_id: str, backup_id: str, password: str, devices: list[str]
@@ -313,14 +337,14 @@ class BackupManager:
         if not devices:
             raise JobError(tr("Select at least one device."))
 
-        def load() -> dict[str, SavedDevice]:
-            return saved_devices(
-                parse_gateway_backup(self.store.read(backup_id), password)
-            )
+        def load() -> tuple[dict[str, SavedDevice], str | None]:
+            backup = parse_gateway_backup(self.store.read(backup_id), password)
+            return saved_devices(backup), source_eurid(backup)
 
         async def work(say: Say) -> JobResult:
             self._gateway_check = None
-            saved = await self.async_executor(load)
+            saved, source = await self.async_executor(load)
+            mask = self._mask(coordinator, source)
             present = await self._async_gateway_call(
                 coordinator, async_present_devices(coordinator)
             )
@@ -342,7 +366,7 @@ class BackupManager:
                     *plan.manual.values(),
                     *plan.errors,
                 ):
-                    say(f"  {line}")
+                    say(mask(f"  {line}"))
             assert self.job is not None
             self._gateway_check = (
                 self.job["id"],
@@ -352,10 +376,11 @@ class BackupManager:
                 missing,
                 LANGUAGE.get(),
                 backup_id,
+                mask,
             )
             return {
                 "entry_id": entry_id,
-                "devices": [plan.as_dict() for _, plan in planned],
+                "devices": [_masked(plan.as_dict(), mask) for _, plan in planned],
                 "missing": missing,
             }
 
@@ -375,7 +400,7 @@ class BackupManager:
             or monotonic() - check[2] > CHECK_SECONDS
         ):
             raise JobError(tr("Please check first, then write back."))
-        _, entry_id, _, planned, missing, language, backup_id = check
+        _, entry_id, _, planned, missing, language, backup_id, mask = check
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None or not setting_writes_allowed(entry):
@@ -396,16 +421,16 @@ class BackupManager:
                 if not plan.changes:
                     # Nothing to write, but open steps stay on the screen.
                     if plan.manual or plan.errors:
-                        results.append(plan.as_dict())
+                        results.append(_masked(plan.as_dict(), mask))
                     continue
                 say(plan.label)
                 # Settings that are changed in Home Assistant wait until this
                 # device is written and read back.
                 async with coordinator.setting_lock(plan.device_id):
                     result = await self._async_restore_device(
-                        coordinator, device, plan, say
+                        coordinator, device, plan, lambda line: say(mask(line))
                     )
-                results.append(result)
+                results.append(_masked(result, mask))
             return {"devices": results, "missing": missing}
 
         return self._start("gateway_restore", work, backup_id)
@@ -452,11 +477,7 @@ class BackupManager:
                 # What was not sent is not refused either: see side_effects.
                 if key in now.changes or key not in now.present
             )
-            # A device is linked to the gateway as well, and that ID is private.
-            errors.extend(
-                coordinator.mask_gateway_identifiers(line)
-                for line in gateway_restore.unexpected_links(now, after)
-            )
+            errors.extend(gateway_restore.unexpected_links(now, after))
             errors.extend(gateway_restore.side_effects(now, after))
             result["changes"] = [
                 line for key, line in plan.changes.items() if key not in wrong
