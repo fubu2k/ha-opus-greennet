@@ -720,6 +720,8 @@ class OpusBackupPanel extends HTMLElement {
     if (!this._opened || (this._target ? known(this._target) : !changed)) return;
     const { source } = this._opened;
     if (this._target) this._chosen.clear();
+    // What another gateway lacks was never missing on this one.
+    if (this._target !== source) this._wasMissing = [];
     this._target = known(source) ? source : null;
     this._request("_comparing", this._selected, this._password);
   }
@@ -729,6 +731,7 @@ class OpusBackupPanel extends HTMLElement {
     if (this._target !== source && !this._loaded.some((gateway) => gateway.entry_id === this._target)) {
       this._target = source;
       this._chosen.clear();
+      this._wasMissing = [];
     }
     this._request("_comparing", this._selected, this._password);
   }
