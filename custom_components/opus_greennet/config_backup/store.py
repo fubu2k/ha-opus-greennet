@@ -31,12 +31,18 @@ FOLDER = "opus_greennet_backups"
 SUFFIX: dict[BackupKind, str] = {"ha": ".json", "gateway": ".ogwp"}
 # An uploaded file whose name does not tell when it was made ends in "-upload".
 UPLOADED = "-upload"
+# The list cannot look into the file, so its name tells that it is incomplete.
+PARTIAL = "-partial"
 ID_RE = re.compile(
-    rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{UPLOADED})?", re.ASCII
+    rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{PARTIAL})?(?:{UPLOADED})?",
+    re.ASCII,
 )
 NAME_RE = re.compile(
-    rf"gateway-(\d{{8}}-\d{{6}})-[0-9a-f]{{4}}(?!{UPLOADED}|[0-9a-f])", re.ASCII
+    rf"gateway-(\d{{8}}-\d{{6}})-[0-9a-f]{{4}}(?:{PARTIAL})?"
+    rf"(?!{PARTIAL}|{UPLOADED}|[0-9a-f])",
+    re.ASCII,
 )
+PARTIAL_NAME_RE = re.compile(rf"gateway-[\d-]+-[0-9a-f]{{4}}{PARTIAL}", re.ASCII)
 STAMP = "%Y%m%d-%H%M%S"
 KNOWN_YEARS = range(1970, 9999)
 MAX_FILE_BYTES = 64 * 1024 * 1024
@@ -264,6 +270,7 @@ class BackupStore:
         kind: BackupKind = "gateway" if _is_encrypted(data) else "ha"
         if kind == "ha" and data.startswith(MAGIC):
             raise BackupFileError(tr("This is not an encrypted gateway backup."))
+        partial = PARTIAL if PARTIAL_NAME_RE.search(name) else ""
         made: datetime | None = None
         if kind == "ha":
             created_at = str(parse_ha_backup(data).get("created_at"))
@@ -278,8 +285,8 @@ class BackupStore:
         else:
             made = None
         if made is None or made > dt_util.now():
-            return self.write(kind, data, mark=UPLOADED)
-        return self.write(kind, data, made)
+            return self.write(kind, data, mark=partial + UPLOADED)
+        return self.write(kind, data, made, mark=partial)
 
     def delete(self, backup_id: str) -> None:
         """Delete one backup."""
@@ -316,6 +323,7 @@ class BackupStore:
             "size": size,
             "stored_at": created.isoformat(),
             "uploaded": backup_id.endswith(UPLOADED),
+            "partial": PARTIAL in backup_id,
         }
         if kind != "ha":
             return info

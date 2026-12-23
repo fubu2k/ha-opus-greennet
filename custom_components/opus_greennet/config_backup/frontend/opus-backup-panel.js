@@ -209,6 +209,12 @@ const GERMAN = {
   "You do this yourself:": "Das machst du selbst:",
   "Select": "Auswählen",
   "Bring back devices": "Geräte zurückholen",
+  "incomplete": "unvollständig",
+  "Backup incomplete": "Sicherung unvollständig",
+  "The gateway went offline. What was read until then is saved. Please back up again once it is back.":
+    "Das Gateway ist ausgefallen. Was bis dahin gelesen war, ist gesichert. Bitte sichere noch einmal, sobald es wieder da ist.",
+  "This backup is incomplete: the gateway went offline while it was made. Values that could not be read by radio are the ones the gateway had stored.":
+    "Diese Sicherung ist unvollständig: Das Gateway ist währenddessen ausgefallen. Was sich nicht per Funk lesen ließ, zeigt sie so, wie es im Gateway gespeichert war.",
   "Open backup": "Sicherung öffnen",
   "Open": "Öffnen",
   "Opening …": "Wird geöffnet …",
@@ -1022,7 +1028,7 @@ class OpusBackupPanel extends HTMLElement {
 
   _home() {
     const { gateways, backups } = this._info;
-    const latest = (kind) => backups.filter((b) => b.kind === kind && !b.error && !b.uploaded)
+    const latest = (kind) => backups.filter((b) => b.kind === kind && !b.error && !b.uploaded && !b.partial)
       .map((b) => b.stored_at).sort((a, b) => new Date(b) - new Date(a))[0];
     const ha = latest("ha");
     const gateway = latest("gateway");
@@ -1114,7 +1120,8 @@ class OpusBackupPanel extends HTMLElement {
       el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: () => this._go(backup.id) },
         badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
-          el("span", { className: "muted" }, this._summary(backup)))),
+          el("span", { className: "muted" }, this._summary(backup))),
+        backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
   }
@@ -1128,7 +1135,7 @@ class OpusBackupPanel extends HTMLElement {
 
   _jobHead(job, tone, name, text, ...actions) {
     const [running, done, failed] = JOBS[job.kind] || [job.kind, job.kind, job.kind];
-    const title = t({ running, done, failed }[job.state]);
+    const title = job.result?.partial ? t("Backup incomplete") : t({ running, done, failed }[job.state]);
     return el("div", { className: "head" }, badge(name, tone, true),
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
   }
@@ -1155,6 +1162,10 @@ class OpusBackupPanel extends HTMLElement {
     const known = this._info.backups.some((backup) => backup.id === job.backup_id);
     const view = known && this._button(t("View"), () => this._go(job.backup_id));
     let parts = this._jobState(job, view, close);
+    if (!parts && job.result.partial) {
+      parts = [this._jobHead(job, "warn", "mdi:alert",
+        t("The gateway went offline. What was read until then is saved. Please back up again once it is back."), close), this._log(job)];
+    }
     if (!parts && job.kind === "gateway_create" && job.result.errors) {
       parts = [this._jobHead(job, "warn", "mdi:alert",
         t("{problems}, see the log. The rest is saved.", { problems: count(job.result.errors, "problem", "problems") }), close), this._log(job)];
@@ -1187,9 +1198,11 @@ class OpusBackupPanel extends HTMLElement {
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
     if (backup.error) return [head, this._note("bad", backup.error)];
+    const partial = (backup.partial || this._opened?.partial)
+      && this._note("warn", t("This backup is incomplete: the gateway went offline while it was made. Values that could not be read by radio are the ones the gateway had stored."));
     const other = this._busy && !own && this._note("info", t("Another job is running right now."));
     const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again);
-    return [head, other, ...rest];
+    return [head, partial, other, ...rest];
   }
 
   _haDetail(backup, job, again) {

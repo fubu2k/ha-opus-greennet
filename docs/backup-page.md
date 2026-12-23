@@ -26,6 +26,8 @@ administrator.
   device keys, read only. An opened backup lists the saved values of each device.
   A thorough one also asks every actuator by radio. What an actuator did not answer
   is asked once more at the end, and listed as an error if that fails as well.
+  If the gateway goes offline meanwhile, the backup ends there and keeps what was
+  read. The page calls it **incomplete** and does not count it as the last backup.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 
@@ -167,6 +169,9 @@ gateways stayed. Other kinds of links and devices were not tried.
   installed. Its entry is left out, the rest is restored.
 - Power or network loss during a write or restore: check again and run it once
   more. What already arrived is left alone, the rest is completed.
+- If the gateway goes offline before it has delivered the device list, there is no
+  backup. After that an incomplete one is saved, see above. A gateway that has
+  restarted and is back already counts as gone offline too.
 - A document that the gateway does not deliver is noted in the log, the rest is
   saved. Without the device list there is no backup. Entries without a valid
   device ID are counted there as well.
