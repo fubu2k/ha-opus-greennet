@@ -20,10 +20,11 @@ GERMAN: dict[str, str] = {
     "Select at least one device.": "Wähle mindestens ein Gerät aus.",
     "A selected device is not in the backup.": "Ein gewähltes Gerät steht nicht in der Sicherung.",
     "The gateway is still reading in this device. Wait about a minute, then "
-    "check again. If it stays like this, take the device over under Settings > "
-    "System > Repairs.": "Das Gateway liest dieses Gerät noch ein. Warte etwa "
-    "eine Minute und prüfe dann noch einmal. Bleibt es dabei, übernimm das Gerät "
-    "unter Einstellungen > System > Reparaturen.",
+    "check again. If it stays like this, learn it in once more.": "Das Gateway "
+    "liest dieses Gerät noch ein. Warte etwa eine Minute und prüfe dann noch "
+    "einmal. Bleibt es dabei, lerne es noch einmal an.",
+    "Nothing is written to this device. Please check again.": "An dieses Gerät wird nichts geschrieben. Bitte noch einmal prüfen.",
+    "{name} = {value}: the device has settings for each channel, please set it by hand.": "{name} = {value}: Das Gerät hat Einstellungen je Kanal, bitte von Hand setzen.",
     "  missing on the gateway: learn it in first": "  fehlt am Gateway: zuerst anlernen",
     "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückschreiben.",
     (
@@ -50,6 +51,7 @@ GERMAN: dict[str, str] = {
     "Not a gateway backup.": "Keine Gateway-Sicherung.",
     "Unknown version {version}.": "Unbekannte Version {version}.",
     "/devices: no device list in the answer.": "/devices: keine Geräteliste in der Antwort.",
+    "{count} entries without a valid device ID left out": "{count} Einträge ohne gültige Geräte-ID ausgelassen",
     "System information read.": "Systeminformationen gelesen.",
     "Device list read: {count} devices.": "Geräteliste gelesen: {count} Geräte.",
     (

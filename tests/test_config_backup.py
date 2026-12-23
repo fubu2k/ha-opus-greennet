@@ -259,8 +259,8 @@ def test_present_links_stay_exactly_as_they_are() -> None:
     saved = [LINK, _with(LINK, rocker="A0AI", centralOn=True), NEW_LINK]
     merged, changes, manual = merge_links(present, saved)
     assert merged == [*present, NEW_LINK]
-    assert changes == ["FEF00002 (F6-02-01, Wippe A0AI) ergänzen"]
-    assert len(manual) == 1 and "centralOn = True" in manual[0]
+    assert list(changes.values()) == ["FEF00002 (F6-02-01, Wippe A0AI) ergänzen"]
+    assert len(manual) == 1 and "centralOn = True" in str(manual)
 
 
 @pytest.mark.parametrize(
@@ -279,7 +279,7 @@ def test_present_links_stay_exactly_as_they_are() -> None:
 def test_unusual_saved_links_are_not_written(change: dict[str, Any]) -> None:
     """Only links with known fields and values reach the gateway."""
     merged, changes, manual = merge_links([], [{**LINK, **change}])
-    assert (merged, changes, len(manual)) == ([], [], 1)
+    assert (merged, changes, len(manual)) == ([], {}, 1)
 
 
 def test_a_saved_link_is_written_without_its_explanations() -> None:
@@ -288,7 +288,9 @@ def test_a_saved_link_is_written_without_its_explanations() -> None:
     link = {**LINK, "channel": 1, "friendlyId": "Taster", "parameters": [noted]}
     merged, changes, _ = merge_links([], [link])
     assert merged == [{**LINK, "channel": 1}]
-    assert changes == ["FEF00001 (F6-02-01, Kanal 1, Wippe A0AI) ergänzen"]
+    assert list(changes.values()) == [
+        "FEF00001 (F6-02-01, Kanal 1, Wippe A0AI) ergänzen"
+    ]
 
 
 def _saved_state(eurid: str) -> dict[str, Any]:
@@ -484,11 +486,70 @@ async def test_gateway_restore_never_writes_over_an_unreadable_table(
     """Links that cannot be read are an error, not an empty table."""
     manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
     gateway.devices.append(_learned_again(gateway.eurid))
-    gateway.responses[f"/devices/{DEVICE}/linkTables"] = {"header": {"httpStatus": 200}}
-    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
-    (plan,) = (await _finish(manager))["result"]["devices"]
-    assert "nicht lesbar" in plan["errors"][0]
-    assert not any("Taster" in line for line in plan["changes"])
+    ok = {"header": {"httpStatus": 200}}
+    for answer in (
+        ok,
+        {**ok, "linkTables": {}},
+        {**ok, "linkTables": {"lastUpdateTime": "2026-01-01T00:00:00Z"}},
+        {**ok, "linkTables": {"inbound": [], "outbound": None}},
+    ):
+        gateway.responses[f"/devices/{DEVICE}/linkTables"] = answer
+        manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+        (plan,) = (await _finish(manager))["result"]["devices"]
+        assert "nicht lesbar" in plan["errors"][0]
+        # Nothing is offered that a restore would refuse afterwards.
+        assert "nichts geschrieben" in plan["errors"][1] and not plan["changes"]
+
+
+async def test_a_value_stored_differently_is_not_confirmed(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The text of a change names the value before, so it is no proof."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+
+    async def round_off(method: str, path: str, body: Any) -> None:
+        device = gateway.devices[0]
+        if method == "GET" and path.endswith("/configuration") and _writes(gateway):
+            device["configuration"]["parameters"][0]["value"] = 20.0
+        if method == "GET" and path.endswith("/linkTables") and _writes(gateway):
+            device["linkTables"]["inbound"] = [
+                NEW_LINK,
+                _with(LINK, rocker="A0AI", x=1),
+            ]
+
+    gateway.on_request = round_off
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert result["changes"] == ["Name: Neues Gerät → Rollo Süd"]
+    assert [line.split(":")[0] for line in result["errors"]] == ["Nicht übernommen"] * 2
+    assert "20.0 → 25.5" in result["errors"][0]
+    assert "schon mit anderen Werten" in result["errors"][1]
+
+
+async def test_home_assistant_shows_what_a_restore_wrote(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """An older device list does not bring the value from before back."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    entry = hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+    coordinator = entry.runtime_data.coordinator
+    gateway.devices.append(_learned_again(gateway.eurid))
+    # Learned in a moment ago: the gateway had not read its settings yet.
+    device = coordinator.get_device(DEVICE)
+    device.reported_settings = frozenset()
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert not result["errors"] and len(result["changes"]) == 3
+    assert device.setting_reading("verticalMovementTime") == 25.5
+    coordinator._apply_device_object(_learned_again(gateway.eurid), authoritative=False)
+    device = coordinator.get_device(DEVICE)
+    assert device.setting_reading("verticalMovementTime") == 25.5
 
 
 async def test_gateway_restore_claims_nothing_when_the_gateway_goes_down(

@@ -128,6 +128,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         def send() -> None:
             nonlocal sent_job, sent_lines
             if (job := manager.job) is None:
+                # After a restart an open page still shows the job of before.
+                connection.send_event(msg["id"], None)
                 return
             if job["id"] != sent_job:
                 sent_job, sent_lines = job["id"], 0
@@ -200,7 +202,9 @@ class BackupUploadView(HomeAssistantView):
                     tr("The file is too large."), HTTPStatus.REQUEST_ENTITY_TOO_LARGE
                 )
         try:
-            backup_id = await self._manager.async_import(bytes(data))
+            backup_id = await self._manager.async_import(
+                bytes(data), request.query.get("name", "")
+            )
         except BackupFileError as err:
             return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
         return self.json({"backup_id": backup_id})

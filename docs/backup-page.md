@@ -22,6 +22,10 @@ one after the other, and reads repeater modes and heating calendars.
 Open a backup with its password to see the devices. **Saved values** shows the
 settings, buttons and sensors of a device. Device keys are never shown.
 
+An uploaded backup keeps the date in its file name (`opus-gateway-<date>-…`). If you
+renamed the file, the page shows it as uploaded and does not count it as the last
+backup.
+
 ## A device was deleted on the gateway
 
 | What | How it comes back |
@@ -31,6 +35,7 @@ settings, buttons and sensors of a device. Device keys are never shown.
 | Room, repeater mode | By hand, the page shows the saved value |
 | Heating calendar | By hand. It is in the file after a thorough backup, but not shown on the page |
 | Settings of battery sensors | By hand, they sleep and cannot be reached reliably |
+| Settings a device keeps for each channel | By hand, the page shows the value and its channel |
 | States | Not restored, the device reports them again |
 
 If you delete a **host device**, all its associated devices are gone as well. Each
@@ -71,6 +76,10 @@ tables were written to the simulated gateway only: that firmware 1.21.x accepts
 - A file that is not an encrypted gateway backup is refused on upload.
 - Power or network loss while writing: check again and run it once more. What
   already arrived is left alone, the rest is completed.
+- A document that the gateway does not deliver is noted in the log, the rest is
+  saved. Without the device list there is no backup. Entries without a valid
+  device ID are counted there as well.
+- If Home Assistant stops during a backup, no file is left behind. Start it again.
 - A gateway that does not answer is named as such. Its devices are not reported
   as missing.
 
