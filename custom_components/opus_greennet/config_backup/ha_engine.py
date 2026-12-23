@@ -1476,11 +1476,14 @@ async def build_backup(
     # together, so the other parts hold the same as in a full backup.
     if "configs" in skipped:
         included_configs.clear()
-    if unknown := sorted(
-        entity_id
-        for entity_id, cfg in included_configs.items()
-        if cfg["kind"] == "automation"
-        and (snap.states.get(entity_id) or {}).get("state") == "unavailable"
+    # A comparison only looks at the present and saves nothing.
+    if not keep and (
+        unknown := sorted(
+            entity_id
+            for entity_id, cfg in included_configs.items()
+            if cfg["kind"] == "automation"
+            and (snap.states.get(entity_id) or {}).get("state") == "unavailable"
+        )
     ):
         warnings.append(
             tr(
@@ -1822,20 +1825,21 @@ class Restorer:
         label: str,
         *,
         created: bool = False,
-    ) -> None:
+    ) -> bool:
         """Give a target entity the entity ID and settings it had in the backup.
 
-        ``created`` tells that this run has just created it.
+        ``created`` tells that this run has just created it. Return whether it was
+        disabled and is enabled again.
         """
         if saved is None:
-            return
+            return False
         if current is None:
             if self.dry_run:
                 self.planned.add(saved["entity_id"])
                 # It will get a new registry ID: show what then points to it.
                 name = saved["entity_id"]
                 self.replace_id(saved, {"id": f"new {name}"}, (name, name))
-            return
+            return False
         wanted = saved["entity_id"]
         full = await self.full_entry(current)
         entity_id = current["entity_id"]
@@ -1862,7 +1866,9 @@ class Restorer:
             saved.get(key) not in (None, current.get(key))
             for key in ("id", "config_entry_id")
         )
-        await self.apply_entity_settings(entity_id, full, saved, everything=created)
+        return await self.apply_entity_settings(
+            entity_id, full, saved, everything=created
+        )
 
     async def announce_entity(self, saved: dict[str, Any], label: str) -> None:
         """Say in a dry run what will happen to an entity that is created."""
@@ -1995,10 +2001,11 @@ class Restorer:
         saved: dict[str, Any],
         *,
         everything: bool,
-    ) -> None:
+    ) -> bool:
         """Copy name, area, labels and aliases; the other settings if allowed.
 
         Those are set with "Overwrite", or with ``everything`` for a new entity.
+        Return whether the entity was disabled and is enabled again.
         """
         maps = self.maps
         changes: dict[str, Any] = {}
@@ -2078,6 +2085,7 @@ class Restorer:
                 options_domain=domain,
                 options=values,
             )
+        return changes.get("disabled_by", KEEP) is None
 
     def wanted_area(self, saved: dict[str, Any], current: dict[str, Any]) -> Any:
         """Return the area an item gets; the present one if its own is lost."""
@@ -3635,16 +3643,14 @@ class Restorer:
             if exists and (
                 current_cfg == new_cfg or not (self.overwrite or unfinished)
             ):
-                await self.adopt_entity(current, saved, label)
                 # Home Assistant loads one that was disabled as if it was new.
-                enabled_again = (
-                    self.overwrite
-                    and flag_change(
-                        (saved or {}).get("disabled_by"),
-                        (current or {}).get("disabled_by"),
-                    )
-                    is None
-                )
+                enabled_again = await self.adopt_entity(current, saved, label)
+                if (
+                    enabled_again
+                    and kind == "automation"
+                    and record.get("enabled") is None
+                ):
+                    self.state_unknown(label)
                 await self.set_state_back(
                     record, current, state, label, written=enabled_again
                 )
@@ -3755,8 +3761,9 @@ class Restorer:
     ) -> None:
         """Turn an existing automation on or off as in the backup.
 
-        ``written`` tells that its content is replaced. If it did not work before,
-        Home Assistant would go back to the last state it knows.
+        ``written`` tells that this run has replaced its content or enabled its
+        entity again. If it did not work before, Home Assistant would go back to the
+        last state it knows.
         """
         enabled, present = record.get("enabled"), state.get("state")
         if (
@@ -3766,7 +3773,7 @@ class Restorer:
             or enabled is {"on": True, "off": False}.get(str(present))
         ):
             return
-        if self.overwrite:
+        if self.overwrite or written:
             if (
                 self.dry_run
                 or not written
@@ -4184,6 +4191,8 @@ class Restorer:
             payload: dict[str, Any] = {"domain": domain, "path": path, "yaml": content}
             if entry:
                 payload["allow_override"] = True
+                if config_dir is not None:
+                    self.report.replaces(read_blueprint(config_dir, domain, path))
             if blueprint.get("source_url"):
                 payload["source_url"] = blueprint["source_url"]
             await self.save_blueprint(

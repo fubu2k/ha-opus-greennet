@@ -24,6 +24,8 @@ administrator.
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
+  A thorough one also asks every actuator by radio. What an actuator did not answer
+  is asked once more at the end, and listed as an error if that fails as well.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 
