@@ -19,19 +19,35 @@ administrator.
   An automation belongs to it if it names an OPUS entity or device, or an area, a
   floor or a label with one in it. Helpers on a saved dashboard are included.
 - **Compare**: what changed since a backup. Changes nothing.
+- **Date and version**: the list, an opened backup and the question before a restore
+  show when a backup was made and with which version of Home Assistant or, for a gateway
+  backup, which firmware. The page says so if the present version is another one. The
+  file name of a gateway backup holds the firmware, because the content is encrypted.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
   A thorough one also asks every actuator by radio. What an actuator did not answer
-  is asked again at the end, up to five times with half a minute in between, and
+  is asked again at the end, up to two times with half a minute in between, and
   listed as an error if that fails as well. If an actuator stays silent at the first
   part of such an attempt, its other parts are skipped until the next one, which then
   begins with one of them.
   What is still missing then comes from what the gateway itself had stored, usually
   from the last read that worked. The log and the opened backup name these devices and
   parts, and for settings the time of the stored values.
+  The log also shows for each actuator how strong the last signal was that the gateway
+  had received from it before the backup, and when. An actuator that often stays silent
+  and is mostly near -85 dBm or below is probably at the edge of the gateway's range; a
+  repeater in between can help.
+  The last line of the log is the result. **Successful**: everything is there, read by
+  radio or from settings the gateway had stored within the last 24 hours. **Successful,
+  with a note**: stored values are older or of unknown age, which is always so for links
+  and the repeater mode of a silent actuator. **Incomplete**: something is missing, or
+  the gateway stopped answering. For a backup without radio reads it only says whether
+  the gateway delivered everything.
+  The log and the opened backup name devices and rooms as in Home Assistant, and as on
+  the gateway where Home Assistant does not know them.
   After four failed reads in a row the page waits 10 seconds and checks that the
   gateway still answers. If the gateway leaves a read without any answer for 45
   seconds, the page waits a minute and does not ask that device again in this
@@ -134,7 +150,8 @@ write back to, for example a replacement.
    Assistant, then the learn button on the device).
 2. Open the gateway backup, press **It is learned in**, which selects the
    device, then **Check** (only reads).
-3. **Write back**.
+3. **Write back**. Before anything is written, the page names the backup with its date
+   and firmware and the gateway with its present one.
 4. Check and restore the Home Assistant backup for areas, helpers and
    automations.
 

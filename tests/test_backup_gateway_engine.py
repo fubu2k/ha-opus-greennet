@@ -128,7 +128,7 @@ async def test_a_missed_radio_read_is_repeated_once_at_the_end() -> None:
     ]
     assert set(backup["radio_reads"][ACTUATOR]) == set(gb.RADIO_PARTS)
     assert [error["path"] for error in backup["errors"]] == ["/devices"]
-    assert "  [1/1] Kueche-Licht, configuration: gelesen" in lines
+    assert "  [1/1] Kueche-Licht (Kueche), Einstellungen: gelesen" in lines
 
 
 async def test_a_device_listed_twice_does_not_end_the_backup() -> None:
@@ -249,7 +249,7 @@ async def test_one_device_out_of_reach_does_not_slow_the_backup_down() -> None:
 
 
 async def test_missing_parts_are_asked_again_until_they_are_read() -> None:
-    """Up to five times, with a rest before each further round."""
+    """Up to two times, with a rest before the second round."""
     paths = [f"/devices/{MANY[1]}/{part}" for part in gb.RADIO_PARTS]
 
     class Late(ManyActuators):
@@ -271,9 +271,6 @@ async def test_missing_parts_are_asked_again_until_they_are_read() -> None:
     assert (
         f"2 Teile fehlen noch. 30 s Pause, dann Versuch 2 von {gb.AGAIN_ROUNDS}."
         in lines
-    )
-    assert (
-        f"1 Teil fehlt noch. 30 s Pause, dann Versuch 5 von {gb.AGAIN_ROUNDS}." in lines
     )
     assert [error["path"] for error in backup["errors"]] == [paths[2]]
     assert set(backup["radio_reads"][MANY[1]]) == {"configuration", "linkTables"}
@@ -308,8 +305,8 @@ async def test_a_silent_device_is_asked_for_one_part_in_each_round() -> None:
     """Each round begins with another part than the one before."""
     gw = ManyActuators(fail={f"/devices/{MANY[1]}/{part}" for part in gb.RADIO_PARTS})
     backup, waits, lines = await _paced(gw)
-    first, second, third = gb.RADIO_PARTS
-    assert _asked_by_round(gw, MANY[1]) == [first, second, third, first, second]
+    first, second, _ = gb.RADIO_PARTS
+    assert _asked_by_round(gw, MANY[1]) == [first, second]
     skipped = [line for line in lines if line.endswith(": ausgelassen")]
     assert len(skipped) == 2 * gb.AGAIN_ROUNDS
     # Nothing is left to ask in such a round, so only the rest between rounds follows.
@@ -355,8 +352,11 @@ async def test_the_backup_ends_if_the_gateway_is_gone_before_a_further_round() -
             return await super().get(path, timeout=timeout, query=query)
 
     gw = Gone(fail={path})
-    backup, _, _ = await _paced(gw)
+    backup, _, lines = await _paced(gw)
     assert gw.requests.count(path) == 2 and gw.requests[-1] == "/system/info"
+    assert (
+        f"1 Teil fehlt noch. 30 s Pause, dann Versuch 2 von {gb.AGAIN_ROUNDS}." in lines
+    )
     assert backup["interrupted"] == "/system/info: kaputt"
 
 
@@ -625,7 +625,7 @@ def test_a_gap_names_what_the_gateway_had_stored(
     }
     assert gb.stored_notes(backup).get(ACTUATOR) == notes
     lines = gb.summary(backup)
-    assert [line for line in lines if "Kueche-Licht" in line] == [
+    assert [line for line in lines if line.startswith("  Kueche-Licht: ")] == [
         f"  Kueche-Licht: {note}" for note in notes or []
     ]
 
@@ -646,3 +646,148 @@ async def test_an_actuator_learned_in_just_now_is_asked_for_everything(
     assert set(backup["radio_reads"]) == {ACTUATOR}
     assert set(backup["radio_reads"][ACTUATOR]) == set(gb.RADIO_PARTS)
     assert gb.stored_notes(backup) == {}
+
+
+@pytest.mark.parametrize(
+    ("fields", "text"),
+    [
+        (
+            {"dbm": -86, "lastSeen": "2026-01-31T22:41:44.843+0100"},
+            "letztes Signal -86 dBm (2026-01-31 22:41)",
+        ),
+        ({"dbm": -70.5, "lastSeen": "gestern"}, "letztes Signal -70.5 dBm"),
+        ({"dbm": "laut"}, None),
+        ({"dbm": True}, None),
+        ({}, None),
+    ],
+)
+async def test_the_log_shows_the_last_signal_of_an_actuator(
+    fields: dict[str, Any], text: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the line of each actuator, and again where it was not read completely."""
+    monkeypatch.setitem(globals(), "_devices", lambda: [{**STORED, **fields}])
+    lines: list[str] = []
+    gw = FakeGateway(fail={f"/devices/{ACTUATOR}/linkTables"})
+    backup = await gb.read_gateway(
+        gw, radio=True, progress=lines.append, pause=_no_pause
+    )
+    first = "  [1/1] Kueche-Licht: 2 Teile gelesen"
+    assert (f"{first}, {text}" if text else first) in lines
+    notes = [f"{NOT_BY_RADIO}Verknüpfungen (Stand unbekannt)"]
+    assert gb.stored_notes(backup)[ACTUATOR] == [
+        *notes,
+        *([f"Empfang: {text}"] if text else []),
+    ]
+
+
+ALL_BUT_SETTINGS = ("linkTables", "repeaterState")
+
+
+def _aged(created: str | None) -> dict[str, Any]:
+    """Return a backup made then, with settings stored at 20:12:07 UTC."""
+    reads = {ACTUATOR: {part: {"read": True} for part in ALL_BUT_SETTINGS}}
+    return {"created": created, "devices": [STORED], "radio_reads": reads}
+
+
+@pytest.mark.parametrize(
+    ("created", "outcome"),
+    [
+        ("2026-02-01T20:12:00+00:00", "successful"),
+        ("2026-02-01T20:13:00+00:00", "note"),
+        # The clock of the gateway may be ahead a little, not by a day.
+        ("2026-01-31T19:30:00+00:00", "successful"),
+        ("2026-01-30T19:30:00+00:00", "note"),
+        # Without an offset or a time at all its age is unknown.
+        ("2026-02-01T20:12:00", "note"),
+        ("x", "note"),
+        (None, "note"),
+    ],
+)
+def test_the_result_depends_on_the_age_of_stored_settings(
+    created: str | None, outcome: str
+) -> None:
+    found, text = gb.report(_aged(created))
+    assert found == outcome
+    assert text == (
+        "Ergebnis: Erfolgreich. Alles ist da, bei 1 Aktoren teilweise aus dem Speicher "
+        "des Gateways, höchstens 24 Stunden alt."
+        if outcome == "successful"
+        else "Ergebnis: Erfolgreich mit Hinweis. Alles ist da, aber bei diesen Aktoren "
+        "sind gespeicherte Werte älter als 24 Stunden oder ihr Alter ist unbekannt: "
+        "Kueche-Licht"
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "outcome", "text"),
+    [
+        ({}, "successful", "Ergebnis: Erfolgreich. Alles ist da."),
+        # Known for the settings only, however recent these are.
+        (
+            {"radio_reads": {ACTUATOR: {"configuration": {}, "repeaterState": {}}}},
+            "note",
+            "Kueche-Licht",
+        ),
+        (
+            {"radio_reads": {ACTUATOR: {}}, "devices": [{**STORED, "linkTables": 0}]},
+            "incomplete",
+            "Ergebnis: Unvollständig. Es fehlt: Kueche-Licht (Verknüpfungen)",
+        ),
+        (
+            {"errors": [{"path": f"/devices/{ACTUATOR}/calendar", "error": "x"}]},
+            "incomplete",
+            "Ergebnis: Unvollständig. Es fehlt: Kueche-Licht (Heizkalender)",
+        ),
+        (
+            {"errors": [{"path": "/system/info", "error": "x"}]},
+            "incomplete",
+            "Ergebnis: Unvollständig. Es fehlt: /system/info",
+        ),
+        ({"errors": [{"path": "/devices", "error": "x"}]}, "note", "ohne gültige"),
+        ({"interrupted": "weg"}, "incomplete", "nicht mehr geantwortet"),
+    ],
+)
+def test_the_result_says_whether_everything_is_there(
+    changes: dict[str, Any], outcome: str, text: str
+) -> None:
+    backup = {**_aged("2026-01-31T21:00:00+00:00"), "radio_reads": {}, **changes}
+    found, line = gb.report(backup)
+    assert found == outcome and text in line
+    assert gb.summary(backup)[-1] == line
+
+
+async def test_the_log_names_devices_as_in_home_assistant() -> None:
+    """With their room; the ID stays next to it where an error is listed."""
+    lines: list[str] = []
+    path = f"/devices/{ACTUATOR}/linkTables"
+    places = {ACTUATOR: ("Deckenlampe", "Küche unten")}
+    backup = await gb.read_gateway(
+        FakeGateway(fail={path}),
+        radio=True,
+        progress=lines.append,
+        pause=_no_pause,
+        places=places,
+    )
+    label = "Deckenlampe (Küche unten)"
+    assert f"  [1/1] {label}: 2 Teile gelesen" in lines
+    assert f"  [1/1] {label}, Verknüpfungen: keine Antwort" in lines
+    text = gb.summary(backup, places)
+    assert f"  {label}, {ACTUATOR}, Verknüpfungen: {path}: kaputt" in text
+    assert text[-1].endswith(label)
+
+
+@pytest.mark.parametrize(
+    ("place", "label"),
+    [
+        (None, "Kueche-Licht (Kueche)"),
+        (("Lampe", None), "Lampe (Kueche)"),
+        ((None, "Diele"), "Kueche-Licht (Diele)"),
+        (("Lampe", "Diele"), "Lampe (Diele)"),
+    ],
+)
+def test_the_gateway_fills_in_what_home_assistant_does_not_know(
+    place: tuple[str | None, str | None] | None, label: str
+) -> None:
+    places = {ACTUATOR: place} if place else None
+    assert gb.device_label(_devices()[0], places) == label
+    assert gb.device_label({"deviceId": ACTUATOR}) == ACTUATOR

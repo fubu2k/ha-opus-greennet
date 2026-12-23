@@ -33,16 +33,23 @@ SUFFIX: dict[BackupKind, str] = {"ha": ".json", "gateway": ".ogwp"}
 UPLOADED = "-upload"
 # The list cannot look into the file, so its name tells that it is incomplete.
 PARTIAL = "-partial"
+# The same goes for the firmware the gateway had.
+FIRMWARE = r"-v(\d{1,4}(?:\.\d{1,4}){1,3})"
 ID_RE = re.compile(
-    rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{PARTIAL})?(?:{UPLOADED})?",
+    rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{FIRMWARE})?"
+    rf"(?:{PARTIAL})?(?:{UPLOADED})?",
     re.ASCII,
 )
 NAME_RE = re.compile(
-    rf"gateway-(\d{{8}}-\d{{6}})-[0-9a-f]{{4}}(?:{PARTIAL})?"
-    rf"(?!{PARTIAL}|{UPLOADED}|[0-9a-f])",
+    rf"gateway-(\d{{8}}-\d{{6}})-[0-9a-f]{{4}}(?![0-9a-f]|[-.\w]*{UPLOADED})",
     re.ASCII,
 )
-PARTIAL_NAME_RE = re.compile(rf"gateway-[\d-]+-[0-9a-f]{{4}}{PARTIAL}", re.ASCII)
+FIRMWARE_NAME_RE = re.compile(
+    rf"gateway-[\d-]+-[0-9a-f]{{4}}{FIRMWARE}(?![\d.]*\d)", re.ASCII
+)
+PARTIAL_NAME_RE = re.compile(
+    rf"gateway-[\d-]+-[0-9a-f]{{4}}(?:{FIRMWARE})?{PARTIAL}", re.ASCII
+)
 STAMP = "%Y%m%d-%H%M%S"
 KNOWN_YEARS = range(1970, 9999)
 MAX_FILE_BYTES = 64 * 1024 * 1024
@@ -195,6 +202,11 @@ def parse_gateway_backup(data: bytes, password: str) -> dict[str, Any]:
     return backup
 
 
+def firmware_mark(firmware: str | None) -> str:
+    """Return the part of a file name that tells the firmware."""
+    return f"-v{firmware}" if firmware else ""
+
+
 class BackupStore:
     """Synchronous access to the backup folder; call it in the executor."""
 
@@ -270,7 +282,9 @@ class BackupStore:
         kind: BackupKind = "gateway" if _is_encrypted(data) else "ha"
         if kind == "ha" and data.startswith(MAGIC):
             raise BackupFileError(tr("This is not an encrypted gateway backup."))
-        partial = PARTIAL if PARTIAL_NAME_RE.search(name) else ""
+        found = FIRMWARE_NAME_RE.search(name) if kind == "gateway" else None
+        mark = firmware_mark(found[1] if found else None)
+        mark += PARTIAL if PARTIAL_NAME_RE.search(name) else ""
         made: datetime | None = None
         if kind == "ha":
             created_at = str(parse_ha_backup(data).get("created_at"))
@@ -285,8 +299,8 @@ class BackupStore:
         else:
             made = None
         if made is None or made > dt_util.now():
-            return self.write(kind, data, mark=partial + UPLOADED)
-        return self.write(kind, data, made, mark=partial)
+            return self.write(kind, data, mark=mark + UPLOADED)
+        return self.write(kind, data, made, mark=mark)
 
     def delete(self, backup_id: str) -> None:
         """Delete one backup."""
@@ -326,7 +340,8 @@ class BackupStore:
             "partial": PARTIAL in backup_id,
         }
         if kind != "ha":
-            return info
+            version = FIRMWARE_NAME_RE.match(backup_id)
+            return {**info, "firmware": version[1] if version else None}
         try:
             backup = parse_ha_backup(self.read(backup_id))
         except BackupFileError as err:

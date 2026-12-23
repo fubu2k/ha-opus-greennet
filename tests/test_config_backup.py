@@ -724,6 +724,8 @@ async def test_gateway_backup_is_encrypted_and_only_reads(
             "id": DEVICE,
             "name": "Licht",
             "location": "Bad",
+            "ha_name": "Licht",
+            "ha_area": None,
             "eep": "D2-01-0E",
             "parameters": 0,
             "links": 0,
