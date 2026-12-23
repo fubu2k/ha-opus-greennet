@@ -71,7 +71,7 @@ class DevicePlan:
     @property
     def writes(self) -> tuple[Any, ...]:
         """Everything that would be sent, for comparing two plans."""
-        return (self.name, self.parameters, self.tables)
+        return (self.name, self.parameters, _without_notes(self.tables))
 
     def as_dict(self) -> dict[str, Any]:
         """Return what the page shows."""
@@ -82,6 +82,22 @@ class DevicePlan:
             "manual": list(self.manual.values()),
             "errors": self.errors,
         }
+
+
+def _without_notes(tables: dict[str, list[Any]] | None) -> dict[str, Any] | None:
+    """Return links without the notes, such as the name of the other device.
+
+    A restore can rename that one while the links are compared.
+    """
+    return tables and {
+        side: [
+            {key: value for key, value in link.items() if key not in LINK_NOTES}
+            if isinstance(link, dict)
+            else link
+            for link in links
+        ]
+        for side, links in tables.items()
+    }
 
 
 def _link_identity(link: Any) -> tuple[Any, ...] | None:
@@ -390,7 +406,8 @@ async def _write_links(
     The gateway may replace the whole table. A button that was linked while the
     name and the settings were written would then be lost.
     """
-    if await _read_links(coordinator, plan.device_id) != plan.links:
+    now = await _read_links(coordinator, plan.device_id)
+    if _without_notes(now) != _without_notes(plan.links):
         raise HomeAssistantError(tr("Changed in the meantime, so they were not sent."))
     complete: dict[str, Any] = dict(tables)
     await coordinator.async_set_device_link_tables(plan.device_id, complete)

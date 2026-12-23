@@ -23,6 +23,9 @@ const JOBS = {
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "Refresh": "Aktualisieren",
+  "To: {gateway}": "An: {gateway}",
+  "Comparing …": "Wird verglichen …",
   "Backup failed": "Sichern fehlgeschlagen",
   "Checked": "Geprüft",
   "Check failed": "Prüfen fehlgeschlagen",
@@ -641,13 +644,16 @@ class OpusBackupPanel extends HTMLElement {
     if (!this._opened) this._target = content.source;
     // A device that was learned in since the last look is most likely the one
     // to be written back.
-    const missing = this._opened ? this._missing().map((device) => device.id) : [];
+    const target = this._opened && this._compared ? this._target : null;
+    const missing = target ? this._missing().map((device) => device.id) : [];
     this._opened = content;
     this._password = password;
     if (this._target !== content.source && !this._loaded.some((gateway) => gateway.entry_id === this._target)) {
       this._target = content.source;
     }
-    const still = this._missing().map((device) => device.id);
+    // Only if both looks were at the same gateway: no answer is not "present".
+    if (target && this._target !== target) this._chosen.clear();
+    const still = this._target === target && this._compared ? this._missing().map((device) => device.id) : missing;
     missing.filter((device) => !still.includes(device)).forEach((device) => this._chosen.add(device));
     still.forEach((device) => this._chosen.delete(device));
     this._render();
@@ -661,9 +667,18 @@ class OpusBackupPanel extends HTMLElement {
   _compareWith(entryId) {
     this._target = entryId;
     this._chosen.clear();
-    this._render();
+    if (this._compared) this._render();
     // It did not answer before, or was added after the backup was opened.
-    if (!this._compared) this._run(() => this._load(this._selected, this._password));
+    else this._compareAgain();
+  }
+
+  _compareAgain() {
+    this._comparing = true;
+    this._render();
+    this._run(() => this._load(this._selected, this._password).finally(() => {
+      this._comparing = false;
+      this._render();
+    }));
   }
 
   _missing() {
@@ -684,7 +699,8 @@ class OpusBackupPanel extends HTMLElement {
 
   _gatewayRestore(job) {
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
-    this._confirm(t("Write to the gateway now?"), [names.join(", "),
+    const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
+    this._confirm(t("Write to the gateway now?"), [t("To: {gateway}", { gateway: gateway.title }), names.join(", "),
       t("The checked values go to these devices by radio. Wrong values can change how they behave.")],
     t("Write back"), () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
   }
@@ -752,9 +768,10 @@ class OpusBackupPanel extends HTMLElement {
       text && el("span", { className: "muted" }, text)), input);
   }
 
-  _gatewaySelect(selected, onchange) {
+  /** A gateway that was chosen instead of the saved one stays visible. */
+  _gatewaySelect(selected, onchange, always = false) {
     const gateways = this._info.gateways.filter((gateway) => gateway.loaded || gateway.entry_id === selected);
-    if (gateways.length < (selected ? 2 : 1)) return null;
+    if (gateways.length < (selected && !always ? 2 : 1)) return null;
     const box = el("select", { onchange: (event) => onchange(event.target.value) },
       !selected && el("option", { value: "", selected: true, disabled: true }, t("Compare with a gateway …")),
       ...gateways.map((gateway) => el("option", { value: gateway.entry_id,
@@ -957,6 +974,15 @@ class OpusBackupPanel extends HTMLElement {
     return this._devices(steps);
   }
 
+  /** Why nothing is said about missing devices; empty once it is compared. */
+  _compareState() {
+    if (!this._target || this._compared) return [];
+    if (this._comparing) return [el("p", { className: "muted" }, t("Comparing …"))];
+    return [this._note("warn", t("The gateway is not answering right now. Check its power and network.")),
+      el("div", {}, this._button(t("Refresh"), () => this._compareAgain(),
+        { disabled: this._busy, name: "mdi:refresh" }))];
+  }
+
   _devices(steps) {
     const { devices, summary } = this._opened;
     const missing = this._missing();
@@ -973,15 +999,14 @@ class OpusBackupPanel extends HTMLElement {
             el("h2", {}, missing.length === 1 ? t("{name} is missing on the gateway", { name: missing[0].name || missing[0].id })
               : t("{number} devices are missing on the gateway", { number: missing.length })),
             el("p", { className: "muted" }, t("Learn in again first: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.")))),
-        el("div", {}, this._button(t("It is learned in"), () => this._run(() => this._load(this._selected, this._password)),
+        el("div", {}, this._button(t("It is learned in"), () => this._compareAgain(),
           { disabled: this._busy, name: "mdi:refresh" }))),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         !this._target && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
           this._loaded.length > 0 && el("p", {}, t("To compare with another gateway and write back to it, choose it below."))),
-        this._target && !this._compared &&
-          this._note("warn", t("The gateway is not answering right now. Check its power and network.")),
-        this._gatewaySelect(this._target, (value) => this._compareWith(value)),
+        ...this._compareState(),
+        this._gatewaySelect(this._target, (value) => this._compareWith(value), this._target !== this._opened.source),
         devices.length > 8 && this._search,
         el("div", { className: "list" }, ...this._rows),
         this._fold("summary", t("More about this backup"), el("ul", {}, ...summary.map((line) => el("li", {}, line))))),
