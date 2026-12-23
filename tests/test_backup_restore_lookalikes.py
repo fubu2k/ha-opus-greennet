@@ -17,6 +17,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import restore_state
 from homeassistant.setup import async_setup_component
 
@@ -662,11 +663,14 @@ async def test_an_automation_enabled_and_repaired_gets_its_state(
     assert _state(home, EVENING) == "off"
 
 
+@pytest.mark.parametrize("fields", [{}, {"initial_state": True}])
 async def test_an_automation_turned_on_after_an_interruption_stays_on(
-    home: _Home,
+    home: _Home, fields: dict[str, Any]
 ) -> None:
     """Without "Overwrite" the choice of the user counts."""
     await _furnish(home)
+    config = await home.rest("GET", "automation/config/1701")
+    await home.rest("POST", "automation/config/1701", {**config, **fields})
     await _turn(home, "turn_off")
     backup_id, _ = await _backup(home)
     await home.rest("DELETE", "automation/config/1701")
@@ -675,6 +679,44 @@ async def test_an_automation_turned_on_after_an_interruption_stays_on(
     restored = await _same(home, backup_id)
     assert "Automations turned off" not in restored["counts"]
     assert _state(home, EVENING) == "on"
+
+
+@pytest.mark.parametrize("turned_on", [False, True])
+async def test_a_disabled_automation_never_runs(home: _Home, turned_on: bool) -> None:
+    """It is created switched off, and stays so if the restore is interrupted."""
+    await _furnish(home)
+    await _disable(home)
+    backup_id, _ = await _backup(home)
+    # Else Home Assistant creates it as disabled by itself.
+    er.async_get(home.hass).async_update_entity(EVENING, disabled_by=None)
+    await home.rest("DELETE", "automation/config/1701")
+    await _interrupt(home, backup_id, "wait_for_entity")
+    await home.hass.async_block_till_done()
+    assert _state(home, EVENING) == "off"
+    if turned_on:
+        await _turn(home, "turn_on")
+    await _same(home, backup_id)
+    entity = er.async_get(home.hass).async_get(EVENING)
+    assert entity is not None and (entity.disabled_by is None) is turned_on
+
+
+async def test_new_ids_in_templates_are_named(home: _Home) -> None:
+    """Templates can name floors, areas and labels by their ID."""
+    await _furnish(home)
+    floors = fr.async_get(home.hass)
+    areas = ar.async_get(home.hass)
+    labels = lr.async_get(home.hass)
+    floors.async_update(floors.async_create("Before").floor_id, name="After")
+    areas.async_update(areas.async_create("Before").id, name="After")
+    labels.async_update(labels.async_create("Before").label_id, name="After")
+    backup_id, _ = await _backup(home)
+    floors.async_delete("before")
+    areas.async_delete("before")
+    labels.async_delete("before")
+    restored = await _same(home, backup_id)
+    for function in ("floor_areas", "area_entities", "label_entities"):
+        (line,) = [text for text in restored["manual"] if function in text]
+        assert line.endswith(": before")
 
 
 async def test_an_area_that_lost_its_floor_is_named(home: _Home) -> None:
@@ -721,6 +763,28 @@ async def test_a_switch_is_hidden_behind_its_helper_again(
     await _same(home, backup_id, overwrite=not swapped)
     assert home.switch.hidden_by is er.RegistryEntryHider.USER
     assert await home.differences(backup_id) == {}
+
+
+async def test_a_switch_without_its_helper_is_not_hidden(home: _Home) -> None:
+    """The helper stands in for another switch now, so nothing replaces this one."""
+    await _furnish(home)
+    data = {"entity_id": home.switch.entity_id, "target_domain": "light"}
+    await home.hass.config_entries.flow.async_init(
+        "switch_as_x", context={"source": "user"}, data={**data, "invert": False}
+    )
+    await home.hass.async_block_till_done()
+    backup_id, _ = await _backup(home)
+    registry = er.async_get(home.hass)
+    other = registry.async_get_or_create("switch", "demo", "other")
+    (entry,) = home.hass.config_entries.async_entries("switch_as_x")
+    home.hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "entity_id": other.entity_id}
+    )
+    await home.hass.config_entries.async_reload(entry.entry_id)
+    await home.hass.async_block_till_done()
+    registry.async_update_entity(home.switch.entity_id, hidden_by=None)
+    await _same(home, backup_id, overwrite=True)
+    assert home.switch.hidden_by is None
 
 
 async def test_a_comparison_does_not_doubt_the_backup(home: _Home) -> None:
