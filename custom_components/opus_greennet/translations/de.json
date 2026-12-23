@@ -935,7 +935,7 @@
       "name": "Geräteparameter abrufen"
     },
     "query_device_status": {
-      "description": "Fragt den aktuellen Zustand eines EnOcean-Geräts ab. Das Gateway bestätigt die Anfrage. Das Gerät kann seinen Zustand separat über den Ereignisstrom melden.",
+      "description": "Fragt den aktuellen Zustand eines EnOcean-Geräts ab. Das Gateway bestätigt die Anfrage. Das Gerät kann seinen Zustand separat über den Ereignisstrom melden. Jede gesendete Abfrage belegt den Funk. Warten mehrere Abfragen für denselben Kanal gleichzeitig, wird nur eine gesendet. Nutze die Aktion bei Bedarf, nicht in Schleifen oder kurzen Abständen.",
       "fields": {
         "channel": {
           "description": "Ausgangskanal ab 0. Ohne Angabe wird Kanal 0 abgefragt.",

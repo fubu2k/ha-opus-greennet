@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Iterator
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -690,8 +690,7 @@ async def test_status_query_payload(commands) -> None:
     commands.async_send_command.assert_awaited_once_with(
         "DEV1",
         [{"key": "query", "value": "status"}],
-        background=False,
-        still_needed=None,
+        still_needed=ANY,
     )
 
 

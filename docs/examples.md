@@ -88,6 +88,14 @@ Add `channel` to select an output on a multi-channel actuator (numbered from
 finishes when the gateway acknowledges the request. If the device replies, its
 state arrives through the event stream and updates the Home Assistant entities.
 
+Each query that is sent uses the radio, whose airtime is limited. Queries for
+the same channel that are waiting at the same time (parallel actions, several
+automations) are sent once and share the result. A query that is already being
+sent is not shared, so parallel actions can cause two queries. Queries that run
+one after another, for example in a `repeat` loop, and queries for different
+actuators are all sent.
+Use the action when you need the state, not at short intervals.
+
 ### Move a blind to a position, with and without a reference run
 
 `position` uses the Home Assistant scale (100 = open, 0 = closed). A direct

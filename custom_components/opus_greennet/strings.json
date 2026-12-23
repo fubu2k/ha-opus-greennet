@@ -935,7 +935,7 @@
       "name": "Get device parameters"
     },
     "query_device_status": {
-      "description": "Queries an EnOcean device for its current state. The gateway acknowledges the request, and the device can report its state separately on the event stream.",
+      "description": "Queries an EnOcean device for its current state. The gateway acknowledges the request, and the device can report its state separately on the event stream. Each query that is sent uses the radio; queries for the same channel that are waiting at the same time are sent once. Use this action when needed, not in a loop or at short intervals.",
       "fields": {
         "channel": {
           "description": "Zero-based output channel. Leave empty for channel 0.",

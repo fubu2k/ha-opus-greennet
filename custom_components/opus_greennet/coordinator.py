@@ -491,6 +491,24 @@ class CoverRun:
         } == {0, 100}
 
 
+@dataclass(slots=True)
+class StatusQuery:
+    """One requested status query and how it ended.
+
+    An error is kept as its translation, not as the exception: that would hold
+    the whole request in memory through its traceback.
+    """
+
+    delivery: CommandDelivery | None = None
+    error_key: str | None = None
+    error_placeholders: dict[str, str] | None = None
+
+    @property
+    def finished(self) -> bool:
+        """Return whether the outcome is known (not cancelled in flight)."""
+        return self.delivery is not None or self.error_key is not None
+
+
 class OpusGreenNetCoordinator:
     """Own the connection to one gateway and the state of its devices."""
 
@@ -611,6 +629,8 @@ class OpusGreenNetCoordinator:
         # background check is sent only while its channel is listed here;
         # feedback or a newer command removes it before the request is sent.
         self._reconcile_needed: set[tuple[str, int]] = set()
+        # Last requested status query sent per channel, with its outcome.
+        self._status_queries: dict[tuple[str, int], StatusQuery] = {}
         # Gateway profiles per announced EEP combination, read once at setup
         # (GET /devices/<id>/profile, no radio telegram). Devices with the
         # same EEPs share one profile. None marks a profile that could not be
@@ -1362,6 +1382,8 @@ class OpusGreenNetCoordinator:
         for key in list(self._feedback_revisions):
             if key[0] == device_id:
                 self._feedback_revisions.pop(key)
+        for query_key in [k for k in self._status_queries if k[0] == device_id]:
+            del self._status_queries[query_key]
         # Requests already queued for this device are dropped before sending.
         self._device_generations[device_id] = (
             self._device_generations.get(device_id, 0) + 1
@@ -2212,8 +2234,8 @@ class OpusGreenNetCoordinator:
 
         ``background`` marks delayed reconciliation queries, which are only
         sent when no user command or interactive query is waiting.
-        ``still_needed`` (background only) is checked right before sending; a
-        superseded check is dropped without being sent.
+        ``still_needed`` (status queries only) is checked right before sending;
+        a superseded query is dropped without being sent.
 
         A deferred command (status 201) gets no estimate and no status
         queries: until the device fetches the telegram, a query would be
@@ -2233,7 +2255,7 @@ class OpusGreenNetCoordinator:
         def snapshot_feedback() -> None:
             # Runs while owning the request slot, immediately before sending.
             # Feedback for an earlier queued command cannot confirm this one.
-            if background and still_needed is not None and not still_needed():
+            if still_needed is not None and not still_needed():
                 raise request_error("request_cancelled", device_id, SUPERSEDED)
             sent_at.append(monotonic())
             if is_query:
@@ -2510,14 +2532,59 @@ class OpusGreenNetCoordinator:
         background: bool = False,
         still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
-        """Query the current device status."""
-        functions: list[WireFunction] = [{"key": KEY_QUERY, "value": "status"}]
-        return await self.async_send_command(
+        """Query the current device status.
+
+        Requested queries for one channel that wait for the radio at the same
+        time are sent once: the first one answers for the others, with its
+        result or its error. A query requested after that one went out is sent
+        itself, because the device may have changed since.
+
+        ``still_needed`` belongs to background checks, which are never shared.
+        """
+        query: list[WireFunction] = [{"key": KEY_QUERY, "value": "status"}]
+        functions = self._with_channel_if_needed(device_id, query, channel)
+        if background:
+            return await self.async_send_command(
+                device_id, functions, background=True, still_needed=still_needed
+            )
+        key = (device_id, channel)
+        seen = self._status_queries.get(key)
+        own = StatusQuery()
+        shared: list[StatusQuery] = []
+
+        def not_yet_sent() -> bool:
+            # Evaluated once, immediately before sending.
+            latest = self._status_queries.get(key)
+            if latest is not None and latest is not seen and latest.finished:
+                shared.append(latest)
+                return False
+            self._status_queries[key] = own
+            return True
+
+        try:
+            own.delivery = await self.async_send_command(
+                device_id, functions, still_needed=not_yet_sent
+            )
+        except HomeAssistantError as err:
+            if not shared:
+                own.error_key = err.translation_key
+                own.error_placeholders = err.translation_placeholders
+                raise
+        else:
+            return own.delivery
+        _LOGGER.debug(
+            "Status query for %s channel %s shares the one just sent",
             device_id,
-            self._with_channel_if_needed(device_id, functions, channel),
-            background=background,
-            still_needed=still_needed,
+            channel,
         )
+        answer = shared[0]
+        if answer.delivery is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key=answer.error_key,
+                translation_placeholders=answer.error_placeholders,
+            )
+        return answer.delivery
 
     async def async_set_climate_setpoint(
         self,

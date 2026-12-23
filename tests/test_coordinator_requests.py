@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Coroutine
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.opus_greennet.api import OpusResponseError
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import (
     SUPERSEDED,
+    CommandDelivery,
     OpusGreenNetCoordinator,
 )
 from tests.fake_gateway import FakeGateway, device_object, telegram
@@ -173,6 +177,183 @@ async def test_superseded_background_check_is_not_sent(
         )
     assert err.value.translation_placeholders["reason"] == SUPERSEDED
     assert _puts(gateway) == []
+
+
+async def _queue_behind_a_command(
+    gateway: FakeGateway, *requests: Coroutine[object, object, object]
+) -> tuple[asyncio.Event, list[asyncio.Task[object]]]:
+    """Start the first request, hold it at the gateway and queue the others."""
+    release = asyncio.Event()
+
+    async def hold(method: str, path: str, body: object) -> None:
+        if method == "PUT" and not release.is_set():
+            await release.wait()
+
+    gateway.on_request = hold
+    tasks = [asyncio.create_task(requests[0])]
+    await wait_until(lambda: len(_puts(gateway)) == 1)
+    tasks += [asyncio.create_task(request) for request in requests[1:]]
+    await asyncio.sleep(0.05)
+    return release, tasks
+
+
+def _queries(gateway: FakeGateway) -> list[tuple[str, str]]:
+    """Return device path and channel of every status query sent."""
+    return [
+        (path, functions[0]["value"] if len(functions) > 1 else "0")
+        for path, functions in _puts(gateway)
+        if functions[-1]["key"] == "query"
+    ]
+
+
+async def test_waiting_status_query_actions_are_sent_once_per_channel(
+    hass: HomeAssistant, gateway: FakeGateway, coordinator: OpusGreenNetCoordinator
+) -> None:
+    def action(device_id: str, channel: int) -> Coroutine[object, object, object]:
+        return hass.services.async_call(
+            DOMAIN,
+            "query_device_status",
+            {"device_id": device_id, "channel": channel},
+            blocking=True,
+        )
+
+    release, tasks = await _queue_behind_a_command(
+        gateway,
+        coordinator.async_turn_on(SWITCH),
+        *(action(SWITCH, 0) for _ in range(5)),
+        *(action(TWO_CHANNEL, channel) for channel in (0, 1, 0, 1)),
+    )
+    assert coordinator._radio_queue.queue_depth == 9
+    release.set()
+    await asyncio.gather(*tasks)
+    assert _queries(gateway) == [
+        (f"/devices/{SWITCH}/state", "0"),
+        (f"/devices/{TWO_CHANNEL}/state", "0"),
+        (f"/devices/{TWO_CHANNEL}/state", "1"),
+    ]
+
+
+async def test_status_query_requested_after_sending_is_sent_itself(
+    gateway: FakeGateway, coordinator: OpusGreenNetCoordinator
+) -> None:
+    """The device may have changed since the query in flight was sent."""
+    release, tasks = await _queue_behind_a_command(
+        gateway, *(coordinator.async_query_device_status(SWITCH) for _ in range(4))
+    )
+    release.set()
+    await asyncio.gather(*tasks)
+    assert len(_queries(gateway)) == 2
+    await coordinator.async_query_device_status(SWITCH)
+    assert len(_queries(gateway)) == 3
+
+
+@pytest.mark.parametrize("message", ["forced failure", SUPERSEDED])
+async def test_waiting_status_queries_share_the_error(
+    gateway: FakeGateway,
+    coordinator: OpusGreenNetCoordinator,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+) -> None:
+    release, tasks = await _queue_behind_a_command(
+        gateway,
+        coordinator.async_turn_on(TWO_CHANNEL),
+        *(coordinator.async_query_device_status(SWITCH) for _ in range(3)),
+    )
+    put = AsyncMock(side_effect=OpusResponseError(message, 400))
+    monkeypatch.setattr(coordinator.client, "async_put", put)
+    release.set()
+    _, *errors = await asyncio.gather(*tasks, return_exceptions=True)
+    assert [type(error) for error in errors] == [HomeAssistantError] * 3
+    assert {error.translation_key for error in errors} == {"request_rejected"}
+    assert [error.translation_placeholders for error in errors] == [
+        {"device_id": SWITCH, "reason": message}
+    ] * 3
+    put.assert_awaited_once()
+
+    # The error belongs to the queries that waited; the next one is sent.
+    put.side_effect = None
+    put.return_value = {"header": {"httpStatus": 200}}
+    await coordinator.async_query_device_status(SWITCH)
+    assert put.await_count == 2
+
+
+@pytest.mark.parametrize("in_flight", [False, True])
+async def test_cancelled_status_query_does_not_take_the_others_along(
+    gateway: FakeGateway, coordinator: OpusGreenNetCoordinator, in_flight: bool
+) -> None:
+    first = [] if in_flight else [coordinator.async_turn_on(TWO_CHANNEL)]
+    release, tasks = await _queue_behind_a_command(
+        gateway,
+        *first,
+        *(coordinator.async_query_device_status(SWITCH) for _ in range(3)),
+    )
+    cancelled = tasks[len(first)]
+    cancelled.cancel()
+    await asyncio.sleep(0.01)
+    release.set()
+    results = await asyncio.wait_for(
+        asyncio.gather(*tasks, return_exceptions=True), timeout=5
+    )
+    assert isinstance(results.pop(len(first)), asyncio.CancelledError)
+    assert set(results) == {CommandDelivery.SENT}
+    # In flight, the outcome of the cancelled query is unknown: one more.
+    assert len(_queries(gateway)) == (2 if in_flight else 1)
+    assert not coordinator._radio_queue.locked()
+
+
+async def test_status_query_cancelled_while_sending_is_not_shared(
+    gateway: FakeGateway, coordinator: OpusGreenNetCoordinator
+) -> None:
+    """Its outcome is unknown, so the next query that waited is sent."""
+    release, tasks = await _queue_behind_a_command(
+        gateway,
+        coordinator.async_turn_on(TWO_CHANNEL),
+        *(coordinator.async_query_device_status(SWITCH) for _ in range(3)),
+    )
+    answer = asyncio.Event()
+
+    async def hold(method: str, path: str, body: object) -> None:
+        if method == "PUT":
+            await answer.wait()
+
+    gateway.on_request = hold
+    release.set()
+    await wait_until(lambda: len(_queries(gateway)) == 1)
+    tasks[1].cancel()
+    await asyncio.sleep(0.01)
+    answer.set()
+    results = await asyncio.wait_for(
+        asyncio.gather(*tasks, return_exceptions=True), timeout=5
+    )
+    assert isinstance(results[1], asyncio.CancelledError)
+    assert results[2:] == [CommandDelivery.SENT] * 2
+    assert len(_queries(gateway)) == 2
+
+
+async def test_background_check_is_not_shared_with_requested_queries(
+    gateway: FakeGateway, coordinator: OpusGreenNetCoordinator
+) -> None:
+    release, tasks = await _queue_behind_a_command(
+        gateway,
+        coordinator.async_turn_on(SWITCH),
+        coordinator.async_query_device_status(
+            SWITCH, background=True, still_needed=lambda: True
+        ),
+        coordinator.async_query_device_status(SWITCH),
+        coordinator.async_query_device_status(SWITCH),
+    )
+    release.set()
+    await asyncio.gather(*tasks)
+    assert len(_queries(gateway)) == 2
+
+
+async def test_forgotten_device_leaves_no_status_query_behind(
+    gateway: FakeGateway, coordinator: OpusGreenNetCoordinator
+) -> None:
+    await coordinator.async_query_device_status(SWITCH)
+    await coordinator.async_query_device_status(TWO_CHANNEL, 1)
+    coordinator.async_forget_device(SWITCH)
+    assert list(coordinator._status_queries) == [(TWO_CHANNEL, 1)]
 
 
 async def test_forgotten_device_drops_queued_request(
