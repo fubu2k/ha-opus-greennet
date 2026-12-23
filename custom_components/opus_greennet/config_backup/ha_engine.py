@@ -1001,14 +1001,17 @@ def yaml_actions(text: str) -> set[str]:
     return found
 
 
-async def backup_blueprint(
-    client: InternalClient,
+def backup_blueprint(
     domain: str,
     path: str,
     entry: dict[str, Any],
     config_dir: str | None,
 ) -> dict[str, Any]:
-    """Save one blueprint: metadata plus its YAML where it can be read."""
+    """Save one blueprint: metadata plus its YAML where it can be read.
+
+    Never from the address it came from: a backup downloads nothing, and what is
+    there now need not be what is in use here.
+    """
     meta = entry.get("metadata") or {}
     record: dict[str, Any] = {
         "domain": domain,
@@ -1019,19 +1022,9 @@ async def backup_blueprint(
         "origin": None,
     }
     if config_dir:
-        # Unreadable: try the source URL instead.
         record["content"] = read_blueprint(config_dir, domain, path)
         if record["content"] is not None:
             record["origin"] = "config_dir"
-            return record
-    if record["source_url"]:
-        try:
-            imported = await client.ws("blueprint/import", url=record["source_url"])
-        except HAError:
-            imported = None
-        if isinstance(imported, dict) and imported.get("raw_data"):
-            record["content"] = imported["raw_data"]
-            record["origin"] = "source_url"
     return record
 
 
@@ -1333,14 +1326,14 @@ async def build_backup(
         take_all = args.everything and "configs" not in skipped
         wanted = sorted(set(available) if take_all else used | (kept & set(available)))
         for path in wanted:
-            record = await backup_blueprint(
-                client, kind, path, available.get(path) or {}, args.config_dir
+            record = backup_blueprint(
+                kind, path, available.get(path) or {}, args.config_dir
             )
             if record.get("content") is None:
                 warnings.append(
                     tr(
-                        "Blueprint {kind}/{path}: content cannot be read (no "
-                        "configuration folder, no source). Only the "
+                        "Blueprint {kind}/{path}: the file cannot be read or "
+                        "lies outside the blueprint folder. Only the "
                         "reference is backed up.",
                         kind=kind,
                         path=path,
@@ -1582,9 +1575,17 @@ class Restorer:
             await asyncio.sleep(0.5)
 
     async def adopt_entity(
-        self, current: dict[str, Any] | None, saved: dict[str, Any] | None, label: str
+        self,
+        current: dict[str, Any] | None,
+        saved: dict[str, Any] | None,
+        label: str,
+        *,
+        created: bool = False,
     ) -> None:
-        """Give a target entity the entity ID and settings it had in the backup."""
+        """Give a target entity the entity ID and settings it had in the backup.
+
+        ``created`` tells that this run has just created it.
+        """
         if saved is None:
             return
         if current is None:
@@ -1615,7 +1616,12 @@ class Restorer:
                 await self.rename(current, wanted)
                 entity_id = current["entity_id"]
         self.replace_id(saved, current, (wanted, entity_id))
-        await self.apply_entity_settings(entity_id, full, saved)
+        # Added again since the backup, so nobody has chosen its settings yet.
+        created = created or any(
+            saved.get(key) not in (None, current.get(key))
+            for key in ("id", "config_entry_id")
+        )
+        await self.apply_entity_settings(entity_id, full, saved, everything=created)
 
     async def announce_entity(self, saved: dict[str, Any], label: str) -> None:
         """Say in a dry run what will happen to an entity that is created."""
@@ -1742,9 +1748,17 @@ class Restorer:
             )
 
     async def apply_entity_settings(
-        self, entity_id: str, full: dict[str, Any], saved: dict[str, Any]
+        self,
+        entity_id: str,
+        full: dict[str, Any],
+        saved: dict[str, Any],
+        *,
+        everything: bool,
     ) -> None:
-        """Copy name, area, labels and the other user settings."""
+        """Copy name, area, labels and aliases; the other settings if allowed.
+
+        Those are set with "Overwrite", or with ``everything`` for a new entity.
+        """
         maps = self.maps
         changes: dict[str, Any] = {}
         for key in ("name", "icon"):
@@ -1773,6 +1787,26 @@ class Restorer:
             wanted_flag = flag_change(saved.get(flag), full.get(flag))
             if wanted_flag is not KEEP:
                 changes[flag] = wanted_flag
+        current_options = full.get("options") or {}
+        wanted_options = dict(saved.get("options") or {})
+        if self.overwrite and "options" in saved:
+            # Set since the backup: None removes them.
+            wanted_options |= dict.fromkeys(
+                current_options.keys() - wanted_options.keys()
+            )
+        options = {
+            domain: values
+            for domain, values in sorted(wanted_options.items())
+            if domain not in OWNED_OPTION_DOMAINS
+            and not domain.endswith(OWNED_OPTION_SUFFIX)
+            and current_options.get(domain) != values
+        }
+        if not (self.overwrite or everything):
+            kept = changes.keys() - {"name", "labels", "aliases"}
+            if kept or options:
+                self.differs(entity_id)
+            changes = {k: v for k, v in changes.items() if k not in kept}
+            options = {}
         if changes:
             await self.ws_change(
                 tr("Entities adjusted"),
@@ -1787,20 +1821,7 @@ class Restorer:
             )
         if area != full.get("area_id"):
             await self.set_entity_area(entity_id, area)
-        current_options = full.get("options") or {}
-        wanted_options = dict(saved.get("options") or {})
-        if self.overwrite and "options" in saved:
-            # Set since the backup: None removes them.
-            wanted_options |= dict.fromkeys(
-                current_options.keys() - wanted_options.keys()
-            )
-        for domain, values in sorted(wanted_options.items()):
-            if (
-                domain in OWNED_OPTION_DOMAINS
-                or domain.endswith(OWNED_OPTION_SUFFIX)
-                or current_options.get(domain) == values
-            ):
-                continue
+        for domain, values in options.items():
             await self.ws_change(
                 tr("Entity options set"),
                 tr(
@@ -2224,7 +2245,15 @@ class Restorer:
                 saved.get("disabled_by"), target.get("disabled_by")
             )
             if wanted_flag is not KEEP:
-                changes["disabled_by"] = wanted_flag
+                if self.overwrite or saved["id"] != target["id"]:
+                    changes["disabled_by"] = wanted_flag
+                else:
+                    self.differs(
+                        tr(
+                            "Device '{name}'",
+                            name=saved.get("name_by_user") or saved.get("name"),
+                        )
+                    )
             if changes:
                 await self.ws_change(
                     tr("Devices adjusted"),
@@ -2322,7 +2351,9 @@ class Restorer:
             for pref in ("pref_disable_new_entities", "pref_disable_polling"):
                 if saved.get(pref) is not None and saved[pref] != target.get(pref):
                     changes[pref] = saved[pref]
-            if changes:
+            # Added again since the backup, so nobody has chosen its settings yet.
+            allowed = self.overwrite or target["entry_id"] != saved.get("entry_id")
+            if changes and allowed:
                 await self.ws_change(
                     tr("Gateway settings applied"),
                     f"{label}: {', '.join(sorted(changes))}",
@@ -2330,24 +2361,37 @@ class Restorer:
                     entry_id=target["entry_id"],
                     **changes,
                 )
-            await self.restore_gateway_options(target, saved, label)
+            options = await self.gateway_options(target, saved, label)
+            if options and allowed:
+                await self.submit_options(
+                    target["entry_id"],
+                    *options,
+                    tr("Gateway settings applied"),
+                    label,
+                )
+            if (changes or options) and not allowed:
+                self.differs(label)
 
-    async def restore_gateway_options(
+    async def gateway_options(
         self, target: dict[str, Any], saved: dict[str, Any], label: str
-    ) -> None:
-        """Submit the saved options through the options flow when they differ."""
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """Return the present options and those to be set, None if they are equal."""
         wanted = (saved.get("options") or {}).get("values")
         if not wanted or not target.get("supports_options"):
-            return
+            return None
         current = (await read_entry_options(self.client, target["entry_id"])).get(
             "values"
         )
         if current is None or current == wanted:
-            return
+            return None
         values = dict(wanted)
         for key in CONFIRMED_OPTIONS:
-            if values.get(key) and not current.get(key):
-                values[key] = current.get(key, False)
+            if bool(values.get(key)) is bool(current.get(key)):
+                continue
+            on = values.get(key)
+            # Switching it off is up to the user as well: it was allowed on purpose.
+            values[key] = current.get(key, False)
+            if on:
                 self.report.todo(
                     tr(
                         "{label}: '{key}' was on in the backup. Please "
@@ -2356,11 +2400,7 @@ class Restorer:
                         key=key,
                     )
                 )
-        if values == current:
-            return
-        await self.submit_options(
-            target["entry_id"], current, values, tr("Gateway settings applied"), label
-        )
+        return None if values == current else (current, values)
 
     async def submit_options(
         self,
@@ -2621,7 +2661,9 @@ class Restorer:
         elif isinstance(result, dict):
             present.append(result)
             found = await self.wait_for_entity(domain, unique_id=result["id"])
-            await self.adopt_entity(found[0] if found else None, saved, tr("Helper"))
+            await self.adopt_entity(
+                found[0] if found else None, saved, tr("Helper"), created=True
+            )
 
     # -- config entry helpers ----------------------------------------------
 
@@ -3350,17 +3392,22 @@ class Restorer:
             found = await self.wait_for_entity(
                 CONFIG_KIND_PLATFORM[kind], unique_id=key
             )
-            await self.adopt_entity(found[0] if found else None, saved, label)
-            if exists:
-                continue
-            if found and was_off:
-                await self.turn(found[0]["entity_id"], label, on=False)
-            elif found and record.get("enabled"):
-                await self.keep_on(found[0]["entity_id"], label)
+            entity = found[0] if found else None
+            await self.adopt_entity(entity, saved, label, created=not exists)
+            enabled = record.get("enabled")
+            if entity and not exists and was_off:
+                await self.turn(entity["entity_id"], label, on=False)
+            elif entity and not exists and enabled:
+                await self.keep_state(entity["entity_id"], label, on=True)
             if first is not new_cfg:
                 status, body = await self.client.rest("POST", path, new_cfg)
                 if status != 200:
                     self.report.error(f"{label}: HTTP {status}: {body}")
+                    continue
+            if entity and "initial_state" in new_cfg:
+                if enabled is None and state.get("state") in ("on", "off"):
+                    enabled = state["state"] == "on"
+                await self.outlast_reload(entity["entity_id"], key, label, enabled)
 
         await self.repair_references(handled)
         await self.restore_dashboards()
@@ -3405,8 +3452,33 @@ class Restorer:
             target={"entity_id": entity_id},
         )
 
-    async def keep_on(self, entity_id: str, label: str) -> None:
-        """Make sure that a new automation is on.
+    async def outlast_reload(
+        self, entity_id: str, key: str, label: str, enabled: bool | None
+    ) -> None:
+        """Set the state of an automation that has an ``initial_state``.
+
+        With each change Home Assistant loads it again in the background and then
+        turns it on or off as written there, whatever it was before.
+        """
+        if enabled is None:
+            return
+        try:
+            # Returns when the reload that the change started is over as well.
+            await self.client.ws(
+                "call_service",
+                domain="automation",
+                service="reload",
+                service_data={"id": key},
+            )
+        except HAError as err:
+            self.report.error(
+                tr("{label}: could not be loaded again ({err})", label=label, err=err)
+            )
+            return
+        await self.keep_state(entity_id, label, on=enabled)
+
+    async def keep_state(self, entity_id: str, label: str, *, on: bool) -> None:
+        """Make sure that an automation just written is on or off.
 
         Home Assistant remembers for a while that one of this name was off.
         """
@@ -3414,12 +3486,16 @@ class Restorer:
             await self.client.ws(
                 "call_service",
                 domain="automation",
-                service="turn_on",
+                service="turn_on" if on else "turn_off",
                 target={"entity_id": entity_id},
             )
         except HAError as err:
             self.report.error(
                 tr("{label}: could not be turned on ({err})", label=label, err=err)
+                if on
+                else tr(
+                    "{label}: could not be turned off ({err})", label=label, err=err
+                )
             )
 
     async def restore_dashboards(self) -> None:
@@ -3624,6 +3700,14 @@ class Restorer:
                 if status != 200:
                     self.report.undo(tr("References repaired"))
                     self.report.error(f"{kind} '{name}': HTTP {status}: {body}")
+                elif "initial_state" in fixed:
+                    state = self.snap.states.get(reg["entity_id"], {}).get("state")
+                    await self.outlast_reload(
+                        reg["entity_id"],
+                        key,
+                        f"{kind} '{name}'",
+                        {"on": True, "off": False}.get(str(state)),
+                    )
 
     async def restore_blueprints(self) -> None:
         """Put back blueprints that are missing in the target."""
@@ -3692,9 +3776,7 @@ class Restorer:
         """Return what a blueprint runs, parsed where a YAML loader is at hand."""
         load = getattr(self.args, "load_yaml", None)
         if load is not None:
-            parsed = load(text)
-            if parsed is not None:
-                return used_actions(parsed)
+            return used_actions(load(text))
         return yaml_actions(text) | {
             tr("blueprint only searched roughly, please have a look")
         }
@@ -3702,15 +3784,25 @@ class Restorer:
     def blueprint_tags(self, text: str) -> set[str]:
         """Return the tags of a blueprint that Home Assistant would follow."""
         load = getattr(self.args, "load_yaml", None)
-        parsed = None if load is None else load(text)
-        if parsed is not None:
-            return unread_tags(parsed)
+        if load is not None:
+            return unread_tags(load(text))
         return set(UNREAD_TAG_RE.findall(text))
 
     async def save_blueprint(
         self, kind: str, text: str, label: str, payload: dict[str, Any]
     ) -> None:
         """Write one blueprint and note what it will run."""
+        load = getattr(self.args, "load_yaml", None)
+        if load is not None and load(payload["yaml"]) is None:
+            # Home Assistant might still read it, and follow what is in there.
+            self.refuse(
+                tr(
+                    "{label} skipped: its content could not be checked. Please "
+                    "have a look and create it by hand.",
+                    label=label,
+                )
+            )
+            return
         if tags := self.blueprint_tags(payload["yaml"]):
             self.refuse(
                 tr(

@@ -152,56 +152,38 @@ def test_flow_payload_reports_missing_required_values() -> None:
     assert missing == ["state"]
 
 
-class _FakeClient:
-    """Answers blueprint/import like Home Assistant."""
-
-    def __init__(self, raw: str | None) -> None:
-        self.raw = raw
-        self.calls: list[tuple[str, dict[str, object]]] = []
-
-    async def ws(self, msg_type: str, **payload: object) -> object:
-        self.calls.append((msg_type, payload))
-        return {"raw_data": self.raw}
-
-
-async def test_blueprint_read_from_config_dir(tmp_path) -> None:
+def test_blueprint_read_from_config_dir(tmp_path) -> None:
     """A blueprint file below the config folder is copied exactly."""
     folder = tmp_path / "blueprints" / "automation" / "demo"
     folder.mkdir(parents=True)
     (folder / "aus.yaml").write_text("blueprint:\n  name: Aus\n", encoding="utf-8")
-    client = _FakeClient("unused")
-    record = await backup_blueprint(
-        client, "automation", "demo/aus.yaml", {"metadata": {}}, str(tmp_path)
+    record = backup_blueprint(
+        "automation", "demo/aus.yaml", {"metadata": {}}, str(tmp_path)
     )
     assert record["content"] == "blueprint:\n  name: Aus\n"
     assert record["origin"] == "config_dir"
-    assert client.calls == []
 
 
-async def test_blueprint_path_cannot_leave_the_blueprint_folder(tmp_path) -> None:
+def test_blueprint_path_cannot_leave_the_blueprint_folder(tmp_path) -> None:
     """A path that climbs out of blueprints/ is never read."""
     (tmp_path / "secrets.yaml").write_text("password: x\n", encoding="utf-8")
     (tmp_path / "blueprints" / "automation").mkdir(parents=True)
-    record = await backup_blueprint(
-        _FakeClient(None),
-        "automation",
-        "../../secrets.yaml",
-        {"metadata": {}},
-        str(tmp_path),
+    record = backup_blueprint(
+        "automation", "../../secrets.yaml", {"metadata": {}}, str(tmp_path)
     )
     assert record["content"] is None
 
 
-async def test_blueprint_falls_back_to_source_url() -> None:
-    """Without a config folder the source URL is imported through HA."""
-    client = _FakeClient("blueprint: {}")
-    url = "https://example.invalid/bp.yaml"
-    record = await backup_blueprint(
-        client, "automation", "x/bp.yaml", {"metadata": {"source_url": url}}, None
-    )
-    assert record["content"] == "blueprint: {}"
-    assert record["origin"] == "source_url"
-    assert client.calls == [("blueprint/import", {"url": url})]
+def test_a_blueprint_that_cannot_be_read_is_not_downloaded(tmp_path) -> None:
+    """Without a folder, or not UTF-8: only the reference is kept."""
+    folder = tmp_path / "blueprints" / "automation"
+    folder.mkdir(parents=True)
+    (folder / "bad.yaml").write_bytes(b"name: \xe4\xff\n")
+    entry = {"metadata": {"source_url": "https://example.invalid/bad.yaml"}}
+    for config_dir in (None, str(tmp_path)):
+        record = backup_blueprint("automation", "bad.yaml", entry, config_dir)
+        assert record["content"] is None and record["origin"] is None
+        assert record["source_url"] == "https://example.invalid/bad.yaml"
 
 
 def test_flag_change_follows_the_backup() -> None:
@@ -366,24 +348,6 @@ def test_compare_lists_changed_missing_and_new_items() -> None:
     assert "+ sensor.neu" in changed
     assert result.sections["Automationen, Skripte, Szenen"] == ["- automation.a"]
     assert result.sections["Dashboards"] == ["+ X"]
-
-
-async def test_unreadable_blueprint_file_falls_back_to_source_url(tmp_path) -> None:
-    """A blueprint file that is not UTF-8 does not stop the backup."""
-    folder = tmp_path / "blueprints" / "automation"
-    folder.mkdir(parents=True)
-    (folder / "bad.yaml").write_bytes(b"name: \xe4\xff\n")
-    client = _FakeClient("blueprint: {}")
-    url = "https://example.invalid/bad.yaml"
-    record = await backup_blueprint(
-        client,
-        "automation",
-        "bad.yaml",
-        {"metadata": {"source_url": url}},
-        str(tmp_path),
-    )
-    assert record["content"] == "blueprint: {}"
-    assert record["origin"] == "source_url"
 
 
 def test_gateways_are_paired_by_id_then_by_what_is_left() -> None:

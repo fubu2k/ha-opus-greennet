@@ -16,7 +16,6 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     Report,
     Restorer,
     Snapshot,
-    backup_blueprint,
     backup_dashboards,
     build_backup,
     category_payload,
@@ -33,6 +32,7 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     used_actions,
     yaml_actions,
 )
+from custom_components.opus_greennet.config_backup.manager import _load_yaml
 
 OPTIONS = "/api/config/config_entries/options/flow"
 FLOW = "/api/config/config_entries/flow"
@@ -274,15 +274,6 @@ async def test_dashboards_that_cannot_be_read_or_written_are_told_apart() -> Non
     assert "'wall' is defined in YAML" in warnings[0]
 
 
-async def test_a_blueprint_without_a_reachable_source_has_no_content() -> None:
-    """The reference is kept, so the user can see what is missing."""
-    entry = {"metadata": {"source_url": "https://example.invalid/a"}}
-    for answer in (DEAD, {}):
-        home: Any = _Home({"blueprint/import": answer})
-        record = await backup_blueprint(home, "script", "a.yaml", entry, None)
-        assert (record["content"], record["origin"]) == (None, None)
-
-
 GATEWAY = {
     "entry_id": "gw",
     "domain": "opus_greennet",
@@ -432,7 +423,7 @@ async def test_a_refused_new_name_keeps_the_settings_on_the_old_one() -> None:
     current = _entity("light.lamp_2")
     restorer = _restorer(home, entities=[current])
     saved = {"entity_id": "light.lamp", "icon": "mdi:lamp"}
-    await restorer.adopt_entity(current, saved, "Entity")
+    await restorer.adopt_entity(current, saved, "Entity", created=True)
     _, adjusted = home.sent_to("config/entity_registry/update")
     assert adjusted == {"entity_id": "light.lamp_2", "icon": "mdi:lamp"}
     assert restorer.report.counts == {"Entities adjusted": 1}
@@ -469,7 +460,7 @@ async def test_every_setting_of_an_entity_is_restored() -> None:
             "sensor.private": {"y": 1},
         },
     }
-    await restorer.adopt_entity(current, saved, "Entity")
+    await restorer.adopt_entity(current, saved, "Entity", created=True)
     assert home.sent_to("config/entity_registry/update") == [
         {
             "entity_id": "cover.gate",
@@ -614,11 +605,12 @@ SAVED_GATEWAY = {
 
 
 async def _gateway_settings(
-    home: _Home, saved: dict[str, Any], *, options: bool = True
+    home: _Home, saved: dict[str, Any], *, options: bool = True, overwrite: bool = False
 ) -> Restorer:
     restorer = _restorer(
         home,
         {"gateways": [saved]},
+        overwrite=overwrite,
         entries=[{**GATEWAY, "supports_options": options}],
         devices=[_device("g", "GW1"), _device("x", "GW1_D1")],
     )
@@ -648,6 +640,32 @@ async def test_gateway_settings_come_back_except_the_write_access(
     ]
     assert "'allow_setting_writes' was on in the backup" in restorer.report.manual[0]
     assert restorer.report.counts == {"Gateway settings applied": 2}
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+async def test_the_present_gateway_keeps_its_settings_without_overwrite(
+    overwrite: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """And the write access is never switched off, not even with it."""
+    caplog.set_level("DEBUG")
+    home = _Home(
+        rest={
+            ("POST", OPTIONS): _form(interval=1, allow_setting_writes=True),
+            ("POST", f"{OPTIONS}/1"): (200, {"type": "create_entry"}),
+        }
+    )
+    options = {"values": {"interval": 5, "allow_setting_writes": False}}
+    saved = {**SAVED_GATEWAY, "entry_id": "gw", "options": options}
+    restorer = await _gateway_settings(home, saved, overwrite=overwrite)
+    kept = "Gateway 'Cellar' differs from the backup" in caplog.text
+    assert kept is not overwrite
+    assert home.sent_to(f"POST {OPTIONS}/1") == (
+        [{"interval": 5, "allow_setting_writes": True}] if overwrite else []
+    )
+    assert restorer.report.counts == (
+        {"Gateway settings applied": 2} if overwrite else {}
+    )
+    assert restorer.report.manual == []
 
 
 async def test_gateway_options_are_only_written_when_they_differ() -> None:
@@ -1065,27 +1083,48 @@ async def _restore_blueprint(
     return restorer
 
 
-async def test_a_blueprint_is_searched_as_text_when_it_cannot_be_parsed() -> None:
+async def test_a_blueprint_is_searched_as_text_without_a_loader() -> None:
     """The check says that it only had a rough look."""
     content = "actions:\n  - action: lock.unlock\n"
-    for load_yaml in (None, lambda _: None):
-        home = _Home({"blueprint/list": DEAD})
-        restorer = await _restore_blueprint(
-            home, content=content, load_yaml=load_yaml, source_url="https://a.invalid"
-        )
-        assert restorer.report.actions == {
-            "Blueprint script/a.yaml",
-            "lock.unlock",
-            "blueprint only searched roughly, please have a look",
+    home = _Home({"blueprint/list": DEAD})
+    restorer = await _restore_blueprint(
+        home, content=content, source_url="https://a.invalid"
+    )
+    assert restorer.report.actions == {
+        "Blueprint script/a.yaml",
+        "lock.unlock",
+        "blueprint only searched roughly, please have a look",
+    }
+    assert home.sent_to("blueprint/save") == [
+        {
+            "domain": "script",
+            "path": "a.yaml",
+            "yaml": content,
+            "source_url": "https://a.invalid",
         }
-        assert home.sent_to("blueprint/save") == [
-            {
-                "domain": "script",
-                "path": "a.yaml",
-                "yaml": content,
-                "source_url": "https://a.invalid",
-            }
-        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        ("a: !input [x]\nb: !includ%65 secrets.yaml\n", "with !include"),
+        ("a: !input {q: 1}\nb: !<!secre%74> password\n", "with !secret"),
+        ("%TAG !e! !env_\n---\na: !input [x]\nb: !e!var HOME\n", "with !env_var"),
+        ("? [1, 2]\n: 1\nb: !includ%65 secrets.yaml\n", "could not be checked"),
+        ("a: !!python/name:os.system x\n", "could not be checked"),
+        ("a: [\n", "could not be checked"),
+    ],
+)
+async def test_a_blueprint_that_hides_a_tag_is_not_written(
+    content: str, reason: str
+) -> None:
+    """Home Assistant might follow what the check could not read."""
+    home = _Home({"blueprint/list": {}})
+    restorer = await _restore_blueprint(home, content=content, load_yaml=_load_yaml)
+    assert home.sent_to("blueprint/save") == []
+    assert restorer.report.counts == {} and restorer.report.actions == set()
+    assert reason in restorer.report.errors[0]
 
 
 async def test_the_list_of_blueprints_is_read_once() -> None:
@@ -1594,7 +1633,7 @@ async def test_an_own_area_that_is_refused_does_not_cost_the_rest() -> None:
     current = _entity("light.lamp")
     restorer = _restorer(home, entities=[current])
     saved = {"entity_id": "light.lamp", "icon": "mdi:lamp", "area_id": "hall"}
-    await restorer.adopt_entity(current, saved, "Entity")
+    await restorer.adopt_entity(current, saved, "Entity", created=True)
     assert restorer.report.errors == []
     assert "set the area on the device" in restorer.report.manual[0]
     assert restorer.report.counts == {"Entities adjusted": 1}
@@ -1954,3 +1993,68 @@ def test_the_first_name_of_a_helper_is_no_difference() -> None:
 
     assert Comparison(side("First"), side("Now")).run().sections == {}
     assert Comparison(side("First"), side("Now", "Other")).run().sections != {}
+
+
+@pytest.mark.parametrize(
+    ("dead", "on", "message"),
+    [
+        ("reload", False, "A: could not be loaded again (refused)"),
+        ("turn_off", False, "A: could not be turned off (refused)"),
+        ("turn_on", True, "A: could not be turned on (refused)"),
+    ],
+)
+async def test_a_state_that_cannot_be_set_is_an_error(
+    dead: str, on: bool, message: str
+) -> None:
+    """The automation may be on now although it was off in the backup."""
+
+    def answer(fields: Any) -> Any:
+        if fields["service"] == dead:
+            raise HAError("refused")
+        return {}
+
+    home = _Home({"call_service": answer})
+    restorer = _restorer(home)
+    await restorer.outlast_reload("automation.a", "1", "A", on)
+    assert restorer.report.errors == [message]
+    await restorer.outlast_reload("automation.a", "1", "A", None)
+    assert len(home.sent_to("call_service")) == (1 if dead == "reload" else 2)
+
+
+async def test_a_present_device_stays_disabled_without_overwrite() -> None:
+    """Only one that was added again gets the saved state."""
+    for overwrite, saved_id, sent in ((False, "d", 0), (True, "d", 1), (False, "x", 1)):
+        home = _Home()
+        device = {**_device("d", "GW1_D1"), "disabled_by": "user"}
+        saved = {**_device("d", "GW1_D1"), "id": saved_id, "keys": ["@GW@_D1"]}
+        restorer = _restorer(
+            home,
+            {"devices": [{**saved, "name": "Lamp", "disabled_by": None}]},
+            overwrite=overwrite,
+            entries=[GATEWAY],
+            devices=[_device("g", "GW1"), device],
+        )
+        await restorer.restore_integration()
+        assert len(home.sent_to("config/device_registry/update")) == sent
+
+
+async def test_an_unknown_state_in_the_backup_leaves_the_present_one() -> None:
+    """The automation was unavailable then; writing it must not switch it."""
+    path = "/api/config/automation/config/1"
+    listed = [_entity("automation.a", platform="automation", unique_id="1")]
+    home = _Home(
+        {"config/entity_registry/list": listed},
+        {("GET", path): (200, {"alias": "Old"}), ("POST", path): (200, None)},
+    )
+    record = {
+        "entity_id": "automation.a",
+        "kind": "automation",
+        "key": "1",
+        "config": {"alias": "A", "initial_state": False},
+        "enabled": None,
+    }
+    restorer = _restorer(home, {"configs": [record]}, overwrite=True, entities=listed)
+    restorer.snap.states["automation.a"] = {"state": "on"}
+    await restorer.restore_configs()
+    calls = [call["service"] for call in home.sent_to("call_service")]
+    assert calls == ["reload", "turn_on"] and restorer.report.errors == []

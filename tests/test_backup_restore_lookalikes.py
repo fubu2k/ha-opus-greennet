@@ -440,3 +440,65 @@ async def test_a_dashboard_that_is_in_yaml_now_is_named(
     result = await _same(home, backup_id, overwrite=overwrite)
     assert result["counts"] == {}
     assert "is in YAML now and is not changed" in result["manual"][0]
+
+
+@pytest.mark.parametrize("initial", [True, False])
+@pytest.mark.parametrize("present", ["gone", "edited", "same"])
+async def test_an_initial_state_does_not_win_over_the_backup(
+    home: _Home, initial: bool, present: str
+) -> None:
+    """Home Assistant applies it each time it loads the automation again."""
+    await _furnish(home)
+    path = "automation/config/1701"
+    config = {**await home.rest("GET", path), "initial_state": initial}
+    await home.rest("POST", path, config)
+    await home.hass.async_block_till_done()
+    await _turn(home, "turn_off" if initial else "turn_on")
+    wanted = _state(home, EVENING)
+    backup_id, _ = await _backup(home)
+    if present == "gone":
+        await home.rest("DELETE", path)
+    elif present == "edited":
+        await home.rest("POST", path, {**config, "mode": "queued"})
+    await home.hass.async_block_till_done()
+    await _same(home, backup_id, overwrite=True)
+    assert _state(home, EVENING) == wanted
+    assert await home.rest("GET", path) == config
+    assert await home.differences(backup_id) == {}
+
+
+async def test_new_ids_do_not_switch_an_automation(home: _Home) -> None:
+    """It is not in the backup and only pointed to the new device."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    path = "automation/config/1709"
+    config = {**_automation(home.switch), "alias": "Later", "initial_state": True}
+    await home.rest("POST", path, config)
+    await home.hass.async_block_till_done()
+    target = {"entity_id": "automation.later"}
+    await home.hass.services.async_call("automation", "turn_off", target, blocking=True)
+    await home.swap_gateway()
+    result = await home.restore(backup_id, overwrite=False)
+    assert result["counts"]["References repaired"] >= 1
+    assert await home.rest("GET", path) != config
+    assert _state(home, "automation.later") == "off"
+
+
+async def test_own_settings_stay_without_overwrite(home: _Home) -> None:
+    """Only names, areas, labels and aliases of present entities are set back."""
+    await _furnish(home)
+    registry = er.async_get(home.hass)
+    lamp = home.switch.entity_id
+    registry.async_update_entity(lamp, name="Lamp", icon="mdi:lamp")
+    backup_id, _ = await _backup(home)
+    registry.async_update_entity(lamp, name="Mine", icon="mdi:star")
+    registry.async_update_entity_options(lamp, "conversation", {"should_expose": True})
+    for overwrite, icon in ((False, "mdi:star"), (True, "mdi:lamp")):
+        await _same(home, backup_id, overwrite=overwrite)
+        entry = registry.async_get(lamp)
+        assert entry is not None and (entry.name, entry.icon) == ("Lamp", icon)
+        assert ("conversation" in entry.options) is not overwrite
+    # A gateway that was added again has no own settings yet.
+    await home.swap_gateway()
+    await home.restore(backup_id, overwrite=False)
+    assert (home.switch.name, home.switch.icon) == ("Lamp", "mdi:lamp")

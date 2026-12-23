@@ -38,6 +38,7 @@ const GERMAN = {
   "Home Assistant is backed up": "Home Assistant ist gesichert",
   "Refresh": "Aktualisieren",
   "To: {gateway}": "An: {gateway}",
+  "Only {gateway} is connected and will be backed up.": "Nur {gateway} ist verbunden und wird gesichert.",
   "Comparing …": "Wird verglichen …",
   "Backup failed": "Sichern fehlgeschlagen",
   "Comparing": "Wird verglichen",
@@ -436,6 +437,9 @@ class OpusBackupPanel extends HTMLElement {
     this._contents = null;
     this._skip = new Set();
     this._onlyOpus = true;
+    // The running request to open or compare; an older one has no say any more.
+    this._opening = null;
+    this._comparing = null;
     this._showAll = false;
     this._unfolded = new Set();
     this._message = null;
@@ -706,6 +710,8 @@ class OpusBackupPanel extends HTMLElement {
     }, { primary: true });
     this._show(t("Back up gateway"), [
       target,
+      !target && this._info.gateways.length > 1
+        && el("p", {}, t("Only {gateway} is connected and will be backed up.", { gateway: gateways[0].title })),
       el("p", { className: "muted" }, t("The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.")),
       first, second,
       !window.isSecureContext && this._note("warn", t("Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.")),
@@ -735,21 +741,32 @@ class OpusBackupPanel extends HTMLElement {
     if (!password || this._opening) return;
     // Opening starts with the selection, not with the result of last time.
     if (this._job?.kind === "gateway_restore" && !this._busy) this._closedJob = this._job.id;
+    this._request("_opening", id, password);
+  }
+
+  /** Open or compare; leaving the backup or asking again drops the answer. */
+  _request(kind, id, password) {
+    const request = {};
+    const current = () => this[kind] === request;
+    this[kind] = request;
     this._run(async () => {
-      this._opening = true;
       this._render();
       try {
-        await this._load(id, password);
+        await this._load(id, password, current);
+      } catch (err) {
+        if (current()) throw err;
       } finally {
-        this._opening = false;
-        this._render();
+        if (current()) {
+          this[kind] = null;
+          this._render();
+        }
       }
     });
   }
 
-  async _load(id, password) {
+  async _load(id, password, current) {
     const content = await this._ws("gateway_show", { backup_id: id, password });
-    if (this._selected !== id) return;
+    if (!current()) return;
     // Compare with the gateway the backup came from. Refreshing keeps the choice.
     if (!this._opened) this._target = content.source;
     // A device that was learned in since the last look is most likely the one
@@ -783,12 +800,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _compareAgain() {
-    this._comparing = true;
-    this._render();
-    this._run(() => this._load(this._selected, this._password).finally(() => {
-      this._comparing = false;
-      this._render();
-    }));
+    this._request("_comparing", this._selected, this._password);
   }
 
   _missing() {
@@ -802,6 +814,8 @@ class OpusBackupPanel extends HTMLElement {
     this._contents = null;
     this._chosen.clear();
     this._overwrite = false;
+    this._opening = null;
+    this._comparing = null;
     this._unfolded.clear();
     if (this._openField) {
       this._openField.value = "";
