@@ -59,8 +59,9 @@ Write access to device settings is never switched on or off by a restore.
 - An automation that does not work at the time of the backup is neither on nor off. The backup names it, and
   the restore asks you to check it.
 - If a restore is interrupted, run **Check** and **Restore** again. What is missing is
-  created. A helper that did not get all its options is named by the check, and
-  **Overwrite what exists** sets them.
+  created. A helper that did not get all its options and an area that did not get its
+  floor are named by the check, and **Overwrite what exists** sets them. After a power
+  cut, an automation with `initial_state: true` that was off can be on until then.
 - What only looks like a saved item is not taken for it. If there is a helper with the
   same title and other options, or another area was given the saved name, the check
   leaves it to you.
@@ -89,8 +90,9 @@ and those whose YAML cannot be checked. One that is there but that Home Assistan
 cannot read is replaced only with **Overwrite what exists**.
 
 Restoring one entity name was tested in a real installation. Everything else was
-restored in a test installation with the simulated gateway only. An interrupted
-restore has not been tested on hardware.
+restored in test installations with the simulated gateway only. The largest one had 40
+devices, 60 automations and 29 helpers, also with Home Assistant killed at several
+steps and the restore repeated. Neither has been tested with a real gateway.
 
 An uploaded backup keeps the date in its file name (`opus-gateway-<date>-…`). If you
 renamed the file, the page shows it as uploaded and does not count it as the last
@@ -151,9 +153,10 @@ Rules for writing back:
 
 On real hardware (firmware 1.21.30), the name and one setting (LED colour) were
 written back to one switch, also with the connection cut in the middle and
-finished afterwards. Room, other settings and links stayed as they were. Link
-tables were written to the simulated gateway only: that firmware 1.21.x accepts
-`PUT /devices/{id}/linkTables` with the entries as read has not been verified.
+finished afterwards. Room, other settings and links stayed as they were. A wall
+switch entry was added to the link table of another switch in the same way, also
+with the connection cut before and after the write. The entries for the two
+gateways stayed. Other kinds of links and devices were not tried.
 
 ## When something goes wrong
 

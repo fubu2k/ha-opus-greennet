@@ -1653,6 +1653,9 @@ class Restorer:
         # Which saved helper an entry belongs to, found or created in this run,
         # and the entries that are a saved helper themselves.
         self.claimed: dict[str, dict[str, Any]] = {}
+        # Automations whose entity this run has enabled, but that only work once
+        # their references are repaired.
+        self.enabled_again: set[str] = set()
         self.saved_entries = {
             helper["entry_id"]
             for helper in backup.get("entry_helpers", [])
@@ -2241,6 +2244,10 @@ class Restorer:
                 continue
             holders[plain(item["name"])] = mapping[old_id]
             self.replaced[f"{id_key} {old_id}"] = f"{old_id} → {mapping[old_id]}"
+        if not self.overwrite:
+            for item, match in present:
+                if self._changes_named(item, match, id_key, build(item)):
+                    self.differs(f"'{item['name']}'")
 
     @staticmethod
     def _id_from_name(name: str, taken: set[str]) -> str:
@@ -2332,20 +2339,7 @@ class Restorer:
         wanted: dict[str, Any],
     ) -> bool:
         """Set a floor, area, label or category back; return whether it worked."""
-
-        def same(value: Any) -> Any:
-            return (sorted(value, key=str) if isinstance(value, list) else value) or (
-                0 if value == 0 else None
-            )
-
-        changes = {
-            key: value
-            for key, value in wanted.items()
-            if key in saved
-            and same(value) != same(current.get(key))
-            # A floor that could not be created: the present one stays.
-            and not (key == "floor_id" and (key, saved[key]) in self.maps.lost)
-        }
+        changes = self._changes_named(saved, current, id_key, wanted)
         if not changes:
             return True
         names = ", ".join(sorted(changes))
@@ -2365,6 +2359,29 @@ class Restorer:
             **changes,
         )
         return len(self.report.errors) == failures
+
+    def _changes_named(
+        self,
+        saved: dict[str, Any],
+        current: dict[str, Any],
+        id_key: str,
+        wanted: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Return the values in which a floor, area, label or category differs."""
+
+        def same(value: Any) -> Any:
+            return (sorted(value, key=str) if isinstance(value, list) else value) or (
+                0 if value == 0 else None
+            )
+
+        return {
+            key: value
+            for key, value in wanted.items()
+            if key in saved
+            and same(value) != same(current.get(key))
+            # A floor that could not be created: the present one stays.
+            and not (key == "floor_id" and (key, saved[key]) in self.maps.lost)
+        }
 
     async def restore_area_sensors(self) -> None:
         """Set the sensors of the areas, now that the entities are back.
@@ -3243,6 +3260,8 @@ class Restorer:
             for current, saved in self.helper_pairs(helper, entry_id):
                 if current is not None:
                     await self.adopt_entity(current, saved, label)
+            if helper["domain"] == "switch_as_x":
+                await self.hide_wrapped(helper)
             if self.overwrite and entry_id:
                 title = next(
                     e.get("title")
@@ -3336,6 +3355,35 @@ class Restorer:
             for current, saved in self.pair_entities(created, saved_entities):
                 await self.adopt_entity(current, saved, label)
         await self.complete_options(helper, entry_id, label)
+
+    async def hide_wrapped(self, helper: dict[str, Any]) -> None:
+        """Hide the switch behind an existing helper again.
+
+        Home Assistant hides it when the helper is created, but saves that later
+        than the helper. After a power cut the switch is visible again.
+        """
+        saved = self.backup_entities.get(str(helper.get("source_entity_id")))
+        source = str(self.helper_values(helper).get("entity_id"))
+        current = self.snap.by_entity_id.get(source)
+        if (
+            saved is None
+            or saved.get("hidden_by") != "integration"
+            or current is None
+            or current.get("hidden_by")
+        ):
+            return
+        if not self.overwrite and saved.get("id") in (None, current.get("id")):
+            self.differs(source)
+            return
+        await self.ws_change(
+            tr("Entities adjusted"),
+            tr("adjust {entity_id}: {names}", entity_id=source, names="hidden_by"),
+            "config/entity_registry/update",
+            replaces=None,
+            entity_id=source,
+            # The only reason Home Assistant accepts here.
+            hidden_by="user",
+        )
 
     def differs(self, label: str) -> None:
         """Say that something existing stays although it is not as saved."""
@@ -3645,19 +3693,23 @@ class Restorer:
             ):
                 # Home Assistant loads one that was disabled as if it was new.
                 enabled_again = await self.adopt_entity(current, saved, label)
-                if (
-                    enabled_again
-                    and kind == "automation"
-                    and record.get("enabled") is None
-                ):
-                    self.state_unknown(label)
-                await self.set_state_back(
-                    record, current, state, label, written=enabled_again
-                )
                 # What only names an old ID is repaired below.
                 repaired = self.dead_ids().rewrite_config(
                     current_cfg, self.place_inputs(kind, current_cfg)
                 )
+                if enabled_again and kind == "automation" and repaired != current_cfg:
+                    # Turning it on or off only lasts once it works.
+                    self.enabled_again.add(key)
+                else:
+                    if (
+                        enabled_again
+                        and kind == "automation"
+                        and record.get("enabled") is None
+                    ):
+                        self.state_unknown(label)
+                    await self.set_state_back(
+                        record, current, state, label, written=enabled_again
+                    )
                 if repaired != new_cfg:
                     self.differs(label)
                 if (
@@ -3773,7 +3825,7 @@ class Restorer:
             or enabled is {"on": True, "off": False}.get(str(present))
         ):
             return
-        if self.overwrite or written:
+        if self.overwrite or (written and present not in ("on", "off")):
             if (
                 self.dry_run
                 or not written
@@ -4063,7 +4115,7 @@ class Restorer:
                 unknown = (
                     kind == "automation"
                     and enabled is None
-                    and not reg.get("disabled_by")
+                    and (not reg.get("disabled_by") or key in self.enabled_again)
                 )
                 if self.dry_run:
                     if unknown:
@@ -4731,11 +4783,15 @@ class Comparison:
                 before["entity_id"],
                 before,
                 after,
-                # Older backups say nothing about categories.
+                # Older backups say nothing about categories. Who has hidden an
+                # entity makes no difference.
                 [
                     name
                     for name in ENTITY_COMPARE_FIELDS
-                    if name != "categories" or name in before
+                    if (name != "categories" or name in before)
+                    and not (
+                        name == "hidden_by" and before.get(name) and after.get(name)
+                    )
                 ],
             )
 

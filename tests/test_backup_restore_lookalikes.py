@@ -16,6 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import restore_state
 from homeassistant.setup import async_setup_component
 
@@ -625,6 +626,16 @@ async def test_an_automation_registered_again_gets_its_state(home: _Home) -> Non
     await _furnish(home)
     await _turn(home, "turn_off")
     backup_id, _ = await _backup(home)
+    await _register_again(home)
+    restored = await _same(home, backup_id)
+    assert restored["counts"]["Automations turned off"] == 1
+    assert _state(home, EVENING) == "off"
+    await home.ws("call_service", domain="automation", service="reload")
+    assert _state(home, EVENING) == "off"
+
+
+async def _register_again(home: _Home) -> None:
+    """Give the automation a new registry entry, and disable it."""
     registry = er.async_get(home.hass)
     registry.async_remove(EVENING)
     # Otherwise it would get the same registry ID again.
@@ -632,11 +643,84 @@ async def test_an_automation_registered_again_gets_its_state(home: _Home) -> Non
     await home.hass.async_block_till_done()
     await home.ws("call_service", domain="automation", service="reload")
     await _disable(home)
+
+
+@pytest.mark.parametrize("fields", [{}, {"initial_state": True}])
+async def test_an_automation_enabled_and_repaired_gets_its_state(
+    home: _Home, fields: dict[str, Any]
+) -> None:
+    """It only works, and keeps its state, once its trigger is repaired."""
+    await _furnish(home)
+    await _device_trigger(home, **fields)
+    await _turn_off(home)
+    backup_id, _ = await _backup(home)
+    await _register_again(home)
+    await home.swap_gateway()
     restored = await _same(home, backup_id)
+    assert restored["counts"]["References repaired"] == 1
     assert restored["counts"]["Automations turned off"] == 1
     assert _state(home, EVENING) == "off"
-    await home.ws("call_service", domain="automation", service="reload")
-    assert _state(home, EVENING) == "off"
+
+
+async def test_an_automation_turned_on_after_an_interruption_stays_on(
+    home: _Home,
+) -> None:
+    """Without "Overwrite" the choice of the user counts."""
+    await _furnish(home)
+    await _turn(home, "turn_off")
+    backup_id, _ = await _backup(home)
+    await home.rest("DELETE", "automation/config/1701")
+    await _interrupt(home, backup_id, "turn")
+    await _turn(home, "turn_on")
+    restored = await _same(home, backup_id)
+    assert "Automations turned off" not in restored["counts"]
+    assert _state(home, EVENING) == "on"
+
+
+async def test_an_area_that_lost_its_floor_is_named(home: _Home) -> None:
+    """The floor is created again, but the area is only set with "Overwrite"."""
+    await _furnish(home)
+    floor = fr.async_get(home.hass).async_create("Upstairs")
+    area = ar.async_get(home.hass).async_create("Hall", floor_id=floor.floor_id)
+    assert home.switch.device_id is not None
+    dr.async_get(home.hass).async_update_device(home.switch.device_id, area_id=area.id)
+    backup_id, _ = await _backup(home)
+    fr.async_get(home.hass).async_delete(floor.floor_id)
+    assert "'Hall' differs from the backup" in await _lines(home, backup_id)
+    await _same(home, backup_id)
+    assert "'Hall' differs from the backup" in await _lines(home, backup_id)
+    await _same(home, backup_id, overwrite=True)
+    assert await home.differences(backup_id) == {}
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+async def test_a_switch_is_hidden_behind_its_helper_again(
+    home: _Home, swapped: bool
+) -> None:
+    """Home Assistant saves the helper before it saves that the switch is hidden."""
+    await _furnish(home)
+    data = {"entity_id": home.switch.entity_id, "target_domain": "light"}
+
+    async def wrap() -> None:
+        await home.hass.config_entries.flow.async_init(
+            "switch_as_x", context={"source": "user"}, data={**data, "invert": False}
+        )
+        await home.hass.async_block_till_done()
+
+    await wrap()
+    assert home.switch.hidden_by is er.RegistryEntryHider.INTEGRATION
+    backup_id, _ = await _backup(home)
+    if swapped:
+        await home.swap_gateway()
+        await wrap()
+    er.async_get(home.hass).async_update_entity(home.switch.entity_id, hidden_by=None)
+    if not swapped:
+        # It can be the choice of the user.
+        lines = await _lines(home, backup_id)
+        assert f"{home.switch.entity_id} differs from the backup" in lines
+    await _same(home, backup_id, overwrite=not swapped)
+    assert home.switch.hidden_by is er.RegistryEntryHider.USER
+    assert await home.differences(backup_id) == {}
 
 
 async def test_a_comparison_does_not_doubt_the_backup(home: _Home) -> None:
