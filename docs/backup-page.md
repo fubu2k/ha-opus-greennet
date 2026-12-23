@@ -93,11 +93,11 @@ Rules for writing back:
 - Another profile under the same device ID stops the device. A replacement
   device has another ID and is not covered.
 
-One setting (LED colour) was written back to one switch on real hardware. Names
-and link tables were written to the simulated gateway only. That firmware 1.21.x
-accepts `POST /devices/{id}` with just a name and `PUT /devices/{id}/linkTables`
-with the entries as read has not been verified on hardware, and neither has an
-interrupted restore.
+On real hardware (firmware 1.21.30), the name and one setting (LED colour) were
+written back to one switch, also with the connection cut in the middle and
+finished afterwards. Room, other settings and links stayed as they were. Link
+tables were written to the simulated gateway only: that firmware 1.21.x accepts
+`PUT /devices/{id}/linkTables` with the entries as read has not been verified.
 
 ## When something goes wrong
 

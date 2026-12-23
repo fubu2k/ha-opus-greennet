@@ -1194,3 +1194,22 @@ async def test_two_gateways_keep_their_own_settings(
         assert "nicht eingerichtet" in manual
     finally:
         await other.stop()
+
+
+@pytest.mark.parametrize(
+    ("version", "named"),
+    [
+        ("OPUS-IQ-DOT v1.21.30", {"deviceId": DEVICE, "friendlyId": "Saved"}),
+        ("unknown", {"deviceId": DEVICE, "friendlyId": "Saved"}),
+        ("2.1.002", {"friendlyId": "Saved"}),
+    ],
+)
+async def test_a_name_is_sent_the_way_the_firmware_takes_it(
+    hass: HomeAssistant, gateway: FakeGateway, version: str, named: dict[str, str]
+) -> None:
+    """Firmware 1.21 answers 400 "missing device ID" without the ID in the body."""
+    gateway.system_info = {"version": version}
+    gateway.devices = [device_object(DEVICE, "D2-01-01")]
+    entry = await setup_bridge(hass, gateway)
+    await entry.runtime_data.coordinator.async_rename_gateway_device(DEVICE, "Saved")
+    assert gateway.requests_to("POST", f"/devices/{DEVICE}") == [{"device": named}]
