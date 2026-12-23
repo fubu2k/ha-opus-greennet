@@ -21,19 +21,16 @@ from homeassistant.exceptions import HomeAssistantError
 
 from ..api import OpusApiError, OpusGatewayClient
 from ..coordinator import OpusGreenNetCoordinator
-from .gateway_engine import DEVICE_ID_RE, device_id
+from .gateway_engine import DEVICE_ID_RE, as_object, as_objects, device_id, first_eep
 from .saved_device import (
-    PARAMETER_NAMES,
     READ_ONLY_PARAMETERS,
     SIDES,
     Link,
     SavedDevice,
-    as_object,
-    as_objects,
-    as_text,
     describe_link,
-    first_eep,
     link_parameters,
+    name_text,
+    parameter_name,
     parameter_values,
 )
 from .texts import tr
@@ -51,16 +48,23 @@ LINK_PARAMETER_NOTES = frozenset({"description", "meaning", "unit"})
 
 @dataclass
 class DevicePlan:
-    """What a restore would write to one device."""
+    """What a restore would write to one device.
+
+    ``changes`` and ``manual`` hold the text for the page by a key that names
+    the value meant. The key stays the same when the device changes, so a plan
+    made after writing tells what has arrived.
+    """
 
     device_id: str
     label: str
     name: str | None = None
     parameters: dict[str, Any] = field(default_factory=dict)
     tables: dict[str, list[Link]] | None = None
-    changes: list[str] = field(default_factory=list)
-    manual: list[str] = field(default_factory=list)
+    changes: dict[str, str] = field(default_factory=dict)
+    manual: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    # The settings as the device reported them for this plan.
+    configuration: dict[str, Any] | None = None
 
     @property
     def writes(self) -> tuple[Any, ...]:
@@ -72,8 +76,8 @@ class DevicePlan:
         return {
             "id": self.device_id,
             "name": self.label,
-            "changes": self.changes,
-            "manual": self.manual,
+            "changes": list(self.changes.values()),
+            "manual": list(self.manual.values()),
             "errors": self.errors,
         }
 
@@ -122,37 +126,34 @@ def _clean_link(link: Link) -> Link | None:
 
 def merge_links(
     current: Iterable[Any], saved: Iterable[Link]
-) -> tuple[list[Any], list[str], list[str]]:
+) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Add saved links to the current ones, which stay as they are.
 
     Returns the links, what was added and what is left to the user.
     """
     merged = list(current)
-    changes: list[str] = []
-    manual: list[str] = []
+    changes: dict[str, str] = {}
+    manual: dict[str, str] = {}
     for link in saved:
+        key = f"{_link_identity(link)} {sorted(link_parameters(link).items(), key=str)}"
         same = [m for m in merged if _link_identity(m) == _link_identity(link)]
         if any(link_parameters(m) == link_parameters(link) for m in same):
             continue
         if (clean := _clean_link(link)) is None:
-            manual.append(
-                tr(
-                    "{deviceid} has unknown details, please link it by hand.",
-                    deviceid=link["deviceId"],
-                )
+            manual[key] = tr(
+                "{deviceid} has unknown details, please link it by hand.",
+                deviceid=link["deviceId"],
             )
         elif same:
-            manual.append(
-                tr(
-                    "{describe_link} is already linked with other values, "
-                    "please check by hand.",
-                    describe_link=describe_link(clean),
-                )
+            manual[key] = tr(
+                "{describe_link} is already linked with other values, "
+                "please check by hand.",
+                describe_link=describe_link(clean),
             )
         else:
             merged.append(clean)
-            changes.append(
-                tr("{describe_link}: add", describe_link=describe_link(clean))
+            changes[key] = tr(
+                "{describe_link}: add", describe_link=describe_link(clean)
             )
     return merged, changes, manual
 
@@ -199,8 +200,8 @@ async def async_plan(
         plan.errors.append(
             tr(
                 "The gateway is still reading in this device. Wait about a "
-                "minute, then check again. If it stays like this, take the "
-                "device over under Settings > System > Repairs."
+                "minute, then check again. If it stays like this, learn it "
+                "in once more."
             )
         )
         return plan
@@ -214,27 +215,29 @@ async def async_plan(
             )
         )
         return plan
-    if saved.name and saved.name != as_text(present.get("friendlyId")):
+    name = name_text(present.get("friendlyId"))
+    if saved.name and saved.name != name:
         plan.name = saved.name
-        plan.changes.append(f"Name: {present.get('friendlyId')} → {saved.name}")
-    if saved.location and saved.location != as_text(present.get("location")):
-        plan.manual.append(
-            tr(
-                "Set the room “{location}” in the gateway by hand, the "
-                "gateway does not accept it here.",
-                location=saved.location,
-            )
+        plan.changes["name"] = f"Name: {name or '-'} → {saved.name}"
+    if saved.location and saved.location != name_text(present.get("location")):
+        plan.manual["location"] = tr(
+            "Set the room “{location}” in the gateway by hand, the "
+            "gateway does not accept it here.",
+            location=saved.location,
         )
     if saved.actuator:
         await _plan_parameters(coordinator, saved, plan)
         await _plan_links(coordinator, saved, plan)
     elif saved.parameters:
-        plan.manual.append(
-            tr(
-                "Check the settings of this sensor by hand: it sleeps most "
-                "of the time and cannot be reached reliably over the radio."
-            )
+        plan.manual["settings"] = tr(
+            "Check the settings of this sensor by hand: it sleeps most "
+            "of the time and cannot be reached reliably over the radio."
         )
+    if plan.errors and plan.changes:
+        # A part of the device is unknown, so nothing of it is offered.
+        plan.name, plan.parameters, plan.tables = None, {}, None
+        plan.changes = {}
+        plan.errors.append(tr("Nothing is written to this device. Please check again."))
     return plan
 
 
@@ -244,13 +247,14 @@ async def _plan_parameters(
     if not saved.parameters:
         return
     try:
-        current = parameter_values(
-            await coordinator.async_get_device_configuration(plan.device_id)
+        plan.configuration = await coordinator.async_get_device_configuration(
+            plan.device_id
         )
+        current = parameter_values(plan.configuration)
         different = {
             key: value
             for key, value in saved.parameters.items()
-            if key not in READ_ONLY_PARAMETERS
+            if key.partition("#")[0] not in READ_ONLY_PARAMETERS
             and not (key in current and _same(current[key], value))
         }
         if not different:
@@ -263,21 +267,29 @@ async def _plan_parameters(
         entry.get("key"): as_objects(entry.get("values"))
         for entry in as_objects(document.get("parameters"))
     }
+    # Which channel a written value is for cannot be said, so nothing is written
+    # to a device that keeps settings for each channel.
+    channels = any("#" in key for key in (*saved.parameters, *current))
     for key, value in different.items():
-        name = tr(PARAMETER_NAMES.get(key, key))
+        name = parameter_name(key)
         allowed, step = _allowed(value, catalog.get(key, []))
-        if key not in current or not allowed:
-            plan.manual.append(
-                tr(
-                    "{name} = {value}: the device does not accept this, "
-                    "please check by hand.",
-                    name=name,
-                    value=value,
-                )
+        if channels:
+            plan.manual[f"parameter {key}"] = tr(
+                "{name} = {value}: the device has settings for each channel, "
+                "please set it by hand.",
+                name=name,
+                value=value,
+            )
+        elif key not in current or not allowed:
+            plan.manual[f"parameter {key}"] = tr(
+                "{name} = {value}: the device does not accept this, "
+                "please check by hand.",
+                name=name,
+                value=value,
             )
         elif not _same(current[key], value, step):
             plan.parameters[key] = value
-            plan.changes.append(f"{name}: {current[key]} → {value}")
+            plan.changes[f"parameter {key}"] = f"{name}: {current[key]} → {value}"
 
 
 async def _plan_links(
@@ -293,10 +305,9 @@ async def _plan_links(
         plan.errors.append(tr("Links cannot be read: {err}", err=err))
         return
     block: Any = document.get("linkTables")
-    if not isinstance(block, dict) or not all(
-        isinstance(block.get(side, []), list) for side in SIDES
-    ):
-        # Unreadable is not the same as empty: never write over it.
+    read = [side for side in SIDES if side in as_object(block)]
+    if not read or not all(isinstance(block[side], list) for side in read):
+        # Not read yet is not the same as empty: never write over it.
         plan.errors.append(tr("Links cannot be read: unexpected answer."))
         return
     # As the device holds them, nothing left out.
@@ -304,9 +315,12 @@ async def _plan_links(
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
-        tables[side], changes, manual = merge_links(current[side], saved.links[side])
-        plan.changes.extend(f"{title} {line}" for line in changes)
-        plan.manual.extend(f"{title} {line}" for line in manual)
+        links, changes, manual = merge_links(current[side], saved.links[side])
+        if side in read or changes:
+            # A side the device did not name is only sent if a link is added.
+            tables[side] = links
+        plan.changes.update({f"{side} {k}": f"{title} {v}" for k, v in changes.items()})
+        plan.manual.update({f"{side} {k}": f"{title} {v}" for k, v in manual.items()})
         changed = changed or bool(changes)
     if changed:
         plan.tables = tables

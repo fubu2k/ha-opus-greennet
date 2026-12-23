@@ -17,12 +17,16 @@ from homeassistant.auth.models import User
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import async_panel_exists
 from homeassistant.components.http import HomeAssistantView
-from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    SOURCE_IGNORE,
+    ConfigEntryChange,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util.yaml import dump
 
-from custom_components.opus_greennet.api import OpusConnectionError
+from custom_components.opus_greennet.api import REQUEST_TIMEOUT, OpusConnectionError
 from custom_components.opus_greennet.config_backup import (
     PANEL_URL_PATH,
     client,
@@ -41,6 +45,7 @@ from custom_components.opus_greennet.config_backup.manager import (
 from custom_components.opus_greennet.config_backup.saved_device import (
     SavedDevice,
     saved_devices,
+    saved_values,
 )
 from custom_components.opus_greennet.config_backup.store import (
     BackupFileError,
@@ -244,6 +249,37 @@ def test_a_file_with_the_wrong_ending_is_not_listed(tmp_path: Path) -> None:
     assert files.describe_all() == []
 
 
+def test_one_odd_file_does_not_hide_the_others(tmp_path: Path) -> None:
+    """The date of a file renamed by hand may not exist."""
+    files = BackupStore(tmp_path)
+    good = files.write("gateway", b"x")
+    (tmp_path / "gateway-20260230-120000-abcd.ogwp").write_text("x")
+    assert [backup["id"] for backup in files.describe_all()] == [good]
+
+
+@pytest.mark.parametrize(
+    ("name", "stored_at"),
+    [
+        ("opus-gateway-20250102-030405-abcd.ogwp", "2025-01-02T03:04:05"),
+        ("opus-gateway-20250102-030405-abcd (1).ogwp", "2025-01-02T03:04:05"),
+        ("opus-gateway-20250102-030405-abcd-upload.ogwp", None),
+        ("opus-gateway-20250230-030405-abcd.ogwp", None),
+        ("opus-gateway-29990102-030405-abcd.ogwp", None),
+        ("my gateway.ogwp", None),
+    ],
+)
+def test_an_old_backup_does_not_pass_for_a_new_one(
+    tmp_path: Path, name: str, stored_at: str | None
+) -> None:
+    """An upload keeps its own time, or is marked as uploaded."""
+    files = BackupStore(tmp_path)
+    backup_id = files.import_file(store.encrypt(b"{}", PASSWORD), name)
+    (shown,) = files.describe_all()
+    assert (shown["id"], shown["uploaded"]) == (backup_id, stored_at is None)
+    assert stored_at in (None, shown["stored_at"])
+    assert files.read(backup_id)
+
+
 def test_damaged_backups_are_refused(tmp_path: Path) -> None:
     """An unknown kind of configuration and a broken device list."""
     config = {"kind": "shell", "key": "1", "entity_id": "shell.x", "config": {}}
@@ -279,7 +315,9 @@ async def test_an_unexpected_read_error_is_logged_and_reported(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The backup carries on with other documents, whatever went wrong."""
-    coordinator: Any = SimpleNamespace(client=SimpleNamespace())
+    coordinator: Any = SimpleNamespace(
+        client=SimpleNamespace(), mask_gateway_identifiers=str
+    )
     coordinator.client.async_get = AsyncMock(side_effect=ValueError("odd"))
     reader = manager._GatewayReader(coordinator)
     caplog.set_level("DEBUG")
@@ -339,16 +377,109 @@ async def test_an_unchanged_device_is_not_mentioned_after_a_restore(
     assert _writes(gateway) == []
 
 
+async def test_plain_reads_keep_the_timeout_of_the_client() -> None:
+    """With a longer one the client takes them for radio reads.
+
+    Those are not sent again when the gateway has closed an idle connection.
+    """
+    coordinator: Any = SimpleNamespace(client=SimpleNamespace(async_get=AsyncMock()))
+    await manager._GatewayReader(coordinator).get("/devices")
+    coordinator.client.async_get.assert_awaited_once_with(
+        "/devices", timeout=REQUEST_TIMEOUT
+    )
+
+
 async def test_a_gateway_backup_opens_while_the_entry_is_not_loaded(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    """A gateway that is not loaded is not asked."""
+    """A gateway that is not loaded is not asked, and nothing counts as missing."""
     jobs, entry_id, backup_id = await _gateway_backup(hass, gateway)
     await hass.config_entries.async_unload(entry_id)
     gateway.requests.clear()
     shown = await jobs.async_gateway_show(backup_id, PASSWORD)
     assert [d["present_on"] for d in shown["devices"]] == [[]]
-    assert shown["unreachable"] == [] and gateway.requests == []
+    assert shown["unreachable"] == [entry_id] and gateway.requests == []
+    assert shown["source"] == entry_id
+
+
+async def test_a_gateway_that_goes_away_meanwhile_does_not_keep_a_backup_shut(
+    hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its entry was still loaded when the list of gateways was made."""
+    jobs, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateways = jobs.gateways()
+    await hass.config_entries.async_unload(entry_id)
+    monkeypatch.setattr(jobs, "gateways", lambda: gateways)
+    shown = await jobs.async_gateway_show(backup_id, PASSWORD)
+    assert shown["unreachable"] == [entry_id]
+
+
+async def test_an_answer_without_devices_does_not_mean_that_all_are_missing(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Like the backup itself, the page needs a list."""
+    jobs, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.responses["/devices"] = {"header": {"httpStatus": 200}}
+    shown = await jobs.async_gateway_show(backup_id, PASSWORD)
+    assert shown["unreachable"] == [entry_id]
+
+
+async def test_a_backup_names_the_gateway_it_came_from(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """With two gateways the page compares with the right one, without its ID."""
+    other = FakeGateway(eurid="AABB0022", password="AABB0022")
+    await other.start()
+    try:
+        await setup_bridge(hass, other)
+        await setup_bridge(hass, gateway)
+        first, second = hass.config_entries.async_entries("opus_greennet")
+        gateway.devices = [{"deviceId": DEVICE}]
+        jobs, entry_id = BackupManager(hass), second.entry_id
+        jobs.async_gateway_create(entry_id, PASSWORD, radio=False)
+        backup_id = (await _finish(jobs))["result"]["backup_id"]
+        shown = await jobs.async_gateway_show(backup_id, PASSWORD)
+        assert shown["source"] == entry_id != first.entry_id
+        assert [d["present_on"] for d in shown["devices"]] == [[entry_id]]
+        assert gateway.eurid not in json.dumps(shown)
+        await hass.config_entries.async_remove(entry_id)
+        shown = await jobs.async_gateway_show(backup_id, PASSWORD)
+        assert shown["source"] is None
+    finally:
+        await other.stop()
+
+
+async def test_only_gateways_in_use_are_listed_with_their_real_state(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """An ignored one is left out, and one without power is not connected."""
+    entry = await setup_bridge(hass, gateway)
+    await hass.config_entries.flow.async_init(
+        "opus_greennet",
+        context={"source": SOURCE_IGNORE},
+        data={"unique_id": "AABB0099", "title": "Ignored"},
+    )
+    assert len(hass.config_entries.async_entries("opus_greennet")) == 2
+    jobs = BackupManager(hass)
+    entry.runtime_data.coordinator._set_gateway_available(False)
+    (shown,) = jobs.gateways()
+    assert (shown["loaded"], shown["available"]) == (True, False)
+
+
+async def test_an_error_text_does_not_show_the_id_of_the_gateway(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """It is the factory password, and people copy the log into an issue."""
+    entry = await setup_bridge(hass, gateway)
+    gateway.responses["/devices/states"] = {
+        "header": {"httpStatus": 500, "message": f"{gateway.eurid} is busy"}
+    }
+    jobs = BackupManager(hass)
+    jobs.async_gateway_create(entry.entry_id, PASSWORD, radio=False)
+    job = await _finish(jobs)
+    assert job["result"]["errors"] == 1
+    assert "<gateway-id> is busy" in "\n".join(job["lines"])
+    assert gateway.eurid not in json.dumps(job)
 
 
 # -- reading the gateway -------------------------------------------------------------
@@ -381,6 +512,27 @@ async def test_an_odd_device_list_is_an_error_not_an_empty_gateway() -> None:
     """An empty backup would look like a gateway without devices."""
     with pytest.raises(gateway_engine.GatewayError, match="no device list"):
         await _read({"/devices": {"devices": {}}})
+
+
+async def test_a_backup_does_not_need_the_system_information() -> None:
+    """Only the device list is required."""
+    gateway = _Gateway({"/devices": {"devices": []}, "/devices/states": {}})
+    backup = await gateway_engine.read_gateway(
+        gateway, radio=False, progress=lambda _: None
+    )
+    assert backup["system_info"] is None
+    assert [error["path"] for error in backup["errors"]] == ["/system/info"]
+
+
+async def test_wrapped_devices_are_saved_and_odd_ones_counted() -> None:
+    """Nothing is left out of a backup without a word."""
+    entries = [{"device": {"deviceId": DEVICE}}, {"device": 1}, "x", {"deviceId": "1"}]
+    backup, _ = await _read({"/devices": {"devices": entries}, "/devices/states": {}})
+    assert backup["devices"] == [{"deviceId": DEVICE}]
+    assert backup["errors"][0] == {
+        "path": "/devices",
+        "error": "3 entries without a valid device ID left out",
+    }
 
 
 async def test_optional_documents_may_fail() -> None:
@@ -468,6 +620,45 @@ def _coordinator(**answers: Any) -> Any:
     return SimpleNamespace(**mocks)
 
 
+def test_the_summary_survives_odd_devices() -> None:
+    """The file is written already; it has to open again."""
+    devices = [{"eeps": ["D2-01-01"], "configuration": []}, {"eeps": {}}]
+    lines = gateway_engine.summary({"devices": devices})
+    assert "Profiles: 2 x ?" in lines
+
+
+def test_a_radio_read_wins_only_if_it_read_something() -> None:
+    """An empty answer is "not read" and does not hide what the gateway knew."""
+    link = {"deviceId": "FEF00001"}
+    device = {
+        "deviceId": DEVICE,
+        "friendlyId": 123,
+        "location": " ",
+        "repeaterState": "off",
+        "linkTables": {"inbound": [link]},
+    }
+    backup: dict[str, Any] = {"devices": [device], "radio_reads": {}}
+    for read, links, repeater in (
+        ({"linkTables": {"linkTables": {}}}, [link], "off"),
+        ({"linkTables": {"linkTables": {"outbound": []}}}, [], "off"),
+        ({"repeaterState": {"repeaterState": "level_1"}}, [link], "level_1"),
+    ):
+        backup["radio_reads"][DEVICE] = read
+        saved = saved_devices(backup)[DEVICE]
+        assert (saved.links["inbound"], saved.repeater) == (links, repeater)
+        assert (saved.name, saved.location) == ("123", None)
+
+
+def test_no_channel_hides_the_settings_of_another_one() -> None:
+    """Both channels of a switch have a timer."""
+    rows = [("timer", 1), (5, 0), ("channel", 1), ("timer", 2)]
+    rows.append(("lastVerticalMovementTime", 3))
+    parameters = [{"key": key, "value": value} for key, value in rows]
+    device = {"deviceId": DEVICE, "configuration": {"parameters": parameters}}
+    saved = saved_devices({"devices": [device]})[DEVICE]
+    assert saved_values(saved)["settings"] == ["Timer: 1", "Timer (channel 1): 2"]
+
+
 def test_a_device_without_a_valid_id_is_left_out_of_the_list() -> None:
     """Its ID would end up in a path of the gateway."""
     devices = [{"deviceId": "../x"}, PRESENT]
@@ -478,7 +669,7 @@ def test_a_link_without_parameters_is_written_without_them() -> None:
     """Nothing is added that the backup does not hold."""
     link = {"deviceId": "FEF00001", "eep": "D2-01-0E"}
     merged, _, manual = gateway_restore.merge_links([], [link])
-    assert merged == [link] and manual == []
+    assert merged == [link] and not manual
 
 
 async def test_a_sensor_is_left_to_the_user() -> None:
@@ -486,11 +677,11 @@ async def test_a_sensor_is_left_to_the_user() -> None:
     coordinator = _coordinator()
     saved = _saved(actuator=False, parameters={"interval": 5})
     plan = await gateway_restore.async_plan(coordinator, saved, PRESENT)
-    assert plan.changes == [] and "sensor" in plan.manual[0]
+    assert not plan.changes and "sensor" in plan.manual["settings"]
     plan = await gateway_restore.async_plan(
         coordinator, _saved(actuator=False), PRESENT
     )
-    assert plan.changes == plan.manual == plan.errors == []
+    assert not (plan.changes or plan.manual or plan.errors)
     coordinator.async_get_device_configuration.assert_not_called()
 
 
@@ -499,7 +690,7 @@ async def test_a_device_that_is_not_ready_yet_is_left_alone() -> None:
     coordinator = _coordinator()
     now = {**PRESENT, "operable": False, "friendlyId": "Other"}
     plan = await gateway_restore.async_plan(coordinator, _saved(name="Saved"), now)
-    assert plan.changes == [] and plan.name is None
+    assert not plan.changes and plan.name is None
     assert "still reading in" in plan.errors[0]
     coordinator.async_get_device_configuration.assert_not_called()
 
@@ -508,7 +699,7 @@ async def test_a_device_without_saved_settings_is_not_asked_for_them() -> None:
     """Nothing to compare means no radio traffic."""
     coordinator = _coordinator()
     plan = await gateway_restore.async_plan(coordinator, _saved(), PRESENT)
-    assert plan.changes == plan.manual == plan.errors == []
+    assert not (plan.changes or plan.manual or plan.errors)
     coordinator.async_get_device_configuration.assert_not_called()
     coordinator.async_get_device_link_tables.assert_not_called()
 
@@ -518,7 +709,7 @@ async def test_equal_settings_need_no_list_of_allowed_values() -> None:
     coordinator = _coordinator(get_device_configuration=_settings(timer=5))
     saved = _saved(parameters={"timer": 5, "lastVerticalMovementTime": 9})
     plan = await gateway_restore.async_plan(coordinator, saved, PRESENT)
-    assert plan.changes == plan.manual == plan.errors == []
+    assert not (plan.changes or plan.manual or plan.errors)
     coordinator.async_get_device_parameters.assert_not_called()
 
 
@@ -551,11 +742,41 @@ async def test_only_allowed_and_really_different_values_are_written() -> None:
         coordinator, _saved(parameters=parameters), PRESENT
     )
     assert plan.parameters == {"ledColor": "green", "rampingTime": 2.0}
-    assert plan.changes == ["LED colour: red → green", "Dimming ramp: 1.0 → 2.0"]
-    assert [line.split(":")[0] for line in plan.manual] == [
+    assert list(plan.changes.values()) == [
+        "LED colour: red → green",
+        "Dimming ramp: 1.0 → 2.0",
+    ]
+    assert [line.split(":")[0] for line in plan.manual.values()] == [
         "Dimming mode = b",
         "gone = 1",
     ]
+
+
+async def test_settings_of_single_channels_are_left_to_the_user() -> None:
+    """A written value would not say which channel it is for."""
+    rows = [("timer", 1), ("channel", 1), ("timer", 2)]
+    parameters = [{"key": key, "value": value} for key, value in rows]
+    coordinator = _coordinator(
+        get_device_configuration={"configuration": {"parameters": parameters}},
+        get_device_parameters={"parameters": []},
+    )
+    saved = _saved(parameters={"timer": 1, "timer#1": 5})
+    plan = await gateway_restore.async_plan(coordinator, saved, PRESENT)
+    assert plan.parameters == {} and not plan.errors
+    (line,) = plan.manual.values()
+    assert line.startswith("Timer (channel 1) = 5: the device has settings for each")
+
+
+async def test_a_side_the_device_did_not_name_is_not_sent_empty() -> None:
+    """It is unknown, so it is only sent when a saved link is added."""
+    coordinator = _coordinator(
+        get_device_link_tables={"linkTables": {"outbound": [LINK]}}
+    )
+    for inbound, sides in (([LINK], {"inbound", "outbound"}), ([], {"outbound"})):
+        links = {"inbound": inbound, "outbound": [{**LINK, "deviceId": "FEF00002"}]}
+        saved = _saved(links=links)
+        plan = await gateway_restore.async_plan(coordinator, saved, PRESENT)
+        assert plan.tables is not None and plan.tables.keys() == sides
 
 
 async def test_a_device_that_does_not_answer_is_an_error() -> None:

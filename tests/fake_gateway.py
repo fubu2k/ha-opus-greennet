@@ -331,7 +331,19 @@ class FakeGateway:
                 return {"header": {"httpStatus": 404, "message": "unknown device"}}
             if len(parts) == 2:
                 if method == "POST":
-                    device.update((body or {}).get("device", {}))
+                    sent = (body or {}).get("device", {})
+                    # Seen on firmware 1.21.30 for a new name; not tried there
+                    # for taking over a device.
+                    if not {"deviceId", "operable"} & sent.keys() and not (
+                        str(self.system_info.get("version", "")).startswith("2.")
+                    ):
+                        return {
+                            "header": {
+                                "httpStatus": 400,
+                                "message": "missing device ID",
+                            }
+                        }
+                    device.update(sent)
                 return {"header": {**ok, "content": "device"}, "device": device}
             if parts[2] == "configuration":
                 # The device's configuration: a PUT stores its parameters (like

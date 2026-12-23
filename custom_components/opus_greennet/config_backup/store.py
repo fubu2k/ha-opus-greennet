@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -27,7 +28,15 @@ type BackupKind = Literal["ha", "gateway"]
 
 FOLDER = "opus_greennet_backups"
 SUFFIX: dict[BackupKind, str] = {"ha": ".json", "gateway": ".ogwp"}
-ID_RE = re.compile(r"(ha|gateway)-\d{8}-\d{6}-[0-9a-f]{4}", re.ASCII)
+# An uploaded file whose name does not tell when it was made ends in "-upload".
+UPLOADED = "-upload"
+ID_RE = re.compile(
+    rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{UPLOADED})?", re.ASCII
+)
+NAME_RE = re.compile(
+    rf"gateway-(\d{{8}}-\d{{6}})-[0-9a-f]{{4}}(?!{UPLOADED}|[0-9a-f])", re.ASCII
+)
+STAMP = "%Y%m%d-%H%M%S"
 MAX_FILE_BYTES = 64 * 1024 * 1024
 
 # Encrypted file: magic, salt, nonce, AES-256-GCM ciphertext with its tag. The
@@ -194,11 +203,17 @@ class BackupStore:
         except FileNotFoundError as err:
             raise BackupFileError(tr("The backup no longer exists.")) from err
 
-    def write(self, kind: BackupKind, data: bytes) -> str:
+    def write(
+        self,
+        kind: BackupKind,
+        data: bytes,
+        made: datetime | None = None,
+        mark: str = "",
+    ) -> str:
         """Store a new backup completely or not at all; owner access only."""
         self.folder.mkdir(mode=0o700, exist_ok=True)
-        stamp = dt_util.now().strftime("%Y%m%d-%H%M%S")
-        backup_id = f"{kind}-{stamp}-{secrets.token_hex(2)}"
+        stamp = (made or dt_util.now()).strftime(STAMP)
+        backup_id = f"{kind}-{stamp}-{secrets.token_hex(2)}{mark}"
         target = self.path(backup_id)
         part = target.with_suffix(".part")
         fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -213,12 +228,25 @@ class BackupStore:
             raise
         return backup_id
 
-    def import_file(self, data: bytes) -> str:
-        """Store an uploaded backup after checking what it is."""
-        if data.startswith(MAGIC):
-            return self.write("gateway", data)
-        parse_ha_backup(data)
-        return self.write("ha", data)
+    def import_file(self, data: bytes, name: str = "") -> str:
+        """Store an uploaded backup after checking what it is.
+
+        It keeps the time it was made: a Home Assistant backup holds it, the
+        name of a gateway backup tells it. Without one it is marked as uploaded,
+        so that an old backup does not pass for a new one.
+        """
+        kind: BackupKind = "gateway" if data.startswith(MAGIC) else "ha"
+        made: datetime | None = None
+        if kind == "ha":
+            made = dt_util.parse_datetime(str(parse_ha_backup(data).get("created_at")))
+        elif (match := NAME_RE.search(name)) is not None:
+            with suppress(ValueError):
+                made = datetime.strptime(match[1], STAMP)
+        if made is not None:
+            made = dt_util.as_local(made)
+        if made is None or made > dt_util.now():
+            return self.write(kind, data, mark=UPLOADED)
+        return self.write(kind, data, made)
 
     def delete(self, backup_id: str) -> None:
         """Delete one backup."""
@@ -237,23 +265,24 @@ class BackupStore:
                 continue
             if path != self.path(path.stem):
                 continue
-            stat = path.stat()
-            key = (path.stem, stat.st_mtime_ns, stat.st_size, LANGUAGE.get())
-            found[key] = self._described.get(key) or self._describe(
-                path.stem, match[1], stat.st_size
-            )
+            # An impossible date, or deleted just now: the others still count.
+            with suppress(ValueError, OSError):
+                stat = path.stat()
+                key = (path.stem, stat.st_mtime_ns, stat.st_size, LANGUAGE.get())
+                found[key] = self._described.get(key) or self._describe(
+                    path.stem, match[1], stat.st_size
+                )
         self._described = found
         return sorted(found.values(), key=lambda b: b["id"].split("-", 1)[1])[::-1]
 
     def _describe(self, backup_id: str, kind: str, size: int) -> dict[str, Any]:
-        created = datetime.strptime(
-            "-".join(backup_id.split("-")[1:3]), "%Y%m%d-%H%M%S"
-        )
+        created = datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
         info: dict[str, Any] = {
             "id": backup_id,
             "kind": kind,
             "size": size,
             "stored_at": created.isoformat(),
+            "uploaded": backup_id.endswith(UPLOADED),
         }
         if kind != "ha":
             return info
