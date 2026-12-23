@@ -71,6 +71,10 @@ Rules for writing back:
   saved links are added, and the link to the gateway of the backup is never
   copied. A saved link with unknown fields, or one that is present with other
   values, is left to you.
+- A device that the gateway is still reading in (about a minute after learning it
+  in) is left alone, with a notice to check again.
+- An actuator can keep its settings and links while it is deleted on the gateway.
+  The check then shows nothing to write for them.
 - Another profile under the same device ID stops the device. A replacement
   device has another ID and is not covered.
 - Room, heating calendar and repeater mode are not written.
