@@ -27,7 +27,7 @@ const JOBS = {
 const GERMAN = {
   "Refresh": "Aktualisieren",
   "To: {gateway}": "An: {gateway}",
-  "Only {gateway} is connected and will be backed up.": "Nur {gateway} ist verbunden und wird gesichert.",
+  "Only {gateway} is loaded in Home Assistant and will be backed up.": "Nur {gateway} ist in Home Assistant geladen und wird gesichert.",
   "Comparing …": "Wird verglichen …",
   "Backup failed": "Sichern fehlgeschlagen",
   "Checked": "Geprüft",
@@ -633,7 +633,7 @@ class OpusBackupPanel extends HTMLElement {
     this._show(t("Back up gateway"), [
       target,
       !target && this._info.gateways.length > 1
-        && el("p", {}, t("Only {gateway} is connected and will be backed up.", { gateway: gateways[0].title })),
+        && el("p", {}, t("Only {gateway} is loaded in Home Assistant and will be backed up.", { gateway: gateways[0].title })),
       el("p", { className: "muted" }, t("The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.")),
       first, second,
       !window.isSecureContext && this._note("warn", t("Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.")),
@@ -676,7 +676,8 @@ class OpusBackupPanel extends HTMLElement {
 
   async _load(id, password, current) {
     // Compare with the gateway the backup came from. Refreshing keeps the choice.
-    const chosen = this._opened && this._target;
+    // One that was added again is another entry: ask for it by the backup.
+    const chosen = this._opened && this._loaded.some((gateway) => gateway.entry_id === this._target) && this._target;
     const content = await this._ws("gateway_show", { backup_id: id, password, ...(chosen && { entry_id: chosen }) });
     if (!current()) return;
     if (!chosen) this._target = content.source;
@@ -699,9 +700,11 @@ class OpusBackupPanel extends HTMLElement {
   _compareWith(entryId) {
     this._target = entryId;
     this._chosen.clear();
-    if (this._compared) this._render();
     // Only the gateway that was chosen before has been asked.
-    else this._compareAgain();
+    if (!this._compared) return this._compareAgain();
+    // The answer about another one, still on its way, must not replace it.
+    this._comparing = null;
+    return this._render();
   }
 
   _compareAgain() {
