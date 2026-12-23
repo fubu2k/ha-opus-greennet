@@ -575,7 +575,7 @@ async def test_the_id_of_another_gateway_is_not_shown(
         "devices": [device],
     }
     data = store.encrypt(json.dumps(content).encode(), PASSWORD)
-    shown = await jobs.async_gateway_show(jobs.store.write(data), PASSWORD)
+    shown = await jobs.async_gateway_show(jobs.store.write("gateway", data), PASSWORD)
     assert shown["devices"][0]["values"]["outbound"] == ["<gateway-id> (D2-05-02)"]
 
 
