@@ -153,9 +153,10 @@ Rules for writing back:
 
 On real hardware (firmware 1.21.30), the name and one setting (LED colour) were
 written back to one switch, also with the connection cut in the middle and
-finished afterwards. Room, other settings and links stayed as they were. Link
-tables were written to the simulated gateway only: that firmware 1.21.x accepts
-`PUT /devices/{id}/linkTables` with the entries as read has not been verified.
+finished afterwards. Room, other settings and links stayed as they were. A wall
+switch entry was added to the link table of another switch in the same way, also
+with the connection cut before and after the write. The entries for the two
+gateways stayed. Other kinds of links and devices were not tried.
 
 ## When something goes wrong
 
