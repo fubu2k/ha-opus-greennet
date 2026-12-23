@@ -561,10 +561,21 @@ class BackupManager:
         source = self._entry_of(eurid)
         asked = entry_id or source
         present = {asked: await self._async_present(asked)} if asked else {}
+        # A device can also be linked to another gateway, whose ID is a password.
+        gateways = [
+            entry.data.get(CONF_EAG_ID)
+            for entry in self.hass.config_entries.async_entries(DOMAIN)
+        ]
+
+        def shown(device: SavedDevice) -> dict[str, list[str]]:
+            return {
+                kind: [mask_gateway_identifiers(line, *gateways) for line in lines]
+                for kind, lines in saved_values(device).items()
+            }
 
         def show() -> dict[str, Any]:
             saved = {
-                key: (device, saved_values(device))
+                key: (device, shown(device))
                 for key, device in saved_devices(backup).items()
             }
             devices = [
