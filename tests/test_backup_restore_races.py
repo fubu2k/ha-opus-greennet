@@ -14,6 +14,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
 )
+from custom_components.opus_greennet.config_backup.saved_device import describe_link
 from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from tests.fake_gateway import FakeGateway
@@ -295,3 +296,43 @@ async def test_a_renamed_linked_device_does_not_stop_the_restore(
     assert not result["errors"] and len(result["changes"]) == 3
     (body,) = gateway.requests_to("PUT", f"{PATH}/linkTables")
     assert "New name" in str(body)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("lost", "The link {old} was there before and is now missing."),
+        ("doubled", "The link {old} is now there more than once."),
+        ("foreign", "The link FEF00009 ({rest} is now there, but was not sent."),
+        ("odd", "The link odd is now there, but was not sent."),
+    ],
+)
+async def test_every_link_is_compared_after_writing(
+    gateway: FakeGateway, checked: Checked, change: str, message: str
+) -> None:
+    """The saved link has arrived, but the table is not the one that was sent."""
+    manager, _, check_id = checked
+    written = False
+
+    async def store(method: str, path: str, body: Any) -> None:
+        nonlocal written
+        if method == "PUT" and path == f"{PATH}/linkTables":
+            written = True
+        elif written and method == "GET" and path == f"{PATH}/linkTables":
+            written = False
+            inbound = gateway.devices[0]["linkTables"]["inbound"]
+            if change == "lost":
+                inbound.remove(NEW_LINK)
+            else:
+                more = {
+                    "doubled": NEW_LINK,
+                    "foreign": {**NEW_LINK, "deviceId": "FEF00009"},
+                    "odd": "odd",
+                }
+                inbound.append(more[change])
+
+    gateway.on_request = store
+    result = await _restore(manager, check_id)
+    old = describe_link(NEW_LINK)
+    assert result["errors"] == [message.format(old=old, rest=old.partition("(")[2])]
+    assert len(result["changes"]) == 3

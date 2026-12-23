@@ -59,6 +59,8 @@ Rules for writing back:
   are read again right before they are sent; if a button was linked in between, they
   are not sent.
 - Every request is sent once and read back. What did not arrive is reported.
+  After writing links, the whole list is compared: a link that is missing, new or
+  there twice is reported as well.
 - Parameters are written only if the device reports them and its catalog allows
   the value. Link tables are merged: present links stay exactly as they are,
   saved links are added, and the link to the gateway of the backup is never

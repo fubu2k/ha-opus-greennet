@@ -55,6 +55,15 @@ GERMAN: dict[str, str] = {
         "Teil angekommen ist. Bitte neu prüfen."
     ),
     "Not accepted: {c}": "Nicht übernommen: {c}",
+    "The link {link} was there before and is now missing.": (
+        "Die Verknüpfung {link} war vorher da und fehlt jetzt."
+    ),
+    "The link {link} is now there, but was not sent.": (
+        "Die Verknüpfung {link} ist jetzt da, wurde aber nicht gesendet."
+    ),
+    "The link {link} is now there more than once.": (
+        "Die Verknüpfung {link} ist jetzt mehrfach da."
+    ),
     "  read back and confirmed": "  zurückgelesen und bestätigt",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
     "Not a gateway backup.": "Keine Gateway-Sicherung.",
