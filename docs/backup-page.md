@@ -26,7 +26,11 @@ administrator.
   device keys, read only. An opened backup lists the saved values of each device.
   A thorough one also asks every actuator by radio. What an actuator did not answer
   is asked once more at the end, and listed as an error if that fails as well.
-  If the gateway goes offline meanwhile, the backup ends there and keeps what was
+  After four failed reads in a row the page waits 10 seconds and checks that the
+  gateway still answers. If the gateway leaves a read without any answer for 45
+  seconds, the page waits a minute and leaves that device alone; the second time
+  the backup ends.
+  If the gateway stops answering meanwhile, the backup ends there and keeps what was
   read. The page calls it **incomplete** and does not count it as the last backup.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
