@@ -10,7 +10,7 @@ any of that. This module reads what the gateway's REST API offers:
 * with ``radio`` additionally per actuator, one request at a time:
   ``configuration``, ``linkTables`` and ``repeaterState`` (ReCom over the radio,
   several seconds each), and ``calendar`` of heating zones. What an actuator did
-  not answer is asked again at the end, up to three times. After several failed
+  not answer is asked again at the end, up to five times. After several failed
   reads in a row the gateway gets a rest. If it stops answering, the backup ends
   there and says so
 
@@ -53,7 +53,7 @@ NO_ANSWER_REST = 60.0
 NO_ANSWER_LIMIT = 2
 # What an actuator did not answer is asked again at the end, so many times at
 # most. Reception changes within minutes, hence the rest before a further round.
-AGAIN_ROUNDS = 3
+AGAIN_ROUNDS = 5
 AGAIN_REST = 30.0
 
 
@@ -371,11 +371,24 @@ async def _read_actuators(
             if not again:
                 break
             if attempt == 1:
-                progress(tr("Asking once more for {count} parts.", count=len(again)))
+                progress(
+                    tr("Asking once more for {count} parts.", count=len(again))
+                    if len(again) > 1
+                    else tr("Asking once more for 1 part.")
+                )
             else:
                 progress(
                     tr(
                         "{count} parts are still missing. Waiting {seconds} s, "
+                        "then attempt {attempt} of {rounds}.",
+                        count=len(again),
+                        seconds=round(AGAIN_REST),
+                        attempt=attempt,
+                        rounds=AGAIN_ROUNDS,
+                    )
+                    if len(again) > 1
+                    else tr(
+                        "{count} part is still missing. Waiting {seconds} s, "
                         "then attempt {attempt} of {rounds}.",
                         count=len(again),
                         seconds=round(AGAIN_REST),
@@ -404,7 +417,9 @@ async def _read_actuators(
                     problem = None
                     text = tr("read")
                 progress(f"  [{number}/{len(again)}] {name}, {part}: {text}")
-                await pace.wait(problem)
+                # After the last one a rest follows anyway, or nothing is left to ask.
+                if number < len(again) or isinstance(problem, GatewayNoAnswerError):
+                    await pace.wait(problem)
     finally:
         errors += [{"path": path, "error": err} for path, err in unread.items()]
 

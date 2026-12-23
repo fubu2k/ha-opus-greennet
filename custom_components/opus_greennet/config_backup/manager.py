@@ -27,7 +27,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import Input
 
-from ..api import REQUEST_TIMEOUT, OpusApiError, OpusConnectionError
+from ..api import (
+    REQUEST_TIMEOUT,
+    OpusApiError,
+    OpusConnectionError,
+    OpusNotReadyError,
+    OpusRateLimitedError,
+    OpusTokenExpiredError,
+)
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
@@ -107,6 +114,18 @@ def _no_answer(err: Exception) -> bool:
     return isinstance(cause, OpusConnectionError)
 
 
+def _left_unanswered(err: Exception) -> bool:
+    """Tell a read the gateway never answered from one it turned down at once.
+
+    An expired token, a login that has to wait and a gateway that is starting
+    are answers. They say nothing about the device that was asked.
+    """
+    cause = err if isinstance(err, OpusApiError) else err.__cause__
+    return _no_answer(err) and not isinstance(
+        cause, (OpusTokenExpiredError, OpusRateLimitedError, OpusNotReadyError)
+    )
+
+
 class _GatewayReader:
     """Reads the gateway through the integration's own connection.
 
@@ -138,7 +157,7 @@ class _GatewayReader:
             text = await async_error_text(self._hass, self._coordinator, err)
             if await self._offline(err):
                 raise gateway_engine.GatewayOfflineError(text) from err
-            if _no_answer(err):
+            if _left_unanswered(err):
                 raise gateway_engine.GatewayNoAnswerError(text) from err
             raise gateway_engine.GatewayError(text) from err
 
