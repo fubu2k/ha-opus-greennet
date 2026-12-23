@@ -10,11 +10,14 @@ from unittest.mock import patch
 import pytest
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 
+from custom_components.opus_greennet.config_backup import ha_engine, manager
+from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.config_backup.ha_engine import Restorer
 from tests.test_backup_restore_home import (
     _automation,
@@ -457,3 +460,270 @@ async def test_a_comparison_says_what_it_could_not_read(home: _Home) -> None:
     home.manager.async_compare(home.user, backup_id)
     job = await _finish(home.manager)
     assert "could not read them (HTTP 500)" in "\n".join(job["lines"])
+    assert job["result"]["sections"] == {}
+    # The other way round: it was not readable when the backup was made.
+    unread, _ = await _backup(home)
+    file.write_text(file.read_text().replace("!secret foo", "Foo"))
+    shown = json.dumps(await home.differences(unread))
+    assert '"+ automation.' not in shown
+
+
+async def test_a_comparison_names_changed_categories(home: _Home) -> None:
+    """By name, because the ID can change."""
+    await _furnish(home)
+    categories, registry = cr.async_get(home.hass), er.async_get(home.hass)
+    lights = categories.async_create(scope="automation", name="Lights")
+    evening = "automation.evening"
+    chosen = {"automation": lights.category_id}
+    registry.async_update_entity(evening, categories=chosen)
+    backup_id, _ = await _backup(home)
+    assert await home.differences(backup_id) == {}
+    registry.async_update_entity(evening, categories={})
+    categories.async_update(
+        scope="automation", category_id=lights.category_id, name="Lamps"
+    )
+    assert await home.differences(backup_id) == {
+        "Categories": ["+ Lamps", "- Lights"],
+        "Entities": [f"~ {evening}: categories {{'automation': 'Lights'}} -> {{}}"],
+    }
+    await _both(home, backup_id, overwrite=True)
+    assert await home.differences(backup_id) == {}
+
+
+# -- what belongs to the gateway without naming it -----------------------------------
+
+ROOM_BLUEPRINT = """
+blueprint:
+  name: Room off
+  domain: automation
+  input:
+    place:
+      name: Where
+      input:
+        room:
+          selector:
+            area:
+    note:
+      selector:
+        text:
+triggers:
+  - trigger: event
+    event_type: evening
+actions:
+  - action: switch.turn_off
+    target:
+      area_id: !input room
+"""
+
+
+def _by_target(**target: Any) -> dict[str, Any]:
+    return {
+        "alias": "By target",
+        "triggers": [{"trigger": "event", "event_type": "x"}],
+        "conditions": [],
+        "actions": [{"action": "switch.turn_off", "target": target}],
+        "mode": "single",
+    }
+
+
+async def _rooms(home: _Home) -> dict[str, str]:
+    """Put the switch into an area on a floor and give it a label."""
+    floor = fr.async_get(home.hass).async_create("Upstairs")
+    label = lr.async_get(home.hass).async_create("Quiet")
+    area = ar.async_get(home.hass).async_create("Hall", floor_id=floor.floor_id)
+    dr.async_get(home.hass).async_update_device(
+        home.switch.device_id, area_id=area.id, labels={label.label_id}
+    )
+    file = Path(home.hass.config.path("blueprints/automation/demo/room.yaml"))
+    file.write_text(ROOM_BLUEPRINT)
+    return {
+        "area_id": area.id,
+        "floor_id": floor.floor_id,
+        "label_id": label.label_id,
+    }
+
+
+async def test_an_automation_for_a_room_belongs_to_what_is_in_it(home: _Home) -> None:
+    """By area, floor or label, also through a blueprint; not one next door."""
+    places = await _rooms(home)
+    ar.async_get(home.hass).async_create("Cellar")
+    for key, value in places.items():
+        config = _by_target(**{key: [value]})
+        await home.rest("POST", f"automation/config/{key}", config)
+    await home.rest("POST", "automation/config/other", _by_target(area_id="cellar"))
+    for key, room in (("in", "hall"), ("out", "cellar")):
+        used = {"path": "demo/room.yaml", "input": {"room": room, "note": "hall"}}
+        config = {"alias": key, "use_blueprint": used}
+        await home.rest("POST", f"automation/config/{key}", config)
+    backup_id, _ = await _backup(home)
+    keys = {config["key"] for config in _saved(home, backup_id)["configs"]}
+    assert keys == {*places, "in"}
+
+
+async def test_a_helper_that_is_only_on_a_dashboard_is_saved(home: _Home) -> None:
+    """Also if the dashboards themselves are left out; scripts are not."""
+    assert await async_setup_component(home.hass, "input_boolean", {})
+    await home.ws("input_boolean/create", name="Holiday")
+    await _furnish(home)
+    script = {"alias": "Other", "sequence": [{"action": "notify.x"}]}
+    await home.rest("POST", "script/config/other", script)
+    config = _dashboard(home.switch)
+    for entity in ("input_boolean.holiday", "script.other", "sun.sun"):
+        config["views"][0]["cards"].append({"type": "tile", "entity": entity})
+    await home.ws("lovelace/config/save", url_path="opus-home", config=config)
+    for skip in ([], ["dashboards"]):
+        home.manager.async_create(home.user, everything=False, skip=skip)
+        job = await _finish(home.manager)
+        saved = _saved(home, job["result"]["backup_id"])
+        (helper,) = saved["storage_helpers"]
+        assert helper["entity_id"] == "input_boolean.holiday"
+        assert len(saved["dashboards"]) == (0 if skip else 1)
+        assert "other" not in {config["key"] for config in saved["configs"]}
+
+
+async def test_automations_follow_an_area_with_a_new_id(home: _Home) -> None:
+    """In a target and as the input of a blueprint; the check names it."""
+    places = await _rooms(home)
+    areas = ar.async_get(home.hass)
+    areas.async_update(places["area_id"], name="Corridor")
+    stays = _by_target(area_id="hall", entity_id=home.switch.entity_id)
+    await home.rest("POST", "automation/config/stays", stays)
+    for key in ("kept", "gone"):
+        used = {"path": "demo/room.yaml", "input": {"room": "hall", "note": "hall"}}
+        config = {"alias": key, "use_blueprint": used}
+        await home.rest("POST", f"automation/config/{key}", config)
+    backup_id, _ = await _backup(home)
+    areas.async_delete("hall")
+    await home.rest("DELETE", "automation/config/gone")
+    checked, restored = await _both(home, backup_id)
+    assert checked["references"] == restored["references"]
+    assert sorted(restored["references"]) == [
+        "automation 'By target': hall → corridor",
+        "automation 'kept': hall → corridor",
+    ]
+    config = await home.rest("GET", "automation/config/stays")
+    assert config["actions"][0]["target"]["area_id"] == "corridor"
+    for key in ("kept", "gone"):
+        config = await home.rest("GET", f"automation/config/{key}")
+        expected = {"room": "corridor", "note": "hall"}
+        assert config["use_blueprint"]["input"] == expected
+    assert await home.differences(backup_id) == {}
+
+
+# -- what cannot be written ----------------------------------------------------------
+
+
+async def test_an_automation_that_does_not_appear_is_an_error(home: _Home) -> None:
+    """The file is written, but nothing includes it."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    await home.rest("DELETE", "automation/config/1701")
+    configuration = Path(home.hass.config.path("configuration.yaml"))
+    text = configuration.read_text()
+    configuration.write_text(text.replace("!include automations.yaml", "[]"))
+    with patch.object(ha_engine, "REGISTRY_WAIT_SECONDS", 0):
+        await _run(home, backup_id, apply=False)
+        job = await _run(home, backup_id, apply=True)
+    (error,) = job["result"]["errors"]
+    assert "does not load it" in error and "automations.yaml" in error
+    assert job["result"]["counts"] == {}
+
+
+async def test_a_blueprint_that_cannot_be_read_is_left_to_the_user(
+    home: _Home,
+) -> None:
+    """It is there, so only "Overwrite" may replace it."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    file = Path(home.hass.config.path("blueprints/automation/demo/off.yaml"))
+    before = file.read_text()
+    file.write_text("blueprint: [")
+    home.hass.data["blueprint"]["automation"]._blueprints.clear()
+    checked, restored = await _both(home, backup_id)
+    assert checked["counts"] == restored["counts"] == {}
+    assert checked["manual"] == restored["manual"]
+    assert "cannot read it" in checked["manual"][0]
+    await _both(home, backup_id, overwrite=True)
+    assert ha_engine.same_yaml(before, file.read_text(), manager._load_blueprint)
+
+
+async def test_yaml_with_an_old_device_is_named(home: _Home) -> None:
+    """Home Assistant does not write there, so the user has to."""
+    old = home.switch.device_id
+    configuration = Path(home.hass.config.path("configuration.yaml"))
+    configuration.write_text(
+        configuration.read_text() + "automation manual:\n"
+        "  - id: manual\n    alias: Manual\n"
+        "    triggers: [{trigger: event, event_type: q}]\n"
+        "    actions: [{action: switch.turn_off, target: {device_id: "
+        f"{old}}}}}]\n"
+    )
+    await home.ws("call_service", domain="automation", service="reload")
+    backup_id, _ = await _backup(home)
+    await home.swap_gateway()
+    checked, restored = await _both(home, backup_id)
+    for result in (checked, restored):
+        (line,) = (text for text in result["manual"] if "YAML" in text)
+        assert "automation.manual" in line
+        assert f"{old} → {home.switch.device_id}" in line
+
+
+async def test_the_state_is_set_after_the_content(home: _Home) -> None:
+    """If the content is refused, the present one is not turned on."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    evening = "automation.evening"
+    changed = {**_automation(home.switch), "mode": "queued"}
+    await home.rest("POST", "automation/config/1701", changed)
+    await home.ws(
+        "call_service",
+        domain="automation",
+        service="turn_off",
+        target={"entity_id": evening},
+    )
+    real = InternalClient.rest
+
+    async def refuse(self: Any, method: str, path: str, body: Any = None) -> Any:
+        if method == "POST" and path.endswith("/1701"):
+            return 500, "no"
+        return await real(self, method, path, body)
+
+    await _run(home, backup_id, apply=False, overwrite=True)
+    with patch.object(InternalClient, "rest", refuse):
+        job = await _run(home, backup_id, apply=True, overwrite=True)
+    assert len(job["result"]["errors"]) == 1 and job["result"]["counts"] == {}
+    assert home.hass.states.is_state(evening, "off")
+
+    _, restored = await _both(home, backup_id, overwrite=True)
+    assert restored["counts"] == {
+        "Automations turned on": 1,
+        "Automations/scripts/scenes written": 1,
+    }
+    assert home.hass.states.is_state(evening, "on")
+    assert await home.differences(backup_id) == {}
+
+
+async def test_what_else_differs_on_a_repaired_dashboard_is_said(home: _Home) -> None:
+    """The references are repaired, the user's own cards stay."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    config = _dashboard(home.switch)
+    config["views"][0]["cards"].append({"type": "clock"})
+    await home.ws("lovelace/config/save", url_path="opus-home", config=config)
+    await home.swap_gateway()
+    await _both(home, backup_id)
+    assert home.manager.job is not None
+    lines = "\n".join(home.manager.job["lines"])
+    assert "Dashboard 'OPUS' differs from the backup" in lines
+
+
+async def test_a_renamed_helper_is_not_different_after_a_restore(home: _Home) -> None:
+    """Its options keep the first name, and that is another one then."""
+    entry_id = await _template(home, "First")
+    entry = home.hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+    home.hass.config_entries.async_update_entry(entry, title="Second")
+    backup_id, _ = await _backup(home)
+    await home.hass.config_entries.async_remove(entry_id)
+    await _both(home, backup_id)
+    assert await home.differences(backup_id) == {}

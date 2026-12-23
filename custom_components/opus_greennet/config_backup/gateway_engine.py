@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
@@ -31,6 +32,7 @@ from .texts import tr
 
 FORMAT_NAME = "opus-gateway-backup"
 FORMAT_VERSION = 1
+MAX_DIGITS = 18
 
 DEVICE_ID_RE = re.compile(r"^[0-9A-Fa-f]{8}$")
 RADIO_PARTS = ("configuration", "linkTables", "repeaterState")
@@ -49,9 +51,23 @@ class GatewayReader(Protocol):
         """Read one document; never writes and never repeats."""
 
 
+def _finite(text: str) -> float | None:
+    return value if math.isfinite(value := float(text)) else None
+
+
+def _integer(text: str) -> int | None:
+    # No setting is that large, and a longer one cannot be compared with others.
+    return int(text) if len(text) <= MAX_DIGITS else None
+
+
 def decode_backup(data: bytes) -> dict[str, Any]:
     """Decode a decrypted backup and check its format."""
-    backup = json.loads(data.decode("utf-8"))
+    backup = json.loads(
+        data.decode("utf-8"),
+        parse_float=_finite,
+        parse_int=_integer,
+        parse_constant=lambda _: None,
+    )
     if not isinstance(backup, dict) or backup.get("format") != FORMAT_NAME:
         raise GatewayError(tr("Not a gateway backup."))
     if backup.get("version") != FORMAT_VERSION:

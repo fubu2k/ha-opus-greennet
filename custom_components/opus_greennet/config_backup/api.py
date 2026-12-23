@@ -102,7 +102,9 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         )
 
     async def gateway_show(_: Any, msg: dict[str, Any]) -> Any:
-        return await manager.async_gateway_show(msg["backup_id"], msg["password"])
+        return await manager.async_gateway_show(
+            msg["backup_id"], msg["password"], msg.get("entry_id")
+        )
 
     async def gateway_check(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_gateway_check(
@@ -146,7 +148,11 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         },
         gateway_create,
     )
-    command("gateway_show", {**backup_id, **password}, gateway_show)
+    command(
+        "gateway_show",
+        {**backup_id, **password, vol.Optional("entry_id"): str},
+        gateway_show,
+    )
     command(
         "gateway_check",
         {

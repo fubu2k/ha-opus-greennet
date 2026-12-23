@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from homeassistant.components.automation import DATA_COMPONENT
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.dashboard import LovelaceYAML
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -502,3 +505,151 @@ async def test_own_settings_stay_without_overwrite(home: _Home) -> None:
     await home.swap_gateway()
     await home.restore(backup_id, overwrite=False)
     assert (home.switch.name, home.switch.icon) == ("Lamp", "mdi:lamp")
+
+
+async def _device_trigger(home: _Home, **fields: Any) -> None:
+    """Save an automation that stops working when the device is gone."""
+    trigger = {"trigger": "device", "domain": "switch", "type": "turned_on"}
+    trigger |= {"device_id": home.switch.device_id, "entity_id": home.switch.id}
+    config = {**_automation(home.switch), "triggers": [trigger], **fields}
+    await home.rest("POST", "automation/config/1701", config)
+
+
+async def _turn_off(home: _Home) -> None:
+    target = {"entity_id": "automation.evening"}
+    await home.ws(
+        "call_service", domain="automation", service="turn_off", target=target
+    )
+
+
+async def _lose_device(home: _Home) -> None:
+    """Swap the gateway and load the automations as after a restart."""
+    await home.swap_gateway()
+    # Home Assistant leaves those alone whose content is still the same.
+    evening: Any = home.hass.data[DATA_COMPONENT].get_entity(EVENING)
+    evening.raw_config = None
+    await home.ws("call_service", domain="automation", service="reload")
+    assert _state(home, EVENING) == "unavailable"
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+async def test_an_automation_that_works_again_is_not_turned_on(
+    home: _Home, overwrite: bool
+) -> None:
+    """While its device was gone it was neither on nor off."""
+    await _furnish(home)
+    await _device_trigger(home, initial_state=True)
+    await _turn_off(home)
+    backup_id, _ = await _backup(home)
+    if overwrite:
+        await _device_trigger(home, initial_state=True, mode="queued")
+        await _turn_off(home)
+    await _lose_device(home)
+    checked, restored = await _both(home, backup_id, overwrite=overwrite)
+    assert checked["counts"] == restored["counts"]
+    assert restored["counts"]["Automations turned off"] == 1
+    assert home.hass.states.is_state("automation.evening", "off")
+    assert await home.differences(backup_id) == {}
+
+
+async def test_an_overwritten_automation_does_not_go_back_to_its_last_state(
+    home: _Home,
+) -> None:
+    """It was off in the backup, but on when its device was deleted."""
+    await _furnish(home)
+    await _device_trigger(home)
+    await _turn_off(home)
+    backup_id, _ = await _backup(home)
+    await _device_trigger(home, mode="queued")
+    target = {"entity_id": "automation.evening"}
+    await home.ws("call_service", domain="automation", service="turn_on", target=target)
+    await _lose_device(home)
+    checked, restored = await _both(home, backup_id, overwrite=True)
+    assert checked["counts"] == restored["counts"]
+    assert home.hass.states.is_state("automation.evening", "off")
+
+
+async def test_the_state_of_a_foreign_automation_is_left_to_the_user(
+    home: _Home,
+) -> None:
+    """It works again after the restore, but it is not in the backup."""
+    await _furnish(home)
+    await home.rest("DELETE", "automation/config/1701")
+    backup_id, _ = await _backup(home)
+    await _device_trigger(home, initial_state=True)
+    await _lose_device(home)
+    checked, restored = await _both(home, backup_id)
+    assert checked["manual"] == restored["manual"]
+    assert any("works again" in line for line in restored["manual"])
+
+
+async def test_what_only_names_an_old_device_does_not_differ(home: _Home) -> None:
+    """It is repaired in the same run."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    await home.swap_gateway()
+    await _run(home, backup_id, apply=False)
+    assert home.manager.job is not None
+    assert "differs from the backup" not in "\n".join(home.manager.job["lines"])
+
+
+async def test_an_input_named_like_an_area_is_followed_once(home: _Home) -> None:
+    """The names of two areas were swapped, so their new IDs are as well."""
+    file = Path(home.hass.config.path("blueprints/automation/demo/off.yaml"))
+    selector = "area_id:\n      selector:\n        area:"
+    file.write_text(file.read_text().replace("target: {}", selector))
+    file.write_text(file.read_text().replace("entity_id: !input target", "area_id: x"))
+    areas = ar.async_get(home.hass)
+    kitchen, cellar = (areas.async_create(name) for name in ("Kitchen", "Cellar"))
+    dr.async_get(home.hass).async_update_device(
+        home.switch.device_id, area_id=kitchen.id
+    )
+    areas.async_update(kitchen.id, name="Other")
+    areas.async_update(cellar.id, name="Kitchen")
+    areas.async_update(kitchen.id, name="Cellar")
+    used = {"path": "demo/off.yaml", "input": {"area_id": "kitchen"}}
+    config = {"alias": "By input", "use_blueprint": used}
+    await home.rest("POST", "automation/config/1", config)
+    backup_id, _ = await _backup(home)
+    for area in ("kitchen", "cellar"):
+        areas.async_delete(area)
+    checked, restored = await _both(home, backup_id)
+    assert checked["references"] == restored["references"]
+    assert restored["references"] == ["automation 'By input': kitchen → cellar"]
+    config = await home.rest("GET", "automation/config/1")
+    assert config["use_blueprint"]["input"] == {"area_id": "cellar"}
+
+
+async def test_an_updated_blueprint_tells_which_input_is_an_area(home: _Home) -> None:
+    """Without "Overwrite" it stays, and with it the areas it takes."""
+    file = Path(home.hass.config.path("blueprints/automation/demo/off.yaml"))
+    ar.async_get(home.hass).async_create("Kitchen")
+    ar.async_get(home.hass).async_update("kitchen", name="Cook")
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    room = "target: {}\n    room:\n      selector:\n        area:"
+    file.write_text(file.read_text().replace("target: {}", room))
+    values = {"target": home.switch.entity_id, "room": "kitchen"}
+    config = {
+        "alias": "By blueprint",
+        "use_blueprint": {"path": "demo/off.yaml", "input": values},
+    }
+    await home.rest("POST", "automation/config/1702", config)
+    ar.async_get(home.hass).async_delete("kitchen")
+    await _both(home, backup_id)
+    config = await home.rest("GET", "automation/config/1702")
+    assert config["use_blueprint"]["input"]["room"] == "cook"
+
+
+async def test_an_older_backup_says_that_it_holds_less(home: _Home) -> None:
+    """What it did not save must not look as if it was added since."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    backup = json.loads(home.manager.store.read(backup_id))
+    assert home.manager.job is not None
+    await home.differences(backup_id)
+    assert "older version" not in "\n".join(home.manager.job["lines"])
+    del backup["unread"]
+    older = home.manager.store.write("ha", json.dumps(backup).encode())
+    await home.differences(older)
+    assert "older version" in "\n".join(home.manager.job["lines"])

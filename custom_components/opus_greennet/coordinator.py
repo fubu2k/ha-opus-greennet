@@ -702,6 +702,11 @@ class OpusGreenNetCoordinator:
         """Return whether the gateway answers and its event stream is open."""
         return not self._unloaded and self._gateway_available
 
+    @property
+    def unloaded(self) -> bool:
+        """Return whether the entry was unloaded; a reload makes a new coordinator."""
+        return self._unloaded
+
     async def async_setup(self) -> None:
         """Read identity and uptime, then take the devices from the stream.
 
@@ -2874,13 +2879,16 @@ class OpusGreenNetCoordinator:
         path = OpusGatewayClient.device_path(device_id)
         if force:
             path = f"{path}?forceDelete=true"
-        await self._async_radio_request(
-            device_id,
-            lambda: self.client.async_delete(path),
-            priority=PRIORITY_COMMAND,
-            kind="device_delete",
-            values={"forceDelete": True} if force else None,
-        )
+        # Not while its settings are written, for example by a restore.
+        async with self.setting_lock(device_id):
+            await self._async_radio_request(
+                device_id,
+                lambda: self.client.async_delete(path),
+                priority=PRIORITY_COMMAND,
+                kind="device_delete",
+                before_send=lambda: self._require_write_access(device_id),
+                values={"forceDelete": True} if force else None,
+            )
 
     async def async_add_device(self, iot_label: str, friendly_id: str) -> None:
         """Create a device on the gateway from its IoT label (REST API 5.4).

@@ -21,6 +21,7 @@ from typing import Any
 from homeassistant.exceptions import HomeAssistantError
 
 from ..api import OpusApiError, OpusGatewayClient
+from ..const import SETTING_CONSTRAINTS
 from ..coordinator import OpusGreenNetCoordinator
 from .errors import async_error_text
 from .gateway_engine import DEVICE_ID_RE, as_object, as_objects, device_id, first_eep
@@ -69,6 +70,8 @@ class DevicePlan:
     # it must not be sent to a device that has other ones by now.
     links: dict[str, list[Any]] | None = None
     links_sent: bool = False
+    # All else the device has, by the keys of ``changes``: its name and value.
+    present: dict[str, tuple[str, Any]] = field(default_factory=dict)
 
     @property
     def writes(self) -> tuple[Any, ...]:
@@ -206,7 +209,8 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
             for link in (*before, *read)
         }
         sent_keys, read_keys = (Counter(map(_link_key, t)) for t in (sent, read))
-        lost = Counter(map(_link_key, before)) - read_keys
+        # One of two that were the same is no loss.
+        lost = dict.fromkeys(k for k in map(_link_key, before) if k not in read_keys)
         reported = {
             _link_identity(link)
             for link in sent
@@ -227,6 +231,16 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
         ]
         errors += lines.values()
     return errors
+
+
+def side_effects(now: DevicePlan, after: DevicePlan) -> list[str]:
+    """Name what is different after writing although it was not written."""
+    return [
+        tr("{name} is now {new}, before it was {old}.", name=name, new=new, old=old)
+        for key, (name, old) in now.present.items()
+        if key not in now.changes
+        and not _same(new := after.present.get(key, (name, old))[1], old)
+    ]
 
 
 def _is_number(value: Any) -> bool:
@@ -291,6 +305,8 @@ async def async_plan(
         )
         return plan
     name = name_text(present.get("friendlyId"))
+    plan.present["name"] = ("Name", name)
+    plan.present["location"] = (tr("Room"), name_text(present.get("location")))
     if saved.name and saved.name != name:
         plan.name = saved.name
         plan.changes["name"] = f"Name: {name or '-'} → {saved.name}"
@@ -328,6 +344,11 @@ async def _plan_parameters(
         current = parameter_values(
             await coordinator.async_read_and_show_settings(plan.device_id, written)
         )
+        plan.present |= {
+            f"parameter {key}": (parameter_name(key), value)
+            for key, value in current.items()
+            if key.partition("#")[0] not in READ_ONLY_PARAMETERS
+        }
         different = {
             key: value
             for key, value in saved.parameters.items()
@@ -368,6 +389,50 @@ async def _plan_parameters(
         elif not _same(current[key], value, step):
             plan.parameters[key] = value
             plan.changes[f"parameter {key}"] = f"{name}: {current[key]} → {value}"
+    _leave_out_conflicts(saved, plan, current)
+
+
+def _gap(values: dict[str, Any], larger: str, smaller: str) -> float | None:
+    """Return by how much one setting is above the other, if both are numbers."""
+    high, low = values.get(larger), values.get(smaller)
+    if not isinstance(high, (int, float)) or not isinstance(low, (int, float)):
+        return None
+    return high - low
+
+
+def _leave_out_conflicts(
+    saved: SavedDevice, plan: DevicePlan, current: dict[str, Any]
+) -> None:
+    """Do not write a value that contradicts one that stays as it is.
+
+    If of two limits only one can be written, the lower one may end up above the
+    upper one. The user then sets both. Two that were saved together are fine.
+    """
+    # Leaving one out can bring it into conflict with a third one.
+    for _ in SETTING_CONSTRAINTS:
+        after = current | plan.parameters
+        for _, larger, smaller in SETTING_CONSTRAINTS:
+            pair = (larger, smaller)
+            gap, before = _gap(after, *pair), _gap(current, *pair)
+            if (
+                gap is None
+                or gap >= 0
+                or (before is not None and gap >= before)
+                or all(after[key] == saved.parameters.get(key) for key in pair)
+            ):
+                continue
+            for key, other in (pair, pair[::-1]):
+                if key not in plan.parameters:
+                    continue
+                value = plan.parameters.pop(key)
+                del plan.changes[f"parameter {key}"]
+                plan.manual[f"parameter {key}"] = tr(
+                    "{name} = {value}: does not go together with {other}, "
+                    "please set both by hand.",
+                    name=parameter_name(key),
+                    value=value,
+                    other=parameter_name(other),
+                )
 
 
 async def _read_links(
@@ -445,9 +510,7 @@ async def async_apply(
             ),
         )
     if plan.tables is not None:
-        failed = len(errors)
         await write(tr("Links"), _write_links(coordinator, plan, plan.tables))
-        plan.links_sent = len(errors) == failed
     return errors
 
 
@@ -465,6 +528,8 @@ async def _write_links(
     if _without_notes(now) != _without_notes(plan.links):
         raise HomeAssistantError(tr("Changed in the meantime, so they were not sent."))
     complete: dict[str, Any] = dict(tables)
+    # Also without an answer the gateway may have stored them.
+    plan.links_sent = True
     await coordinator.async_set_device_link_tables(plan.device_id, complete)
 
 

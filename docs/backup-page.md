@@ -16,6 +16,8 @@ administrator.
   optionally helpers, automations/scripts/scenes (with blueprints) and
   dashboards. Each optional part can be left out. The page shows what a backup
   holds.
+  An automation belongs to it if it names an OPUS entity or device, or an area, a
+  floor or a label with one in it. Helpers on a saved dashboard are included.
 - **Compare**: what changed since a backup. Changes nothing.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
@@ -72,13 +74,15 @@ Write access to device settings is never switched on or off by a restore.
 After a gateway was added again, its devices have new internal IDs. Existing
 automations and dashboards that still name an ID that is gone are pointed to the
 new device, also those that are not in the backup, and the check lists each one with
-old and new name. An ID that still
-exists is never replaced.
+old and new name. The same goes for areas, floors and labels that get a new ID, also
+as the input of a blueprint. An ID that still exists is never replaced. Automations
+and scripts in YAML files are not changed; the check names the IDs to replace there.
 
 Some blueprints are left to you, with a notice: those without content in the
 backup (nothing is downloaded, neither for a backup nor for a restore; the notice
 names the source), those that read other files, secrets or environment variables,
-and those whose YAML cannot be checked.
+and those whose YAML cannot be checked. One that is there but that Home Assistant
+cannot read is replaced only with **Overwrite what exists**.
 
 Restoring one entity name was tested in a real installation. Everything else was
 restored in a test installation with the simulated gateway only. An interrupted
@@ -126,9 +130,11 @@ Rules for writing back:
   are not sent.
 - Every request is sent once and read back. What did not arrive is reported.
   After writing links, the whole list is compared: a link that is missing, new or
-  there twice is reported as well.
+  there twice is reported as well. So is a name, a room or a setting that is
+  different afterwards although it was not written.
 - Parameters are written only if the device reports them and its catalog allows
-  the value. Link tables are merged: present links stay exactly as they are,
+  the value. If only one of two limits could be written and it would contradict the
+  other one, both are left to you. Link tables are merged: present links stay exactly as they are,
   saved links are added, and the link to the gateway of the backup is never
   copied. A saved link with unknown fields, or one that is present with other
   values, is left to you.
@@ -157,7 +163,11 @@ tables were written to the simulated gateway only: that firmware 1.21.x accepts
 - A document that the gateway does not deliver is noted in the log, the rest is
   saved. Without the device list there is no backup. Entries without a valid
   device ID are counted there as well.
-- If Home Assistant stops during a backup, no file is left behind. Start it again.
+- If Home Assistant stops during a backup, start it again. After a power cut an
+  unfinished `.part` file can be left; the page never shows it and removes it with a
+  later backup.
+- If the gateway is reloaded or removed in Home Assistant during a backup, the backup
+  ends with an error and is not saved.
 - A gateway that does not answer is named as such. Its devices are not reported
   as missing.
 - With several gateways each saved gateway is matched to its own counterpart. A

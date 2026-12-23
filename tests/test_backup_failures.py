@@ -7,6 +7,7 @@ import json
 import os
 import threading
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -362,7 +363,7 @@ async def test_an_unexpected_read_error_is_logged_and_reported(
 ) -> None:
     """The backup carries on with other documents, whatever went wrong."""
     coordinator: Any = SimpleNamespace(
-        client=SimpleNamespace(), mask_gateway_identifiers=str
+        client=SimpleNamespace(), mask_gateway_identifiers=str, unloaded=False
     )
     coordinator.client.async_get = AsyncMock(side_effect=ValueError("odd"))
     reader = manager._GatewayReader(hass, coordinator)
@@ -591,7 +592,9 @@ async def test_plain_reads_keep_the_timeout_of_the_client(hass: HomeAssistant) -
 
     Those are not sent again when the gateway has closed an idle connection.
     """
-    coordinator: Any = SimpleNamespace(client=SimpleNamespace(async_get=AsyncMock()))
+    coordinator: Any = SimpleNamespace(
+        client=SimpleNamespace(async_get=AsyncMock()), unloaded=False
+    )
     await manager._GatewayReader(hass, coordinator).get("/devices")
     coordinator.client.async_get.assert_awaited_once_with(
         "/devices", timeout=REQUEST_TIMEOUT
@@ -647,15 +650,21 @@ async def test_a_backup_names_the_gateway_it_came_from(
         jobs, entry_id = BackupManager(hass), second.entry_id
         jobs.async_gateway_create(entry_id, PASSWORD, radio=False)
         backup_id = (await _finish(jobs))["result"]["backup_id"]
+        other.requests.clear()
         shown = await jobs.async_gateway_show(backup_id, PASSWORD)
         assert shown["source"] == entry_id != first.entry_id
+        # The one that has nothing to do with it is not asked.
+        assert other.requests == []
         assert [d["present_on"] for d in shown["devices"]] == [[entry_id]]
         assert gateway.eurid not in json.dumps(shown)
         await hass.config_entries.async_remove(entry_id)
         shown = await jobs.async_gateway_show(backup_id, PASSWORD)
         assert shown["source"] is None
         # The other gateway can still be chosen; the page does not do it itself.
-        assert shown["compared"] == [first.entry_id]
+        assert shown["compared"] == shown["unreachable"] == []
+        other.requests.clear()
+        shown = await jobs.async_gateway_show(backup_id, PASSWORD, first.entry_id)
+        assert shown["compared"] == [first.entry_id] and other.requests
         assert [d["present_on"] for d in shown["devices"]] == [[]]
     finally:
         await other.stop()
@@ -698,18 +707,27 @@ async def test_an_error_text_does_not_show_the_id_of_the_gateway(
     assert all(r.exc_info is None for r in caplog.records if r.name == errors.__name__)
 
 
+@pytest.mark.parametrize("radio", [False, True])
 async def test_half_an_emoji_does_not_cost_the_backup(
-    hass: HomeAssistant, gateway: FakeGateway
+    hass: HomeAssistant, gateway: FakeGateway, radio: bool
 ) -> None:
     """A name that was cut off in the middle of a character."""
     gateway.devices.append(
-        device_object("FEF00001", "A5-04-05", friendly_id="Lamp \ud83d")
+        device_object(
+            "FEF00001",
+            "D2-01-0E",
+            friendly_id="Lamp \ud83d",
+            linkTables={"inbound": []},
+        )
     )
     entry = await setup_bridge(hass, gateway)
     jobs = BackupManager(hass)
-    jobs.async_gateway_create(entry.entry_id, PASSWORD, radio=False)
+    jobs.async_gateway_create(entry.entry_id, PASSWORD, radio=radio)
     job = await _finish(jobs)
     assert job["state"] == "done", job
+    # Home Assistant could not send it otherwise, and the page would wait forever.
+    assert json.dumps(job, ensure_ascii=False).encode()
+    assert ("Lamp ?" in "\n".join(job["lines"])) is radio
     shown = await jobs.async_gateway_show(job["result"]["backup_id"], PASSWORD)
     assert "Lamp ?" in [device["name"] for device in shown["devices"]]
 
@@ -1078,3 +1096,133 @@ async def test_only_what_was_planned_is_sent() -> None:
         assert await gateway_restore.async_apply(coordinator, plan, print) == []
         sent = {name for name in calls.values() if getattr(coordinator, name).called}
         assert sent == {wanted}
+
+
+# -- third review --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["/devices", "/system/info"])
+async def test_a_reload_during_a_backup_ends_it(
+    hass: HomeAssistant, gateway: FakeGateway, path: str
+) -> None:
+    """Each further read would fail, and an almost empty backup would look done."""
+    entry = await setup_bridge(hass, gateway)
+    jobs = BackupManager(hass)
+    unloaded = False
+
+    async def unload(method: str, requested: str, body: Any) -> None:
+        nonlocal unloaded
+        if requested == path and not unloaded:
+            unloaded = True
+            entry.runtime_data.coordinator._unloaded = True
+
+    gateway.on_request = unload
+    # Alone it would only be noted.
+    gateway.status["/system/info"] = 502
+    jobs.async_gateway_create(entry.entry_id, PASSWORD, radio=False)
+    job = await _finish(jobs)
+    assert job["state"] == "failed" and "Please start again." in job["error"]
+    assert not jobs.store.folder.exists()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"radio": True, "radio_reads": ["x"]},
+        {"radio": True, "calendars": 5},
+        {"radio": True, "radio_reads": {"a": None}},
+    ],
+)
+async def test_odd_content_is_called_damaged(
+    hass: HomeAssistant, damage: dict[str, Any]
+) -> None:
+    """Whoever wrote the file: the page says more than "unknown error"."""
+    content = {
+        "format": gateway_engine.FORMAT_NAME,
+        "version": gateway_engine.FORMAT_VERSION,
+        "devices": [],
+        **damage,
+    }
+    jobs = BackupManager(hass)
+    data = store.encrypt(json.dumps(content).encode(), PASSWORD)
+    with pytest.raises(BackupFileError, match="gateway backup is damaged"):
+        await jobs.async_gateway_show(jobs.store.write("gateway", data), PASSWORD)
+
+
+def test_an_unfinished_file_is_removed_later(tmp_path: Path) -> None:
+    """Not a new one, which another upload may be writing, and nothing foreign."""
+    backups = BackupStore(tmp_path)
+    old, new = (
+        tmp_path / f"gateway-20260101-000000-{end}.part" for end in ("aaaa", "bbbb")
+    )
+    foreign = tmp_path / "notes.part"
+    for file in (old, new, foreign):
+        file.write_bytes(b"x")
+    for file in (old, foreign):
+        os.utime(file, (0, 0))
+    backups.write("ha", b"data")
+    assert not old.exists() and new.exists() and foreign.exists()
+
+
+def test_no_backup_takes_the_place_of_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The random end of the name can be the same."""
+    ends = iter(["aaaa", "aaaa", "bbbb"])
+    monkeypatch.setattr(store.secrets, "token_hex", lambda _: next(ends))
+    backups = BackupStore(tmp_path)
+    made = datetime(2026, 1, 1)
+    ids = [backups.write("ha", data, made) for data in (b"1", b"2")]
+    assert [backups.read(backup_id) for backup_id in ids] == [b"1", b"2"]
+
+
+@pytest.mark.parametrize(
+    ("current", "saved", "allowed", "written"),
+    [
+        # Both can be written, or only the one that does no harm.
+        ((50, 60), (70, 80), ("lowerLimit", "upperLimit"), (70, 80)),
+        ((50, 60), (55, 80), ("lowerLimit",), (55, None)),
+        # The upper limit cannot be written, and the lower one would be above it.
+        ((50, 60), (70, 80), ("lowerLimit",), (None, None)),
+        ((70, 80), (50, 60), ("upperLimit",), (None, None)),
+        # It was like that before, and it gets better.
+        ((80, 50), (60, 70), ("lowerLimit",), (60, None)),
+        # Saved like this together.
+        ((50, 60), (80, 70), ("lowerLimit", "upperLimit"), (80, 70)),
+    ],
+)
+async def test_two_limits_are_not_written_against_each_other(
+    current: tuple[int, int],
+    saved: tuple[int, int],
+    allowed: tuple[str, ...],
+    written: tuple[int | None, int | None],
+) -> None:
+    """The user sets both if only one of them could be written."""
+    keys = ("lowerLimit", "upperLimit")
+    values = [{"range": {"min": 0, "max": 100, "step": 1}}]
+    coordinator = _coordinator(
+        read_and_show_settings=_settings(**dict(zip(keys, current, strict=True))),
+        get_device_parameters={
+            "parameters": [{"key": key, "values": values} for key in allowed]
+        },
+    )
+    device = _saved(parameters=dict(zip(keys, saved, strict=True)))
+    plan = await gateway_restore.async_plan(coordinator, device, PRESENT)
+    assert plan.parameters == {
+        key: value for key, value in zip(keys, written, strict=True) if value
+    }
+    texts = " ".join(plan.manual.values())
+    assert len(plan.changes) + len(plan.manual) == 2
+    assert ("does not go together" in texts) is (written == (None, None))
+
+
+@pytest.mark.parametrize("number", ["NaN", "-Infinity", "1e999", "9" * 5000])
+def test_an_impossible_number_counts_as_no_value(number: str) -> None:
+    """It could not be compared with what the device has."""
+    text = (
+        f'{{"format": "{gateway_engine.FORMAT_NAME}", "version": 1, "devices": ['
+        f'{{"deviceId": "{DEVICE}", "configuration": {{"parameters": ['
+        f'{{"key": "timer", "value": {number}}}, {{"key": "a", "value": 1.5}}]}}}}]}}'
+    )
+    backup = gateway_engine.decode_backup(text.encode())
+    assert saved_devices(backup)[DEVICE].parameters == {"a": 1.5}

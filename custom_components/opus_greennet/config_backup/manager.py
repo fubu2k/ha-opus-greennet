@@ -77,6 +77,7 @@ type GatewayCheck = tuple[
     list[tuple[SavedDevice, gateway_restore.DevicePlan]],
     list[str],  # chosen devices that are missing on the gateway
     str,  # language of the texts in the plans
+    str,  # the backup
 ]
 
 
@@ -116,6 +117,7 @@ class _GatewayReader:
     ) -> Any:
         """Read one document; never writes and never repeats."""
         parts = path.strip("/").split("/")
+        self._raise_if_unloaded()
         try:
             if len(parts) == 3 and (read := RADIO_PATHS.get(parts[2])) is not None:
                 return await read(self._coordinator, parts[1])
@@ -123,8 +125,19 @@ class _GatewayReader:
                 path + (f"?{query}" if query else ""), timeout=timeout
             )
         except Exception as err:
+            self._raise_if_unloaded()
             text = await async_error_text(self._hass, self._coordinator, err)
             raise gateway_engine.GatewayError(text) from err
+
+    def _raise_if_unloaded(self) -> None:
+        """End the job: every further read would fail and be left out."""
+        if self._coordinator.unloaded:
+            raise JobError(
+                tr(
+                    "The gateway was reloaded or removed in Home Assistant "
+                    "meanwhile. Please start again."
+                )
+            )
 
 
 class _BlueprintLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
@@ -183,6 +196,16 @@ def _load_blueprint(text: str) -> Any:
         return BLUEPRINT_SCHEMA(data)
     except vol.Invalid, HomeAssistantError:
         return data
+
+
+def _sendable[T](value: T) -> T:
+    """Replace half of an emoji, which a cut-off name can end with.
+
+    Home Assistant cannot send it, and the page would not hear of the job again.
+    """
+    text = json.dumps(value, ensure_ascii=False).encode(errors="replace")
+    sendable: T = json.loads(text)
+    return sendable
 
 
 class BackupManager:
@@ -297,11 +320,11 @@ class BackupManager:
         def say(text: str) -> None:
             lines: list[str] = job["lines"]
             if len(lines) < MAX_LINES:
-                lines.extend(text.split("\n"))
+                lines.extend(_sendable(text).split("\n"))
             self._notify_soon()
 
         try:
-            job["result"] = await work(say)
+            job["result"] = _sendable(await work(say))
             job["state"] = "done"
         except (
             JobError,
@@ -309,7 +332,7 @@ class BackupManager:
             ha_engine.HAError,
             gateway_engine.GatewayError,
         ) as err:
-            job["error"] = str(err)
+            job["error"] = _sendable(str(err))
             job["state"] = "failed"
         except Exception:
             _LOGGER.exception("Backup job %s failed", job["kind"])
@@ -373,7 +396,9 @@ class BackupManager:
                 )
 
             def save() -> str:
-                data = json.dumps(backup, ensure_ascii=False, indent=1).encode()
+                data = json.dumps(backup, ensure_ascii=False, indent=1).encode(
+                    errors="replace"
+                )
                 return self.store.write("ha", data)
 
             backup_id = await self.async_executor(save)
@@ -574,6 +599,7 @@ class BackupManager:
                 planned,
                 missing,
                 LANGUAGE.get(),
+                backup_id,
             )
             return {
                 "entry_id": entry_id,
@@ -597,7 +623,7 @@ class BackupManager:
             or monotonic() - check[2] > CHECK_SECONDS
         ):
             raise JobError(tr("Please check first, then write back."))
-        _, entry_id, _, planned, missing, language = check
+        _, entry_id, _, planned, missing, language, backup_id = check
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None or not setting_writes_allowed(entry):
@@ -630,7 +656,7 @@ class BackupManager:
                 results.append(result)
             return {"devices": results, "missing": missing}
 
-        return self._start("gateway_restore", work)
+        return self._start("gateway_restore", work, backup_id)
 
     async def _async_restore_device(
         self,
@@ -668,8 +694,18 @@ class BackupManager:
             wrong = after.changes | {
                 key: line for key, line in after.manual.items() if key in plan.changes
             }
-            errors.extend(tr("Not accepted: {c}", c=line) for line in wrong.values())
-            errors.extend(gateway_restore.unexpected_links(now, after))
+            errors.extend(
+                tr("Not accepted: {c}", c=line)
+                for key, line in wrong.items()
+                # What was not sent is not refused either: see side_effects.
+                if key in now.changes or key not in now.present
+            )
+            # A device is linked to the gateway as well, and that ID is private.
+            errors.extend(
+                coordinator.mask_gateway_identifiers(line)
+                for line in gateway_restore.unexpected_links(now, after)
+            )
+            errors.extend(gateway_restore.side_effects(now, after))
             result["changes"] = [
                 line for key, line in plan.changes.items() if key not in wrong
             ]
@@ -738,9 +774,13 @@ class BackupManager:
         saved, _ = await self._async_load(backup_id)
         return {"contents": _contents(saved), "skipped": saved.get("skipped") or []}
 
-    async def async_gateway_show(self, backup_id: str, password: str) -> dict[str, Any]:
+    async def async_gateway_show(
+        self, backup_id: str, password: str, entry_id: str | None = None
+    ) -> dict[str, Any]:
         """Open a gateway backup and list its devices.
 
+        It is compared with the gateway ``entry_id``, or with the one it came from.
+        No other gateway is asked: one that is off would only take time.
         Device keys stay out: only a fixed set of fields leaves this method.
         """
 
@@ -751,9 +791,8 @@ class BackupManager:
         # First the password: a gateway that is off takes a while to find out.
         backup, eurid = await self.async_executor(read)
         source = self._entry_of(eurid)
-        entry_ids = [gateway["entry_id"] for gateway in self.gateways()]
-        lists = await asyncio.gather(*map(self._async_present, entry_ids))
-        present = dict(zip(entry_ids, lists, strict=True))
+        asked = entry_id or source
+        present = {asked: await self._async_present(asked)} if asked else {}
 
         def show() -> dict[str, Any]:
             saved = {
@@ -785,7 +824,11 @@ class BackupManager:
                 "source": source,
             }
 
-        return await self.async_executor(show)
+        try:
+            return await self.async_executor(show)
+        except (AttributeError, LookupError, TypeError, ValueError) as err:
+            # Encrypted properly, but not written by this page.
+            raise BackupFileError(tr("The gateway backup is damaged.")) from err
 
     async def async_delete(self, backup_id: str) -> None:
         """Delete one backup file."""
