@@ -54,9 +54,9 @@ const GERMAN = {
   "{gateway} not connected": "{gateway} nicht verbunden",
   "Last backup {when}": "Zuletzt {when}",
   "Show all {number}": "Alle {number} anzeigen",
-  "{problems}, see the log. The rest is saved.": "{problems}, siehe Protokoll. Der Rest ist gespeichert.",
-  "problem": "Problem",
-  "problems": "Probleme",
+  "Successful. Everything is there.": "Erfolgreich. Alles ist da.",
+  "Successful, with a note. See the end of the log.": "Erfolgreich mit Hinweis. Er steht am Ende des Protokolls.",
+  "Something is missing, see the end of the log. The rest is saved.": "Es fehlt etwas, siehe Ende des Protokolls. Der Rest ist gespeichert.",
   "{name} is missing on the gateway": "{name} fehlt am Gateway",
   "{number} devices are missing on the gateway": "{number} Geräte fehlen am Gateway",
   "Select {name}": "{name} auswählen",
@@ -65,6 +65,7 @@ const GERMAN = {
   "{devices} selected": "{devices} ausgewählt",
   "device": "Gerät",
   "devices": "Geräte",
+  "in Home Assistant: {name}": "in Home Assistant: {name}",
   "Saved values": "Gesicherte Werte",
   "Settings": "Einstellungen",
   "Wireless buttons and sensors": "Funktaster und Sensoren",
@@ -160,6 +161,11 @@ const GERMAN = {
   "This would be written:": "Das würde geschrieben:",
   "Written and read back:": "Geschrieben und zurückgelesen:",
   "Already matches the backup.": "Stimmt schon mit der Sicherung überein.",
+  "Backup: {backup}": "Sicherung: {backup}",
+  "The gateway had another firmware when the backup was made. Look at the checked values closely.":
+    "Bei der Sicherung hatte das Gateway eine andere Firmware. Sieh dir die geprüften Werte genau an.",
+  "Firmware {version}": "Firmware {version}",
+  "unknown": "unbekannt",
   "Today, {time}": "Heute, {time}",
   "Yesterday, {time}": "Gestern, {time}",
 };
@@ -320,18 +326,19 @@ function hourCycle() {
   return new Intl.DateTimeFormat(language, { hour: "numeric" }).resolvedOptions().hour12 ? "h12" : "h23";
 }
 
-/** "Today, 08:36", "Yesterday, 21:10" or "December 12, 2026, 07:00". */
+/** "Today, December 14, 2026, 08:36", or without "Today" for an older one. */
 function when(value) {
   const date = new Date(value);
   const language = german || /^en\b/.test(locale.language || "") ? locale.language : "en";
   const cycle = hourCycle();
   const time = date.toLocaleTimeString(language,
     { hour: cycle === "h12" ? "numeric" : "2-digit", minute: "2-digit", hourCycle: cycle });
+  const full = `${date.toLocaleDateString(language, { day: "numeric", month: "long", year: "numeric" })}, ${time}`;
   const day = new Date();
-  if (date.toDateString() === day.toDateString()) return t("Today, {time}", { time });
+  if (date.toDateString() === day.toDateString()) return t("Today, {time}", { time: full });
   day.setDate(day.getDate() - 1);
-  if (date.toDateString() === day.toDateString()) return t("Yesterday, {time}", { time });
-  return `${date.toLocaleDateString(language, { day: "numeric", month: "long", year: "numeric" })}, ${time}`;
+  if (date.toDateString() === day.toDateString()) return t("Yesterday, {time}", { time: full });
+  return full;
 }
 
 /** "today" and "yesterday" are lower case inside a sentence. */
@@ -339,6 +346,9 @@ const inText = (text) => text.replace(/^(Today|Yesterday|Heute|Gestern)/, (word)
 
 /** When a backup was made; for some uploads only the upload is known. */
 const made = (backup) => (backup.uploaded ? t("Uploaded {when}", { when: inText(when(backup.stored_at)) }) : when(backup.stored_at));
+
+/** The firmware a gateway had when a backup was made; opened, the file tells it. */
+const firmware = (backup, opened) => t("Firmware {version}", { version: opened?.firmware || backup.firmware || t("unknown") });
 
 /** Names a control by what it does and what it belongs to, to find it again. */
 const FOCUSABLE = "button, input, select, summary, pre";
@@ -771,8 +781,14 @@ class OpusBackupPanel extends HTMLElement {
   _gatewayRestore(job) {
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
     const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
-    this._confirm(t("Write to the gateway now?"), [t("To: {gateway}", { gateway: gateway.title }), names.join(", "),
-      t("The checked values go to these devices by radio. Wrong values can change how they behave.")],
+    const backup = this._info.backups.find((b) => b.id === job.backup_id);
+    const saved = this._opened?.firmware || backup?.firmware;
+    this._confirm(t("Write to the gateway now?"), [
+      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, this._opened)}` }),
+      t("To: {gateway}", { gateway: `${gateway.title}, ${firmware(gateway)}` }),
+      saved && gateway.firmware && saved !== gateway.firmware && t("The gateway had another firmware when the backup was made. Look at the checked values closely."),
+      names.join(", "),
+      t("The checked values go to these devices by radio. Wrong values can change how they behave.")].filter(Boolean),
     t("Write back"), () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
   }
 
@@ -788,7 +804,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _delete(backup) {
-    this._confirm(t("Delete the backup?"), [made(backup),
+    this._confirm(t("Delete the backup?"), [`${made(backup)}, ${firmware(backup)}`,
       t("This cannot be undone.")], t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
       if (this._selected === backup.id) this._go();
@@ -955,7 +971,7 @@ class OpusBackupPanel extends HTMLElement {
       el("button", { type: "button", className: "open", onclick: () => this._go(backup.id) },
         badge("mdi:router-wireless", "", true),
         el("span", { className: "tight" }, el("span", {}, made(backup)),
-          el("span", { className: "muted" }, t("Encrypted"))),
+          el("span", { className: "muted" }, `${firmware(backup)} · ${t("Encrypted")}`)),
         backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
@@ -970,7 +986,7 @@ class OpusBackupPanel extends HTMLElement {
 
   _jobHead(job, tone, name, text, ...actions) {
     const [running, done, failed] = JOBS[job.kind] || [job.kind, job.kind, job.kind];
-    const title = job.result?.partial ? t("Backup incomplete") : t({ running, done, failed }[job.state]);
+    const title = job.result?.outcome === "incomplete" ? t("Backup incomplete") : t({ running, done, failed }[job.state]);
     return el("div", { className: "head" }, badge(name, tone, true),
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
   }
@@ -1001,9 +1017,12 @@ class OpusBackupPanel extends HTMLElement {
       parts = [this._jobHead(job, "warn", "mdi:alert",
         t("The gateway stopped answering. What was read until then is saved. Please back up again later."), close), this._log(job)];
     }
-    if (!parts && job.kind === "gateway_create" && job.result.errors) {
-      parts = [this._jobHead(job, "warn", "mdi:alert",
-        t("{problems}, see the log. The rest is saved.", { problems: count(job.result.errors, "problem", "problems") }), close), this._log(job)];
+    if (!parts && job.kind === "gateway_create") {
+      const { outcome } = job.result;
+      parts = [outcome === "incomplete"
+        ? this._jobHead(job, "warn", "mdi:alert", t("Something is missing, see the end of the log. The rest is saved."), close)
+        : this._jobHead(job, "good", "mdi:check", t(outcome === "note" ? "Successful, with a note. See the end of the log." : "Successful. Everything is there."), close),
+      this._log(job)];
     }
     if (!parts && job.kind === "gateway_restore") {
       const wrong = this._wrong(job);
@@ -1023,7 +1042,7 @@ class OpusBackupPanel extends HTMLElement {
     const head = el("div", { className: "head" },
       badge("mdi:router-wireless"),
       el("div", { className: "tight" }, el("h1", {}, made(backup)),
-        el("p", { className: "muted" }, t("Encrypted"))),
+        el("p", { className: "muted" }, `${firmware(backup, this._opened)} · ${t("Encrypted")}`)),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
     const partial = (backup.partial || this._opened?.partial)
@@ -1110,7 +1129,9 @@ class OpusBackupPanel extends HTMLElement {
     mark.setAttribute("aria-label", t("Select {name}", { name: device.name || device.id }));
     // Links are wireless buttons and sensors. The rocker on the device itself is
     // part of its settings, so "0" would only confuse.
-    const facts = [device.location,
+    // Name and room as saved come first: they are what is set again by hand.
+    const here = [device.ha_name !== device.name && device.ha_name, device.ha_area !== device.location && device.ha_area].filter(Boolean);
+    const facts = [device.location, here.length > 0 && t("in Home Assistant: {name}", { name: here.join(", ") }),
       device.parameters > 0 && count(device.parameters, "setting", "settings"),
       device.links > 0 && count(device.links, "wireless button or sensor", "wireless buttons or sensors"), device.id];
     const row = el("label", { className: `device${missing ? " missing" : ""}` }, mark,
@@ -1118,7 +1139,7 @@ class OpusBackupPanel extends HTMLElement {
         el("span", { className: "muted" }, facts.filter(Boolean).join(" · "))),
       missing && el("span", { className: "tag" }, t("missing")));
     const box = el("div", {}, row, ...device.notes.map((note) => el("p", { className: "muted" }, note)), this._values(device));
-    box.dataset.text = `${device.name || ""} ${device.location || ""} ${device.id}`.toLowerCase();
+    box.dataset.text = [device.name, device.location, ...here, device.id].filter(Boolean).join(" ").toLowerCase();
     return box;
   }
 

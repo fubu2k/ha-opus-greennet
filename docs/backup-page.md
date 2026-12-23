@@ -32,6 +32,21 @@ had received from it before the backup, and when. The value changes from one tel
 to the next. An actuator that often stays silent and is mostly near -85 dBm or below is
 probably at the edge of the gateway's range; a repeater in between can help.
 
+The last line of the log is the result:
+
+- **Successful**: everything is there, read by radio or from settings the gateway had
+  stored within the last 24 hours.
+- **Successful, with a note**: everything is there, but stored values are older or of
+  unknown age. That is always so for links and the repeater mode of a silent actuator.
+- **Incomplete**: something is missing, or the gateway stopped answering. Only in the
+  second case the list marks the backup as incomplete.
+
+For a backup without radio reads the result only says whether the gateway delivered
+everything.
+
+The log and the opened backup name devices and rooms as in Home Assistant, and as on
+the gateway where Home Assistant does not know them.
+
 After four failed reads in a row the page waits 10 seconds and checks that the gateway
 still answers. If the gateway leaves a read without any answer for 45 seconds, the page
 waits a minute and leaves that device alone: it is not asked again in this backup. If
@@ -42,6 +57,9 @@ again and no further device is queried. What was read until then is saved, for t
 other devices with the values the gateway had stored. The list, the message at the
 end and the opened backup call it **incomplete**, and it does not count as the last
 backup. Back up again once the gateway is back.
+
+The list shows when each backup was made and which firmware the gateway had. The
+version is part of the file name, because the content is encrypted.
 
 Open a backup with its password to see the devices. **Saved values** shows the
 settings, buttons and sensors of a device. Device keys are never shown.
@@ -74,7 +92,8 @@ write back to, for example a replacement.
    Assistant, then the learn button on the device).
 2. Open the gateway backup, press **It is learned in**, which selects the
    device, then **Check** (only reads).
-3. **Write back**.
+3. **Write back**. Before anything is written, the page names the backup with its date
+   and firmware and the gateway with its present one.
 
 Rules for writing back:
 
