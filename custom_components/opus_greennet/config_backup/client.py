@@ -16,7 +16,7 @@ from typing import Any
 from aiohttp import web
 from homeassistant.auth.models import User
 from homeassistant.components.websocket_api.connection import ActiveConnection
-from homeassistant.const import __version__
+from homeassistant.const import CONF_NAME, __version__
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_AUTHENTICATED, KEY_HASS
 from homeassistant.loader import async_get_integration
@@ -102,8 +102,9 @@ class InternalClient:
 
     async def _async_helper_options(self, entry_id: str) -> dict[str, Any] | None:
         entry = self._hass.config_entries.async_get_entry(entry_id)
-        # With settings in "data" the options alone would look complete.
-        if entry is None or entry.data:
+        # With settings in "data" the options alone would look complete. A name is
+        # none: it is the title, which the backup holds anyway.
+        if entry is None or entry.data.keys() - {CONF_NAME}:
             return None
         integration = await async_get_integration(self._hass, entry.domain)
         if integration.integration_type != "helper":

@@ -1,0 +1,297 @@
+"""Writing back to the gateway while something else changes the same device."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+
+from custom_components.opus_greennet.api import OpusApiError
+from custom_components.opus_greennet.config_backup.manager import (
+    BackupManager,
+    JobError,
+)
+from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES
+from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
+from tests.fake_gateway import FakeGateway
+from tests.ha_helpers import setup_bridge
+from tests.test_config_backup import (
+    DEVICE,
+    LINK,
+    NEW_LINK,
+    PASSWORD,
+    _finish,
+    _gateway_backup,
+    _learned_again,
+    _writes,
+)
+
+PATH = f"/devices/{DEVICE}"
+AGAIN = "Nothing is written to this device. Please check again."
+TRAVEL_TIME = "verticalMovementTime"
+
+type Checked = tuple[BackupManager, OpusGreenNetCoordinator, str]
+
+
+@pytest.fixture
+async def checked(hass: HomeAssistant, gateway: FakeGateway) -> Checked:
+    """Return a manager with a check of one device, ready to be written back."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    (plan,) = (await _finish(manager))["result"]["devices"]
+    assert len(plan["changes"]) == 3 and not plan["errors"]
+    entry = hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+    return manager, entry.runtime_data.coordinator, check_id
+
+
+async def _restore(manager: BackupManager, check_id: str) -> dict[str, Any]:
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert isinstance(result, dict)
+    return result
+
+
+async def test_a_button_linked_meanwhile_is_not_overwritten(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The gateway replaces the table, so an outdated one must not be sent."""
+    manager, _, check_id = checked
+    other = {**NEW_LINK, "deviceId": "FEF00009"}
+
+    async def link(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path == f"{PATH}/configuration":
+            gateway.devices[0]["linkTables"]["inbound"].append(other)
+
+    gateway.on_request = link
+    result = await _restore(manager, check_id)
+    assert result["errors"][0] == (
+        "Links: Changed in the meantime, so they were not sent."
+    )
+    assert len(result["errors"]) == 2 and len(result["changes"]) == 2
+    assert ("PUT", f"{PATH}/linkTables") not in _writes(gateway)
+    assert gateway.devices[0]["linkTables"]["inbound"] == [NEW_LINK, other]
+
+
+@pytest.mark.parametrize("part", ["name", "setting"])
+async def test_a_value_changed_after_the_check_is_not_overwritten(
+    gateway: FakeGateway, checked: Checked, part: str
+) -> None:
+    """What would be sent is the same, but it would replace something newer."""
+    manager, _, check_id = checked
+    if part == "name":
+        gateway.devices[0]["friendlyId"] = "Newer"
+    else:
+        gateway.devices[0]["configuration"]["parameters"][0]["value"] = 19.0
+    result = await _restore(manager, check_id)
+    assert result["errors"] == ["Changed since the check.", AGAIN]
+    assert result["changes"] == [] and _writes(gateway) == []
+
+
+async def test_the_reason_for_not_writing_is_the_real_one(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The gateway does answer here, only the device does not."""
+    manager, _, check_id = checked
+    gateway.status[f"{PATH}/configuration"] = 502
+    result = await _restore(manager, check_id)
+    assert result["errors"][0].startswith("Settings cannot be read: The gateway ")
+    assert "forced failure" in result["errors"][0]
+    assert result["errors"][-1] == AGAIN and result["errors"].count(AGAIN) == 1
+    assert _writes(gateway) == []
+
+
+async def test_a_gateway_that_goes_away_before_writing_is_named(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """Nothing was sent then."""
+    manager, _, check_id = checked
+    gateway.drop_connection.add(PATH)
+    result = await _restore(manager, check_id)
+    assert result["errors"] == ["The gateway does not answer.", AGAIN]
+    assert _writes(gateway) == []
+
+
+async def test_changes_in_home_assistant_wait_for_the_restore(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """Both would otherwise write the same setting and confirm the wrong value."""
+    manager, coordinator, check_id = checked
+    changes: list[asyncio.Task[None]] = []
+
+    async def change(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path == f"{PATH}/configuration" and not changes:
+            changes.append(
+                asyncio.create_task(
+                    coordinator.async_set_device_parameter(
+                        DEVICE, TRAVEL_TIME, 40.0, step=0.1
+                    )
+                )
+            )
+
+    gateway.on_request = change
+    result = await _restore(manager, check_id)
+    assert not result["errors"] and len(result["changes"]) == 3
+    await changes[0]
+    values = [
+        body["configuration"]["parameters"][0]["value"]
+        for body in gateway.requests_to("PUT", f"{PATH}/configuration")
+    ]
+    assert values == [25.5, 40.0]
+    device = coordinator.get_device(DEVICE)
+    assert device is not None and device.setting_reading(TRAVEL_TIME) == 40.0
+
+
+async def test_a_read_that_a_newer_write_overlaps_is_not_shown(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """It would keep the old value on the screen for a day."""
+    _, coordinator, _ = checked
+    device = coordinator.get_device(DEVICE)
+    assert device is not None
+    shown = device.setting_reading(TRAVEL_TIME)
+    gateway.devices[0]["configuration"]["parameters"][0]["value"] = 33.0
+
+    async def write(method: str, path: str, body: Any) -> None:
+        coordinator._note_setting_write(DEVICE)
+
+    gateway.on_request = write
+    await coordinator.async_read_and_show_settings(DEVICE, [TRAVEL_TIME])
+    assert device.setting_reading(TRAVEL_TIME) == shown
+    assert DEVICE not in coordinator._setting_guards
+    gateway.on_request = None
+    await coordinator.async_read_and_show_settings(DEVICE)
+    assert device.setting_reading(TRAVEL_TIME) == 33.0
+
+
+async def test_write_access_turned_off_stops_waiting_requests(
+    hass: HomeAssistant, gateway: FakeGateway, checked: Checked
+) -> None:
+    """A request can wait for its turn on the radio for a while."""
+    _, coordinator, _ = checked
+    (entry,) = hass.config_entries.async_entries("opus_greennet")
+    row = {"key": TRAVEL_TIME, "value": 1.0}
+    await coordinator._radio_queue.acquire(0)
+    waiting = [
+        asyncio.create_task(request)
+        for request in (
+            coordinator.async_rename_gateway_device(DEVICE, "x"),
+            coordinator.async_set_device_configuration(
+                DEVICE, {"configuration": {"parameters": [row]}}
+            ),
+            coordinator.async_set_device_link_tables(DEVICE, {"inbound": [LINK]}),
+        )
+    ]
+    await asyncio.sleep(0)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: False}
+    )
+    coordinator._radio_queue.release()
+    results = await asyncio.gather(*waiting, return_exceptions=True)
+    assert all(isinstance(result, HomeAssistantError) for result in results)
+    assert _writes(gateway) == []
+
+
+async def test_an_error_of_the_gateway_does_not_show_its_id(
+    hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ID is the password the gateway came with."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    entry = hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+
+    async def fail(*args: Any, **kwargs: Any) -> Any:
+        raise OpusApiError(f"refused by {gateway.eurid}")
+
+    monkeypatch.setattr(entry.runtime_data.coordinator.client, "async_get", fail)
+    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    error = (await _finish(manager))["error"]
+    assert error.startswith("The gateway answered with an error: refused by ")
+    assert gateway.eurid.casefold() not in error.casefold()
+
+
+async def test_a_replacement_gateway_can_be_written_to(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """It is chosen on the page; the link to the old gateway is not copied."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    await hass.config_entries.async_remove(entry_id)
+    new = FakeGateway(eurid="AABB0022", password="AABB0022")
+    new.devices = [_learned_again(new.eurid)]
+    new.responses = dict(gateway.responses)
+    await new.start()
+    try:
+        await setup_bridge(hass, new)
+        (entry,) = hass.config_entries.async_entries("opus_greennet")
+        shown = await manager.async_gateway_show(backup_id, PASSWORD)
+        assert shown["source"] is None and shown["compared"] == [entry.entry_id]
+        with pytest.raises(JobError, match="not connected"):
+            manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+        check_id = manager.async_gateway_check(
+            entry.entry_id, backup_id, PASSWORD, [DEVICE]
+        )
+        await _finish(manager)
+        result = await _restore(manager, check_id)
+        assert not result["errors"] and len(result["changes"]) == 3
+        assert new.devices[0]["linkTables"] == {
+            "inbound": [NEW_LINK, LINK],
+            "outbound": [{"deviceId": new.eurid, "eep": "D2-05-02"}],
+        }
+        assert _writes(gateway) == []
+    finally:
+        await new.stop()
+
+
+async def test_the_action_for_settings_waits_for_the_restore(
+    hass: HomeAssistant, gateway: FakeGateway, checked: Checked
+) -> None:
+    """A value that an automation sets meanwhile is the newer one."""
+    manager, _, check_id = checked
+    (entry,) = hass.config_entries.async_entries("opus_greennet")
+    row = {"key": TRAVEL_TIME, "value": 40.0}
+    calls: list[asyncio.Task[Any]] = []
+
+    async def call(method: str, path: str, body: Any) -> None:
+        if method == "POST" and path == PATH and not calls:
+            calls.append(
+                hass.async_create_task(
+                    hass.services.async_call(
+                        "opus_greennet",
+                        "set_device_configuration",
+                        {
+                            "config_entry_id": entry.entry_id,
+                            "device_id": DEVICE,
+                            "configuration": {"configuration": {"parameters": [row]}},
+                        },
+                        blocking=True,
+                    )
+                )
+            )
+            await asyncio.sleep(0.05)
+
+    gateway.on_request = call
+    result = await _restore(manager, check_id)
+    await calls[0]
+    assert not result["errors"] and len(result["changes"]) == 3
+    values = [
+        body["configuration"]["parameters"][0]["value"]
+        for body in gateway.requests_to("PUT", f"{PATH}/configuration")
+    ]
+    assert values == [25.5, 40.0]
+
+
+async def test_a_renamed_linked_device_does_not_stop_the_restore(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The gateway can note its name at the link; the link is still the same."""
+    manager, _, check_id = checked
+    tables = gateway.devices[0]["linkTables"]
+    tables["inbound"][0] = {**tables["inbound"][0], "friendlyId": "New name"}
+    result = await _restore(manager, check_id)
+    assert not result["errors"] and len(result["changes"]) == 3
+    (body,) = gateway.requests_to("PUT", f"{PATH}/linkTables")
+    assert "New name" in str(body)

@@ -1694,3 +1694,263 @@ async def test_a_dashboard_with_an_address_of_one_word_comes_back() -> None:
     single, usual = home.sent_to("lovelace/dashboards/create")
     assert single["allow_single_word"] is True
     assert "allow_single_word" not in usual
+
+
+# -- helpers, dashboards and floors that could be mixed up ---------------------------
+
+
+async def test_helpers_of_the_same_name_are_told_apart() -> None:
+    """Two saved ones are both created; a changed one is left to the user."""
+    twin = {**_number("b"), "item": {"id": "b", "name": "a"}}
+    created = iter([{"id": "a"}, {"id": "a_2"}])
+    home = _Home({"input_number/create": lambda _: next(created)})
+    restorer = _restorer(home, {"storage_helpers": [_number("a"), twin]})
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(ha_engine, "REGISTRY_WAIT_SECONDS", -1)
+        await restorer.restore_storage_helpers()
+    assert restorer.report.counts == {"Helpers created": 2}
+
+    present = {"id": "a_2", "name": "a", "min": 5}
+    home = _Home({"input_number/list": [present]})
+    restorer = _restorer(home, {"storage_helpers": [_number("a")]})
+    await restorer.restore_storage_helpers()
+    assert restorer.report.counts == {}
+    assert "another helper named 'a'" in restorer.report.manual[0]
+
+
+async def test_a_moved_storage_helper_is_not_taken_for_another_one() -> None:
+    """The ID it has now belongs to a saved helper that is gone."""
+    entity = _entity("input_number.a", unique_id="new")
+    home = _Home({"input_number/list": [{"id": "new", "name": "a", "min": 5}]})
+    restorer = _restorer(
+        home, {"storage_helpers": [_number("a")]}, entities=[entity], overwrite=True
+    )
+    await restorer.restore_storage_helpers()
+    assert home.sent_to("input_number/update") == [
+        {"input_number_id": "new", "name": "a"}
+    ]
+
+
+def _entry(entry_id: str, domain: str = "min_max") -> dict[str, Any]:
+    return {"entry_id": entry_id, "domain": domain, "title": "Mean"}
+
+
+def test_a_helper_is_known_by_title_only_if_it_does_the_same() -> None:
+    """Same title, but another kind, other entities or already spoken for."""
+    helper = _helper(entry_id="old", options={"values": {"entity_ids": ["sensor.one"]}})
+    renamed = _entity("sensor.renamed", platform="min_max", config_entry_id="new")
+    restorer = _restorer(
+        _Home(),
+        {"entry_helpers": [helper]},
+        entities=[renamed],
+        entries=[_entry("new")],
+    )
+    assert restorer.helper_entry(helper) == "new"
+    restorer.present_options["new"] = {"name": "Old", "entity_ids": ["sensor.one"]}
+    assert restorer.helper_entry(helper) == "new"
+    restorer.present_options["new"] = {"entity_ids": ["sensor.one", "sensor.two"]}
+    assert restorer.helper_entry(helper) is None
+    restorer.present_options["new"] = {"entity_ids": ["sensor.two"]}
+    assert restorer.helper_entry(helper) is None
+    restorer.present_options.clear()
+    restorer.claimed["new"] = _helper()
+    assert restorer.helper_entry(helper) is None
+    restorer.claimed.clear()
+    renamed["entity_id"] = "binary_sensor.renamed"
+    assert restorer.helper_entry(helper) is None
+    restorer.snap = _snapshot(entries=[_entry("new", "switch_as_x")])
+    assert restorer.helper_entry({**SWITCH_AS_LIGHT, "title": "Mean"}) is None
+
+
+async def test_the_overview_has_two_names() -> None:
+    """Older backups hold it twice; without its own entry it is written as such."""
+    listed = {"url_path": "lovelace", "id": "lovelace", "title": "Overview"}
+    old = [_dashboard(None), _dashboard("lovelace")]
+    home = _Home({"lovelace/dashboards/list": [listed], "lovelace/config": {}})
+    await _restore_dashboards(home, *old, overwrite=True)
+    await _restore_dashboards(home, _dashboard(None), overwrite=True)
+    saves = home.sent_to("lovelace/config/save")
+    assert [save["url_path"] for save in saves] == ["lovelace", "lovelace"]
+    assert home.sent_to("lovelace/dashboards/create") == []
+
+    home = _Home({"lovelace/config": HAError("config_not_found")})
+    await _restore_dashboards(home, _dashboard("lovelace"))
+    (save,) = home.sent_to("lovelace/config/save")
+    assert save["url_path"] is None
+
+    warnings: list[str] = []
+    home = _Home({"lovelace/dashboards/list": [listed], "lovelace/config": {}})
+    client: Any = home
+    saved = await backup_dashboards(client, set(), True, warnings)
+    assert [dash["url_path"] for dash in saved] == ["lovelace"]
+    result = Comparison({"dashboards": [_dashboard(None)]}, {"dashboards": old}).run()
+    assert result.sections == {}
+
+
+async def test_dashboards_outside_the_backup_are_repaired_or_named() -> None:
+    """YAML is skipped, an unreadable one is named, one without IDs is left."""
+    listed = [
+        {"url_path": "yaml", "mode": "yaml"},
+        {"url_path": "broken", "title": "Broken"},
+        {"url_path": "fine"},
+        {"url_path": "dead"},
+    ]
+
+    def config(fields: Any) -> Any:
+        if (url := fields["url_path"]) == "broken":
+            raise DEAD
+        if url is None:
+            raise HAError("config_not_found")
+        return {"device_id": OLD_ID if url == "dead" else "x"}
+
+    home = _Home({"lovelace/dashboards/list": listed, "lovelace/config": config})
+    restorer = _restorer(home)
+    restorer.replace_id({"id": OLD_ID}, {"id": NEW_ID}, ("Lamp", "Lamp"))
+    await restorer.restore_dashboards()
+    assert restorer.report.manual == ["Dashboard 'Broken': cannot be read (down)"]
+    assert home.sent_to("lovelace/config/save") == [
+        {"url_path": "dead", "config": {"device_id": NEW_ID}}
+    ]
+    listed[:] = [{"url_path": "lovelace"}]
+    restorer = _restorer(home)
+    restorer.replace_id({"id": OLD_ID}, {"id": NEW_ID}, ("Lamp", "Lamp"))
+    await restorer.restore_dashboards()
+    asked = [fields["url_path"] for fields in home.sent_to("lovelace/config")]
+    assert asked == ["broken", "fine", "dead", None, "lovelace"]
+    home = _Home({"lovelace/dashboards/list": HAError("unknown_command")})
+    restorer = _restorer(home)
+    restorer.replace_id({"id": OLD_ID}, {"id": NEW_ID}, ("Lamp", "Lamp"))
+    await restorer.restore_dashboards()
+    assert restorer.report.errors == []
+
+
+async def test_a_name_is_set_back_too() -> None:
+    """A renamed floor has the same ID, so it is the same floor."""
+    home = _Home()
+    floor = {"floor_id": "f", "name": "Attic", "level": 0}
+    restorer = _restorer(
+        home,
+        {"floors": [floor]},
+        overwrite=True,
+        floors=[{"floor_id": "f", "name": "Roof", "level": 0}],
+    )
+    await restorer.restore_structure()
+    assert home.sent_to("config/floor_registry/update") == [
+        {"floor_id": "f", "name": "Attic"}
+    ]
+
+
+async def test_swapped_names_that_cannot_be_swapped_are_reported() -> None:
+    """Home Assistant refuses the first step, so both keep what they have."""
+
+    def label(key: str, name: str) -> dict[str, Any]:
+        return {"label_id": key, "name": name, "icon": None}
+
+    home = _Home({"config/label_registry/update": DEAD})
+    taken = label("c", "A (…)")
+    restorer = _restorer(
+        home,
+        {"labels": [label("a", "A"), label("b", "B")]},
+        overwrite=True,
+        labels=[label("a", "B"), label("b", "A"), taken],
+    )
+    await restorer.restore_structure()
+    assert restorer.report.counts == {}
+    assert "'A (…)…'" in restorer.report.errors[0]
+    assert len(restorer.report.manual) == 2
+
+
+async def test_a_later_step_without_saved_values_is_left_to_the_user() -> None:
+    """Nothing is made up for a field the backup knows nothing about."""
+    start = 200, {"flow_id": "1", "data_schema": [{"name": "a"}]}
+    schema = [{"name": "size", "required": True}]
+    step = 200, {"type": "form", "data_schema": schema}
+    home = _Home(rest={("POST", OPTIONS): start, ("POST", f"{OPTIONS}/1"): step})
+    restorer = _restorer(home)
+    await restorer.submit_options("e", {"a": 1}, {"a": 2}, "X", "Y", {"a": 2})
+    assert restorer.report.counts == {}
+    assert "several steps" in restorer.report.manual[0]
+    assert len(home.sent_to(f"POST {OPTIONS}/1")) == 1
+
+
+async def test_options_without_an_end_are_given_up() -> None:
+    """A dialog that shows the same form again and again."""
+    start = 200, {"flow_id": "1", "data_schema": []}
+    step = 200, {"type": "form", "data_schema": []}
+    home = _Home(rest={("POST", OPTIONS): start, ("POST", f"{OPTIONS}/1"): step})
+    restorer = _restorer(home)
+    await restorer.submit_options("e", {"a": 1}, {"a": 2}, "X", "Y", {"a": 2})
+    assert restorer.report.counts == {}
+    assert "several steps" in restorer.report.manual[0]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_a_new_automation_that_cannot_be_finished_is_an_error(
+    enabled: bool,
+) -> None:
+    """It says so instead of leaving a half finished one behind silently."""
+    path = "/api/config/automation/config/1"
+    answers = iter([(200, None), (500, "full")])
+    home = _Home(
+        {
+            "call_service": DEAD if enabled else None,
+            "config/entity_registry/list": [
+                _entity("automation.a", platform="automation", unique_id="1")
+            ],
+        },
+        {("POST", path): lambda _: next(answers)},
+    )
+    record = {
+        "entity_id": "automation.a",
+        "kind": "automation",
+        "key": "1",
+        "config": {"alias": "A"},
+        "enabled": enabled,
+    }
+    restorer = _restorer(home, {"configs": [record]})
+    await restorer.restore_configs()
+    (error,) = restorer.report.errors
+    assert ("could not be turned on" if enabled else "HTTP 500: full") in error
+
+
+@pytest.mark.parametrize("answer", [None, DEAD])
+async def test_a_name_wanted_twice_does_not_go_on_forever(answer: Any) -> None:
+    """Only a damaged backup has it; two others hold each other's names."""
+    saved = [("c", "A"), ("a", "A"), ("b", "B")]
+    present = [("c", "C"), ("a", "B"), ("b", "A")]
+    home = _Home({"config/label_registry/update": answer})
+    restorer = _restorer(
+        home,
+        {"labels": [{"label_id": key, "name": name} for key, name in saved]},
+        overwrite=True,
+        labels=[{"label_id": key, "name": name} for key, name in present],
+    )
+    await restorer.restore_structure()
+    assert "cannot get its name 'A' back" in restorer.report.manual[0]
+    assert len(home.sent) <= 5
+
+
+async def test_a_refused_new_name_is_an_error() -> None:
+    """The name counts as taken by nobody else."""
+    home = _Home({"config/label_registry/update": DEAD})
+    restorer = _restorer(
+        home,
+        {"labels": [{"label_id": "a", "name": "A"}]},
+        overwrite=True,
+        labels=[{"label_id": "a", "name": "B"}],
+    )
+    await restorer.restore_structure()
+    assert len(restorer.report.errors) == 1 and restorer.report.manual == []
+
+
+def test_the_first_name_of_a_helper_is_no_difference() -> None:
+    """A restored one was created with its present title, which is compared."""
+
+    def side(name: str, title: str = "Now") -> dict[str, Any]:
+        stored = {"name": name, "entity_id": "light.a"}
+        options = {"values": {"entity_id": "light.a"}, "stored": stored}
+        helper = {"domain": "group", "title": title, "entity_ids": ["light.g"]}
+        return {"entry_helpers": [{**helper, "entry_id": name, "options": options}]}
+
+    assert Comparison(side("First"), side("Now")).run().sections == {}
+    assert Comparison(side("First"), side("Now", "Other")).run().sections != {}

@@ -93,11 +93,17 @@ def encrypt(data: bytes, password: str) -> bytes:
     return header + nonce + AESGCM(key).encrypt(nonce, data, header)
 
 
+def _is_encrypted(data: bytes) -> bool:
+    return data.startswith(MAGIC) and len(data) >= (
+        len(MAGIC) + SALT_BYTES + NONCE_BYTES + TAG_BYTES
+    )
+
+
 def decrypt(data: bytes, password: str) -> bytes:
     """Decrypt; a wrong password and a changed file look the same."""
     header_end = len(MAGIC) + SALT_BYTES
     body = header_end + NONCE_BYTES
-    if not data.startswith(MAGIC) or len(data) < body + TAG_BYTES:
+    if not _is_encrypted(data):
         raise BackupFileError(tr("This is not an encrypted gateway backup."))
     header, nonce = data[:header_end], data[header_end:body]
     key = _key(password, header[len(MAGIC) :])
@@ -131,7 +137,7 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
         for items in categories.values()
     ):
         raise BackupFileError(tr("The backup is damaged (categories)."))
-    for key in ("skipped", "warnings"):
+    for key in ("skipped", "warnings", "present_helpers"):
         value = backup.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             raise BackupFileError(tr("The backup is incomplete ({key}).", key=key))
@@ -211,6 +217,9 @@ class BackupStore:
         mark: str = "",
     ) -> str:
         """Store a new backup completely or not at all; owner access only."""
+        if len(data) > MAX_FILE_BYTES:
+            # It could not be opened again.
+            raise BackupFileError(tr("The backup is too large to be stored."))
         self.folder.mkdir(mode=0o700, exist_ok=True)
         stamp = (made or dt_util.now()).strftime(STAMP)
         backup_id = f"{kind}-{stamp}-{secrets.token_hex(2)}{mark}"
@@ -235,7 +244,9 @@ class BackupStore:
         name of a gateway backup tells it. Without one it is marked as uploaded,
         so that an old backup does not pass for a new one.
         """
-        kind: BackupKind = "gateway" if data.startswith(MAGIC) else "ha"
+        kind: BackupKind = "gateway" if _is_encrypted(data) else "ha"
+        if kind == "ha" and data.startswith(MAGIC):
+            raise BackupFileError(tr("This is not an encrypted gateway backup."))
         made: datetime | None = None
         if kind == "ha":
             made = dt_util.parse_datetime(str(parse_ha_backup(data).get("created_at")))

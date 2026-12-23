@@ -21,6 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from ..api import OpusApiError, OpusGatewayClient
 from ..coordinator import OpusGreenNetCoordinator
+from .errors import async_error_text
 from .gateway_engine import DEVICE_ID_RE, as_object, as_objects, device_id, first_eep
 from .saved_device import (
     READ_ONLY_PARAMETERS,
@@ -63,13 +64,14 @@ class DevicePlan:
     changes: dict[str, str] = field(default_factory=dict)
     manual: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
-    # The settings as the device reported them for this plan.
-    configuration: dict[str, Any] | None = None
+    # The links the device had for this plan. ``tables`` holds them as well, so
+    # it must not be sent to a device that has other ones by now.
+    links: dict[str, list[Any]] | None = None
 
     @property
     def writes(self) -> tuple[Any, ...]:
         """Everything that would be sent, for comparing two plans."""
-        return (self.name, self.parameters, self.tables)
+        return (self.name, self.parameters, _without_notes(self.tables))
 
     def as_dict(self) -> dict[str, Any]:
         """Return what the page shows."""
@@ -80,6 +82,22 @@ class DevicePlan:
             "manual": list(self.manual.values()),
             "errors": self.errors,
         }
+
+
+def _without_notes(tables: dict[str, list[Any]] | None) -> dict[str, Any] | None:
+    """Return links without the notes, such as the name of the other device.
+
+    A restore can rename that one while the links are compared.
+    """
+    return tables and {
+        side: [
+            {key: value for key, value in link.items() if key not in LINK_NOTES}
+            if isinstance(link, dict)
+            else link
+            for link in links
+        ]
+        for side, links in tables.items()
+    }
 
 
 def _link_identity(link: Any) -> tuple[Any, ...] | None:
@@ -187,11 +205,15 @@ def _allowed(value: Any, choices: list[dict[str, Any]]) -> tuple[bool, float]:
 
 
 async def async_plan(
-    coordinator: OpusGreenNetCoordinator, saved: SavedDevice, present: dict[str, Any]
+    coordinator: OpusGreenNetCoordinator,
+    saved: SavedDevice,
+    present: dict[str, Any],
+    written: Iterable[str] = (),
 ) -> DevicePlan:
     """Compare one device with the backup; reads only.
 
-    ``present`` is the device object the gateway lists now.
+    ``present`` is the device object the gateway lists now. ``written`` names
+    the settings that a restore has just written.
     """
     raw_id = str(present["deviceId"])
     plan = DevicePlan(raw_id, saved.name or raw_id)
@@ -226,7 +248,7 @@ async def async_plan(
             location=saved.location,
         )
     if saved.actuator:
-        await _plan_parameters(coordinator, saved, plan)
+        await _plan_parameters(coordinator, saved, plan, written)
         await _plan_links(coordinator, saved, plan)
     elif saved.parameters:
         plan.manual["settings"] = tr(
@@ -242,15 +264,17 @@ async def async_plan(
 
 
 async def _plan_parameters(
-    coordinator: OpusGreenNetCoordinator, saved: SavedDevice, plan: DevicePlan
+    coordinator: OpusGreenNetCoordinator,
+    saved: SavedDevice,
+    plan: DevicePlan,
+    written: Iterable[str],
 ) -> None:
     if not saved.parameters:
         return
     try:
-        plan.configuration = await coordinator.async_get_device_configuration(
-            plan.device_id
+        current = parameter_values(
+            await coordinator.async_read_and_show_settings(plan.device_id, written)
         )
-        current = parameter_values(plan.configuration)
         different = {
             key: value
             for key, value in saved.parameters.items()
@@ -261,7 +285,8 @@ async def _plan_parameters(
             return
         document = await coordinator.async_get_device_parameters(plan.device_id)
     except (HomeAssistantError, OpusApiError) as err:
-        plan.errors.append(tr("Settings cannot be read: {err}", err=err))
+        text = await async_error_text(coordinator.hass, coordinator, err)
+        plan.errors.append(tr("Settings cannot be read: {err}", err=text))
         return
     catalog = {
         entry.get("key"): as_objects(entry.get("values"))
@@ -292,26 +317,38 @@ async def _plan_parameters(
             plan.changes[f"parameter {key}"] = f"{name}: {current[key]} → {value}"
 
 
+async def _read_links(
+    coordinator: OpusGreenNetCoordinator, raw_id: str
+) -> dict[str, list[Any]] | None:
+    """Return the links as the device holds them, nothing left out.
+
+    A side the device does not name is missing. None if the answer is not a table.
+    """
+    document = await coordinator.async_get_device_link_tables(raw_id, mask=False)
+    block: Any = as_object(document.get("linkTables"))
+    read = {side: block[side] for side in SIDES if side in block}
+    if not read or not all(isinstance(links, list) for links in read.values()):
+        return None
+    return read
+
+
 async def _plan_links(
     coordinator: OpusGreenNetCoordinator, saved: SavedDevice, plan: DevicePlan
 ) -> None:
     if not any(saved.links.values()):
         return
     try:
-        document = await coordinator.async_get_device_link_tables(
-            plan.device_id, mask=False
-        )
+        read = await _read_links(coordinator, plan.device_id)
     except (HomeAssistantError, OpusApiError) as err:
-        plan.errors.append(tr("Links cannot be read: {err}", err=err))
+        text = await async_error_text(coordinator.hass, coordinator, err)
+        plan.errors.append(tr("Links cannot be read: {err}", err=text))
         return
-    block: Any = document.get("linkTables")
-    read = [side for side in SIDES if side in as_object(block)]
-    if not read or not all(isinstance(block[side], list) for side in read):
+    if read is None:
         # Not read yet is not the same as empty: never write over it.
         plan.errors.append(tr("Links cannot be read: unexpected answer."))
         return
-    # As the device holds them, nothing left out.
-    current: dict[str, list[Any]] = {side: block.get(side, []) for side in SIDES}
+    plan.links = read
+    current = {side: read.get(side, []) for side in SIDES}
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
@@ -336,7 +373,8 @@ async def async_apply(
         try:
             await request
         except (HomeAssistantError, OpusApiError) as err:
-            errors.append(f"{title}: {err}")
+            text = await async_error_text(coordinator.hass, coordinator, err)
+            errors.append(f"{title}: {text}")
         else:
             say(tr("  {title} sent", title=title))
 
@@ -354,11 +392,25 @@ async def async_apply(
             ),
         )
     if plan.tables is not None:
-        tables: dict[str, Any] = dict(plan.tables)
-        await write(
-            tr("Links"), coordinator.async_set_device_link_tables(device, tables)
-        )
+        await write(tr("Links"), _write_links(coordinator, plan, plan.tables))
     return errors
+
+
+async def _write_links(
+    coordinator: OpusGreenNetCoordinator,
+    plan: DevicePlan,
+    tables: dict[str, list[Link]],
+) -> None:
+    """Send the links unless the device has got other ones since the check.
+
+    The gateway may replace the whole table. A button that was linked while the
+    name and the settings were written would then be lost.
+    """
+    now = await _read_links(coordinator, plan.device_id)
+    if _without_notes(now) != _without_notes(plan.links):
+        raise HomeAssistantError(tr("Changed in the meantime, so they were not sent."))
+    complete: dict[str, Any] = dict(tables)
+    await coordinator.async_set_device_link_tables(plan.device_id, complete)
 
 
 async def async_present_device(

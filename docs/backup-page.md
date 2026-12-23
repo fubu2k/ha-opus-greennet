@@ -8,11 +8,9 @@ The page follows the language in the user's Home Assistant profile: German for
 German users, English for everyone else. That includes messages, warnings and the
 log. Notes saved inside a backup stay in the language they were written in.
 
-The entry is shown only while **write access to device settings** is enabled for
-at least one gateway (Settings > Devices & services > Opus GreenNet Bridge >
-Configure). It appears and disappears right away, without a restart. A gateway
-set up before that option existed counts as enabled. Hiding the page is no
-protection of its own: its commands always need an administrator.
+The entry is there as long as a gateway is set up, whether or not **write access
+to device settings** is enabled. The page and its commands always need an
+administrator.
 
 - **Save**: gateway entry, devices, entities, floors, areas and labels, and
   optionally helpers, automations/scripts/scenes (with blueprints) and
@@ -37,12 +35,39 @@ through the steps. The help button explains the rest in a few sentences.
 scripts, scenes and dashboards to be written will run, including embedded web
 pages. Read that list before you restore a
 file you did not create yourself. It is a list of names to look at, not a
-security check. With **Overwrite what exists**, existing helpers, their options and changed blueprints are set back
-as well.
+security check.
+
+Without **Overwrite what exists**, whatever is still there keeps its content, and the
+check names helpers and automations that differ. Entities and devices are the
+exception: their names, entity IDs, areas, labels and aliases are always set back.
+With it, these are set back as well: helpers with their titles and options,
+blueprints, dashboards, floors, areas with their sensors, labels, categories and
+whether an automation is on or off. Options of an entity that were set after the
+backup are removed.
+
+- A new automation is on or off as in the backup. One that was off is never on in
+  between, even if the restore stops halfway.
+- If a restore is interrupted, run **Check** and **Restore** again. What is missing is
+  created. A helper that did not get all its options is named by the check, and
+  **Overwrite what exists** sets them.
+- What only looks like a saved item is not taken for it. If there is a helper with the
+  same title and other options, or another area was given the saved name, the check
+  leaves it to you.
+- If an entity ID is taken by something else, the helper gets another one and the
+  check says so.
+- A helper that keeps its settings where Home Assistant shows them nowhere, such as
+  a one-time password, is named and has to be created by hand.
+- Automations, scripts, scenes and helpers in YAML files that Home Assistant does not
+  edit are not backed up. The backup names those it knows about.
+- With more than one gateway, a new one counts as the replacement only if it has at
+  least one of the saved devices. Learn in a device first.
+- The temperature and humidity sensors of an area are not compared. An existing area
+  without them gets them back.
 
 After a gateway was added again, its devices have new internal IDs. Existing
 automations and dashboards that still name an ID that is gone are pointed to the
-new device, and the check lists each one with old and new name. An ID that still
+new device, also those that are not in the backup, and the check lists each one with
+old and new name. An ID that still
 exists is never replaced.
 
 Some blueprints are left to you, with a notice: those without content in the
@@ -72,6 +97,11 @@ backup.
 If you delete a **host device**, all its associated devices are gone as well. Each
 one has to be learned in again.
 
+The page compares the backup with the gateway it came from. If that gateway is not
+set up in Home Assistant, the page says that no comparison is possible and reports
+no device as missing. You can then choose another gateway to compare with and to
+write back to, for example a replacement.
+
 1. Learn the device in again (**Start learn mode** at the gateway in Home
    Assistant, then the learn button on the device).
 2. Open the gateway backup, press **It is learned in**, which selects the
@@ -85,6 +115,9 @@ Rules for writing back:
 - Write access to device settings has to be on, and only what the last check
   (at most 15 minutes old) showed is written. Each device is compared once more
   right before; if anything moved, nothing is written to it.
+- Settings changed in Home Assistant meanwhile wait until the device is done. Links
+  are read again right before they are sent; if a button was linked in between, they
+  are not sent.
 - Every request is sent once and read back. What did not arrive is reported.
 - Parameters are written only if the device reports them and its catalog allows
   the value. Link tables are merged: present links stay exactly as they are,
@@ -137,7 +170,9 @@ and downloading backups. The files stay in the configuration folder.
 
 Backups are in `<config>/opus_greennet_backups`, readable by the owner only. An
 update or removal of the integration does not touch them, and a full Home
-Assistant backup includes them.
+Assistant backup includes them. After a deleted gateway was added again, the page
+is back with all backups. A backup larger than 64 MiB is refused instead of stored,
+because it could not be opened again.
 
 - `ha-*.json` is not encrypted. It holds automations and dashboards as they
   are, including anything secret written into them.

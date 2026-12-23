@@ -2922,6 +2922,7 @@ class OpusGreenNetCoordinator:
                 priority=PRIORITY_QUERY,
                 kind="configuration_write",
                 values=_journal_values(configuration.get("parameters")),
+                before_send=lambda: self._require_write_access(device_id),
             )
         finally:
             self._note_setting_write(device_id)
@@ -3090,17 +3091,31 @@ class OpusGreenNetCoordinator:
                 self._save_setting_guards()
         self._dispatch_state(device)
 
-    @callback
-    def apply_read_settings(
-        self, device_id: str, document: JsonObject, written: Iterable[str]
-    ) -> None:
-        """Show the settings a gateway restore has read from a device.
+    def setting_lock(self, device_id: str) -> asyncio.Lock:
+        """Return the lock that keeps two changes of a device's settings apart."""
+        return self._setting_locks.setdefault(device_id, asyncio.Lock())
+
+    async def async_read_and_show_settings(
+        self, device_id: str, written: Iterable[str] = ()
+    ) -> JsonObject:
+        """Read the settings of a device for a gateway restore and show them.
 
         The keys are taken as well: a device that was just learned in may not
         have listed its settings yet, and only listed ones can be written. The
         ``written`` settings are protected from an older device list, like
-        after any other confirmed write.
+        after any other confirmed write. Nothing is shown if another write to
+        the device started or finished meanwhile: that one is newer.
         """
+        started = self._setting_writes.get(device_id, 0)
+        document = await self.async_get_device_configuration(device_id)
+        if self._setting_writes.get(device_id, 0) == started:
+            self._show_read_settings(device_id, document, written)
+        return document
+
+    @callback
+    def _show_read_settings(
+        self, device_id: str, document: JsonObject, written: Iterable[str]
+    ) -> None:
         if (device := self.get_device(device_id)) is None:
             return
         if (keys := protocol.configuration_keys(document)) is not None:
@@ -3270,7 +3285,7 @@ class OpusGreenNetCoordinator:
                 raise request_error("device_not_found", device_id)
             if key == KEY_ROUTING_TIME:
                 self._require_reported_setting(device, key)
-            async with self._setting_locks.setdefault(device_id, asyncio.Lock()):
+            async with self.setting_lock(device_id):
                 if key == KEY_REPEATER_STATE:
                     await self._async_set_repeater_state(device, option)
                 else:
@@ -3313,7 +3328,7 @@ class OpusGreenNetCoordinator:
         if device is None:
             raise request_error("device_not_found", device_id)
         self._require_reported_setting(device, key)
-        async with self._setting_locks.setdefault(device_id, asyncio.Lock()):
+        async with self.setting_lock(device_id):
             if isinstance(value, (int, float)) and (
                 conflicts := device.setting_conflicts(key, value=value)
             ):
@@ -3411,6 +3426,20 @@ class OpusGreenNetCoordinator:
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=priority,
             kind="repeater_state_read",
+        )
+
+    async def async_get_device_calendar(self, device_id: str) -> JsonObject:
+        """Read the calendar of a heating zone (``GET .../calendar``).
+
+        Whether the gateway asks the device for it is not documented, so it
+        waits for its turn like a radio request.
+        """
+        path = OpusGatewayClient.device_path(device_id, "calendar")
+        return await self._async_radio_request(
+            device_id,
+            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
+            priority=PRIORITY_QUERY,
+            kind="calendar_read",
         )
 
     async def _async_set_repeater_state(
@@ -3518,6 +3547,7 @@ class OpusGreenNetCoordinator:
             lambda: self.client.async_post(path, body),
             priority=PRIORITY_QUERY,
             kind="device_rename",
+            before_send=lambda: self._require_write_access(device_id),
             values={"friendlyId": friendly_id},
         )
 
@@ -3538,6 +3568,7 @@ class OpusGreenNetCoordinator:
             lambda: self.client.async_put(path, body, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,
             kind="link_tables_write",
+            before_send=lambda: self._require_write_access(device_id),
         )
 
     async def async_get_device_link_tables(
