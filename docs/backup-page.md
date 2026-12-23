@@ -1,4 +1,4 @@
-# Backup page (prototype)
+# Backup page
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 saves and restores what Home Assistant and the gateway keep about your devices,
@@ -23,7 +23,7 @@ protection of its own: its commands always need an administrator.
   check: same administrator, same file, same options. The check is repeated right
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
-  device keys, read only.
+  device keys, read only. An opened backup lists the saved values of each device.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 
@@ -49,11 +49,31 @@ Some blueprints are left to you, with a notice: those without content in the
 backup (nothing is downloaded, the notice names the source) and those that read
 other files, secrets or environment variables.
 
+Restoring one entity name was tested in a real installation. Everything else was
+restored in a test installation with the simulated gateway only. An interrupted
+restore has not been tested on hardware.
+
+An uploaded backup keeps the date in its file name (`opus-gateway-<date>-…`). If you
+renamed the file, the page shows it as uploaded and does not count it as the last
+backup.
+
 ## A device was deleted on the gateway
 
-The gateway cannot create a device from a backup. The order is:
+| What | How it comes back |
+|---|---|
+| The device itself | You learn it in again. No backup can create it |
+| Name, settings, links to buttons and sensors | The page writes them back after a check |
+| Room, repeater mode | By hand, the page shows the saved value |
+| Heating calendar | By hand. It is in the file after a thorough backup, but not shown on the page |
+| Settings of battery sensors | By hand, they sleep and cannot be reached reliably |
+| Settings a device keeps for each channel | By hand, the page shows the value and its channel |
+| States | Not restored, the device reports them again |
 
-1. Learn the device in again (learn mode of the gateway).
+If you delete a **host device**, all its associated devices are gone as well. Each
+one has to be learned in again.
+
+1. Learn the device in again (**Start learn mode** at the gateway in Home
+   Assistant, then the learn button on the device).
 2. Open the gateway backup, press **It is learned in**, which selects the
    device, then **Check** (only reads).
 3. **Write back**.
@@ -77,11 +97,12 @@ Rules for writing back:
   The check then shows nothing to write for them.
 - Another profile under the same device ID stops the device. A replacement
   device has another ID and is not covered.
-- Room, heating calendar and repeater mode are not written.
 
-Tested against the simulated gateway only. That firmware 1.21.x accepts
-`POST /devices/{id}` with just a name and `PUT /devices/{id}/linkTables` with
-the entries as read has not been verified on hardware.
+On real hardware (firmware 1.21.30), the name and one setting (LED colour) were
+written back to one switch, also with the connection cut in the middle and
+finished afterwards. Room, other settings and links stayed as they were. Link
+tables were written to the simulated gateway only: that firmware 1.21.x accepts
+`PUT /devices/{id}/linkTables` with the entries as read has not been verified.
 
 ## When something goes wrong
 
@@ -92,6 +113,10 @@ the entries as read has not been verified on hardware.
   installed. Its entry is left out, the rest is restored.
 - Power or network loss during a write or restore: check again and run it once
   more. What already arrived is left alone, the rest is completed.
+- A document that the gateway does not deliver is noted in the log, the rest is
+  saved. Without the device list there is no backup. Entries without a valid
+  device ID are counted there as well.
+- If Home Assistant stops during a backup, no file is left behind. Start it again.
 - A gateway that does not answer is named as such. Its devices are not reported
   as missing.
 - With several gateways each saved gateway is matched to its own counterpart. A

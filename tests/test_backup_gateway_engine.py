@@ -7,6 +7,10 @@ from typing import Any
 import pytest
 
 from custom_components.opus_greennet.config_backup import gateway_engine as gb
+from custom_components.opus_greennet.config_backup.saved_device import (
+    saved_devices,
+    saved_values,
+)
 
 pytestmark = pytest.mark.usefixtures("german_backup_texts")
 
@@ -83,7 +87,9 @@ async def test_cache_only_backup_reads_three_documents() -> None:
         "/devices/states",
     ]
     assert [d["deviceId"] for d in backup["devices"]] == [ACTUATOR, SENSOR]
-    assert backup["radio_reads"] == {} and backup["errors"] == []
+    assert backup["radio_reads"] == {}
+    # The entry without a valid ID is not saved, and the backup says so.
+    assert [error["path"] for error in backup["errors"]] == ["/devices"]
     assert backup["devices"][0]["remanCode"] == "SECRET-REMAN"
 
 
@@ -106,7 +112,7 @@ async def test_failed_radio_read_is_recorded_not_retried() -> None:
     gw = FakeGateway(fail={f"/devices/{ACTUATOR}/linkTables"})
     backup = await _run(gw, radio=True)
     assert gw.requests.count(f"/devices/{ACTUATOR}/linkTables") == 1
-    assert backup["errors"][0]["path"] == f"/devices/{ACTUATOR}/linkTables"
+    assert backup["errors"][-1]["path"] == f"/devices/{ACTUATOR}/linkTables"
     assert "linkTables" not in backup["radio_reads"][ACTUATOR]
 
 
@@ -143,3 +149,39 @@ def test_summary_has_no_ids_or_keys() -> None:
 def test_decode_rejects_foreign_content(data: bytes) -> None:
     with pytest.raises(gb.GatewayError):
         gb.decode_backup(data)
+
+
+def test_saved_values_are_shown_for_setting_them_by_hand() -> None:
+    """Names instead of keys, no measured value and no link to the gateway."""
+    device = {
+        "deviceId": ACTUATOR,
+        "repeaterState": "off",
+        "remanCode": "SECRET-REMAN",
+        "configuration": {
+            "parameters": [
+                {"key": "ledColor", "value": "green"},
+                {"key": "unknownKey", "value": 3, "unit": "s"},
+                {"key": "lastVerticalMovementTime", "value": 19.1},
+            ]
+        },
+        "linkTables": {
+            "inbound": [
+                {
+                    "deviceId": "FEF00001",
+                    "eep": "F6-02-01",
+                    "channel": 1,
+                    "parameters": [{"key": "rocker", "value": "A0AI"}],
+                }
+            ],
+            "outbound": [{"deviceId": "AABB0011"}, {"deviceId": "0000DD04"}],
+        },
+    }
+    backup = {
+        "system_info": {"systemInfo": {"eurid": "AABB0011"}},
+        "devices": [device],
+    }
+    assert saved_values(saved_devices(backup)[ACTUATOR]) == {
+        "settings": ["LED-Farbe: green", "unknownKey: 3 s", "Repeater: off"],
+        "inbound": ["FEF00001 (F6-02-01, Kanal 1, Wippe A0AI)"],
+        "outbound": ["0000DD04"],
+    }

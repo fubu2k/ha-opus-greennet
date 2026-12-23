@@ -1,0 +1,215 @@
+"""What a gateway backup holds about each device, without any device key."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..const import KEY_CHANNEL
+from ..coordinator import OpusGreenNetCoordinator
+from ..protocol import MASKED_GATEWAY_ID, metadata_text
+from .gateway_engine import (
+    as_object,
+    as_objects,
+    as_text,
+    device_id,
+    device_list,
+    first_eep,
+    is_actuator,
+)
+from .texts import tr
+
+type Link = dict[str, Any]
+
+SIDES = ("inbound", "outbound")
+# Names for the page; any other setting is shown with its own key.
+PARAMETER_NAMES = {
+    "dimmerMode": "Dimming mode",
+    "functionExternalInput": "External input function",
+    "functionRockerA": "Rocker A function",
+    "functionRockerB": "Rocker B function",
+    "illuminationThreshold": "Brightness threshold",
+    "ledChannel": "LED channel",
+    "ledColor": "LED colour",
+    "longPress": "Long press time",
+    "lowerLimit": "Lower dimming limit",
+    "maxHoldingTime": "Maximum holding time",
+    "operationMode": "Operating mode",
+    "rampingTime": "Dimming ramp",
+    "rotationTime": "Slat rotation time",
+    "routingTime": "Routing",
+    "shortPress": "Short press time",
+    "switchOffWarning": "Switch-off warning",
+    "switchOffWarningSignal": "Warning signal duration",
+    "timer": "Timer",
+    "timerLong": "Timer after a long press",
+    "upperLimit": "Upper dimming limit",
+    "verticalMovementTime": "Travel time",
+}
+# Measured by the device itself, not a setting.
+READ_ONLY_PARAMETERS = frozenset({"lastVerticalMovementTime"})
+
+
+@dataclass(frozen=True)
+class SavedDevice:
+    """What a backup holds about one device; never any device key."""
+
+    device_id: str
+    name: str | None
+    location: str | None
+    eep: str | None
+    actuator: bool
+    parameters: dict[str, Any]
+    links: dict[str, list[Link]]
+    repeater: str | None = None
+    units: dict[str, str] = field(default_factory=dict)
+
+
+def name_text(value: Any) -> str | None:
+    """Return a name or room; a number counts as well, like in the integration."""
+    return metadata_text(value).strip() or None
+
+
+def _parameters(document: Any) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Yield the entries of a ``configuration`` block with their key.
+
+    An entry ``channel`` says which channel the following ones belong to. Their
+    key then ends in ``#`` and the channel, so no channel hides another one.
+    """
+    block = as_object(as_object(document).get("configuration"))
+    channel = block.get("channel", 0)
+    for entry in as_objects(block.get("parameters")):
+        if (key := entry.get("key")) == KEY_CHANNEL:
+            channel = entry.get("value")
+        elif isinstance(key, str):
+            yield key if str(channel) == "0" else f"{key}#{channel}", entry
+
+
+def parameter_values(document: Any) -> dict[str, Any]:
+    """Return key and value of a ``configuration`` block."""
+    return {
+        key: entry["value"]
+        for key, entry in _parameters(document)
+        if isinstance(entry.get("value"), (str, int, float))
+    }
+
+
+def parameter_units(document: Any) -> dict[str, str]:
+    """Return the units a ``configuration`` block names, by key."""
+    return {
+        key: unit
+        for key, entry in _parameters(document)
+        if (unit := as_text(entry.get("unit")))
+    }
+
+
+def parameter_name(key: str) -> str:
+    """Return the name of a setting for the page."""
+    base, _, channel = key.partition("#")
+    name = tr(PARAMETER_NAMES.get(base, base))
+    return f"{name} ({tr('channel {channel}', channel=channel)})" if channel else name
+
+
+def _has_links(document: Any) -> bool:
+    """Tell a table that was read, even an empty one, from one that was not."""
+    block = as_object(as_object(document).get("linkTables"))
+    return any(isinstance(block.get(side), list) for side in SIDES)
+
+
+def _links(document: Any) -> dict[str, list[Link]]:
+    """Return both sides of a ``linkTables`` block."""
+    block = as_object(as_object(document).get("linkTables"))
+    return {
+        side: [e for e in as_objects(block.get(side)) if as_text(e.get("deviceId"))]
+        for side in SIDES
+    }
+
+
+def source_eurid(backup: Mapping[str, Any]) -> str | None:
+    """Return the ID of the gateway a backup came from; it is for matching only."""
+    info = as_object(as_object(backup.get("system_info")).get("systemInfo"))
+    eurid = as_text(backup.get("eurid")) or as_text(info.get("eurid"))
+    return eurid.upper() if eurid else None
+
+
+def saved_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
+    """Read the devices of a backup; radio reads win over the gateway's cache."""
+    own = source_eurid(backup) or MASKED_GATEWAY_ID
+    gateway_ids = {MASKED_GATEWAY_ID, own.casefold()}
+    radio = as_object(backup.get("radio_reads"))
+    found: dict[str, SavedDevice] = {}
+    for device in as_objects(backup.get("devices")):
+        if (key := device_id(device)) is None:
+            continue
+        read = as_object(radio.get(key))
+        tables = read.get("linkTables")
+        links = _links(tables if _has_links(tables) else device)
+        repeater = as_object(read.get("repeaterState")).get("repeaterState")
+        found[key] = SavedDevice(
+            device_id=key,
+            name=name_text(device.get("friendlyId")),
+            location=name_text(device.get("location")),
+            eep=first_eep(device),
+            actuator=is_actuator(device),
+            parameters=parameter_values(read.get("configuration"))
+            or parameter_values(device),
+            # The link to the gateway of that time: learning in created the one
+            # to the present gateway.
+            links={
+                side: [
+                    e for e in entries if e["deviceId"].casefold() not in gateway_ids
+                ]
+                for side, entries in links.items()
+            },
+            repeater=as_text(repeater) or as_text(device.get("repeaterState")),
+            units=parameter_units(device) | parameter_units(read.get("configuration")),
+        )
+    return found
+
+
+def link_parameters(link: Link) -> dict[str, Any]:
+    """Return key and value of a link's parameters."""
+    return {
+        str(p.get("key")): p.get("value") for p in as_objects(link.get("parameters"))
+    }
+
+
+def describe_link(link: Link) -> str:
+    """Name everything that a link consists of."""
+    parts = [str(link["eep"])] if "eep" in link else []
+    if "channel" in link:
+        parts.append(tr("channel {channel}", channel=link["channel"]))
+    parts.extend(
+        tr("rocker {value}", value=value) if key == "rocker" else f"{key} = {value}"
+        for key, value in link_parameters(link).items()
+    )
+    return f"{link['deviceId']} ({', '.join(parts)})" if parts else link["deviceId"]
+
+
+def saved_values(device: SavedDevice) -> dict[str, list[str]]:
+    """Return settings and links as text, for setting them by hand."""
+    settings = [
+        f"{parameter_name(key)}: {value}"
+        + (f" {device.units[key]}" if key in device.units else "")
+        for key, value in device.parameters.items()
+        if key.partition("#")[0] not in READ_ONLY_PARAMETERS
+    ]
+    if device.repeater:
+        settings.append(tr("Repeater: {state}", state=device.repeater))
+    return {
+        "settings": settings,
+        "inbound": [describe_link(link) for link in device.links["inbound"]],
+        "outbound": [describe_link(link) for link in device.links["outbound"]],
+    }
+
+
+async def async_present_devices(
+    coordinator: OpusGreenNetCoordinator,
+) -> dict[str, dict[str, Any]]:
+    """Return the devices the gateway knows now (no radio), by upper-case ID.
+
+    An answer without a device list raises; it does not mean "no devices".
+    """
+    devices, _ = device_list(await coordinator.client.async_get("/devices"))
+    return {key: device for device in devices if (key := device_id(device))}

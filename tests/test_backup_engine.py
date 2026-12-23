@@ -623,16 +623,17 @@ async def test_no_helper_is_set_up_without_the_list() -> None:
     [(False, False, True), (True, False, False), (False, True, False)],
 )
 def test_summary_claims_a_match_only_when_nothing_is_open(
-    capsys: pytest.CaptureFixture[str], manual: bool, errors: bool, matches: bool
+    caplog: pytest.LogCaptureFixture, manual: bool, errors: bool, matches: bool
 ) -> None:
     """A skipped or failed item means the backup is not fully there."""
+    caplog.set_level("DEBUG")
     report = Report(dry_run=True)
     if manual:
         report.todo("Helfer übersprungen")
     if errors:
         report.error("Liste nicht lesbar")
     report.summary()
-    assert ("Nichts zu tun" in capsys.readouterr().out) is matches
+    assert ("Nichts zu tun" in caplog.text) is matches
 
 
 async def test_a_refused_change_is_not_counted() -> None:
@@ -658,11 +659,12 @@ async def test_a_refused_change_is_not_counted() -> None:
 
 
 def test_summary_without_overwrite_claims_no_match(
-    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Existing items are not compared, so they may differ."""
+    caplog.set_level("DEBUG")
     Report(dry_run=True, keeps_existing=True).summary()
-    assert "Nichts zu tun" not in capsys.readouterr().out
+    assert "Nichts zu tun" not in caplog.text
 
 
 @pytest.mark.parametrize(

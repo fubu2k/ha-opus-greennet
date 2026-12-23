@@ -19,6 +19,7 @@ from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_AUTHENTICATED, KEY_HASS
+from homeassistant.loader import async_get_integration
 from homeassistant.util.aiohttp import MockRequest
 from yarl import URL
 
@@ -87,6 +88,33 @@ class InternalClient:
             asyncio.run_coroutine_threadsafe(coro, self._hass.loop)
         )
 
+    @staticmethod
+    def _without_ids(path: str) -> str:
+        """Return the fixed part of a path; the rest may come from a file."""
+        return "/".join(path.split("/")[:5])
+
+    async def helper_options(self, entry_id: str) -> dict[str, Any] | None:
+        """Return everything a helper has stored, also what no form shows again.
+
+        Only for helpers: other integrations may keep passwords there.
+        """
+        return await self._on_hass_loop(self._async_helper_options(entry_id))
+
+    async def _async_helper_options(self, entry_id: str) -> dict[str, Any] | None:
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        # With settings in "data" the options alone would look complete.
+        if entry is None or entry.data:
+            return None
+        integration = await async_get_integration(self._hass, entry.domain)
+        if integration.integration_type != "helper":
+            return None
+        try:
+            # As in a file, so that both can be compared.
+            options: dict[str, Any] = json.loads(json.dumps(dict(entry.options)))
+        except TypeError, ValueError:
+            return None
+        return options
+
     async def _async_ws(self, msg_type: str, payload: dict[str, Any]) -> Any:
         answer: asyncio.Future[dict[str, Any]] = self._hass.loop.create_future()
 
@@ -130,6 +158,11 @@ class InternalClient:
             response = await request.match_info.handler(request)
         except web.HTTPException as err:
             return err.status, err.text
+        except Exception:
+            # Like Home Assistant's own server: one broken flow or view is an
+            # answer with an error, not the end of the whole backup.
+            _LOGGER.exception("%s %s failed", method, self._without_ids(path))
+            return 500, tr("see the Home Assistant log")
         text = getattr(response, "text", None)
         try:
             return response.status, json.loads(text) if text else None

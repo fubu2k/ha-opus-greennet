@@ -27,7 +27,9 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     flow_values,
     read_entry_options,
     read_gateway_address,
+    referenced_tokens,
     same_data,
+    select_gateways,
     used_actions,
     yaml_actions,
 )
@@ -54,7 +56,12 @@ class _Home:
     ) -> None:
         self.answers = ws or {}
         self.views = rest or {}
+        self.stored: dict[str, dict[str, Any]] = {}
         self.sent: list[tuple[str, Any]] = []
+
+    async def helper_options(self, entry_id: str) -> dict[str, Any] | None:
+        """Return what a helper has stored, if anything is known."""
+        return self.stored.get(entry_id)
 
     @staticmethod
     def _answer(answer: Any, fields: Any) -> Any:
@@ -182,15 +189,16 @@ def test_repeated_objects_are_compared_once() -> None:
 
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_the_summary_lists_references_and_open_points(
-    capsys: pytest.CaptureFixture[str], dry_run: bool
+    caplog: pytest.LogCaptureFixture, dry_run: bool
 ) -> None:
     """Everything the user has to look at is in the last lines."""
+    caplog.set_level("DEBUG")
     report = Report(dry_run)
     report.action("Helpers created", "create x")
     report.actions.add("lock.unlock")
     report.references.append("automation 'A': Lamp → Gate")
     report.summary()
-    text = capsys.readouterr().out
+    text = caplog.text
     assert "- lock.unlock" in text and "- automation 'A': Lamp → Gate" in text
     assert ("This was a dry run" in text) is dry_run
 
@@ -619,9 +627,10 @@ async def _gateway_settings(
 
 
 async def test_gateway_settings_come_back_except_the_write_access(
-    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Title and options are set; what needs a confirmation is left alone."""
+    caplog.set_level("DEBUG")
     home = _Home(
         rest={
             ("POST", FLOW): _form(host="192.0.2.2"),
@@ -630,7 +639,7 @@ async def test_gateway_settings_come_back_except_the_write_access(
         }
     )
     restorer = await _gateway_settings(home, SAVED_GATEWAY)
-    assert "now runs at 192.0.2.2, the backup has 192.0.2.1" in capsys.readouterr().out
+    assert "now runs at 192.0.2.2, the backup has 192.0.2.1" in caplog.text
     assert home.sent_to("config_entries/update") == [
         {"entry_id": "gw", "title": "My cellar", "pref_disable_polling": True}
     ]
@@ -905,7 +914,7 @@ async def _update_helper(
         {"entry_helpers": [_helper(options=options)]},
         overwrite=True,
         entities=[existing],
-        entries=[{"entry_id": "h"}],
+        entries=[{"entry_id": "h", "domain": "min_max", "title": "Mean"}],
     )
     await restorer.restore_entry_helpers()
     return restorer
@@ -1262,3 +1271,426 @@ async def test_an_automation_that_cannot_be_read_is_not_written(apply: bool) -> 
     assert restorer.report.errors == [
         "automation 'A': cannot be read (HTTP 500: broken)"
     ]
+
+
+# -- found in review -----------------------------------------------------------------
+
+UPDATE = "config/entity_registry/update"
+
+
+def _registry(*entities: dict[str, Any], **answers: Any) -> _Home:
+    """Answer like the entity registry: an ID can only be used once."""
+    known = {entity["entity_id"]: dict(entity) for entity in entities}
+
+    def update(fields: Any) -> Any:
+        entity = known[fields["entity_id"]]
+        if (new_id := fields.get("new_entity_id")) is not None:
+            if new_id in known:
+                raise HAError("already registered")
+            known[new_id] = {**known.pop(entity["entity_id"]), "entity_id": new_id}
+        return {}
+
+    return _Home(
+        {
+            UPDATE: update,
+            "config/entity_registry/get_entries": lambda fields: {
+                entity_id: known.get(entity_id) for entity_id in fields["entity_ids"]
+            },
+            "config/entity_registry/list": lambda _: list(known.values()),
+            **answers,
+        }
+    )
+
+
+def _lamps(*names: str) -> list[dict[str, Any]]:
+    """Return lamps whose registry ID tells which one it is."""
+    return [
+        _entity(f"light.{name}", platform="opus_greennet", id=str(number))
+        for number, name in enumerate(names)
+    ]
+
+
+@pytest.mark.parametrize("apply", [False, True])
+@pytest.mark.parametrize(
+    ("present", "saved"),
+    [
+        # Two that swapped, three in a circle, and a chain with a free end.
+        (("a", "b"), ("b", "a")),
+        (("a", "b", "c"), ("b", "c", "a")),
+        (("a", "b", "c"), ("b", "c", "d")),
+        # The place to step aside to is in use as well.
+        (("a", "b", "a_moving"), ("b", "a", "a_moving")),
+    ],
+)
+async def test_entities_get_each_others_ids_back(
+    present: tuple[str, ...], saved: tuple[str, ...], apply: bool
+) -> None:
+    """An ID that becomes free during the restore is not taken."""
+    lamps = _lamps(*present)
+    home = _registry(*lamps)
+    restorer = _restorer(home, apply=apply, entities=lamps)
+    pairs = [
+        (lamp, {"entity_id": f"light.{name}"})
+        for lamp, name in zip(lamps, saved, strict=True)
+    ]
+    await restorer.rename_in_order(pairs)
+    for lamp, record in pairs:
+        await restorer.adopt_entity(lamp, record, "Entity")
+    wanted = [f"light.{name}" for name in saved]
+    assert restorer.report.errors == restorer.report.manual == []
+    assert [lamp["entity_id"] for lamp in lamps] == wanted
+    # The check goes on with the new IDs, though Home Assistant has the old ones.
+    await restorer.refresh()
+    found = sorted((e["id"], e["entity_id"]) for e in restorer.snap.entities)
+    assert [entity_id for _, entity_id in found] == wanted
+    assert bool(home.sent_to(UPDATE)) is apply
+
+
+async def test_a_refused_rename_is_reported_once() -> None:
+    """Neither a second try nor the rest of the circle adds to the noise."""
+    lamps = _lamps("a", "b")
+    home = _registry(*lamps, **{UPDATE: _steps_refuse_rename})
+    restorer = _restorer(home, entities=lamps)
+    pairs = [(lamps[0], {"entity_id": "light.c"})]
+    await restorer.rename_in_order(pairs)
+    await restorer.adopt_entity(*pairs[0], "Entity")
+    assert len(restorer.report.errors) == 1
+    # Two that want the same ID: the first gets it, the second is named.
+    home = _registry(*lamps)
+    restorer = _restorer(home, entities=lamps)
+    pairs = [(lamp, {"entity_id": "light.c"}) for lamp in lamps]
+    await restorer.rename_in_order(pairs)
+    for pair in pairs:
+        await restorer.adopt_entity(*pair, "Entity")
+    assert restorer.report.errors == []
+    assert "already taken" in restorer.report.manual[0]
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [("a", "a_moving"), ("b", "a"), ("a_moving", "b"), None],
+)
+async def test_the_one_that_stepped_aside_goes_back(
+    refused: tuple[str, str] | None,
+) -> None:
+    """If a swap fails halfway, it gets its ID back unless that is in use."""
+    lamps = _lamps("a", "b")
+    home = _registry(*lamps)
+    allowed = home.answers[UPDATE]
+
+    def update(fields: Any) -> Any:
+        names = fields["entity_id"], fields["new_entity_id"]
+        if refused and names == tuple(f"light.{name}" for name in refused):
+            raise HAError("refused")
+        return allowed(fields)
+
+    home.answers[UPDATE] = update
+    # In the last case both want an ID that belongs to something else.
+    other = _entity("light.c", id="9")
+    restorer = _restorer(home, entities=[*lamps, other])
+    names = ("light.b", "light.a") if refused else ("light.c", "light.c")
+    await restorer.rename_in_order(
+        [(lamp, {"entity_id": n}) for lamp, n in zip(lamps, names, strict=True)]
+    )
+    ids = [lamp["entity_id"] for lamp in lamps]
+    if refused == ("a_moving", "b"):
+        assert ids == ["light.a_moving", "light.a"]
+    else:
+        assert ids == ["light.a", "light.b"]
+
+
+async def test_the_check_follows_the_states_of_renamed_entities() -> None:
+    """After a swap each state is found under the new ID."""
+    lamps = _lamps("a", "b")
+    states = [{"entity_id": f"light.{n}", "attributes": {"was": n}} for n in "ab"]
+    home = _registry(*lamps, get_states=states)
+    restorer = _restorer(home, apply=False, entities=lamps)
+    await restorer.rename_in_order(
+        [(lamps[0], {"entity_id": "light.b"}), (lamps[1], {"entity_id": "light.a"})]
+    )
+    await restorer.refresh()
+    assert {k: v["attributes"]["was"] for k, v in restorer.snap.states.items()} == {
+        "light.b": "a",
+        "light.a": "b",
+    }
+
+
+async def test_the_full_entry_is_read_before_the_rename() -> None:
+    """Afterwards nobody answers to the old ID, and settings would look different."""
+    lamp = _entity("light.lamp_2", id="1", icon="mdi:lamp")
+    home = _registry(lamp)
+    restorer = _restorer(home, entities=[_entity("light.lamp_2", id="1")])
+    saved = {"entity_id": "light.lamp", "icon": "mdi:lamp"}
+    await restorer.adopt_entity(restorer.snap.entities[0], saved, "Entity")
+    assert len(home.sent_to(UPDATE)) == 1
+
+
+async def test_the_check_names_references_to_new_items() -> None:
+    """A new item gets a new registry ID; what points to it is changed."""
+    restorer = _restorer(_Home(), apply=False)
+    saved = {"entity_id": "light.lamp", "id": OLD_ID}
+    await restorer.adopt_entity(None, saved, "Helper")
+    assert restorer.repair("Automation", {"entity_id": OLD_ID}) != {"entity_id": OLD_ID}
+    assert len(restorer.report.references) == 1
+
+
+def test_entities_in_templates_are_found_and_rewritten() -> None:
+    """Also behind a line break and in the form states.light.lamp.state."""
+    text = "{{ states.light.lamp.state }}\nlight.other"
+    entities, _ = referenced_tokens({"x": [text], "light.key": 1})
+    assert entities >= {"light.lamp", "light.other", "light.key"}
+    maps = Maps()
+    maps.entity_ids |= {"light.lamp": "light.new", "light.other": "light.o2"}
+    assert maps.rewrite(text) == "{{ states.light.new.state }}\nlight.o2"
+    assert maps.rewrite("my.states.light.lamp") == "my.states.light.lamp"
+
+
+def test_an_ignored_discovery_is_no_gateway() -> None:
+    """There is nothing to back up behind it."""
+    ignored = {**GATEWAY, "entry_id": "x", "source": "ignore"}
+    assert select_gateways([GATEWAY, ignored], "opus_greennet") == [GATEWAY]
+
+
+async def test_settings_that_no_form_shows_are_saved_and_used() -> None:
+    """What was chosen in a later step is only stored."""
+    home: Any = _built_home()
+    home.stored = {"h2": {"group_type": "light", "all": True}}
+    home.answers["config/entity_registry/list"].pop(2)
+    home.views["GET", "/api/config/automation/config/b"] = (
+        200,
+        {"uses": ["light.lamp"]},
+    )
+    args = argparse.Namespace(
+        integration="opus_greennet", everything=True, skip=[], config_dir=None
+    )
+    backup = await build_backup(home, args)
+    assert backup is not None
+    (other,) = [h for h in backup["entry_helpers"] if h["entry_id"] == "h2"]
+    # Without an entity the stored kind tells which menu item it was.
+    assert other["helper_type"] == "light"
+    assert not any("could not be read" in line for line in backup["warnings"])
+    restorer = _restorer(_Home())
+    other["options"]["values"] = {"all": False}
+    assert restorer.helper_values(other) == {"group_type": "light", "all": False}
+
+
+async def test_a_helper_with_gaps_in_an_old_backup_is_named() -> None:
+    """The form shows a field that the backup knows nothing about."""
+    home = _helper_home()
+    home.views["POST", FLOW] = _form(a=1, name="", tariffs=[])
+    home.views["POST", STEP] = CREATED
+    for options, open_points in (
+        ({"values": {"a": 1}}, 1),
+        ({"values": {"a": 1}, "stored": {"a": 1}}, 0),
+    ):
+        helper = _helper(options=options, entity_ids=[])
+        restorer = _restorer(home, {"entry_helpers": [helper]})
+        await restorer.restore_entry_helpers()
+        assert restorer.report.counts == {"Helpers created": 1}
+        assert len(restorer.report.manual) == open_points
+        assert all("tariffs" in line for line in restorer.report.manual)
+
+
+async def test_settings_that_cannot_be_set_back_are_named() -> None:
+    """The options form does not offer them; the user learns the names."""
+    home = _helper_home()
+    home.views["POST", OPTIONS] = _form(a=1)
+    home.stored = {"h": {"a": 1, "tariffs": ["day"]}}
+    for saved, open_points in ((["day"], 0), (["night"], 1)):
+        options = {"values": {"a": 1}, "stored": {"a": 1, "tariffs": saved}}
+        restorer = await _update_helper(home, options, config_entry_id="h")
+        assert len(restorer.report.manual) == open_points
+        assert all("tariffs differ" in line for line in restorer.report.manual)
+
+
+async def test_a_renamed_helper_is_not_created_twice() -> None:
+    """Its entry tells that it is there; every entity gets its ID back."""
+    entities = [
+        _entity("sensor.new", platform="min_max", config_entry_id="h", id="1"),
+        _entity("select.new", platform="min_max", config_entry_id="h", id="2"),
+    ]
+    home = _registry(*entities, **_helper_home().answers)
+    saved = [
+        {**entity, "entity_id": entity["entity_id"].replace("new", "old")}
+        for entity in entities
+    ]
+    saved.append(_entity("sensor.never", platform="min_max", id="3"))
+    ids = [entity["entity_id"] for entity in saved]
+    restorer = _restorer(
+        home,
+        {"entry_helpers": [_helper(entry_id="h", entity_ids=ids)], "entities": saved},
+        entities=entities,
+        entries=[{"entry_id": "h", "domain": "min_max", "title": "Mean"}],
+    )
+    await restorer.restore_entry_helpers()
+    assert restorer.report.counts == {"Entities renamed": 2}
+
+
+async def test_helpers_without_entities_are_found_by_their_title() -> None:
+    """There is nothing else to tell them by after a new start."""
+    entry = {"entry_id": "now", "domain": "min_max", "title": "Mean"}
+    for title, created in (("Mean", 0), ("Another", 1)):
+        restorer = _restorer(
+            _helper_home(),
+            {"entry_helpers": [_helper(entry_id="was", title=title, entity_ids=[])]},
+            apply=False,
+            entries=[entry],
+        )
+        await restorer.restore_entry_helpers()
+        assert restorer.report.counts.get("Helpers created", 0) == created
+
+
+async def test_a_helper_that_was_created_again_is_set_back_under_its_new_id() -> None:
+    """Home Assistant may give it another internal ID; the entity ID stays."""
+    home = _Home({"input_number/list": [{"id": "new", "name": "Changed"}]})
+    helper = _number("old")
+    restorer = _restorer(
+        home,
+        {"storage_helpers": [helper]},
+        overwrite=True,
+        entities=[_entity(helper["entity_id"], unique_id="new")],
+    )
+    await restorer.restore_storage_helpers()
+    (update,) = home.sent_to("input_number/update")
+    assert update["input_number_id"] == "new"
+    assert home.sent_to("input_number/create") == []
+    # And the comparison does not call it different for that.
+    same = {**helper, "item": {**helper["item"], "id": "new"}}
+    result = Comparison({"storage_helpers": [helper]}, {"storage_helpers": [same]})
+    assert result.run().sections == {}
+
+
+def test_helpers_with_the_same_title_are_all_compared() -> None:
+    """One of two that is gone or renamed is not hidden by the other."""
+    first, second = _helper(entry_id="1"), _helper(entry_id="2")
+    changed = {**second, "options": {"values": {"a": 2}}}
+
+    def lines(old: list[Any], new: list[Any]) -> int:
+        result = Comparison({"entry_helpers": old}, {"entry_helpers": new}).run()
+        return len(result.sections.get("Helpers", []))
+
+    assert lines([first, second], [first, second]) == 0
+    assert lines([first, second], [first]) == 1
+    assert lines([first, second], [first, changed]) == 1
+    assert lines([first], [{**first, "title": "Renamed"}]) == 1
+    # Created again: other entry IDs, but the same two helpers.
+    again = [{**first, "entry_id": "3"}, {**second, "entry_id": "4"}]
+    assert lines([first, second], again) == 0
+    stored = {"values": {"a": 1}, "stored": {"tariffs": ["day"]}}
+    other = {"values": {"a": 1}, "stored": {"tariffs": ["night"]}}
+    assert lines([{**first, "options": stored}], [{**first, "options": other}]) == 1
+    assert lines([{**first, "options": stored}], [{**first, "options": stored}]) == 0
+
+
+async def test_an_own_area_that_is_refused_does_not_cost_the_rest() -> None:
+    """Since 2026.12 it may differ from the device only with an own name."""
+
+    def refuse_area(fields: Any) -> Any:
+        if "area_id" in fields:
+            raise HAError("invalid_info")
+        return {}
+
+    home = _Home({UPDATE: refuse_area})
+    current = _entity("light.lamp")
+    restorer = _restorer(home, entities=[current])
+    saved = {"entity_id": "light.lamp", "icon": "mdi:lamp", "area_id": "hall"}
+    await restorer.adopt_entity(current, saved, "Entity")
+    assert restorer.report.errors == []
+    assert "set the area on the device" in restorer.report.manual[0]
+    assert restorer.report.counts == {"Entities adjusted": 1}
+
+
+async def test_what_could_not_be_created_is_not_assigned() -> None:
+    """Home Assistant would store IDs of areas and labels that do not exist."""
+    home = _Home(
+        {
+            f"config/{kind}_registry/create": DEAD
+            for kind in ("area", "floor", "label", "category")
+        }
+    )
+
+    def create_area(fields: Any) -> Any:
+        if fields["name"] == "Hall":
+            raise DEAD
+        return {"area_id": "new"}
+
+    home.answers["config/area_registry/create"] = create_area
+    lamp = _entity("light.lamp", area_id="here")
+    device = {"id": NEW_ID, "area_id": "here"}
+    restorer = _restorer(
+        home,
+        {
+            "floors": [{"floor_id": "f", "name": "Up"}],
+            "labels": [{"label_id": "l", "name": "Night"}],
+            "categories": {"light": [{"category_id": "c", "name": "Lights"}]},
+            "areas": [
+                {"area_id": "hall", "name": "Hall"},
+                {"area_id": "attic", "name": "Attic", "floor_id": "f"},
+            ],
+        },
+        entities=[lamp],
+        devices=[device],
+    )
+    await restorer.restore_structure()
+    assert len(restorer.report.errors) == 4
+    assert "floor_id" not in home.sent_to("config/area_registry/create")[1]
+    saved = {
+        "entity_id": "light.lamp",
+        "area_id": "hall",
+        "labels": ["l"],
+        "categories": {"light": "c"},
+    }
+    await restorer.adopt_entity(lamp, saved, "Entity")
+    assert home.sent_to(UPDATE) == []
+
+
+async def test_names_are_compared_like_home_assistant_does() -> None:
+    """It refuses a second 'living room' next to 'Living Room'."""
+    restorer = _restorer(
+        _Home(),
+        {"areas": [{"area_id": "old", "name": "Living Room"}]},
+        areas=[{"area_id": "new", "name": "livingroom"}],
+    )
+    await restorer.restore_structure()
+    assert restorer.maps.area("old") == "new"
+    assert restorer.report.counts == {}
+
+
+async def test_a_new_area_gets_its_picture_and_sensors() -> None:
+    """The sensors come last, because they may be part of the restore."""
+    home = _Home({"config/area_registry/create": {"area_id": "new"}})
+    area = {
+        "area_id": "old",
+        "name": "Hall",
+        "picture": "/local/hall.jpg",
+        "temperature_entity_id": "sensor.t",
+        "humidity_entity_id": "sensor.gone",
+    }
+    for entities, sent in (([_entity("sensor.t")], 1), ([], 0)):
+        restorer = _restorer(home, {"areas": [area]}, entities=entities)
+        await restorer.restore_structure()
+        home.sent = [call for call in home.sent if not call[0].endswith("/update")]
+        await restorer.restore_area_sensors()
+        assert len(home.sent_to("config/area_registry/update")) == sent
+        missing = [line for line in restorer.report.manual if "its sensor" in line]
+        assert "sensor.gone" in "".join(missing)
+        assert len(missing) == 2 - sent
+        if sent:
+            (update,) = home.sent_to("config/area_registry/update")
+            assert update == {"area_id": "new", "temperature_entity_id": "sensor.t"}
+    created = home.sent_to("config/area_registry/create")[0]
+    assert created["picture"] == "/local/hall.jpg"
+
+
+async def test_a_dashboard_with_an_address_of_one_word_comes_back() -> None:
+    """Home Assistant only creates one if it is told that this is meant."""
+    home = _Home({"lovelace/dashboards/create": {"id": "x"}})
+    boards = [
+        {"url_path": url, "title": url, "mode": "storage", "config": {"views": []}}
+        for url in ("cellar", "opus-home")
+    ]
+    restorer = _restorer(home, {"dashboards": boards})
+    await restorer.restore_dashboards()
+    single, usual = home.sent_to("lovelace/dashboards/create")
+    assert single["allow_single_word"] is True
+    assert "allow_single_word" not in usual

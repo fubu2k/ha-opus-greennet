@@ -408,3 +408,64 @@ async def test_items_that_stayed_are_pointed_to_the_new_device(home: _Home) -> N
     written = await home.rest("GET", "automation/config/1701")
     assert written == {"id": "1701", **_automation(new)}
     assert await home.differences(backup_id) == {}
+
+
+async def test_swapped_and_unusual_items_come_back(home: _Home) -> None:
+    """Entity IDs in a circle, a template, a short address and an own area."""
+    hass = home.hass
+    registry = er.async_get(hass)
+    switch = home.switch
+    template = f"{{{{ states.{switch.entity_id}.state }}}}"
+    await home.rest(
+        "POST",
+        "automation/config/1",
+        {
+            "alias": "Template",
+            "triggers": [{"trigger": "template", "value_template": template}],
+            "conditions": [],
+            "actions": [],
+            "mode": "single",
+        },
+    )
+    await home.ws(
+        "lovelace/dashboards/create",
+        url_path="cellar",
+        title="Cellar",
+        mode="storage",
+        allow_single_word=True,
+    )
+    await home.ws("lovelace/config/save", url_path="cellar", config=_dashboard(switch))
+    device = next(
+        e for e in registry.entities.values() if e.platform == "opus_greennet"
+    ).device_id
+    first, second, *_ = (
+        e.entity_id
+        for e in registry.entities.values()
+        if e.device_id == device and e.domain == "sensor"
+    )
+    backup_id = await home.backup()
+
+    # Swap two entity IDs and remove the dashboard.
+    registry.async_update_entity(first, new_entity_id="sensor.way")
+    registry.async_update_entity(second, new_entity_id=first)
+    registry.async_update_entity("sensor.way", new_entity_id=second)
+    swapped = {e.entity_id: e.unique_id for e in registry.entities.values()}
+    (dashboard,) = await home.ws("lovelace/dashboards/list")
+    await home.ws("lovelace/dashboards/delete", dashboard_id=dashboard["id"])
+    result = await home.restore(backup_id, overwrite=False)
+    # Three, because one of the two steps aside first.
+    assert result["counts"] == {
+        "Entities renamed": 3,
+        "Dashboards created": 1,
+        "Dashboards written": 1,
+    }
+    now = {e.entity_id: e.unique_id for e in registry.entities.values()}
+    assert (now[first], now[second]) == (swapped[second], swapped[first])
+    assert await home.differences(backup_id) == {}
+
+    # After a swap of the gateway the template follows the new entity ID.
+    await home.swap_gateway()
+    registry.async_update_entity(home.switch.entity_id, new_entity_id="switch.taken")
+    result = await home.restore(backup_id, overwrite=False)
+    assert home.switch.entity_id == switch.entity_id
+    assert await home.differences(backup_id) == {}

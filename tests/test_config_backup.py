@@ -11,7 +11,7 @@ from argparse import Namespace
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
-from types import ModuleType
+from types import MappingProxyType, ModuleType
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -24,6 +24,7 @@ from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
 from homeassistant.config_entries import (
     HANDLERS,
     SOURCE_USER,
+    ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
 )
@@ -199,7 +200,6 @@ def test_symlinks_are_not_followed(tmp_path: Path) -> None:
             for h in FOREIGN_COMMANDS
         ),
         (json.dumps({**MINIMAL, "categories": {"x": 1}}).encode(), "categories"),
-        (b"OGWB-DPAPI-1\nxx", "Windows"),
     ],
 )
 def test_import_refuses_other_files(tmp_path: Path, data: bytes, message: str) -> None:
@@ -427,6 +427,11 @@ async def test_core_and_custom_helpers_come_back(
     form = await flows.async_configure(menu["flow_id"], {"next_step_id": "sensor"})
     await flows.async_configure(form["flow_id"], {"name": "Würfel", "maximum": 6})
     await flows.async_init(custom_helper, context=user, data={"name": "Eigener"})
+    # The options form of a meter does not show the tariffs again.
+    form = await flows.async_init("utility_meter", context=user)
+    meter = {"name": "Zähler", "source": "sensor.wurfel", "cycle": "daily"}
+    meter |= {"offset": 0, "tariffs": ["Tag", "Nacht"]}
+    await flows.async_configure(form["flow_id"], meter)
     await hass.async_block_till_done()
 
     def helpers() -> dict[str, tuple[str, dict[str, Any]]]:
@@ -437,7 +442,7 @@ async def test_core_and_custom_helpers_come_back(
         }
 
     before = helpers()
-    assert set(before) == {"switch_as_x", "random", custom_helper}
+    assert set(before) == {"switch_as_x", "random", "utility_meter", custom_helper}
     entities = set(registry.entities)
     manager = BackupManager(hass)
     manager.async_create(admin, everything=True)
@@ -458,7 +463,7 @@ async def test_core_and_custom_helpers_come_back(
         )
         job = await _finish(manager)
         assert job["state"] == "done" and not job["result"]["errors"], job
-        assert job["result"]["counts"]["Helfer angelegt"] == 3
+        assert job["result"]["counts"]["Helfer angelegt"] == 4
     await hass.async_block_till_done()
     assert helpers() == before
     assert set(registry.entities) == entities
@@ -701,6 +706,7 @@ async def test_gateway_backup_is_encrypted_and_only_reads(
             "parameters": 0,
             "links": 0,
             "present_on": [entry.entry_id],
+            "values": {"settings": [], "inbound": [], "outbound": []},
         }
     ]
     assert DEVICE_KEY not in json.dumps(shown)
@@ -730,6 +736,65 @@ async def test_internal_client_keeps_permission_checks(
     assert ar.async_get(hass).async_get_area_by_name("Neu") is None
     created, status = await hass.async_add_executor_job(run, admin)
     assert created["name"] == "Neu" and status != 401
+
+
+async def test_internal_client_survives_a_broken_view(
+    hass: HomeAssistant, admin: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One flow that crashes is an answer, not the end of the backup."""
+    client = InternalClient(hass, admin)
+    monkeypatch.setattr(
+        hass.config_entries.flow, "async_init", AsyncMock(side_effect=KeyError("x"))
+    )
+    status, answer = await hass.async_add_executor_job(
+        lambda: asyncio.run(
+            client.rest(
+                "POST", "/api/config/config_entries/flow", {"handler": "random"}
+            )
+        )
+    )
+    assert status == 500 and "'x'" not in answer
+
+
+def _entry(domain: str, data: dict[str, Any], options: dict[str, Any]) -> ConfigEntry:
+    return ConfigEntry(
+        version=1,
+        minor_version=1,
+        domain=domain,
+        title="Test",
+        data=data,
+        options=options,
+        source=SOURCE_USER,
+        unique_id=None,
+        discovery_keys=MappingProxyType({}),
+        subentries_data=None,
+    )
+
+
+async def test_only_helpers_tell_what_they_have_stored(
+    hass: HomeAssistant, admin: User, custom_helper: str
+) -> None:
+    """Other integrations may keep passwords there."""
+    client = InternalClient(hass, admin)
+    entries = {
+        "helper": _entry("min_max", {}, {"round_digits": 2}),
+        "with data": _entry("min_max", {"x": 1}, {"round_digits": 2}),
+        "odd": _entry("min_max", {}, {"x": object()}),
+        "other": _entry("sun", {}, {"password": "secret"}),
+    }
+    ids = {name: entry.entry_id for name, entry in entries.items()}
+    for entry in entries.values():
+        hass.config_entries._entries[entry.entry_id] = entry
+
+    async def ask(entry_id: str) -> Any:
+        return await hass.async_add_executor_job(
+            lambda: asyncio.run(client.helper_options(entry_id))
+        )
+
+    assert await ask(ids["helper"]) == {"round_digits": 2}
+    for name in ("with data", "odd", "other"):
+        assert await ask(ids[name]) is None
+    assert await ask("unknown") is None
 
 
 async def test_internal_client_sends_the_command_it_was_given(
@@ -880,8 +945,8 @@ def test_present_links_stay_exactly_as_they_are() -> None:
     saved = [LINK, _with(LINK, rocker="A0AI", centralOn=True), NEW_LINK]
     merged, changes, manual = merge_links(present, saved)
     assert merged == [*present, NEW_LINK]
-    assert changes == ["FEF00002 (F6-02-01, Wippe A0AI) ergänzen"]
-    assert len(manual) == 1 and "centralOn = True" in manual[0]
+    assert list(changes.values()) == ["FEF00002 (F6-02-01, Wippe A0AI) ergänzen"]
+    assert len(manual) == 1 and "centralOn = True" in str(manual)
 
 
 @pytest.mark.parametrize(
@@ -900,7 +965,7 @@ def test_present_links_stay_exactly_as_they_are() -> None:
 def test_unusual_saved_links_are_not_written(change: dict[str, Any]) -> None:
     """Only links with known fields and values reach the gateway."""
     merged, changes, manual = merge_links([], [{**LINK, **change}])
-    assert (merged, changes, len(manual)) == ([], [], 1)
+    assert (merged, changes, len(manual)) == ([], {}, 1)
 
 
 def test_a_saved_link_is_written_without_its_explanations() -> None:
@@ -909,7 +974,9 @@ def test_a_saved_link_is_written_without_its_explanations() -> None:
     link = {**LINK, "channel": 1, "friendlyId": "Taster", "parameters": [noted]}
     merged, changes, _ = merge_links([], [link])
     assert merged == [{**LINK, "channel": 1}]
-    assert changes == ["FEF00001 (F6-02-01, Kanal 1, Wippe A0AI) ergänzen"]
+    assert list(changes.values()) == [
+        "FEF00001 (F6-02-01, Kanal 1, Wippe A0AI) ergänzen"
+    ]
 
 
 def _saved_state(eurid: str) -> dict[str, Any]:
@@ -1105,11 +1172,70 @@ async def test_gateway_restore_never_writes_over_an_unreadable_table(
     """Links that cannot be read are an error, not an empty table."""
     manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
     gateway.devices.append(_learned_again(gateway.eurid))
-    gateway.responses[f"/devices/{DEVICE}/linkTables"] = {"header": {"httpStatus": 200}}
-    manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
-    (plan,) = (await _finish(manager))["result"]["devices"]
-    assert "nicht lesbar" in plan["errors"][0]
-    assert not any("Taster" in line for line in plan["changes"])
+    ok = {"header": {"httpStatus": 200}}
+    for answer in (
+        ok,
+        {**ok, "linkTables": {}},
+        {**ok, "linkTables": {"lastUpdateTime": "2026-01-01T00:00:00Z"}},
+        {**ok, "linkTables": {"inbound": [], "outbound": None}},
+    ):
+        gateway.responses[f"/devices/{DEVICE}/linkTables"] = answer
+        manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+        (plan,) = (await _finish(manager))["result"]["devices"]
+        assert "nicht lesbar" in plan["errors"][0]
+        # Nothing is offered that a restore would refuse afterwards.
+        assert "nichts geschrieben" in plan["errors"][1] and not plan["changes"]
+
+
+async def test_a_value_stored_differently_is_not_confirmed(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The text of a change names the value before, so it is no proof."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+
+    async def round_off(method: str, path: str, body: Any) -> None:
+        device = gateway.devices[0]
+        if method == "GET" and path.endswith("/configuration") and _writes(gateway):
+            device["configuration"]["parameters"][0]["value"] = 20.0
+        if method == "GET" and path.endswith("/linkTables") and _writes(gateway):
+            device["linkTables"]["inbound"] = [
+                NEW_LINK,
+                _with(LINK, rocker="A0AI", x=1),
+            ]
+
+    gateway.on_request = round_off
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert result["changes"] == ["Name: Neues Gerät → Rollo Süd"]
+    assert [line.split(":")[0] for line in result["errors"]] == ["Nicht übernommen"] * 2
+    assert "20.0 → 25.5" in result["errors"][0]
+    assert "schon mit anderen Werten" in result["errors"][1]
+
+
+async def test_home_assistant_shows_what_a_restore_wrote(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """An older device list does not bring the value from before back."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    entry = hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+    coordinator = entry.runtime_data.coordinator
+    gateway.devices.append(_learned_again(gateway.eurid))
+    # Learned in a moment ago: the gateway had not read its settings yet.
+    device = coordinator.get_device(DEVICE)
+    device.reported_settings = frozenset()
+    check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    await _finish(manager)
+    manager.async_gateway_restore(check_id)
+    (result,) = (await _finish(manager))["result"]["devices"]
+    assert not result["errors"] and len(result["changes"]) == 3
+    assert device.setting_reading("verticalMovementTime") == 25.5
+    coordinator._apply_device_object(_learned_again(gateway.eurid), authoritative=False)
+    device = coordinator.get_device(DEVICE)
+    assert device.setting_reading("verticalMovementTime") == 25.5
 
 
 async def test_gateway_restore_claims_nothing_when_the_gateway_goes_down(
@@ -1194,3 +1320,22 @@ async def test_two_gateways_keep_their_own_settings(
         assert "nicht eingerichtet" in manual
     finally:
         await other.stop()
+
+
+@pytest.mark.parametrize(
+    ("version", "named"),
+    [
+        ("OPUS-IQ-DOT v1.21.30", {"deviceId": DEVICE, "friendlyId": "Saved"}),
+        ("unknown", {"deviceId": DEVICE, "friendlyId": "Saved"}),
+        ("2.1.002", {"friendlyId": "Saved"}),
+    ],
+)
+async def test_a_name_is_sent_the_way_the_firmware_takes_it(
+    hass: HomeAssistant, gateway: FakeGateway, version: str, named: dict[str, str]
+) -> None:
+    """Firmware 1.21 answers 400 "missing device ID" without the ID in the body."""
+    gateway.system_info = {"version": version}
+    gateway.devices = [device_object(DEVICE, "D2-01-01")]
+    entry = await setup_bridge(hass, gateway)
+    await entry.runtime_data.coordinator.async_rename_gateway_device(DEVICE, "Saved")
+    assert gateway.requests_to("POST", f"/devices/{DEVICE}") == [{"device": named}]

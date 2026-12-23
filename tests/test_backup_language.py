@@ -19,11 +19,9 @@ from custom_components.opus_greennet.config_backup.api import (
     PREFIX,
     async_register_api,
 )
-from custom_components.opus_greennet.config_backup.gateway_restore import (
-    PARAMETER_NAMES,
-)
 from custom_components.opus_greennet.config_backup.german import GERMAN
 from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.config_backup.saved_device import PARAMETER_NAMES
 from custom_components.opus_greennet.config_backup.texts import (
     LANGUAGE,
     set_language,

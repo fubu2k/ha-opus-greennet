@@ -316,8 +316,11 @@ class FakeGateway:
             if len(parts) == 2:
                 if method == "POST":
                     sent = (body or {}).get("device", {})
-                    if "operable" not in sent and sent.get("deviceId") != parts[1]:
-                        # Seen on firmware 1.21.30 when renaming a device.
+                    # Seen on firmware 1.21.30 for a new name; not tried there
+                    # for taking over a device.
+                    if not {"deviceId", "operable"} & sent.keys() and not (
+                        str(self.system_info.get("version", "")).startswith("2.")
+                    ):
                         return {
                             "header": {
                                 "httpStatus": 400,
