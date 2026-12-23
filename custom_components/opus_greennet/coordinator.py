@@ -3711,11 +3711,18 @@ class OpusGreenNetCoordinator:
     ) -> None:
         """Give a device a name on the gateway; sent once, never repeated.
 
-        Only used by the gateway restore of the backup page.
+        Only used by the gateway restore of the backup page. Firmware 1.21
+        refuses the request without the device ID in the body ("missing device
+        ID", status 400). From 2.x on it is left out, as in the documented
+        request that takes over a device.
         """
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id)
-        body = {"device": {"friendlyId": friendly_id}}
+        device: JsonObject = {"friendlyId": friendly_id}
+        major = protocol.firmware_major_version(self.gateway_info.get("version"))
+        if major is None or major < 2:
+            device["deviceId"] = device_id
+        body: JsonObject = {"device": device}
         await self._async_radio_request(
             device_id,
             lambda: self.client.async_post(path, body),
