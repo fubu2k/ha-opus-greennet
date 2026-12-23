@@ -26,6 +26,13 @@ GERMAN: dict[str, str] = {
     "The answer holds no data.": "Die Antwort enthält keine Daten.",
     "Unexpected error, see the Home Assistant log for details.": "Unerwarteter Fehler, Details stehen im Protokoll.",
     "The job was cancelled.": "Der Vorgang wurde abgebrochen.",
+    (
+        "The gateway was reloaded or removed in Home Assistant meanwhile. Please "
+        "start again."
+    ): (
+        "Das Gateway wurde inzwischen in Home Assistant neu geladen oder entfernt. "
+        "Bitte noch einmal starten."
+    ),
     "The gateway is not connected.": "Das Gateway ist nicht verbunden.",
     "Select at least one device.": "Wähle mindestens ein Gerät aus.",
     "A selected device is not in the backup.": "Ein gewähltes Gerät steht nicht in der Sicherung.",
@@ -55,6 +62,13 @@ GERMAN: dict[str, str] = {
         "Teil angekommen ist. Bitte neu prüfen."
     ),
     "Not accepted: {c}": "Nicht übernommen: {c}",
+    "Room": "Raum",
+    "{name} is now {new}, before it was {old}.": (
+        "{name} ist jetzt {new}, vorher war es {old}."
+    ),
+    (
+        "{name} = {value}: does not go together with {other}, please set both by hand."
+    ): "{name} = {value}: passt nicht zu {other}, bitte beide von Hand einstellen.",
     "The link {link} was there before and is now missing.": (
         "Die Verknüpfung {link} war vorher da und fehlt jetzt."
     ),

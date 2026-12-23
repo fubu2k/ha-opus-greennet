@@ -13,6 +13,8 @@ const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
 const RETRIES = 40;
 const RETRY_MS = 3000;
+// A gateway that fails later is noticed after this time.
+const WATCH_MS = 30000;
 
 /** What a job is called while it runs, when it is done and when it failed. */
 const JOBS = {
@@ -332,6 +334,11 @@ const inText = (text) => text.replace(/^(Today|Yesterday|Heute|Gestern)/, (word)
 /** When a backup was made; for some uploads only the upload is known. */
 const made = (backup) => (backup.uploaded ? t("Uploaded {when}", { when: inText(when(backup.stored_at)) }) : when(backup.stored_at));
 
+/** Names a control by what it does and what it belongs to, to find it again. */
+const FOCUSABLE = "button, input, select, summary, pre";
+const focusKey = (node) => [node.closest("[data-key]")?.dataset.key, node.tagName,
+  node.getAttribute("aria-label") || (node.tagName === "PRE" ? "" : node.textContent)].join("|");
+
 const count = (number, one, many) => `${number} ${t(number === 1 ? one : many)}`;
 
 class OpusBackupPanel extends HTMLElement {
@@ -374,7 +381,10 @@ class OpusBackupPanel extends HTMLElement {
     if (!this._main) return;
     this.shadowRoot.replaceChildren();
     this._build();
-    if (this._connection) this._refresh();
+    if (!this._connection) return;
+    this._refresh();
+    // Its texts come from Home Assistant, in the language of the request.
+    if (this._opened) this._compareAgain();
   }
 
   set narrow(narrow) {
@@ -464,7 +474,7 @@ class OpusBackupPanel extends HTMLElement {
       if (this._unsubscribe !== subscription) return;
       // While Home Assistant starts, the commands do not exist yet.
       if (err?.code !== "unknown_command" || attempt >= RETRIES) {
-        this._fail(err);
+        this._fail(err, true);
         return;
       }
       setTimeout(() => {
@@ -489,24 +499,31 @@ class OpusBackupPanel extends HTMLElement {
     this._navigate(id ? `${PAGE_URL}/${encodeURIComponent(id)}` : PAGE_URL);
   }
 
-  /** After a restart the gateways follow later than the page. */
+  /** After a restart the gateways follow later than the page, and one can fail later. */
   _watch() {
     clearTimeout(this._watching);
-    if (!this.isConnected || this._info.gateways.every((gateway) => gateway.available)) return;
+    if (!this.isConnected) return;
     this._watching = setTimeout(async () => {
       const info = await this._ws("info").catch(() => null);
       if (info && JSON.stringify(info.gateways) !== JSON.stringify(this._info.gateways)) await this._refresh();
       else this._watch();
-    }, RETRY_MS);
+    }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess ? WATCH_MS : RETRY_MS);
+  }
+
+  /** A check is ready to be written, but write access has to be turned on first. */
+  get _awaitsAccess() {
+    return this._job?.kind === "gateway_check" && this._job.id !== this._closedJob &&
+      this._info.gateways.some((gateway) => gateway.entry_id === this._job.result?.entry_id && !gateway.writes_allowed);
   }
 
   async _refresh() {
     try {
       this._info = await this._ws("info");
+      if (this._message?.connection) this._message = null;
       this._watch();
     } catch (err) {
       // The subscription tries again and refreshes then.
-      if (err?.code !== "unknown_command") this._fail(err);
+      if (err?.code !== "unknown_command") this._fail(err, true);
     }
     this._render();
   }
@@ -527,8 +544,9 @@ class OpusBackupPanel extends HTMLElement {
     this._render();
   }
 
-  _fail(err) {
-    this._message = { tone: "bad", text: (err && err.message) || t("Unknown error") };
+  /** With ``connection`` the message goes as soon as Home Assistant answers again. */
+  _fail(err, connection = false) {
+    this._message = { tone: "bad", text: (err && err.message) || t("Unknown error"), connection };
     this._render();
   }
 
@@ -603,8 +621,10 @@ class OpusBackupPanel extends HTMLElement {
         await this._ws("gateway_create", { entry_id: target ? target.value : gateways[0].entry_id,
           password, radio: radio.querySelector("input").checked });
         this._message = null;
-        this._dialog.close();
+        // It may have been closed meanwhile, or show something else.
+        if (save.isConnected) this._dialog.close();
       } catch (err) {
+        if (!save.isConnected) return this._fail(err);
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }
@@ -630,7 +650,7 @@ class OpusBackupPanel extends HTMLElement {
     this._openField.value = "";
     if (!password || this._opening) return;
     // Opening starts with the selection, not with the result of last time.
-    if (this._job?.kind === "gateway_restore" && !this._busy) this._closedJob = this._job.id;
+    if (this._job?.kind === "gateway_restore" && !this._busy && !this._wrong(this._job)) this._closedJob = this._job.id;
     this._request("_opening", id, password);
   }
 
@@ -655,22 +675,17 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   async _load(id, password, current) {
-    const content = await this._ws("gateway_show", { backup_id: id, password });
-    if (!current()) return;
     // Compare with the gateway the backup came from. Refreshing keeps the choice.
-    if (!this._opened) this._target = content.source;
+    const chosen = this._opened && this._target;
+    const content = await this._ws("gateway_show", { backup_id: id, password, ...(chosen && { entry_id: chosen }) });
+    if (!current()) return;
+    if (!chosen) this._target = content.source;
     // A device that was learned in since the last look is most likely the one
-    // to be written back.
-    const target = this._opened && this._compared ? this._target : null;
-    const missing = target ? this._missing().map((device) => device.id) : [];
+    // to be written back. No answer is not "present".
+    const missing = this._opened && this._compared ? this._missing().map((device) => device.id) : [];
     this._opened = content;
     this._password = password;
-    if (this._target !== content.source && !this._loaded.some((gateway) => gateway.entry_id === this._target)) {
-      this._target = content.source;
-    }
-    // Only if both looks were at the same gateway: no answer is not "present".
-    if (target && this._target !== target) this._chosen.clear();
-    const still = this._target === target && this._compared ? this._missing().map((device) => device.id) : missing;
+    const still = this._compared ? this._missing().map((device) => device.id) : missing;
     missing.filter((device) => !still.includes(device)).forEach((device) => this._chosen.add(device));
     still.forEach((device) => this._chosen.delete(device));
     this._render();
@@ -685,11 +700,16 @@ class OpusBackupPanel extends HTMLElement {
     this._target = entryId;
     this._chosen.clear();
     if (this._compared) this._render();
-    // It did not answer before, or was added after the backup was opened.
+    // Only the gateway that was chosen before has been asked.
     else this._compareAgain();
   }
 
   _compareAgain() {
+    const { source } = this._opened;
+    if (this._target !== source && !this._loaded.some((gateway) => gateway.entry_id === this._target)) {
+      this._target = source;
+      this._chosen.clear();
+    }
     this._request("_comparing", this._selected, this._password);
   }
 
@@ -797,6 +817,7 @@ class OpusBackupPanel extends HTMLElement {
   /** A <details> that keeps its state over rendering. */
   _fold(key, title, ...content) {
     const box = el("details", { open: this._unfolded.has(key) }, el("summary", {}, title), ...content);
+    box.dataset.key = key;
     box.addEventListener("toggle", () => {
       if (!box.isConnected) return;
       if (box.open) this._unfolded.add(key);
@@ -818,6 +839,7 @@ class OpusBackupPanel extends HTMLElement {
   _render() {
     if (!this._main) return;
     const focused = this.shadowRoot.activeElement;
+    const key = focused && this._main.contains(focused) ? focusKey(focused) : null;
     const backup = this._info && this._selected ? this._backup : null;
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
@@ -834,7 +856,10 @@ class OpusBackupPanel extends HTMLElement {
     this._filter();
     const log = this.shadowRoot.querySelector("pre");
     if (log && this._busy) log.scrollTop = log.scrollHeight;
-    if (focused && focused.isConnected && focused !== this.shadowRoot.activeElement) focused.focus();
+    if (!focused || focused === this.shadowRoot.activeElement) return;
+    // Everything else is new: go on with what does the same.
+    if (focused.isConnected) focused.focus();
+    else [...this._main.querySelectorAll(FOCUSABLE)].find((node) => focusKey(node) === key)?.focus({ preventScroll: true });
   }
 
   _home() {
@@ -889,7 +914,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _item(backup) {
-    return el("div", { className: "item" },
+    return el("div", { className: "item", "data-key": backup.id },
       el("button", { type: "button", className: "open", onclick: () => this._go(backup.id) },
         badge("mdi:router-wireless", "", true),
         el("span", { className: "tight" }, el("span", {}, made(backup)),
@@ -923,6 +948,11 @@ class OpusBackupPanel extends HTMLElement {
     return null;
   }
 
+  /** Whether a restore that has ended did not write everything. */
+  _wrong(job) {
+    return job.state === "failed" || job.result.missing.length > 0 || job.result.devices.some((device) => device.errors.length);
+  }
+
   _homeJob() {
     const job = this._job;
     if (!job || job.id === this._closedJob) return null;
@@ -935,7 +965,7 @@ class OpusBackupPanel extends HTMLElement {
         t("{problems}, see the log. The rest is saved.", { problems: count(job.result.errors, "problem", "problems") }), close), this._log(job)];
     }
     if (!parts && job.kind === "gateway_restore") {
-      const wrong = job.result.missing.length > 0 || job.result.devices.some((device) => device.errors.length);
+      const wrong = this._wrong(job);
       parts = [this._jobHead(job, wrong ? "warn" : "good", wrong ? "mdi:alert" : "mdi:check",
         wrong ? t("Not everything worked.") : null, close), ...this._gatewayResult(job), this._log(job)];
     }
@@ -947,9 +977,9 @@ class OpusBackupPanel extends HTMLElement {
 
   _detail(backup) {
     const job = this._job;
-    const own = job && job.id !== this._closedJob && (job.backup_id === backup.id ||
-      // This job does not name its backup; it belongs to the one that is open.
-      (job.kind === "gateway_restore" && this._opened)) ? job : null;
+    // A restore that went well does not have to be closed before the backup opens.
+    const own = job && job.id !== this._closedJob && job.backup_id === backup.id &&
+      (this._opened || this._busy || job.kind !== "gateway_restore" || this._wrong(job)) ? job : null;
     const again = () => { this._closedJob = job.id; this._render(); };
     const head = el("div", { className: "head" },
       badge("mdi:router-wireless"),

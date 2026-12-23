@@ -228,7 +228,7 @@ async def test_a_replacement_gateway_can_be_written_to(
     try:
         await setup_bridge(hass, new)
         (entry,) = hass.config_entries.async_entries("opus_greennet")
-        shown = await manager.async_gateway_show(backup_id, PASSWORD)
+        shown = await manager.async_gateway_show(backup_id, PASSWORD, entry.entry_id)
         assert shown["source"] is None and shown["compared"] == [entry.entry_id]
         with pytest.raises(JobError, match="not connected"):
             manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
@@ -336,3 +336,57 @@ async def test_every_link_is_compared_after_writing(
     old = describe_link(NEW_LINK)
     assert result["errors"] == [message.format(old=old, rest=old.partition("(")[2])]
     assert len(result["changes"]) == 3
+
+
+async def test_what_changes_besides_is_named(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The gateway drops the room when it takes the name, say."""
+    manager, _, check_id = checked
+    device = gateway.devices[0]
+    device["location"] = "Attic"
+
+    async def change(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path == f"{PATH}/linkTables":
+            del device["location"]
+            device["configuration"]["parameters"][1]["value"] = "on"
+            # Measured by the device, so it changes all the time.
+            device["configuration"]["parameters"][3]["value"] = 5.0
+
+    gateway.on_request = change
+    result = await _restore(manager, check_id)
+    assert result["errors"] == [
+        "Room is now None, before it was Attic.",
+        "Routing is now on, before it was off.",
+    ]
+    assert len(result["changes"]) == 3
+
+
+async def test_a_device_is_not_deleted_while_it_is_written(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The repair waits until the restore has read it back."""
+    manager, coordinator, check_id = checked
+    deleting: list[asyncio.Task[None]] = []
+
+    async def delete(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path == f"{PATH}/configuration" and not deleting:
+            deleting.append(
+                asyncio.create_task(coordinator.async_delete_gateway_device(DEVICE))
+            )
+
+    gateway.on_request = delete
+    result = await _restore(manager, check_id)
+    assert not result["errors"] and len(result["changes"]) == 3
+    await asyncio.gather(*deleting, return_exceptions=True)
+    methods = [method for method, _ in _writes(gateway)]
+    assert methods[-1] == "DELETE" and methods.count("DELETE") == 1
+
+
+async def test_a_restore_names_its_backup(checked: Checked) -> None:
+    """After loading the page again its outcome is shown at that backup."""
+    manager, _, check_id = checked
+    assert manager.job is not None
+    backup_id = manager.job["backup_id"]
+    await _restore(manager, check_id)
+    assert manager.job["backup_id"] == backup_id is not None

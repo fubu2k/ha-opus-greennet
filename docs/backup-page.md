@@ -60,9 +60,11 @@ Rules for writing back:
   are not sent.
 - Every request is sent once and read back. What did not arrive is reported.
   After writing links, the whole list is compared: a link that is missing, new or
-  there twice is reported as well.
+  there twice is reported as well. So is a name, a room or a setting that is
+  different afterwards although it was not written.
 - Parameters are written only if the device reports them and its catalog allows
-  the value. Link tables are merged: present links stay exactly as they are,
+  the value. If only one of two limits could be written and it would contradict the
+  other one, both are left to you. Link tables are merged: present links stay exactly as they are,
   saved links are added, and the link to the gateway of the backup is never
   copied. A saved link with unknown fields, or one that is present with other
   values, is left to you.
@@ -87,7 +89,11 @@ tables were written to the simulated gateway only: that firmware 1.21.x accepts
 - A document that the gateway does not deliver is noted in the log, the rest is
   saved. Without the device list there is no backup. Entries without a valid
   device ID are counted there as well.
-- If Home Assistant stops during a backup, no file is left behind. Start it again.
+- If Home Assistant stops during a backup, start it again. After a power cut an
+  unfinished `.part` file can be left; the page never shows it and removes it with a
+  later backup.
+- If the gateway is reloaded or removed in Home Assistant during a backup, the backup
+  ends with an error and is not saved.
 - A gateway that does not answer is named as such. Its devices are not reported
   as missing.
 
