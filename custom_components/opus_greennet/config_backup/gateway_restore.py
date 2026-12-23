@@ -194,6 +194,16 @@ async def async_plan(
     """
     raw_id = str(present["deviceId"])
     plan = DevicePlan(raw_id, saved.name or raw_id)
+    if present.get("operable") is False:
+        # Listed, but its own path still answers 404 until it has been read in.
+        plan.errors.append(
+            tr(
+                "The gateway is still reading in this device. Wait about a "
+                "minute, then check again. If it stays like this, take the "
+                "device over under Settings > System > Repairs."
+            )
+        )
+        return plan
     if saved.eep != (eep := first_eep(present)):
         plan.errors.append(
             tr(

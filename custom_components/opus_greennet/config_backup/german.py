@@ -41,6 +41,11 @@ GERMAN: dict[str, str] = {
     "The gateway is not connected.": "Das Gateway ist nicht verbunden.",
     "Select at least one device.": "Wähle mindestens ein Gerät aus.",
     "A selected device is not in the backup.": "Ein gewähltes Gerät steht nicht in der Sicherung.",
+    "The gateway is still reading in this device. Wait about a minute, then "
+    "check again. If it stays like this, take the device over under Settings > "
+    "System > Repairs.": "Das Gateway liest dieses Gerät noch ein. Warte etwa "
+    "eine Minute und prüfe dann noch einmal. Bleibt es dabei, übernimm das Gerät "
+    "unter Einstellungen > System > Reparaturen.",
     "  missing on the gateway: learn it in first": "  fehlt am Gateway: zuerst anlernen",
     "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückschreiben.",
     (

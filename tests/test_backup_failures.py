@@ -494,6 +494,16 @@ async def test_a_sensor_is_left_to_the_user() -> None:
     coordinator.async_get_device_configuration.assert_not_called()
 
 
+async def test_a_device_that_is_not_ready_yet_is_left_alone() -> None:
+    """The gateway lists it already, but answers 404 when asked for it."""
+    coordinator = _coordinator()
+    now = {**PRESENT, "operable": False, "friendlyId": "Other"}
+    plan = await gateway_restore.async_plan(coordinator, _saved(name="Saved"), now)
+    assert plan.changes == [] and plan.name is None
+    assert "still reading in" in plan.errors[0]
+    coordinator.async_get_device_configuration.assert_not_called()
+
+
 async def test_a_device_without_saved_settings_is_not_asked_for_them() -> None:
     """Nothing to compare means no radio traffic."""
     coordinator = _coordinator()
