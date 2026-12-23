@@ -252,7 +252,7 @@ def test_present_links_stay_exactly_as_they_are() -> None:
     merged, changes, manual = merge_links(present, saved)
     assert merged == [*present, NEW_LINK]
     assert list(changes.values()) == ["FEF00002 (F6-02-01, Wippe A0AI) ergänzen"]
-    assert len(manual) == 1 and "centralOn = True" in str(manual)
+    assert len(manual) == 1 and "centralOn = true" in str(manual)
 
 
 @pytest.mark.parametrize(
