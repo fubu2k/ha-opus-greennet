@@ -729,6 +729,7 @@ async def test_gateway_backup_is_encrypted_and_only_reads(
             "links": 0,
             "present_on": [entry.entry_id],
             "values": {"settings": [], "inbound": [], "outbound": []},
+            "notes": [],
         }
     ]
     assert DEVICE_KEY not in json.dumps(shown)
