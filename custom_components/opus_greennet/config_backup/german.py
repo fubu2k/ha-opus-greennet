@@ -8,6 +8,15 @@ GERMAN: dict[str, str] = {
     "The password needs at least {min_password_length} characters.": "Das Passwort braucht mindestens {min_password_length} Zeichen.",
     "This is not an encrypted gateway backup.": "Das ist keine verschlüsselte Gateway-Sicherung.",
     "Wrong password, or the file is damaged.": "Falsches Passwort, oder die Datei ist beschädigt.",
+    "The file is not valid JSON.": "Die Datei ist kein gültiges JSON.",
+    "The file is not an OPUS backup.": "Die Datei ist keine OPUS-Sicherung.",
+    "The backup comes from a newer version.": "Die Sicherung stammt von einer neueren Version.",
+    "The backup belongs to another integration.": "Die Sicherung gehört zu einer anderen Integration.",
+    "The backup is incomplete ({key}).": "Die Sicherung ist unvollständig ({key}).",
+    "The backup is damaged (categories).": "Die Sicherung ist beschädigt (categories).",
+    "The backup is damaged (configs).": "Die Sicherung ist beschädigt (configs).",
+    "The backup is damaged (blueprints).": "Die Sicherung ist beschädigt (blueprints).",
+    "The backup is damaged (storage_helpers).": "Die Sicherung ist beschädigt (storage_helpers).",
     "The content is not a gateway backup.": "Der Inhalt ist keine Gateway-Sicherung.",
     "The gateway backup is damaged.": "Die Gateway-Sicherung ist beschädigt.",
     "Unknown backup.": "Unbekannte Sicherung.",
@@ -16,6 +25,19 @@ GERMAN: dict[str, str] = {
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
     "Unexpected error, see the Home Assistant log for details.": "Unerwarteter Fehler, Details stehen im Protokoll.",
     "The job was cancelled.": "Der Vorgang wurde abgebrochen.",
+    "No OPUS gateway is set up, there is nothing to back up.": "Es ist kein OPUS-Gateway eingerichtet, es gibt nichts zu sichern.",
+    "Note: {line}": "Hinweis: {line}",
+    "No OPUS gateway is set up.": "Es ist kein OPUS-Gateway eingerichtet.",
+    "Please check first, then restore.": "Bitte zuerst prüfen, dann wiederherstellen.",
+    "The gateway is not connected. Add it again first.": "Das Gateway ist nicht verbunden. Füge es zuerst wieder hinzu.",
+    "The backup was changed since the check. Please check again.": "Die Sicherung wurde seit dem Prüfen geändert. Bitte neu prüfen.",
+    (
+        "Home Assistant has changed since the check. Nothing was written, please "
+        "check again."
+    ): (
+        "Home Assistant hat sich seit dem Prüfen geändert. Es wurde nichts "
+        "geschrieben, bitte neu prüfen."
+    ),
     "The gateway is not connected.": "Das Gateway ist nicht verbunden.",
     "Select at least one device.": "Wähle mindestens ein Gerät aus.",
     "A selected device is not in the backup.": "Ein gewähltes Gerät steht nicht in der Sicherung.",
@@ -42,6 +64,14 @@ GERMAN: dict[str, str] = {
     "  read back and confirmed": "  zurückgelesen und bestätigt",
     "The gateway does not answer: {err}": "Das Gateway antwortet nicht: {err}",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
+    "Automations": "Automationen",
+    "Scripts": "Skripte",
+    "Scenes": "Szenen",
+    "Devices": "Geräte",
+    "Entities": "Entitäten",
+    "Floors": "Etagen",
+    "Areas": "Bereiche",
+    "Helpers": "Helfer",
     "Not a gateway backup.": "Keine Gateway-Sicherung.",
     "Unknown version {version}.": "Unbekannte Version {version}.",
     "/devices: no device list in the answer.": "/devices: keine Geräteliste in der Antwort.",
@@ -124,6 +154,233 @@ GERMAN: dict[str, str] = {
     "  {title} sent": "  {title} gesendet",
     "Settings": "Einstellungen",
     "Links": "Verknüpfungen",
+    "{msg_type}: no answer": "{msg_type}: keine Antwort",
+    "[dry run] would": "[Trockenlauf] würde",
+    "   ERROR: {text}": "   FEHLER: {text}",
+    "\n== Summary": "\n== Zusammenfassung",
+    "   Nothing is changed automatically.": "   Automatisch geändert wird nichts.",
+    "   No change confirmed.": "   Keine Änderung bestätigt.",
+    "   Nothing is missing. Existing items stay, even if they differ.": "   Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.",
+    "   Nothing to do.": "   Nichts zu tun.",
+    "\n   The content of the backup runs:": "\n   Die Inhalte aus der Sicherung führen aus:",
+    "\n   Existing items will then point to other devices or entities:": "\n   Vorhandenes zeigt danach auf andere Geräte oder Entitäten:",
+    "\n   To be done by hand ({count}):": "\n   Von Hand zu erledigen ({count}):",
+    "\n   Errors ({count}):": "\n   Fehler ({count}):",
+    "The options flow ended with {type}": "Optionsfluss endete mit {type}",
+    (
+        "Dashboard '{title}' is defined in YAML. It is backed up but not written "
+        "by a restore."
+    ): (
+        "Dashboard '{title}' ist in YAML definiert. Es wird gesichert, beim "
+        "Restore aber nicht geschrieben."
+    ),
+    "shows the web page {url}": "zeigt die Webseite {url}",
+    "an action from an input (!input)": "eine Aktion aus einer Eingabe (!input)",
+    "{domain}: {type} (device action)": "{domain}: {type} (Geräteaktion)",
+    "an action whose name is only known when it runs": "eine Aktion, deren Name erst beim Ausführen entsteht",
+    "No entries of the integration '{integration}' found.": "Keine Einträge der Integration '{integration}' gefunden.",
+    "address unknown": "Adresse unbekannt",
+    "  Entry '{title}' ({state}), gateway {address}": "  Eintrag '{title}' ({state}), Gateway {address}",
+    (
+        "No gateway ID was found for '{title}'. Matching then uses the full "
+        "unique_id (same gateway only)."
+    ): (
+        "Für '{title}' wurde keine Gateway-ID gefunden. Zuordnung läuft dann über "
+        "die volle unique_id (nur gleiches Gateway)."
+    ),
+    (
+        "{ref} is defined in YAML and is not backed up (it is in "
+        "configuration.yaml or in packages)."
+    ): (
+        "{ref} ist in YAML definiert und wird nicht gesichert (liegt in der "
+        "configuration.yaml bzw. in packages)."
+    ),
+    (
+        "Helpers are not backed up. Automations that use some only work after a "
+        "restore if the helpers still exist."
+    ): (
+        "Helfer sind nicht gesichert. Automationen, die welche nutzen, laufen nach "
+        "dem Wiederherstellen nur, wenn die Helfer noch da sind."
+    ),
+    (
+        "Blueprint {kind}/{path}: content cannot be read (no configuration folder, "
+        "no source). Only the reference is backed up."
+    ): (
+        "Blueprint {kind}/{path}: Inhalt nicht lesbar (kein Konfigurationsordner, "
+        "keine Quelle). Nur der Verweis ist gesichert."
+    ),
+    "The options of helper '{title}' ({domain}) could not be read.": "Optionen von Helfer '{title}' ({domain}) konnten nicht gelesen werden.",
+    "{names} (according to the backup) → {names_2}": "{names} (laut Sicherung) → {names_2}",
+    (
+        "{label}: {entity_id} cannot be renamed to {wanted}, that ID is already "
+        "taken. What is created from the backup uses {entity_id}. Existing "
+        "automations and dashboards stay with {wanted}, please check."
+    ): (
+        "{label}: {entity_id} kann nicht in {wanted} umbenannt werden, die ID ist "
+        "schon vergeben. Was aus der Sicherung angelegt wird, nutzt {entity_id}. "
+        "Vorhandene Automationen und Dashboards bleiben bei {wanted}, bitte prüfen."
+    ),
+    "Entities renamed": "Entitäten umbenannt",
+    "rename {entity_id} to {wanted}": "{entity_id} in {wanted} umbenennen",
+    "Entities adjusted": "Entitäten angepasst",
+    "adjust {entity_id}: {names}": "{entity_id} anpassen: {names}",
+    "Entity options set": "Entitäts-Optionen gesetzt",
+    "{entity_id}: set options '{domain}'": "{entity_id}: Optionen '{domain}' setzen",
+    "Floors, labels, categories, areas": "Etagen, Labels, Kategorien, Bereiche",
+    "Floors created": "Etagen angelegt",
+    "Labels created": "Labels angelegt",
+    "Categories created": "Kategorien angelegt",
+    "Areas created": "Bereiche angelegt",
+    "Areas with a new ID (references are rewritten): ": "Bereiche mit neuer ID (Verweise werden umgeschrieben): ",
+    ("Check templates with area_entities('...') or similar for the new area IDs: "): (
+        "Templates mit area_entities('...') o. ä. auf die neuen Bereichs-IDs prüfen: "
+    ),
+    "create '{name}'": "'{name}' anlegen",
+    "Devices and entities of {integration}": "Geräte und Entitäten von {integration}",
+    (
+        " Home Assistant found a gateway at {names}: Settings > Devices & services "
+        "> Discovered."
+    ): (
+        " Home Assistant hat ein Gateway unter {names} gefunden: Einstellungen > "
+        "Geräte & Dienste > Entdeckt."
+    ),
+    " Address according to the backup: {names}.": " Adresse laut Sicherung: {names}.",
+    (
+        "There is no entry of {integration}. Add the gateway first, then repeat "
+        "the restore.{hint}"
+    ): (
+        "Kein Eintrag von {integration} vorhanden. Erst das Gateway hinzufügen, "
+        "dann den Restore wiederholen.{hint}"
+    ),
+    "Target: '{title}' ({state})": "Ziel: '{title}' ({state})",
+    (
+        "Gateway '{title}' is not set up. Its devices are left out. Add the "
+        "gateway and restore again."
+    ): (
+        "Gateway '{title}' ist nicht eingerichtet. Seine Geräte werden "
+        "ausgelassen. Gateway hinzufügen und noch einmal wiederherstellen."
+    ),
+    "Device '{name_by_user}' is missing on the gateway (not learned in?).": "Gerät '{name_by_user}' fehlt am Gateway (nicht angelernt?).",
+    "Devices adjusted": "Geräte angepasst",
+    "adjust device '{name_by_user}': {names}": "Gerät '{name_by_user}' anpassen: {names}",
+    "Entity": "Entität",
+    "{count} of {count_2} entities matched, {value} of {count_3} devices.": "{count} von {count_2} Entitäten zugeordnet, {value} von {count_3} Geräten.",
+    (
+        "{missing_entities} saved entities do not exist in the target (devices are "
+        "missing or have other functions)."
+    ): (
+        "{missing_entities} gesicherte Entitäten gibt es am Ziel nicht (Geräte "
+        "fehlen oder Funktionen sind anders)."
+    ),
+    "{label} now runs at {host}, the backup has {host_2}.": "{label} läuft jetzt unter {host}, gesichert war {host_2}.",
+    "Gateway settings applied": "Gateway-Einstellungen gesetzt",
+    (
+        "{label}: '{key}' was on in the backup. Please confirm that yourself in "
+        "the options of the entry."
+    ): (
+        "{label}: '{key}' war in der Sicherung eingeschaltet. Das bestätigst du "
+        "bitte selbst in den Optionen des Eintrags."
+    ),
+    "{label}: options {names}": "{label}: Optionen {names}",
+    "{label}: options cannot be changed (HTTP {status})": "{label}: Optionen nicht änderbar (HTTP {status})",
+    "{label}: options: HTTP {status}: {result}": "{label}: Optionen: HTTP {status}: {result}",
+    "{label}: the options have several steps, please set them yourself.": "{label}: Die Optionen haben mehrere Schritte, bitte selbst setzen.",
+    "{label}: options not accepted ({type})": "{label}: Optionen nicht übernommen ({type})",
+    "Helpers (input_*, counters, timers, schedules)": "Helfer (input_*, Zähler, Timer, Zeitpläne)",
+    "{domain} not available: {err}": "{domain} nicht verfügbar: {err}",
+    "Helpers updated": "Helfer aktualisiert",
+    "set {entity_id} back to the backup": "{entity_id} auf Stand der Sicherung bringen",
+    "Helper": "Helfer",
+    "{entity_id} already exists (YAML?), not created.": "{entity_id} existiert schon (YAML?), nicht angelegt.",
+    "Helpers created": "Helfer angelegt",
+    "create {entity_id} ('{name}')": "{entity_id} anlegen ('{name}')",
+    "Leftovers of deleted helpers removed": "Reste gelöschter Helfer entfernt",
+    "remove {entity_id} (its helper is gone)": "{entity_id} entfernen (der Helfer dazu fehlt)",
+    "Helpers skipped, integrations cannot be read: {err}": "Helfer übersprungen, Integrationen unlesbar: {err}",
+    (
+        "Helper '{title}' skipped: the integration '{domain}' is not a helper in "
+        "this Home Assistant or is not installed."
+    ): (
+        "Helfer '{title}' übersprungen: Die Integration '{domain}' ist in diesem "
+        "Home Assistant kein Helfer oder nicht installiert."
+    ),
+    "Helpers (switch as X, groups, templates, ...)": "Helfer (Schalter als X, Gruppen, Templates, ...)",
+    "Helper '{title}' ({domain})": "Helfer '{title}' ({domain})",
+    "{label}: the options are missing in the backup, create it by hand.": "{label}: Optionen fehlen in der Sicherung, von Hand anlegen.",
+    "{label}: {source} is still missing, helper not created.": "{label}: {source} fehlt noch, Helfer nicht angelegt.",
+    "create {label}": "{label} anlegen",
+    " for {entity_id}": " für {entity_id}",
+    "{label}: title not set ({err})": "{label}: Titel nicht gesetzt ({err})",
+    "{label}: the options could not be compared, please check yourself.": "{label}: Optionen ließen sich nicht vergleichen, bitte selbst prüfen.",
+    "{label}: the flow does not start (HTTP {status}: {result})": "{label}: Flow startet nicht (HTTP {status}: {result})",
+    "{label}: aborted ({reason})": "{label}: abgebrochen ({reason})",
+    "{label}: type '{helper_type}' is not in the menu {choices}": "{label}: Typ '{helper_type}' nicht im Menü {choices}",
+    "{label}: refused {errors}": "{label}: abgelehnt {errors}",
+    "{label}: values are missing for {missing}": "{label}: Werte fehlen für {missing}",
+    "{label}: unexpected answer {kind}": "{label}: unerwartete Antwort {kind}",
+    "{label}: the flow does not end": "{label}: Flow endet nicht",
+    "Scripts, scenes, automations": "Skripte, Szenen, Automationen",
+    "{entity_domain} (scene)": "{entity_domain} (Szene)",
+    "Dashboards cannot be read: {err}": "Dashboards nicht lesbar: {err}",
+    "{label} is YAML, please copy it by hand.": "{label} ist YAML, bitte von Hand übernehmen.",
+    "Dashboards created": "Dashboards angelegt",
+    "{label}: cannot be read ({err})": "{label}: nicht lesbar ({err})",
+    ('{label} differs from the backup. "Overwrite" brings the saved version back.'): (
+        "{label} weicht von der Sicherung ab. Mit 'Überschreiben' wird die "
+        "gesicherte Fassung eingespielt."
+    ),
+    "Dashboards written": "Dashboards geschrieben",
+    (
+        "{kept_ids} devices or entities of the backup still exist under their old "
+        "internal ID. Automations and dashboards keep pointing there."
+    ): (
+        "{kept_ids} Geräte oder Entitäten aus der Sicherung sind noch unter ihrer "
+        "alten internen ID vorhanden. Automationen und Dashboards zeigen weiter "
+        "dorthin."
+    ),
+    "References repaired": "Verweise repariert",
+    "{kind} '{name}': replace old device and entity IDs": "{kind} '{name}': alte Geräte-/Entitäts-IDs ersetzen",
+    "{label} skipped: the path leaves the folder.": "{label} übersprungen: Der Pfad verlässt den Ordner.",
+    (
+        "{label} is missing and its content is not in the backup. Import it by "
+        "hand, otherwise automations that use it stay empty."
+    ): (
+        "{label} fehlt und der Inhalt ist nicht in der Sicherung. Von Hand "
+        "importieren, sonst bleiben Automationen damit leer."
+    ),
+    " Source according to the backup: {source}": " Quelle laut Sicherung: {source}",
+    "Blueprints created": "Blueprints angelegt",
+    "blueprint only searched roughly, please have a look": "Blueprint nur grob durchsucht, bitte ansehen",
+    (
+        "{label} skipped: it reads more files, secrets or environment variables "
+        "with {names}. Please have a look and create it by hand."
+    ): (
+        "{label} übersprungen: Er liest mit {names} weitere Dateien, Geheimnisse "
+        "oder Umgebungsvariablen. Bitte ansehen und von Hand anlegen."
+    ),
+    (
+        "{label} exists but could not be compared with the backup. Please check "
+        "yourself."
+    ): (
+        "{label} ist vorhanden, ließ sich aber nicht mit der Sicherung "
+        "vergleichen. Bitte selbst prüfen."
+    ),
+    "Blueprints overwritten": "Blueprints überschrieben",
+    "overwrite {label} (comments in the YAML get lost)": "{label} überschreiben (Kommentare im YAML gehen verloren)",
+    "Backup of {created_at} (HA {ha_version}), target HA {ha_version_2}": "Sicherung vom {created_at} (HA {ha_version}), Ziel HA {ha_version_2}",
+    "Note from the backup: {line}": "Hinweis aus der Sicherung: {line}",
+    "Helpers (input_*)": "Helfer (input_*)",
+    "Automations, scripts, scenes": "Automationen, Skripte, Szenen",
+    "~ Gateway replaced: {prefix} -> {prefix_2}": "~ Gateway getauscht: {prefix} -> {prefix_2}",
+    "Backup of {created_at} (HA {ha_version}) against now (HA {ha_version_2})": (
+        "Sicherung vom {created_at} (HA {ha_version}) gegen jetzt (HA {ha_version_2})"
+    ),
+    "\n   This was a dry run. Nothing was changed.": "\n   Das war ein Trockenlauf. Geändert wurde nichts.",
+    "Overview": "Übersicht",
+    "overwrite {label}": "{label} überschreiben",
+    "Automations/scripts/scenes written": "Automationen/Skripte/Szenen geschrieben",
+    "write {label}": "{label} schreiben",
+    "repair references in {label}": "{label} Verweise reparieren",
     "Timer": "Timer",
     "Routing": "Routing",
     "LED channel": "LED-Kanal",

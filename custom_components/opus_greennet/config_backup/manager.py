@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+from argparse import Namespace
 from collections.abc import Awaitable, Callable
 from contextvars import copy_context
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -14,15 +17,22 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
+import probatio as vol
+import yaml  # type: ignore[import-untyped]
+from homeassistant.auth.models import User
+from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.yaml import Input
 
 from ..api import OpusApiError
 from ..const import DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
 from ..write_access import setting_writes_allowed
-from . import gateway_engine, gateway_restore
+from . import gateway_engine, gateway_restore, ha_engine
+from .client import InternalClient
 from .saved_device import (
     SavedDevice,
     async_present_devices,
@@ -36,12 +46,14 @@ from .store import (
     BackupStore,
     encrypt,
     parse_gateway_backup,
+    parse_ha_backup,
 )
 from .texts import LANGUAGE, tr
 
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LINES = 10_000
+MAX_BLUEPRINT_PARTS = 10_000
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
@@ -63,6 +75,20 @@ type GatewayCheck = tuple[
     list[str],  # chosen devices that are missing on the gateway
     str,  # language of the texts in the plans
 ]
+
+
+@dataclass(frozen=True)
+class RestoreCheck:
+    """What a check covered and what it showed."""
+
+    job_id: str
+    user_id: str
+    backup_id: str
+    overwrite: bool
+    digest: str
+    time: float
+    plan: tuple[Any, ...]
+    language: str
 
 
 class JobError(Exception):
@@ -94,6 +120,64 @@ class _GatewayReader:
             raise gateway_engine.GatewayError(f"{path}: {err}") from err
 
 
+class _BlueprintLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
+    """Reads a blueprint without following it.
+
+    Home Assistant's own loader opens the files that ``!include`` or
+    ``!secret`` name, and a blueprint can come from a backup file.
+    """
+
+
+def _input(loader: Any, node: Any) -> Input:
+    return Input(loader.construct_scalar(node))
+
+
+def _unread(_: Any, suffix: str, node: Any) -> ha_engine.UnreadTag:
+    # Lists and mappings may nest themselves many times over: name them only.
+    value = node.value if isinstance(node.value, str) else "…"
+    return ha_engine.UnreadTag(f"!{suffix}", value)
+
+
+_BlueprintLoader.add_constructor("!input", _input)
+_BlueprintLoader.add_multi_constructor("!", _unread)
+
+
+def _load_yaml(text: str) -> Any:
+    """Parse the YAML of a blueprint, or return None."""
+    try:
+        return yaml.load(text, Loader=_BlueprintLoader)  # noqa: S506
+    except yaml.YAMLError, ValueError, RecursionError:
+        return None
+
+
+def _is_small(data: Any) -> bool:
+    """Whether data stays small when repeated objects are written out."""
+    left = [data]
+    for _ in range(MAX_BLUEPRINT_PARTS):
+        if not left:
+            return True
+        item = left.pop()
+        if isinstance(item, dict):
+            left.extend(item.values())
+        elif isinstance(item, list):
+            left.extend(item)
+    return False
+
+
+def _load_blueprint(text: str) -> Any:
+    """Parse a blueprint for a comparison, with all defaults filled in.
+
+    Home Assistant before 2026.12 writes them into the file when it saves one.
+    """
+    data = _load_yaml(text)
+    if not isinstance(data, dict) or not _is_small(data.get("blueprint")):
+        return data
+    try:
+        return BLUEPRINT_SCHEMA(data)
+    except vol.Invalid, HomeAssistantError:
+        return data
+
+
 class BackupManager:
     """Everything the page can do."""
 
@@ -105,6 +189,7 @@ class BackupManager:
         self._task: asyncio.Task[None] | None = None
         self._listeners: set[Callable[[], None]] = set()
         self._notify_handle: asyncio.TimerHandle | None = None
+        self._checked: RestoreCheck | None = None
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
 
@@ -211,6 +296,7 @@ class BackupManager:
         except (
             JobError,
             BackupFileError,
+            ha_engine.HAError,
             gateway_engine.GatewayError,
         ) as err:
             job["error"] = str(err)
@@ -226,6 +312,166 @@ class BackupManager:
                 job["state"] = "failed"
                 job["error"] = tr("The job was cancelled.")
             self._notify_soon()
+
+    async def _async_engine[T](self, say: Say, work: Callable[[], Awaitable[T]]) -> T:
+        """Run engine code in a worker thread with its own event loop.
+
+        The engine compares every entity with every automation; on Home
+        Assistant's own loop that would hold up everything else.
+        """
+        loop = self.hass.loop
+
+        async def run() -> T:
+            ha_engine.OUTPUT.set(lambda text: _hand_over(loop, say, text))
+            return await work()
+
+        return await self.async_executor(lambda: asyncio.run(run()))
+
+    async def _async_load(self, backup_id: str) -> tuple[dict[str, Any], str]:
+        def load() -> tuple[dict[str, Any], str]:
+            data = self.store.read(backup_id)
+            return parse_ha_backup(data), hashlib.sha256(data).hexdigest()
+
+        return await self.async_executor(load)
+
+    def _engine_args(self, **values: Any) -> Namespace:
+        return Namespace(
+            integration=DOMAIN,
+            config_dir=self.hass.config.config_dir,
+            load_yaml=_load_yaml,
+            load_blueprint=_load_blueprint,
+            **values,
+        )
+
+    @callback
+    def async_create(
+        self, user: User, *, everything: bool, skip: list[str] | None = None
+    ) -> str:
+        """Back up what Home Assistant keeps around the gateways."""
+        client: Any = InternalClient(self.hass, user)
+
+        async def work(say: Say) -> JobResult:
+            backup = await self._async_engine(
+                say,
+                lambda: ha_engine.build_backup(
+                    client, self._engine_args(everything=everything, skip=skip or [])
+                ),
+            )
+            if backup is None:
+                raise JobError(
+                    tr("No OPUS gateway is set up, there is nothing to back up.")
+                )
+
+            def save() -> str:
+                data = json.dumps(backup, ensure_ascii=False, indent=1).encode()
+                return self.store.write("ha", data)
+
+            backup_id = await self.async_executor(save)
+            for line in backup["warnings"]:
+                say(tr("Note: {line}", line=line))
+            return {"backup_id": backup_id, "warnings": backup["warnings"]}
+
+        return self._start("create", work)
+
+    @callback
+    def async_compare(self, user: User, backup_id: str) -> str:
+        """Compare a backup with the current state; changes nothing."""
+        client: Any = InternalClient(self.hass, user)
+
+        async def work(say: Say) -> JobResult:
+            saved, _ = await self._async_load(backup_id)
+            result = await self._async_engine(
+                say,
+                lambda: ha_engine.compare_backup(client, saved, self._engine_args()),
+            )
+            if result is None:
+                raise JobError(tr("No OPUS gateway is set up."))
+            return {"sections": result.sections}
+
+        return self._start("compare", work, backup_id)
+
+    @callback
+    def async_restore(
+        self,
+        user: User,
+        backup_id: str,
+        *,
+        apply: bool,
+        overwrite: bool,
+        check_id: str | None = None,
+    ) -> str:
+        """Check (dry run) or run a restore.
+
+        A restore only runs right after the check it names, by the same user
+        and with the same file and options. The check is repeated first: if it
+        shows anything else now, nothing is changed.
+        """
+        client: Any = InternalClient(self.hass, user)
+        checked = self._checked
+        if apply and (
+            checked is None
+            or (checked.job_id, checked.user_id, checked.backup_id, checked.overwrite)
+            != (check_id, user.id, backup_id, overwrite)
+            or monotonic() - checked.time > CHECK_SECONDS
+        ):
+            raise JobError(tr("Please check first, then restore."))
+        if apply and not any(gateway["loaded"] for gateway in self.gateways()):
+            raise JobError(tr("The gateway is not connected. Add it again first."))
+
+        async def work(say: Say) -> JobResult:
+            self._checked = None
+            if apply and checked is not None:
+                # The plans are compared as text: keep the language of the check.
+                LANGUAGE.set(checked.language)
+            saved, digest = await self._async_load(backup_id)
+
+            async def run(apply: bool, say: Say) -> ha_engine.Report:
+                restorer = ha_engine.Restorer(
+                    client,
+                    saved,
+                    self._engine_args(apply=apply, overwrite=overwrite),
+                )
+                await self._async_engine(say, restorer.run)
+                return restorer.report
+
+            if apply:
+                if checked is None or checked.digest != digest:
+                    raise JobError(
+                        tr(
+                            "The backup was changed since the check. Please "
+                            "check again."
+                        )
+                    )
+                if (await run(False, lambda _: None)).plan != checked.plan:
+                    raise JobError(
+                        tr(
+                            "Home Assistant has changed since the check. "
+                            "Nothing was written, please check again."
+                        )
+                    )
+            report = await run(apply, say)
+            if not apply:
+                assert self.job is not None
+                self._checked = RestoreCheck(
+                    job_id=self.job["id"],
+                    user_id=user.id,
+                    backup_id=backup_id,
+                    overwrite=overwrite,
+                    digest=digest,
+                    time=monotonic(),
+                    plan=report.plan,
+                    language=LANGUAGE.get(),
+                )
+            return {
+                "counts": report.counts,
+                "manual": report.manual,
+                "errors": report.errors,
+                "actions": sorted(report.actions),
+                "references": report.references,
+                "overwrite": overwrite,
+            }
+
+        return self._start("restore" if apply else "check", work, backup_id)
 
     @callback
     def async_gateway_create(self, entry_id: str, password: str, *, radio: bool) -> str:
@@ -246,7 +492,7 @@ class BackupManager:
 
             def save() -> str:
                 data = json.dumps(backup, ensure_ascii=False).encode()
-                return self.store.write(encrypt(data, password))
+                return self.store.write("gateway", encrypt(data, password))
 
             backup_id = await self.async_executor(save)
             summary = gateway_engine.summary(backup)
@@ -421,6 +667,11 @@ class BackupManager:
 
     # -- direct answers --------------------------------------------------------
 
+    async def async_show(self, backup_id: str) -> dict[str, Any]:
+        """Return the names of what a Home Assistant backup holds."""
+        saved, _ = await self._async_load(backup_id)
+        return {"contents": _contents(saved), "skipped": saved.get("skipped") or []}
+
     async def async_gateway_show(self, backup_id: str, password: str) -> dict[str, Any]:
         """Open a gateway backup and list its devices.
 
@@ -474,3 +725,51 @@ class BackupManager:
     async def async_import(self, data: bytes) -> str:
         """Store an uploaded backup file."""
         return await self.async_executor(self.store.import_file, data)
+
+
+def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
+    """Name everything in a Home Assistant backup, by kind."""
+
+    def names(key: str, *fields: str) -> list[str]:
+        found = []
+        for item in backup.get(key) or []:
+            values = (item.get(name) for name in fields)
+            found.append(str(next((v for v in values if v), "?")))
+        return sorted(found, key=str.casefold)
+
+    configs = [
+        {**c, "name": c["config"].get("alias") or c["config"].get("name")}
+        for c in backup.get("configs") or []
+    ]
+    kinds = {
+        "automation": tr("Automations"),
+        "script": tr("Scripts"),
+        "scene": tr("Scenes"),
+    }
+    result = {
+        "Gateways": names("gateways", "title"),
+        tr("Devices"): names("devices", "name_by_user", "name"),
+        tr("Entities"): names("entities", "entity_id"),
+        tr("Floors"): names("floors", "name"),
+        tr("Areas"): names("areas", "name"),
+        "Labels": names("labels", "name"),
+        tr("Helpers"): names("entry_helpers", "title")
+        + names("storage_helpers", "entity_id"),
+        **{
+            title: sorted(
+                str(c["name"] or c["entity_id"]) for c in configs if c["kind"] == kind
+            )
+            for kind, title in kinds.items()
+        },
+        "Blueprints": names("blueprints", "path"),
+        "Dashboards": [
+            d.get("title") or d.get("url_path") or tr("Overview")
+            for d in backup.get("dashboards") or []
+        ],
+    }
+    return {title: items for title, items in result.items() if items}
+
+
+def _hand_over(loop: asyncio.AbstractEventLoop, say: Say, text: str) -> None:
+    """Pass one piece of output from the worker thread to Home Assistant."""
+    loop.call_soon_threadsafe(say, text)
