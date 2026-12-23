@@ -37,12 +37,22 @@ pages. Read that list before you restore a
 file you did not create yourself. It is a list of names to look at, not a
 security check.
 
-Without **Overwrite what exists**, whatever is still there keeps its content. With it,
-these are set back as well: helpers with their titles and options, blueprints,
-dashboards, floors, areas, labels and categories. Options of an entity that were set
-after the backup are removed.
+Without **Overwrite what exists**, whatever is still there keeps its content, and the
+check names helpers and automations that differ. Entities and devices are the
+exception: their names, entity IDs, areas, labels and aliases are always set back.
+With it, these are set back as well: helpers with their titles and options,
+blueprints, dashboards, floors, areas with their sensors, labels, categories and
+whether an automation is on or off. Options of an entity that were set after the
+backup are removed.
 
-- An automation that was off in the backup is switched off again after it was created.
+- A new automation is on or off as in the backup. One that was off is never on in
+  between, even if the restore stops halfway.
+- If a restore is interrupted, run **Check** and **Restore** again. What is missing is
+  created. A helper that did not get all its options is named by the check, and
+  **Overwrite what exists** sets them.
+- What only looks like a saved item is not taken for it. If there is a helper with the
+  same title and other options, or another area was given the saved name, the check
+  leaves it to you.
 - If an entity ID is taken by something else, the helper gets another one and the
   check says so.
 - A helper that keeps its settings where Home Assistant shows them nowhere, such as
@@ -51,8 +61,8 @@ after the backup are removed.
   edit are not backed up. The backup names those it knows about.
 - With more than one gateway, a new one counts as the replacement only if it has at
   least one of the saved devices. Learn in a device first.
-- The temperature and humidity sensors of an area that still exists are neither
-  compared nor set back.
+- The temperature and humidity sensors of an area are not compared. An existing area
+  without them gets them back.
 
 After a gateway was added again, its devices have new internal IDs. Existing
 automations and dashboards that still name an ID that is gone are pointed to the

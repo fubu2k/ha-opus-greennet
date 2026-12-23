@@ -247,7 +247,7 @@ async def test_an_automation_that_was_off_stays_off(home: _Home) -> None:
     await call("automation", "turn_off", target, blocking=True)
     backup_id, _ = await _backup(home)
     records = {c["key"]: c.get("enabled") for c in _saved(home, backup_id)["configs"]}
-    assert records["1701"] is False and records["1702"] is None
+    assert records["1701"] is False and records["1702"] is True
     await home.rest("DELETE", "automation/config/1701")
     await home.hass.async_block_till_done()
     registry.deleted_entities.clear()

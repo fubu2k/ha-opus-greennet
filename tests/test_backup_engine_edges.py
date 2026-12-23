@@ -1746,8 +1746,10 @@ def test_a_helper_is_known_by_title_only_if_it_does_the_same() -> None:
         entries=[_entry("new")],
     )
     assert restorer.helper_entry(helper) == "new"
-    restorer.present_options["new"] = {"entity_ids": ["sensor.one", "sensor.two"]}
+    restorer.present_options["new"] = {"name": "Old", "entity_ids": ["sensor.one"]}
     assert restorer.helper_entry(helper) == "new"
+    restorer.present_options["new"] = {"entity_ids": ["sensor.one", "sensor.two"]}
+    assert restorer.helper_entry(helper) is None
     restorer.present_options["new"] = {"entity_ids": ["sensor.two"]}
     assert restorer.helper_entry(helper) is None
     restorer.present_options.clear()
@@ -1836,3 +1838,106 @@ async def test_a_name_is_set_back_too() -> None:
     assert home.sent_to("config/floor_registry/update") == [
         {"floor_id": "f", "name": "Attic"}
     ]
+
+
+async def test_swapped_names_that_cannot_be_swapped_are_reported() -> None:
+    """Home Assistant refuses the first step, so both keep what they have."""
+
+    def label(key: str, name: str) -> dict[str, Any]:
+        return {"label_id": key, "name": name, "icon": None}
+
+    home = _Home({"config/label_registry/update": DEAD})
+    taken = label("c", "A (…)")
+    restorer = _restorer(
+        home,
+        {"labels": [label("a", "A"), label("b", "B")]},
+        overwrite=True,
+        labels=[label("a", "B"), label("b", "A"), taken],
+    )
+    await restorer.restore_structure()
+    assert restorer.report.counts == {}
+    assert "'A (…)…'" in restorer.report.errors[0]
+    assert len(restorer.report.manual) == 2
+
+
+async def test_a_later_step_without_saved_values_is_left_to_the_user() -> None:
+    """Nothing is made up for a field the backup knows nothing about."""
+    start = 200, {"flow_id": "1", "data_schema": [{"name": "a"}]}
+    schema = [{"name": "size", "required": True}]
+    step = 200, {"type": "form", "data_schema": schema}
+    home = _Home(rest={("POST", OPTIONS): start, ("POST", f"{OPTIONS}/1"): step})
+    restorer = _restorer(home)
+    await restorer.submit_options("e", {"a": 1}, {"a": 2}, "X", "Y", {"a": 2})
+    assert restorer.report.counts == {}
+    assert "several steps" in restorer.report.manual[0]
+    assert len(home.sent_to(f"POST {OPTIONS}/1")) == 1
+
+
+async def test_options_without_an_end_are_given_up() -> None:
+    """A dialog that shows the same form again and again."""
+    start = 200, {"flow_id": "1", "data_schema": []}
+    step = 200, {"type": "form", "data_schema": []}
+    home = _Home(rest={("POST", OPTIONS): start, ("POST", f"{OPTIONS}/1"): step})
+    restorer = _restorer(home)
+    await restorer.submit_options("e", {"a": 1}, {"a": 2}, "X", "Y", {"a": 2})
+    assert restorer.report.counts == {}
+    assert "several steps" in restorer.report.manual[0]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_a_new_automation_that_cannot_be_finished_is_an_error(
+    enabled: bool,
+) -> None:
+    """It says so instead of leaving a half finished one behind silently."""
+    path = "/api/config/automation/config/1"
+    answers = iter([(200, None), (500, "full")])
+    home = _Home(
+        {
+            "call_service": DEAD if enabled else None,
+            "config/entity_registry/list": [
+                _entity("automation.a", platform="automation", unique_id="1")
+            ],
+        },
+        {("POST", path): lambda _: next(answers)},
+    )
+    record = {
+        "entity_id": "automation.a",
+        "kind": "automation",
+        "key": "1",
+        "config": {"alias": "A"},
+        "enabled": enabled,
+    }
+    restorer = _restorer(home, {"configs": [record]})
+    await restorer.restore_configs()
+    (error,) = restorer.report.errors
+    assert ("could not be turned on" if enabled else "HTTP 500: full") in error
+
+
+@pytest.mark.parametrize("answer", [None, DEAD])
+async def test_a_name_wanted_twice_does_not_go_on_forever(answer: Any) -> None:
+    """Only a damaged backup has it; two others hold each other's names."""
+    saved = [("c", "A"), ("a", "A"), ("b", "B")]
+    present = [("c", "C"), ("a", "B"), ("b", "A")]
+    home = _Home({"config/label_registry/update": answer})
+    restorer = _restorer(
+        home,
+        {"labels": [{"label_id": key, "name": name} for key, name in saved]},
+        overwrite=True,
+        labels=[{"label_id": key, "name": name} for key, name in present],
+    )
+    await restorer.restore_structure()
+    assert "cannot get its name 'A' back" in restorer.report.manual[0]
+    assert len(home.sent) <= 5
+
+
+async def test_a_refused_new_name_is_an_error() -> None:
+    """The name counts as taken by nobody else."""
+    home = _Home({"config/label_registry/update": DEAD})
+    restorer = _restorer(
+        home,
+        {"labels": [{"label_id": "a", "name": "A"}]},
+        overwrite=True,
+        labels=[{"label_id": "a", "name": "B"}],
+    )
+    await restorer.restore_structure()
+    assert len(restorer.report.errors) == 1 and restorer.report.manual == []

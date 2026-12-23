@@ -137,7 +137,7 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
         for items in categories.values()
     ):
         raise BackupFileError(tr("The backup is damaged (categories)."))
-    for key in ("skipped", "warnings"):
+    for key in ("skipped", "warnings", "present_helpers"):
         value = backup.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             raise BackupFileError(tr("The backup is incomplete ({key}).", key=key))

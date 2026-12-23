@@ -244,3 +244,54 @@ async def test_a_replacement_gateway_can_be_written_to(
         assert _writes(gateway) == []
     finally:
         await new.stop()
+
+
+async def test_the_action_for_settings_waits_for_the_restore(
+    hass: HomeAssistant, gateway: FakeGateway, checked: Checked
+) -> None:
+    """A value that an automation sets meanwhile is the newer one."""
+    manager, _, check_id = checked
+    (entry,) = hass.config_entries.async_entries("opus_greennet")
+    row = {"key": TRAVEL_TIME, "value": 40.0}
+    calls: list[asyncio.Task[Any]] = []
+
+    async def call(method: str, path: str, body: Any) -> None:
+        if method == "POST" and path == PATH and not calls:
+            calls.append(
+                hass.async_create_task(
+                    hass.services.async_call(
+                        "opus_greennet",
+                        "set_device_configuration",
+                        {
+                            "config_entry_id": entry.entry_id,
+                            "device_id": DEVICE,
+                            "configuration": {"configuration": {"parameters": [row]}},
+                        },
+                        blocking=True,
+                    )
+                )
+            )
+            await asyncio.sleep(0.05)
+
+    gateway.on_request = call
+    result = await _restore(manager, check_id)
+    await calls[0]
+    assert not result["errors"] and len(result["changes"]) == 3
+    values = [
+        body["configuration"]["parameters"][0]["value"]
+        for body in gateway.requests_to("PUT", f"{PATH}/configuration")
+    ]
+    assert values == [25.5, 40.0]
+
+
+async def test_a_renamed_linked_device_does_not_stop_the_restore(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The gateway can note its name at the link; the link is still the same."""
+    manager, _, check_id = checked
+    tables = gateway.devices[0]["linkTables"]
+    tables["inbound"][0] = {**tables["inbound"][0], "friendlyId": "New name"}
+    result = await _restore(manager, check_id)
+    assert not result["errors"] and len(result["changes"]) == 3
+    (body,) = gateway.requests_to("PUT", f"{PATH}/linkTables")
+    assert "New name" in str(body)

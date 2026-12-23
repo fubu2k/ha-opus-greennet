@@ -649,7 +649,7 @@ class BackupManager:
             for line in result["errors"]:
                 say(f"  {line}")
             return result
-        errors = await gateway_restore.async_apply(coordinator, plan, say)
+        errors = await gateway_restore.async_apply(coordinator, now, say)
         after = await self._async_replan(coordinator, device, plan, plan.parameters)
         if after.errors:
             # Sent is not the same as arrived: claim nothing.
