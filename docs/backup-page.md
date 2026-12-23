@@ -48,7 +48,7 @@ administrator.
   incomplete. For a backup without radio reads it only says whether
   the gateway delivered everything.
   The log names devices and rooms as in Home Assistant, and as on the gateway where
-  Home Assistant does not know them. In an opened backup the saved name and room come
+  Home Assistant does not know them. A different name on the gateway is added. In an opened backup the saved name and room come
   first, other ones in Home Assistant are shown beside them.
   After four failed reads in a row the page waits 10 seconds and checks that the
   gateway still answers. If the gateway leaves a read without any answer for 45
