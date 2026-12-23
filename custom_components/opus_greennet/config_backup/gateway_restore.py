@@ -35,6 +35,7 @@ from .saved_device import (
     name_text,
     parameter_name,
     parameter_values,
+    value_text,
 )
 from .texts import tr
 
@@ -383,18 +384,20 @@ async def _plan_parameters(
                 "{name} = {value}: the device has settings for each channel, "
                 "please set it by hand.",
                 name=name,
-                value=value,
+                value=value_text(value),
             )
         elif key not in current or not allowed:
             plan.manual[f"parameter {key}"] = tr(
                 "{name} = {value}: the device does not accept this, "
                 "please check by hand.",
                 name=name,
-                value=value,
+                value=value_text(value),
             )
         elif not _same(current[key], value, step):
             plan.parameters[key] = value
-            plan.changes[f"parameter {key}"] = f"{name}: {current[key]} → {value}"
+            plan.changes[f"parameter {key}"] = (
+                f"{name}: {value_text(current[key])} → {value_text(value)}"
+            )
     _leave_out_conflicts(saved, plan, current)
 
 
@@ -436,7 +439,7 @@ def _leave_out_conflicts(
                     "{name} = {value}: does not go together with {other}, "
                     "please set both by hand.",
                     name=parameter_name(key),
-                    value=value,
+                    value=value_text(value),
                     other=parameter_name(other),
                 )
 
