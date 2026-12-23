@@ -17,6 +17,30 @@ GERMAN: dict[str, str] = {
     "Unexpected error, see the Home Assistant log for details.": "Unerwarteter Fehler, Details stehen im Protokoll.",
     "The job was cancelled.": "Der Vorgang wurde abgebrochen.",
     "The gateway is not connected.": "Das Gateway ist nicht verbunden.",
+    "Select at least one device.": "Wähle mindestens ein Gerät aus.",
+    "A selected device is not in the backup.": "Ein gewähltes Gerät steht nicht in der Sicherung.",
+    "  missing on the gateway: learn it in first": "  fehlt am Gateway: zuerst anlernen",
+    "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückschreiben.",
+    (
+        "Write access to devices is off. Turn it on under Settings > Devices & "
+        "services > Opus GreenNet Bridge > Configure."
+    ): (
+        "Der Schreibzugriff auf Geräte ist aus. Schalte ihn unter Einstellungen > "
+        "Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren ein."
+    ),
+    "Not reachable.": "Nicht erreichbar.",
+    "Changed since the check.": "Hat sich seit dem Prüfen geändert.",
+    "{reason} Nothing was written, please check again.": "{reason} Es wurde nichts geschrieben, bitte neu prüfen.",
+    (
+        "The device could not be read afterwards. Possibly only a part has "
+        "arrived. Please check again."
+    ): (
+        "Das Gerät ließ sich danach nicht auslesen. Es kann sein, dass nur ein "
+        "Teil angekommen ist. Bitte neu prüfen."
+    ),
+    "Not accepted: {c}": "Nicht übernommen: {c}",
+    "  read back and confirmed": "  zurückgelesen und bestätigt",
+    "The gateway does not answer: {err}": "Das Gateway antwortet nicht: {err}",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
     "Not a gateway backup.": "Keine Gateway-Sicherung.",
     "Unknown version {version}.": "Unbekannte Version {version}.",
@@ -65,6 +89,41 @@ GERMAN: dict[str, str] = {
     "Repeater: {state}": "Repeater: {state}",
     "channel {channel}": "Kanal {channel}",
     "rocker {value}": "Wippe {value}",
+    "{deviceid} has unknown details, please link it by hand.": "{deviceid} enthält unbekannte Angaben, bitte von Hand verknüpfen.",
+    "{describe_link} is already linked with other values, please check by hand.": (
+        "{describe_link} ist schon mit anderen Werten verknüpft, bitte von Hand prüfen."
+    ),
+    "{describe_link}: add": "{describe_link} ergänzen",
+    (
+        "The device is learned in with another profile ({eep}) than in the backup "
+        "({eep_2}). Nothing is written."
+    ): (
+        "Das Gerät ist mit einem anderen Profil angelernt ({eep}) als in der "
+        "Sicherung ({eep_2}). Es wird nichts geschrieben."
+    ),
+    (
+        "Set the room “{location}” in the gateway by hand, the gateway does not "
+        "accept it here."
+    ): (
+        "Raum „{location}“ im Gateway von Hand setzen, das Gateway nimmt ihn hier "
+        "nicht an."
+    ),
+    (
+        "Check the settings of this sensor by hand: it sleeps most of the time and "
+        "cannot be reached reliably over the radio."
+    ): (
+        "Einstellungen dieses Sensors von Hand prüfen: Er schläft meist und ist "
+        "per Funk nicht verlässlich erreichbar."
+    ),
+    "Settings cannot be read: {err}": "Einstellungen nicht lesbar: {err}",
+    "{name} = {value}: the device does not accept this, please check by hand.": "{name} = {value}: nimmt das Gerät so nicht an, bitte von Hand prüfen.",
+    "Links cannot be read: {err}": "Verknüpfungen nicht lesbar: {err}",
+    "Links cannot be read: unexpected answer.": "Verknüpfungen nicht lesbar: unerwartete Antwort.",
+    "Button/sensor": "Taster/Sensor",
+    "Receiver": "Empfänger",
+    "  {title} sent": "  {title} gesendet",
+    "Settings": "Einstellungen",
+    "Links": "Verknüpfungen",
     "Timer": "Timer",
     "Routing": "Routing",
     "LED channel": "LED-Kanal",

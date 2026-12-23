@@ -77,6 +77,14 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     async def gateway_show(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_gateway_show(msg["backup_id"], msg["password"])
 
+    async def gateway_check(_: Any, msg: dict[str, Any]) -> Any:
+        return manager.async_gateway_check(
+            msg["entry_id"], msg["backup_id"], msg["password"], msg["devices"]
+        )
+
+    async def gateway_restore(_: Any, msg: dict[str, Any]) -> Any:
+        return manager.async_gateway_restore(msg["check_id"])
+
     backup_id = {vol.Required("backup_id"): str}
     # Home Assistant masks a field named "password" in its own message log.
     password = {vol.Required("password"): vol.All(str, vol.Length(max=1024))}
@@ -92,6 +100,17 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         gateway_create,
     )
     command("gateway_show", {**backup_id, **password}, gateway_show)
+    command(
+        "gateway_check",
+        {
+            vol.Required("entry_id"): str,
+            **backup_id,
+            **password,
+            vol.Required("devices"): [str],
+        },
+        gateway_check,
+    )
+    command("gateway_restore", {vol.Required("check_id"): str}, gateway_restore)
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/subscribe"})

@@ -2,7 +2,7 @@
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 saves what the gateway keeps about your devices, which no Home Assistant backup
-contains. The page only reads: nothing on it writes to the gateway.
+contains, and writes most of it back after a deleted device was learned in again.
 
 The entry is shown only while **write access to device settings** is enabled for
 at least one gateway (Settings > Devices & services > Opus GreenNet Bridge >
@@ -24,14 +24,13 @@ settings, buttons and sensors of a device. Device keys are never shown.
 
 ## A device was deleted on the gateway
 
-The page cannot restore anything. It shows the saved values, and you set them
-yourself:
-
 | What | How it comes back |
 |---|---|
 | The device itself | You learn it in again. No backup can create it |
-| Name, room, settings, links to buttons and sensors, repeater mode | By hand, the page shows the saved values |
+| Name, settings, links to buttons and sensors | The page writes them back after a check |
+| Room, repeater mode | By hand, the page shows the saved value |
 | Heating calendar | By hand. It is in the file after a thorough backup, but not shown on the page |
+| Settings of battery sensors | By hand, they sleep and cannot be reached reliably |
 | States | Not restored, the device reports them again |
 
 If you delete a **host device**, all its associated devices are gone as well. Each
@@ -39,16 +38,35 @@ one has to be learned in again.
 
 1. Learn the device in again (**Start learn mode** at the gateway in Home
    Assistant, then the learn button on the device).
-2. Open the gateway backup. Devices that the gateway does not know are listed
-   first and marked as missing.
-3. Set the values under **Saved values** by hand.
+2. Open the gateway backup, press **It is learned in**, which selects the
+   device, then **Check** (only reads).
+3. **Write back**.
+
+Rules for writing back:
+
+- Write access to device settings has to be on, and only what the last check
+  (at most 15 minutes old) showed is written. Each device is compared once more
+  right before; if anything moved, nothing is written to it.
+- Every request is sent once and read back. What did not arrive is reported.
+- Parameters are written only if the device reports them and its catalog allows
+  the value. Link tables are merged: present links stay exactly as they are,
+  saved links are added, and the link to the gateway of the backup is never
+  copied. A saved link with unknown fields, or one that is present with other
+  values, is left to you.
+- Another profile under the same device ID stops the device. A replacement
+  device has another ID and is not covered.
+
+One setting (LED colour) was written back to one switch on real hardware. Names
+and link tables were written to the simulated gateway only. That firmware 1.21.x
+accepts `POST /devices/{id}` with just a name and `PUT /devices/{id}/linkTables`
+with the entries as read has not been verified on hardware, and neither has an
+interrupted restore.
 
 ## When something goes wrong
 
 - A file that is not an encrypted gateway backup is refused on upload.
-- A document that the gateway does not deliver is noted in the log, the rest is
-  saved. Without the device list there is no backup.
-- If Home Assistant stops during a backup, no file is left behind. Start it again.
+- Power or network loss while writing: check again and run it once more. What
+  already arrived is left alone, the rest is completed.
 - A gateway that does not answer is named as such. Its devices are not reported
   as missing.
 
