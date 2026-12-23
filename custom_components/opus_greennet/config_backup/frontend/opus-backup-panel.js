@@ -783,9 +783,9 @@ class OpusBackupPanel extends HTMLElement {
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
     const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
-    const saved = this._opened?.firmware || backup?.firmware;
+    const saved = job.result.firmware;
     this._confirm(t("Write to the gateway now?"), [
-      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, this._opened)}` }),
+      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, job.result)}` }),
       t("To: {gateway}", { gateway: `${gateway.title}, ${firmware(gateway)}` }),
       saved && gateway.firmware && saved !== gateway.firmware && t("The gateway had another firmware when the backup was made. Look at the checked values closely."),
       names.join(", "),

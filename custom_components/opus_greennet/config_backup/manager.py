@@ -401,13 +401,14 @@ class BackupManager:
         if not devices:
             raise JobError(tr("Select at least one device."))
 
-        def load() -> tuple[dict[str, SavedDevice], str | None]:
+        def load() -> tuple[dict[str, SavedDevice], str | None, str | None]:
             backup = parse_gateway_backup(self.store.read(backup_id), password)
-            return saved_devices(backup), source_eurid(backup)
+            firmware = gateway_engine.firmware(backup)
+            return saved_devices(backup), source_eurid(backup), firmware
 
         async def work(say: Say) -> JobResult:
             self._gateway_check = None
-            saved, source = await self.async_executor(load)
+            saved, source, firmware = await self.async_executor(load)
             mask = self._mask(coordinator, source)
             present = await self._async_gateway_call(
                 coordinator, async_present_devices(coordinator)
@@ -446,6 +447,8 @@ class BackupManager:
                 "entry_id": entry_id,
                 "devices": [_masked(plan.as_dict(), mask) for _, plan in planned],
                 "missing": missing,
+                # Also for a file whose name does not tell it.
+                "firmware": firmware,
             }
 
         return self._start("gateway_check", work, backup_id)
