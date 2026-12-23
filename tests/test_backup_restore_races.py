@@ -16,7 +16,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     JobError,
 )
 from custom_components.opus_greennet.config_backup.saved_device import describe_link
-from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES
+from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES, DOMAIN
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from tests.fake_gateway import FakeGateway
 from tests.ha_helpers import setup_bridge
@@ -49,6 +49,18 @@ async def checked(hass: HomeAssistant, gateway: FakeGateway) -> Checked:
     entry = hass.config_entries.async_get_entry(entry_id)
     assert entry is not None
     return manager, entry.runtime_data.coordinator, check_id
+
+
+async def _check(manager: BackupManager) -> str:
+    """Check the device again as it is now."""
+    assert manager.job is not None
+    entry = manager.hass.config_entries.async_entries(DOMAIN)[0]
+    check_id = manager.async_gateway_check(
+        entry.entry_id, manager.job["backup_id"], PASSWORD, [DEVICE]
+    )
+    (plan,) = (await _finish(manager))["result"]["devices"]
+    assert len(plan["changes"]) == 3 and not plan["errors"]
+    return check_id
 
 
 async def _restore(manager: BackupManager, check_id: str) -> dict[str, Any]:
@@ -346,6 +358,56 @@ async def test_every_link_is_compared_after_writing(
     assert len(result["changes"]) == 3
 
 
+@pytest.mark.parametrize(
+    "extra", [{"channel": [1]}, {"eep": ["x"]}, {"parameters": [{"key": "rocker"}]}]
+)
+async def test_an_unusual_link_does_not_hide_what_was_written(
+    gateway: FakeGateway, checked: Checked, extra: dict[str, Any]
+) -> None:
+    """It was there before, and it stays."""
+    manager, _, _ = checked
+    unusual = {**NEW_LINK, "deviceId": "FEF00009", **extra}
+    gateway.devices[0]["linkTables"]["inbound"].append(unusual)
+    check_id = await _check(manager)
+    result = await _restore(manager, check_id)
+    assert result["errors"] == [] and len(result["changes"]) == 3
+    assert unusual in gateway.devices[0]["linkTables"]["inbound"]
+
+
+@pytest.mark.parametrize("known", ["source", "other"])
+async def test_the_ids_of_other_gateways_are_hidden(
+    hass: HomeAssistant, gateway: FakeGateway, checked: Checked, known: str
+) -> None:
+    """Their IDs are passwords as well, and a device can still be linked there."""
+    manager, _, _ = checked
+    eurid = "AABB0033"
+    source: str | None = eurid
+    if known == "other":
+        source = None
+        other = FakeGateway(eurid=eurid, password=eurid)
+        await other.start()
+        try:
+            await setup_bridge(hass, other)
+        finally:
+            await other.stop()
+    link = {**NEW_LINK, "deviceId": eurid}
+    gateway.devices[0]["linkTables"]["inbound"].append(link)
+    module = "custom_components.opus_greennet.config_backup.manager"
+    with patch(f"{module}.source_eurid", return_value=source):
+        check_id = await _check(manager)
+
+    async def lose(method: str, path: str, body: Any) -> None:
+        if method == "GET" and _writes(gateway)[-1:] == [("PUT", f"{PATH}/linkTables")]:
+            inbound = gateway.devices[0]["linkTables"]["inbound"]
+            inbound[:] = [one for one in inbound if one != link]
+
+    gateway.on_request = lose
+    result = await _restore(manager, check_id)
+    (error,) = result["errors"]
+    assert error.startswith("The link <gateway-id> (") and "is now missing" in error
+    assert manager.job is not None and eurid not in str(manager.job)
+
+
 async def test_links_are_also_compared_without_an_answer(
     gateway: FakeGateway, checked: Checked
 ) -> None:
@@ -384,7 +446,7 @@ async def test_what_changes_besides_is_named(
     gateway.on_request = change
     result = await _restore(manager, check_id)
     assert result["errors"] == [
-        "Room is now None, before it was Attic.",
+        "Room is now -, before it was Attic.",
         "Routing is now on, before it was off.",
     ]
     assert len(result["changes"]) == 3

@@ -16,6 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import restore_state
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet.config_backup.ha_engine import Restorer
@@ -29,7 +30,7 @@ from tests.test_backup_restore_details import (
     _templates,
 )
 from tests.test_backup_restore_home import _automation, _furnish, _Home, home
-from tests.test_config_backup import admin
+from tests.test_config_backup import _finish, admin
 
 __all__ = ["admin", "home"]
 
@@ -532,6 +533,175 @@ async def _lose_device(home: _Home) -> None:
     assert _state(home, EVENING) == "unavailable"
 
 
+def _forget_states(home: _Home) -> None:
+    """Home Assistant forgets the last state of what does not work after a week."""
+    data = restore_state.async_get(home.hass)
+    for name in ("last_states", *(n for n in vars(data) if n.startswith("last_st"))):
+        getattr(data, name, {}).clear()
+
+
+async def test_an_automation_out_of_use_for_long_is_not_turned_on(home: _Home) -> None:
+    """Without a last state Home Assistant turns on what works again."""
+    await _furnish(home)
+    await _device_trigger(home)
+    await _turn_off(home)
+    backup_id, _ = await _backup(home)
+    await _lose_device(home)
+    _forget_states(home)
+    checked, restored = await _both(home, backup_id)
+    assert checked["counts"] == restored["counts"]
+    assert restored["counts"]["Automations turned off"] == 1
+    assert _state(home, EVENING) == "off"
+    assert await home.differences(backup_id) == {}
+
+
+@pytest.mark.parametrize("present", ["same", "edited", "gone"])
+async def test_a_state_the_backup_does_not_know_is_left_to_the_user(
+    home: _Home, present: str
+) -> None:
+    """The automation did not work when the backup was made."""
+    await _furnish(home)
+    config = await home.rest("GET", "automation/config/1701")
+    home.hass.states.async_set(EVENING, "unavailable")
+    backup_id, warnings = await _backup(home)
+    assert any(line.endswith(f"right now: {EVENING}") for line in warnings)
+    if present == "gone":
+        await home.rest("DELETE", "automation/config/1701")
+    elif present == "edited":
+        await home.rest("POST", "automation/config/1701", {**config, "mode": "queued"})
+        home.hass.states.async_set(EVENING, "unavailable")
+    checked, restored = await _both(home, backup_id, overwrite=True)
+    assert checked["manual"] == restored["manual"]
+    text = "is not working right now" if present == "same" else "not known whether"
+    assert [text in line for line in restored["manual"]].count(True) == 1
+
+
+async def test_what_still_does_not_work_is_named(home: _Home) -> None:
+    """Its content is right, but Home Assistant has to load it again."""
+    await _furnish(home)
+    await _device_trigger(home)
+    backup_id, _ = await _backup(home)
+    home.hass.states.async_set(EVENING, "unavailable")
+    checked, restored = await _both(home, backup_id)
+    assert checked["manual"] == restored["manual"]
+    assert "Please reload the automations" in restored["manual"][0]
+
+
+async def test_an_automation_that_is_enabled_again_gets_its_state(home: _Home) -> None:
+    """It was off in the backup, then turned on and disabled."""
+    await _furnish(home)
+    await _turn(home, "turn_off")
+    backup_id, _ = await _backup(home)
+    await _turn(home, "turn_on")
+    er.async_get(home.hass).async_update_entity(
+        EVENING, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await home.hass.async_block_till_done()
+    checked, restored = await _both(home, backup_id, overwrite=True)
+    assert checked["counts"] == restored["counts"]
+    assert _state(home, EVENING) == "off"
+    assert await home.differences(backup_id) == {}
+
+
+async def _disable(home: _Home) -> None:
+    er.async_get(home.hass).async_update_entity(
+        EVENING, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await home.hass.async_block_till_done()
+
+
+async def test_enabling_an_automation_of_unknown_state_is_named(home: _Home) -> None:
+    """It comes back on, and the backup cannot tell whether it should."""
+    await _furnish(home)
+    home.hass.states.async_set(EVENING, "unavailable")
+    backup_id, _ = await _backup(home)
+    await _disable(home)
+    restored = await _same(home, backup_id, overwrite=True)
+    assert "not known whether it was on" in "".join(restored["manual"])
+
+
+async def test_an_automation_registered_again_gets_its_state(home: _Home) -> None:
+    """Its entry is new, so it is enabled even without "Overwrite"."""
+    await _furnish(home)
+    await _turn(home, "turn_off")
+    backup_id, _ = await _backup(home)
+    registry = er.async_get(home.hass)
+    registry.async_remove(EVENING)
+    # Otherwise it would get the same registry ID again.
+    registry.deleted_entities.clear()
+    await home.hass.async_block_till_done()
+    await home.ws("call_service", domain="automation", service="reload")
+    await _disable(home)
+    restored = await _same(home, backup_id)
+    assert restored["counts"]["Automations turned off"] == 1
+    assert _state(home, EVENING) == "off"
+    await home.ws("call_service", domain="automation", service="reload")
+    assert _state(home, EVENING) == "off"
+
+
+async def test_a_comparison_does_not_doubt_the_backup(home: _Home) -> None:
+    """The automation does not work now; the backup still knows its state."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    home.hass.states.async_set(EVENING, "unavailable")
+    home.manager.async_compare(home.user, backup_id)
+    job = await _finish(home.manager)
+    assert "does not know whether" not in "\n".join(job["lines"])
+
+
+async def test_an_edited_broken_blueprint_is_not_overwritten(home: _Home) -> None:
+    """Home Assistant cannot read it, but somebody is working on it."""
+    await _furnish(home)
+    backup_id, _ = await _backup(home)
+    file = Path(home.hass.config.path("blueprints/automation/demo/off.yaml"))
+    file.write_text("blueprint: [")
+    home.hass.data["blueprint"]["automation"]._blueprints.clear()
+    await _run(home, backup_id, apply=False, overwrite=True)
+    file.write_text("blueprint: [1")
+    job = await _run(home, backup_id, apply=True, overwrite=True)
+    assert "has changed since the check" in job["error"]
+    assert file.read_text() == "blueprint: [1"
+
+
+@pytest.mark.parametrize("changed", ["automation", "dashboard", "entity"])
+async def test_an_edit_after_the_check_is_not_overwritten(
+    home: _Home, changed: str
+) -> None:
+    """The steps are the same, but the newer content would be lost."""
+    await _furnish(home)
+    path = "automation/config/1701"
+    saved = await home.rest("GET", path)
+    backup_id, _ = await _backup(home)
+    registry = er.async_get(home.hass)
+    url = {"url_path": "opus-home"}
+
+    async def edit(name: str) -> None:
+        if changed == "automation":
+            await home.rest("POST", path, {**saved, "description": name})
+        elif changed == "dashboard":
+            await home.ws("lovelace/config/save", config={"title": name}, **url)
+        else:
+            registry.async_update_entity(home.switch.entity_id, name=name)
+
+    await edit("First")
+    await _run(home, backup_id, apply=False, overwrite=True)
+    await edit("Newer")
+    job = await _run(home, backup_id, apply=True, overwrite=True)
+    assert job["state"] == "failed"
+    assert "has changed since the check" in job["error"]
+
+
+async def test_who_else_uses_a_shared_script_is_not_new(home: _Home) -> None:
+    """The backup holds the script because an automation of the gateway needs it."""
+    await _furnish(home)
+    trigger = [{"trigger": "event", "event_type": "bin"}]
+    actions = [{"action": "script.goodnight"}]
+    config = {"alias": "Bin", "triggers": trigger, "actions": actions}
+    await home.rest("POST", "automation/config/1", config)
+    backup_id, _ = await _backup(home)
+    assert await home.differences(backup_id) == {}
+
+
 @pytest.mark.parametrize("overwrite", [False, True])
 async def test_an_automation_that_works_again_is_not_turned_on(
     home: _Home, overwrite: bool
@@ -580,7 +750,7 @@ async def test_the_state_of_a_foreign_automation_is_left_to_the_user(
     await _lose_device(home)
     checked, restored = await _both(home, backup_id)
     assert checked["manual"] == restored["manual"]
-    assert any("works again" in line for line in restored["manual"])
+    assert any("not known whether" in line for line in restored["manual"])
 
 
 async def test_what_only_names_an_old_device_does_not_differ(home: _Home) -> None:

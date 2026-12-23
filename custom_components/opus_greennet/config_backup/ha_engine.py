@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import re
 from collections.abc import Callable, Iterable
@@ -26,6 +27,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
+from hashlib import sha256
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -67,6 +69,10 @@ CONFIG_KIND_PLATFORM = {
 }
 # How a target names what is in an area, on a floor or has a label.
 PLACE_KEYS = ("area_id", "floor_id", "label_id")
+# The action that sends a robot vacuum to an area has a key of its own.
+PLACE_FIELDS = {kind: kind for kind in PLACE_KEYS} | {"cleaning_area_id": "area_id"}
+# The generated dashboard of all areas: which ones it hides, and their order.
+PLACE_LISTS = {"areas_display": "area_id", "floors_display": "floor_id"}
 CATEGORY_SCOPES = ("automation", "script", "scene", "helpers")
 BLUEPRINT_DOMAINS = ("automation", "script", "template")
 # Entity option domains that an integration owns; they are rebuilt, not copied.
@@ -347,9 +353,22 @@ class Maps:
             result: dict[str, Any] = {}
             for key, value in obj.items():
                 new_key = self._string(key) if isinstance(key, str) else key
-                if key in PLACE_KEYS or (dashboard and key == "area"):
-                    kind = "area_id" if key == "area" else key
-                    result[new_key] = self._map_place(value, kind)
+                if dashboard and key == "area":
+                    result[new_key] = self._map_place(value, "area_id")
+                elif key in PLACE_FIELDS:
+                    result[new_key] = self._map_place(value, PLACE_FIELDS[key])
+                elif dashboard and key in PLACE_LISTS and isinstance(value, dict):
+                    result[new_key] = {
+                        name: self._map_place(places, PLACE_LISTS[key])
+                        for name, places in value.items()
+                    }
+                elif dashboard and key == "areas_options" and isinstance(value, dict):
+                    result[new_key] = {
+                        self._map_place(area, "area_id"): self.rewrite(
+                            settings, dashboard=True
+                        )
+                        for area, settings in value.items()
+                    }
                 else:
                     result[new_key] = self.rewrite(value, dashboard=dashboard)
             return result
@@ -431,10 +450,7 @@ def named_places(config: Any, inputs: dict[str, str]) -> set[tuple[str, str]]:
         elif isinstance(item, list):
             queue.extend((kind, part) for part in item)
         elif isinstance(item, dict):
-            queue.extend(
-                (key if key in PLACE_KEYS else None, value)
-                for key, value in item.items()
-            )
+            queue.extend((PLACE_FIELDS.get(key), value) for key, value in item.items())
     return found
 
 
@@ -459,11 +475,18 @@ class Report:
         # Which existing automations and dashboards get pointed to what.
         self.references: list[str] = []
         self.steps: list[str] = []
+        # Digests of what gets lost, so that a later edit is noticed.
+        self.replaced: list[str] = []
 
     @property
     def plan(self) -> tuple[Any, ...]:
         """What the run would do, for comparing two dry runs."""
-        return (self.steps, self.actions, self.references)
+        return (self.steps, self.actions, self.references, self.replaced)
+
+    def replaces(self, content: Any) -> None:
+        """Note the present content that a change overwrites."""
+        text = json.dumps(content, sort_keys=True, default=str)
+        self.replaced.append(sha256(text.encode(errors="replace")).hexdigest())
 
     def step(self, title: str) -> None:
         """Print a section header."""
@@ -1359,12 +1382,7 @@ async def build_backup(
             if helper["entry_id"] in included_helpers:
                 continue
             ent_refs, hex_refs = refs_of_helper(helper)
-            if (
-                args.everything
-                or helper["entry_id"] in keep.get("entry_helpers", ())
-                or ent_refs & core_entities
-                or hex_refs & core_hex
-            ):
+            if args.everything or ent_refs & core_entities or hex_refs & core_hex:
                 included_helpers[helper["entry_id"]] = helper
                 core_entities.update(helper["entity_ids"])
                 located.update(helper["entity_ids"])
@@ -1380,7 +1398,6 @@ async def build_backup(
             ent_refs, hex_refs = referenced_tokens(cfg["config"])
             if (
                 args.everything
-                or (cfg["kind"], cfg["key"]) in keep.get("configs", ())
                 or ent_refs & core_entities
                 or hex_refs & core_hex
                 or places_in(cfg) & places
@@ -1389,6 +1406,18 @@ async def build_backup(
                 core_entities.add(entity_id)
                 core_entities.update(n for n, e in called.items() if e == entity_id)
                 changed = True
+    # For a comparison also what was saved. Only now: what else uses a script that
+    # is shared with others does not belong to the integration.
+    included_helpers.update(
+        (helper["entry_id"], helper)
+        for helper in helpers
+        if helper["entry_id"] in keep.get("entry_helpers", ())
+    )
+    included_configs.update(
+        (entity_id, cfg)
+        for entity_id, cfg in configs.items()
+        if (cfg["kind"], cfg["key"]) in keep.get("configs", ())
+    )
     included_storage.update(
         (entity_id, value)
         for entity_id, value in storage_items.items()
@@ -1447,6 +1476,22 @@ async def build_backup(
     # together, so the other parts hold the same as in a full backup.
     if "configs" in skipped:
         included_configs.clear()
+    # A comparison only looks at the present and saves nothing.
+    if not keep and (
+        unknown := sorted(
+            entity_id
+            for entity_id, cfg in included_configs.items()
+            if cfg["kind"] == "automation"
+            and (snap.states.get(entity_id) or {}).get("state") == "unavailable"
+        )
+    ):
+        warnings.append(
+            tr(
+                "The backup does not know whether these automations are on, "
+                "because they are not working right now: {names}",
+                names=", ".join(unknown),
+            )
+        )
     if "helpers" in skipped:
         if (included_helpers or included_storage) and included_configs:
             warnings.append(
@@ -1728,10 +1773,20 @@ class Restorer:
         (self.report.todo if self.dry_run else self.report.error)(text)
 
     async def ws_change(
-        self, kind: str, text: str, msg_type: str, **payload: Any
+        self,
+        kind: str,
+        text: str,
+        msg_type: str,
+        *,
+        replaces: Any = None,
+        **payload: Any,
     ) -> Any:
-        """Run a changing WebSocket command, or only report it in a dry run."""
+        """Run a changing WebSocket command, or only report it in a dry run.
+
+        ``replaces`` is the present content that gets lost.
+        """
         self.report.action(kind, text)
+        self.report.replaces(replaces)
         if self.dry_run:
             return None
         try:
@@ -1770,20 +1825,21 @@ class Restorer:
         label: str,
         *,
         created: bool = False,
-    ) -> None:
+    ) -> bool:
         """Give a target entity the entity ID and settings it had in the backup.
 
-        ``created`` tells that this run has just created it.
+        ``created`` tells that this run has just created it. Return whether it was
+        disabled and is enabled again.
         """
         if saved is None:
-            return
+            return False
         if current is None:
             if self.dry_run:
                 self.planned.add(saved["entity_id"])
                 # It will get a new registry ID: show what then points to it.
                 name = saved["entity_id"]
                 self.replace_id(saved, {"id": f"new {name}"}, (name, name))
-            return
+            return False
         wanted = saved["entity_id"]
         full = await self.full_entry(current)
         entity_id = current["entity_id"]
@@ -1810,7 +1866,9 @@ class Restorer:
             saved.get(key) not in (None, current.get(key))
             for key in ("id", "config_entry_id")
         )
-        await self.apply_entity_settings(entity_id, full, saved, everything=created)
+        return await self.apply_entity_settings(
+            entity_id, full, saved, everything=created
+        )
 
     async def announce_entity(self, saved: dict[str, Any], label: str) -> None:
         """Say in a dry run what will happen to an entity that is created."""
@@ -1943,10 +2001,11 @@ class Restorer:
         saved: dict[str, Any],
         *,
         everything: bool,
-    ) -> None:
+    ) -> bool:
         """Copy name, area, labels and aliases; the other settings if allowed.
 
         Those are set with "Overwrite", or with ``everything`` for a new entity.
+        Return whether the entity was disabled and is enabled again.
         """
         maps = self.maps
         changes: dict[str, Any] = {}
@@ -2005,10 +2064,12 @@ class Restorer:
                     names=", ".join(sorted(changes)),
                 ),
                 "config/entity_registry/update",
+                replaces={key: full.get(key) for key in changes},
                 entity_id=entity_id,
                 **changes,
             )
         if area != full.get("area_id"):
+            self.report.replaces(full.get("area_id"))
             await self.set_entity_area(entity_id, area)
         for domain, values in options.items():
             await self.ws_change(
@@ -2019,10 +2080,12 @@ class Restorer:
                     domain=domain,
                 ),
                 "config/entity_registry/update",
+                replaces=current_options.get(domain),
                 entity_id=entity_id,
                 options_domain=domain,
                 options=values,
             )
+        return changes.get("disabled_by", KEEP) is None
 
     def wanted_area(self, saved: dict[str, Any], current: dict[str, Any]) -> Any:
         """Return the area an item gets; the present one if its own is lost."""
@@ -2297,6 +2360,7 @@ class Restorer:
                 names=names,
             ),
             msg_type.replace("/create", "/update"),
+            replaces={key: current.get(key) for key in changes},
             **{id_key: current[id_key]},
             **changes,
         )
@@ -2349,6 +2413,7 @@ class Restorer:
                         names=", ".join(sorted(v or "-" for v in present.values())),
                     ),
                     "config/area_registry/update",
+                    replaces={key: current.get(key) for key in present},
                     area_id=self.maps.area(area["area_id"]),
                     **present,
                 )
@@ -2481,6 +2546,7 @@ class Restorer:
                         names=", ".join(sorted(changes)),
                     ),
                     "config/device_registry/update",
+                    replaces={key: target.get(key) for key in changes},
                     device_id=target["id"],
                     **changes,
                 )
@@ -2578,6 +2644,7 @@ class Restorer:
                     tr("Gateway settings applied"),
                     f"{label}: {', '.join(sorted(changes))}",
                     "config_entries/update",
+                    replaces={key: target.get(key) for key in changes},
                     entry_id=target["entry_id"],
                     **changes,
                 )
@@ -2640,6 +2707,7 @@ class Restorer:
         self.report.action(
             kind, tr("{label}: options {names}", label=label, names=", ".join(changed))
         )
+        self.report.replaces({key: current.get(key) for key in changed})
         if self.dry_run:
             return
         status, result = await self.client.rest(
@@ -2826,6 +2894,7 @@ class Restorer:
             tr("Helpers updated"),
             tr("set {entity_id} back to the backup", entity_id=record["entity_id"]),
             f"{domain}/update",
+            replaces=current,
             **{f"{domain}_id": current["id"]},
             **{k: v for k, v in item.items() if k != "id"},
         )
@@ -3574,14 +3643,35 @@ class Restorer:
             if exists and (
                 current_cfg == new_cfg or not (self.overwrite or unfinished)
             ):
-                await self.adopt_entity(current, saved, label)
-                await self.set_state_back(record, current, state, label)
+                # Home Assistant loads one that was disabled as if it was new.
+                enabled_again = await self.adopt_entity(current, saved, label)
+                if (
+                    enabled_again
+                    and kind == "automation"
+                    and record.get("enabled") is None
+                ):
+                    self.state_unknown(label)
+                await self.set_state_back(
+                    record, current, state, label, written=enabled_again
+                )
                 # What only names an old ID is repaired below.
                 repaired = self.dead_ids().rewrite_config(
                     current_cfg, self.place_inputs(kind, current_cfg)
                 )
                 if repaired != new_cfg:
                     self.differs(label)
+                if (
+                    kind == "automation"
+                    and repaired == current_cfg
+                    and state.get("state") == "unavailable"
+                ):
+                    self.report.todo(
+                        tr(
+                            "{label} is not working right now. Please reload the "
+                            "automations and check whether it is on or off.",
+                            label=label,
+                        )
+                    )
                 continue
             handled.add((kind, key))
             text = (
@@ -3597,6 +3687,15 @@ class Restorer:
                 }
             written = tr("Automations/scripts/scenes written")
             self.report.action(written, text)
+            if exists:
+                self.report.replaces(current_cfg)
+            if (
+                kind == "automation"
+                and record.get("enabled") is None
+                and state.get("state") not in ("on", "off")
+                and not (saved or current or {}).get("disabled_by")
+            ):
+                self.state_unknown(label)
             if self.dry_run:
                 if exists:
                     await self.set_state_back(
@@ -3662,8 +3761,9 @@ class Restorer:
     ) -> None:
         """Turn an existing automation on or off as in the backup.
 
-        ``written`` tells that its content is replaced. If it did not work before,
-        Home Assistant would go back to the last state it knows.
+        ``written`` tells that this run has replaced its content or enabled its
+        entity again. If it did not work before, Home Assistant would go back to the
+        last state it knows.
         """
         enabled, present = record.get("enabled"), state.get("state")
         if (
@@ -3673,7 +3773,7 @@ class Restorer:
             or enabled is {"on": True, "off": False}.get(str(present))
         ):
             return
-        if self.overwrite:
+        if self.overwrite or written:
             if (
                 self.dry_run
                 or not written
@@ -3847,6 +3947,7 @@ class Restorer:
                 tr("Dashboards written"),
                 text,
                 "lovelace/config/save",
+                replaces=current,
                 url_path=url,
                 config=target,
             )
@@ -3869,6 +3970,7 @@ class Restorer:
                 tr("Dashboards written"),
                 tr("{label}: set {names}", label=label, names=", ".join(changes)),
                 "lovelace/dashboards/update",
+                replaces={key: current.get(key) for key in changes},
                 dashboard_id=current["id"],
                 **changes,
             )
@@ -3900,6 +4002,7 @@ class Restorer:
                     tr("Dashboards written"),
                     tr("repair references in {label}", label=label),
                     "lovelace/config/save",
+                    replaces=current,
                     url_path=url,
                     config=fixed,
                 )
@@ -3950,13 +4053,18 @@ class Restorer:
                         name=name,
                     ),
                 )
+                self.report.replaces(current)
                 entity_id, label = reg["entity_id"], f"{kind} '{name}'"
                 enabled = {"on": True, "off": False}.get(
                     str(self.snap.states.get(entity_id, {}).get("state"))
                 )
                 # It did not work with the old ID. Once it does, Home Assistant
-                # turns it on or off as written there, whatever the user chose.
-                unknown = "initial_state" in fixed and enabled is None
+                # may turn it on: it forgets the last state after a week.
+                unknown = (
+                    kind == "automation"
+                    and enabled is None
+                    and not reg.get("disabled_by")
+                )
                 if self.dry_run:
                     if unknown:
                         await self.set_unknown_state(key, entity_id, label)
@@ -3981,15 +4089,19 @@ class Restorer:
             None,
         )
         if enabled is None:
-            self.report.todo(
-                tr(
-                    "{label} works again and is turned on or off by its "
-                    "initial_state. Please check whether that is right.",
-                    label=label,
-                )
-            )
+            self.state_unknown(label)
         elif self.dry_run or await self.reload(key, label):
             await self.turn(entity_id, label, on=enabled)
+
+    def state_unknown(self, label: str) -> None:
+        """Say that nobody knows whether an automation was on."""
+        self.report.todo(
+            tr(
+                "{label}: it is not known whether it was on. Please check after "
+                "the restore whether it is on or off.",
+                label=label,
+            )
+        )
 
     async def name_dead_ids(self, kind: str, entity_id: str) -> None:
         """Name the old IDs in what Home Assistant only reads from YAML."""
@@ -4079,6 +4191,8 @@ class Restorer:
             payload: dict[str, Any] = {"domain": domain, "path": path, "yaml": content}
             if entry:
                 payload["allow_override"] = True
+                if config_dir is not None:
+                    self.report.replaces(read_blueprint(config_dir, domain, path))
             if blueprint.get("source_url"):
                 payload["source_url"] = blueprint["source_url"]
             await self.save_blueprint(
@@ -4163,6 +4277,7 @@ class Restorer:
         }
         if blueprint.get("source_url"):
             payload["source_url"] = blueprint["source_url"]
+        self.report.replaces(current)
         await self.save_blueprint(
             tr("Blueprints overwritten"),
             tr("overwrite {label} (comments in the YAML get lost)", label=label),

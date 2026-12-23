@@ -86,11 +86,25 @@ GERMAN: dict[str, str] = {
     "Not accepted: {c}": "Nicht übernommen: {c}",
     "Room": "Raum",
     (
-        "{label} works again and is turned on or off by its initial_state. Please "
-        "check whether that is right."
+        "{label}: it is not known whether it was on. Please check after the restore "
+        "whether it is on or off."
     ): (
-        "{label} funktioniert wieder und wird durch initial_state ein- oder "
-        "ausgeschaltet. Bitte prüfen, ob das so stimmt."
+        "{label}: Es ist nicht bekannt, ob sie an war. Bitte nach dem "
+        "Wiederherstellen prüfen, ob sie an oder aus ist."
+    ),
+    (
+        "{label} is not working right now. Please reload the automations and check "
+        "whether it is on or off."
+    ): (
+        "{label} funktioniert gerade nicht. Bitte die Automationen neu laden und "
+        "prüfen, ob sie an oder aus ist."
+    ),
+    (
+        "The backup does not know whether these automations are on, because they are "
+        "not working right now: {names}"
+    ): (
+        "Die Sicherung weiß nicht, ob diese Automationen an sind, weil sie gerade "
+        "nicht funktionieren: {names}"
     ),
     (
         "Note: this backup was made by an older version, which saved less. What is "
@@ -160,6 +174,9 @@ GERMAN: dict[str, str] = {
         "Minuten."
     ),
     "  [{number}/{count}] {name}: {count_2} parts read": "  [{number}/{count}] {name}: {count_2} Teile gelesen",
+    "Asking once more for {count} parts.": "Noch einmal werden {count} Teile abgefragt.",
+    "no answer": "keine Antwort",
+    "read": "gelesen",
     "Calendars of {count} heating zones read.": "Kalender von {count} Heizzonen gelesen.",
     "Backup of {created} ({gateway_header})": "Sicherung vom {created} ({gateway_header})",
     (

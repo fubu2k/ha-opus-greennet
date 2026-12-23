@@ -1019,15 +1019,27 @@ async def test_dead_references_are_repaired_where_possible() -> None:
         },
     )
     for apply in (False, True):
+        unknown = (
+            []
+            if apply
+            else [
+                "automation 'A': it is not known whether it was on. Please check after "
+                "the restore whether it is on or off."
+            ]
+        )
         restorer = _restorer(home, apply=apply, entities=entities)
         restorer.replace_id({"id": OLD_ID}, {"id": NEW_ID}, ("Lamp", "Lamp"))
         restorer.kept_ids = 2
         await restorer.repair_references(set())
         assert "2 devices or entities" in restorer.report.manual[0]
-        assert restorer.report.manual[1:] == [
-            "automation.yaml is in a YAML file and still names what is gone. "
-            f"Please replace it there: {OLD_ID} → {NEW_ID}"
-        ]
+        assert (
+            restorer.report.manual[1:]
+            == [
+                "automation.yaml is in a YAML file and still names what is gone. "
+                f"Please replace it there: {OLD_ID} → {NEW_ID}"
+            ]
+            + unknown
+        )
         assert len(restorer.report.references) == 1
         assert restorer.report.counts == ({} if apply else {"References repaired": 1})
         errors = ["automation 'A': HTTP 400: bad"] if apply else []

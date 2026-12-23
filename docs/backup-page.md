@@ -24,6 +24,8 @@ administrator.
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
+  A thorough one also asks every actuator by radio. What an actuator did not answer
+  is asked once more at the end, and listed as an error if that fails as well.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 
@@ -54,6 +56,8 @@ Write access to device settings is never switched on or off by a restore.
 - A new automation is on or off as in the backup. One that was off is never on in
   between, even if the restore stops halfway. The exception is an automation with
   `initial_state: true`: Home Assistant turns it on for a moment when it is written.
+- An automation that does not work at the time of the backup is neither on nor off. The backup names it, and
+  the restore asks you to check it.
 - If a restore is interrupted, run **Check** and **Restore** again. What is missing is
   created. A helper that did not get all its options is named by the check, and
   **Overwrite what exists** sets them.
