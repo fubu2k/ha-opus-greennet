@@ -6,8 +6,8 @@ writes only what differs. Every write is sent once, never repeated, and read
 back afterwards.
 
 Link tables are merged, never replaced: what the device holds now stays exactly
-as it is, saved links are added. That is safe whether the gateway replaces or
-extends the stored table, which its documentation does not say.
+as it is, saved links are added. The gateway replaces each list that is sent, so
+a list always has to be complete (measured with firmware 1.21.30).
 """
 
 from __future__ import annotations
@@ -527,7 +527,7 @@ async def _write_links(
 ) -> None:
     """Send the links unless the device has got other ones since the check.
 
-    The gateway may replace the whole table. A button that was linked while the
+    The gateway replaces the lists it gets. A button that was linked while the
     name and the settings were written would then be lost.
     """
     now = await _read_links(coordinator, plan.device_id)

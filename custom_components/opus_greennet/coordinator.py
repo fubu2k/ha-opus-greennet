@@ -3798,9 +3798,9 @@ class OpusGreenNetCoordinator:
     ) -> None:
         """Write the link tables of a device; sent once, never repeated.
 
-        ``tables`` has to be the complete wanted table (unmasked): whether the
-        gateway replaces or extends the stored one is not documented. Only used
-        by the gateway restore of the backup page.
+        Each list in ``tables`` has to be complete and unmasked: the gateway
+        replaces the lists it gets and keeps one that is left out. Only used by
+        the gateway restore of the backup page.
         """
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id, "linkTables")
