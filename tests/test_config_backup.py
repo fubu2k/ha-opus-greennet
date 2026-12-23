@@ -169,6 +169,26 @@ def test_store_round_trip(tmp_path: Path) -> None:
             action(first)
 
 
+@pytest.mark.parametrize(
+    "created_at",
+    [
+        "0001-01-01T00:00:00+23:00",
+        "0999-01-01T00:00:00+00:00",
+        "2020-13-01T00:00:00+00:00",
+        "9999-12-31T23:59:59-23:00",
+        {"a": 1},
+    ],
+)
+def test_an_impossible_date_counts_as_unknown(tmp_path: Path, created_at: Any) -> None:
+    """The backup itself can still be used."""
+    files = BackupStore(tmp_path)
+    data = json.dumps({**MINIMAL, "created_at": created_at}).encode()
+    backup_id = files.import_file(data)
+    (shown,) = files.describe_all()
+    assert shown["uploaded"] and "error" not in shown
+    assert files.read(backup_id) == data
+
+
 def test_symlinks_are_not_followed(tmp_path: Path) -> None:
     """A link in the folder never exposes another file."""
     files = BackupStore(tmp_path)

@@ -48,6 +48,13 @@ GERMAN: dict[str, str] = {
         "Home Assistant hat sich seit dem Prüfen geändert. Es wurde nichts "
         "geschrieben, bitte neu prüfen."
     ),
+    (
+        "The gateway was reloaded or removed in Home Assistant meanwhile. Please "
+        "start again."
+    ): (
+        "Das Gateway wurde inzwischen in Home Assistant neu geladen oder entfernt. "
+        "Bitte noch einmal starten."
+    ),
     "The gateway is not connected.": "Das Gateway ist nicht verbunden.",
     "Select at least one device.": "Wähle mindestens ein Gerät aus.",
     "A selected device is not in the backup.": "Ein gewähltes Gerät steht nicht in der Sicherung.",
@@ -77,6 +84,35 @@ GERMAN: dict[str, str] = {
         "Teil angekommen ist. Bitte neu prüfen."
     ),
     "Not accepted: {c}": "Nicht übernommen: {c}",
+    "Room": "Raum",
+    "Categories": "Kategorien",
+    (
+        "{label} was written, but Home Assistant does not load it. Does "
+        "configuration.yaml include {kind}s.yaml?"
+    ): (
+        "{label} wurde geschrieben, aber Home Assistant lädt es nicht. Ist "
+        "{kind}s.yaml in der configuration.yaml eingebunden?"
+    ),
+    (
+        "{entity_id} is in a YAML file and still names what is gone. Please "
+        "replace it there: {names}"
+    ): (
+        "{entity_id} steht in einer YAML-Datei und nennt noch IDs, die es nicht mehr "
+        "gibt. Bitte dort ersetzen: {names}"
+    ),
+    (
+        '{label} exists, but Home Assistant cannot read it. "Overwrite" brings '
+        "the saved version back."
+    ): (
+        "{label} ist vorhanden, aber Home Assistant kann es nicht lesen. "
+        "„Überschreiben“ holt die gesicherte Fassung zurück."
+    ),
+    "{name} is now {new}, before it was {old}.": (
+        "{name} ist jetzt {new}, vorher war es {old}."
+    ),
+    (
+        "{name} = {value}: does not go together with {other}, please set both by hand."
+    ): "{name} = {value}: passt nicht zu {other}, bitte beide von Hand einstellen.",
     "The link {link} was there before and is now missing.": (
         "Die Verknüpfung {link} war vorher da und fehlt jetzt."
     ),

@@ -30,6 +30,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from homeassistant.util import slugify
+
 from .texts import tr
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,6 +65,8 @@ CONFIG_KIND_PLATFORM = {
     "script": "script",
     "scene": "homeassistant",
 }
+# How a target names what is in an area, on a floor or has a label.
+PLACE_KEYS = ("area_id", "floor_id", "label_id")
 CATEGORY_SCOPES = ("automation", "script", "scene", "helpers")
 BLUEPRINT_DOMAINS = ("automation", "script", "template")
 # Entity option domains that an integration owns; they are rebuilt, not copied.
@@ -288,7 +292,8 @@ class Maps:
     floors: dict[str, str] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     categories: dict[str, str] = field(default_factory=dict)
-    # Registry IDs that were found and replaced.
+    # Registry IDs that were found and replaced; of floors, areas and labels with
+    # their kind in front, because two of them can have the same ID.
     used: set[str] = field(default_factory=set)
     # Saved floors, areas, labels and categories that could not be created.
     lost: set[tuple[str, str]] = field(default_factory=set)
@@ -342,24 +347,94 @@ class Maps:
             result: dict[str, Any] = {}
             for key, value in obj.items():
                 new_key = self._string(key) if isinstance(key, str) else key
-                if key == "area_id" or (dashboard and key == "area"):
-                    result[new_key] = self._map_value(value, self.areas)
-                elif key == "floor_id":
-                    result[new_key] = self._map_value(value, self.floors)
-                elif key == "label_id":
-                    result[new_key] = self._map_value(value, self.labels)
+                if key in PLACE_KEYS or (dashboard and key == "area"):
+                    kind = "area_id" if key == "area" else key
+                    result[new_key] = self._map_place(value, kind)
                 else:
                     result[new_key] = self.rewrite(value, dashboard=dashboard)
             return result
         return obj
 
-    @staticmethod
-    def _map_value(value: Any, mapping: dict[str, str]) -> Any:
-        if isinstance(value, str):
-            return mapping.get(value, value)
+    def places(self, kind: str) -> dict[str, str]:
+        """Return the IDs of floors, areas or labels."""
+        return {
+            "area_id": self.areas,
+            "floor_id": self.floors,
+            "label_id": self.labels,
+        }[kind]
+
+    def _map_place(self, value: Any, kind: str) -> Any:
         if isinstance(value, list):
-            return [mapping.get(v, v) if isinstance(v, str) else v for v in value]
-        return value
+            return [self._map_place(item, kind) for item in value]
+        if not isinstance(value, str):
+            return value
+        new = self.places(kind).get(value, value)
+        if new != value:
+            self.used.add(f"{kind} {value}")
+        return new
+
+    def rewrite_config(self, config: Any, inputs: dict[str, str]) -> Any:
+        """Rewrite an automation or script; ``inputs`` name an area or the like.
+
+        A blueprint decides what an input is: its value alone does not tell.
+        """
+        fixed = self.rewrite(config)
+        values = blueprint_values(fixed)
+        for name, kind in inputs.items():
+            if name in values:
+                values[name] = self._map_place(values[name], kind)
+        return fixed
+
+
+def blueprint_values(config: Any) -> dict[str, Any]:
+    """Return what an automation or script fills into its blueprint."""
+    used = config.get("use_blueprint") if isinstance(config, dict) else None
+    values = used.get("input") if isinstance(used, dict) else None
+    return values if isinstance(values, dict) else {}
+
+
+def place_inputs(blueprint: Any) -> dict[str, str]:
+    """Return the inputs of a parsed blueprint that take areas, floors or labels."""
+    found: dict[str, str] = {}
+    head = blueprint.get("blueprint") if isinstance(blueprint, dict) else None
+    groups = [head.get("input") if isinstance(head, dict) else None]
+    for group in groups:
+        for name, item in group.items() if isinstance(group, dict) else ():
+            if not isinstance(item, dict):
+                continue
+            selector: Any = item.get("selector")
+            if not isinstance(selector, dict):
+                selector = {}
+            for kind in PLACE_KEYS:
+                if kind.removesuffix("_id") in selector:
+                    found[str(name)] = kind
+            if group is groups[0]:
+                # A section has inputs of its own.
+                groups.append(item.get("input"))
+    return found
+
+
+def named_places(config: Any, inputs: dict[str, str]) -> set[tuple[str, str]]:
+    """Return the areas, floors and labels that an automation acts on."""
+    values = blueprint_values(config)
+    queue: list[tuple[str | None, Any]] = [
+        (None, config),
+        *((kind, values.get(name)) for name, kind in inputs.items()),
+    ]
+    found: set[tuple[str, str]] = set()
+    while queue:
+        kind, item = queue.pop()
+        if isinstance(item, str):
+            if kind is not None:
+                found.add((kind, item))
+        elif isinstance(item, list):
+            queue.extend((kind, part) for part in item)
+        elif isinstance(item, dict):
+            queue.extend(
+                (key if key in PLACE_KEYS else None, value)
+                for key, value in item.items()
+            )
+    return found
 
 
 def plain_name(name: str) -> str:
@@ -767,6 +842,12 @@ class GatewayMatch:
             free.remove(same)
             self.pairs[entry_id] = same.get("entry_id") or ""
         self.owners = device_owners(backup)
+        # The gateways themselves, as devices.
+        self._own = {
+            device["id"]
+            for device in backup.get("devices", [])
+            if GATEWAY_PLACEHOLDER in device["keys"]
+        }
         if len(left) == 1 and len(free) == 1:
             entry_id = free.pop().get("entry_id") or ""
             saved_keys = {
@@ -783,15 +864,21 @@ class GatewayMatch:
         self._free = [g.get("entry_id") or "" for g in free]
         self._left = set(left)
 
-    def candidates(self, entry_id: str | None, keys: Iterable[str]) -> list[str]:
-        """Return the present entries that may hold an item of a saved one."""
+    def candidates(
+        self, entry_id: str | None, keys: Iterable[str], device_id: str | None = None
+    ) -> list[str]:
+        """Return the present entries that may hold an item of a saved one.
+
+        ``device_id`` is the saved device that an entity belongs to.
+        """
         if entry_id in self.pairs:
             return [self.pairs[entry_id]]
         if entry_id not in self._left:
             return self._all
         # Several gateways were replaced at once. A device can be found by its
         # own ID; what belongs to the gateway itself cannot be told apart.
-        return [] if any(own_gateway_key(key) for key in keys) else self._free
+        own = device_id in self._own or any(own_gateway_key(key) for key in keys)
+        return [] if own else self._free
 
     def absent(self, entry_id: str | None) -> bool:
         """Whether a saved gateway has no present counterpart at all."""
@@ -1043,6 +1130,27 @@ def from_yaml(snap: Snapshot, entity_id: str, unread: set[str]) -> bool:
     )
 
 
+def places_of(
+    snap: Snapshot, entity_ids: set[str], device_ids: set[str]
+) -> set[tuple[str, str]]:
+    """Return the areas, floors and labels through which these are addressed."""
+    areas = {area["area_id"]: area for area in snap.areas}
+    devices = {device["id"]: device for device in snap.devices}
+    found: set[tuple[str, str]] = set()
+    for item in (
+        *(entity for entity in snap.entities if entity["entity_id"] in entity_ids),
+        *(devices[device_id] for device_id in device_ids),
+    ):
+        device = devices.get(item.get("device_id") or "", {})
+        area = areas.get(item.get("area_id") or device.get("area_id") or "", {})
+        found |= {
+            (key, str(area[key])) for key in ("area_id", "floor_id") if area.get(key)
+        }
+        for owner in (item, device, area):
+            found |= {("label_id", str(label)) for label in owner.get("labels") or []}
+    return found
+
+
 def options_unknown(helper: dict[str, Any]) -> bool:
     """Whether a backup holds nothing about the options of a helper."""
     options = helper["options"]
@@ -1150,6 +1258,8 @@ async def build_backup(
     # Storage helpers (input_* and friends).
     storage_items: dict[str, dict[str, Any]] = {}
     unread_domains: set[str] = set()
+    # What is there but cannot be read, for a comparison: it is not missing.
+    unread: set[str] = set()
     for domain in STORAGE_HELPER_DOMAINS:
         try:
             items = await client.ws(f"{domain}/list")
@@ -1157,6 +1267,7 @@ async def build_backup(
             unread_domains.add(domain)
             if "unknown_command" not in str(err):
                 # Not just switched off: say that these are missing.
+                unread.add(domain)
                 warnings.append(
                     tr("{domain} not available: {err}", domain=domain, err=err)
                 )
@@ -1184,6 +1295,7 @@ async def build_backup(
                     state and not (state.get("attributes") or {}).get("restored")
                 ):
                     unread_configs.setdefault(status, []).append(entity_id)
+                    unread.add(f"{kind}|{reg['unique_id']}")
                 continue
             configs[entity_id] = {
                 "kind": kind,
@@ -1223,9 +1335,25 @@ async def build_backup(
     def refs_of_helper(helper: dict[str, Any]) -> tuple[set[str], set[str]]:
         return referenced_tokens([helper["options"], helper.get("source_entity_id")])
 
+    load = getattr(args, "load_yaml", None)
+    parsed: dict[tuple[str, str], dict[str, str]] = {}
+
+    def places_in(cfg: dict[str, Any]) -> set[tuple[str, str]]:
+        inputs: dict[str, str] = {}
+        if load is not None and args.config_dir and blueprint_values(cfg["config"]):
+            path = str(cfg["config"]["use_blueprint"].get("path"))
+            if (cfg["kind"], path) not in parsed:
+                text = read_blueprint(args.config_dir, cfg["kind"], path)
+                parsed[cfg["kind"], path] = place_inputs(load(text) if text else None)
+            inputs = parsed[cfg["kind"], path]
+        return named_places(cfg["config"], inputs)
+
+    # Automations can also act on all that is in an area or has a label.
+    located = set(core_entities)
     changed = True
     while changed:
         changed = False
+        places = places_of(snap, located, device_ids)
         for helper in helpers:
             if helper["entry_id"] in included_helpers:
                 continue
@@ -1238,6 +1366,7 @@ async def build_backup(
             ):
                 included_helpers[helper["entry_id"]] = helper
                 core_entities.update(helper["entity_ids"])
+                located.update(helper["entity_ids"])
                 core_hex.update(
                     e["id"]
                     for e in snap.entities
@@ -1253,6 +1382,7 @@ async def build_backup(
                 or (cfg["kind"], cfg["key"]) in keep.get("configs", ())
                 or ent_refs & core_entities
                 or hex_refs & core_hex
+                or places_in(cfg) & places
             ):
                 included_configs[entity_id] = cfg
                 core_entities.add(entity_id)
@@ -1265,16 +1395,33 @@ async def build_backup(
         or (value["domain"], value["item"]["id"]) in keep.get("storage_helpers", ())
     )
 
+    skipped = set(getattr(args, "skip", None) or ())
+
+    # Dashboards that show any of the entities kept so far. Read in any case: the
+    # helpers on them are part of the backup.
+    dashboards = await backup_dashboards(
+        client,
+        core_entities,
+        args.everything,
+        [] if "dashboards" in skipped else warnings,
+        getattr(args, "keep_dashboards", None),
+    )
+
     # Pull in what the included items need (backward closure).
     queue: list[Any] = [h["options"] for h in included_helpers.values()]
     queue += [c["config"] for c in included_configs.values()]
-    while queue:
-        ent_refs, _ = referenced_tokens(queue.pop())
+    shown = [dash["config"] for dash in dashboards]
+    while queue or shown:
+        # Of what a dashboard shows only the helpers: the rest has its own reasons.
+        only_helpers = not queue
+        ent_refs, _ = referenced_tokens((queue or shown).pop())
         for name in sorted(ent_refs):
             ref = called.get(name, name)
             if ref in storage_items and ref not in included_storage:
                 included_storage[ref] = storage_items[ref]
-            elif ref in configs and ref not in included_configs:
+            elif ref in configs:
+                if only_helpers or ref in included_configs:
+                    continue
                 included_configs[ref] = configs[ref]
                 queue.append(configs[ref]["config"])
             elif ref in helper_by_entity:
@@ -1282,7 +1429,11 @@ async def build_backup(
                 if helper["entry_id"] not in included_helpers:
                     included_helpers[helper["entry_id"]] = helper
                     queue.append([helper["options"], helper.get("source_entity_id")])
-            elif ref not in storage_items and from_yaml(snap, ref, unread_domains):
+            elif (
+                ref not in storage_items
+                and not only_helpers
+                and from_yaml(snap, ref, unread_domains)
+            ):
                 warnings.append(
                     tr(
                         "{ref} is defined in YAML and is not backed up (it "
@@ -1293,7 +1444,6 @@ async def build_backup(
 
     # Left out on request. This comes after the search for what belongs
     # together, so the other parts hold the same as in a full backup.
-    skipped = set(getattr(args, "skip", None) or ())
     if "configs" in skipped:
         included_configs.clear()
     if "helpers" in skipped:
@@ -1306,6 +1456,8 @@ async def build_backup(
             )
         included_helpers.clear()
         included_storage.clear()
+    if "dashboards" in skipped:
+        dashboards.clear()
 
     # Blueprints: the ones used by included automations and scripts, or all
     # of them with ``everything``. Their YAML comes from the config folder
@@ -1341,17 +1493,6 @@ async def build_backup(
                 )
             blueprints.append(record)
 
-    # Dashboards that show any of the entities kept so far.
-    dashboards: list[dict[str, Any]] = []
-    if "dashboards" not in skipped:
-        dashboards = await backup_dashboards(
-            client,
-            core_entities,
-            args.everything,
-            warnings,
-            getattr(args, "keep_dashboards", None),
-        )
-
     # Full registry entries for everything we keep.
     all_entity_ids = (
         {e["entity_id"] for e in snap.entities if e.get("config_entry_id") in entry_ids}
@@ -1384,6 +1525,7 @@ async def build_backup(
             [helper["entry_id"] for helper in helpers]
             + [f"{v['domain']}|{v['item']['id']}" for v in storage_items.values()]
         ),
+        "unread": sorted(unread),
         "gateways": gateway_records,
         "floors": snap.floors,
         "areas": snap.areas,
@@ -1472,6 +1614,8 @@ class Restorer:
         }
         # Every helper that was there when the backup was made.
         self.present_then = set(backup.get("present_helpers", []))
+        # Inputs that take an area or the like, by blueprint.
+        self.inputs: dict[tuple[str, str], dict[str, str]] = {}
         # What the present helpers have stored, by entry.
         self.present_options: dict[str, dict[str, Any] | None] = {}
 
@@ -1518,18 +1662,59 @@ class Restorer:
             names_2=names[1],
         )
 
-    def repair(self, label: str, current: Any) -> Any:
-        """Return existing content with dead registry IDs replaced; list them.
+    def dead_ids(self) -> Maps:
+        """Return the registry IDs that are gone and what stands for them now.
 
         Entity IDs are left alone here: one that needs replacing is in use, so
         existing content may well mean the entity that has it now.
         """
-        maps = Maps(hex_ids=self.maps.hex_ids)
-        fixed = maps.rewrite(current)
+        moved = [
+            {old: new for old, new in self.maps.places(kind).items() if old != new}
+            for kind in PLACE_KEYS
+        ]
+        areas, floors, labels = moved
+        return Maps(
+            hex_ids=self.maps.hex_ids, areas=areas, floors=floors, labels=labels
+        )
+
+    @property
+    def needs_repair(self) -> bool:
+        """Whether existing content can point to something that is gone."""
+        dead = self.dead_ids()
+        return any((dead.hex_ids, dead.areas, dead.floors, dead.labels))
+
+    def repair(self, kind: str, label: str, current: Any) -> Any:
+        """Return existing content with dead registry IDs replaced; list them."""
+        maps = self.dead_ids()
+        if kind == "dashboard":
+            fixed = maps.rewrite(current, dashboard=True)
+        else:
+            fixed = maps.rewrite_config(current, self.place_inputs(kind, current))
         self.report.references.extend(
             f"{label}: {self.replaced[old]}" for old in sorted(maps.used)
         )
         return fixed
+
+    def place_inputs(self, kind: str, config: Any) -> dict[str, str]:
+        """Return which inputs of its blueprint take an area or the like."""
+        load = getattr(self.args, "load_yaml", None)
+        if load is None or not blueprint_values(config):
+            return {}
+        path = str(config["use_blueprint"].get("path"))
+        if (kind, path) not in self.inputs:
+            text = next(
+                (
+                    blueprint.get("content")
+                    for blueprint in self.backup.get("blueprints", [])
+                    if (blueprint["domain"], blueprint["path"]) == (kind, path)
+                ),
+                None,
+            )
+            config_dir = getattr(self.args, "config_dir", None)
+            if not text and config_dir:
+                text = read_blueprint(config_dir, kind, path)
+            self.inputs[kind, path] = place_inputs(load(text) if text else None)
+        return self.inputs[kind, path]
 
     def refuse(self, text: str) -> None:
         """Report something from the backup that is left out.
@@ -1949,6 +2134,9 @@ class Restorer:
                 missing.append(item)
                 continue
             mapping[item[id_key]] = match[id_key]
+            self.replaced[f"{id_key} {item[id_key]}"] = (
+                f"{item[id_key]} → {match[id_key]}"
+            )
             present.append((item, match))
         if self.overwrite:
             # Before anything is created: a name may still be in use.
@@ -1974,12 +2162,28 @@ class Restorer:
             if isinstance(result, dict):
                 mapping[old_id] = result[id_key]
             elif self.dry_run:
-                mapping[old_id] = old_id
+                # Home Assistant makes the ID of a new one from its name.
+                mapping[old_id] = (
+                    old_id
+                    if id_key == "category_id"
+                    else self._id_from_name(item["name"], {*by_id, *mapping.values()})
+                )
             else:
                 # Not created: nothing may be set to an ID that does not exist.
                 self.maps.lost.add((id_key, old_id))
                 continue
             holders[plain(item["name"])] = mapping[old_id]
+            self.replaced[f"{id_key} {old_id}"] = f"{old_id} → {mapping[old_id]}"
+
+    @staticmethod
+    def _id_from_name(name: str, taken: set[str]) -> str:
+        """Return the ID that a new floor, area or label gets."""
+        wanted = base = slugify(name)
+        number = 1
+        while wanted in taken:
+            number += 1
+            wanted = f"{base}_{number}"
+        return wanted
 
     async def _update_all_named(
         self,
@@ -2007,7 +2211,8 @@ class Restorer:
             return None if held == current[id_key] else held
 
         pending = [(saved, dict(current)) for saved, current in present]
-        moved: set[str] = set()
+        # Those with another name for the time being, and the name they had.
+        moved: dict[str, tuple[dict[str, Any], str, str]] = {}
         while pending:
             free = [pair for pair in pending if holder(*pair) is None]
             waiting = {current[id_key] for _, current in pending}
@@ -2022,7 +2227,7 @@ class Restorer:
                 if current[id_key] not in moved and await self._update_named(
                     {"name": name}, current, id_key, msg_type, wanted
                 ):
-                    moved.add(current[id_key])
+                    moved[current[id_key]] = current, name, str(current["name"])
                     note(current, name)
                     continue
                 stuck = [pending[0]]
@@ -2034,13 +2239,22 @@ class Restorer:
                     tr(
                         "'{current}' cannot get its name '{name}' back: another "
                         "one has it now, please check.",
-                        current=current.get("name"),
+                        current=moved[current[id_key]][2]
+                        if current[id_key] in moved
+                        else current.get("name"),
                         name=saved["name"],
                     )
                 )
                 wanted["name"] = current.get("name")
             if await self._update_named(saved, current, id_key, msg_type, wanted):
                 note(current, wanted["name"])
+        for current, aside, name in moved.values():
+            # The other one was refused: back to the name from before.
+            if current["name"] == aside and plain(name) not in holders:
+                wanted = {**build(current), "name": name}
+                await self._update_named(
+                    {"name": name}, current, id_key, msg_type, wanted
+                )
 
     async def _update_named(
         self,
@@ -2282,7 +2496,9 @@ class Restorer:
             target = next(
                 (
                     entities_by_key[entry_id, key]
-                    for entry_id in match.candidates(owner, [key])
+                    for entry_id in match.candidates(
+                        owner, [key], saved.get("device_id")
+                    )
                     if (entry_id, key) in entities_by_key
                 ),
                 None,
@@ -2771,7 +2987,8 @@ class Restorer:
         After an interrupted restore the ones that are set last can be missing.
         """
         if (present := self.present_options.get(entry_id)) is None:
-            return True
+            # Nothing tells that it is this one: the user has to look.
+            return False
         stored = helper["options"].get("stored")
         saved = self.helper_values(helper)
         return all(
@@ -3340,7 +3557,9 @@ class Restorer:
                 )
                 continue
             exists = status == 200
-            new_cfg = self.maps.rewrite(record["config"])
+            new_cfg = self.maps.rewrite_config(
+                record["config"], self.place_inputs(kind, record["config"])
+            )
             # An automation that was off is first created with this setting. If
             # the restore was interrupted there, the rest is done now.
             waits = {**new_cfg, "initial_state": False}
@@ -3370,11 +3589,9 @@ class Restorer:
                 }
             written = tr("Automations/scripts/scenes written")
             self.report.action(written, text)
-            if exists:
-                # First, because Home Assistant loads it again after writing and
-                # then goes on with the state it had.
-                await self.set_state_back(record, current, state, label)
             if self.dry_run:
+                if exists:
+                    await self.set_state_back(record, current, state, label)
                 self.planned.add(record["entity_id"])
                 self.report.actions |= actions
                 if not exists:
@@ -3393,8 +3610,20 @@ class Restorer:
                 CONFIG_KIND_PLATFORM[kind], unique_id=key
             )
             entity = found[0] if found else None
+            if entity is None:
+                self.report.undo(written)
+                self.report.error(
+                    tr(
+                        "{label} was written, but Home Assistant does not load it. "
+                        "Does configuration.yaml include {kind}s.yaml?",
+                        label=label,
+                        kind=kind,
+                    )
+                )
             await self.adopt_entity(entity, saved, label, created=not exists)
             enabled = record.get("enabled")
+            if exists:
+                await self.set_state_back(record, entity, state, label, written=key)
             if entity and not exists and was_off:
                 await self.turn(entity["entity_id"], label, on=False)
             elif entity and not exists and enabled:
@@ -3418,8 +3647,13 @@ class Restorer:
         current: dict[str, Any] | None,
         state: dict[str, Any],
         label: str,
+        *,
+        written: str | None = None,
     ) -> None:
-        """Turn an existing automation on or off as in the backup."""
+        """Turn an existing automation on or off as in the backup.
+
+        ``written`` is the key of one that was just written.
+        """
         enabled, present = record.get("enabled"), state.get("state")
         if (
             current is None
@@ -3429,7 +3663,8 @@ class Restorer:
         ):
             return
         if self.overwrite:
-            await self.turn(current["entity_id"], label, on=enabled)
+            if written is None or await self.reload(written, label):
+                await self.turn(current["entity_id"], label, on=enabled)
         elif enabled:
             self.report.info(
                 tr("{label} is off, in the backup it was on.", label=label)
@@ -3460,8 +3695,11 @@ class Restorer:
         With each change Home Assistant loads it again in the background and then
         turns it on or off as written there, whatever it was before.
         """
-        if enabled is None:
-            return
+        if enabled is not None and await self.reload(key, label):
+            await self.keep_state(entity_id, label, on=enabled)
+
+    async def reload(self, key: str, label: str) -> bool:
+        """Load an automation again; return whether that worked."""
         try:
             # Returns when the reload that the change started is over as well.
             await self.client.ws(
@@ -3474,8 +3712,8 @@ class Restorer:
             self.report.error(
                 tr("{label}: could not be loaded again ({err})", label=label, err=err)
             )
-            return
-        await self.keep_state(entity_id, label, on=enabled)
+            return False
+        return True
 
     async def keep_state(self, entity_id: str, label: str, *, on: bool) -> None:
         """Make sure that an automation just written is on or off.
@@ -3501,7 +3739,7 @@ class Restorer:
     async def restore_dashboards(self) -> None:
         """Create missing dashboards and point existing ones to the new IDs."""
         saved = unique_dashboards(self.backup.get("dashboards", []))
-        if not saved and not self.maps.hex_ids:
+        if not saved and not self.needs_repair:
             return
         self.report.step("Dashboards")
         try:
@@ -3577,9 +3815,10 @@ class Restorer:
             target = wanted
             text = tr("write {label}", label=label)
             if current is not None and not self.overwrite:
-                target = self.repair(label, current)
-                if target == current:
+                target = self.repair("dashboard", label, current)
+                if target != wanted:
                     self.differs(label)
+                if target == current:
                     continue
                 text = tr("repair references in {label}", label=label)
             elif current is not None:
@@ -3623,7 +3862,7 @@ class Restorer:
         self, existing: dict[str | None, dict[str, Any]], done: set[str | None]
     ) -> None:
         """Point the dashboards that are not in the backup to the new IDs."""
-        if not self.maps.hex_ids:
+        if not self.needs_repair:
             return
         others = dict(existing)
         if OVERVIEW not in existing:
@@ -3640,7 +3879,7 @@ class Restorer:
                         tr("{label}: cannot be read ({err})", label=label, err=err)
                     )
                 continue
-            fixed = self.repair(label, current)
+            fixed = self.repair("dashboard", label, current)
             if fixed != current:
                 await self.ws_change(
                     tr("Dashboards written"),
@@ -3655,7 +3894,8 @@ class Restorer:
 
         After a gateway was added again its devices and entities get new
         registry IDs; device triggers, conditions and actions still hold the
-        old ones. Only IDs that no longer exist are replaced.
+        old ones. The same goes for areas, floors and labels that are created
+        again. Only IDs that no longer exist are replaced.
         """
         if self.kept_ids:
             self.report.todo(
@@ -3666,7 +3906,7 @@ class Restorer:
                     kept_ids=self.kept_ids,
                 )
             )
-        if not self.maps.hex_ids:
+        if not self.needs_repair:
             return
         for kind in CONFIG_KINDS:
             platform = CONFIG_KIND_PLATFORM[kind]
@@ -3681,9 +3921,10 @@ class Restorer:
                 path = config_path(kind, key)
                 status, current = await self.client.rest("GET", path)
                 if status != 200 or not isinstance(current, dict):
+                    await self.name_dead_ids(kind, reg["entity_id"])
                     continue
                 name = current.get("alias") or current.get("name") or key
-                fixed = self.repair(f"{kind} '{name}'", current)
+                fixed = self.repair(kind, f"{kind} '{name}'", current)
                 if fixed == current:
                     continue
                 self.report.action(
@@ -3708,6 +3949,31 @@ class Restorer:
                         f"{kind} '{name}'",
                         {"on": True, "off": False}.get(str(state)),
                     )
+
+    async def name_dead_ids(self, kind: str, entity_id: str) -> None:
+        """Name the old IDs in what Home Assistant only reads from YAML."""
+        try:
+            answer = await self.client.ws(f"{kind}/config", entity_id=entity_id)
+        except HAError:
+            # Not loaded, or a scene: nothing tells what is in it.
+            return
+        config = answer["config"]
+        maps = self.dead_ids()
+        maps.rewrite_config(config, self.place_inputs(kind, config))
+        if maps.used:
+            self.report.todo(
+                tr(
+                    "{entity_id} is in a YAML file and still names what is gone. "
+                    "Please replace it there: {names}",
+                    entity_id=entity_id,
+                    names=", ".join(
+                        self.replaced[old]
+                        if old not in maps.hex_ids
+                        else f"{old} → {maps.hex_ids[old]}"
+                        for old in sorted(maps.used)
+                    ),
+                )
+            )
 
     async def restore_blueprints(self) -> None:
         """Put back blueprints that are missing in the target."""
@@ -3741,6 +4007,15 @@ class Restorer:
                 if self.overwrite:
                     await self.update_blueprint(blueprint)
                 continue
+            if entry and not self.overwrite:
+                self.report.todo(
+                    tr(
+                        "{label} exists, but Home Assistant cannot read it. "
+                        '"Overwrite" brings the saved version back.',
+                        label=label,
+                    )
+                )
+                continue
             content = blueprint.get("content")
             if not content:
                 # Never fetched from here: the address comes from the file, and
@@ -3761,7 +4036,7 @@ class Restorer:
                 )
                 continue
             payload: dict[str, Any] = {"domain": domain, "path": path, "yaml": content}
-            if entry and self.overwrite:
+            if entry:
                 payload["allow_override"] = True
             if blueprint.get("source_url"):
                 payload["source_url"] = blueprint["source_url"]
@@ -3906,6 +4181,7 @@ ENTITY_COMPARE_FIELDS = (
     "hidden_by",
     "disabled_by",
     "options",
+    "categories",
 )
 DEVICE_COMPARE_FIELDS = ("name_by_user", "area", "labels", "disabled_by")
 GATEWAY_COMPARE_FIELDS = (
@@ -3952,6 +4228,14 @@ class Comparison:
         self._new_area = {a["area_id"]: a["name"] for a in new.get("areas", [])}
         self._old_label = {lb["label_id"]: lb["name"] for lb in old.get("labels", [])}
         self._new_label = {lb["label_id"]: lb["name"] for lb in new.get("labels", [])}
+        self._old_category, self._new_category = (
+            {
+                item["category_id"]: item["name"]
+                for items in (side.get("categories") or {}).values()
+                for item in items
+            }
+            for side in (old, new)
+        )
 
     def add(self, section: str, line: str) -> None:
         """Record one difference."""
@@ -3971,6 +4255,12 @@ class Comparison:
                 view[name] = sorted(
                     labels.get(x, x) for x in record.get("labels") or []
                 )
+            elif name == "categories":
+                names = self._old_category if old else self._new_category
+                view[name] = {
+                    scope: names.get(category, category)
+                    for scope, category in (record.get(name) or {}).items()
+                }
             elif name == "floor_id":
                 view[name] = next(
                     (
@@ -4022,10 +4312,20 @@ class Comparison:
         id_key: str,
         mapping: dict[str, str],
         fields: Iterable[str],
+        scope: str | None = None,
     ) -> None:
-        """Compare floors, areas or labels by their names."""
-        before = {item["name"]: item for item in self.old.get(key, [])}
-        after = {item["name"]: item for item in self.new.get(key, [])}
+        """Compare floors, areas, labels or the categories of a scope by name."""
+        before, after = (
+            {
+                item["name"]: item
+                for item in (
+                    side.get(key, [])
+                    if scope is None
+                    else (side.get(key) or {}).get(scope, [])
+                )
+            }
+            for side in (self.old, self.new)
+        )
         for name in sorted(after.keys() - before.keys()):
             self.add(section, f"+ {name}")
         for name in sorted(before.keys() - after.keys()):
@@ -4060,6 +4360,15 @@ class Comparison:
             self.maps.labels,
             ("icon", "color", "description"),
         )
+        for scope in self.old.get("categories") or {}:
+            self._diff_named(
+                tr("Categories"),
+                "categories",
+                "category_id",
+                self.maps.categories,
+                ("icon",),
+                scope,
+            )
         self._diff_gateways()
         self._diff_devices()
         self._diff_entities()
@@ -4114,6 +4423,7 @@ class Comparison:
             # The ID can change with a restore, see restore_storage_helpers.
             lambda h: {k: v for k, v in h["item"].items() if k != "id"},
             lambda h: h["entity_id"],
+            own_key=lambda h: (h["domain"], str(h["item"].get("id"))),
         )
         self._diff_keyed(
             tr("Automations, scripts, scenes"),
@@ -4122,6 +4432,7 @@ class Comparison:
             lambda c: c["config"],
             lambda c: c["entity_id"],
             self._same_config,
+            lambda c: (c["kind"], c["key"]),
         )
         self._diff_keyed(
             "Blueprints",
@@ -4239,13 +4550,20 @@ class Comparison:
                 old[name_of(entity), ""] = entity
                 continue
             owner = entity.get("config_entry_id")
-            targets = self._match.candidates(owner, [key])
+            targets = self._match.candidates(owner, [key], entity.get("device_id"))
             found = next((e for e in targets if (key, e) in new), owner or "")
             old[key, found] = entity
+
+        def unread(entity: dict[str, Any], side: dict[str, Any]) -> bool:
+            domain = entity_domain(entity["entity_id"])
+            return self._unread(side, domain, entity.get("unique_id"))
+
         for name in sorted(old.keys() - new.keys()):
-            self.add(tr("Entities"), f"- {old[name]['entity_id']}")
+            if not unread(old[name], self.new):
+                self.add(tr("Entities"), f"- {old[name]['entity_id']}")
         for name in sorted(new.keys() - old.keys()):
-            self.add(tr("Entities"), f"+ {new[name]['entity_id']}")
+            if not unread(new[name], self.old):
+                self.add(tr("Entities"), f"+ {new[name]['entity_id']}")
         for name in sorted(old.keys() & new.keys()):
             before, after = old[name], new[name]
             if before.get("id") and after.get("id") and before["id"] != after["id"]:
@@ -4257,8 +4575,19 @@ class Comparison:
                 before["entity_id"],
                 before,
                 after,
-                ENTITY_COMPARE_FIELDS,
+                # Older backups say nothing about categories.
+                [
+                    name
+                    for name in ENTITY_COMPARE_FIELDS
+                    if name != "categories" or name in before
+                ],
             )
+
+    @staticmethod
+    def _unread(side: dict[str, Any], domain: str, key: Any) -> bool:
+        """Whether an item is not in a backup because it could not be read."""
+        unread = side.get("unread", [])
+        return domain in unread or f"{domain}|{key}" in unread
 
     def _diff_keyed(
         self,
@@ -4268,10 +4597,12 @@ class Comparison:
         value: Callable[[dict[str, Any]], Any],
         label: Callable[[dict[str, Any]], str],
         same: Callable[[dict[str, Any], dict[str, Any]], bool] | None = None,
+        own_key: Callable[[dict[str, Any]], tuple[str, str]] | None = None,
     ) -> None:
         """Compare a list of items by key; old values see the new IDs.
 
         ``same`` compares two items in another way than by their values.
+        ``own_key`` tells under which domain and key one can be unread.
         """
         if list_key not in self.old:
             # Older backups did not hold this section yet.
@@ -4290,9 +4621,11 @@ class Comparison:
         old = by_key(self.old.get(list_key, []))
         new = by_key(self.new.get(list_key, []))
         for name in sorted(old.keys() - new.keys()):
-            self.add(section, f"- {label(old[name])}")
+            if own_key is None or not self._unread(self.new, *own_key(old[name])):
+                self.add(section, f"- {label(old[name])}")
         for name in sorted(new.keys() - old.keys()):
-            self.add(section, f"+ {label(new[name])}")
+            if own_key is None or not self._unread(self.old, *own_key(new[name])):
+                self.add(section, f"+ {label(new[name])}")
         for name in sorted(old.keys() & new.keys()):
             if same is not None:
                 equal = same(old[name], new[name])
@@ -4325,15 +4658,34 @@ class Comparison:
             return True
         return all(
             self._same_value(stored.get(key), present.get(key))
-            for key in stored.keys() | present.keys() - {"name"}
+            for key in (stored.keys() | present.keys()) - {"name"}
         )
 
     def _same_config(self, old: dict[str, Any], new: dict[str, Any]) -> bool:
         states = {old.get("enabled"), new.get("enabled")}
         # Unknown in older backups, and for what is not an automation.
-        return (None in states or len(states) == 1) and self._same_value(
-            old["config"], new["config"]
+        if None not in states and len(states) > 1:
+            return False
+        before, after = old["config"], new["config"]
+        return bool(
+            before == after
+            or self.maps.rewrite_config(before, self._place_inputs(old)) == after
         )
+
+    def _place_inputs(self, record: dict[str, Any]) -> dict[str, str]:
+        """Return which inputs of its blueprint take an area or the like."""
+        if self._load_blueprint is None or not blueprint_values(record["config"]):
+            return {}
+        name = f"{record['kind']}/{record['config']['use_blueprint'].get('path')}"
+        text = next(
+            (
+                blueprint["content"]
+                for blueprint in self.old.get("blueprints", [])
+                if blueprint_name(blueprint) == name and blueprint.get("content")
+            ),
+            None,
+        )
+        return place_inputs(self._load_blueprint(text)) if text else {}
 
     def _same_blueprint(self, old: dict[str, Any], new: dict[str, Any]) -> bool:
         before, after = old.get("content"), new.get("content")

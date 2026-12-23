@@ -389,6 +389,22 @@ def test_gateways_are_paired_by_id_then_by_what_is_left() -> None:
     assert GatewayMatch(only, present[:1], {}).pairs == {"a": "x"}
 
 
+def test_buttons_of_two_replaced_gateways_are_not_mixed_up() -> None:
+    """Every gateway has a button for the learn mode; it tells nothing."""
+    saved = {
+        "gateways": [
+            {"entry_id": "a", "prefix": "1"},
+            {"entry_id": "b", "prefix": "2"},
+        ],
+        "devices": [{"id": "gw", "keys": ["@GW@"]}, {"id": "lamp", "keys": ["@GW@_1"]}],
+        "entities": [],
+    }
+    present = [{"entry_id": "x", "prefix": "3"}, {"entry_id": "y", "prefix": "4"}]
+    match = GatewayMatch(saved, present, {})
+    assert match.candidates("a", ["button|@GW@_learn_mode_start"], "gw") == []
+    assert match.candidates("a", ["switch|@GW@_1"], "lamp") == ["x", "y"]
+
+
 def test_a_key_from_a_file_stays_one_part_of_the_path() -> None:
     """A made-up automation ID cannot reach another part of the API."""
     assert config_path("automation", "1700") == "/api/config/automation/config/1700"
@@ -793,7 +809,7 @@ def test_only_ids_that_are_gone_are_replaced(alive: bool) -> None:
         restorer.snap.devices.append({"id": OLD_DEVICE, "name": "Licht"})
     restorer.replace_id({"id": OLD_DEVICE}, {"id": NEW_DEVICE}, ("Licht", "Tor"))
     automation = {"actions": [{"device_id": OLD_DEVICE}]}
-    fixed = restorer.repair("automation 'Abend'", automation)
+    fixed = restorer.repair("automation", "automation 'Abend'", automation)
     if alive:
         assert fixed == automation
         assert restorer.report.references == [] and restorer.kept_ids == 1

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -24,6 +25,8 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     discovered_gateways,
     flow_payload,
     flow_values,
+    named_places,
+    place_inputs,
     read_entry_options,
     read_gateway_address,
     referenced_tokens,
@@ -1008,11 +1011,12 @@ async def test_dead_references_are_repaired_where_possible() -> None:
     ]
     path = "/api/config/automation/config/"
     home = _Home(
+        {"automation/config": {"config": {"target": {"device_id": OLD_ID}}}},
         rest={
             ("GET", f"{path}a"): (200, {"alias": "A", "device_id": OLD_ID}),
             ("GET", f"{path}b"): (200, {"alias": "B"}),
             ("POST", f"{path}a"): (400, "bad"),
-        }
+        },
     )
     for apply in (False, True):
         restorer = _restorer(home, apply=apply, entities=entities)
@@ -1020,6 +1024,10 @@ async def test_dead_references_are_repaired_where_possible() -> None:
         restorer.kept_ids = 2
         await restorer.repair_references(set())
         assert "2 devices or entities" in restorer.report.manual[0]
+        assert restorer.report.manual[1:] == [
+            "automation.yaml is in a YAML file and still names what is gone. "
+            f"Please replace it there: {OLD_ID} → {NEW_ID}"
+        ]
         assert len(restorer.report.references) == 1
         assert restorer.report.counts == ({} if apply else {"References repaired": 1})
         errors = ["automation 'A': HTTP 400: bad"] if apply else []
@@ -1146,9 +1154,12 @@ async def test_a_broken_blueprint_is_replaced_only_with_overwrite() -> None:
             {"blueprint/list": {"a.yaml": {"error": "x"}}, "blueprint/save": DEAD}
         )
         restorer = await _restore_blueprint(home, overwrite=overwrite)
-        (sent,) = home.sent_to("blueprint/save")
-        assert ("allow_override" in sent) is overwrite
-        assert restorer.report.actions == set() and len(restorer.report.errors) == 1
+        sent = home.sent_to("blueprint/save")
+        assert restorer.report.actions == set()
+        if overwrite:
+            assert sent[0]["allow_override"] and len(restorer.report.errors) == 1
+        else:
+            assert sent == [] and "cannot read it" in restorer.report.manual[0]
 
 
 async def test_a_present_blueprint_needs_a_file_to_compare_with(tmp_path: Any) -> None:
@@ -1469,7 +1480,9 @@ async def test_the_check_names_references_to_new_items() -> None:
     restorer = _restorer(_Home(), apply=False)
     saved = {"entity_id": "light.lamp", "id": OLD_ID}
     await restorer.adopt_entity(None, saved, "Helper")
-    assert restorer.repair("Automation", {"entity_id": OLD_ID}) != {"entity_id": OLD_ID}
+    assert restorer.repair("scene", "Scene", {"entity_id": OLD_ID}) != {
+        "entity_id": OLD_ID
+    }
     assert len(restorer.report.references) == 1
 
 
@@ -1784,7 +1797,8 @@ def test_a_helper_is_known_by_title_only_if_it_does_the_same() -> None:
         entities=[renamed],
         entries=[_entry("new")],
     )
-    assert restorer.helper_entry(helper) == "new"
+    # Nothing is known about what it does.
+    assert restorer.helper_entry(helper) is None
     restorer.present_options["new"] = {"name": "Old", "entity_ids": ["sensor.one"]}
     assert restorer.helper_entry(helper) == "new"
     restorer.present_options["new"] = {"entity_ids": ["sensor.one", "sensor.two"]}
@@ -1897,6 +1911,112 @@ async def test_swapped_names_that_cannot_be_swapped_are_reported() -> None:
     assert restorer.report.counts == {}
     assert "'A (…)…'" in restorer.report.errors[0]
     assert len(restorer.report.manual) == 2
+
+
+async def test_a_swap_that_fails_halfway_leaves_no_other_name() -> None:
+    """The first one gets its name back if the second one is refused."""
+
+    def label(key: str, name: str) -> dict[str, Any]:
+        return {"label_id": key, "name": name, "icon": None}
+
+    names = {"a": "B", "b": "A"}
+
+    def update(fields: dict[str, Any]) -> dict[str, Any]:
+        if fields["label_id"] == "b":
+            raise HAError("refused")
+        names[fields["label_id"]] = fields["name"]
+        return {}
+
+    restorer = _restorer(
+        _Home({"config/label_registry/update": update}),
+        {"labels": [label("a", "A"), label("b", "B")]},
+        overwrite=True,
+        labels=[label("a", "B"), label("b", "A")],
+    )
+    await restorer.restore_structure()
+    assert names == {"a": "B", "b": "A"}
+    assert len(restorer.report.errors) == 1
+    assert "'B' cannot get its name 'A' back" in restorer.report.manual[0]
+
+
+async def test_the_state_is_left_alone_if_the_content_is_not_loaded() -> None:
+    """Turning it on could start what it did before."""
+
+    def call(fields: dict[str, Any]) -> None:
+        if fields["service"] == "reload":
+            raise HAError("down")
+
+    entity = _entity("automation.a", unique_id="a")
+    path = "/api/config/automation/config/a"
+    home = _Home(
+        {"call_service": call, "config/entity_registry/list": [entity]},
+        {("GET", path): (200, {"alias": "B"}), ("POST", path): (200, {})},
+    )
+    record = {"kind": "automation", "key": "a", "config": {"alias": "A"}}
+    record |= {"entity_id": "automation.a", "enabled": True}
+    states = {"automation.a": {"state": "off"}}
+    restorer = _restorer(
+        home, {"configs": [record]}, overwrite=True, entities=[entity], states=states
+    )
+    await restorer.restore_configs()
+    assert "could not be loaded again (down)" in restorer.report.errors[0]
+    assert [sent["service"] for sent in home.sent_to("call_service")] == ["reload"]
+
+
+def test_which_inputs_of_a_blueprint_take_a_place() -> None:
+    """Also inside a section; odd content of a file does no harm."""
+    fields = {
+        "room": {"selector": {"area": None}},
+        "more": {"input": {"mark": {"selector": {"label": {}}}, "odd": 1}},
+        "text": None,
+        "bare": {"selector": "area"},
+    }
+    inputs = place_inputs({"blueprint": {"input": fields}})
+    assert inputs == {"room": "area_id", "mark": "label_id"}
+    for odd in (None, [], {"blueprint": None}, {"blueprint": {"input": [1]}}):
+        assert place_inputs(odd) == {}
+    used = {"path": "a.yaml", "input": {"room": ["hall", 1], "text": "mark"}}
+    config = {"use_blueprint": used, "floor_id": "up", "max": 3}
+    places = {("area_id", "hall"), ("floor_id", "up")}
+    assert named_places(config, inputs) == places
+    fixed = Maps(areas={"hall": "h"}).rewrite_config(config, inputs)
+    assert fixed["use_blueprint"]["input"] == {"room": ["h", 1], "text": "mark"}
+
+
+async def test_yaml_is_only_named_for_what_is_gone(tmp_path: Path) -> None:
+    """With the blueprint in the folder, if the backup does not hold it."""
+    file = tmp_path / "blueprints/automation/a.yaml"
+    file.parent.mkdir(parents=True)
+    file.write_text("blueprint: {input: {room: {selector: {area: }}}}")
+
+    def config(fields: dict[str, Any]) -> dict[str, Any]:
+        room = {"automation.a": "hall", "automation.b": "attic"}
+        if (name := fields["entity_id"]) not in room:
+            raise HAError("not_found")
+        values = {"room": room[name]}
+        return {"config": {"use_blueprint": {"path": "a.yaml", "input": values}}}
+
+    entities = [_entity(f"automation.{name}", unique_id=name) for name in "abc"]
+    restorer = _restorer(
+        _Home({"automation/config": config}), load_yaml=_load_yaml, entities=entities
+    )
+    restorer.args.config_dir = str(tmp_path)
+    restorer.maps.areas["hall"] = "corridor"
+    restorer.replaced["area_id hall"] = "hall → corridor"
+    await restorer.repair_references(set())
+    (line,) = restorer.report.manual
+    assert line.startswith("automation.a is") and line.endswith("hall → corridor")
+
+
+async def test_the_check_knows_the_ids_of_new_areas() -> None:
+    """Home Assistant makes them from the name, with a number if it is taken."""
+    saved = [
+        {"area_id": "old", "name": "Living Room"},
+        {"area_id": "older", "name": "Living-Room"},
+    ]
+    restorer = _restorer(_Home(), {"areas": saved}, apply=False)
+    await restorer.restore_structure()
+    assert restorer.maps.areas == {"old": "living_room", "older": "living_room_2"}
 
 
 async def test_a_later_step_without_saved_values_is_left_to_the_user() -> None:
