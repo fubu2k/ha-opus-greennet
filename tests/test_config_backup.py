@@ -41,6 +41,7 @@ from custom_components.opus_greennet.config_backup import (
     DATA_MANAGER,
     PANEL_URL_PATH,
     async_setup_backup_page,
+    gateway_engine,
     ha_engine,
     store,
 )
@@ -65,6 +66,15 @@ pytestmark = pytest.mark.usefixtures("german_backup_texts")
 
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORD = "korrekt-pferd-batterie"
+
+
+@pytest.fixture(autouse=True)
+def _no_rests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gateway of these tests needs no rest between failed reads."""
+    monkeypatch.setattr(gateway_engine, "FAILED_REST", 0)
+    monkeypatch.setattr(gateway_engine, "AGAIN_REST", 0)
+
+
 DEVICE = "0511A001"
 DEVICE_KEY = "DEADBEEF"
 
