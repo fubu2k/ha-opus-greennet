@@ -327,6 +327,12 @@ GERMAN: dict[str, str] = {
     ("Check templates with area_entities('...') or similar for the new area IDs: "): (
         "Templates mit area_entities('...') o. ä. auf die neuen Bereichs-IDs prüfen: "
     ),
+    (
+        "Check templates with floor_areas('...') or similar for the new floor IDs: "
+    ): "Templates mit floor_areas('...') o. ä. auf die neuen Etagen-IDs prüfen: ",
+    (
+        "Check templates with label_entities('...') or similar for the new label IDs: "
+    ): "Templates mit label_entities('...') o. ä. auf die neuen Label-IDs prüfen: ",
     "create '{name}'": "'{name}' anlegen",
     "Devices and entities of {integration}": "Geräte und Entitäten von {integration}",
     (

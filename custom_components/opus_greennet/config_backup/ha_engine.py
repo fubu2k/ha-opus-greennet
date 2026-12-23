@@ -2157,7 +2157,7 @@ class Restorer:
                 "labels": self.maps.label_list(a.get("labels") or []),
             },
         )
-        changed_areas = {k: v for k, v in self.maps.areas.items() if k != v}
+        changed_areas = self._new_ids(self.maps.areas)
         if changed_areas:
             self.report.info(
                 tr("Areas with a new ID (references are rewritten): ")
@@ -2170,6 +2170,27 @@ class Restorer:
                 )
                 + ", ".join(changed_areas)
             )
+        if changed := self._new_ids(self.maps.floors):
+            self.report.todo(
+                tr(
+                    "Check templates with floor_areas('...') or similar "
+                    "for the new floor IDs: "
+                )
+                + ", ".join(changed)
+            )
+        if changed := self._new_ids(self.maps.labels):
+            self.report.todo(
+                tr(
+                    "Check templates with label_entities('...') or similar "
+                    "for the new label IDs: "
+                )
+                + ", ".join(changed)
+            )
+
+    @staticmethod
+    def _new_ids(mapping: dict[str, str]) -> dict[str, str]:
+        """Return the saved IDs that are another one now."""
+        return {old: new for old, new in mapping.items() if old != new}
 
     @staticmethod
     def _category(scope: str, category: dict[str, Any]) -> dict[str, Any]:
@@ -3261,7 +3282,7 @@ class Restorer:
                 if current is not None:
                     await self.adopt_entity(current, saved, label)
             if helper["domain"] == "switch_as_x":
-                await self.hide_wrapped(helper)
+                await self.hide_wrapped(helper, entry_id)
             if self.overwrite and entry_id:
                 title = next(
                     e.get("title")
@@ -3356,7 +3377,7 @@ class Restorer:
                 await self.adopt_entity(current, saved, label)
         await self.complete_options(helper, entry_id, label)
 
-    async def hide_wrapped(self, helper: dict[str, Any]) -> None:
+    async def hide_wrapped(self, helper: dict[str, Any], entry_id: str) -> None:
         """Hide the switch behind an existing helper again.
 
         Home Assistant hides it when the helper is created, but saves that later
@@ -3370,6 +3391,7 @@ class Restorer:
             or saved.get("hidden_by") != "integration"
             or current is None
             or current.get("hidden_by")
+            or not self.wraps(entry_id, current)
         ):
             return
         if not self.overwrite and saved.get("id") in (None, current.get("id")):
@@ -3383,6 +3405,20 @@ class Restorer:
             entity_id=source,
             # The only reason Home Assistant accepts here.
             hidden_by="user",
+        )
+
+    def wraps(self, entry_id: str, switch: dict[str, Any]) -> bool:
+        """Tell whether a "switch as x" helper stands in for this switch now."""
+        entity_id = switch["entity_id"]
+        # The helper names a switch renamed in this run by its ID from before.
+        before = self.renamed.get(str(switch.get("id")), (entity_id, ""))[0]
+        return any(
+            entity.get("config_entry_id") == entry_id
+            and ((entity.get("options") or {}).get("switch_as_x") or {}).get(
+                "entity_id"
+            )
+            in (entity_id, before)
+            for entity in self.snap.entities
         )
 
     def differs(self, label: str) -> None:
@@ -3684,7 +3720,12 @@ class Restorer:
             # An automation that was off is first created with this setting. If
             # the restore was interrupted there, the rest is done now.
             waits = {**new_cfg, "initial_state": False}
-            was_off = record.get("enabled") is False
+            disabled = (
+                kind == "automation"
+                and record.get("enabled") is None
+                and (saved or {}).get("disabled_by") is not None
+            )
+            was_off = record.get("enabled") is False or disabled
             unfinished = was_off and current_cfg == waits != new_cfg
             current = self.snap.find_entity(CONFIG_KIND_PLATFORM[kind], key)
             state = self.snap.states.get((current or {}).get("entity_id", ""), {})
@@ -3748,8 +3789,12 @@ class Restorer:
                 and not (saved or current or {}).get("disabled_by")
             ):
                 self.state_unknown(label)
+            # One that this restore began to create is finished, unless the user
+            # has turned it on since.
+            begun = disabled and unfinished and state.get("state") != "on"
             if self.dry_run:
                 if exists:
+                    await self.adopt_entity(current, saved, label, created=begun)
                     await self.set_state_back(
                         record, current, state, label, written=True
                     )
@@ -3757,7 +3802,7 @@ class Restorer:
                 self.report.actions |= actions
                 if not exists:
                     await self.adopt_entity(None, saved, label)
-                    if was_off:
+                    if was_off and not disabled:
                         await self.turn(record["entity_id"], label, on=False)
                 continue
             first = waits if was_off and not exists else new_cfg
@@ -3781,11 +3826,11 @@ class Restorer:
                         kind=kind,
                     )
                 )
-            await self.adopt_entity(entity, saved, label, created=not exists)
+            await self.adopt_entity(entity, saved, label, created=not exists or begun)
             enabled = record.get("enabled")
             if exists:
                 await self.set_state_back(record, entity, state, label, written=True)
-            if entity and not exists and was_off:
+            if entity and not exists and was_off and not disabled:
                 await self.turn(entity["entity_id"], label, on=False)
             elif entity and not exists and enabled:
                 await self.keep_state(entity["entity_id"], label, on=True)
@@ -3795,7 +3840,9 @@ class Restorer:
                     self.report.error(f"{label}: HTTP {status}: {body}")
                     continue
             if entity and "initial_state" in new_cfg:
-                if enabled is None and state.get("state") in ("on", "off"):
+                # Without "Overwrite" the choice made since an interruption counts.
+                keep = enabled is None or (exists and not self.overwrite)
+                if keep and state.get("state") in ("on", "off"):
                     enabled = state["state"] == "on"
                 await self.outlast_reload(entity["entity_id"], key, label, enabled)
 
