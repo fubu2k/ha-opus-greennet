@@ -452,7 +452,11 @@ class BackupManager:
                 # What was not sent is not refused either: see side_effects.
                 if key in now.changes or key not in now.present
             )
-            errors.extend(gateway_restore.unexpected_links(now, after))
+            # A device is linked to the gateway as well, and that ID is private.
+            errors.extend(
+                coordinator.mask_gateway_identifiers(line)
+                for line in gateway_restore.unexpected_links(now, after)
+            )
             errors.extend(gateway_restore.side_effects(now, after))
             result["changes"] = [
                 line for key, line in plan.changes.items() if key not in wrong

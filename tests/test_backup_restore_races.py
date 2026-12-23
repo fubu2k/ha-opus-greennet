@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -302,6 +303,11 @@ async def test_a_renamed_linked_device_does_not_stop_the_restore(
     ("change", "message"),
     [
         ("lost", "The link {old} was there before and is now missing."),
+        # The ID of the gateway is also its password.
+        (
+            "own",
+            "The link <gateway-id> (D2-05-02) was there before and is now missing.",
+        ),
         ("doubled", "The link {old} is now there more than once."),
         ("foreign", "The link FEF00009 ({rest} is now there, but was not sent."),
         ("odd", "The link odd is now there, but was not sent."),
@@ -323,6 +329,8 @@ async def test_every_link_is_compared_after_writing(
             inbound = gateway.devices[0]["linkTables"]["inbound"]
             if change == "lost":
                 inbound.remove(NEW_LINK)
+            elif change == "own":
+                gateway.devices[0]["linkTables"]["outbound"].clear()
             else:
                 more = {
                     "doubled": NEW_LINK,
@@ -336,6 +344,26 @@ async def test_every_link_is_compared_after_writing(
     old = describe_link(NEW_LINK)
     assert result["errors"] == [message.format(old=old, rest=old.partition("(")[2])]
     assert len(result["changes"]) == 3
+
+
+async def test_links_are_also_compared_without_an_answer(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The gateway may have stored the table and lost a link all the same."""
+    manager, coordinator, check_id = checked
+    send = coordinator.async_set_device_link_tables
+
+    async def cut_off(*args: Any) -> None:
+        await send(*args)
+        gateway.devices[0]["linkTables"]["inbound"].remove(NEW_LINK)
+        raise HomeAssistantError("no answer")
+
+    with patch.object(coordinator, "async_set_device_link_tables", cut_off):
+        result = await _restore(manager, check_id)
+    assert result["errors"] == [
+        "Links: no answer",
+        f"The link {describe_link(NEW_LINK)} was there before and is now missing.",
+    ]
 
 
 async def test_what_changes_besides_is_named(

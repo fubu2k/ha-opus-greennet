@@ -209,7 +209,8 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
             for link in (*before, *read)
         }
         sent_keys, read_keys = (Counter(map(_link_key, t)) for t in (sent, read))
-        lost = Counter(map(_link_key, before)) - read_keys
+        # One of two that were the same is no loss.
+        lost = dict.fromkeys(k for k in map(_link_key, before) if k not in read_keys)
         reported = {
             _link_identity(link)
             for link in sent
@@ -509,9 +510,7 @@ async def async_apply(
             ),
         )
     if plan.tables is not None:
-        failed = len(errors)
         await write(tr("Links"), _write_links(coordinator, plan, plan.tables))
-        plan.links_sent = len(errors) == failed
     return errors
 
 
@@ -529,6 +528,8 @@ async def _write_links(
     if _without_notes(now) != _without_notes(plan.links):
         raise HomeAssistantError(tr("Changed in the meantime, so they were not sent."))
     complete: dict[str, Any] = dict(tables)
+    # Also without an answer the gateway may have stored them.
+    plan.links_sent = True
     await coordinator.async_set_device_link_tables(plan.device_id, complete)
 
 

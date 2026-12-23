@@ -649,8 +649,6 @@ class OpusBackupPanel extends HTMLElement {
     const password = this._openField.value;
     this._openField.value = "";
     if (!password || this._opening) return;
-    // Opening starts with the selection, not with the result of last time.
-    if (this._job?.kind === "gateway_restore" && !this._busy && !this._wrong(this._job)) this._closedJob = this._job.id;
     this._request("_opening", id, password);
   }
 
@@ -980,9 +978,7 @@ class OpusBackupPanel extends HTMLElement {
 
   _detail(backup) {
     const job = this._job;
-    // A restore that went well does not have to be closed before the backup opens.
-    const own = job && job.id !== this._closedJob && job.backup_id === backup.id &&
-      (this._opened || this._busy || job.kind !== "gateway_restore" || this._wrong(job)) ? job : null;
+    const own = job && job.id !== this._closedJob && job.backup_id === backup.id ? job : null;
     const again = () => { this._closedJob = job.id; this._render(); };
     const head = el("div", { className: "head" },
       badge("mdi:router-wireless"),
