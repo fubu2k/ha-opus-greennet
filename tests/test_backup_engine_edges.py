@@ -1939,6 +1939,15 @@ async def test_a_swap_that_fails_halfway_leaves_no_other_name() -> None:
     assert "'B' cannot get its name 'A' back" in restorer.report.manual[0]
 
 
+async def test_a_repaired_automation_that_is_not_loaded_is_not_turned_on() -> None:
+    """Its reload is refused, and so is a new state for the content before."""
+    home = _Home({"call_service": DEAD})
+    record = {"kind": "automation", "key": "a", "config": {}, "enabled": True}
+    restorer = _restorer(home, {"configs": [record]})
+    await restorer.set_unknown_state("a", "automation.a", "A")
+    assert len(home.sent_to("call_service")) == len(restorer.report.errors) == 1
+
+
 async def test_the_state_is_left_alone_if_the_content_is_not_loaded() -> None:
     """Turning it on could start what it did before."""
 

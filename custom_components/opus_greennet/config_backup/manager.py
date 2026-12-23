@@ -198,6 +198,16 @@ def _load_blueprint(text: str) -> Any:
         return data
 
 
+def _sendable[T](value: T) -> T:
+    """Replace half of an emoji, which a cut-off name can end with.
+
+    Home Assistant cannot send it, and the page would not hear of the job again.
+    """
+    text = json.dumps(value, ensure_ascii=False).encode(errors="replace")
+    sendable: T = json.loads(text)
+    return sendable
+
+
 class BackupManager:
     """Everything the page can do."""
 
@@ -310,11 +320,11 @@ class BackupManager:
         def say(text: str) -> None:
             lines: list[str] = job["lines"]
             if len(lines) < MAX_LINES:
-                lines.extend(text.split("\n"))
+                lines.extend(_sendable(text).split("\n"))
             self._notify_soon()
 
         try:
-            job["result"] = await work(say)
+            job["result"] = _sendable(await work(say))
             job["state"] = "done"
         except (
             JobError,
@@ -322,7 +332,7 @@ class BackupManager:
             ha_engine.HAError,
             gateway_engine.GatewayError,
         ) as err:
-            job["error"] = str(err)
+            job["error"] = _sendable(str(err))
             job["state"] = "failed"
         except Exception:
             _LOGGER.exception("Backup job %s failed", job["kind"])
@@ -386,7 +396,9 @@ class BackupManager:
                 )
 
             def save() -> str:
-                data = json.dumps(backup, ensure_ascii=False, indent=1).encode()
+                data = json.dumps(backup, ensure_ascii=False, indent=1).encode(
+                    errors="replace"
+                )
                 return self.store.write("ha", data)
 
             backup_id = await self.async_executor(save)
@@ -688,7 +700,11 @@ class BackupManager:
                 # What was not sent is not refused either: see side_effects.
                 if key in now.changes or key not in now.present
             )
-            errors.extend(gateway_restore.unexpected_links(now, after))
+            # A device is linked to the gateway as well, and that ID is private.
+            errors.extend(
+                coordinator.mask_gateway_identifiers(line)
+                for line in gateway_restore.unexpected_links(now, after)
+            )
             errors.extend(gateway_restore.side_effects(now, after))
             result["changes"] = [
                 line for key, line in plan.changes.items() if key not in wrong

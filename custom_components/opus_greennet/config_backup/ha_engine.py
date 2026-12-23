@@ -379,10 +379,11 @@ class Maps:
         A blueprint decides what an input is: its value alone does not tell.
         """
         fixed = self.rewrite(config)
-        values = blueprint_values(fixed)
+        before, values = blueprint_values(config), blueprint_values(fixed)
         for name, kind in inputs.items():
             if name in values:
-                values[name] = self._map_place(values[name], kind)
+                # From the old value: twice would lead on to a third one.
+                values[name] = self._map_place(before.get(name), kind)
         return fixed
 
 
@@ -1696,13 +1697,16 @@ class Restorer:
         return fixed
 
     def place_inputs(self, kind: str, config: Any) -> dict[str, str]:
-        """Return which inputs of its blueprint take an area or the like."""
+        """Return which inputs of its blueprint take an area or the like.
+
+        The blueprint is the one that is in use after the restore.
+        """
         load = getattr(self.args, "load_yaml", None)
         if load is None or not blueprint_values(config):
             return {}
         path = str(config["use_blueprint"].get("path"))
         if (kind, path) not in self.inputs:
-            text = next(
+            saved = next(
                 (
                     blueprint.get("content")
                     for blueprint in self.backup.get("blueprints", [])
@@ -1711,8 +1715,8 @@ class Restorer:
                 None,
             )
             config_dir = getattr(self.args, "config_dir", None)
-            if not text and config_dir:
-                text = read_blueprint(config_dir, kind, path)
+            present = read_blueprint(config_dir, kind, path) if config_dir else None
+            text = (saved or present) if self.overwrite else (present or saved)
             self.inputs[kind, path] = place_inputs(load(text) if text else None)
         return self.inputs[kind, path]
 
@@ -3572,7 +3576,11 @@ class Restorer:
             ):
                 await self.adopt_entity(current, saved, label)
                 await self.set_state_back(record, current, state, label)
-                if current_cfg != new_cfg:
+                # What only names an old ID is repaired below.
+                repaired = self.dead_ids().rewrite_config(
+                    current_cfg, self.place_inputs(kind, current_cfg)
+                )
+                if repaired != new_cfg:
                     self.differs(label)
                 continue
             handled.add((kind, key))
@@ -3591,7 +3599,9 @@ class Restorer:
             self.report.action(written, text)
             if self.dry_run:
                 if exists:
-                    await self.set_state_back(record, current, state, label)
+                    await self.set_state_back(
+                        record, current, state, label, written=True
+                    )
                 self.planned.add(record["entity_id"])
                 self.report.actions |= actions
                 if not exists:
@@ -3623,7 +3633,7 @@ class Restorer:
             await self.adopt_entity(entity, saved, label, created=not exists)
             enabled = record.get("enabled")
             if exists:
-                await self.set_state_back(record, entity, state, label, written=key)
+                await self.set_state_back(record, entity, state, label, written=True)
             if entity and not exists and was_off:
                 await self.turn(entity["entity_id"], label, on=False)
             elif entity and not exists and enabled:
@@ -3648,22 +3658,27 @@ class Restorer:
         state: dict[str, Any],
         label: str,
         *,
-        written: str | None = None,
+        written: bool = False,
     ) -> None:
         """Turn an existing automation on or off as in the backup.
 
-        ``written`` is the key of one that was just written.
+        ``written`` tells that its content is replaced. If it did not work before,
+        Home Assistant would go back to the last state it knows.
         """
         enabled, present = record.get("enabled"), state.get("state")
         if (
             current is None
             or enabled is None
-            or present not in ("on", "off")
-            or enabled is (present == "on")
+            or (present not in ("on", "off") and not written)
+            or enabled is {"on": True, "off": False}.get(str(present))
         ):
             return
         if self.overwrite:
-            if written is None or await self.reload(written, label):
+            if (
+                self.dry_run
+                or not written
+                or await self.reload(str(record["key"]), label)
+            ):
                 await self.turn(current["entity_id"], label, on=enabled)
         elif enabled:
             self.report.info(
@@ -3935,20 +3950,46 @@ class Restorer:
                         name=name,
                     ),
                 )
+                entity_id, label = reg["entity_id"], f"{kind} '{name}'"
+                enabled = {"on": True, "off": False}.get(
+                    str(self.snap.states.get(entity_id, {}).get("state"))
+                )
+                # It did not work with the old ID. Once it does, Home Assistant
+                # turns it on or off as written there, whatever the user chose.
+                unknown = "initial_state" in fixed and enabled is None
                 if self.dry_run:
+                    if unknown:
+                        await self.set_unknown_state(key, entity_id, label)
                     continue
                 status, body = await self.client.rest("POST", path, fixed)
                 if status != 200:
                     self.report.undo(tr("References repaired"))
-                    self.report.error(f"{kind} '{name}': HTTP {status}: {body}")
+                    self.report.error(f"{label}: HTTP {status}: {body}")
+                elif unknown:
+                    await self.set_unknown_state(key, entity_id, label)
                 elif "initial_state" in fixed:
-                    state = self.snap.states.get(reg["entity_id"], {}).get("state")
-                    await self.outlast_reload(
-                        reg["entity_id"],
-                        key,
-                        f"{kind} '{name}'",
-                        {"on": True, "off": False}.get(str(state)),
-                    )
+                    await self.outlast_reload(entity_id, key, label, enabled)
+
+    async def set_unknown_state(self, key: str, entity_id: str, label: str) -> None:
+        """Turn a repaired automation on or off as in the backup, or say it."""
+        enabled = next(
+            (
+                record.get("enabled")
+                for record in self.backup.get("configs", [])
+                if (record["kind"], record["key"]) == ("automation", key)
+            ),
+            None,
+        )
+        if enabled is None:
+            self.report.todo(
+                tr(
+                    "{label} works again and is turned on or off by its "
+                    "initial_state. Please check whether that is right.",
+                    label=label,
+                )
+            )
+        elif self.dry_run or await self.reload(key, label):
+            await self.turn(entity_id, label, on=enabled)
 
     async def name_dead_ids(self, kind: str, entity_id: str) -> None:
         """Name the old IDs in what Home Assistant only reads from YAML."""
@@ -4677,15 +4718,16 @@ class Comparison:
         if self._load_blueprint is None or not blueprint_values(record["config"]):
             return {}
         name = f"{record['kind']}/{record['config']['use_blueprint'].get('path')}"
-        text = next(
-            (
-                blueprint["content"]
-                for blueprint in self.old.get("blueprints", [])
-                if blueprint_name(blueprint) == name and blueprint.get("content")
-            ),
-            None,
-        )
-        return place_inputs(self._load_blueprint(text)) if text else {}
+        inputs: dict[str, str] = {}
+        texts = [
+            blueprint["content"]
+            for side in (self.old, self.new)
+            for blueprint in side.get("blueprints", [])
+            if blueprint_name(blueprint) == name and blueprint.get("content")
+        ]
+        for text in texts:
+            inputs |= place_inputs(self._load_blueprint(text))
+        return inputs
 
     def _same_blueprint(self, old: dict[str, Any], new: dict[str, Any]) -> bool:
         before, after = old.get("content"), new.get("content")
@@ -4727,6 +4769,13 @@ async def compare_backup(
     current = await build_backup(client, args, verbose=False)
     if current is None:
         return None
+    if "unread" not in saved:
+        say(
+            tr(
+                "Note: this backup was made by an older version, which saved less. "
+                "What is shown as new can have been there before."
+            )
+        )
     for line in current["warnings"]:
         if line not in saved.get("warnings", []):
             say(tr("Note: {line}", line=line))

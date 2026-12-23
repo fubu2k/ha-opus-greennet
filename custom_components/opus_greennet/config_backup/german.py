@@ -85,6 +85,20 @@ GERMAN: dict[str, str] = {
     ),
     "Not accepted: {c}": "Nicht übernommen: {c}",
     "Room": "Raum",
+    (
+        "{label} works again and is turned on or off by its initial_state. Please "
+        "check whether that is right."
+    ): (
+        "{label} funktioniert wieder und wird durch initial_state ein- oder "
+        "ausgeschaltet. Bitte prüfen, ob das so stimmt."
+    ),
+    (
+        "Note: this backup was made by an older version, which saved less. What is "
+        "shown as new can have been there before."
+    ): (
+        "Hinweis: Diese Sicherung stammt aus einer älteren Fassung, die weniger "
+        "gesichert hat. Was als neu angezeigt wird, kann schon da gewesen sein."
+    ),
     "Categories": "Kategorien",
     (
         "{label} was written, but Home Assistant does not load it. Does "
