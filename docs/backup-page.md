@@ -38,15 +38,20 @@ file you did not create yourself. It is a list of names to look at, not a
 security check.
 
 Without **Overwrite what exists**, whatever is still there keeps its content, and the
-check names helpers and automations that differ. Entities and devices are the
-exception: their names, entity IDs, areas, labels and aliases are always set back.
-With it, these are set back as well: helpers with their titles and options,
-blueprints, dashboards, floors, areas with their sensors, labels, categories and
-whether an automation is on or off. Options of an entity that were set after the
-backup are removed.
+check names what differs. Entities and devices are the exception: their names,
+entity IDs, areas, labels and aliases are always set back. Their other settings,
+such as icon, device class, category, hidden or disabled, are set back only if the
+entity, device or gateway was added again since the backup. The same goes for the
+title and the options of the gateway.
+With it, these are set back as well: all settings of entities, devices and the
+gateway, helpers with their titles and options, blueprints, dashboards, floors,
+areas with their sensors, labels, categories and whether an automation is on or
+off. Options of an entity that were set after the backup are removed.
+Write access to device settings is never switched on or off by a restore.
 
 - A new automation is on or off as in the backup. One that was off is never on in
-  between, even if the restore stops halfway.
+  between, even if the restore stops halfway. The exception is an automation with
+  `initial_state: true`: Home Assistant turns it on for a moment when it is written.
 - If a restore is interrupted, run **Check** and **Restore** again. What is missing is
   created. A helper that did not get all its options is named by the check, and
   **Overwrite what exists** sets them.
@@ -71,8 +76,9 @@ old and new name. An ID that still
 exists is never replaced.
 
 Some blueprints are left to you, with a notice: those without content in the
-backup (nothing is downloaded, the notice names the source) and those that read
-other files, secrets or environment variables.
+backup (nothing is downloaded, neither for a backup nor for a restore; the notice
+names the source), those that read other files, secrets or environment variables,
+and those whose YAML cannot be checked.
 
 Restoring one entity name was tested in a real installation. Everything else was
 restored in a test installation with the simulated gateway only. An interrupted
@@ -119,6 +125,8 @@ Rules for writing back:
   are read again right before they are sent; if a button was linked in between, they
   are not sent.
 - Every request is sent once and read back. What did not arrive is reported.
+  After writing links, the whole list is compared: a link that is missing, new or
+  there twice is reported as well.
 - Parameters are written only if the device reports them and its catalog allows
   the value. Link tables are merged: present links stay exactly as they are,
   saved links are added, and the link to the gateway of the backup is never

@@ -13,6 +13,7 @@ extends the stored table, which its documentation does not say.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -67,6 +68,7 @@ class DevicePlan:
     # The links the device had for this plan. ``tables`` holds them as well, so
     # it must not be sent to a device that has other ones by now.
     links: dict[str, list[Any]] | None = None
+    links_sent: bool = False
 
     @property
     def writes(self) -> tuple[Any, ...]:
@@ -112,6 +114,13 @@ def _link_identity(link: Any) -> tuple[Any, ...] | None:
     )
 
 
+def _link_key(link: Any) -> str:
+    """Name a link with all its values, for comparing whole tables."""
+    if (identity := _link_identity(link)) is None:
+        return repr(link)
+    return f"{identity} {sorted(link_parameters(link).items(), key=str)}"
+
+
 def _clean_link(link: Link) -> Link | None:
     """Return a saved link with checked fields only, None if it is unusual."""
     parameters = link.get("parameters", [])
@@ -153,7 +162,7 @@ def merge_links(
     changes: dict[str, str] = {}
     manual: dict[str, str] = {}
     for link in saved:
-        key = f"{_link_identity(link)} {sorted(link_parameters(link).items(), key=str)}"
+        key = _link_key(link)
         same = [m for m in merged if _link_identity(m) == _link_identity(link)]
         if any(link_parameters(m) == link_parameters(link) for m in same):
             continue
@@ -174,6 +183,50 @@ def merge_links(
                 "{describe_link}: add", describe_link=describe_link(clean)
             )
     return merged, changes, manual
+
+
+def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
+    """Compare the whole tables that were sent with what the device holds.
+
+    That a saved link has arrived says nothing about the others: the gateway may
+    have dropped one that was there before, or stored one twice. A saved link
+    that is missing or has other values is reported by the plan ``after``.
+    """
+    if not now.links_sent:
+        return []
+    errors = []
+    for side in SIDES:
+        before = (now.links or {}).get(side, [])
+        sent = (now.tables or {}).get(side, [])
+        read = (after.links or {}).get(side, [])
+        text = {
+            _link_key(link): str(link)
+            if _link_identity(link) is None
+            else describe_link(link)
+            for link in (*before, *read)
+        }
+        sent_keys, read_keys = (Counter(map(_link_key, t)) for t in (sent, read))
+        lost = Counter(map(_link_key, before)) - read_keys
+        reported = {
+            _link_identity(link)
+            for link in sent
+            if (key := _link_key(link)) not in read_keys and key not in lost
+        }
+        extra = Counter(
+            _link_key(link) for link in read if _link_identity(link) not in reported
+        )
+        lines = {
+            key: tr("The link {link} is now there more than once.", link=text[key])
+            if key in sent_keys
+            else tr("The link {link} is now there, but was not sent.", link=text[key])
+            for key in extra - sent_keys
+        }
+        errors += [
+            tr("The link {link} was there before and is now missing.", link=text[key])
+            for key in lost
+        ]
+        errors += lines.values()
+    return errors
 
 
 def _is_number(value: Any) -> bool:
@@ -392,7 +445,9 @@ async def async_apply(
             ),
         )
     if plan.tables is not None:
+        failed = len(errors)
         await write(tr("Links"), _write_links(coordinator, plan, plan.tables))
+        plan.links_sent = len(errors) == failed
     return errors
 
 

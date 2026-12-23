@@ -77,6 +77,15 @@ GERMAN: dict[str, str] = {
         "Teil angekommen ist. Bitte neu prüfen."
     ),
     "Not accepted: {c}": "Nicht übernommen: {c}",
+    "The link {link} was there before and is now missing.": (
+        "Die Verknüpfung {link} war vorher da und fehlt jetzt."
+    ),
+    "The link {link} is now there, but was not sent.": (
+        "Die Verknüpfung {link} ist jetzt da, wurde aber nicht gesendet."
+    ),
+    "The link {link} is now there more than once.": (
+        "Die Verknüpfung {link} ist jetzt mehrfach da."
+    ),
     "  read back and confirmed": "  zurückgelesen und bestätigt",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
     "Automations": "Automationen",
@@ -219,11 +228,11 @@ GERMAN: dict[str, str] = {
         "dem Wiederherstellen nur, wenn die Helfer noch da sind."
     ),
     (
-        "Blueprint {kind}/{path}: content cannot be read (no configuration folder, "
-        "no source). Only the reference is backed up."
+        "Blueprint {kind}/{path}: the file cannot be read or lies outside the "
+        "blueprint folder. Only the reference is backed up."
     ): (
-        "Blueprint {kind}/{path}: Inhalt nicht lesbar (kein Konfigurationsordner, "
-        "keine Quelle). Nur der Verweis ist gesichert."
+        "Blueprint {kind}/{path}: Die Datei ist nicht lesbar oder liegt außerhalb "
+        "des Blueprint-Ordners. Nur der Verweis ist gesichert."
     ),
     "The options of helper '{title}' ({domain}) could not be read.": "Optionen von Helfer '{title}' ({domain}) konnten nicht gelesen werden.",
     "{names} (according to the backup) → {names_2}": "{names} (laut Sicherung) → {names_2}",
@@ -277,6 +286,7 @@ GERMAN: dict[str, str] = {
         "ausgelassen. Gateway hinzufügen und noch einmal wiederherstellen."
     ),
     "Device '{name_by_user}' is missing on the gateway (not learned in?).": "Gerät '{name_by_user}' fehlt am Gateway (nicht angelernt?).",
+    "Device '{name}'": "Gerät '{name}'",
     "Devices adjusted": "Geräte angepasst",
     "adjust device '{name_by_user}': {names}": "Gerät '{name_by_user}' anpassen: {names}",
     "Entity": "Entität",
@@ -375,6 +385,13 @@ GERMAN: dict[str, str] = {
         "oder Umgebungsvariablen. Bitte ansehen und von Hand anlegen."
     ),
     (
+        "{label} skipped: its content could not be checked. Please have a look and "
+        "create it by hand."
+    ): (
+        "{label} übersprungen: Sein Inhalt ließ sich nicht prüfen. Bitte ansehen und "
+        "von Hand anlegen."
+    ),
+    (
         "{label} exists but could not be compared with the backup. Please check "
         "yourself."
     ): (
@@ -415,6 +432,8 @@ GERMAN: dict[str, str] = {
     "Automations turned on": "Automationen eingeschaltet",
     "turn on {label}, as in the backup": "{label} einschalten, wie in der Sicherung",
     "{label}: could not be turned on ({err})": "{label}: ließ sich nicht einschalten ({err})",
+    "{label}: could not be turned off ({err})": "{label}: ließ sich nicht ausschalten ({err})",
+    "{label}: could not be loaded again ({err})": "{label}: ließ sich nicht neu laden ({err})",
     "{label} is off, in the backup it was on.": "{label} ist aus, in der Sicherung war sie an.",
     "{label} is on, in the backup it was off.": "{label} ist an, in der Sicherung war sie aus.",
     "'{name}' is not created: another one was given this name after the backup, please check.": "'{name}' wird nicht angelegt: Der Name wurde nach der Sicherung anderweitig vergeben, bitte prüfen.",

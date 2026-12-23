@@ -135,8 +135,8 @@ class _BlueprintLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: 
     """
 
 
-def _input(loader: Any, node: Any) -> Input:
-    return Input(loader.construct_scalar(node))
+def _input(_: Any, node: Any) -> Input:
+    return Input(node.value if isinstance(node.value, str) else "…")
 
 
 def _unread(_: Any, suffix: str, node: Any) -> ha_engine.UnreadTag:
@@ -504,7 +504,8 @@ class BackupManager:
             backup["eurid"] = coordinator.eag_id
 
             def save() -> str:
-                data = json.dumps(backup, ensure_ascii=False).encode()
+                # Half of an emoji in a name must not cost the whole backup.
+                data = json.dumps(backup, ensure_ascii=False).encode(errors="replace")
                 return self.store.write("gateway", encrypt(data, password))
 
             backup_id = await self.async_executor(save)
@@ -668,6 +669,7 @@ class BackupManager:
                 key: line for key, line in after.manual.items() if key in plan.changes
             }
             errors.extend(tr("Not accepted: {c}", c=line) for line in wrong.values())
+            errors.extend(gateway_restore.unexpected_links(now, after))
             result["changes"] = [
                 line for key, line in plan.changes.items() if key not in wrong
             ]
