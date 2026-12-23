@@ -32,6 +32,10 @@ administrator.
   What is still missing then comes from what the gateway itself had stored, usually
   from the last read that worked. The log and the opened backup name these devices and
   parts, and for settings the time of the stored values.
+  The log also shows for each actuator how strong the last signal was that the gateway
+  had received from it before the backup, and when. An actuator that often stays silent
+  and is mostly near -85 dBm or below is probably at the edge of the gateway's range; a
+  repeater in between can help.
   After four failed reads in a row the page waits 10 seconds and checks that the
   gateway still answers. If the gateway leaves a read without any answer for 45
   seconds, the page waits a minute and does not ask that device again in this
