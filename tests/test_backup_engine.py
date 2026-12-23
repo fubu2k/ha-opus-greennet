@@ -29,6 +29,7 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     flag_change,
     flow_payload,
     flow_values,
+    named_places,
     portable,
     read_gateway_address,
     referenced_tokens,
@@ -86,6 +87,26 @@ def test_referenced_tokens_finds_entities_and_registry_ids() -> None:
     entities, hex_ids = referenced_tokens(config)
     assert "switch.trockner_channel_0" in entities
     assert OLD_DEVICE in hex_ids
+
+
+def test_rewrite_follows_areas_with_a_key_of_their_own() -> None:
+    """A robot vacuum and the dashboard of all areas name them in another way."""
+    maps = Maps(areas={"kitchen": "cook"}, floors={"up": "top"})
+    action = {"data": {"cleaning_area_id": ["kitchen", "hall"]}}
+    assert maps.rewrite(action) == {"data": {"cleaning_area_id": ["cook", "hall"]}}
+    assert named_places(action, {}) == {("area_id", "kitchen"), ("area_id", "hall")}
+    strategy = {
+        "areas_display": {"hidden": ["kitchen"], "order": ["hall", "kitchen"]},
+        "floors_display": {"order": ["up"]},
+        "areas_options": {"kitchen": {"groups_options": {}}, "hall": {}},
+    }
+    assert maps.rewrite(strategy, dashboard=True) == {
+        "areas_display": {"hidden": ["cook"], "order": ["hall", "cook"]},
+        "floors_display": {"order": ["top"]},
+        "areas_options": {"cook": {"groups_options": {}}, "hall": {}},
+    }
+    assert maps.used == {"area_id kitchen", "floor_id up"}
+    assert maps.rewrite(strategy) == strategy
 
 
 def test_rewrite_maps_ids_keys_and_areas() -> None:
