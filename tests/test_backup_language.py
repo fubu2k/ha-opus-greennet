@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from itertools import chain
 from pathlib import Path
 from string import Formatter
 from types import SimpleNamespace
@@ -20,7 +21,10 @@ from custom_components.opus_greennet.config_backup.api import (
 )
 from custom_components.opus_greennet.config_backup.german import GERMAN
 from custom_components.opus_greennet.config_backup.manager import BackupManager
-from custom_components.opus_greennet.config_backup.saved_device import PARAMETER_NAMES
+from custom_components.opus_greennet.config_backup.saved_device import (
+    PARAMETER_NAMES,
+    VALUE_NAMES,
+)
 from custom_components.opus_greennet.config_backup.texts import (
     LANGUAGE,
     set_language,
@@ -101,7 +105,8 @@ def test_values_are_not_read_as_placeholders() -> None:
 
 def test_every_message_has_both_languages() -> None:
     """No text is missing, left over or has other placeholders."""
-    assert _python_texts() | set(PARAMETER_NAMES.values()) == set(GERMAN)
+    names = {*PARAMETER_NAMES.values(), *chain(*map(dict.values, VALUE_NAMES.values()))}
+    assert _python_texts() | names == set(GERMAN)
     for english, german in GERMAN.items():
         assert _fields(english) == _fields(german), english
         assert not GERMAN_LETTERS.search(english)
@@ -169,6 +174,20 @@ async def test_gateway_check_and_restore_in_different_languages(
     gateway.devices.append(_learned_again(gateway.eurid))
     check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
     (plan,) = (await _finish(manager))["result"]["devices"]
+    # The page shows these as a table, a link stays a line of its own.
+    assert plan["title"] == "Rollo Süd" and plan["place"].startswith("Bad")
+    assert plan["values"] == [
+        {
+            "text": f"{name}: {before} → {after}",
+            "name": name,
+            "before": before,
+            "after": after,
+        }
+        for name, before, after in (
+            ("Name", "Neues Gerät", "Rollo Süd"),
+            ("Travel time", "12.0", "25.5"),
+        )
+    ]
     assert plan["changes"] == [
         "Name: Neues Gerät → Rollo Süd",
         "Travel time: 12.0 → 25.5",
