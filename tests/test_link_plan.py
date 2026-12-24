@@ -142,6 +142,16 @@ async def test_the_gateway_itself_is_left_out(
     assert EURID not in json.dumps(async_build_plan(hass))
 
 
+async def test_a_gateway_taken_over_as_a_device_is_not_shown(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    itself = _actuator(_entry("FE0099AA"), device_id=EURID)
+    devices, links = await _plan(hass, gateway, _actuator(_entry(SWITCH)), itself)
+    assert {device["id"] for device in devices.values()} == {ACTUATOR, "…1001"}
+    assert len(links) == 1
+    assert EURID not in json.dumps(async_build_plan(hass))
+
+
 async def test_unknown_devices_stand_out(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -457,6 +467,17 @@ async def test_only_administrators_see_the_plan_and_nothing_is_sent(
     # Neither the gateway nor any actuator noticed; only the regular health
     # check may run in the meantime.
     assert {path for _, path, _ in gateway.requests} <= {"/system/uptime"}
+
+
+async def test_a_name_the_gateway_cut_off_does_not_block_the_plan(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    """Half an emoji cannot be sent to the browser."""
+    gateway.devices = [{**_actuator(), "friendlyId": "Lampe \ud83d"}]
+    await setup_bridge(hass, gateway)
+    await hass.http.start()
+    (plan,) = (await _ask(hass, admin))["result"]["gateways"]
+    assert [device["name"] for device in plan["devices"]] == ["Lampe ?"]
 
 
 async def test_a_second_setup_adds_nothing(

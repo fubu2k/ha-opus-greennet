@@ -16,6 +16,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import DOMAIN
+from ..wire import sendable
 from .plan import async_build_plan
 
 DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_link_plan")
@@ -38,7 +39,9 @@ def _async_register_command(hass: HomeAssistant) -> None:
         msg: dict[str, Any],
     ) -> None:
         """Send the link plan of all gateways."""
-        connection.send_result(msg["id"], {"gateways": async_build_plan(hass)})
+        connection.send_result(
+            msg["id"], sendable({"gateways": async_build_plan(hass)})
+        )
 
     websocket_api.async_register_command(hass, get_plan)
 
