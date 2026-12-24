@@ -427,7 +427,9 @@ class BackupStore:
             made = dt_util.as_local(made)
         else:
             made = None
-        if made is None or made > dt_util.now():
+        # One from before writing is always marked: an undo does more than a
+        # restore, so the page says that this one did not come from here.
+        if made is None or made > dt_util.now() or SAFETY in mark:
             return self.write(kind, data, mark=mark + UPLOADED)
         return self.write(kind, data, made, mark=mark)
 

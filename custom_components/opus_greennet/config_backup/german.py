@@ -657,6 +657,23 @@ GERMAN: dict[str, str] = {
     "\n   This was a dry run. Nothing was changed.": "\n   Das war ein Trockenlauf. Geändert wurde nichts.",
     "Overview": "Übersicht",
     "overwrite {label}": "{label} überschreiben",
+    (
+        "finish {label}: take out 'initial_state: false', which an interrupted "
+        "restore leaves behind"
+    ): (
+        "{label} fertigstellen: „initial_state: false“ herausnehmen, das ein "
+        "abgebrochenes Wiederherstellen zurücklässt"
+    ),
+    (
+        "{label} names entities whose ID changes with the restore. Please check "
+        "it: {names}"
+    ): (
+        "{label} verwendet Entitäten, deren ID sich durch das Wiederherstellen "
+        "ändert. Bitte prüfen: {names}"
+    ),
+    "{old} → {new}, {old} is another entity then": (
+        "{old} → {new}, {old} ist danach eine andere Entität"
+    ),
     "Automations/scripts/scenes written": "Automationen/Skripte/Szenen geschrieben",
     "write {label}": "{label} schreiben",
     "repair references in {label}": "{label} Verweise reparieren",
