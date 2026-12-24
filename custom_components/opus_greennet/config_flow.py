@@ -67,7 +67,7 @@ from .discovery import (
     is_local_address,
     parse_host_literal,
 )
-from .find_actuator import ActuatorFinder, FindResult, Output
+from .find_actuator import ActuatorFinder, FindResult, Output, name_placeholders
 from .rooms import (
     RoomChange,
     RoomQuestion,
@@ -1083,7 +1083,7 @@ class FindActuatorSubentryFlow(ConfigSubentryFlow):
         """Name the actuator, then switch it once per confirmation."""
         if (finder := self._finder()) is None:
             return self.async_abort(reason="entry_not_loaded")
-        placeholders = {"name": finder.name(self._output)}
+        placeholders = name_placeholders(finder.name(self._output))
         errors: dict[str, str] = {}
         if user_input is not None:
             result = await finder.async_find(self._output)
@@ -1110,7 +1110,7 @@ class FindActuatorSubentryFlow(ConfigSubentryFlow):
         return self.async_show_menu(
             step_id="done",
             menu_options=["confirm", "select", "finish"],
-            description_placeholders={"name": finder.name(self._output)},
+            description_placeholders=name_placeholders(finder.name(self._output)),
         )
 
     async def async_step_finish(

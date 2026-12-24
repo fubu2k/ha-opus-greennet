@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator, Callable, Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -32,6 +34,7 @@ from custom_components.opus_greennet.find_actuator import (
     ActuatorFinder,
     FindResult,
     Output,
+    name_placeholders,
     supports_finding,
 )
 from custom_components.opus_greennet.repairs import async_create_fix_flow
@@ -1272,12 +1275,12 @@ async def test_the_dialog_names_the_actuator_before_switching(
 
     flow = await _confirm_form(hass, entry)
     assert (flow["type"], flow["step_id"]) == (FlowResultType.FORM, "confirm")
-    assert flow["description_placeholders"] == {"name": "Socket"}
+    assert flow["description_placeholders"] == name_placeholders("Socket")
     assert actuators.sent == []
 
     flow = await _next(hass, flow, {})
     assert (flow["type"], flow["step_id"]) == (FlowResultType.MENU, "done")
-    assert flow["description_placeholders"] == {"name": "Socket"}
+    assert flow["description_placeholders"] == name_placeholders("Socket")
     assert actuators.commands == ["off", "on"]
 
     # Switching again asks again.
@@ -1306,7 +1309,50 @@ async def test_the_dialog_ends_when_restoring_failed(
     flow = await _next(hass, await _confirm_form(hass, entry), {})
     assert flow["type"] is FlowResultType.ABORT
     assert flow["reason"] == "find_not_restored"
-    assert flow["description_placeholders"] == {"name": "Socket"}
+    assert flow["description_placeholders"] == name_placeholders("Socket")
+
+
+async def test_a_name_cannot_add_a_link_to_a_dialog(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """Names come from the gateway, and descriptions are Markdown."""
+    name = "Lamp [x](http://y)\n![z](//y)"
+    shown = r"Lamp \[x\]\(http\:\/\/y\) \!\[z\]\(\/\/y\)"
+    registry = dr.async_get(hass)
+    device = registry.async_get_device_by_identifier(
+        (DOMAIN, f"{EURID}_{SWITCH}"), entry.entry_id
+    )
+    assert device is not None
+    registry.async_update_device(device.id, name_by_user=name)
+    actuators.lost = {1, 2, 3}
+
+    flow = await _confirm_form(hass, entry)
+    assert flow["description_placeholders"] == {"name": name, "name_markdown": shown}
+    flow = await _next(hass, flow, {})
+    assert flow["reason"] == "find_not_restored"
+    assert flow["description_placeholders"]["name_markdown"] == shown
+    ((_, issue),) = _issues(hass).items()
+    assert issue.translation_placeholders is not None
+    assert issue.translation_placeholders["name_markdown"] == shown
+
+
+def test_descriptions_only_use_the_escaped_name() -> None:
+    folder = Path(find_actuator.__file__).parent
+    for file in ("strings.json", "translations/en.json", "translations/de.json"):
+        texts = json.loads((folder / file).read_text(encoding="utf-8"))
+        search = texts["config_subentries"]["find_actuator"]
+        descriptions = [
+            *(step.get("description", "") for step in search["step"].values()),
+            *search["abort"].values(),
+            *(
+                step["description"]
+                for key, issue in texts["issues"].items()
+                if key.startswith("actuator_not_restored")
+                for step in issue["fix_flow"]["step"].values()
+            ),
+        ]
+        assert sum("{name_markdown}" in text for text in descriptions) == 7
+        assert not any("{name}" in text for text in descriptions)
 
 
 async def test_excluded_actuators_are_saved_and_not_offered(
@@ -1392,7 +1438,7 @@ async def test_equal_names_are_told_apart(
     assert f"Lamp [{DIMMER}, 0]" in labels
     # The confirmation tells them apart as well.
     flow = await _next(hass, flow, {"actuator": f"{SWITCH}_0"})
-    assert flow["description_placeholders"] == {"name": f"Lamp [{SWITCH}, 0]"}
+    assert flow["description_placeholders"]["name"] == f"Lamp [{SWITCH}, 0]"
 
 
 @pytest.mark.parametrize("step", ["user", "select", "exclude", "confirm", "done"])

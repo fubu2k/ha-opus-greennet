@@ -152,11 +152,11 @@
         },
         "confirm": {
           "title": "{name} schalten?",
-          "description": "**{name}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Eine Alarmsirene würde kurz losgehen. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet der Aktor seinen aktuellen Zustand nicht, wird nichts geschaltet."
+          "description": "**{name_markdown}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Eine Alarmsirene würde kurz losgehen. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet der Aktor seinen aktuellen Zustand nicht, wird nichts geschaltet."
         },
         "done": {
           "title": "Aktor geschaltet",
-          "description": "{name} wurde kurz umgeschaltet und hat den vorherigen Zustand wieder bestätigt.",
+          "description": "{name_markdown} wurde kurz umgeschaltet und hat den vorherigen Zustand wieder bestätigt.",
           "menu_options": {
             "confirm": "Noch einmal schalten",
             "select": "Anderen Aktor auswählen",
@@ -191,8 +191,8 @@
       "abort": {
         "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
         "no_actuators": "Es gibt keinen Aktor zum Suchen. Möglich sind nur Schalter, Steckdosen und Dimmer, die weder ausgeschlossen noch gesperrt sind.",
-        "find_running": "{name} hat den vorherigen Zustand noch nicht bestätigt. Home Assistant versucht es noch einen Moment weiter. Klappt es nicht, erscheint ein Hinweis unter Reparaturen.",
-        "find_not_restored": "{name} hat den vorherigen Zustand nicht bestätigt. Sieh am Aktor nach. Welcher Zustand es war, steht im Hinweis unter Reparaturen.",
+        "find_running": "{name_markdown} hat den vorherigen Zustand noch nicht bestätigt. Home Assistant versucht es noch einen Moment weiter. Klappt es nicht, erscheint ein Hinweis unter Reparaturen.",
+        "find_not_restored": "{name_markdown} hat den vorherigen Zustand nicht bestätigt. Sieh am Aktor nach. Welcher Zustand es war, steht im Hinweis unter Reparaturen.",
         "exclusions_saved": "Die ausgeschlossenen Aktoren wurden gespeichert.",
         "finished": "Die Suche ist beendet."
       }
@@ -1387,7 +1387,7 @@
         "step": {
           "confirm": {
             "title": "{name} ist vielleicht noch umgeschaltet",
-            "description": "„Aktor finden“ hat {name} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+            "description": "„Aktor finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
           }
         }
       }
@@ -1398,7 +1398,7 @@
         "step": {
           "confirm": {
             "title": "{name} ist vielleicht noch umgeschaltet",
-            "description": "„Aktor finden“ hat {name} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **ausgeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+            "description": "„Aktor finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **ausgeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
           }
         }
       }
@@ -1409,7 +1409,7 @@
         "step": {
           "confirm": {
             "title": "{name} ist vielleicht noch umgeschaltet",
-            "description": "„Aktor finden“ hat {name} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **auf {level} % eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+            "description": "„Aktor finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **auf {level} % eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
           }
         }
       }
