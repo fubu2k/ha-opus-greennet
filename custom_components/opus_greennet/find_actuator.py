@@ -40,6 +40,7 @@ from .const import (
     KEY_DIMMER,
     KEY_SWITCH,
     log_text,
+    markdown_text,
 )
 from .coordinator import (
     SIGNAL_AVAILABILITY_UPDATE,
@@ -157,6 +158,11 @@ def _same_level(current: Level | None, wanted: Level) -> bool:
         return current is wanted
     # A dimmer that is off must not count as one at 1 %.
     return (current > 0) == (wanted > 0) and abs(current - wanted) <= LEVEL_TOLERANCE
+
+
+def name_placeholders(name: str) -> dict[str, str]:
+    """Return the name for titles and, escaped, for Markdown descriptions."""
+    return {"name": name, "name_markdown": markdown_text(name)}
 
 
 def _refusal(err: HomeAssistantError) -> FindResult | None:
@@ -630,5 +636,8 @@ class ActuatorFinder:
             is_persistent=True,
             severity=ir.IssueSeverity.WARNING,
             translation_key=f"{ISSUE_NOT_RESTORED}_{state}",
-            translation_placeholders={"name": name, "level": str(int(before))},
+            translation_placeholders={
+                **name_placeholders(name),
+                "level": str(int(before)),
+            },
         )

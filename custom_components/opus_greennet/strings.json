@@ -152,11 +152,11 @@
         },
         "confirm": {
           "title": "Switch {name}?",
-          "description": "**{name}** is switched over for about two seconds and then back.\n\n- Check first what is connected. An alarm siren would sound. A freezer, a server or a machine may not tolerate being switched off or on briefly.\n- Automations can react to the switching.\n- If the actuator does not report its current state, nothing is switched."
+          "description": "**{name_markdown}** is switched over for about two seconds and then back.\n\n- Check first what is connected. An alarm siren would sound. A freezer, a server or a machine may not tolerate being switched off or on briefly.\n- Automations can react to the switching.\n- If the actuator does not report its current state, nothing is switched."
         },
         "done": {
           "title": "Actuator switched",
-          "description": "{name} was switched over briefly and has confirmed its previous state.",
+          "description": "{name_markdown} was switched over briefly and has confirmed its previous state.",
           "menu_options": {
             "confirm": "Switch it again",
             "select": "Choose another actuator",
@@ -191,8 +191,8 @@
       "abort": {
         "entry_not_loaded": "The gateway is not connected. Try again once it is.",
         "no_actuators": "There is no actuator to search for. Only switches, sockets and dimmers that are neither excluded nor locked can be searched.",
-        "find_running": "{name} has not confirmed its previous state yet. Home Assistant keeps trying for a moment. If it does not succeed, a notice appears under Repairs.",
-        "find_not_restored": "{name} did not confirm its previous state. Check the actuator; the notice under Repairs names the state it had.",
+        "find_running": "{name_markdown} has not confirmed its previous state yet. Home Assistant keeps trying for a moment. If it does not succeed, a notice appears under Repairs.",
+        "find_not_restored": "{name_markdown} did not confirm its previous state. Check the actuator; the notice under Repairs names the state it had.",
         "exclusions_saved": "The excluded actuators were saved.",
         "finished": "The search is finished."
       }
@@ -1341,7 +1341,7 @@
         "step": {
           "confirm": {
             "title": "{name} may still be switched over",
-            "description": "\"Find actuator\" switched {name} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
           }
         }
       }
@@ -1352,7 +1352,7 @@
         "step": {
           "confirm": {
             "title": "{name} may still be switched over",
-            "description": "\"Find actuator\" switched {name} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **off**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **off**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
           }
         }
       }
@@ -1363,7 +1363,7 @@
         "step": {
           "confirm": {
             "title": "{name} may still be switched over",
-            "description": "\"Find actuator\" switched {name} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on at {level} %**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on at {level} %**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
           }
         }
       }
