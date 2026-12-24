@@ -25,6 +25,7 @@ from ..const import CONF_EAG_ID, DOMAIN
 from ..protocol import metadata_text
 from ..wire import JsonObject, sendable
 from .checks import (
+    CLOCK_TOLERANCE,
     DeviceCheck,
     Status,
     check_device,
@@ -77,19 +78,43 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): COMMAND})
+@websocket_api.websocket_command(
+    {vol.Required("type"): COMMAND, vol.Optional("entry_ids"): [str]}
+)
 @websocket_api.async_response
 async def _handle_check(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Check every gateway that is set up."""
+    """Check every gateway that is set up, or only those in ``entry_ids``."""
     entries: list[OpusGreenNetConfigEntry] = hass.config_entries.async_entries(
         DOMAIN, include_ignore=False, include_disabled=False
     )
-    gateways = [await _async_check_gateway(hass, entry) for entry in entries]
+    wanted = msg.get("entry_ids")
+    gateways = [
+        await _async_check_safely(hass, entry)
+        for entry in entries
+        if wanted is None or entry.entry_id in wanted
+    ]
     connection.send_result(msg["id"], sendable({"gateways": gateways}))
+
+
+async def _async_check_safely(
+    hass: HomeAssistant, entry: OpusGreenNetConfigEntry
+) -> dict[str, object]:
+    """Check one gateway; an error there leaves the others their result."""
+    try:
+        return await _async_check_gateway(hass, entry)
+    except Exception:
+        _LOGGER.exception("System check failed for %s", entry.title)
+        return {
+            "entry_id": entry.entry_id,
+            "title": entry.title,
+            "checked_at": None,
+            "devices": None,
+            "reason": "failed",
+        }
 
 
 async def _async_check_gateway(
@@ -131,10 +156,10 @@ async def _async_check_gateway(
     own_ids = gateway_addresses(
         coordinator.eag_id, coordinator.gateway_info.get("baseId")
     )
-    other_gateways = _other_gateways(hass)
+    gateways = _gateway_ids(hass) | {coordinator.eag_id.upper()}
     # The ID of a gateway is its first password and never goes to the page.
     for device_id in listed.keys() | expected:
-        if device_id.upper() in own_ids | other_gateways:
+        if device_id.upper() in gateways:
             listed.pop(device_id, None)
             expected.discard(device_id)
     # The answer can be older than a deletion that was reported in the meantime.
@@ -144,14 +169,16 @@ async def _async_check_gateway(
     missing = (expected - listed.keys()) & (
         coordinator.devices.keys() | coordinator.deleted_device_ids
     )
-    now = gateway_time(document) or dt_util.utcnow()
+    local_now = dt_util.utcnow()
+    now = gateway_time(document) or local_now
     facts = gateway_facts(
         listed,
         now=now,
         own_ids=own_ids,
-        other_gateways=other_gateways,
+        other_gateways=gateways,
         named_ids=coordinator.switch_names or (),
         deleted_ids=coordinator.deleted_device_ids | missing,
+        clock_trusted=abs(now - local_now) <= CLOCK_TOLERANCE,
     )
     devices = [
         _device_result(
@@ -200,17 +227,13 @@ def _why_not_asked(hass: HomeAssistant, entry: OpusGreenNetConfigEntry) -> str:
     return "setup_failed"
 
 
-def _other_gateways(hass: HomeAssistant) -> set[str]:
-    """Return the addresses of all gateways, as far as they are known."""
-    addresses: set[str] = set()
-    entries: list[OpusGreenNetConfigEntry] = hass.config_entries.async_entries(DOMAIN)
-    for entry in entries:
-        base_id = None
-        if entry.state is ConfigEntryState.LOADED:
-            base_id = entry.runtime_data.coordinator.gateway_info.get("baseId")
-        if CONF_EAG_ID in entry.data:
-            addresses |= gateway_addresses(entry.data[CONF_EAG_ID], base_id)
-    return addresses
+def _gateway_ids(hass: HomeAssistant) -> set[str]:
+    """Return the IDs of all gateways that are set up here."""
+    return {
+        entry.data[CONF_EAG_ID].upper()
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if CONF_EAG_ID in entry.data
+    }
 
 
 def _device_result(

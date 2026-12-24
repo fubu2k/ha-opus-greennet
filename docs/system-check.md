@@ -49,6 +49,13 @@ read their actuators once a night, so a repaired link may only show the next day
   gateway. If it is in use, the finding can be ignored.
 - The gateway is recognised by its EURID and by the addresses of its base ID.
   While the base ID is not known, a table with other receivers is not rated.
+- A link from an address in the range EnOcean keeps for base IDs (FF800000 and
+  up) is never reported as unknown: it is this gateway, another one or a radio
+  stick, not a wall switch.
+- If the clocks of gateway and Home Assistant differ by more than an hour, the
+  time of the last contact is not rated.
+- A gateway that is still starting is asked again every few seconds; the others
+  are read once.
 - Battery warnings of heating units are not shown, because units without a
   battery send them too.
 - Timer settings are only compared while the switch is in timer mode.

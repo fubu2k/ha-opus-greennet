@@ -46,6 +46,16 @@ ACTUATOR_EEP_PREFIXES: Final = ("D2-01-", "D2-05-")
 # A gateway sends with its own address or with one of 128 from its base ID on.
 SENDER_ADDRESSES: Final = 128
 BROADCAST_ID: Final = "FFFFFFFF"
+# EnOcean keeps these addresses for the base IDs of gateways and radio sticks. A
+# wall switch or sensor never sends from one of them.
+BASE_ID_RANGE: Final = range(0xFF800000, 0xFFFFFFFF)
+# More than this between the clocks of gateway and Home Assistant: times are
+# not compared.
+CLOCK_TOLERANCE: Final = timedelta(hours=1)
+# Weaker or stronger than this is no signal strength.
+DBM_RANGE: Final = range(-150, 0)
+# Larger numbers cannot be sent to the page.
+LARGEST_NUMBER: Final = 2**53
 OPERATION_MODE_TIMER: Final = "timer"
 # Some devices report a level instead of a low battery.
 LOW_BATTERY_PERCENT: Final = 10
@@ -77,7 +87,13 @@ class Finding:
 
     def as_dict(self) -> dict[str, object]:
         """Return the finding for the page."""
-        return {"code": self.code, "status": self.status, "values": dict(self.values)}
+        values = {
+            key: None
+            if isinstance(value, (int, float)) and abs(value) > LARGEST_NUMBER
+            else value
+            for key, value in self.values.items()
+        }
+        return {"code": self.code, "status": self.status, "values": values}
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +118,8 @@ class GatewayFacts:
     deleted_ids: frozenset[str]
     # Product and profile of the devices that name the gateway in their link table.
     reporting_types: frozenset[tuple[str, str]]
+    # Whether the clocks of gateway and Home Assistant agree.
+    clock_trusted: bool = True
 
 
 def gateway_time(document: JsonObject) -> datetime | None:
@@ -172,6 +190,7 @@ def gateway_facts(
     other_gateways: Collection[str] = (),
     named_ids: Collection[str] = (),
     deleted_ids: Collection[str] = (),
+    clock_trusted: bool = True,
 ) -> GatewayFacts:
     """Collect what the check of a single device needs from all of them."""
     deleted = frozenset(device_id.upper() for device_id in deleted_ids)
@@ -196,7 +215,16 @@ def gateway_facts(
             for data in devices.values()
             if own_ids.intersection(_linked_ids(_table(data, "outbound") or []))
         ),
+        clock_trusted=clock_trusted,
     )
+
+
+def is_base_address(address: str) -> bool:
+    """Return whether a gateway or radio stick sends from this address."""
+    try:
+        return int(address, 16) in BASE_ID_RANGE
+    except ValueError:
+        return False
 
 
 def is_actuator(device: EnOceanDevice) -> bool:
@@ -206,7 +234,7 @@ def is_actuator(device: EnOceanDevice) -> bool:
 
 def usable_dbm(device: EnOceanDevice) -> int | None:
     """Return the signal strength; the gateway reports 0 when it has none."""
-    return device.dbm if device.dbm is not None and device.dbm < 0 else None
+    return device.dbm if device.dbm in DBM_RANGE else None
 
 
 def last_contact(device: EnOceanDevice) -> datetime | None:
@@ -266,7 +294,8 @@ def _check_reception(device: EnOceanDevice) -> list[Finding] | None:
 
 
 def _check_contact(device: EnOceanDevice, facts: GatewayFacts) -> list[Finding] | None:
-    if (seen := last_contact(device)) is None:
+    # The last contact is partly on the gateway's clock, partly on ours.
+    if (seen := last_contact(device)) is None or not facts.clock_trusted:
         return None
     if (silence := facts.now - seen) <= SILENT_AFTER:
         return []
@@ -281,6 +310,9 @@ def _check_gateway_link(
     linked = _linked_ids(outbound)
     if facts.own_ids.intersection(linked):
         return []
+    if outbound and not linked:
+        # Entries without an address say nothing.
+        return None
     # A broadcast reaches the gateway too, and without its base ID one of the
     # other addresses can be the gateway's.
     if BROADCAST_ID in linked or (linked and not facts.base_id_known):
@@ -310,7 +342,8 @@ def _check_links(data: JsonObject, facts: GatewayFacts) -> list[Finding] | None:
         values = {"id_end": link[-4:]}
         if link in facts.deleted_ids:
             findings.append(Finding("link_deleted", Status.ATTENTION, values))
-        elif link in listening:
+        # One of those is this gateway, another one or a service tool.
+        elif link in listening and not is_base_address(link):
             findings.append(Finding("link_unknown", Status.ATTENTION, values))
     return findings
 

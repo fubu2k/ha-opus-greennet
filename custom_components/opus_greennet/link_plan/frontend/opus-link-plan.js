@@ -75,6 +75,8 @@ const GERMAN = {
   "Deleted on the gateway": "Am Gateway gelöscht",
   "Found by the gateway, not added yet": "Vom Gateway gefunden, noch nicht hinzugefügt",
   "This can be a second or former gateway or a service tool.": "Das kann ein zweites oder früheres Gateway oder ein Servicegerät sein.",
+  "A gateway or a radio stick sends from this address, for example the stick of the configuration tool.":
+    "Von dieser Adresse sendet ein Gateway oder ein Funkstick, zum Beispiel der Stick des Konfigurationstools.",
   "You can add this device under Settings, Repairs.": "Du kannst das Gerät unter Einstellungen, Reparaturen hinzufügen.",
   "Links unknown": "Verknüpfungen unbekannt",
   "No direct link": "Keine direkte Verknüpfung",
@@ -528,7 +530,7 @@ const lacksLinks = (device) => device.actuator && device.state === "known" && !d
 const missesLinks = (device) => device.tables_expected && lacksLinks(device);
 const roomOf = (device) => {
   if (device.area) return `area:${device.area}`;
-  return device.state === "unknown" || device.state === "receiver" ? UNKNOWN_ROOM : NO_ROOM;
+  return ["unknown", "receiver", "base"].includes(device.state) ? UNKNOWN_ROOM : NO_ROOM;
 };
 const roomName = (room) => {
   if (room === NO_ROOM) return t("Without room");
@@ -1331,7 +1333,7 @@ class OpusLinkPlan extends HTMLElement {
 
   _state(device) {
     if (device.state === "waiting") return t("Found by the gateway, not added yet");
-    if (device.state === "unknown" || device.state === "receiver") return t("Not known to this gateway");
+    if (["unknown", "receiver", "base"].includes(device.state)) return t("Not known to this gateway");
     if (device.state === "named") return t("Named by you, not known to this gateway");
     if (device.state === "deleted") return t("Deleted on the gateway");
     if (lacksLinks(device)) return t("Links unknown");
@@ -1402,6 +1404,8 @@ class OpusLinkPlan extends HTMLElement {
     if (missing()) this._reset();
     // The reception leaves out unknown and deleted devices.
     if (missing()) { this._view = "plan"; this._render(); }
+    // An actuator that only reports its status is among those without links.
+    if (missing()) { this._unlinked = true; this._render(); }
     this._showSelection();
     const focused = this.shadowRoot.activeElement;
     const cards = this._cards.filter(({ key }) => key === selected).map(({ card }) => card);
@@ -1473,6 +1477,7 @@ class OpusLinkPlan extends HTMLElement {
       state && el("p", {}, state),
       device.state === "unknown" && el("p", {}, t("This device may have been deleted, or it was never added to this gateway.")),
       device.state === "receiver" && el("p", {}, t("This can be a second or former gateway or a service tool.")),
+      device.state === "base" && el("p", {}, t("A gateway or a radio stick sends from this address, for example the stick of the configuration tool.")),
       device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),
       canBeNamed(device) && !device.name && el("p", {}, t("Do you know this switch? Give it a name, then it no longer needs a look.")),

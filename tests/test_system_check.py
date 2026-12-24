@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from time import monotonic
-from types import SimpleNamespace
 from typing import Any
 
 import aiohttp
@@ -21,8 +20,8 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
+from custom_components.opus_greennet import system_check
 from custom_components.opus_greennet.const import (
-    CONF_EAG_ID,
     DOMAIN,
     SETTING_CONSTRAINTS,
 )
@@ -40,6 +39,7 @@ from custom_components.opus_greennet.system_check import (
 )
 from custom_components.opus_greennet.system_check.checks import (
     DeviceCheck,
+    Finding,
     Status,
     check_device,
     gateway_addresses,
@@ -372,6 +372,38 @@ def test_the_page_has_both_languages_for_every_code() -> None:
             assert re.search(rf"\b{status}: \"", texts)
 
 
+def test_a_gateway_or_radio_stick_is_no_unknown_wall_switch() -> None:
+    """Their addresses are known without knowing a single base ID."""
+    links = {"inbound": [{"deviceId": "FF9B0001"}, {"deviceId": "00295678"}]}
+    check = _check(_raw(linkTables={**links, "outbound": [GATEWAY_ENTRY]}))
+    assert [f.values["id_end"] for f in check.findings] == ["5678"]
+
+
+@pytest.mark.parametrize("entry", [{"friendlyId": "x"}, {"deviceId": ""}])
+def test_receivers_without_an_address_are_not_rated(entry: dict) -> None:
+    check = _check(_raw(linkTables={"outbound": [entry]}))
+    assert (_codes(check), check.unknown) == ([], ("gateway_link",))
+
+
+def test_times_are_not_compared_across_clocks_that_disagree() -> None:
+    data = _raw(lastSeen=_time(days=30), configuration=...)
+    device = EnOceanDevice.from_device_object(data)
+    listed = listed_devices({"devices": [data]})
+    own = gateway_addresses(EURID, "FF9A0000")
+    for trusted, codes in ((True, ["silent"]), (False, [])):
+        facts = gateway_facts(listed, now=NOW, own_ids=own, clock_trusted=trusted)
+        check = check_device(device, data, facts)
+        assert _codes(check) == codes
+        assert ("contact" in check.unknown) is not trusted
+
+
+def test_a_number_too_large_for_the_page_is_left_out() -> None:
+    check = _check(_raw(dbm=-(10**30)))
+    assert "reception" in check.unknown
+    finding = Finding("silent", Status.ATTENTION, {"days": 10**30, "id_end": "12"})
+    assert finding.as_dict()["values"] == {"days": None, "id_end": "12"}
+
+
 def test_without_a_product_id_devices_are_not_of_the_same_type() -> None:
     data = _raw(linkTables={"inbound": [], "outbound": []})
     check = _check(data, _raw(device_id="0511A002"))
@@ -399,7 +431,14 @@ def test_a_report_without_a_fault_is_data(eep: str, state: dict) -> None:
 
 def test_the_page_has_a_text_for_every_reason() -> None:
     page = PANEL_FILE.read_text(encoding="utf-8")
-    for reason in ("starting", "login", "setup_failed", "unavailable", "empty"):
+    for reason in (
+        "starting",
+        "login",
+        "setup_failed",
+        "unavailable",
+        "empty",
+        "failed",
+    ):
         assert len(re.findall(rf"^      {reason}: \"", page, re.MULTILINE)) == 2
 
 
@@ -411,7 +450,7 @@ def test_the_page_never_writes_html() -> None:
 
 # -- with a real Home Assistant core and a fake gateway ------------------------
 
-type Call = Callable[[], Awaitable[dict[str, Any]]]
+type Call = Callable[..., Awaitable[dict[str, Any]]]
 
 
 @pytest.fixture
@@ -446,10 +485,10 @@ async def page(hass: HomeAssistant, admin: User) -> AsyncIterator[Any]:
             assert (await ws.receive_json())["type"] == "auth_ok"
             number = 0
 
-            async def call() -> dict[str, Any]:
+            async def call(**fields: Any) -> dict[str, Any]:
                 nonlocal number
                 number += 1
-                await ws.send_json({"id": number, "type": COMMAND})
+                await ws.send_json({"id": number, "type": COMMAND, **fields})
                 return await ws.receive_json(timeout=10)
 
             yield call
@@ -571,39 +610,50 @@ async def test_a_device_deleted_during_the_check_is_not_rated_as_fine(
     assert [finding["code"] for finding in device["findings"]] == ["not_listed"]
 
 
-async def test_a_link_to_a_second_gateway_is_known(
-    hass: HomeAssistant, gateway: FakeGateway, page: Any, monkeypatch: Any
+async def test_only_the_gateways_asked_for_are_checked(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
 ) -> None:
-    """A gateway also sends from the addresses of its base ID."""
-    gateway.devices = [
-        device_object(
-            "0511A001",
-            SWITCH,
-            linkTables={"inbound": [{"deviceId": "FF9B0001"}], "outbound": []},
-        )
-    ]
+    """The page asks again for a gateway that was still starting, not for all."""
     entry = await setup_bridge(hass, gateway)
-    other = SimpleNamespace(
-        data={CONF_EAG_ID: "050B0002"},
-        state=ConfigEntryState.NOT_LOADED,
-        runtime_data=SimpleNamespace(
-            coordinator=SimpleNamespace(gateway_info={"baseId": "FF9B0000"})
-        ),
-    )
-    entries = hass.config_entries.async_entries
-
-    def with_other(domain: str | None = None, *args: Any, **kwargs: Any) -> list[Any]:
-        found = entries(domain, *args, **kwargs)
-        return found if kwargs or domain != DOMAIN else [*found, other]
-
-    monkeypatch.setattr(hass.config_entries, "async_entries", with_other)
-    codes = []
+    gateway.request_queries.clear()
     async with page() as call:
-        for other.state in (ConfigEntryState.NOT_LOADED, ConfigEntryState.LOADED):
-            [result] = (await call())["result"]["gateways"]
-            assert result["entry_id"] == entry.entry_id
-            codes.append([f["code"] for f in result["devices"][0]["findings"]])
-    assert codes == [["link_unknown"], []]
+        answers = [
+            (await call(entry_ids=ids))["result"]["gateways"]
+            for ids in (["other"], [entry.entry_id])
+        ]
+    assert [len(answer) for answer in answers] == [0, 1]
+    assert gateway.request_queries == [("GET", "/devices", "")]
+
+
+async def test_an_error_at_one_gateway_is_named(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    page: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await setup_bridge(hass, gateway)
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(f"{system_check.__name__}.listed_devices", fail)
+    async with page() as call:
+        [result] = (await call())["result"]["gateways"]
+    assert (result["devices"], result["reason"]) == (None, "failed")
+    assert "System check failed" in caplog.text
+
+
+async def test_a_device_of_the_gateway_itself_is_checked(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    """Only the ID of the gateway is left out, not the addresses of its base ID."""
+    gateway.system_info = {"baseId": "FF9A0000"}
+    gateway.devices = [device_object("FF9A0005", "D1-4B-04", dbm=-60)]
+    await setup_bridge(hass, gateway)
+    async with page() as call:
+        [result] = (await call())["result"]["gateways"]
+    assert [device["device_id"] for device in result["devices"]] == ["FF9A0005"]
 
 
 async def test_a_reload_during_the_check(
