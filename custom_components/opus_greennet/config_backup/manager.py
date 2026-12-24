@@ -68,7 +68,7 @@ from .store import (
     parse_ha_backup,
     sealer,
 )
-from .texts import LANGUAGE, tr
+from .texts import BAD, GOOD, LANGUAGE, WARN, tr
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -278,6 +278,18 @@ def _not_saved(err: Exception) -> JobError:
 def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
     """Name for the log what stays open because it could not be read."""
     return [tr("Still open: {reason}", reason=text) for text in plan.open.values()]
+
+
+def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
+    """Write what a check has found about one device to the log."""
+    for line in plan.changes.values():
+        say(f"  {line}")
+    for line in (*plan.manual.values(), *_open_lines(plan)):
+        say(f"  {WARN}{line}")
+    for line in plan.errors:
+        say(f"  {BAD}{line}")
+    if not (plan.changes or plan.manual or plan.open or plan.errors):
+        say(f"  {GOOD}{tr('Nothing to write')}")
 
 
 class BackupManager:
@@ -508,7 +520,8 @@ class BackupManager:
             backup_id = await self.async_executor(save)
         except (BackupFileError, OSError) as err:
             raise _not_saved(err) from err
-        say(tr("The present state is saved, so this can be undone."))
+        text = tr("The present state is saved, so this can be undone.")
+        say(f"{GOOD}{text}")
         return backup_id
 
     async def _async_home(
@@ -550,7 +563,8 @@ class BackupManager:
         except (JobError, BackupFileError, ha_engine.HAError, OSError) as err:
             # The whole state before is still there, and just as good.
             _LOGGER.debug("The state before a restore stays whole: %s", err)
-            say(tr("What the restore has changed could not be determined."))
+            text = tr("What the restore has changed could not be determined.")
+            say(f"{WARN}{text}")
 
     async def _async_settle(
         self,
@@ -881,7 +895,8 @@ class BackupManager:
                 say(f"[{number}/{len(devices)}] {label}")
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
-                    say(tr("  missing on the gateway: learn it in first"))
+                    text = tr("Missing on the gateway: learn it in first")
+                    say(f"  {BAD}{text}")
                     await self.open_parts.async_set(
                         backup_id, entry_id, device.device_id, ()
                     )
@@ -892,13 +907,7 @@ class BackupManager:
                 plan.title, plan.place = restore_title(device, places)
                 await self.open_parts.async_checked(backup_id, entry_id, plan)
                 planned.append((device, plan))
-                for line in (
-                    *plan.changes.values(),
-                    *plan.manual.values(),
-                    *_open_lines(plan),
-                    *plan.errors,
-                ):
-                    say(mask(f"  {line}"))
+                _say_plan(lambda line: say(mask(line)), plan)
             assert self.job is not None
             self._async_hold(
                 self.job["id"],
@@ -1014,12 +1023,12 @@ class BackupManager:
             result["changes"] = []
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
-                say(f"  {line}")
+                say(f"  {BAD}{line}")
             return result, set(now.open), {"settings", "links"}
         if not shown.changes:
             result["changes"], result["open"] = [], list(now.open.values())
             for line in _open_lines(now):
-                say(f"  {line}")
+                say(f"  {WARN}{line}")
             return result, set(now.open), set()
         # Shared, so that it is also known if this ends in an error.
         now.sent = plan.sent
@@ -1079,11 +1088,11 @@ class BackupManager:
             )
         result["errors"] = errors
         for line in errors:
-            say(f"  {line}")
+            say(f"  {BAD}{line}")
         for line in _open_lines(now):
-            say(f"  {line}")
+            say(f"  {WARN}{line}")
         if result["changes"] and not errors:
-            say(tr("  read back and confirmed"))
+            say(f"  {GOOD}{tr('Read back and confirmed')}")
         return result, left, unsure
 
     async def _async_gateway_call[T](
