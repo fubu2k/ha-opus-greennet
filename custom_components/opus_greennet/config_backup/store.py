@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from ..coordinator import mask_gateway_identifiers
 from . import gateway_engine, ha_engine, keys, undo_home
-from .keys import MIN_PASSWORD_LENGTH, BackupKey, password_key
+from .keys import MIN_PASSWORD_LENGTH, BackupKey, SealingKey, password_key
 from .texts import LANGUAGE, tr
 
 type BackupKind = Literal["ha", "gateway"]
@@ -32,6 +32,10 @@ type Seal = Callable[[bytes], bytes]
 
 FOLDER = "opus_greennet_backups"
 SUFFIX: dict[BackupKind, str] = {"ha": ".json", "gateway": ".ogwp"}
+# A Home Assistant backup made for the key pair. Those from before a password was set
+# are plain JSON and stay readable.
+SEALED = "-sealed"
+SEALED_SUFFIX = ".ohap"
 # An uploaded file whose name does not tell when it was made ends in "-upload".
 UPLOADED = "-upload"
 # The list cannot look into the file, so its name tells that it is incomplete.
@@ -47,11 +51,11 @@ AUTOMATIC = "-auto"
 FIRMWARE = r"-v(\d{1,4}(?:\.\d{1,4}){1,3})"
 ID_RE = re.compile(
     rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{FIRMWARE})?"
-    rf"(?:{PARTIAL})?(?:{SAFETY})?(?:{AUTOMATIC})?(?:{UPLOADED})?",
+    rf"(?:{SEALED})?(?:{PARTIAL})?(?:{SAFETY})?(?:{AUTOMATIC})?(?:{UPLOADED})?",
     re.ASCII,
 )
 NAME_RE = re.compile(
-    rf"gateway-(\d{{8}}-\d{{6}})-[0-9a-f]{{4}}(?![0-9a-f]|[-.\w]*{UPLOADED})",
+    rf"(?:ha|gateway)-(\d{{8}}-\d{{6}})-[0-9a-f]{{4}}(?![0-9a-f]|[-.\w]*{UPLOADED})",
     re.ASCII,
 )
 FIRMWARE_NAME_RE = re.compile(
@@ -61,12 +65,15 @@ PARTIAL_NAME_RE = re.compile(
     rf"gateway-[\d-]+-[0-9a-f]{{4}}(?:{FIRMWARE})?{PARTIAL}", re.ASCII
 )
 SAFETY_NAME_RE = re.compile(
-    rf"gateway-[\d-]+-[0-9a-f]{{4}}(?:{FIRMWARE})?(?:{PARTIAL})?{SAFETY}"
+    rf"(?:ha|gateway)-[\d-]+-[0-9a-f]{{4}}(?:{FIRMWARE})?(?:{SEALED})?(?:{PARTIAL})?"
+    rf"{SAFETY}"
     rf"(?:{UPLOADED})?(?![-\w])",
     re.ASCII,
 )
 STAMP = "%Y%m%d-%H%M%S"
 KNOWN_YEARS = range(1970, 9999)
+# A backup is named when it is finished, and one by radio takes a while.
+NAME_TOLERANCE = timedelta(days=1)
 MAX_FILE_BYTES = 64 * 1024 * 1024
 # An unfinished file this old belongs to no running backup or upload any more.
 PART = ".part"
@@ -76,6 +83,10 @@ PART_SECONDS = 3600
 # salt, nonce, AES-256-GCM ciphertext with its tag. The key comes from the
 # password with scrypt. New backups use the key pair, see ``keys``.
 MAGIC = b"OGWB-PASSWORD-1\n"
+# In front of a Home Assistant backup that is encrypted like a gateway backup. It only
+# tells the two apart; what a file really holds shows when it is opened.
+HA_MAGIC = b"OPUS-HA-SEALED-1\n"
+HEAD_BYTES = max(len(MAGIC), len(HA_MAGIC), len(keys.MAGIC))
 SALT_BYTES = 16
 NONCE_BYTES = 12
 TAG_BYTES = 16
@@ -141,9 +152,21 @@ def sealer(password: str) -> Seal:
 
 def encryption(data: bytes) -> Encryption | None:
     """Return how a file is encrypted; its first bytes are enough to tell."""
-    if data.startswith(keys.MAGIC):
+    if data.startswith((keys.MAGIC, HA_MAGIC)):
         return "key"
     return "password" if data.startswith(MAGIC) else None
+
+
+def seal_ha(data: bytes, sealing: SealingKey) -> bytes:
+    """Encrypt a Home Assistant backup for the key pair and sign it."""
+    return HA_MAGIC + keys.seal(data, sealing)
+
+
+def kind_of(data: bytes) -> BackupKind | None:
+    """Return the kind of a file that is encrypted completely, else nothing."""
+    if data.startswith(HA_MAGIC):
+        return "ha" if keys.is_sealed(data[len(HA_MAGIC) :]) else None
+    return "gateway" if _is_encrypted(data) else None
 
 
 def _is_encrypted(data: bytes) -> bool:
@@ -172,8 +195,15 @@ def decrypt(data: bytes, password: str) -> bytes:
         ) from err
 
 
-def parse_ha_backup(data: bytes) -> dict[str, Any]:
-    """Decode a Home Assistant backup and check what the engine relies on."""
+def parse_ha_backup(data: bytes, password: str | None = None) -> dict[str, Any]:
+    """Decode a Home Assistant backup and check what the engine relies on.
+
+    ``password`` is only needed, and only used, for an encrypted one.
+    """
+    if data.startswith(HA_MAGIC):
+        if not password:
+            raise BackupFileError(tr("Enter the password of the backup."))
+        data = decrypt(data[len(HA_MAGIC) :], password)
     try:
         backup = json.loads(data)
     except (ValueError, RecursionError) as err:
@@ -243,6 +273,38 @@ def parse_gateway_backup(data: bytes, password: str) -> dict[str, Any]:
     return backup
 
 
+def created_time(backup: dict[str, Any]) -> datetime | None:
+    """Return when a Home Assistant backup was made."""
+    try:
+        time = dt_util.parse_datetime(str(backup.get("created_at")))
+    except ValueError:
+        return None
+    return time if time and time.tzinfo else None
+
+
+def describe_ha(backup: dict[str, Any]) -> dict[str, Any]:
+    """Say what a Home Assistant backup holds, for the list and the open page."""
+    return {
+        "created_at": backup.get("created_at"),
+        "ha_version": gateway_engine.as_text(backup.get("ha_version")),
+        "gateways": [
+            mask_gateway_identifiers(
+                str(g.get("title")), *ha_engine.gateway_ids(backup)
+            )
+            for g in backup["gateways"]
+        ],
+        "skipped": [str(part) for part in backup.get("skipped") or []],
+        "counts": {
+            "devices": len(backup["devices"]),
+            "entities": len(backup["entities"]),
+            "helpers": len(backup.get("entry_helpers") or [])
+            + len(backup.get("storage_helpers") or []),
+            "configs": len(backup.get("configs") or []),
+            "dashboards": len(backup.get("dashboards") or []),
+        },
+    }
+
+
 def firmware_mark(firmware: str | None) -> str:
     """Return the part of a file name that tells the firmware."""
     return f"-v{firmware}" if firmware else ""
@@ -280,9 +342,40 @@ def _write_whole(target: Path, data: bytes) -> None:
         raise
 
 
+def is_encrypted_name(name: str) -> bool:
+    """Return whether this is the file name of an encrypted backup."""
+    stem, dot, suffix = name.rpartition(".")
+    match = ID_RE.fullmatch(stem)
+    if match is None:
+        return False
+    sealed = SEALED in stem
+    if match[1] == "ha":
+        return sealed and dot + suffix == SEALED_SUFFIX
+    return not sealed and dot + suffix == SUFFIX["gateway"]
+
+
 def made_at(backup_id: str) -> datetime:
     """Return the local time in a backup ID."""
     return datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
+
+
+def other_time(backup_id: str, created: datetime | None) -> str | None:
+    """Return when a backup was really made if its name tells something else.
+
+    The signature covers the content, not the name: outside of Home Assistant an old
+    backup can be given the name of a newer one.
+    """
+    if created is None or created.year not in KNOWN_YEARS or UPLOADED in backup_id:
+        return None
+    # Without a time zone, as in the name: that one may have changed since.
+    try:
+        named = made_at(backup_id)
+    except ValueError:
+        # No such day: then the name tells nothing.
+        return created.isoformat()
+    if abs(dt_util.as_local(created).replace(tzinfo=None) - named) <= NAME_TOLERANCE:
+        return None
+    return created.isoformat()
 
 
 def keep_until(backup_id: str) -> datetime | None:
@@ -308,7 +401,12 @@ class BackupStore:
         if (match := ID_RE.fullmatch(backup_id)) is None:
             raise BackupFileError(tr("Unknown backup."))
         kind: BackupKind = "ha" if match[1] == "ha" else "gateway"
-        return self.folder / f"{backup_id}{SUFFIX[kind]}"
+        if SEALED not in backup_id:
+            return self.folder / f"{backup_id}{SUFFIX[kind]}"
+        if kind != "ha":
+            # A gateway backup is always encrypted and has no such mark.
+            raise BackupFileError(tr("Unknown backup."))
+        return self.folder / f"{backup_id}{SEALED_SUFFIX}"
 
     def exists(self, backup_id: str) -> bool:
         """Return whether a backup is still there."""
@@ -338,6 +436,8 @@ class BackupStore:
         self.folder.mkdir(mode=0o700, exist_ok=True)
         self._remove_unfinished()
         stamp = (made or dt_util.now()).strftime(STAMP)
+        if data.startswith(HA_MAGIC):
+            mark = SEALED + mark
         while True:
             backup_id = f"{kind}-{stamp}-{secrets.token_hex(2)}{mark}"
             target = self.path(backup_id)
@@ -351,6 +451,9 @@ class BackupStore:
         target = self.path(backup_id)
         if not target.exists():
             raise BackupFileError(tr("The backup no longer exists."))
+        if (SEALED in backup_id) != data.startswith(HA_MAGIC):
+            # Never plain text under a name that promises encryption.
+            raise ValueError("another kind of file")
         # Left behind by a power cut. Nothing else writes this backup: it is there
         # already, and only one job runs at a time.
         target.with_suffix(PART).unlink(missing_ok=True)
@@ -370,8 +473,12 @@ class BackupStore:
         # One slow password check per key, not per file.
         relocked: dict[BackupKey, BackupKey | None] = {}
         changed = kept = 0
-        for path in sorted(self.folder.glob(f"gateway-*{SUFFIX['gateway']}")):
-            if not ID_RE.fullmatch(path.stem) or path.is_symlink():
+        for path in sorted(self.folder.iterdir()):
+            if (
+                path.suffix not in (SUFFIX["gateway"], SEALED_SUFFIX)
+                or not ID_RE.fullmatch(path.stem)
+                or path.is_symlink()
+            ):
                 continue
             try:
                 if path.stat().st_size > MAX_FILE_BYTES:
@@ -380,6 +487,8 @@ class BackupStore:
             except OSError:
                 # Deleted just now: the others still get the password.
                 continue
+            front = HA_MAGIC if data.startswith(HA_MAGIC) else b""
+            data = data[len(front) :]
             if not keys.is_sealed(data):
                 continue
             key = keys.key_of(data)
@@ -390,7 +499,7 @@ class BackupStore:
             elif fresh != key:
                 # Left over from a power cut: nothing else writes this file.
                 path.with_suffix(PART).unlink(missing_ok=True)
-                _write_whole(path, keys.with_key(data, fresh))
+                _write_whole(path, front + keys.with_key(data, fresh))
                 changed += 1
             else:
                 changed += 1
@@ -411,16 +520,21 @@ class BackupStore:
         name of a gateway backup tells it. Without one it is marked as uploaded,
         so that an old backup does not pass for a new one.
         """
-        kind: BackupKind = "gateway" if _is_encrypted(data) else "ha"
-        if kind == "ha" and encryption(data) is not None:
-            raise BackupFileError(tr("This is not an encrypted gateway backup."))
+        encrypted = kind_of(data)
+        if encrypted is None and encryption(data) is not None:
+            raise BackupFileError(
+                tr("The file is damaged.")
+                if data.startswith(HA_MAGIC)
+                else tr("This is not an encrypted gateway backup.")
+            )
+        kind = encrypted or "ha"
         found = FIRMWARE_NAME_RE.search(name) if kind == "gateway" else None
         mark = firmware_mark(found[1] if found else None)
         mark += PARTIAL if PARTIAL_NAME_RE.search(name) else ""
-        if kind == "gateway" and SAFETY_NAME_RE.search(name):
+        if encrypted and SAFETY_NAME_RE.search(name):
             mark += SAFETY
         made: datetime | None = None
-        if kind == "ha":
+        if encrypted is None:
             backup = parse_ha_backup(data)
             mark += SAFETY if undo_home.KEY in backup else ""
             created_at = str(backup.get("created_at"))
@@ -437,6 +551,29 @@ class BackupStore:
         if made is None or made > dt_util.now():
             return self.write(kind, data, mark=mark + UPLOADED)
         return self.write(kind, data, made, mark=mark)
+
+    def adopt(self, backup_id: str, data: bytes) -> None:
+        """Store a copy that comes back under the name it had here."""
+        target = self.path(backup_id)
+        if kind_of(data) != backup_id.partition("-")[0]:
+            raise BackupFileError(tr("The file is damaged."))
+        self.folder.mkdir(mode=0o700, exist_ok=True)
+        if target.exists():
+            raise BackupFileError(tr("The backup is already here."))
+        target.with_suffix(PART).unlink(missing_ok=True)
+        _write_whole(target, data)
+
+    def encrypted_files(self) -> dict[str, tuple[int, int]]:
+        """Return time and size of every backup whose name says it is encrypted."""
+        found = {}
+        if self.folder.is_dir():
+            for path in self.folder.iterdir():
+                if not is_encrypted_name(path.name) or path.is_symlink():
+                    continue
+                with suppress(OSError):
+                    stat = path.stat()
+                    found[path.stem] = (stat.st_mtime_ns, stat.st_size)
+        return found
 
     def delete(self, backup_id: str) -> None:
         """Delete one backup."""
@@ -480,10 +617,10 @@ class BackupStore:
             "safety": kept is not None,
             "keep_until": kept.isoformat() if kept else None,
         }
-        if kind != "ha":
+        if kind != "ha" or SEALED in backup_id:
             version = FIRMWARE_NAME_RE.match(backup_id)
             with self.path(backup_id).open("rb") as file:
-                head = file.read(max(len(MAGIC), len(keys.MAGIC)))
+                head = file.read(HEAD_BYTES)
             return {
                 **info,
                 "firmware": version[1] if version else None,
@@ -494,23 +631,4 @@ class BackupStore:
             backup = parse_ha_backup(self.read(backup_id))
         except BackupFileError as err:
             return {**info, "error": str(err)}
-        return {
-            **info,
-            "created_at": backup.get("created_at"),
-            "ha_version": gateway_engine.as_text(backup.get("ha_version")),
-            "gateways": [
-                mask_gateway_identifiers(
-                    str(g.get("title")), *ha_engine.gateway_ids(backup)
-                )
-                for g in backup["gateways"]
-            ],
-            "skipped": [str(part) for part in backup.get("skipped") or []],
-            "counts": {
-                "devices": len(backup["devices"]),
-                "entities": len(backup["entities"]),
-                "helpers": len(backup.get("entry_helpers") or [])
-                + len(backup.get("storage_helpers") or []),
-                "configs": len(backup.get("configs") or []),
-                "dashboards": len(backup.get("dashboards") or []),
-            },
-        }
+        return {**info, "encryption": None, **describe_ha(backup)}

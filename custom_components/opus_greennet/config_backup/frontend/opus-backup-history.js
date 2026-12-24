@@ -96,6 +96,11 @@ export class HistoryView {
     return list;
   }
 
+  /** Backups of Home Assistant from before a password was set are not encrypted. */
+  _encrypted(backups) {
+    return backups.some((backup) => [this._older, this._newer].includes(backup.id) && backup.encryption);
+  }
+
   /** What was compared does not belong to another choice. */
   _drop() {
     this._result = null;
@@ -106,7 +111,7 @@ export class HistoryView {
     const { t } = this._kit;
     const page = this._page;
     if (this._request) return;
-    const encrypted = this._kind === "gateway";
+    const encrypted = this._encrypted(page._info.backups);
     if (encrypted && !this._first.value) {
       page._fail(new Error(t("Enter the password first.")));
       return;
@@ -139,7 +144,7 @@ export class HistoryView {
       return [page._note("info", t("It takes two backups of the same kind to compare them."))];
     }
     const list = this._choose(backups);
-    const encrypted = this._kind === "gateway";
+    const encrypted = this._encrypted(backups);
     this._second.hidden = !encrypted;
     return [
       el("style", { textContent: STYLE }),

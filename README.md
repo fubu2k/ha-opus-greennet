@@ -51,6 +51,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.
+- **A copy on your NAS.** Every encrypted backup can also go to a
+  [network storage of Home Assistant](docs/backup-page.md#copy-on-a-network-storage).
 - **Undo for both.** The page saves the present state before it writes anything.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 

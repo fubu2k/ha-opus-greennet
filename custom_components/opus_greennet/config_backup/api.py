@@ -78,12 +78,14 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         )
 
     async def show(_: Any, msg: dict[str, Any]) -> Any:
-        return await manager.async_show(msg["backup_id"])
+        return await manager.async_show(msg["backup_id"], msg.get("password"))
 
     async def compare(
         connection: websocket_api.ActiveConnection, msg: dict[str, Any]
     ) -> Any:
-        return manager.async_compare(connection.user, msg["backup_id"])
+        return manager.async_compare(
+            connection.user, msg["backup_id"], msg.get("password")
+        )
 
     async def restore(
         connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -94,6 +96,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             apply=msg["apply"],
             overwrite=msg["overwrite"],
             check_id=msg.get("check_id"),
+            password=msg.get("password"),
         )
 
     async def delete(_: Any, msg: dict[str, Any]) -> Any:
@@ -120,6 +123,21 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         return await manager.automatic.async_preview(
             keep_last=msg["keep_last"], keep_months=msg["keep_months"]
         )
+
+    async def storages(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.copies.async_options()
+
+    async def storage_set(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.copies.async_set(msg["storage"])
+
+    async def storage_copy(_: Any, msg: dict[str, Any]) -> Any:
+        manager.copies.async_soon()
+
+    async def storage_list(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.copies.async_list()
+
+    async def storage_fetch(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.copies.async_fetch(msg["backup_id"])
 
     async def key_set(_: Any, msg: dict[str, Any]) -> Any:
         await manager.async_key_set(msg["password"], replace=msg["replace"])
@@ -160,6 +178,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     # "new_password" in its own message log; no other name may carry one.
     secret = vol.All(str, vol.Length(max=1024))
     password = {vol.Required("password"): secret}
+    # A Home Assistant backup is encrypted only if a password was set before.
+    maybe_password = {vol.Optional("password"): secret}
     command("info", {}, info)
     command(
         "create",
@@ -169,12 +189,13 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         },
         create,
     )
-    command("show", backup_id, show)
-    command("compare", backup_id, compare)
+    command("show", {**backup_id, **maybe_password}, show)
+    command("compare", {**backup_id, **maybe_password}, compare)
     command(
         "restore",
         {
             **backup_id,
+            **maybe_password,
             vol.Required("apply"): bool,
             vol.Optional("overwrite", default=False): bool,
             vol.Optional("check_id"): str,
@@ -209,6 +230,16 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         automatic,
     )
     command("automatic_preview", keep, automatic_preview)
+    command("storages", {}, storages)
+    # Only a name from the list, no path: see ``storage``.
+    command(
+        "storage_set",
+        {vol.Required("storage"): vol.Any(None, vol.All(str, vol.Length(max=64)))},
+        storage_set,
+    )
+    command("storage_copy", {}, storage_copy)
+    command("storage_list", {}, storage_list)
+    command("storage_fetch", backup_id, storage_fetch)
     command(
         "key_set", {**password, vol.Optional("replace", default=False): bool}, key_set
     )

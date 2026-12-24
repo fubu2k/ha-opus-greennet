@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import logging
@@ -39,6 +40,7 @@ from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
 from .automatic import AutomaticBackup, lacks_common_parts
 from .client import InternalClient
+from .copies import StorageCopies
 from .device_csv import device_csv
 from .emergency_sheet import (
     emergency_sheet,
@@ -54,6 +56,7 @@ from .errors import (
     sendable,
 )
 from .fingerprint import Fingerprint
+from .gateway_history import created_at
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
 from .saved_device import (
@@ -75,10 +78,14 @@ from .store import (
     BackupKind,
     BackupStore,
     Seal,
+    created_time,
+    describe_ha,
     encrypt,
     firmware_mark,
+    other_time,
     parse_gateway_backup,
     parse_ha_backup,
+    seal_ha,
     sealer,
     too_short,
 )
@@ -91,6 +98,8 @@ MAX_BLUEPRINT_PARTS = 10_000
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
+# After these there can be a new backup to copy.
+STORING_JOBS = ("create", "gateway_create", "restore", "gateway_restore")
 RADIO_PATHS: dict[str, Callable[..., Awaitable[Any]]] = {
     "calendar": OpusGreenNetCoordinator.async_get_device_calendar,
     "configuration": OpusGreenNetCoordinator.async_get_device_configuration,
@@ -126,6 +135,7 @@ class RestoreCheck:
     backup_id: str
     overwrite: bool
     digest: str
+    saved: dict[str, Any]  # the backup, so that writing needs no password
     time: float
     plan: tuple[Any, ...]
     language: str
@@ -313,6 +323,7 @@ class BackupManager:
         self.open_parts = OpenParts(hass)
         self.keys = KeyStore(hass)
         self.automatic = AutomaticBackup(self)
+        self.copies = StorageCopies(self)
         # A new password is being given to the backups: nothing else may write.
         self._rekeying = False
         self.job: dict[str, Any] | None = None
@@ -390,6 +401,7 @@ class BackupManager:
             "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
             "automatic": await self.automatic.async_info(),
+            "copies": await self.copies.async_info(),
             "ha_version": __version__,
         }
 
@@ -465,6 +477,9 @@ class BackupManager:
                 job["state"] = "failed"
                 job["error"] = tr("The job was cancelled.")
             self._notify_soon()
+            if job["kind"] in STORING_JOBS:
+                # Also after a failure: the state before writing can be stored.
+                self.copies.async_soon()
 
     async def _async_engine[T](self, say: Say, work: Callable[[], Awaitable[T]]) -> T:
         """Run engine code in a worker thread with its own event loop.
@@ -491,12 +506,24 @@ class BackupManager:
             ids.add(entry.data.get(CONF_EAG_ID) or "")
         return lambda text: mask_gateway_identifiers(text, *ids)
 
-    async def _async_load(self, backup_id: str) -> tuple[dict[str, Any], str]:
+    async def _async_load(
+        self, backup_id: str, password: str | None = None
+    ) -> tuple[dict[str, Any], str]:
         def load() -> tuple[dict[str, Any], str]:
             data = self.store.read(backup_id)
-            return parse_ha_backup(data), hashlib.sha256(data).hexdigest()
+            return parse_ha_backup(data, password), hashlib.sha256(data).hexdigest()
 
         return await self.async_executor(load)
+
+    async def _async_ha_seal(self) -> Seal:
+        """Return what encrypts a Home Assistant backup.
+
+        Without a password for backups it stays plain, as it always was. A key that
+        cannot be read is an error: the backup must not turn out plain unnoticed.
+        """
+        if (sealing := await self._async_key()) is None:
+            return bytes
+        return partial(seal_ha, sealing=sealing)
 
     @callback
     def _async_hold(self, *check: Any) -> None:
@@ -517,6 +544,7 @@ class BackupManager:
     @callback
     def _async_stop(self, _: Event) -> None:
         self._async_hold()
+        self.copies.async_stop()
 
     async def _async_keep(
         self,
@@ -561,7 +589,7 @@ class BackupManager:
         return backup
 
     async def _async_narrow(
-        self, client: Any, undo_id: str, before: dict[str, Any], say: Say
+        self, client: Any, undo_id: str, before: dict[str, Any], seal: Seal, say: Say
     ) -> None:
         """Leave only what the restore has changed in the state before it."""
         try:
@@ -575,7 +603,7 @@ class BackupManager:
             def save() -> None:
                 kept = undo_home.narrow(before, after)
                 data = json.dumps(kept, ensure_ascii=False).encode(errors="replace")
-                self.store.replace(undo_id, data)
+                self.store.replace(undo_id, seal(data))
 
             await self.async_executor(save)
         except (JobError, BackupFileError, ha_engine.HAError, OSError) as err:
@@ -645,6 +673,7 @@ class BackupManager:
 
         async def work(say: Say) -> JobResult:
             mask = self._ha_mask()
+            seal = await self._async_ha_seal()
             backup = await self._async_engine(
                 lambda text: say(mask(text)),
                 lambda: ha_engine.build_backup(
@@ -660,7 +689,7 @@ class BackupManager:
                 data = json.dumps(backup, ensure_ascii=False, indent=1).encode(
                     errors="replace"
                 )
-                return self.store.write("ha", data)
+                return self.store.write("ha", seal(data))
 
             backup_id = await self.async_executor(save)
             warnings = [mask(line) for line in backup["warnings"]]
@@ -671,12 +700,14 @@ class BackupManager:
         return self._start("create", work)
 
     @callback
-    def async_compare(self, user: User, backup_id: str) -> str:
+    def async_compare(
+        self, user: User, backup_id: str, password: str | None = None
+    ) -> str:
         """Compare a backup with the current state; changes nothing."""
         client: Any = InternalClient(self.hass, user)
 
         async def work(say: Say) -> JobResult:
-            saved, _ = await self._async_load(backup_id)
+            saved, _ = await self._async_load(backup_id, password)
             mask = self._ha_mask(saved)
             result = await self._async_engine(
                 lambda text: say(mask(text)),
@@ -697,6 +728,7 @@ class BackupManager:
         apply: bool,
         overwrite: bool,
         check_id: str | None = None,
+        password: str | None = None,
     ) -> str:
         """Check (dry run) or run a restore.
 
@@ -704,6 +736,7 @@ class BackupManager:
         and with the same file and options. The check is repeated first: if it
         shows anything else now, nothing is changed. The present state is saved
         before, and restoring that backup with ``overwrite`` undoes the restore.
+        Only the check needs the password of an encrypted backup.
         """
         client: Any = InternalClient(self.hass, user)
         checked = self._checked
@@ -722,8 +755,17 @@ class BackupManager:
             if apply and checked is not None:
                 # The plans are compared as text: keep the language of the check.
                 LANGUAGE.set(checked.language)
-            saved, digest = await self._async_load(backup_id)
+            if apply and checked is not None:
+                # As the check has read it. The file must still be the same, see below.
+                saved = copy.deepcopy(checked.saved)
+                digest = await self.async_executor(
+                    lambda: hashlib.sha256(self.store.read(backup_id)).hexdigest()
+                )
+            else:
+                saved, digest = await self._async_load(backup_id, password)
+            loaded = saved
             mask = self._ha_mask(saved)
+            seal = await self._async_ha_seal() if apply else bytes
 
             async def run(apply: bool, say: Say) -> ha_engine.Report:
                 # Only what is really written can depend on what was saved before:
@@ -771,10 +813,10 @@ class BackupManager:
                 # Only now: the check had to show the same with all of it. What
                 # could not be saved is then not written, and that is said.
                 saved, unsaved = undo_home.leave_out(saved, failed)
-                undo_id = await self._async_keep(say, "ha", before)
+                undo_id = await self._async_keep(say, "ha", before, seal=seal)
             report = await run(apply, lambda text: say(mask(text)))
             if undo_id is not None:
-                await self._async_narrow(client, undo_id, before, say)
+                await self._async_narrow(client, undo_id, before, seal, say)
             if not apply:
                 assert self.job is not None
                 self._checked = RestoreCheck(
@@ -783,6 +825,7 @@ class BackupManager:
                     backup_id=backup_id,
                     overwrite=overwrite,
                     digest=digest,
+                    saved=loaded,
                     time=monotonic(),
                     plan=report.plan,
                     language=LANGUAGE.get(),
@@ -799,6 +842,8 @@ class BackupManager:
                 "references": report.references,
                 "overwrite": overwrite,
                 "undo_id": undo_id,
+                # The list cannot tell it of an encrypted backup.
+                "ha_version": gateway_engine.as_text(loaded.get("ha_version")),
             }
             if undoing:
                 shown["stays"] = undo_home.stays(original, now)
@@ -904,6 +949,8 @@ class BackupManager:
             raise JobError(_not_stored()) from err
         finally:
             self._rekeying = False
+            # Every file with the new password is another one now.
+            self.copies.async_soon()
         _LOGGER.info(
             "The password for gateway backups was changed: %s backups have the "
             "new one, %s keep another",
@@ -1379,10 +1426,19 @@ class BackupManager:
 
     # -- direct answers --------------------------------------------------------
 
-    async def async_show(self, backup_id: str) -> dict[str, Any]:
+    async def async_show(
+        self, backup_id: str, password: str | None = None
+    ) -> dict[str, Any]:
         """Return the names of what a Home Assistant backup holds."""
-        saved, _ = await self._async_load(backup_id)
-        shown = {"contents": _contents(saved), "skipped": saved.get("skipped") or []}
+        saved, _ = await self._async_load(backup_id, password)
+        shown = {
+            "contents": _contents(saved),
+            "skipped": saved.get("skipped") or [],
+            "details": {
+                **describe_ha(saved),
+                "other_time": other_time(backup_id, created_time(saved)),
+            },
+        }
         return _masked(shown, self._ha_mask(saved))
 
     async def async_gateway_show(
@@ -1443,6 +1499,7 @@ class BackupManager:
                 "partial": bool(backup.get("interrupted")),
                 # It opened, so its signature is the one the password confirmed.
                 "signed": signed,
+                "other_time": other_time(backup_id, created_at(backup)),
                 "undo": undo.is_undo(backup),
             }
             return _masked(result, mask)
@@ -1528,7 +1585,18 @@ class BackupManager:
             raise BackupFileError(
                 tr("Something is already running. Wait until it has finished.")
             )
-        return await self.async_executor(self.store.import_file, data, name)
+        backup_id = await self.async_executor(self.store.import_file, data, name)
+        self.copies.async_soon()
+        return backup_id
+
+    async def async_adopt(self, backup_id: str, data: bytes) -> None:
+        """Store a backup that comes back from the network storage."""
+        # While the password changes it would keep the old one without being counted.
+        self.raise_if_busy()
+        try:
+            await self.async_executor(self.store.adopt, backup_id, data)
+        except OSError as err:
+            raise BackupFileError(tr("The backup cannot be stored.")) from err
 
 
 def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:

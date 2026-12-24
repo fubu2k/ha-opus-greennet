@@ -72,6 +72,7 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
     hass.data[DATA_MANAGER] = manager = BackupManager(hass)
     async_register_api(hass, manager)
     await manager.automatic.async_start()
+    await manager.copies.async_start()
     files = (PANEL_FILE, HISTORY_FILE, SHEET_FILE)
     content = await hass.async_add_executor_job(
         lambda: b"".join(file.read_bytes() for file in files)
