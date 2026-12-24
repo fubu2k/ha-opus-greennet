@@ -188,7 +188,10 @@ def _clean_link(link: Link) -> Link | None:
 
 
 def merge_links(
-    current: Iterable[Any], saved: Iterable[Link], labels: Labels | None = None
+    current: Iterable[Any],
+    saved: Iterable[Link],
+    labels: Labels | None = None,
+    side: str = "inbound",
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Add saved links to the current ones, which stay as they are.
 
@@ -205,18 +208,18 @@ def merge_links(
         if (clean := _clean_link(link)) is None:
             manual[key] = tr(
                 "{deviceid} has unknown details, please link it by hand.",
-                deviceid=link_name(link, labels),
+                deviceid=link_name(link, labels, side),
             )
         elif same:
             manual[key] = tr(
                 "{describe_link} is already linked with other values, "
                 "please check by hand.",
-                describe_link=describe_link(clean, labels),
+                describe_link=describe_link(clean, labels, side),
             )
         else:
             merged.append(clean)
             changes[key] = tr(
-                "{describe_link}: add", describe_link=describe_link(clean, labels)
+                "{describe_link}: add", describe_link=describe_link(clean, labels, side)
             )
     return merged, changes, manual
 
@@ -238,7 +241,7 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
         text = {
             _link_key(link): str(link)
             if _link_identity(link) is None
-            else describe_link(link, now.labels)
+            else describe_link(link, now.labels, side)
             for link in (*before, *read)
         }
         sent_keys, read_keys = (Counter(map(_link_key, t)) for t in (sent, read))
@@ -550,7 +553,7 @@ async def _plan_links(
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
         links, changes, manual = merge_links(
-            current[side], saved.links[side], plan.labels
+            current[side], saved.links[side], plan.labels, side
         )
         if (
             side not in read
