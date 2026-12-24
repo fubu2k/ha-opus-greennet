@@ -65,6 +65,11 @@ REPORT_SECONDS = 3.0
 REQUEST_SECONDS = 15.0
 # Pauses before each attempt to restore the previous state.
 RESTORE_DELAYS: tuple[float, ...] = (0.0, 3.0, 10.0, 30.0)
+# Without the gateway no attempt is made: the run waits this long for it, in
+# total. A restart of the gateway takes a minute or two.
+OUTAGE_SECONDS = 300.0
+# Pause before trying again after a request that did not reach the gateway.
+OUTAGE_RETRY_SECONDS = 5.0
 # Pauses this long let status queries of other devices pass, but no settings
 # reads: one that started could delay the next attempt by 45 s.
 LONG_PAUSE_SECONDS = 10.0
@@ -104,6 +109,7 @@ class FindResult(StrEnum):
     UNCONFIRMED = "find_unconfirmed"
     RUNNING = "find_running"
     SUPERSEDED = "find_superseded"
+    CHANGED = "find_changed"
     NOT_RESTORED = "find_not_restored"
 
 
@@ -163,6 +169,14 @@ def _same_level(current: Level | None, wanted: Level) -> bool:
 def name_placeholders(name: str) -> dict[str, str]:
     """Return the name for titles and, escaped, for Markdown descriptions."""
     return {"name": name, "name_markdown": markdown_text(name)}
+
+
+def _gateway_lost(err: HomeAssistantError) -> bool:
+    """Return whether a request failed before it reached the gateway."""
+    cause = err.__cause__
+    if cause is None:
+        return err.translation_key == "gateway_unavailable"
+    return isinstance(cause, OpusConnectionError) and cause.not_sent
 
 
 def _refusal(err: HomeAssistantError) -> FindResult | None:
@@ -483,6 +497,8 @@ class ActuatorFinder:
         offline = False
         # Stays set: what happens after the confirmation is not ours to undo.
         reported = False
+        # Nobody saw the actuator during an outage: a dimmer is asked after it.
+        unseen = False
 
         def confirmed() -> bool:
             nonlocal reported
@@ -512,9 +528,50 @@ class ActuatorFinder:
 
         @callback
         def _on_change() -> None:
-            nonlocal offline
-            offline = offline or not self._coordinator.available
+            nonlocal offline, unseen
+            if not self._coordinator.available:
+                offline = unseen = True
             confirmed()
+
+        def gateway_or_closing() -> bool:
+            return self._coordinator.available or self._closing.is_set()
+
+        outage_ends_at = monotonic() + OUTAGE_SECONDS
+
+        def outage_time() -> float:
+            return max(0.0, outage_ends_at - monotonic())
+
+        async def attempt() -> bool:
+            """Send the command once; False if that was no attempt.
+
+            It is none if the command did not reach the gateway or never got
+            the radio.
+            """
+            nonlocal offline
+            self._coordinator.set_radio_hold(RadioHold.ALL_BUT_COMMANDS)
+            offline = not self._coordinator.available
+            started = False
+
+            def needed() -> bool:
+                nonlocal started
+                if not still_needed():
+                    return False
+                # The wait for the radio is over; the request has its own limit.
+                started = True
+                scope.reschedule(self._hass.loop.time() + REQUEST_SECONDS)
+                return True
+
+            try:
+                async with asyncio.timeout(REQUEST_SECONDS) as scope:
+                    await self._coordinator.async_send_command(
+                        output.device_id, command, still_needed=needed
+                    )
+            except HomeAssistantError as err:
+                # Otherwise the actuator may have received it.
+                return not _gateway_lost(err)
+            except TimeoutError:
+                return started
+            return True
 
         disconnect = self._listen(output, _on_change)
         try:
@@ -526,16 +583,33 @@ class ActuatorFinder:
                     return FindResult.FOUND
                 if superseded():
                     return FindResult.SUPERSEDED
-                self._coordinator.set_radio_hold(RadioHold.ALL_BUT_COMMANDS)
-                offline = not self._coordinator.available
-                try:
-                    async with asyncio.timeout(REQUEST_SECONDS):
-                        await self._coordinator.async_send_command(
-                            output.device_id, command, still_needed=still_needed
+                # Without the gateway nothing counts as an attempt.
+                while True:
+                    if not gateway_or_closing():
+                        # Nothing can be sent: whoever waits for the radio
+                        # learns it now.
+                        self._coordinator.set_radio_hold(RadioHold.NONE)
+                        unseen = True
+                        await self._async_wait_for(
+                            output, gateway_or_closing, outage_time()
                         )
-                except HomeAssistantError, TimeoutError:
-                    # The actuator may have received it: look for its report.
-                    pass
+                    if unseen and self._coordinator.available:
+                        unseen = False
+                        if await self._async_changed_by_hand(output, before):
+                            return FindResult.CHANGED
+                        if confirmed():
+                            return FindResult.FOUND
+                    if await attempt() or self._closing.is_set() or not outage_time():
+                        break
+                    unseen = True
+                    # The outage may not be known yet. Short requests pass and
+                    # fail; a settings read would hold the radio if it is none.
+                    self._coordinator.set_radio_hold(RadioHold.LONG_REQUESTS)
+                    await self._async_wait_for(
+                        output,
+                        self._closing.is_set,
+                        min(OUTAGE_RETRY_SECONDS, outage_time()),
+                    )
                 if not self._coordinator.available:
                     continue
                 if await self._async_wait_for(output, confirmed, REPORT_SECONDS):
@@ -547,6 +621,36 @@ class ActuatorFinder:
         finally:
             disconnect()
         return FindResult.SUPERSEDED if superseded() else FindResult.NOT_RESTORED
+
+    async def _async_changed_by_hand(self, output: Output, before: Level) -> bool:
+        """Ask a dimmer after an outage whether somebody set another brightness.
+
+        Nobody saw what happened meanwhile. A dimmer that was on and is on at
+        another brightness was not left like that by the search, which switched
+        it off. On and off alone do not tell.
+        """
+        if (
+            isinstance(before, bool)
+            or not before
+            or self._closing.is_set()
+            or not self._coordinator.available
+        ):
+            return False
+        self._coordinator.set_radio_hold(RadioHold.ALL_BUT_COMMANDS)
+        first = await self._async_read(output, urgent=True)
+        if isinstance(first, FindResult) or not first or _same_level(first, before):
+            return False
+        # A dimmer on its way to the restored brightness reports values in
+        # between: only a brightness that stays counts.
+        await self._async_wait_for(output, self._closing.is_set, REPORT_SECONDS)
+        if self._closing.is_set():
+            return False
+        second = await self._async_read(output, urgent=True)
+        return (
+            not isinstance(second, FindResult)
+            and _same_level(second, first)
+            and not _same_level(second, before)
+        )
 
     async def _async_read(
         self, output: Output, *, urgent: bool = False

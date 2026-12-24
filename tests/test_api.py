@@ -445,6 +445,25 @@ async def test_errors_tell_whether_the_request_left(
     assert err.value.not_sent is not_sent
 
 
+async def test_a_connection_that_hangs_sends_no_request(
+    session: aiohttp.ClientSession, gateway: FakeGateway
+) -> None:
+    """The gateway is gone without a trace: the connection attempt gets no answer."""
+    client = _client(session, gateway)
+    assert session.connector is not None
+
+    async def hang(*_: object, **__: object) -> None:
+        await asyncio.Event().wait()
+
+    with (
+        patch.object(session.connector, "_create_connection", side_effect=hang),
+        pytest.raises(OpusTimeoutError) as err,
+    ):
+        await client.async_put("/devices/1/state", {}, timeout=0.2)
+    assert err.value.not_sent
+    assert gateway.requests == []
+
+
 async def test_a_failed_login_sends_no_request(
     session: aiohttp.ClientSession, gateway: FakeGateway
 ) -> None:
