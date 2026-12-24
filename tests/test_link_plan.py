@@ -196,6 +196,18 @@ async def test_the_sender_addresses_of_a_gateway_are_no_devices(
     assert links == []
 
 
+async def test_an_address_of_a_gateway_or_radio_stick_is_no_lost_switch(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Like in the system check; the base ID of this gateway is not known here."""
+    devices, links = await _plan(
+        hass, gateway, _actuator(_entry("FF9B0001", rocker="A0AI"))
+    )
+    (other,) = [device for key, device in devices.items() if key != ACTUATOR]
+    assert (other["id"], other["kind"], other["state"]) == ("…0001", "unknown", "base")
+    assert [link["direction"] for link in links] == ["listens"]
+
+
 async def test_a_device_waiting_to_be_added_is_not_unknown(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
