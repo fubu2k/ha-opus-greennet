@@ -27,19 +27,25 @@ from pathlib import Path
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
 
-from .store import FOLDER, MAX_FILE_BYTES, PART, is_encrypted_name
+from .store import FOLDER, MAX_FILE_BYTES, PART, content_of, is_encrypted_name
 from .texts import tr
 
 SHARE = Path("/share")
 NAME_RE = re.compile(r"\w{1,64}", re.ASCII)
 NETWORK_TYPES = ("cifs", "nfs")
+# The storage works, but there is no room for this file.
+FULL = (errno.ENOSPC, errno.EDQUOT, errno.EFBIG)
 
 
 class StorageError(Exception):
     """The storage cannot be used right now; the text is meant for the user."""
 
 
-class StorageConflictError(StorageError):
+class StorageFileError(StorageError):
+    """One file could not be copied; others still can."""
+
+
+class StorageConflictError(StorageFileError):
     """One file on the storage is not what was written there."""
 
 
@@ -128,7 +134,8 @@ def _folder(name: str, *, create: bool = False) -> Iterator[int | None]:
         opened.append(folder)
         yield folder
     except OSError as err:
-        raise StorageError(
+        kind = StorageFileError if err.errno in FULL else StorageError
+        raise kind(
             tr("The network storage cannot be used: {reason}", reason=reason(err))
         ) from err
     finally:
@@ -178,6 +185,15 @@ def digest_of(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def content_digest(data: bytes) -> str:
+    """Return the checksum that tells whether it is the same backup.
+
+    It stays the same with another password. Else a copy would pass for a file of
+    somebody else after Home Assistant itself was set back to an earlier state.
+    """
+    return digest_of(content_of(data))
+
+
 def probe(name: str) -> None:
     """Make the folder and one empty file there, to see whether that is allowed."""
     file = f"probe{PART}"
@@ -218,20 +234,21 @@ def read(name: str, file: str) -> bytes:
 
 
 def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
-    """Copy one backup, read it back and return its checksum.
+    """Copy one backup, read it back and return the checksum of its content.
 
-    Only a file with the checksum ``replaces``, which was written from here before, is
-    ever replaced. Until the copy is known to be right it has another name.
+    Only a file with this content, or with the one of ``replaces``, which was written
+    from here before, is ever replaced. Until the copy is known to be right it has
+    another name.
     """
-    digest = digest_of(data)
+    digest, content = digest_of(data), content_digest(data)
     part = file + PART
     with _folder(name, create=True) as folder:
         if folder is None:
             raise StorageError(tr("The network storage is not connected."))
         if (there := _read(folder, file)) is not None:
-            if (found := digest_of(there)) == digest:
-                return digest
-            if found != replaces:
+            if digest_of(there) == digest:
+                return content
+            if content_digest(there) not in (content, replaces):
                 raise _other_file(file)
         # Left behind by an interrupted copy of this very backup.
         _remove(folder, part)
@@ -245,7 +262,7 @@ def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
                 with suppress(OSError):
                     os.posix_fadvise(copy.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
             if digest_of(_read(folder, part) or b"") != digest:
-                raise StorageError(
+                raise StorageFileError(
                     tr("The copy on the network storage is damaged. It was removed.")
                 )
             os.replace(part, file, src_dir_fd=folder, dst_dir_fd=folder)
@@ -253,14 +270,14 @@ def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
             with suppress(OSError):
                 _remove(folder, part)
             raise
-    return digest
+    return content
 
 
-def remove(name: str, file: str, digest: str) -> None:
+def remove(name: str, file: str, content: str) -> None:
     """Remove one backup, but only if it still is what was written from here."""
     with _folder(name) as folder:
         if folder is None or (data := _read(folder, file)) is None:
             return
-        if digest_of(data) != digest:
+        if content_digest(data) != content:
             raise _other_file(file)
         _remove(folder, file)

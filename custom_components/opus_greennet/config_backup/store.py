@@ -49,8 +49,9 @@ SAFETY_DAYS = 30
 AUTOMATIC = "-auto"
 # The same goes for the firmware the gateway had.
 FIRMWARE = r"-v(\d{1,4}(?:\.\d{1,4}){1,3})"
+# A gateway backup is always encrypted and has no "-sealed".
 ID_RE = re.compile(
-    rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{FIRMWARE})?"
+    rf"(?!gateway-.*{SEALED})(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{FIRMWARE})?"
     rf"(?:{SEALED})?(?:{PARTIAL})?(?:{SAFETY})?(?:{AUTOMATIC})?(?:{UPLOADED})?",
     re.ASCII,
 )
@@ -167,6 +168,13 @@ def kind_of(data: bytes) -> BackupKind | None:
     if data.startswith(HA_MAGIC):
         return "ha" if keys.is_sealed(data[len(HA_MAGIC) :]) else None
     return "gateway" if _is_encrypted(data) else None
+
+
+def content_of(data: bytes) -> bytes:
+    """Return what stays the same when a backup only gets another password."""
+    front = HA_MAGIC if data.startswith(HA_MAGIC) else b""
+    rest = data[len(front) :]
+    return front + keys.without_lock(rest) if keys.is_sealed(rest) else data
 
 
 def _is_encrypted(data: bytes) -> bool:
@@ -348,10 +356,9 @@ def is_encrypted_name(name: str) -> bool:
     match = ID_RE.fullmatch(stem)
     if match is None:
         return False
-    sealed = SEALED in stem
     if match[1] == "ha":
-        return sealed and dot + suffix == SEALED_SUFFIX
-    return not sealed and dot + suffix == SUFFIX["gateway"]
+        return SEALED in stem and dot + suffix == SEALED_SUFFIX
+    return dot + suffix == SUFFIX["gateway"]
 
 
 def made_at(backup_id: str) -> datetime:
@@ -401,12 +408,8 @@ class BackupStore:
         if (match := ID_RE.fullmatch(backup_id)) is None:
             raise BackupFileError(tr("Unknown backup."))
         kind: BackupKind = "ha" if match[1] == "ha" else "gateway"
-        if SEALED not in backup_id:
-            return self.folder / f"{backup_id}{SUFFIX[kind]}"
-        if kind != "ha":
-            # A gateway backup is always encrypted and has no such mark.
-            raise BackupFileError(tr("Unknown backup."))
-        return self.folder / f"{backup_id}{SEALED_SUFFIX}"
+        suffix = SEALED_SUFFIX if SEALED in backup_id else SUFFIX[kind]
+        return self.folder / f"{backup_id}{suffix}"
 
     def exists(self, backup_id: str) -> bool:
         """Return whether a backup is still there."""
@@ -621,6 +624,8 @@ class BackupStore:
             version = FIRMWARE_NAME_RE.match(backup_id)
             with self.path(backup_id).open("rb") as file:
                 head = file.read(HEAD_BYTES)
+            if kind == "ha" and not head.startswith(HA_MAGIC):
+                return {**info, "error": tr("The file is damaged.")}
             return {
                 **info,
                 "firmware": version[1] if version else None,

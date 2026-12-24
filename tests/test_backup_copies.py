@@ -28,6 +28,9 @@ from custom_components.opus_greennet.config_backup import (
     storage,
     store,
 )
+from custom_components.opus_greennet.config_backup import (
+    manager as manager_module,
+)
 from custom_components.opus_greennet.config_backup.errors import JobError
 from custom_components.opus_greennet.config_backup.history import (
     Choice,
@@ -612,7 +615,7 @@ async def test_an_interrupted_copy_is_completed(
     ready.copies.async_soon()
     assert (await _copied(ready))["error"] is None
     assert nas.files == [f"{first}.ogwp", f"{second}.ogwp"]
-    assert ready.copies._copies(NAS)[second]["sha256"] == storage.digest_of(whole)
+    assert ready.copies._copies(NAS)[second]["content"] == storage.content_digest(whole)
 
 
 async def test_a_new_password_reaches_the_copies(
@@ -675,6 +678,102 @@ async def test_switching_off_stops_copying(
     nas.connected = True
     await _gateway_backup(ready)
     assert nas.files == [f"{first}.ogwp"]
+
+
+async def test_switching_off_does_not_wait_for_the_remaining_files(
+    ready: BackupManager, nas: _Nas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the file it is at is still written."""
+    for day in (1, 2, 3):
+        await _automatic(ready, day)
+    begun, release = threading.Event(), threading.Event()
+    real = storage.write
+
+    def slow(*args: Any) -> str:
+        begun.set()
+        release.wait(20)
+        return real(*args)
+
+    monkeypatch.setattr(storage, "write", slow)
+    ready.copies.async_soon()
+    await asyncio.get_running_loop().run_in_executor(None, begun.wait, 20)
+    try:
+        await asyncio.wait_for(ready.copies.async_set(None), 5)
+    finally:
+        release.set()
+    info = await _copied(ready)
+    assert (info["storage"], info["error"]) == (None, None)
+    assert len(nas.files) == 1
+
+
+async def test_without_a_supervisor_nothing_is_tried(
+    hass: HomeAssistant, ready: BackupManager
+) -> None:
+    """The settings can come from an installation that had one."""
+    hass.config.components.remove("hassio")
+    await _gateway_backup(ready)
+    info = await _copied(ready)
+    assert (info["supported"], info["error"]) == (False, None)
+    assert _notices(hass) == []
+
+
+async def test_a_copy_with_a_newer_password_is_still_ours(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """Home Assistant itself was set back to a state before the password change."""
+    first, second = [await _gateway_backup(ready) for _ in range(2)]
+    before = {i: ready.store.read(i) for i in (first, second)}
+    notes = json.loads(json.dumps(ready.copies._data))
+    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert (nas.folder / f"{first}.ogwp").read_bytes() != before[first]
+
+    ready.copies._data = notes
+    ready.store.path(first).write_bytes(before[first])
+    ready.store.delete(second)
+    await ready.copies.async_fetch(second)
+    assert (await _copied(ready))["error"] is None
+    assert (nas.folder / f"{first}.ogwp").read_bytes() == before[first]
+    assert parse_gateway_backup(ready.store.read(second), NEW_PASSWORD)
+
+
+async def test_files_that_do_not_belong_here_do_not_stop_the_list(
+    ready: BackupManager,
+) -> None:
+    good = await _gateway_backup(ready)
+    folder = ready.store.folder
+    (folder / f"gateway-20260101-120000-abcd{SEALED}.ogwp").write_bytes(b"x")
+    damaged = f"ha-20260101-120000-abcd{SEALED}"
+    (folder / f"{damaged}.ohap").write_bytes(b"")
+    found = {b["id"]: b for b in ready.store.describe_all()}
+    assert set(found) == {good, damaged}
+    assert "damaged" in found[damaged]["error"]
+
+
+async def test_an_opened_backup_is_not_kept_after_its_check(
+    ready: BackupManager,
+    admin: User,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup_id = await _home_backup(ready, admin)
+
+    async def check() -> None:
+        ready.async_restore(
+            admin, backup_id, apply=False, overwrite=False, password=PASSWORD
+        )
+        assert (await _finish(ready))["state"] == "done"
+
+    await check()
+    assert ready._checked is not None
+    monkeypatch.setattr(manager_module, "CHECK_SECONDS", 0.05)
+    await check()
+    await asyncio.sleep(0.2)
+    assert ready._checked is None
+    monkeypatch.setattr(manager_module, "CHECK_SECONDS", 900)
+    await check()
+    await ready.async_delete(backup_id)
+    assert ready._checked is None
 
 
 async def test_unusable_notes_do_not_stop_the_page(
@@ -783,6 +882,49 @@ async def test_incomplete_copies_never_take_the_place_of_complete_ones(
     ready.copies.async_soon()
     await _copied(ready)
     assert list(ready.copies._copies(NAS)) == [ids[2]]
+
+
+async def test_a_full_storage_is_still_tidied_up(
+    ready: BackupManager, nas: _Nas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else nothing would ever make room for the next copy."""
+    await _limits(ready, 1, 0)
+    old, new = [await _automatic(ready, day, month=1) for day in (1, 2)]
+    ready.copies.async_soon()
+    await _copied(ready)
+    ready.store.delete(old)
+    newest = [await _automatic(ready, day, month=2) for day in (3, 4)]
+    real = os.fsync
+
+    def full(handle: int) -> None:
+        there = Path(os.readlink(f"/proc/self/fd/{handle}")).parent == nas.folder
+        if there and (nas.folder / f"{old}.ogwp").exists():
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(handle)
+
+    monkeypatch.setattr(os, "fsync", full)
+    ready.copies.async_soon()
+    # Once, not for each file.
+    assert (await _copied(ready))["error"].count("No space left") == 1
+    assert nas.files == [f"{new}.ogwp"]
+    ready.copies.async_soon()
+    assert (await _copied(ready))["error"] is None
+    assert nas.files == sorted(f"{i}.ogwp" for i in (new, *newest))
+
+
+async def test_an_automatic_backup_copied_too_early_is_noted_later(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """The file is there before it is noted as automatic."""
+    old = await _automatic(ready, 1, month=1)
+    known = (await ready.automatic._async_load())["gateways"].pop("entry")
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert ready.copies._copies(NAS)[old]["made"] is None
+    (await ready.automatic._async_load())["gateways"]["entry"] = known
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert ready.copies._copies(NAS)[old]["made"] == ["entry", False]
 
 
 # -- back from the storage -----------------------------------------------------------
