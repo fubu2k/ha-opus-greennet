@@ -481,7 +481,7 @@ async def test_a_broken_page_does_not_stop_the_gateways(
     monkeypatch.setattr(link_plan, "PANEL_FILE", tmp_path / "missing.js")
     entry = await setup_bridge(hass, gateway)
     assert entry.state is ConfigEntryState.LOADED
-    assert "The link plan could not be set up" in caplog.text
+    assert "could not be set up" in caplog.text
     # The other tabs are there.
     assert [tab.path for tab in hass.data[DATA_TABS]] == ["backup", "system-check"]
     assert async_panel_exists(hass, PANEL_URL_PATH)

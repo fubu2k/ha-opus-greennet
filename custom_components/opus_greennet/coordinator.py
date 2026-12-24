@@ -1437,10 +1437,12 @@ class OpusGreenNetCoordinator:
         devices = object_items(document.get("devices"))
         for entry in devices:
             data = as_object(entry.get("device", entry))
-            if data is not None and (
-                discover
-                or data.get("deviceId") in self.devices
-                or data.get("deviceId") in self._deleted_devices
+            if data is None:
+                continue
+            device_id = data.get("deviceId")
+            if discover or (
+                isinstance(device_id, str)
+                and (device_id in self.devices or device_id in self._deleted_devices)
             ):
                 self._apply_device_object(
                     data, authoritative=authoritative, requested_at=requested_at

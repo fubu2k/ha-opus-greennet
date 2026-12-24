@@ -8,6 +8,7 @@ import aiohttp
 import pytest
 from homeassistant.auth.models import User
 from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from custom_components.opus_greennet.bridge_page import (
@@ -92,6 +93,34 @@ async def test_every_script_of_the_page_is_served(
                 assert f'customElements.define("{element}"' in source
     finally:
         await hass.http.stop()
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        "async_setup_backup_page",
+        "async_setup_system_check",
+        "async_setup_link_plan",
+        "async_setup_bridge_page",
+    ],
+)
+async def test_the_gateway_works_when_a_part_of_the_page_fails(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    part: str,
+) -> None:
+    async def fail(hass: HomeAssistant) -> None:
+        raise OSError("not readable")
+
+    monkeypatch.setattr(f"custom_components.opus_greennet.{part}", fail)
+    entry = await setup_bridge(hass, gateway)
+    assert entry.state is ConfigEntryState.LOADED
+    assert "could not be set up" in caplog.text
+    shown = part != "async_setup_bridge_page"
+    assert async_panel_exists(hass, PANEL_URL_PATH) is shown
 
 
 @pytest.mark.parametrize("file", [BACKUP_FILE, CHECK_FILE, LINKS_FILE])

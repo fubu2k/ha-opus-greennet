@@ -658,6 +658,20 @@ async def test_a_missing_device_comes_back_with_the_check(
     assert not coordinator.deleted_device_ids
 
 
+async def test_a_gateway_in_the_list_is_not_shown(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    """Its ID is its first password. An entry with a broken ID does no harm."""
+    gateway.devices = [device_object("0511A001", SWITCH, dbm=-60)]
+    await setup_bridge(hass, gateway)
+    broken = {**device_object("", SWITCH), "deviceId": ["0511A002"]}
+    gateway.devices += [device_object(EURID, SWITCH), broken]
+    async with page() as call:
+        [result] = (await call())["result"]["gateways"]
+    assert [device["device_id"] for device in result["devices"]] == ["0511A001"]
+    assert EURID not in str(result)
+
+
 async def test_a_gateway_without_devices(
     hass: HomeAssistant, gateway: FakeGateway, page: Any
 ) -> None:
