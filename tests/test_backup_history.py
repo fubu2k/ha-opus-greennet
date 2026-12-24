@@ -185,7 +185,7 @@ def test_every_kind_of_change_has_old_and_new_value() -> None:
         ("Raum", "removed", "Bad", None, None),
         ("Profil", "changed", "D2-05-02", "D2-05-00", None),
         ("Laufzeit", "changed", "25.5 s", "30 s", None),
-        ("LED-Farbe", "changed", "grün", "rot", None),
+        ("LED-Farbe", "changed", "Grün", "Rot", None),
         ("Timer", "removed", "5", None, None),
         ("central", "changed", "nein", "ja", None),
         ("Dimmrampe", "new", None, "2", None),
