@@ -91,7 +91,7 @@ GERMAN: dict[str, str] = {
     "einmal. Bleibt es dabei, lerne es noch einmal an.",
     "Nothing is written to this device. Please check again.": "An dieses Gerät wird nichts geschrieben. Bitte noch einmal prüfen.",
     "{name} = {value}: the device has settings for each channel, please set it by hand.": "{name} = {value}: Das Gerät hat Einstellungen je Kanal, bitte von Hand setzen.",
-    "  missing on the gateway: learn it in first": "  fehlt am Gateway: zuerst anlernen",
+    "Missing on the gateway: learn it in first": "Fehlt am Gateway: zuerst anlernen",
     "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückschreiben.",
     (
         "Write access to devices is off. Turn it on under Settings > Devices & "
@@ -252,7 +252,7 @@ GERMAN: dict[str, str] = {
     "The link {link} is now there more than once.": (
         "Die Verknüpfung {link} ist jetzt mehrfach da."
     ),
-    "  read back and confirmed": "  zurückgelesen und bestätigt",
+    "Read back and confirmed": "Zurückgelesen und bestätigt",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
     "Automations": "Automationen",
     "Scripts": "Skripte",
@@ -275,7 +275,7 @@ GERMAN: dict[str, str] = {
         "Funkabfrage bei {count} Aktoren, eine nach der anderen. Das dauert einige "
         "Minuten."
     ),
-    "  [{number}/{count}] {name}: {count_2} parts read": "  [{number}/{count}] {name}: {count_2} Teile gelesen",
+    "[{number}/{count}] {name}: {count_2} parts read": "[{number}/{count}] {name}: {count_2} Teile gelesen",
     "Asking once more for {count} parts.": "Noch einmal werden {count} Teile abgefragt.",
     "Asking once more for 1 part.": "Noch einmal wird 1 Teil abgefragt.",
     (
@@ -524,21 +524,20 @@ GERMAN: dict[str, str] = {
     "unexpected answer.": "unerwartete Antwort.",
     "Button/sensor": "Taster/Sensor",
     "Receiver": "Empfänger",
-    "  {title} sent": "  {title} gesendet",
+    "{title} sent": "{title} gesendet",
+    "Nothing to write": "Nichts zu schreiben",
     "Settings": "Einstellungen",
     "Links": "Verknüpfungen",
     "{msg_type}: no answer": "{msg_type}: keine Antwort",
-    "[dry run] would": "[Trockenlauf] würde",
-    "   ERROR: {text}": "   FEHLER: {text}",
-    "\n== Summary": "\n== Zusammenfassung",
-    "   Nothing is changed automatically.": "   Automatisch geändert wird nichts.",
-    "   No change confirmed.": "   Keine Änderung bestätigt.",
-    "   Nothing is missing. Existing items stay, even if they differ.": "   Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.",
-    "   Nothing to do.": "   Nichts zu tun.",
-    "\n   The content of the backup runs:": "\n   Die Inhalte aus der Sicherung führen aus:",
-    "\n   Existing items will then point to other devices or entities:": "\n   Vorhandenes zeigt danach auf andere Geräte oder Entitäten:",
-    "\n   To be done by hand ({count}):": "\n   Von Hand zu erledigen ({count}):",
-    "\n   Errors ({count}):": "\n   Fehler ({count}):",
+    "Summary": "Zusammenfassung",
+    "Nothing is changed automatically.": "Automatisch geändert wird nichts.",
+    "No change confirmed.": "Keine Änderung bestätigt.",
+    "Nothing is missing. Existing items stay, even if they differ.": "Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.",
+    "Nothing to do.": "Nichts zu tun.",
+    "The content of the backup runs": "Die Inhalte aus der Sicherung führen aus",
+    "Existing items will then point to other devices or entities": "Vorhandenes zeigt danach auf andere Geräte oder Entitäten",
+    "To be done by hand ({count})": "Von Hand zu erledigen ({count})",
+    "Errors ({count})": "Fehler ({count})",
     "The options flow ended with {type}": "Optionsfluss endete mit {type}",
     (
         "Dashboard '{title}' is defined in YAML. It is backed up but not written "
@@ -765,7 +764,8 @@ GERMAN: dict[str, str] = {
     "Backup of {created_at} (HA {ha_version}) against now (HA {ha_version_2})": (
         "Sicherung, Stand {created_at} (HA {ha_version}) gegen jetzt (HA {ha_version_2})"
     ),
-    "\n   This was a dry run. Nothing was changed.": "\n   Das war ein Trockenlauf. Geändert wurde nichts.",
+    "Dry run: nothing is changed.": "Trockenlauf: Es wird nichts geändert.",
+    "This was a dry run. Nothing was changed.": "Das war ein Trockenlauf. Geändert wurde nichts.",
     "Overview": "Übersicht",
     "overwrite {label}": "{label} überschreiben",
     (
