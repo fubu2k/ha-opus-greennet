@@ -442,6 +442,53 @@ async def test_two_encrypted_backups(hass: HomeAssistant) -> None:
         assert secret.casefold() not in text.casefold()
 
 
+@pytest.mark.parametrize("serial", ["0", "1", " "])
+async def test_a_placeholder_for_the_serial_number_is_not_hidden(
+    hass: HomeAssistant, serial: str
+) -> None:
+    """Else it would be replaced in every date, ID and number of the answer."""
+    manager = BackupManager(hass)
+    info = {"systemInfo": {"serialNumber": serial}}
+    old = _backup(MONDAY, _device(friendly_id="Rollo 10"), system_info=info)
+    new = _backup(TUESDAY, _device(friendly_id="Rollo 1 0"), system_info=info)
+    choices = _store(manager, old, PASSWORD), _store(manager, new, PASSWORD)
+    result = await async_history(manager, choices)
+    assert (result["older"], result["newer"]) == tuple(c.backup_id for c in choices)
+    (item,) = result["items"]
+    assert (item["id"], item["name"]) == (DEVICE, "Rollo 1 0")
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("https://user:pass@camera.example/live", False),
+        (f"/api/camera_proxy/camera.door?{'x' * 200}&access_token=abc", False),
+        ("https://camera.example/live?size=5", True),
+        ("Mail an a@example.org", True),
+    ],
+)
+def test_an_address_with_a_secret_is_not_shown(value: str, shown: bool) -> None:
+    """Whatever the field is called."""
+
+    def backup(picture: str) -> dict[str, Any]:
+        helper = {
+            "domain": "template",
+            "entry_id": "t",
+            "title": "Door",
+            "entity_ids": [],
+            "options": {"values": {"picture": picture}},
+        }
+        lists = ("gateways", "areas", "devices", "entities", "unread")
+        return {**{key: [] for key in lists}, "entry_helpers": [helper]}
+
+    items, _ = compare_ha_backups(backup(value), backup("other"))
+    ((item,),) = items.values()
+    (change,) = item["changes"]
+    assert (change["old"], change["new"]) == (
+        (value, "other") if shown else (None,) * 2
+    )
+
+
 async def test_a_file_that_cannot_be_opened_is_named(hass: HomeAssistant) -> None:
     """With two passwords it has to be clear which one is wrong."""
     manager = BackupManager(hass)

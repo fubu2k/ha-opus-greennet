@@ -32,6 +32,10 @@ STATUS = {"+": "new", "-": "removed", "~": "changed"}
 MAX_TEXT = 120
 # An automation or a helper can hold one; that it changed is enough to know.
 SECRET_RE = re.compile(r"passw|passcode|secret|token|credential|key|code|pin$", re.I)
+# An address with a login or a token in it, in whatever field it is.
+SECRET_URL_RE = re.compile(
+    r"://[^/\s@]+@|[?&][^=&\s]*(passw|secret|token|key|auth|sig)[^=&\s]*=", re.I
+)
 
 
 def _field_name(name: str) -> str:
@@ -89,7 +93,12 @@ def _text(name: str, value: Any) -> str | None:
 
 
 def _change(name: str, old: Any, new: Any, *, hidden: bool = False) -> Item:
-    hidden = hidden or SECRET_RE.search(name) is not None
+    hidden = (
+        hidden
+        or SECRET_RE.search(name) is not None
+        # Before they are cut: the end of an address may be the secret one.
+        or any(SECRET_URL_RE.search(str(value)) for value in (old, new))
+    )
     return {
         "name": _field_name(name),
         "status": "changed",

@@ -34,6 +34,9 @@ from .saved_device import async_places, device_labels, saved_devices, source_eur
 from .store import STAMP, BackupFileError, parse_gateway_backup, parse_ha_backup
 from .texts import tr
 
+# A placeholder such as "0" for the serial number is also in dates and IDs.
+MIN_SERIAL = 6
+
 type Places = Mapping[str, tuple[str | None, str | None]]
 
 
@@ -137,7 +140,8 @@ def _identifiers(backup: Mapping[str, Any]) -> list[Any]:
     info = gateway_engine.as_object(
         gateway_engine.as_object(backup.get("system_info")).get("systemInfo")
     )
-    return [source_eurid(backup), info.get("serialNumber")]
+    serial = gateway_engine.as_text(info.get("serialNumber")) or ""
+    return [source_eurid(backup), serial if len(serial) >= MIN_SERIAL else None]
 
 
 async def _async_gateway(
