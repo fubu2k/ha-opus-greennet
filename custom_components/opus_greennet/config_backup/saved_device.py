@@ -14,6 +14,7 @@ from ..const import DOMAIN, KEY_CHANNEL
 from ..coordinator import OpusGreenNetCoordinator
 from ..protocol import MASKED_GATEWAY_ID, metadata_text
 from .gateway_engine import (
+    Places,
     as_object,
     as_objects,
     as_text,
@@ -21,6 +22,7 @@ from .gateway_engine import (
     device_list,
     first_eep,
     is_actuator,
+    place_text,
 )
 from .texts import tr
 
@@ -184,10 +186,15 @@ def value_text(value: Any) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
+def link_name(link: Link, labels: Mapping[str, str] | None = None) -> str:
+    """Name the linked device, with its ID."""
+    label = (labels or {}).get(link["deviceId"].upper())
+    return f"{label}, {link['deviceId']}" if label else str(link["deviceId"])
+
+
 def describe_link(link: Link, labels: Mapping[str, str] | None = None) -> str:
     """Name everything that a link consists of, the linked device first."""
-    label = (labels or {}).get(link["deviceId"].upper())
-    name = f"{label}, {link['deviceId']}" if label else link["deviceId"]
+    name = link_name(link, labels)
     parts = [str(link["eep"])] if "eep" in link else []
     if "channel" in link:
         parts.append(tr("channel {channel}", channel=link["channel"]))
@@ -217,6 +224,28 @@ def saved_values(
         "inbound": [describe_link(link, labels) for link in device.links["inbound"]],
         "outbound": [describe_link(link, labels) for link in device.links["outbound"]],
     }
+
+
+def device_labels(found: Mapping[str, SavedDevice], places: Places) -> dict[str, str]:
+    """Return name and room by ID, first as in Home Assistant.
+
+    A button may only be known there, a deleted device only in the backup.
+    """
+    saved = {key: place_text(d.name, d.location) for key, d in found.items()}
+    here = {key: place_text(*place) for key, place in places.items()}
+    known = {key: label for key, label in saved.items() if label}
+    return known | {key: label for key, label in here.items() if label}
+
+
+def restore_label(device: SavedDevice, places: Places) -> str:
+    """Name a device for writing it back: as saved, then as in Home Assistant."""
+    name = device.name or device.device_id
+    here, area = places.get(device.device_id, (None, None))
+    notes = [device.location] if device.location else []
+    if here and here.strip() != name:
+        other = place_text(here, area if area != device.location else None)
+        notes.append(tr("in Home Assistant: {name}", name=other))
+    return f"{name} ({', '.join(notes)})" if notes else name
 
 
 @callback

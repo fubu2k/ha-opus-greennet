@@ -370,7 +370,9 @@ async def test_gateway_restore_after_learning_in_again(
 
     manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
     job = await _finish(manager)
-    assert job["result"]["missing"] == ["Rollo Süd"] and not job["result"]["devices"]
+    assert (
+        job["result"]["missing"] == ["Rollo Süd (Bad)"] and not job["result"]["devices"]
+    )
 
     gateway.devices.append(_learned_again(gateway.eurid))
     with pytest.raises(JobError, match="mindestens ein"):
@@ -421,7 +423,7 @@ async def test_gateway_restore_after_learning_in_again(
     check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
     await _finish(manager)
     manager.async_gateway_restore(check_id)
-    assert (await _finish(manager))["result"]["missing"] == ["Rollo Süd"]
+    assert (await _finish(manager))["result"]["missing"] == ["Rollo Süd (Bad)"]
 
 
 async def test_gateway_restore_leaves_a_changed_device_alone(
@@ -488,7 +490,7 @@ async def test_gateway_restore_needs_write_access_and_the_same_profile(
 async def test_gateway_restore_never_writes_over_an_unreadable_table(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    """Links that cannot be read are an error, not an empty table."""
+    """Links that cannot be read stay open, they are not an empty table."""
     manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
     gateway.devices.append(_learned_again(gateway.eurid))
     ok = {"header": {"httpStatus": 200}}
@@ -499,11 +501,17 @@ async def test_gateway_restore_never_writes_over_an_unreadable_table(
         {**ok, "linkTables": {"inbound": [], "outbound": None}},
     ):
         gateway.responses[f"/devices/{DEVICE}/linkTables"] = answer
-        manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+        check_id = manager.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
         (plan,) = (await _finish(manager))["result"]["devices"]
-        assert "nicht lesbar" in plan["errors"][0]
-        # Nothing is offered that a restore would refuse afterwards.
-        assert "nichts geschrieben" in plan["errors"][1] and not plan["changes"]
+        assert "nicht lesbar" in plan["open"][0] and not plan["errors"]
+        # Name and settings are known, so they can be written all the same.
+        assert len(plan["changes"]) == 2
+        manager.async_gateway_restore(check_id)
+        (result,) = (await _finish(manager))["result"]["devices"]
+        assert result["changes"] == plan["changes"] and not result["errors"]
+        assert result["open"] == plan["open"]
+        assert ("PUT", f"/devices/{DEVICE}/linkTables") not in _writes(gateway)
+        gateway.devices[:] = [_learned_again(gateway.eurid)]
 
 
 async def test_a_value_stored_differently_is_not_confirmed(
