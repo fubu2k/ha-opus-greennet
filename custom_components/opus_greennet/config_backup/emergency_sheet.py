@@ -139,6 +139,9 @@ def link_text(
         name = tr("another gateway ({ending})", ending=id_ending(linked))
     elif label:
         name = f"{label}, {linked}"
+    elif linked in labels:
+        # Known here, but without a name: it is no gateway.
+        name = linked
     elif side == "outbound" or not str(link.get("eep")).startswith(SENDER_EEPS):
         name = tr("unknown device ({ending})", ending=id_ending(linked))
     else:

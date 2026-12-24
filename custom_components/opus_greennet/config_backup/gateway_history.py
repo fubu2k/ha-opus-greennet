@@ -314,7 +314,7 @@ def _link_text(link: Link, side: str, labels: Labels) -> str:
     ):
         ending = f"…{linked[-4:]}"
         link = {**link, "deviceId": tr("unknown device ({ending})", ending=ending)}
-    return describe_link(link, labels)
+    return describe_link(link, labels, side)
 
 
 def _status(old: Any, new: Any) -> Status:

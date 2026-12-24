@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.opus_greennet.api import OpusApiError
+from custom_components.opus_greennet.config_backup import store
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
@@ -321,7 +323,7 @@ async def test_a_renamed_linked_device_does_not_stop_the_restore(
         # The ID of the gateway is also its password.
         (
             "own",
-            "The link <gateway-id> (D2-05-02) was there before and is now missing.",
+            "The link …0011 (D2-05-02) was there before and is now missing.",
         ),
         ("doubled", "The link {old} is now there more than once."),
         ("foreign", "The link FEF00009 ({rest} is now there, but was not sent."),
@@ -483,3 +485,39 @@ async def test_a_restore_names_its_backup(checked: Checked) -> None:
     backup_id = manager.job["backup_id"]
     await _restore(manager, check_id)
     assert manager.job["backup_id"] == backup_id is not None
+
+
+async def test_a_check_and_a_restore_never_show_the_id_of_another_gateway(
+    hass: HomeAssistant, gateway: FakeGateway, checked: Checked
+) -> None:
+    """Neither the one the backup came from nor one that nobody set up here."""
+    manager, _, _ = checked
+    (made,) = manager.store.describe_all()
+    source, stranger = "A1B2C3D4", "A1B2C3E5"
+    backup = store.parse_gateway_backup(manager.store.read(made["id"]), PASSWORD)
+    (saved,) = backup["devices"]
+    saved["friendlyId"] = f"To {source}"
+    backup["eurid"] = source
+    for part in (saved, backup["radio_reads"][DEVICE]):
+        part["linkTables"] = {
+            "outbound": [{"deviceId": stranger, "eep": "D2-05-02"}],
+            "inbound": [],
+        }
+    text = json.dumps(backup).encode()
+    other = manager.store.write("gateway", store.encrypt(text, PASSWORD))
+    (listed,) = manager.gateways()
+    manager.async_gateway_check(listed["entry_id"], other, PASSWORD, [DEVICE])
+    job = await _finish(manager)
+    assert job["state"] == "done" and manager.job is not None
+    assert "To <gateway-id>" in job["lines"][0]
+    assert "…C3E5 (D2-05-02)" in json.dumps(job, ensure_ascii=False)
+    manager.async_gateway_restore(job["id"])
+    written = await _finish(manager)
+    assert written["state"] == "done"
+    shown = json.dumps([job, written])
+    assert source not in shown and stranger not in shown
+
+    gateway.devices.clear()
+    manager.async_gateway_check(listed["entry_id"], other, PASSWORD, [DEVICE])
+    missing = (await _finish(manager))["result"]["missing"]
+    assert missing[0].startswith("To <gateway-id>")

@@ -7,10 +7,12 @@ import json
 from argparse import Namespace
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
@@ -511,6 +513,52 @@ async def test_a_restore_after_a_new_gateway_can_be_undone(home: _Home) -> None:
     assert await home.rest("GET", "automation/config/1701") == broken
     now = home.switch
     assert (now.entity_id, now.name) == (fresh.entity_id, fresh.name)
+
+
+async def test_travel_times_of_blinds_come_back_and_can_be_undone(home: _Home) -> None:  # noqa: F811
+    """Home Assistant keeps them in the entry, which is new after a new gateway."""
+    manager, key = home.hass.config_entries, "cover_travel_times"
+
+    def times() -> Any:
+        (entry,) = manager.async_entries("opus_greennet")
+        assert entry.state is ConfigEntryState.LOADED
+        return entry.options.get(key)
+
+    (entry,) = manager.async_entries("opus_greennet")
+    saved = {DEVICE: {"0": 21.5}}
+    manager.async_update_entry(entry, options={**entry.options, key: saved})
+    backup_id = await home.backup()
+    await home.swap_gateway()
+    assert times() is None
+    assert await home.differences(backup_id)
+    undo_id = (await home.restore(backup_id, overwrite=False))["undo_id"]
+    assert times() == saved
+    assert not await home.differences(backup_id)
+    await home.restore(undo_id, overwrite=True)
+    assert times() is None
+
+
+async def test_travel_times_are_only_kept_for_a_gateway(home: _Home) -> None:  # noqa: F811
+    """Not for an entry that is gone or that belongs to something else."""
+    other = ConfigEntry(
+        version=1,
+        minor_version=1,
+        domain="demo",
+        title="Other",
+        data={},
+        options={},
+        source=SOURCE_IGNORE,
+        unique_id="other",
+        discovery_keys=MappingProxyType({}),
+        subentries_data=None,
+    )
+    await home.hass.config_entries.async_add(other)
+    for entry_id in ("gone", other.entry_id):
+        read = await home._call(lambda e=entry_id: home.client.gateway_travel_times(e))
+        write = await home._call(
+            lambda e=entry_id: home.client.set_gateway_travel_times(e, {})
+        )
+        assert (read, write) == (None, False)
 
 
 async def test_an_undo_sets_back_only_what_the_restore_changed(home: _Home) -> None:  # noqa: F811
