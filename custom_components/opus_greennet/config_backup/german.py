@@ -482,6 +482,7 @@ GERMAN: dict[str, str] = {
     "Timer after a long press": "Timer bei langem Druck",
     "Upper dimming limit": "Obere Dimmgrenze",
     "Travel time": "Laufzeit",
+    "Travel times of blinds": "Fahrzeiten der Jalousien",
     "Repeater: {state}": "Repeater: {state}",
     "channel {channel}": "Kanal {channel}",
     "rocker {value}": "Wippe {value}",

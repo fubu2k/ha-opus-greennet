@@ -968,6 +968,28 @@ def test_the_address_of_a_gateway_that_was_not_read() -> None:
     assert notes == []
 
 
+def test_travel_times_of_blinds_are_named_and_older_backups_know_none() -> None:
+    """A backup from before they were saved does not count as a change."""
+    gateway = {
+        "title": "Haus",
+        "prefix": EURID,
+        "entry_id": "1",
+        "host": "gateway.example",
+        "port": 8080,
+        "options": {"values": {"a": 1}},
+    }
+    times = {"05000001": {"1": 20.0}}
+    older = _ha_backup(gateways=[gateway])
+    none = _ha_backup(gateways=[gateway | {"travel_times": {}}])
+    some = _ha_backup(gateways=[gateway | {"travel_times": times}])
+    assert compare_ha_backups(older, some) == ({}, [])
+    assert compare_ha_backups(some, older) == ({}, [])
+    items, notes = compare_ha_backups(none, some)
+    (change,) = items["Gateways"][0]["changes"]
+    assert change["name"] == "Fahrzeiten der Jalousien"
+    assert notes == []
+
+
 def _config_change(old: Any, new: Any, **options: Any) -> tuple[Any, Any]:
     backups = [_ha_backup(), _ha_backup()]
     for backup, value in zip(backups, (old, new), strict=True):
