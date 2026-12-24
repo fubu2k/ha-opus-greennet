@@ -165,7 +165,9 @@ something is open. If everything is set back, it goes by itself.
 
 **What the page writes** is wanted: writing back to the gateway and undoing it. The
 exception are links: if somebody else had linked something to the device before, this is
-still reported, although the page sends the whole table. Changes
+still reported, although the page sends the whole table. A device you take over or name
+with the guide for new devices is wanted too: a new one with everything the next nightly
+look finds on it, one that was confirmed before only with its new name. Changes
 from anywhere else are reported, also those made with the entities and actions of Home
 Assistant, so that an automation that sets something by mistake is noticed too.
 
