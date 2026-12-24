@@ -15,7 +15,7 @@ administrator.
 
 - **Save**: gateway entry, devices, entities, floors, areas and labels, and
   optionally helpers, automations/scripts/scenes (with blueprints) and
-  dashboards. Each optional part can be left out. The page shows what a backup
+  dashboards. Templates for settings are always in it. Each optional part can be left out. The page shows what a backup
   holds.
   An automation belongs to it if it names an OPUS entity or device, or an area, a
   floor or a label with one in it. Helpers on a saved dashboard are included.
@@ -26,7 +26,8 @@ administrator.
   show when a backup was made and with which version of Home Assistant or, for a gateway
   backup, which firmware. The page says so if the present version is another one. The
   file name of a gateway backup holds the firmware, because the content is encrypted.
-- **Copy settings**: from one actuator to others of the same type, see below.
+- **Settings and templates**: copy settings from one actuator to others of the same
+  type, or keep them as a template, see below.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
@@ -407,7 +408,7 @@ Replacing was tested with the simulated gateway only, not on real hardware.
 
 ## Copying settings to other actuators
 
-**Copy settings** on the start page takes settings from one actuator to others on the
+**Settings and templates** on the start page takes settings from one actuator to others on the
 same gateway. A target must have the same profile, product ID and manufacturer.
 
 1. Choose the actuator that is set up the way you want it. The page reads its settings
@@ -435,7 +436,31 @@ it. If the gateway is deleted in Home Assistant, its list is gone too.
 Settings that a device keeps for each channel separately cannot be copied, because a
 write cannot name the channel. Settings the page does not know are not offered.
 
-Copying was tested with the simulated gateway only, not on real hardware.
+### Templates
+
+**Save as template** keeps the selected settings under a name, for example "Socket
+standard". A template holds the settings, their units and the type of device (profile,
+product ID and manufacturer). It holds no name, room, link, ID or key of the device it
+was made from, so it stays usable when that device or the gateway is replaced. Travel
+time, slat rotation time and maximum holding time are only in it if you select them.
+
+- **Use** offers the actuators of the same type on the selected gateway. From there on
+  everything works as for copying: check, state saved before, values read back, **Undo**
+  and **Still open**. Measured values are not preselected here either.
+- The pencil changes the name and the values and takes settings out. This asks one
+  device of the type, through the gateway, which values it accepts. If none answers, only
+  the name and the selection can be changed. To add settings, read an actuator and
+  save them in place of the template.
+- Changing or deleting a template writes nothing to a device. What is still open keeps
+  the values that were checked.
+
+Templates belong to Home Assistant, not to a gateway entry, and stay when the entry is
+deleted. They are in `.storage/opus_greennet.setting_templates`, so Home Assistant's own
+backup holds them, and in the Home Assistant backups of this page. A restore brings back
+missing ones and replaces changed ones only with **Overwrite what exists**. An undo does not
+delete a template that a restore created.
+
+Copying and templates were tested with the simulated gateway only, not on real hardware.
 
 ## Emergency sheet
 

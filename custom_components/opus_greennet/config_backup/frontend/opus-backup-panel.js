@@ -34,7 +34,7 @@ const JOBS = {
   gateway_create: ["Backing up the gateway", "The gateway is backed up", "Backup failed"],
   gateway_check: ["Checking the devices", "Checked", "Check failed"],
   gateway_restore: ["Writing to the gateway", "Written back", "Writing back failed"],
-  copy_read: ["Reading the template", "The template is read", "Reading failed"],
+  copy_read: ["Reading the settings", "The settings are read", "Reading failed"],
   copy_check: ["Checking the devices", "Checked", "Check failed"],
   copy_restore: ["Copying settings", "Copying finished", "Copying failed"],
 };
@@ -103,15 +103,15 @@ const GERMAN = {
     "Was offen ist, wurde nicht geschrieben. Ersetze später noch einmal dieselben Geräte, dann wird nur geschrieben, was noch fehlt.",
   "Make a new gateway backup now: this one still holds the old device.": "Sichere das Gateway jetzt neu: Diese Sicherung enthält noch das alte Gerät.",
   "In Home Assistant the old device gets its entities back.": "In Home Assistant bekommt das alte Gerät seine Entitäten zurück.",
-  "Reading the template": "Vorlage wird gelesen",
-  "The template is read": "Vorlage ist gelesen",
+  "Reading the settings": "Einstellungen werden gelesen",
+  "The settings are read": "Einstellungen sind gelesen",
   "Reading failed": "Lesen fehlgeschlagen",
   "Copying settings": "Einstellungen werden kopiert",
   "Copying finished": "Kopieren beendet",
   "Copying failed": "Kopieren fehlgeschlagen",
-  "Copy settings": "Einstellungen kopieren",
-  "From one actuator to others of the same type. You see every old and new value first.":
-    "Von einem Aktor auf andere vom gleichen Typ. Du siehst vorher jeden alten und neuen Wert.",
+  "Settings and templates": "Einstellungen und Vorlagen",
+  "Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first.":
+    "Einstellungen von einem Aktor oder aus einer gespeicherten Vorlage auf andere vom gleichen Typ übertragen. Du siehst vorher jeden alten und neuen Wert.",
   "Backing up Home Assistant": "Home Assistant wird gesichert",
   "Home Assistant is backed up": "Home Assistant ist gesichert",
   "Refresh": "Aktualisieren",
@@ -370,7 +370,6 @@ const GERMAN = {
   "Written and read back:": "Geschrieben und zurückgelesen:",
   "Not possible": "Nicht möglich",
   "Not everything worked": "Nicht alles hat geklappt",
-  "Still open": "Noch offen",
   "Ready": "Bereit",
   "Confirmed": "Bestätigt",
   "By hand": "Von Hand",
@@ -476,7 +475,7 @@ const STYLE = `
   .switch input:checked { background: var(--primary-color); }
   .switch input:checked::after { transform: translateX(18px); }
   .switch input:disabled { opacity: .5; }
-  input[type=password], input[type=search], input[type=time], input[type=number], select { font: inherit; min-height: 48px; width: 100%; padding: 0 16px;
+  input[type=password], input[type=search], input[type=text], input[type=time], input[type=number], select { font: inherit; min-height: 48px; width: 100%; padding: 0 16px;
     border-radius: 12px; border: 1px solid var(--divider-color); background: var(--primary-background-color);
     color: inherit; }
   .field { flex: 1; min-width: min(220px, 100%); }
@@ -1413,7 +1412,7 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
-    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Copy settings") : this._selected === PROJECT ? t("Compare project file") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare project file") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1550,8 +1549,8 @@ class OpusBackupPanel extends HTMLElement {
 
   _copyCard() {
     return el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:content-copy"),
-      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Copy settings")),
-        el("p", { className: "muted" }, t("From one actuator to others of the same type. You see every old and new value first."))),
+      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Settings and templates")),
+        el("p", { className: "muted" }, t("Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first."))),
       Object.keys(this._info.copies || {}).length > 0 && el("span", { className: "tag" }, t("still open")),
       this._button(t("Open"), () => this._go(COPY), { name: "mdi:arrow-right" })));
   }
@@ -2023,7 +2022,7 @@ class OpusBackupPanel extends HTMLElement {
         el("p", {}, t("Replacement: {name}", { name: replace.new }))),
       ...(replace?.notes || []).map((note) => this._note("warn", note)),
       ...missing.map((name) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name }))),
-      ...devices.map((device) => this._deviceResult(device, check, undo, same)),
+      ...devices.map((device) => this._deviceResult(device, check, undo ? t("There is nothing to undo.") : same)),
       home && this._homeResult(home, list, undo),
       open && this._note("info", replace ? t("What is open is not written. Replace the same devices again later: only what is missing is written then.")
         : openHint),
@@ -2052,7 +2051,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   /** One device of a check or of what was written, with the state it is in. */
-  _deviceResult(device, check, undo, same = t("Already matches the backup.")) {
+  _deviceResult(device, check, same) {
     const { changes, manual, errors, open = [], values = [] } = device;
     const [tone, state] = errors.length ? ["bad", check ? "Not possible" : "Not everything worked"]
       : open.length ? ["warn", "Still open"]
@@ -2077,7 +2076,7 @@ class OpusBackupPanel extends HTMLElement {
       list(t("You do this yourself:"), manual),
       errors.length > 0 && this._note("bad", errors.join(" ")),
       !errors.length && !changes.length && !manual.length && !open.length &&
-        el("p", { className: "muted" }, undo ? t("There is nothing to undo.") : same));
+        el("p", { className: "muted" }, same));
   }
 }
 

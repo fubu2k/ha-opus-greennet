@@ -180,7 +180,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         return await manager.async_copy_devices(msg["entry_id"])
 
     async def copy_read(_: Any, msg: dict[str, Any]) -> Any:
-        return manager.async_copy_read(msg["entry_id"], msg["template"])
+        return manager.async_copy_read(msg["entry_id"], msg["source"])
 
     async def copy_check(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_copy_check(msg["read_id"], msg["settings"], msg["targets"])
@@ -190,6 +190,27 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
 
     async def copy_forget(_: Any, msg: dict[str, Any]) -> Any:
         await manager.async_copy_forget(msg["entry_id"], msg["devices"])
+
+    async def template_save(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_template_save(
+            msg["read_id"], msg["name"], msg["settings"], msg.get("template_id")
+        )
+
+    async def template_open(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_template_open(msg["template_id"])
+
+    async def template_change(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.async_template_change(
+            msg["template_id"], msg["name"], msg["parameters"]
+        )
+
+    async def template_delete(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.async_template_delete(msg["template_id"])
+
+    async def template_check(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_template_check(
+            msg["entry_id"], msg["template_id"], msg["settings"], msg["targets"]
+        )
 
     backup_id = {vol.Required("backup_id"): str}
     # Home Assistant masks the fields "password", "current_password" and
@@ -308,7 +329,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     command("gateway_restore", {vol.Required("check_id"): str}, gateway_restore)
     gateway = {vol.Required("entry_id"): str}
     command("copy_devices", gateway, copy_devices)
-    command("copy_read", {**gateway, vol.Required("template"): str}, copy_read)
+    command("copy_read", {**gateway, vol.Required("source"): str}, copy_read)
     command(
         "copy_check",
         {
@@ -321,6 +342,39 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     chosen = {**gateway, vol.Required("devices"): [str]}
     command("copy_check_open", chosen, copy_check_open)
     command("copy_forget", chosen, copy_forget)
+    template = {vol.Required("template_id"): str}
+    command(
+        "template_save",
+        {
+            vol.Required("read_id"): str,
+            vol.Required("name"): str,
+            vol.Required("settings"): [str],
+            # Replaces this template instead of adding one.
+            vol.Optional("template_id"): str,
+        },
+        template_save,
+    )
+    command("template_open", template, template_open)
+    command(
+        "template_change",
+        {
+            **template,
+            vol.Required("name"): str,
+            vol.Required("parameters"): {str: vol.Any(bool, int, float, str)},
+        },
+        template_change,
+    )
+    command("template_delete", template, template_delete)
+    command(
+        "template_check",
+        {
+            **gateway,
+            **template,
+            vol.Required("settings"): [str],
+            vol.Required("targets"): [str],
+        },
+        template_check,
+    )
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/subscribe"})

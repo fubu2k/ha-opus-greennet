@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 from ..coordinator import mask_gateway_identifiers
 from . import gateway_engine, ha_engine, keys, undo_home
 from .keys import MIN_PASSWORD_LENGTH, BackupKey, password_key
+from .settings_templates import valid_template
 from .texts import LANGUAGE, tr
 
 type BackupKind = Literal["ha", "gateway"]
@@ -99,6 +100,7 @@ REQUIRED_FIELDS: dict[str, dict[str, type]] = {
     "storage_helpers": {"entity_id": str, "domain": str, "item": dict},
     "configs": {"entity_id": str, "kind": str, "key": str, "config": dict},
     "blueprints": {"domain": str, "path": str},
+    "setting_templates": {"id": str, "name": str, "type": str, "parameters": dict},
     "dashboards": {"config": dict},
 }
 REQUIRED_LISTS = ("gateways", "areas", "devices", "entities")
@@ -204,6 +206,9 @@ def parse_ha_backup(data: bytes) -> dict[str, Any]:
         raise BackupFileError(tr("The backup is damaged (configs)."))
     if not all(_valid_blueprint(b) for b in backup.get("blueprints", [])):
         raise BackupFileError(tr("The backup is damaged (blueprints)."))
+    templates = backup.get(ha_engine.TEMPLATES, [])
+    if not all(map(valid_template, templates)):
+        raise BackupFileError(tr("The backup is damaged (setting_templates)."))
     if any(
         not ha_engine.valid_storage_helper(h)
         or not isinstance(h["item"].get("id"), str)
