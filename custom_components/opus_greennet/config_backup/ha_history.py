@@ -23,6 +23,7 @@ from .ha_engine import (
 from .texts import tr
 
 type Item = dict[str, Any]
+type Node = tuple[str, int]
 
 # The lists of a backup that belong to a part that can be left out.
 PART_LISTS = {
@@ -35,10 +36,13 @@ MAX_TEXT = 120
 # So much of what is the same stays in front of a difference far back in a text.
 CONTEXT = 40
 # An automation or a helper can hold one; that it changed is enough to know.
-SECRET_RE = re.compile(r"passw|passcode|secret|token|credential|key|code|pin$", re.I)
+SECRET_RE = re.compile(
+    r"passw|passcode|pwd|psw|secret|token|credential|key|code|pin$", re.I
+)
 # An address with a login or a token in it, in whatever field it is.
 SECRET_URL_RE = re.compile(
-    r"://[^/\s@]+@|[?&#][^=&\s]*(passw|secret|token|key|auth|sig)[^=&\s]*=", re.I
+    r"://[^/\s@]+@|[?&#][^=&\s]*(pass|pwd|psw|pin|code|secret|token|credential|key|auth|sig)[^=&\s]*=",
+    re.I,
 )
 
 
@@ -337,6 +341,69 @@ def _narrowed(wide: dict[str, Any], narrow: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+class _Finder:
+    """Finds out how a backup of what uses OPUS devices came to hold its items.
+
+    It follows the references in the same way as ``ha_engine.build_backup``. An item
+    is named by its list and its place in there.
+    """
+
+    def __init__(self, backup: dict[str, Any]) -> None:
+        """Note what each item is called and what it refers to."""
+        self.names: dict[Node, set[str]] = {}
+        self._refs: dict[Node, set[str]] = {}
+        own = [e for e in backup.get("entities") or [] if "key" in e]
+        self._core = {str(d.get("id")) for d in backup.get("devices") or []}
+        self._core |= {str(e.get(name)) for e in own for name in ("entity_id", "id")}
+        ids = {e["entity_id"]: str(e.get("id")) for e in backup.get("entities") or []}
+        for key, uses in (
+            ("entry_helpers", lambda h: [h.get("options"), h.get("source_entity_id")]),
+            ("storage_helpers", lambda _: None),
+            ("configs", lambda c: c["config"]),
+            ("dashboards", lambda d: d["config"]),
+        ):
+            for number, item in enumerate(backup.get(key) or []):
+                names = set(item.get("entity_ids") or [])
+                if entity_id := item.get("entity_id"):
+                    names.add(entity_id)
+                names |= {ids[name] for name in names if name in ids}
+                if item.get("kind") == "script":
+                    # It is called by its key, whatever its entity is named.
+                    names.add(f"script.{item['key']}")
+                self.names[key, number] = names
+                self._refs[key, number] = set().union(*referenced_tokens(uses(item)))
+
+    def found(self, start: set[Node], without: set[Node]) -> set[Node]:
+        """Return what leads to an OPUS device or belongs to something that does.
+
+        ``start`` is found in any case, ``without`` cannot be read.
+        """
+        nodes = self.names.keys() - without
+        found = set(start)
+        # What uses a device, or something that uses one.
+        while True:
+            core = self._core.union(
+                *(self.names[n] for n in found if n[0] in ("entry_helpers", "configs"))
+            )
+            more = {n for n in nodes - found if self._refs[n] & core}
+            if not more:
+                break
+            found |= more
+        # What these need. Of what a dashboard shows only the helpers.
+        queue = list(found)
+        while queue:
+            node = queue.pop()
+            more = {
+                n
+                for n in nodes - found
+                if self.names[n] & self._refs[node]
+                and not (node[0] == "dashboards" and n[0] == "configs")
+            }
+            found |= more
+            queue += more
+        return found
+
+
 def _blueprint(config: dict[str, Any]) -> tuple[str, str]:
     """Return kind and path of the blueprint a saved automation or script uses."""
     used = config["config"].get("use_blueprint")
@@ -346,80 +413,70 @@ def _blueprint(config: dict[str, Any]) -> tuple[str, str]:
 def _readable(backup: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
     """Leave out what the other backup lacks because it could not read something.
 
-    A backup of what uses OPUS devices finds helpers, scripts and blueprints only
-    through the dashboards, automations and scripts that it could read.
+    That is the dashboards it could not read and, if it is one of what uses OPUS
+    devices, all that it could only have found through something it could not read.
+    What it would have found anyway is gone, and stays.
     """
     unread = set(other.get("unread") or [])
-    if not unread:
-        return backup
-    result = dict(backup)
-
-    def keep(key: str, wanted: Callable[[dict[str, Any]], bool]) -> None:
-        if key in result:
-            result[key] = [item for item in result[key] if wanted(item)]
-
-    def is_unread(kind: str, name: str) -> bool:
-        return kind in unread or f"{kind}|{name}" in unread
-
-    keep(
-        "dashboards",
-        lambda d: not is_unread("dashboard", d.get("url_path") or OVERVIEW),
-    )
-    if other.get("everything"):
-        return result
-
-    # A helper that is not saved there, but was there.
-    present = set(other.get("present_helpers") or [])
-    held = {
-        key: {i for item in other.get(key) or [] for i in _identities(key, item)}
-        for names in PART_LISTS.values()
-        for key in names
-    }
-    gone: set[str] = set()
-
-    def stays(key: str, item: dict[str, Any], *, there: bool) -> bool:
-        if not there or _identities(key, item) & held[key]:
-            return True
-        gone.update(item.get("entity_ids") or [item["entity_id"]])
-        return False
-
-    keep(
-        "entry_helpers",
-        lambda h: stays("entry_helpers", h, there=h.get("entry_id") in present),
-    )
-    keep(
-        "storage_helpers",
-        lambda h: stays(
-            "storage_helpers",
-            h,
-            there=f"{h['domain']}|{h['item'].get('id')}" in present,
-        ),
-    )
-
-    # Scripts and blueprints behind an automation or script that was not read.
+    dashboards = backup.get("dashboards") or []
     configs = backup.get("configs") or []
-    queue = [c for c in configs if is_unread(c["kind"], c["key"])]
-    behind: list[dict[str, Any]] = []
-    while queue:
-        behind.append(config := queue.pop())
-        called, _ = referenced_tokens(config["config"])
-        queue += [
-            c
-            for c in configs
-            if c not in behind
-            and c not in queue
-            and {c["entity_id"], f"{c['kind']}.{c['key']}"} & called
+    gaps: set[Node] = {
+        ("dashboards", number)
+        for number, item in enumerate(dashboards)
+        if {"dashboard", f"dashboard|{item.get('url_path') or OVERVIEW}"} & unread
+    }
+    if not other.get("everything"):
+        gaps |= {
+            ("configs", number)
+            for number, item in enumerate(configs)
+            if {item["kind"], f"{item['kind']}|{item['key']}"} & unread
+        }
+    if not gaps:
+        return backup
+    hidden = {node for node in gaps if node[0] == "dashboards"}
+    if not other.get("everything"):
+        finder = _Finder(backup)
+        through = finder.found(gaps, set())
+        # The rest was found in another way, such as by its area.
+        rest = finder.names.keys() - through
+        present = set(other.get("present_helpers") or [])
+        for key, number in through - finder.found(set(rest), gaps):
+            item = backup[key][number]
+            if key == "entry_helpers" and item.get("entry_id") not in present:
+                continue
+            if (
+                key == "storage_helpers"
+                and f"{item['domain']}|{item['item'].get('id')}" not in present
+            ):
+                continue
+            known = (i for o in other.get(key) or [] for i in _identities(key, o))
+            if _identities(key, item).isdisjoint(known):
+                hidden.add((key, number))
+
+    result = dict(backup)
+    for key in {node[0] for node in hidden}:
+        result[key] = [
+            item
+            for number, item in enumerate(backup[key])
+            if (key, number) not in hidden
         ]
-    keep("configs", lambda c: stays("configs", c, there=c in behind))
-    blueprints = {_blueprint(config) for config in behind}
-    keep(
-        "blueprints",
-        lambda b: (
-            (b["domain"], b["path"]) not in blueprints
-            or bool(_identities("blueprints", b) & held["blueprints"])
-        ),
-    )
-    keep("entities", lambda e: "key" in e or e["entity_id"] not in gone)
+    gone = {
+        name
+        for key, number in hidden
+        if key != "dashboards"
+        for name in backup[key][number].get("entity_ids")
+        or [backup[key][number].get("entity_id")]
+    }
+    result["entities"] = [
+        e for e in backup["entities"] if "key" in e or e["entity_id"] not in gone
+    ]
+    if "blueprints" in backup:
+        held = {(b["domain"], b["path"]) for b in other.get("blueprints") or []}
+        used = {_blueprint(configs[n]) for key, n in hidden if key == "configs"}
+        used -= held.union(map(_blueprint, result["configs"]))
+        result["blueprints"] = [
+            b for b in backup["blueprints"] if (b["domain"], b["path"]) not in used
+        ]
     return result
 
 

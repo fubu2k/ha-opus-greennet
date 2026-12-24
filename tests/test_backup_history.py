@@ -463,6 +463,9 @@ async def test_a_placeholder_for_the_serial_number_is_not_hidden(
     [
         ("https://user:pass@camera.example/live", False),
         (f"/api/camera_proxy/camera.door?{'x' * 200}&access_token=abc", False),
+        ("http://camera.example/snap?usr=admin&pwd=geheim", False),
+        ("http://camera.example/snap?pass=geheim", False),
+        ("http://camera.example/#/login?pin=1234", False),
         ("https://camera.example/live?size=5", True),
         ("Mail an a@example.org", True),
     ],
@@ -756,54 +759,130 @@ def test_an_unknown_linked_device_may_be_another_gateway() -> None:
         assert line[3].startswith("unbekanntes Gerät (…0C0D)")
 
 
-def test_what_is_only_found_through_something_unread_is_not_removed() -> None:
-    """A helper on a dashboard, a script and a blueprint behind an automation."""
+def _config(kind: str, key: str, *uses: str, **values: Any) -> dict[str, Any]:
+    entity_id = f"{kind}.{key}_entity"
+    config = {"uses": list(uses), **values}
+    return {"entity_id": entity_id, "kind": kind, "key": key, "config": config}
 
-    def config(kind: str, key: str, **values: Any) -> dict[str, Any]:
-        return {
-            "entity_id": f"{kind}.{key}",
-            "kind": kind,
-            "key": key,
-            "config": values,
+
+def _opus_backup(
+    *configs: dict[str, Any], shown: str = "cover.alle", **fields: Any
+) -> dict[str, Any]:
+    """Return a backup of what uses OPUS devices, with a dashboard."""
+    backup = _ha_backup(
+        **{
+            "everything": False,
+            "configs": list(configs),
+            "blueprints": [],
+            "entry_helpers": [],
+            "storage_helpers": [],
+            "dashboards": [
+                {"url_path": "haus", "title": "Haus", "config": {"a": ["", shown]}}
+            ],
+            "present_helpers": ["g1", "input_text|pin"],
+            **fields,
         }
+    )
+    backup["entities"][1:] = [
+        _entity(name, name.partition(".")[0], id=f"{number:032x}")
+        for number, name in enumerate(
+            [c["entity_id"] for c in configs]
+            + [h["entity_id"] for h in backup["storage_helpers"]]
+            + [e for h in backup["entry_helpers"] for e in h["entity_ids"]]
+        )
+    ]
+    return backup
 
-    old = _ha_backup(everything=False)
-    old["configs"] = [
-        config("automation", "1", use_blueprint={"path": "a.yaml"}, do="script.eins"),
-        config("script", "eins", do="script.zwei"),
-        config("script", "zwei", do="script.eins"),
-        config("script", "allein"),
+
+def _names(old: dict[str, Any], new: dict[str, Any]) -> set[tuple[str, str]]:
+    """Compare both ways: what is removed in one direction is new in the other."""
+
+    def found(*backups: dict[str, Any]) -> set[tuple[str, str]]:
+        items, _ = compare_ha_backups(*backups)
+        return {(i["name"], i["status"]) for group in items.values() for i in group}
+
+    result = found(old, new)
+    turned = {"new": "removed", "removed": "new", "changed": "changed"}
+    assert found(new, old) == {(name, turned[status]) for name, status in result}
+    return result
+
+
+def test_what_is_only_found_through_something_unread_is_not_removed() -> None:
+    """Helpers, scripts and a blueprint behind an automation or on a dashboard."""
+    helpers = {key: _ha_backup()[key] for key in ("entry_helpers", "storage_helpers")}
+    automation = _config(
+        "automation",
+        "1",
+        "cover.rollo",
+        "script.eins",
+        "input_text.pin",
+        use_blueprint={"path": "a.yaml"},
+    )
+    scripts = [
+        _config("script", "eins", "script.zwei_entity"),
+        _config("script", "zwei", "script.eins"),
+        # Found in another way, for example by its area.
+        _config("script", "allein"),
     ]
-    old["configs"][0]["entity_id"] = "automation.rollos"
-    old["entities"] += [
-        _entity("script.eins", "script"),
-        _entity("cover.alle", "group"),
-    ]
-    # In use here also without the automation.
-    old["blueprints"].append({"domain": "script", "path": "b.yaml", "content": "b"})
-    lost: dict[str, Any] = {
-        "everything": False,
-        "entities": old["entities"][:1],
-        "configs": [],
-        "blueprints": old["blueprints"][1:],
-        "entry_helpers": [],
-        "storage_helpers": [],
-        "dashboards": [],
-        "unread": ["dashboard", "automation|1"],
+    blueprint = {"domain": "automation", "path": "a.yaml", "content": "a"}
+    old = _opus_backup(automation, *scripts, blueprints=[blueprint], **helpers)
+    unread = ["dashboard", "automation|1"]
+    new = _opus_backup(dashboards=[], unread=unread)
+    alone = {("script.allein_entity", "removed")}
+    assert _names(old, new) == alone
+    # Deleted helpers are not there any more, whatever could not be read.
+    new["present_helpers"] = []
+    assert _names(old, new) == alone | {
+        ("Alle (group)", "removed"),
+        ("cover.alle", "removed"),
+        ("input_text.pin", "removed"),
     }
-    new = _ha_backup(**lost, present_helpers=["g1", "input_text|pin"])
-    items, _ = compare_ha_backups(old, new)
-    assert [(i["name"], i["status"]) for group in items.values() for i in group] == [
-        ("script.allein", "removed")
-    ]
-    items, _ = compare_ha_backups(new, old)
-    assert [(i["name"], i["status"]) for group in items.values() for i in group] == [
-        ("script.allein", "new")
-    ]
-    # Deleted ones are not there any more, whatever could not be read.
-    items, _ = compare_ha_backups(old, _ha_backup(**lost, present_helpers=[]))
-    assert [i["name"] for i in items["Helfer"]] == ["Alle (group)"]
-    assert [i["name"] for i in items["Helfer (input_*)"]] == ["input_text.pin"]
+
+
+def test_what_would_have_been_found_anyway_is_removed() -> None:
+    """A script that uses a device itself does not need the automation."""
+    old = _opus_backup(
+        _config("automation", "1", "cover.rollo", "script.zu"),
+        _config("script", "zu", "cover.rollo"),
+        dashboards=[],
+    )
+    new = _opus_backup(dashboards=[], unread=["automation|1"])
+    assert _names(old, new) == {("script.zu_entity", "removed")}
+
+
+def test_what_uses_an_unread_script_is_not_removed() -> None:
+    """The automation and the dashboard only use a device through the script."""
+    old = _opus_backup(
+        _config("script", "zu", "cover.rollo"),
+        _config("automation", "1", "script.zu"),
+        shown="automation.1_entity",
+    )
+    new = _opus_backup(dashboards=[], unread=["script|zu"])
+    assert _names(old, new) == set()
+
+
+def test_a_gap_that_has_nothing_to_do_with_it_hides_nothing() -> None:
+    """An automation from a YAML file is missing in every backup."""
+    helpers = _ha_backup()["storage_helpers"]
+    unread = ["automation|yaml", "blueprint|template", "timer"]
+    before = _config("automation", "1", "cover.rollo")
+    after = _config("automation", "1", "cover.rollo", "input_text.pin")
+    old = _opus_backup(before, unread=unread)
+    new = _opus_backup(after, unread=unread, storage_helpers=helpers)
+    assert _names(old, new) == {
+        ("automation.1_entity", "changed"),
+        ("input_text.pin", "new"),
+    }
+
+
+def test_a_helper_without_an_entity_is_no_damage() -> None:
+    """It is hidden like the others."""
+    helper = _ha_backup()["entry_helpers"][0] | {"entity_ids": []}
+    script = _config("script", "zu", "cover.rollo")
+    helper["options"]["values"]["entities"] = ["script.zu"]
+    old = _opus_backup(script, entry_helpers=[helper], dashboards=[])
+    new = _opus_backup(dashboards=[], unread=["script|zu"])
+    assert _names(old, new) == set()
 
 
 def test_a_list_of_blueprints_that_was_not_read() -> None:
