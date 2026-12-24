@@ -248,9 +248,19 @@ def _sendable[T](value: T) -> T:
     return sendable
 
 
-def _masked(result: dict[str, Any], mask: Callable[[str], str]) -> dict[str, Any]:
-    """Hide the gateways' IDs in all that the page shows."""
-    shown: dict[str, Any] = json.loads(mask(json.dumps(result, ensure_ascii=False)))
+def _masked[T](value: T, mask: Callable[[str], str]) -> T:
+    """Hide the gateways' IDs in every text of what the page shows."""
+
+    def masked(part: Any) -> Any:
+        if isinstance(part, str):
+            return mask(part)
+        if isinstance(part, dict):
+            return {masked(key): masked(item) for key, item in part.items()}
+        if isinstance(part, (list, tuple)):
+            return [masked(item) for item in part]
+        return part
+
+    shown: T = masked(value)
     return shown
 
 
@@ -404,10 +414,14 @@ class BackupManager:
     async def _async_run(
         self, job: dict[str, Any], work: Callable[[Say], Awaitable[JobResult]]
     ) -> None:
+        # Named by a device, by the gateway or by an error: on the page it is
+        # copied and shared.
+        mask = self._gateway_mask()
+
         def say(text: str) -> None:
             lines: list[str] = job["lines"]
             if len(lines) < MAX_LINES:
-                lines.extend(_sendable(text).split("\n"))
+                lines.extend(mask(_sendable(text)).split("\n"))
             self._notify_soon()
 
         try:
@@ -420,7 +434,7 @@ class BackupManager:
             gateway_engine.GatewayError,
             gateway_engine.GatewayOfflineError,
         ) as err:
-            job["error"] = _sendable(str(err))
+            job["error"] = mask(_sendable(str(err)))
             job["state"] = "failed"
         except Exception:
             _LOGGER.exception("Backup job %s failed", job["kind"])
@@ -948,14 +962,8 @@ class BackupManager:
         A device can still be linked to the gateway of the backup or to another
         one that is set up here.
         """
-        entries = self.hass.config_entries.async_entries(DOMAIN)
-        others = [source, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
-
-        def mask(text: str) -> str:
-            text = coordinator.mask_gateway_identifiers(text)
-            return mask_gateway_identifiers(text, *others)
-
-        return mask
+        mask = self._gateway_mask(source)
+        return lambda text: mask(coordinator.mask_gateway_identifiers(text))
 
     @callback
     def async_gateway_check(
@@ -984,13 +992,13 @@ class BackupManager:
             )
             # Kept for the restore: writing a name can change one of them.
             places = async_places(self.hass, self._entry_of(source) or entry_id)
-            labels = undo.labels(backup) | device_labels(saved, places)
+            labels = undo.known_labels(backup, device_labels(saved, places), present)
             planned = []
             missing = []
             for number, key in enumerate(dict.fromkeys(devices), start=1):
                 if (device := saved.get(key.upper())) is None:
                     raise JobError(tr("A selected device is not in the backup."))
-                label = restore_label(device, places)
+                label = mask(restore_label(device, places))
                 say(f"[{number}/{len(devices)}] {label}")
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
@@ -1239,6 +1247,15 @@ class BackupManager:
         return gateway_restore.DevicePlan(raw_id, plan.label, errors=[error])
 
     @callback
+    def _gateway_mask(self, source: str | None = None) -> Callable[[str], str]:
+        """Return what hides the gateways' IDs, which are their passwords.
+
+        That is ``source``, where a backup came from, and all that are set up here.
+        """
+        entries = self.hass.config_entries.async_entries(DOMAIN)
+        hidden = [source, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
+        return lambda text: mask_gateway_identifiers(text, *hidden)
+
     def _entry_of(self, eurid: str | None) -> str | None:
         """Return the entry of the gateway a backup came from; never its ID."""
         for entry in self.hass.config_entries.async_entries(
@@ -1287,24 +1304,13 @@ class BackupManager:
         source = self._entry_of(eurid)
         asked = entry_id or source
         present = {asked: await self._async_present(asked)} if asked else {}
-        # A device can also be linked to another gateway, whose ID is a password.
-        gateways = [
-            entry.data.get(CONF_EAG_ID)
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-        ]
-
+        mask = self._gateway_mask(eurid)
         places = async_places(self.hass, source)
-
-        def shown(device: SavedDevice, labels: dict[str, str]) -> dict[str, list[str]]:
-            return {
-                kind: [mask_gateway_identifiers(line, *gateways) for line in lines]
-                for kind, lines in saved_values(device, labels).items()
-            }
 
         def show() -> dict[str, Any]:
             found = saved_devices(backup)
-            labels = device_labels(found, places)
-            saved = {key: (d, shown(d, labels)) for key, d in found.items()}
+            labels = undo.known_labels(backup, device_labels(found, places))
+            saved = {key: (d, saved_values(d, labels)) for key, d in found.items()}
             notes = gateway_engine.stored_notes(backup)
             devices = [
                 {
@@ -1326,7 +1332,7 @@ class BackupManager:
                 }
                 for key, (device, values) in saved.items()
             ]
-            return {
+            result = {
                 "summary": gateway_engine.summary(backup, places),
                 "devices": devices,
                 "compared": [e for e, ids in present.items() if ids is not None],
@@ -1338,6 +1344,7 @@ class BackupManager:
                 "signed": signed,
                 "undo": undo.is_undo(backup),
             }
+            return _masked(result, mask)
 
         try:
             return await self.async_executor(show)

@@ -18,6 +18,7 @@ from typing import Any
 from .gateway_engine import as_object
 from .ha_engine import (
     OVERVIEW,
+    SAFETY,
     blueprint_name,
     custom_title,
     device_owners,
@@ -25,7 +26,7 @@ from .ha_engine import (
 )
 from .texts import tr
 
-KEY = "safety"
+KEY = SAFETY
 
 type Item = dict[str, Any]
 
