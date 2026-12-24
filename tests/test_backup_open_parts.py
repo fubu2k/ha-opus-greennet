@@ -443,11 +443,15 @@ async def test_open_parts_belong_to_one_gateway(
 
 
 async def test_two_callers_share_one_list(hass: HomeAssistant) -> None:
+    async def slow(_: Any) -> None:
+        await asyncio.sleep(0)
+
     parts = OpenParts(hass)
-    await asyncio.gather(
-        parts.async_set("a", "one", DEVICE, ["links"]),
-        parts.async_set("b", "one", DEVICE, ["links"]),
-    )
+    with patch.object(Store, "async_load", slow):
+        await asyncio.gather(
+            parts.async_set("a", "one", DEVICE, ["links"]),
+            parts.async_set("b", "one", DEVICE, ["links"]),
+        )
     assert (await parts.async_all(["a", "b"])).keys() == {"a", "b"}
 
 
