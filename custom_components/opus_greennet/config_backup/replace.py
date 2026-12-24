@@ -20,7 +20,7 @@ from typing import Any
 from homeassistant.core import callback
 
 from . import gateway_engine, gateway_restore, undo
-from .errors import JobError
+from .errors import JobError, sendable
 from .gateway_engine import (
     Places,
     as_object,
@@ -165,7 +165,8 @@ async def async_candidates(
         if key != old and is_actuator(device) and same_type(raw, device)
     ]
     found.sort(key=lambda item: (item["known"], str(item["name"]).casefold()))
-    return _masked(found, mask)
+    # Not a job, whose result is made sendable anyway.
+    return sendable(_masked(found, mask))
 
 
 def _notes(
