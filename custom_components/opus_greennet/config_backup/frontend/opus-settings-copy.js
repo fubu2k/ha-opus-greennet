@@ -266,11 +266,24 @@ export class SettingsCopyView {
       targets.forEach((device, index) => { this._rows[index].querySelector("input").checked = this._targets.has(device.id); });
       this.filter();
     }, { plain: true, disabled: page._busy });
+    // Measured values are not part of it: they are chosen one by one.
+    const plainRows = plain.map((setting) => this._setting(setting));
+    const allPlain = () => plain.every((setting) => this._settings.has(setting.key));
+    const every = page._button("", () => {
+      const on = !allPlain();
+      plain.forEach(({ key }, index) => {
+        if (on) this._settings.add(key);
+        else this._settings.delete(key);
+        plainRows[index].querySelector("input").checked = on;
+      });
+      this.filter();
+    }, { plain: true, disabled: page._busy });
     const text = el("span", {});
     const check = page._button(t("Check"), () => this._check(), { primary: true, name: "mdi:magnify" });
     this._foot = () => {
       const shown = targets.filter((device, index) => !this._rows[index].hidden);
       all.textContent = t(shown.length && shown.every((device) => this._targets.has(device.id)) ? "Select none" : "Select all");
+      every.textContent = t(allPlain() ? "Select none" : "Select all");
       const ready = this._settings.size && this._targets.size;
       text.textContent = ready ? t("{settings} to {devices}", { settings: count(this._settings.size, "setting", "settings"),
         devices: count(this._targets.size, "device", "devices") }) : t("Select settings and targets");
@@ -287,7 +300,8 @@ export class SettingsCopyView {
           page._button(t("Another template"), () => { this._startOver(); this._template = null; page._closedJob = page._job?.id; page._render(); },
             { plain: true, disabled: page._busy })),
         el("p", { className: "muted" }, t("Only what you select here is copied. Name, room, links, IDs and keys never are.")),
-        plain.length > 0 && el("div", { className: "list" }, ...plain.map((setting) => this._setting(setting))),
+        plain.length > 0 && el("div", { className: "row" }, el("h3", { style: "flex: 1" }, t("Settings")), every),
+        plain.length > 0 && el("div", { className: "list" }, ...plainRows),
         measured.length > 0 && el("div", { className: "stack" }, el("h3", {}, t("Measured values")),
           page._note("warn", t("These values belong to one blind and its motor. On another blind they can end a run too early or too late. Only select them if both blinds are the same.")),
           el("div", { className: "list" }, ...measured.map((setting) => this._setting(setting))))),
