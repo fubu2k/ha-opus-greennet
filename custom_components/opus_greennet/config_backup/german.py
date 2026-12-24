@@ -854,4 +854,42 @@ GERMAN: dict[str, str] = {
         "Das ist kein Gerät vom gleichen Typ, das sich beschreiben lässt. "
         "Es wird nichts geschrieben."
     ),
+    # Project file of the ConfigTool
+    "More than once in the file, only the first one was compared: {names}": (
+        "Mehrfach in der Datei, verglichen wurde nur der erste Eintrag: {names}"
+    ),
+    "Planned in the file, but without a device ID and so not compared: {names}": (
+        "In der Datei geplant, aber ohne Geräte-ID und deshalb nicht verglichen: "
+        "{names}"
+    ),
+    "Rocker of a linked button": "Wippe eines verknüpften Tasters",
+    "Rocker of {device}": "Wippe von {device}",
+    "Settings that cannot be compared, at least for some devices: {names}": (
+        "Diese Einstellungen lassen sich nicht oder nicht bei allen Geräten "
+        "vergleichen: {names}"
+    ),
+    "The file does not name this gateway. It may belong to another one.": (
+        "Dieses Gateway kommt in der Datei nicht vor. Vielleicht gehört sie zu einem "
+        "anderen."
+    ),
+    "The file holds only a number for the rocker. Check this one in the ConfigTool.": (
+        "In der Datei steht für die Wippe nur eine Nummer. Schau hier zur Sicherheit "
+        "im ConfigTool nach."
+    ),
+    "The file was written in a format that is not known yet. Something may be missing "
+    "here.": (
+        "Die Datei hat ein Format, das noch nicht bekannt ist. Hier kann etwas fehlen."
+    ),
+    "The gateway does not say when it got this.": (
+        "Das Gateway sagt nicht, von wann sein Wert ist."
+    ),
+    "The gateway got this on {when}, before the date of the file. The device may have "
+    "another value by now.": (
+        "Der Wert im Gateway ist vom {when} und damit älter als die Datei. Im Gerät "
+        "kann inzwischen etwas anderes stehen."
+    ),
+    "The project file could not be read.": (
+        "Die Projektdatei konnte nicht gelesen werden."
+    ),
+    "{part}: not stored on the gateway": "{part}: im Gateway nicht gespeichert",
 }

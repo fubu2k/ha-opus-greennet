@@ -176,6 +176,40 @@ The ID of a gateway is never shown. A link to the gateway of a backup is called
 "this gateway". Of any other linked device that the backups do not know, unless it is a
 button or sensor, only the last four characters are shown, as it may be a gateway too.
 
+## Comparing a project file of the ConfigTool
+
+**Compare project file** on the gateway card shows where a project file of the OPUS
+ConfigTool (`.viactp`) and a gateway differ. It only compares: nothing is written, and
+the gateway answers from what it has stored, without radio.
+
+Per device it lists name, room, settings, repeater mode and links with both values, and
+which devices are only in the file or only on the gateway. The page names the date of
+the file. The file itself holds none, so this is when it was last saved; copying or
+downloading it can make that later. If the gateway got a value before that date, or does
+not say when, the page adds that to the difference.
+
+What to know about the values:
+
+- Settings are those entered in the ConfigTool, also if they were never sent to the
+  device. Links and the functions of rocker B and the external input are those of the
+  last transfer to the device.
+- A setting is only compared if its meaning in the file is known. The page names the
+  others. This includes the function of rocker A of switches, the ramp times of
+  older dimmers and most settings of detectors.
+- For the rocker of a button the file has only a number. If it does not fit, the page
+  asks to check it in the ConfigTool. Which output of a two-channel switch a link
+  belongs to is not compared.
+
+The file holds device keys in clear text. **It is read in the browser and never sent,
+stored or logged.** Home Assistant gets only names, rooms, device IDs, the compared
+settings and link tables, and keeps none of it. If you have turned on debug logging for
+Home Assistant's own `websocket_api`, it logs these messages like all others. Of a
+linked address that is not a device of the file, only the last four characters leave the
+browser, as it can be a gateway, whose ID is its password.
+
+Only files up to 10 MiB with up to 2000 devices are read. A file with a document type or
+entities is refused before it is parsed, as the ConfigTool writes none.
+
 ## Restoring the Home Assistant backup
 
 **Check** counts what would change and lists what the automations,

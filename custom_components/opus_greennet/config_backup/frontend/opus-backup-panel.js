@@ -15,6 +15,9 @@ const HISTORY_URL = new URL(`opus-backup-history.js${new URL(import.meta.url).se
 // So has the one that copies settings from one device to others.
 const COPY = "copy";
 const COPY_URL = new URL(`opus-settings-copy.js${new URL(import.meta.url).search}`, import.meta.url);
+// So has the comparison with a project file of the ConfigTool.
+const PROJECT = "project";
+const PROJECT_URL = new URL(`opus-project-file.js${new URL(import.meta.url).search}`, import.meta.url);
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
 const RETRIES = 40;
@@ -256,6 +259,7 @@ const GERMAN = {
     "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
   "What changed": "Was sich geändert hat",
+  "Compare project file": "Projektdatei vergleichen",
   "Loading …": "Wird geladen …",
   "Upload": "Hochladen",
   "Uploaded {when}": "Hochgeladen {when}",
@@ -646,6 +650,7 @@ class OpusBackupPanel extends HTMLElement {
       this._copy?.refresh();
       this._loadCopy();
     }
+    if (id === PROJECT) this._loadProject();
     if (this._info) this._loadContents();
     this._render();
     window.scrollTo(0, 0);
@@ -680,6 +685,9 @@ class OpusBackupPanel extends HTMLElement {
     this._history = null;
     this._copy = null;
     if (this._selected === HISTORY) this._loadHistory();
+    this._project?.close();
+    this._project = null;
+    if (this._selected === PROJECT) this._loadProject();
     if (this._selected === COPY) this._loadCopy();
     this._dialog = el("dialog");
     // Nothing typed into a dialog outlives it.
@@ -1147,6 +1155,7 @@ class OpusBackupPanel extends HTMLElement {
     this._opening = null;
     this._comparing = null;
     this._history?.close();
+    this._project?.close();
     // The log belongs to its job, not to the backup.
     [...this._unfolded].filter((key) => !key.startsWith("log-")).forEach((key) => this._unfolded.delete(key));
     if (this._openField) {
@@ -1171,6 +1180,16 @@ class OpusBackupPanel extends HTMLElement {
       const { GERMAN: texts, SettingsCopyView } = await import(COPY_URL);
       Object.assign(GERMAN, texts);
       this._copy ??= new SettingsCopyView(this, { el, t, count, badge, title: TITLE });
+      this._render();
+    });
+  }
+
+  _loadProject() {
+    if (this._project) return;
+    this._run(async () => {
+      const { GERMAN: texts, ProjectView } = await import(PROJECT_URL);
+      Object.assign(GERMAN, texts);
+      this._project ??= new ProjectView(this, { el, t });
       this._render();
     });
   }
@@ -1310,7 +1329,7 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
-    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Copy settings") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Copy settings") : this._selected === PROJECT ? t("Compare project file") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1319,6 +1338,9 @@ class OpusBackupPanel extends HTMLElement {
       }
       else if (this._selected === COPY) {
         parts.push(...(this._copy?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+      }
+      else if (this._selected === PROJECT) {
+        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted" }, t("Loading …"))]));
       }
       else if (!backup) {
         parts.push(this._note("warn", t("This backup no longer exists.")),
@@ -1437,6 +1459,7 @@ class OpusBackupPanel extends HTMLElement {
         : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
           { plain: true, disabled: this._busy }),
         this._button(t("Automatic backup"), () => this._automaticDialog(), { plain: true, disabled: this._busy }),
+        this._button(t("Compare project file"), () => this._go(PROJECT), { plain: true }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
