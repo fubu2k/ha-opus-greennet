@@ -14,12 +14,16 @@ const HOLDING = "maxHoldingTime";
 
 const TEXTS = {
   en: {
-    intro: "Measure how long a blind really travels. You start each run and tap as soon as the blind has arrived. Stay where you can see it.",
+    intro: "You start each run and tap as soon as the blind has arrived. Stay where you can see it.",
+    heading: "Measure travel times",
+    stepper: ["Prepare", "Close", "Open", "Save"],
+    changes: "Changed for the measuring",
+    limit_summary: "Longest time for one run: {limit}",
+    before: "was {old}",
+    new_time: "New travel time",
     failed: "The page lost its connection. It tries again by itself.",
     starting: "Home Assistant is still connecting to the gateway …",
     none: "The gateway has no blinds.",
-    now: "Travel time {travel}",
-    now_holding: "Travel time {travel}, maximum holding time {holding}",
     no_time: "No travel time yet",
     in_ha: "This motor does not store a travel time. The result is kept in Home Assistant only.",
     measure: "Measure",
@@ -32,20 +36,19 @@ const TEXTS = {
       blocked: "The blind is blocked, for example by a wind alarm or an open door.",
     },
     prepare: "Before you start",
-    prepare_raise: "The travel time stored on the blind is raised for the measuring, because a time that is too short ends a run early. If you cancel or something goes wrong, the earlier values are put back.",
-    prepare_free: "The blind makes two full runs, or three if it is not fully open now. Make sure that nothing is in its way and that the door cannot lock you out.",
-    prepare_others: "Do not use its wall switch meanwhile, and keep in mind that automations can move it too.",
+    prepare_raise: "The stored travel time is raised for the measuring, otherwise a run ends early. If you cancel or something goes wrong, the earlier values come back.",
+    prepare_free: "The blind makes two or three full runs. Nothing may be in its way, and do not lock yourself out.",
+    prepare_others: "Leave its wall switch alone meanwhile. Automations can move it too.",
     slats: "Only the travel time is measured. The turning time of the slats stays as it is.",
     limit: "Longest time for one run (seconds)",
     limit_hint: "After this time every run ends by itself. It has to be clearly longer than the blind needs.",
-    change: "{old} → {new}",
     travel: "Travel time", holding: "Maximum holding time",
     begin_blind: "Yes, raise it and start",
     begin_ha: "Start",
     back: "Back",
     steps: {
       extending: "Raising the travel time …", extended: "Travel time raised to",
-      up: "Opening", down: "Closing", open: "not measured yet",
+      up: "Opening", down: "Closing",
     },
     phase: {
       extending: ["Preparing the blind …", "Reading the stored times and raising them. The blind does not move. This can take a minute."],
@@ -66,7 +69,6 @@ const TEXTS = {
     stop: "Stop",
     cancel: "Cancel measuring",
     cancel_blind: "Cancel and put the earlier values back",
-    result: "Result",
     result_text: "The longer of both times plus {extra} s.",
     result_differ: "Both directions differ a lot. If you tapped too late once, measure again.",
     save: "Yes, save the new value", save_ha: "Yes, save in Home Assistant",
@@ -112,12 +114,16 @@ const TEXTS = {
     seconds: "{value} s",
   },
   de: {
-    intro: "Miss, wie lange eine Jalousie wirklich fährt. Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist. Bleib so stehen, dass du sie siehst.",
+    intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist. Bleib so stehen, dass du sie siehst.",
+    heading: "Fahrzeiten einmessen",
+    stepper: ["Vorbereiten", "Runterfahren", "Hochfahren", "Speichern"],
+    changes: "Das wird für die Messung geändert",
+    limit_summary: "Höchstdauer einer Fahrt: {limit}",
+    before: "bisher {old}",
+    new_time: "Neue Fahrzeit",
     failed: "Die Verbindung ist weg. Die Seite versucht es von selbst wieder.",
     starting: "Home Assistant verbindet sich noch mit dem Gateway …",
     none: "Das Gateway hat keine Jalousien.",
-    now: "Fahrzeit {travel}",
-    now_holding: "Fahrzeit {travel}, maximale Haltezeit {holding}",
     no_time: "Noch keine Fahrzeit",
     in_ha: "Dieser Motor speichert keine Fahrzeit. Das Ergebnis bleibt nur in Home Assistant.",
     measure: "Einmessen",
@@ -130,20 +136,19 @@ const TEXTS = {
       blocked: "Die Jalousie ist gesperrt, zum Beispiel durch Windalarm oder eine offene Tür.",
     },
     prepare: "Bevor es losgeht",
-    prepare_raise: "Zum Messen wird die gespeicherte Fahrzeit der Jalousie verlängert, denn eine zu kurze Zeit beendet die Fahrt zu früh. Brichst du ab oder geht etwas schief, kommen die früheren Werte zurück.",
-    prepare_free: "Die Jalousie fährt zweimal ganz durch, oder dreimal, wenn sie jetzt nicht ganz oben ist. Achte darauf, dass nichts im Weg ist und du dich nicht aussperrst.",
-    prepare_others: "Benutze so lange nicht den Taster an der Wand, und denk daran, dass auch Automationen sie bewegen können.",
+    prepare_raise: "Zum Messen wird die gespeicherte Fahrzeit verlängert, sonst endet die Fahrt zu früh. Bei Abbruch oder Fehler kommen die früheren Werte zurück.",
+    prepare_free: "Die Jalousie fährt zwei- bis dreimal ganz durch. Nichts darf im Weg sein, und sperr dich nicht aus.",
+    prepare_others: "Lass so lange den Taster an der Wand in Ruhe. Auch Automationen können sie bewegen.",
     slats: "Gemessen wird nur die Fahrzeit. Die Wendezeit der Lamellen bleibt, wie sie ist.",
     limit: "Höchstdauer einer Fahrt (Sekunden)",
     limit_hint: "Nach dieser Zeit endet jede Fahrt von selbst. Sie muss deutlich länger sein, als die Jalousie braucht.",
-    change: "{old} → {new}",
     travel: "Fahrzeit", holding: "Maximale Haltezeit",
     begin_blind: "Ja, verlängern und starten",
     begin_ha: "Starten",
     back: "Zurück",
     steps: {
       extending: "Fahrzeit wird verlängert …", extended: "Fahrzeit verlängert auf",
-      up: "Hochfahren", down: "Runterfahren", open: "noch nicht gemessen",
+      up: "Hochfahren", down: "Runterfahren",
     },
     phase: {
       extending: ["Die Jalousie wird vorbereitet …", "Die gespeicherten Zeiten werden gelesen und verlängert. Die Jalousie bewegt sich nicht. Das kann eine Minute dauern."],
@@ -164,7 +169,6 @@ const TEXTS = {
     stop: "Stopp",
     cancel: "Messung abbrechen",
     cancel_blind: "Abbrechen und frühere Werte zurückschreiben",
-    result: "Ergebnis",
     result_text: "Die längere der beiden Zeiten plus {extra} s Zuschlag.",
     result_differ: "Die beiden Richtungen liegen weit auseinander. Hast du einmal zu spät getippt, miss noch einmal.",
     save: "Ja, neuen Wert speichern", save_ha: "Ja, in Home Assistant speichern",
@@ -212,7 +216,8 @@ const TEXTS = {
 };
 
 const ICONS = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information",
-  open: "mdi:circle-outline", now: "mdi:progress-clock" };
+  blind: "mdi:roller-shade", runs: "mdi:swap-vertical-bold", wall: "mdi:gesture-tap-button", back: "mdi:backup-restore",
+  stop: "mdi:stop", done: "mdi:check", up: "mdi:arrow-up-bold", down: "mdi:arrow-down-bold" };
 
 const STYLE = `
   :host { display: block; min-height: 100vh; background: var(--primary-background-color);
@@ -228,45 +233,120 @@ const STYLE = `
     color: var(--app-header-text-color, #fff); }
   .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; }
-  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
     grid-template-columns: minmax(0, 1fr); }
-  h2, h3, p, ul { margin: 0; }
-  h2 { font-size: 20px; font-weight: 500; line-height: 1.3; }
-  h3 { font-size: 18px; font-weight: 500; line-height: 1.3; }
+  h1, h2, h3, p, ul, ol { margin: 0; padding: 0; list-style: none; }
+  h1 { font-size: 24px; font-weight: 500; line-height: 1.3; }
+  h2 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h3 { font-size: 15px; font-weight: 500; color: var(--secondary-text-color); }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   .muted { color: var(--secondary-text-color); font-size: 14px; }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
     border-radius: 16px; padding: 20px; }
   .stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-  .tight { display: grid; gap: 4px; min-width: 0; flex: 1 1 220px; }
+  .tight { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .name { font-weight: 500; overflow-wrap: anywhere; }
+  .name { font-size: 17px; font-weight: 500; overflow-wrap: anywhere; }
+  .value { font-weight: 600; color: var(--primary-color); }
   button, input { font: inherit; color: inherit; }
   button { cursor: pointer; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500;
-    background: var(--tint); }
+    background: var(--tint); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
   button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--primary-color);
+    outline-offset: 2px; }
   button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-  button.plain { background: transparent; }
-  button.big { width: 100%; min-height: 96px; border-radius: 20px; font-size: 22px; }
-  .stop { position: sticky; bottom: 12px; z-index: 1; width: 100%; min-height: 64px; border-radius: 20px;
-    font-size: 20px; background: var(--bad); color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); }
+  button.plain { background: transparent; color: var(--secondary-text-color); }
+  button.big { width: 100%; min-height: 88px; border-radius: 20px; font-size: 22px; }
+  .stop { position: sticky; bottom: 12px; z-index: 1; width: 100%; min-height: 60px; border-radius: 20px;
+    font-size: 20px; background: var(--card-background-color); color: var(--bad); border: 2px solid var(--bad); }
+  .stop.moving { background: var(--bad); color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); }
+
+  /* A blind in the list. */
+  .blind-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+  .badge { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--tint); color: var(--primary-color); }
+  .chip { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 14px; font-weight: 500;
+    background: var(--tint); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+  /* Where the measuring is. */
+  .stepper { display: flex; }
+  .stepper li { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; gap: 6px; position: relative;
+    font-size: 13px; text-align: center; color: var(--secondary-text-color); line-height: 1.2; }
+  .stepper li::before { content: ""; position: absolute; top: 15px; right: 50%; width: 100%; height: 2px;
+    background: var(--divider-color); }
+  .stepper li:first-child::before { display: none; }
+  .stepper .dot { position: relative; width: 32px; height: 32px; border-radius: 50%; display: grid;
+    place-items: center; font-weight: 600; background: var(--card-background-color);
+    border: 2px solid var(--divider-color); --mdc-icon-size: 20px; }
+  .stepper .done::before, .stepper .now::before { background: var(--good); }
+  .stepper .done .dot { background: var(--good); border-color: var(--good); color: #fff; }
+  .stepper .now { color: var(--primary-text-color); font-weight: 500; }
+  .stepper .now .dot { background: var(--primary-color); border-color: var(--primary-color);
+    color: var(--text-primary-color, #fff); }
+
+  /* The step with the picture of the blind. */
+  .stage { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+  .stage > .stack { flex: 1 1 280px; min-width: 0; }
+  .window { flex: none; position: relative; width: 112px; height: 136px; margin: 0 auto; border-radius: 8px;
+    border: 5px solid var(--secondary-text-color); overflow: hidden;
+    background: linear-gradient(color-mix(in srgb, var(--primary-color) 30%, transparent),
+      color-mix(in srgb, var(--primary-color) 8%, transparent)); }
+  .window::after { content: ""; position: absolute; inset: 0 calc(50% - 2px); background: var(--secondary-text-color);
+    opacity: .5; }
+  .shade { position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: var(--to);
+    border-bottom: 4px solid var(--secondary-text-color);
+    background: repeating-linear-gradient(transparent 0 7px, var(--divider-color) 7px 9px)
+      var(--card-background-color, #fff); }
+  .shade.moving { animation: travel var(--time) linear var(--since) both; }
+  .window.unknown .shade { opacity: .75; }
+  .window .mark { position: absolute; z-index: 2; top: calc(50% - 22px); left: calc(50% - 22px); width: 44px;
+    height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; font-weight: 600;
+    background: var(--card-background-color, #fff); color: var(--secondary-text-color);
+    border: 2px solid var(--secondary-text-color); }
+  @keyframes travel { from { height: var(--from); } to { height: var(--to); } }
+  @media (prefers-reduced-motion: reduce) { .shade.moving { animation: none; height: 55%; } }
+  .clock { font-size: 44px; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
+
+  /* The two measured times. */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tile { display: grid; gap: 2px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--divider-color);
+    background: var(--card-background-color); }
+  .tile .label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--secondary-text-color);
+    --mdc-icon-size: 18px; }
+  .tile .number { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .tile.good { border-color: var(--good); background: color-mix(in srgb, var(--good) 8%, transparent); }
+  .tile.now { border-color: var(--primary-color); background: var(--tint); }
+  .tile.open .number { color: var(--secondary-text-color); }
+
+  /* Old and new values. */
+  .changes { display: grid; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--tint); }
+  .changes li { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+  .result { display: grid; gap: 2px; }
+  .result .number { font-size: 44px; font-weight: 300; line-height: 1.1; color: var(--primary-color);
+    font-variant-numeric: tabular-nums; }
+  .checks { display: grid; gap: 12px; }
+  .checks li { display: flex; gap: 12px; align-items: flex-start; }
+  .checks ha-icon { flex: none; color: var(--primary-color); }
+  details { border: 1px solid var(--divider-color); border-radius: 14px; padding: 0 16px; }
+  summary { cursor: pointer; padding: 12px 0; color: var(--secondary-text-color); border-radius: 8px; }
+  details > .stack { padding-bottom: 16px; gap: 8px; }
   input { width: 100%; max-width: 220px; min-height: 48px; padding: 0 16px; border-radius: 12px;
     border: 1px solid var(--divider-color); background: var(--primary-background-color); }
   label { display: grid; gap: 6px; }
-  .note { display: flex; gap: 12px; padding: 14px 16px; border-radius: 14px; line-height: 1.5;
-    background: color-mix(in srgb, var(--tone) 13%, transparent); }
+
+  /* Like the logs of the backup page: a coloured edge says how it went. */
+  .note { display: flex; gap: 12px; padding: 14px 16px; border-radius: 6px 14px 14px 6px; line-height: 1.5;
+    border-left: 5px solid var(--tone); background: color-mix(in srgb, var(--tone) 10%, var(--card-background-color)); }
   .note > ha-icon { flex: none; color: var(--tone); }
-  .note > div { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+  .note > div { min-width: 0; display: grid; gap: 6px; overflow-wrap: anywhere; flex: 1; }
   .good { --tone: var(--good); } .warn { --tone: var(--warn); } .bad { --tone: var(--bad); }
   .info { --tone: var(--info); }
-  .open, .now { --tone: var(--secondary-text-color); }
-  .steps { list-style: none; padding: 0; display: grid; gap: 14px; font-size: 16px; }
-  .steps li { display: flex; gap: 12px; align-items: flex-start; }
-  .steps ha-icon { flex: none; color: var(--tone); }
-  strong { font-weight: 600; }
-  .value { font-weight: 600; color: var(--primary-color); }
-  .clock { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; }
+  @media (max-width: 480px) {
+    main { padding: 16px 12px 40px; }
+    .card { padding: 16px; }
+    .blind-row button { width: 100%; }
+  }
 `;
 
 /** Create an element; children are nodes or plain text. */
@@ -280,7 +360,11 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const icon = (name) => el("ha-icon", { icon: ICONS[name], "aria-hidden": "true" });
+const icon = (name) => {
+  const node = el("ha-icon", { icon: ICONS[name] });
+  node.setAttribute("aria-hidden", "true");
+  return node;
+};
 const note = (tone, ...children) => el("div", { className: `note ${tone}` }, icon(tone), el("div", {}, ...children));
 
 class OpusBlindTimesPanel extends HTMLElement {
@@ -387,6 +471,8 @@ class OpusBlindTimesPanel extends HTMLElement {
 
   async _send(command, fields) {
     if (this._sending && fields.step !== "stop") return;
+    // The pressed button is disabled or gone in a moment: keep the place.
+    this._focusKey = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
     this._sending = true;
     this._error = null;
     this._render();
@@ -439,7 +525,7 @@ class OpusBlindTimesPanel extends HTMLElement {
   _render() {
     if (!this._main) return;
     const texts = this._texts;
-    const focused = this.shadowRoot.activeElement?.dataset?.key;
+    const focused = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
     const parts = [];
     if (this._lost) parts.push(note("bad", el("p", { role: "alert" }, texts.failed)));
     if (this._state) {
@@ -448,7 +534,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       if (!active) parts.push(...pending.map((item) => this._pending(item)));
       if (session) parts.push(...(active ? this._session(session) : [this._done(session)]));
       else if (this._chosen) parts.push(this._prepare());
-      else parts.push(el("p", {}, texts.intro), ...this._blinds());
+      else parts.push(el("div", { className: "tight" }, el("h1", {}, texts.heading), el("p", { className: "muted" }, texts.intro)), ...this._blinds());
     } else if (!this._lost) {
       parts.push(el("p", { className: "muted" }, texts.starting));
     }
@@ -456,7 +542,14 @@ class OpusBlindTimesPanel extends HTMLElement {
     if (this._error) parts.unshift(note("bad", el("p", { role: "alert" }, this._error)));
     this._main.replaceChildren(...parts);
     if (focused) {
-      [...this._main.querySelectorAll("[data-key]")].find((node) => node.dataset.key === focused)?.focus();
+      const usable = [...this._main.querySelectorAll("[data-key]")].filter((node) => !node.disabled);
+      // The same button, else the next step of the measuring, so that the
+      // keyboard does not lose its place during a run.
+      const next = ["arrived", "run-down", "run-up", "save", "done", "stop"];
+      const target = usable.find((node) => node.dataset.key === focused)
+        || next.map((key) => usable.find((node) => node.dataset.key === key)).find(Boolean);
+      target?.focus();
+      if (!this._sending) this._focusKey = null;
     }
     this._tick();
   }
@@ -484,17 +577,19 @@ class OpusBlindTimesPanel extends HTMLElement {
       const measure = this._button(texts.measure, () => {
         this._chosen = { ...blind, title };
         this._limit = String(blind.limit);
+        this._limitOpen = false;
         this._error = null;
         this._render();
         window.scrollTo(0, 0);
-      }, "", `measure-${blind.entry_id}-${blind.device_id}-${blind.channel}`);
+      }, "primary", `measure-${blind.entry_id}-${blind.device_id}-${blind.channel}`);
       measure.disabled = Boolean(blind.problem);
       measure.setAttribute("aria-label", `${texts.measure}: ${title}`);
-      return el("div", { className: "card row" },
+      return el("div", { className: "card blind-row" },
+        el("div", { className: "badge" }, icon("blind")),
         el("div", { className: "tight" },
           el("div", { className: "name" }, title),
           blind.room ? el("div", { className: "muted" }, blind.room) : null,
-          el("div", {}, this._stored(blind)),
+          this._stored(blind),
           blind.problem ? el("div", { className: "muted" }, texts.problems[blind.problem]) : null),
         measure);
     });
@@ -502,9 +597,57 @@ class OpusBlindTimesPanel extends HTMLElement {
 
   _stored(blind) {
     const texts = this._texts;
-    if (blind.travel === null) return texts.no_time;
-    const values = { travel: this._seconds(blind.travel), holding: this._seconds(blind.holding) };
-    return this._fill(blind.holding === null ? texts.now : texts.now_holding, values);
+    const chip = (text) => el("span", { className: "chip" }, text);
+    if (blind.travel === null) return el("div", { className: "chips muted" }, texts.no_time);
+    return el("div", { className: "chips" },
+      chip(`${texts.travel} ${this._seconds(blind.travel)}`),
+      blind.holding === null ? null : chip(`${texts.holding} ${this._seconds(blind.holding)}`));
+  }
+
+  /** Where the measuring is: preparing, closing, opening, saving. */
+  _stepper(now) {
+    const steps = this._texts.stepper.map((text, index) => {
+      const state = index < now ? "done" : index === now ? "now" : "";
+      const item = el("li", { className: state },
+        el("span", { className: "dot" }, index < now ? icon("done") : String(index + 1)), text);
+      if (index === now) item.setAttribute("aria-current", "step");
+      return item;
+    });
+    return el("ol", { className: "stepper" }, ...steps);
+  }
+
+  _stepOf(session) {
+    if (session.phase === "extending") return 0;
+    if (session.new) return 3;
+    if (session.measured.down !== undefined) return 2;
+    if (session.position === "top" || (session.run?.full && session.run.direction === "down")) return 1;
+    return 0;
+  }
+
+  /** A picture of the blind: where it is, and moving while it runs. */
+  _picture(position, run = null, time = 0) {
+    const ends = { top: 8, bottom: 100 };
+    const shade = el("div", { className: "shade" });
+    const set = (name, value) => shade.style.setProperty(name, value);
+    const frame = el("div", { className: "window" }, shade);
+    frame.setAttribute("aria-hidden", "true");
+    if (run) {
+      const down = run.direction === "down";
+      const passed = (performance.now() - this._received) / 1000;
+      set("--from", `${run.full ? ends[down ? "top" : "bottom"] : 55}%`);
+      set("--to", `${ends[down ? "bottom" : "top"]}%`);
+      set("--time", `${Math.max(1, time)}s`);
+      set("--since", `${-Math.max(0, run.elapsed + passed)}s`);
+      if (run.sent) shade.classList.add("moving");
+      else set("--to", shade.style.getPropertyValue("--from"));
+    } else if (position in ends) {
+      set("--to", `${ends[position]}%`);
+    } else {
+      set("--to", "55%");
+      frame.classList.add("unknown");
+      frame.append(el("div", { className: "mark" }, "?"));
+    }
+    return frame;
   }
 
   _prepare() {
@@ -514,11 +657,14 @@ class OpusBlindTimesPanel extends HTMLElement {
     const input = el("input", { type: "number", inputMode: "numeric", min: 5, max: this._state.max_limit, step: 1,
       value: this._limit });
     input.dataset.key = "limit";
-    const change = el("ul", { className: "steps" });
+    const change = el("ul", { className: "changes" });
+    const summary = el("summary");
+    summary.dataset.key = "limit-summary";
     const show = () => {
       this._limit = input.value;
       const limit = Number(input.value);
-      const lines = [this._change(texts.travel, blind.travel, limit)];
+      summary.textContent = this._fill(texts.limit_summary, { limit: this._seconds(limit) });
+      const lines = [el("li", {}, el("h3", {}, texts.changes)), this._change(texts.travel, blind.travel, limit)];
       if (blind.holding !== null) {
         lines.push(this._change(texts.holding, blind.holding, Math.max(blind.holding, Math.ceil(limit) + 3)));
       }
@@ -526,28 +672,43 @@ class OpusBlindTimesPanel extends HTMLElement {
     };
     input.addEventListener("input", show);
     show();
+    const details = el("details", {}, summary,
+      el("div", { className: "stack" }, el("label", {}, texts.limit, input),
+        el("span", { className: "muted" }, texts.limit_hint)));
+    details.open = Boolean(this._limitOpen);
+    details.addEventListener("toggle", () => { this._limitOpen = details.open; });
     const begin = this._button(onBlind ? texts.begin_blind : texts.begin_ha, () => {
-      if (!input.reportValidity() || !input.value) return;
+      if (!input.checkValidity() || !input.value) {
+        details.open = true;
+        input.reportValidity();
+        return;
+      }
       this._send("start", { entry_id: blind.entry_id, device_id: blind.device_id, channel: blind.channel,
         limit: Number(input.value) });
     }, "primary", "begin");
     const back = this._button(texts.back, () => { this._chosen = null; this._error = null; this._render(); },
       "plain", "back");
+    const check = (name, text) => el("li", {}, icon(name), el("span", {}, text));
     return el("div", { className: "card stack" },
-      el("h2", {}, blind.title),
-      el("h3", {}, texts.prepare),
-      note("warn", el("p", {}, texts.prepare_free), el("p", {}, texts.prepare_others)),
-      onBlind ? el("p", {}, texts.prepare_raise) : el("p", {}, texts.in_ha),
-      el("label", {}, texts.limit, input, el("span", { className: "muted" }, texts.limit_hint)),
+      this._stepper(0),
+      el("div", { className: "stage" },
+        this._picture(null),
+        el("div", { className: "stack" },
+          el("div", { className: "tight" }, el("h2", {}, blind.title), el("p", { className: "muted" }, texts.prepare)),
+          el("ul", { className: "checks" },
+            check("runs", texts.prepare_free),
+            check("wall", texts.prepare_others),
+            check("back", onBlind ? texts.prepare_raise : texts.in_ha)))),
       onBlind ? change : null,
+      details,
       blind.slats ? el("p", { className: "muted" }, texts.slats) : null,
       el("div", { className: "row" }, begin, back));
   }
 
   _change(label, old, value) {
     const before = old === null || old === undefined ? "–" : this._seconds(old);
-    return el("li", { className: "info" }, icon("info"), el("div", {}, el("strong", {}, label), `: ${before} → `,
-      el("span", { className: "value" }, this._seconds(value))));
+    return el("li", {}, el("strong", {}, label),
+      el("span", {}, `${before} → `, el("span", { className: "value" }, this._seconds(value))));
   }
 
   _session(session) {
@@ -558,15 +719,23 @@ class OpusBlindTimesPanel extends HTMLElement {
       parts.push(note(tone, el("p", { role: "alert" }, texts.notices[session.notice]),
         session.detail ? el("p", { className: "muted" }, this._detail(session)) : null));
     }
-    parts.push(el("div", { className: "card stack" }, ...this._now(session)));
-    parts.push(el("div", { className: "card stack" }, el("h2", {}, session.name), this._progress(session)));
+    const running = session.phase === "running";
+    const picture = this._picture(session.position, running ? session.run : null,
+      session.old[TRAVEL] || session.limit);
+    parts.push(el("div", { className: "card stack" },
+      this._stepper(this._stepOf(session)),
+      el("div", { className: "stage" }, picture, el("div", { className: "stack" },
+        el("div", { className: "muted" }, session.name), ...this._now(session))),
+      this._progress(session)));
     if (session.phase === "ready") {
       parts.push(this._button(session.on_blind ? texts.cancel_blind : texts.cancel, () => this._step("cancel"),
         "plain", "cancel"));
     }
     // Never disabled: a stop must also work while something else is under way.
-    const stop = this._button(texts.stop, () => this._step("stop"), "stop", "stop");
-    stop.disabled = false;
+    const moving = ["running", "settling", "stopping"].includes(session.phase);
+    const stop = el("button", { className: moving ? "stop moving" : "stop", onclick: () => this._step("stop") },
+      icon("stop"), texts.stop);
+    stop.dataset.key = "stop";
     parts.push(stop);
     return parts;
   }
@@ -581,8 +750,8 @@ class OpusBlindTimesPanel extends HTMLElement {
       this._clock = el("div", { className: "clock" });
       const arrived = this._button(texts.arrived[direction], () => this._step("arrived"), "primary big", "arrived");
       arrived.disabled = !sent;
-      return [el("h2", { role: "status" }, texts.running[direction]),
-        el("p", {}, sent ? texts.running_text : texts.sending), this._clock, arrived];
+      return [el("h2", { role: "status" }, texts.running[direction]), this._clock,
+        el("p", {}, sent ? texts.running_text : texts.sending), arrived];
     }
     if (session.phase !== "ready") {
       const [title, text] = texts.phase[session.phase];
@@ -603,35 +772,38 @@ class OpusBlindTimesPanel extends HTMLElement {
   _result(session) {
     const texts = this._texts;
     const { up, down } = session.measured;
-    const lines = [this._change(texts.travel, session.old[TRAVEL], session.new[TRAVEL])];
-    if (HOLDING in session.new) lines.push(this._change(texts.holding, session.old[HOLDING], session.new[HOLDING]));
-    return [el("h2", {}, texts.result),
-      el("ul", { className: "steps" }, ...lines),
-      el("p", { className: "muted" }, this._fill(texts.result_text, { extra: (0.5).toLocaleString(
-        texts === TEXTS.de ? this._language : "en") })),
+    const extra = (0.5).toLocaleString(texts === TEXTS.de ? this._language : "en");
+    return [
+      el("div", { className: "result" },
+        el("h3", {}, texts.new_time),
+        el("div", { className: "number" }, this._seconds(session.new[TRAVEL])),
+        el("div", { className: "muted" }, TRAVEL in session.old
+          ? `${this._fill(texts.before, { old: this._seconds(session.old[TRAVEL]) })}. ` : null,
+        this._fill(texts.result_text, { extra }))),
+      HOLDING in session.new && session.new[HOLDING] !== session.old[HOLDING]
+        ? el("ul", { className: "changes" }, this._change(texts.holding, session.old[HOLDING], session.new[HOLDING]))
+        : null,
       Math.abs(up - down) > 0.2 * Math.max(up, down) ? note("warn", el("p", {}, texts.result_differ)) : null,
       el("div", { className: "row" },
         this._button(session.on_blind ? texts.save : texts.save_ha, () => this._step("save"), "primary", "save"),
         this._button(texts.again, () => this._step("again"), "", "again"))];
   }
 
+  /** Both measured times, and what was raised for the measuring. */
   _progress(session) {
     const texts = this._texts;
-    const line = (tone, ...children) => el("li", { className: tone }, icon(tone), el("div", {}, ...children));
-    const lines = [];
-    if (session.on_blind) {
-      lines.push(session.phase === "extending" ? line("now", texts.steps.extending)
-        : line("good", `${texts.steps.extended} `, el("span", { className: "value" }, this._seconds(session.limit))));
-    }
-    for (const direction of ["down", "up"]) {
+    const tiles = ["down", "up"].map((direction) => {
       const seconds = session.measured[direction];
       const under = session.run?.full && session.run.direction === direction && session.phase === "running";
-      lines.push(seconds !== undefined && !under
-        ? line("good", el("strong", {}, texts.steps[direction]), ": ",
-          el("span", { className: "value" }, this._seconds(seconds)))
-        : line(under ? "now" : "open", el("strong", {}, texts.steps[direction]), `: ${under ? "…" : texts.steps.open}`));
-    }
-    return el("ul", { className: "steps" }, ...lines);
+      const state = under ? "now" : seconds !== undefined ? "good" : "open";
+      return el("div", { className: `tile ${state}` },
+        el("div", { className: "label" }, icon(direction), texts.steps[direction]),
+        el("div", { className: "number" }, under ? "…" : seconds !== undefined ? this._seconds(seconds) : "–"));
+    });
+    const raised = !session.on_blind ? null : el("p", { className: "muted" },
+      session.phase === "extending" ? texts.steps.extending
+        : `${texts.steps.extended} ${this._seconds(session.limit)}`);
+    return el("div", { className: "stack" }, el("div", { className: "tiles" }, ...tiles), raised);
   }
 
   /** The reason: a code of the measuring, or a message of the integration. */
@@ -647,13 +819,15 @@ class OpusBlindTimesPanel extends HTMLElement {
       && item.device_id === session.device_id);
     if (session.outcome === "saved") {
       body.push(el("p", {}, session.on_blind ? texts.saved_blind : texts.saved_ha),
-        el("ul", { className: "steps" }, this._change(texts.travel, session.old[TRAVEL], session.new[TRAVEL]),
+        el("ul", { className: "changes" }, this._change(texts.travel, session.old[TRAVEL], session.new[TRAVEL]),
           HOLDING in session.new ? this._change(texts.holding, session.old[HOLDING], session.new[HOLDING]) : null));
-    } else if (!open && session.notice !== "changed") {
+    } else if (!open && !session.changed) {
       const read = ["not_read", "limit_too_short", "disk"].includes(session.outcome);
       body.push(el("p", {}, session.on_blind && !read ? texts.put_back : texts.unchanged));
     }
-    return el("div", { className: "card stack" }, el("h2", {}, session.name),
+    return el("div", { className: "card stack" },
+      session.outcome === "saved" ? this._stepper(this._texts.stepper.length) : null,
+      el("h2", {}, session.name),
       session.notice ? note(session.notice === "changed" ? "warn" : "bad", el("p", { role: "alert" }, texts.notices[session.notice])) : null,
       note(tone, el("strong", { role: "status" }, title), session.detail && session.outcome !== "saved"
         ? el("p", { className: "muted" }, this._detail(session)) : null),

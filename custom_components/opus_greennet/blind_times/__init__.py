@@ -12,11 +12,12 @@ from typing import Any
 import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
-from homeassistant.core import HassJob, HomeAssistant, callback
+from homeassistant.core import Event, HassJob, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util.hass_dict import HassKey
 
-from ..bridge_page import Tab, async_add_tab, async_serve_module
+from ..bridge_page import Tab, async_add_tab, async_serve_module, async_tabs_changed
 from ..const import DOMAIN
 from ..wire import sendable
 from .measuring import (
@@ -48,6 +49,26 @@ def async_blind_times(hass: HomeAssistant) -> BlindTimes:
     if DATA_BLIND_TIMES not in hass.data:
         hass.data[DATA_BLIND_TIMES] = BlindTimes(hass)
     return hass.data[DATA_BLIND_TIMES]
+
+
+@callback
+def async_tab_wanted(hass: HomeAssistant) -> bool:
+    """Return whether a gateway has a blind, or values still have to go back.
+
+    Asked of the entities Home Assistant has stored, not of the gateway: the tab
+    stays while a gateway cannot be reached.
+    """
+    times = async_blind_times(hass)
+    if times.pending or times.session is not None:
+        return True
+    registry = er.async_get(hass)
+    return any(
+        entity.domain == "cover" and entity.platform == DOMAIN
+        for entry in hass.config_entries.async_entries(
+            DOMAIN, include_ignore=False, include_disabled=False
+        )
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+    )
 
 
 async def async_setup_blind_times(hass: HomeAssistant) -> None:
@@ -82,8 +103,20 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
             module_url=await async_serve_module(hass, PANEL_FILE),
             english="Travel times",
             german="Fahrzeiten",
+            wanted=async_tab_wanted,
         ),
     )
+
+    @callback
+    def _entity_changed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        # A blind was paired or removed. Other changes of entities do not count.
+        if event.data["action"] != "update" and event.data["entity_id"].startswith(
+            "cover."
+        ):
+            async_tabs_changed(hass)
+
+    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed)
+    times.async_listen(lambda: async_tabs_changed(hass))
 
 
 @websocket_api.require_admin

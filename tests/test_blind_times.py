@@ -13,10 +13,12 @@ import aiohttp
 import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
+from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
@@ -26,6 +28,7 @@ from custom_components.opus_greennet.blind_times import (
     PANEL_FILE,
     async_blind_times,
     async_setup_blind_times,
+    async_tab_wanted,
     measuring,
 )
 from custom_components.opus_greennet.blind_times.measuring import (
@@ -34,6 +37,10 @@ from custom_components.opus_greennet.blind_times.measuring import (
     Phase,
     Session,
     suggested_limit,
+)
+from custom_components.opus_greennet.bridge_page import (
+    PANEL_URL_PATH,
+    async_tabs_changed,
 )
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
@@ -311,6 +318,55 @@ async def test_a_value_somebody_else_set_stays(
         "rotationTime": 0,
     }
     assert (session.outcome, session.notice) == ("cancelled", "changed")
+    assert times.async_state()["session"]["changed"]
+
+
+async def test_a_value_the_blind_stored_differently_is_not_taken_for_a_change(
+    times: BlindTimes, session: Session, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    """A failed restore must not make the next attempt drop the record."""
+
+    async def differ(method: str, path: str, _body: Any) -> None:
+        for item in gateway.devices[0]["configuration"]["parameters"]:
+            if method == "GET" and path == CONFIGURATION and item["value"] == 25.42:
+                item["value"] = 25.0
+
+    gateway.on_request = differ
+    await times.async_cancel(session.number)
+    [pending] = times.pending.values()
+    assert 25.0 in pending["written"]["verticalMovementTime"]
+    gateway.on_request = None
+    await times.async_restore(entry.entry_id, BLIND)
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert not session.changed
+
+
+@pytest.mark.parametrize("step", ["start", "save"])
+async def test_an_unexpected_error_does_not_block_the_page(
+    times: BlindTimes,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    async def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("unexpected")
+
+    if step == "start":
+        monkeypatch.setattr(times, "_async_extend", broken)
+        await times.async_start(entry.entry_id, BLIND, 0, 46)
+        assert times.session is not None
+        assert times.session.phase is Phase.DONE
+        return
+    await times.async_start(entry.entry_id, BLIND, 0, 46)
+    session = times.session
+    assert session is not None
+    session.measured = {"up": 20.0, "down": 21.0}
+    monkeypatch.setattr(times, "_async_write", broken)
+    await times.async_save(session.number)
+    assert (session.phase, session.notice) == (Phase.READY, "save_failed")
+    await times.async_cancel(session.number)
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
 
 
 async def test_an_old_value_of_the_device_list_is_not_believed(
@@ -519,6 +575,7 @@ async def test_a_gateway_that_hangs_does_not_hold_up_the_unload(
     monkeypatch.setattr(times, "_async_restore", hang)
     await times.async_end_session()
     assert (session.phase, session.outcome) == (Phase.DONE, "interrupted")
+    assert session.ended.is_set()
     assert times.pending
     await times.async_end_session()
 
@@ -976,7 +1033,41 @@ async def test_the_page_measures_a_blind(
         await call("start", **blind, channel=0, limit=46)
         answer = await call("pending", **blind, action="forget")
         assert answer["error"]["code"] == "busy"
-    await wait_until(lambda: not times._listeners)
+    # Only the listener that shows and hides the tab is left.
+    await wait_until(lambda: len(times._listeners) == 1)
+
+
+async def test_the_tab_is_only_there_with_a_blind(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    def tabs() -> list[str]:
+        config = hass.data[DATA_PANELS][PANEL_URL_PATH].config or {}
+        return [tab["path"] for tab in config["tabs"]]
+
+    entry = await setup_bridge(hass, gateway)
+    assert "blind-times" not in tabs()
+    assert not async_tab_wanted(hass)
+
+    # A blind is paired: the tab comes without a restart.
+    registry = er.async_get(hass)
+    cover = registry.async_get_or_create("cover", DOMAIN, "blind", config_entry=entry)
+    await hass.async_block_till_done()
+    assert tabs()[-1] == "blind-times"
+    # Asked of what Home Assistant has stored, so it stays without the gateway.
+    entry.runtime_data.coordinator._set_gateway_available(False)
+    async_tabs_changed(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert tabs()[-1] == "blind-times"
+
+    registry.async_remove(cover.entity_id)
+    await hass.async_block_till_done()
+    assert "blind-times" not in tabs()
+    # Values that still have to go back keep the tab within reach.
+    async_blind_times(hass).pending["x"] = {  # type: ignore[typeddict-item]
+        "entry_id": "gone"
+    }
+    assert async_tab_wanted(hass)
 
 
 async def test_only_administrators(

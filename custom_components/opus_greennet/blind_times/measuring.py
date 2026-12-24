@@ -151,6 +151,8 @@ class Session:
     notice: str | None = None
     detail: str | None = None
     outcome: str | None = None
+    # Somebody else changed a time meanwhile; that value was left alone.
+    changed: bool = False
     # The earlier values were put back, or could not be.
     ended: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -362,6 +364,7 @@ class BlindTimes:
             "notice": session.notice,
             "detail": session.detail,
             "outcome": session.outcome,
+            "changed": session.changed,
         }
 
     # -- steps ---------------------------------------------------------------
@@ -399,9 +402,11 @@ class BlindTimes:
         if session.on_blind:
             try:
                 await self._async_extend(session, coordinator, device)
-            except (HomeAssistantError, OSError) as err:
+            except Exception as err:
                 if session.phase is not Phase.EXTENDING:
                     return
+                if not isinstance(err, HomeAssistantError | OSError):
+                    _LOGGER.exception("Unexpected error while preparing a blind")
                 code = err.code if isinstance(err, MeasuringError) else "extend_failed"
                 await self._async_end(session, code, err)
                 return
@@ -725,7 +730,9 @@ class BlindTimes:
                 )
                 device.local_travel_times = times
                 async_store_travel_times(self.hass, entry, session.device_id, times)
-        except (HomeAssistantError, OSError) as err:
+        except Exception as err:
+            if not isinstance(err, HomeAssistantError | OSError):
+                _LOGGER.exception("Unexpected error while saving a travel time")
             if session.phase is Phase.SAVING:
                 session.detail = str(err)
                 self._ready(session, "save_failed")
@@ -827,15 +834,16 @@ class BlindTimes:
                         len(values) < len(pending["original"])
                         and session is not None
                         and _pending_key(session.entry_id, session.device_id) == key
-                        and session.notice is None
                     ):
-                        session.notice = "changed"
+                        session.changed = True
+                        session.notice = session.notice or "changed"
                 if values:
                     await coordinator.async_set_blind_times(
                         pending["device_id"], values
                     )
                 await self._async_forget(key)
             except (HomeAssistantError, OSError) as err:
+                await self._async_note_readings(pending)
                 _LOGGER.warning(
                     "The travel time of OPUS blind %s could not be put back: %s",
                     log_text(pending["device_id"]),
@@ -844,6 +852,27 @@ class BlindTimes:
                 self._raise_issue(pending)
                 return False
             return True
+
+    async def _async_note_readings(self, pending: Pending) -> None:
+        """Keep what the blind shows after a failed write as written by us.
+
+        The blind can have stored another value than it was sent. Without this
+        the next attempt would take that value for somebody else's.
+        """
+        try:
+            _, coordinator = self._loaded(pending["entry_id"])
+        except MeasuringError:
+            return
+        device = coordinator.get_device(pending["device_id"])
+        added = False
+        for name in pending["original"]:
+            now = device.setting_reading(name) if device else None
+            known = pending["written"].setdefault(name, [])
+            if isinstance(now, int | float) and not any(_same(now, v) for v in known):
+                known.append(now)
+                added = True
+        if added:
+            await self._store.async_save(self.pending)
 
     def _to_put_back(self, pending: Pending, device: EnOceanDevice) -> dict[str, float]:
         """Return the earlier values, without those somebody else has changed."""
@@ -936,14 +965,19 @@ class BlindTimes:
         ):
             return
         try:
-            async with asyncio.timeout(30):
+            # Home Assistant gives its shutdown jobs 20 seconds.
+            async with asyncio.timeout(15):
                 if session.phase is Phase.RESTORING:
                     await session.ended.wait()
                 else:
                     await self._async_end(session, "interrupted")
         except TimeoutError:
-            session.outcome = "interrupted"
+            if session.outcome is None:
+                # Not ended by another task in the meantime.
+                session.outcome = "interrupted"
             session.phase = Phase.DONE
+            session.ended.set()
+            self.async_changed()
 
     async def async_entry_removed(self, entry_id: str) -> None:
         """Forget what belongs to a removed gateway."""
