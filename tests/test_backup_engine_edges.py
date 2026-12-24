@@ -375,6 +375,33 @@ async def test_a_backup_holds_what_hangs_together_and_names_the_rest() -> None:
     assert any("Helpers are not backed up" in line for line in backup["warnings"])
 
 
+@pytest.mark.parametrize(
+    ("error", "unread"),
+    [
+        (
+            "down",
+            {f"blueprint|{kind}" for kind in ("automation", "script", "template")},
+        ),
+        ("blueprint/list: unknown_command Unknown command.", set()),
+    ],
+)
+async def test_a_list_of_blueprints_that_cannot_be_read_is_noted(
+    error: str, unread: set[str]
+) -> None:
+    """Without it they would count as deleted; without blueprints there is no gap."""
+    home: Any = _built_home()
+    home.answers["blueprint/list"] = HAError(error)
+    args = argparse.Namespace(
+        integration="opus_greennet", everything=True, skip=[], config_dir=None
+    )
+    backup = await build_backup(home, args)
+    assert backup is not None
+    assert {u for u in backup["unread"] if u.startswith("blueprint")} == unread
+    assert sum("blueprints cannot be read" in w for w in backup["warnings"]) == len(
+        unread
+    )
+
+
 async def test_a_blueprint_that_cannot_be_read_is_noted() -> None:
     """The automation is saved, and the user learns what is missing."""
     home: Any = _built_home()

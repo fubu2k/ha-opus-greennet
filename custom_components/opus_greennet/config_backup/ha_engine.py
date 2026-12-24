@@ -781,19 +781,23 @@ async def backup_dashboards(
     everything: bool,
     warnings: list[str],
     always: set[str] | None = None,
+    unread: set[str] | None = None,
     failed: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Save the dashboards that show at least one of the given entities.
 
     Dashboards named in always are kept whatever they show (the compare uses
     it for the dashboards of the saved backup). What cannot be read is added to
-    failed.
+    unread, so that it does not count as deleted, and to failed, so that an undo
+    leaves it alone.
     """
+    unread = set() if unread is None else unread
     failed = set() if failed is None else failed
     try:
         listed = await client.ws("lovelace/dashboards/list")
     except HAError as err:
         warnings.append(tr("Dashboards cannot be read: {err}", err=err))
+        unread.add("dashboard")
         failed.add("dashboards")
         return []
     candidates: list[dict[str, Any]] = list(listed)
@@ -812,6 +816,7 @@ async def backup_dashboards(
                 warnings.append(
                     tr("{label}: cannot be read ({err})", label=label, err=err)
                 )
+                unread.add(f"dashboard|{dash['url_path'] or OVERVIEW}")
             # Otherwise not saved yet: the generated default view.
             continue
         refs, _ = referenced_tokens(config)
@@ -1495,6 +1500,7 @@ async def build_backup(
         args.everything,
         [] if "dashboards" in skipped else warnings,
         getattr(args, "keep_dashboards", None),
+        unread,
         failed,
     )
 
@@ -1580,9 +1586,18 @@ async def build_backup(
         kept = {p for domain, p in keep.get("blueprints", ()) if domain == kind}
         try:
             available = await client.ws("blueprint/list", domain=kind)
-        except HAError:
+        except HAError as err:
             available = {}
             failed.add(f"blueprints {kind}")
+            if "configs" not in skipped and "unknown_command" not in str(err):
+                unread.add(f"blueprint|{kind}")
+                warnings.append(
+                    tr(
+                        "The list of {kind} blueprints cannot be read: {err}",
+                        kind=kind,
+                        err=err,
+                    )
+                )
         take_all = args.everything and "configs" not in skipped
         wanted = sorted(set(available) if take_all else used | (kept & set(available)))
         for path in wanted:
@@ -4780,6 +4795,8 @@ class Comparison:
             blueprint_name,
             blueprint_name,
             self._same_blueprint,
+            # Only their list as a whole, per kind.
+            lambda b: ("blueprint", b["domain"]),
         )
         self._diff_keyed(
             "Dashboards",
