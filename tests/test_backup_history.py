@@ -881,6 +881,20 @@ def test_a_gap_that_has_nothing_to_do_with_it_hides_nothing() -> None:
     }
 
 
+def test_what_only_shares_a_helper_with_something_unread_is_removed() -> None:
+    """The deleted automation was found by its area, not through the other one."""
+    helpers = _ha_backup()["storage_helpers"]
+    kept = _config("automation", "a", "cover.rollo", "input_text.pin")
+    unread = _config("automation", "g", "cover.rollo", "input_text.pin")
+    deleted = _config("automation", "k", "input_text.pin", target={"area_id": "bad"})
+    old = _opus_backup(kept, unread, deleted, dashboards=[], storage_helpers=helpers)
+    new = _opus_backup(
+        kept, dashboards=[], storage_helpers=helpers, unread=["automation|g"]
+    )
+    assert _names(old, new) == {("automation.k_entity", "removed")}
+    assert not any("Nur in einer" in note for note in compare_ha_backups(old, new)[1])
+
+
 def test_a_helper_that_is_still_there_is_never_called_removed() -> None:
     """Also if something that could be read has stopped using it."""
     helpers = _ha_backup()["storage_helpers"]
