@@ -78,6 +78,7 @@ def _field_name(name: str) -> str:
         "pref_disable_polling": tr("Polling disabled"),
         "sequence": tr("Actions"),
         "title": "Name",
+        "travel_times": tr("Travel times of blinds"),
         "trigger": tr("Triggers"),
         "triggers": tr("Triggers"),
         "use_blueprint": "Blueprint",
@@ -220,6 +221,9 @@ class PlainComparison(Comparison):
                 }
                 for side in (gateway, match)
             ]
+            if "travel_times" not in gateway or "travel_times" not in match:
+                # A backup from before they were saved knows nothing about them.
+                gateway.pop("travel_times", None)
             missing = {n for n in known[0] if None in (known[0][n], known[1][n])}
             for name in missing:
                 gateway.pop(name, None)
