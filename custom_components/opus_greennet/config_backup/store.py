@@ -20,11 +20,11 @@ from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from homeassistant.util import dt as dt_util
 
 from ..coordinator import mask_gateway_identifiers
-from . import gateway_engine, ha_engine, undo_home
+from . import gateway_engine, ha_engine, keys, undo_home
+from .keys import MIN_PASSWORD_LENGTH, BackupKey, password_key
 from .texts import LANGUAGE, tr
 
 type BackupKind = Literal["ha", "gateway"]
@@ -69,13 +69,14 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 PART = ".part"
 PART_SECONDS = 3600
 
-# Encrypted file: magic, salt, nonce, AES-256-GCM ciphertext with its tag. The
-# key comes from the password with scrypt (64 MiB, OWASP's N=2^16, r=8, p=2).
+# A backup made with a password of its own, as before the key pair: magic,
+# salt, nonce, AES-256-GCM ciphertext with its tag. The key comes from the
+# password with scrypt. New backups use the key pair, see ``keys``.
 MAGIC = b"OGWB-PASSWORD-1\n"
 SALT_BYTES = 16
 NONCE_BYTES = 12
 TAG_BYTES = 16
-MIN_PASSWORD_LENGTH = 12
+type Encryption = Literal["key", "password"]
 
 
 # What the engine reads without asking, per list of a Home Assistant backup.
@@ -104,19 +105,18 @@ class BackupFileError(Exception):
     """A backup file cannot be used; the text is meant for the user."""
 
 
-def _key(password: str, salt: bytes) -> bytes:
-    return Scrypt(salt=salt, length=32, n=2**16, r=8, p=2).derive(password.encode())
+def too_short() -> str:
+    """Return the text for a password that is too short."""
+    return tr(
+        "The password needs at least {min_password_length} characters.",
+        min_password_length=MIN_PASSWORD_LENGTH,
+    )
 
 
 def encrypt(data: bytes, password: str) -> bytes:
-    """Encrypt with a password; the header is authenticated as well."""
+    """Encrypt with a password of its own; the header is authenticated as well."""
     if len(password) < MIN_PASSWORD_LENGTH:
-        raise BackupFileError(
-            tr(
-                "The password needs at least {min_password_length} characters.",
-                min_password_length=MIN_PASSWORD_LENGTH,
-            )
-        )
+        raise BackupFileError(too_short())
     return sealer(password)(data)
 
 
@@ -127,7 +127,7 @@ def sealer(password: str) -> Seal:
     was encrypted with this very sealer, not the backup the password came with.
     """
     header = MAGIC + secrets.token_bytes(SALT_BYTES)
-    cipher = AESGCM(_key(password, header[len(MAGIC) :]))
+    cipher = AESGCM(password_key(password, header[len(MAGIC) :]))
 
     def seal(data: bytes) -> bytes:
         nonce = secrets.token_bytes(NONCE_BYTES)
@@ -136,7 +136,16 @@ def sealer(password: str) -> Seal:
     return seal
 
 
+def encryption(data: bytes) -> Encryption | None:
+    """Return how a file is encrypted; its first bytes are enough to tell."""
+    if data.startswith(keys.MAGIC):
+        return "key"
+    return "password" if data.startswith(MAGIC) else None
+
+
 def _is_encrypted(data: bytes) -> bool:
+    if keys.is_sealed(data):
+        return True
     return data.startswith(MAGIC) and len(data) >= (
         len(MAGIC) + SALT_BYTES + NONCE_BYTES + TAG_BYTES
     )
@@ -148,12 +157,16 @@ def decrypt(data: bytes, password: str) -> bytes:
     body = header_end + NONCE_BYTES
     if not _is_encrypted(data):
         raise BackupFileError(tr("This is not an encrypted gateway backup."))
-    header, nonce = data[:header_end], data[header_end:body]
-    key = _key(password, header[len(MAGIC) :])
     try:
+        if keys.is_sealed(data):
+            return keys.unseal(data, password)
+        header, nonce = data[:header_end], data[header_end:body]
+        key = password_key(password, header[len(MAGIC) :])
         return AESGCM(key).decrypt(nonce, data[body:], header)
-    except InvalidTag as err:
-        raise BackupFileError(tr("Wrong password, or the file is damaged.")) from err
+    except (InvalidTag, keys.WrongPasswordError) as err:
+        raise BackupFileError(
+            tr("Wrong password, or the backup is damaged or not genuine.")
+        ) from err
 
 
 def parse_ha_backup(data: bytes) -> dict[str, Any]:
@@ -232,6 +245,38 @@ def firmware_mark(firmware: str | None) -> str:
     return f"-v{firmware}" if firmware else ""
 
 
+def _relocked(key: BackupKey, current: str, new: str) -> BackupKey | None:
+    """Return the key with the new password, or nothing if it has another one.
+
+    A key that the new password opens already is returned as it is: a change
+    that was interrupted can simply be repeated.
+    """
+    try:
+        return keys.relock(key, current, new)
+    except keys.WrongPasswordError:
+        pass
+    try:
+        keys.check_key(key, new)
+    except keys.WrongPasswordError:
+        return None
+    return key
+
+
+def _write_whole(target: Path, data: bytes) -> None:
+    """Write a file completely or not at all; owner access only."""
+    part = target.with_suffix(PART)
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        part.replace(target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+
+
 def _made(backup_id: str) -> datetime:
     """Return the local time in a backup ID."""
     return datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
@@ -291,7 +336,7 @@ class BackupStore:
             target = self.path(backup_id)
             if not target.exists():
                 break
-        self._put(target, data)
+        _write_whole(target, data)
         return backup_id
 
     def replace(self, backup_id: str, data: bytes) -> None:
@@ -299,21 +344,47 @@ class BackupStore:
         target = self.path(backup_id)
         if not target.exists():
             raise BackupFileError(tr("The backup no longer exists."))
-        self._put(target, data)
+        _write_whole(target, data)
 
-    @staticmethod
-    def _put(target: Path, data: bytes) -> None:
-        part = target.with_suffix(PART)
-        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-            part.replace(target)
-        except BaseException:
-            part.unlink(missing_ok=True)
-            raise
+    def relock_all(self, current: str, new: str) -> tuple[int, int]:
+        """Give the backups that ``current`` opens the password ``new``.
+
+        Only the locked private key in each file is replaced, the backup itself
+        stays as it is. Returns how many files now have the new password and
+        how many keep another one, which this password did not open. Backups
+        with a password of their own, from before the key pair, are not counted.
+        """
+        if not self.folder.is_dir():
+            return 0, 0
+        self._remove_unfinished()
+        # One slow password check per key, not per file.
+        relocked: dict[BackupKey, BackupKey | None] = {}
+        changed = kept = 0
+        for path in sorted(self.folder.glob(f"gateway-*{SUFFIX['gateway']}")):
+            if not ID_RE.fullmatch(path.stem) or path.is_symlink():
+                continue
+            try:
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    continue
+                data = path.read_bytes()
+            except OSError:
+                # Deleted just now: the others still get the password.
+                continue
+            if not keys.is_sealed(data):
+                continue
+            key = keys.key_of(data)
+            if key not in relocked:
+                relocked[key] = _relocked(key, current, new)
+            if (fresh := relocked[key]) is None:
+                kept += 1
+            elif fresh != key:
+                # Left over from a power cut: nothing else writes this file.
+                path.with_suffix(PART).unlink(missing_ok=True)
+                _write_whole(path, keys.with_key(data, fresh))
+                changed += 1
+            else:
+                changed += 1
+        return changed, kept
 
     def _remove_unfinished(self) -> None:
         """Remove what a power cut in the middle of writing has left behind."""
@@ -331,7 +402,7 @@ class BackupStore:
         so that an old backup does not pass for a new one.
         """
         kind: BackupKind = "gateway" if _is_encrypted(data) else "ha"
-        if kind == "ha" and data.startswith(MAGIC):
+        if kind == "ha" and encryption(data) is not None:
             raise BackupFileError(tr("This is not an encrypted gateway backup."))
         found = FIRMWARE_NAME_RE.search(name) if kind == "gateway" else None
         mark = firmware_mark(found[1] if found else None)
@@ -400,7 +471,14 @@ class BackupStore:
         }
         if kind != "ha":
             version = FIRMWARE_NAME_RE.match(backup_id)
-            return {**info, "firmware": version[1] if version else None}
+            with self.path(backup_id).open("rb") as file:
+                head = file.read(max(len(MAGIC), len(keys.MAGIC)))
+            return {
+                **info,
+                "firmware": version[1] if version else None,
+                # Tells which password opens it: the one set once, or its own.
+                "encryption": encryption(head),
+            }
         try:
             backup = parse_ha_backup(self.read(backup_id))
         except BackupFileError as err:

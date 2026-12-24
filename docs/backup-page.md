@@ -216,7 +216,9 @@ its own today. Anything that tidies up later has to keep these for at least 30 d
 You can delete them yourself at any time, but then there is no undo.
 
 **Gateway.** The backup holds only the devices that were written to, with the values
-the check has read. It is encrypted with the password of the backup you wrote back.
+the check has read. Like every gateway backup it is encrypted for your keys and
+signed, so it opens with your password for gateway backups. Only while no such
+password is set, it gets the password of the backup you wrote back.
 Once the page is done, only what was really sent stays in it; if nothing was sent, it
 is removed again. An undo touches only what the page wrote: it sets back the name and the settings, removes the links the page added
 and leaves every other link alone. If one of the values was changed since, the check
@@ -293,9 +295,46 @@ because it could not be opened again.
   which is the factory password of the gateway: keep the file as safe as a password.
   The state saved before a restore is such a file too. If the restore is interrupted,
   it holds all automations, helpers and dashboards, not only those of OPUS devices.
-- `gateway-*.ogwp` holds device keys and is encrypted with a password of at
-  least 12 characters (scrypt, AES-256-GCM). The password is not stored. Without
-  it the content is lost.
+- `gateway-*.ogwp` holds device keys and is encrypted, see below.
+
+### The password for gateway backups
+
+You set one password, once, with at least 12 characters. After that a gateway
+backup needs no password; you type it to open a backup or to write one back.
+
+- Home Assistant makes a key pair. The public key, which can only encrypt, is
+  stored as it is. The private key is stored locked with your password. The
+  password itself is stored nowhere and is never logged. The keys are in
+  `.storage/opus_greennet.backup_key`, readable by the owner only.
+- **Every backup is signed.** Home Assistant also makes a key for signing and
+  signs each backup with it, without the password. When you set the password, it
+  confirms which signature is yours, and that confirmation is in every file. A
+  backup that is not signed with it, or that was changed, does not open and so
+  cannot be written back. An opened backup says that it is genuine.
+- Whoever gets the folder, or a full Home Assistant backup, has encrypted
+  backups and a locked key, and still has to guess the password. So choose one
+  that cannot be guessed and that you use nowhere else.
+- Every backup file carries what is needed to read and to check it, but not the
+  key for signing. The file and the password are enough to open it and to tell
+  that it is genuine, also on a fresh installation or after the gateway was deleted.
+- **Without the password nothing can be opened again.** Nobody can reset it. The
+  page says so when you set it and asks you to write it down first.
+- **Change the password:** the backups in the folder that the old password opens
+  get the new one, and new backups get a new key pair. Files you downloaded before
+  keep the old password. If the change stops halfway, repeat it with the same passwords.
+- **Forgot the password:** you can start over with a new one. Backups made before
+  keep the old password and stay closed without it.
+- Backups made before this, each with a password of its own, stay readable with
+  that password. The page says so when you open one.
+- The key for signing is not protected by the password, because backups are
+  signed without it. It is in Home Assistant's `.storage` folder and therefore in
+  a full Home Assistant backup. Whoever gets that can make backups that pass as
+  yours, but still cannot read one. The signature protects files that left Home
+  Assistant: on a NAS, in a download, in a mail.
+
+Methods, all from the Python library `cryptography`: HPKE (RFC 9180) with X25519,
+HKDF-SHA256 and AES-256-GCM for the backup; Ed25519 for the signature; scrypt
+(64 MiB) and AES-256-GCM for the lock of the private key. Any change to a file is noticed when it is opened.
 
 Without HTTPS the password crosses the network unencrypted between browser and
 Home Assistant; the page says so. No additional ports or firewall rules are

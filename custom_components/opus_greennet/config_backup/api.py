@@ -97,8 +97,20 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         await manager.async_delete(msg["backup_id"])
 
     async def gateway_create(_: Any, msg: dict[str, Any]) -> Any:
+        # Without a password the backup is made for the key pair.
+        password = (
+            msg["password"] if "password" in msg else await manager.async_backup_key()
+        )
         return manager.async_gateway_create(
-            msg["entry_id"], msg["password"], radio=msg["radio"]
+            msg["entry_id"], password, radio=msg["radio"]
+        )
+
+    async def key_set(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.async_key_set(msg["password"], replace=msg["replace"])
+
+    async def key_change(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_key_change(
+            msg["current_password"], msg["new_password"]
         )
 
     async def gateway_show(_: Any, msg: dict[str, Any]) -> Any:
@@ -115,8 +127,10 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         return manager.async_gateway_restore(msg["check_id"])
 
     backup_id = {vol.Required("backup_id"): str}
-    # Home Assistant masks a field named "password" in its own message log.
-    password = {vol.Required("password"): vol.All(str, vol.Length(max=1024))}
+    # Home Assistant masks the fields "password", "current_password" and
+    # "new_password" in its own message log; no other name may carry one.
+    secret = vol.All(str, vol.Length(max=1024))
+    password = {vol.Required("password"): secret}
     command("info", {}, info)
     command(
         "create",
@@ -143,10 +157,21 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         "gateway_create",
         {
             vol.Required("entry_id"): str,
-            **password,
+            vol.Optional("password"): secret,
             vol.Optional("radio", default=False): bool,
         },
         gateway_create,
+    )
+    command(
+        "key_set", {**password, vol.Optional("replace", default=False): bool}, key_set
+    )
+    command(
+        "key_change",
+        {
+            vol.Required("current_password"): secret,
+            vol.Required("new_password"): secret,
+        },
+        key_change,
     )
     command(
         "gateway_show",

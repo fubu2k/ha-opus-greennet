@@ -36,9 +36,10 @@ from ..api import (
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
-from . import gateway_engine, gateway_restore, ha_engine, undo, undo_home
+from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
 from .client import InternalClient
 from .errors import async_error_text, left_unanswered, no_answer
+from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
 from .saved_device import (
     SavedDevice,
@@ -52,7 +53,6 @@ from .saved_device import (
 )
 from .store import (
     FOLDER,
-    MIN_PASSWORD_LENGTH,
     PARTIAL,
     SAFETY,
     BackupFileError,
@@ -64,6 +64,7 @@ from .store import (
     parse_gateway_backup,
     parse_ha_backup,
     sealer,
+    too_short,
 )
 from .texts import LANGUAGE, tr
 
@@ -94,7 +95,9 @@ type GatewayCheck = tuple[
     str,  # language of the texts in the plans
     str,  # the backup
     Callable[[str], str],  # hides the IDs of the gateways
-    Seal,  # encrypts the state before writing with the password of the backup
+    # Encrypts the state before writing with the password of the backup, as
+    # long as no password for gateway backups is set: then its keys are used.
+    Seal | None,
 ]
 
 
@@ -267,6 +270,14 @@ def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
     return [tr("Still open: {reason}", reason=text) for text in plan.open.values()]
 
 
+def _not_stored() -> str:
+    """Return what to do when a password did not reach the disk completely."""
+    return tr(
+        "The password could not be stored completely. Nothing is lost: "
+        "try again with the same passwords."
+    )
+
+
 class BackupManager:
     """Everything the page can do."""
 
@@ -275,6 +286,9 @@ class BackupManager:
         self.hass = hass
         self.store = BackupStore(Path(hass.config.path(FOLDER)))
         self.open_parts = OpenParts(hass)
+        self.keys = KeyStore(hass)
+        # A new password is being given to the backups: nothing else may write.
+        self._rekeying = False
         self.job: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
         self._listeners: set[Callable[[], None]] = set()
@@ -345,6 +359,10 @@ class BackupManager:
             "backups": (backups := await self.async_executor(self.store.describe_all)),
             "open": await self.open_parts.async_all(backup["id"] for backup in backups),
             "folder": str(self.store.folder),
+            # Whether the password for gateway backups was set; never the key.
+            "key": {"created_at": self.keys.created_at}
+            if await self.keys.async_get()
+            else None,
             "min_password_length": MIN_PASSWORD_LENGTH,
             "ha_version": __version__,
         }
@@ -358,10 +376,7 @@ class BackupManager:
         work: Callable[[Say], Awaitable[JobResult]],
         backup_id: str | None = None,
     ) -> str:
-        if self.running:
-            raise JobError(
-                tr("Something is already running. Wait until it has finished.")
-            )
+        self._raise_if_busy()
         job: dict[str, Any] = {
             "id": uuid4().hex,
             "kind": kind,
@@ -380,6 +395,12 @@ class BackupManager:
         )
         self._notify_soon()
         return str(job["id"])
+
+    def _raise_if_busy(self) -> None:
+        if self.running or self._rekeying:
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
 
     async def _async_run(
         self, job: dict[str, Any], work: Callable[[Say], Awaitable[JobResult]]
@@ -733,16 +754,104 @@ class BackupManager:
 
         return self._start("restore" if apply else "check", work, backup_id)
 
-    @callback
-    def async_gateway_create(self, entry_id: str, password: str, *, radio: bool) -> str:
-        """Read the gateway and store the result encrypted with ``password``."""
+    async def _async_seal(self, own: Seal | None) -> Seal:
+        """Return what encrypts the state before writing to the gateway.
+
+        Like every new gateway backup it is made for the keys and signed, so it
+        opens with the password for gateway backups. Only while none is set, it
+        gets the password of the backup that is written back.
+        """
+        if (sealing := await self.keys.async_get()) is not None:
+            return partial(keys.seal, sealing=sealing)
+        if own is None:
+            raise JobError(tr("Please check again first."))
+        return own
+
+    # -- the password for gateway backups --------------------------------------
+
+    async def async_backup_key(self) -> SealingKey:
+        """Return what new gateway backups are encrypted for and signed with."""
+        if (key := await self.keys.async_get()) is None:
+            raise JobError(tr("Set a password for your gateway backups first."))
+        return key
+
+    async def async_key_set(self, password: str, *, replace: bool = False) -> None:
+        """Make a key pair for ``password``; only the locked key is stored.
+
+        ``replace`` is for a forgotten password: backups made before keep the
+        old one, so it is asked for explicitly.
+        """
         if len(password) < MIN_PASSWORD_LENGTH:
-            raise JobError(
-                tr(
-                    "The password needs at least {min_password_length} characters.",
-                    min_password_length=MIN_PASSWORD_LENGTH,
-                )
+            raise JobError(too_short())
+        self._raise_if_busy()
+        self._rekeying = True
+        try:
+            if await self.keys.async_get() is not None and not replace:
+                raise JobError(tr("A password is already set. Change it instead."))
+            await self.keys.async_set(
+                await self.async_executor(keys.create_key, password)
             )
+        except keys.KeyNotStoredError as err:
+            raise JobError(_not_stored()) from err
+        finally:
+            self._rekeying = False
+        _LOGGER.info("A password for gateway backups was set")
+
+    async def async_key_change(self, current: str, new: str) -> dict[str, int]:
+        """Change the password without losing a backup.
+
+        New backups get a new key pair. The backups in the folder that the old
+        password opens are given the new one. First the files, then the key: if
+        it stops halfway, the old password still works here and the change can
+        be repeated.
+        """
+        if len(new) < MIN_PASSWORD_LENGTH:
+            raise JobError(too_short())
+        self._raise_if_busy()
+        self._rekeying = True
+        try:
+            key = (await self.async_backup_key()).key
+
+            def work() -> tuple[SealingKey, int, int]:
+                try:
+                    keys.check_key(key, current)
+                except keys.WrongPasswordError as err:
+                    raise JobError(tr("The current password is wrong.")) from err
+                try:
+                    changed, kept = self.store.relock_all(current, new)
+                except OSError as err:
+                    raise JobError(_not_stored()) from err
+                return keys.create_key(new), changed, kept
+
+            fresh, changed, kept = await self.async_executor(work)
+            await self.keys.async_set(fresh)
+        except keys.KeyNotStoredError as err:
+            raise JobError(_not_stored()) from err
+        finally:
+            self._rekeying = False
+        _LOGGER.info(
+            "The password for gateway backups was changed: %s backups have the "
+            "new one, %s keep another",
+            changed,
+            kept,
+        )
+        return {"changed": changed, "kept": kept}
+
+    @callback
+    def async_gateway_create(
+        self,
+        entry_id: str,
+        password: str | SealingKey,
+        *,
+        radio: bool,
+    ) -> str:
+        """Read the gateway and store the result encrypted.
+
+        With the key of ``async_backup_key`` no password is needed. A password
+        of its own, as before the key pair, still works.
+        """
+        if isinstance(password, str) and len(password) < MIN_PASSWORD_LENGTH:
+            raise JobError(too_short())
         coordinator = self._coordinator(entry_id)
         reader: Any = _GatewayReader(self.hass, coordinator)
 
@@ -761,7 +870,9 @@ class BackupManager:
                 mark = firmware_mark(gateway_engine.firmware(backup))
                 return self.store.write(
                     "gateway",
-                    encrypt(data, password),
+                    encrypt(data, password)
+                    if isinstance(password, str)
+                    else keys.seal(data, password),
                     mark=mark + (PARTIAL if partial else ""),
                 )
 
@@ -815,14 +926,17 @@ class BackupManager:
         if not devices:
             raise JobError(tr("Select at least one device."))
 
-        def load() -> tuple[dict[str, Any], dict[str, SavedDevice], Seal]:
+        def load(
+            own: bool,
+        ) -> tuple[dict[str, Any], dict[str, SavedDevice], Seal | None]:
             backup = parse_gateway_backup(self.store.read(backup_id), password)
             read = undo.undo_devices if undo.is_undo(backup) else saved_devices
-            return backup, read(backup), sealer(password)
+            return backup, read(backup), sealer(password) if own else None
 
         async def work(say: Say) -> JobResult:
             self._gateway_check = None
-            backup, saved, seal = await self.async_executor(load)
+            own = await self.keys.async_get() is None
+            backup, saved, seal = await self.async_executor(load, own)
             source = source_eurid(backup)
             mask = self._mask(coordinator, source)
             present = await self._async_gateway_call(
@@ -914,11 +1028,13 @@ class BackupManager:
             changed = [plan for _, plan in planned if plan.changes]
             undo_id = None
             before: dict[str, Any] = {}
+            # Used twice: before the first write, and for what was really sent.
+            seal_state = await self._async_seal(seal) if changed else bytes
             if changed:
                 before = undo.document(coordinator, changed, backup_id)
                 mark = firmware_mark(gateway_engine.firmware(before))
                 undo_id = await self._async_keep(
-                    say, "gateway", before, mark=mark, seal=seal
+                    say, "gateway", before, mark=mark, seal=seal_state
                 )
             results = []
             try:
@@ -944,7 +1060,7 @@ class BackupManager:
                 # was never sent.
                 if undo_id:
                     undo_id = await asyncio.shield(
-                        self._async_settle(undo_id, before, changed, seal, say)
+                        self._async_settle(undo_id, before, changed, seal_state, say)
                     )
             return {"devices": results, "missing": missing, "undo_id": undo_id}
 
@@ -1121,12 +1237,13 @@ class BackupManager:
         Device keys stay out: only a fixed set of fields leaves this method.
         """
 
-        def read() -> tuple[dict[str, Any], str | None]:
-            backup = parse_gateway_backup(self.store.read(backup_id), password)
-            return backup, source_eurid(backup)
+        def read() -> tuple[dict[str, Any], str | None, bool]:
+            data = self.store.read(backup_id)
+            backup = parse_gateway_backup(data, password)
+            return backup, source_eurid(backup), keys.is_sealed(data)
 
         # First the password: a gateway that is off takes a while to find out.
-        backup, eurid = await self.async_executor(read)
+        backup, eurid, signed = await self.async_executor(read)
         source = self._entry_of(eurid)
         asked = entry_id or source
         present = {asked: await self._async_present(asked)} if asked else {}
@@ -1177,6 +1294,8 @@ class BackupManager:
                 "source": source,
                 "firmware": gateway_engine.firmware(backup),
                 "partial": bool(backup.get("interrupted")),
+                # It opened, so its signature is the one the password confirmed.
+                "signed": signed,
                 "undo": undo.is_undo(backup),
             }
 
@@ -1188,7 +1307,8 @@ class BackupManager:
 
     async def async_delete(self, backup_id: str) -> None:
         """Delete one backup file."""
-        if self.running:
+        # While the password changes as well: the file would be written again.
+        if self.running or self._rekeying:
             raise JobError(tr("Nothing can be deleted while a job is running."))
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
@@ -1197,6 +1317,11 @@ class BackupManager:
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""
+        if self._rekeying:
+            # It would keep the old password without being counted.
+            raise BackupFileError(
+                tr("Something is already running. Wait until it has finished.")
+            )
         return await self.async_executor(self.store.import_file, data, name)
 
 
