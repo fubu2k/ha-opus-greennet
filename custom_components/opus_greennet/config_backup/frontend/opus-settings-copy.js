@@ -91,6 +91,41 @@ export const GERMAN = {
 
 const KINDS = ["copy_read", "copy_check", "copy_restore"];
 
+/** Fields for the value of one setting; ``optional`` adds a mark to keep it or not. */
+export function settingEditor({ el, t }, setting, optional = true) {
+  const { name, raw, range, values, unit } = setting;
+  const keep = el("input", { type: "checkbox", checked: true });
+  keep.setAttribute("aria-label", t("Keep {name}", { name }));
+  const index = values.findIndex((entry) => entry.value === raw);
+  const list = values.length > 0 && el("select", { onchange: () => show() },
+    ...values.map((entry, number) => el("option", { value: String(number), selected: number === index }, entry.text)),
+    (range || index < 0) && el("option", { value: "", selected: index < 0 }, range ? t("Number") : setting.value));
+  const number = range && el("input", { type: "number", min: String(range.min), max: String(range.max),
+    step: String(range.step || "any"), value: typeof raw === "number" ? String(raw) : "" });
+  if (list) list.setAttribute("aria-label", name);
+  if (number) number.setAttribute("aria-label", list ? t("Number for {name}", { name }) : name);
+  const box = number && el("span", { className: "row", style: "flex-wrap: nowrap" }, number, unit && el("span", { className: "muted" }, unit));
+  const show = () => {
+    if (box) box.hidden = Boolean(list && list.value !== "");
+    for (const field of [list, number]) if (field) field.disabled = !keep.checked;
+  };
+  keep.addEventListener("change", show);
+  show();
+  const read = () => {
+    if (list && list.value !== "") return values[Number(list.value)].value;
+    if (!number) return raw;
+    const value = number.valueAsNumber;
+    if (Number.isNaN(value) || value < range.min || value > range.max) {
+      throw new Error(t("{name}: enter a number from {min} to {max}.", { name, min: range.min, max: range.max }));
+    }
+    return value;
+  };
+  const node = el("div", { className: "stack", style: "gap: 8px; padding: 8px 0" },
+    el(optional ? "label" : "div", { className: "head", style: optional ? "cursor: pointer" : "" }, optional && keep, el("span", { className: "tight" }, el("span", {}, name),
+      !list && !number && el("span", { className: "muted" }, setting.value))), list, box);
+  return { key: setting.key, keep, read, node };
+}
+
 export class SettingsCopyView {
   /** ``kit`` holds the building blocks of the page: el, t, count, badge and title. */
   constructor(page, kit) {
@@ -136,7 +171,7 @@ export class SettingsCopyView {
   /** The job of this view that is still to be shown. */
   get _job() {
     const job = this._page._job;
-    return job && KINDS.includes(job.kind) && job.id !== this._page._closedJob ? job : null;
+    return job && !job.setup && KINDS.includes(job.kind) && job.id !== this._page._closedJob ? job : null;
   }
 
   /** Take over what a finished job has read; also after the page was loaded again. */
@@ -468,49 +503,13 @@ export class SettingsCopyView {
     name.focus();
   }
 
-  /** One setting of a template: keep it or not, and its value. */
-  _editor(setting) {
-    const { el, t } = this._kit;
-    const { name, raw, range, values, unit } = setting;
-    const keep = el("input", { type: "checkbox", checked: true });
-    keep.setAttribute("aria-label", t("Keep {name}", { name }));
-    const index = values.findIndex((entry) => entry.value === raw);
-    const list = values.length > 0 && el("select", { onchange: () => show() },
-      ...values.map((entry, number) => el("option", { value: String(number), selected: number === index }, entry.text)),
-      (range || index < 0) && el("option", { value: "", selected: index < 0 }, range ? t("Number") : setting.value));
-    const number = range && el("input", { type: "number", min: String(range.min), max: String(range.max),
-      step: String(range.step || "any"), value: typeof raw === "number" ? String(raw) : "" });
-    if (list) list.setAttribute("aria-label", name);
-    if (number) number.setAttribute("aria-label", list ? t("Number for {name}", { name }) : name);
-    const box = number && el("span", { className: "row", style: "flex-wrap: nowrap" }, number, unit && el("span", { className: "muted" }, unit));
-    const show = () => {
-      if (box) box.hidden = Boolean(list && list.value !== "");
-      for (const field of [list, number]) if (field) field.disabled = !keep.checked;
-    };
-    keep.addEventListener("change", show);
-    show();
-    const read = () => {
-      if (list && list.value !== "") return values[Number(list.value)].value;
-      if (!number) return raw;
-      const value = number.valueAsNumber;
-      if (Number.isNaN(value) || value < range.min || value > range.max) {
-        throw new Error(t("{name}: enter a number from {min} to {max}.", { name, min: range.min, max: range.max }));
-      }
-      return value;
-    };
-    const node = el("div", { className: "stack", style: "gap: 8px; padding: 8px 0" },
-      el("label", { className: "head", style: "cursor: pointer" }, keep, el("span", { className: "tight" }, el("span", {}, name),
-        !list && !number && el("span", { className: "muted" }, setting.value))), list, box);
-    return { key: setting.key, keep, read, node };
-  }
-
   _change(template) {
     const { el, t } = this._kit;
     const page = this._page;
     return page._run(async () => {
       const opened = await page._ws("template_open", { template_id: template.id });
       const [name, label] = this._nameField(opened.name);
-      const editors = opened.settings.map((setting) => this._editor(setting));
+      const editors = opened.settings.map((setting) => settingEditor(this._kit, setting));
       const warn = opened.settings.some((setting) => setting.measured);
       this._dialog(t("Change template"), [
         el("p", {}, t("This only changes the template. Nothing is written to a device.")),
