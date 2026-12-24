@@ -1,0 +1,311 @@
+"""The emergency sheet: what to know about each actuator when all else is gone.
+
+It is made for paper. So it names no device key, no password and, of a gateway's
+ID, which is its factory password, the last four characters only. Settings and link
+details are printed only if they are listed here; anything else is left out. The
+sheet is built from an opened backup for one answer and is never stored.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Collection, Mapping
+from typing import Any
+
+from ..const import D2_01_CHANNEL_COUNTS, EEP_MAPPINGS
+from .gateway_engine import Places, as_object, firmware, stored_notes
+from .saved_device import (
+    PARAMETER_NAMES,
+    SENDER_EEPS,
+    Link,
+    SavedDevice,
+    device_labels,
+    link_parameters,
+    parameter_name,
+    saved_devices,
+    source_eurid,
+    value_text,
+)
+from .texts import LANGUAGE, tr, when_text
+
+# Beside PARAMETER_NAMES; a dimmer has one ramp for each rocker.
+RAMP = "rampingTime"
+HEATING_EEPS = ("A5-20-", "D1-4B-0", "D2-34-", "D2-35-")
+ID_LENGTH = 8
+# A short serial number would also be found in the middle of other texts.
+MIN_SECRET = 6
+DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
+
+
+def gateway_secrets(backup: Mapping[str, Any]) -> list[str]:
+    """Return what identifies the gateway of a backup and must not be printed."""
+    info = as_object(as_object(backup.get("system_info")).get("systemInfo"))
+    serial = str(info.get("serialNumber") or "").strip()
+    # A text such as "unknown" is no serial number.
+    found = (source_eurid(backup), serial if re.search(r"\d", serial) else None)
+    return [value for value in found if value and len(value) >= MIN_SECRET]
+
+
+def masked_texts(value: Any, mask: Callable[[str], str]) -> Any:
+    """Return the sheet with every text masked; the names of its parts stay."""
+    if isinstance(value, dict):
+        return {key: masked_texts(item, mask) for key, item in value.items()}
+    if isinstance(value, list):
+        return [masked_texts(item, mask) for item in value]
+    return mask(value)
+
+
+def file_name(created: object, gateway: str, kind: str, secrets: list[str]) -> str:
+    """Return the name for a file, without its ending: date, gateway and kind.
+
+    The day is that of the backup. The title of a gateway can hold its whole ID, of
+    which only the last four characters stay.
+    """
+    for secret in filter(None, secrets):
+        gateway = re.sub(
+            re.escape(secret), lambda found: found[0][-4:], gateway, flags=re.IGNORECASE
+        )
+    # Letters, digits and "_" are allowed on every system.
+    gateway = re.sub(r"[\W_]+", "-", gateway).strip("-")[:60].strip("-")
+    day = DAY_RE.match(when_text(created))
+    return "_".join(filter(None, (day and day[0], gateway or "Gateway", kind)))
+
+
+def id_ending(identifier: str | None) -> str:
+    """Return the last four characters of an ID, nothing of a shorter one."""
+    if identifier is None or len(identifier) < ID_LENGTH:
+        return tr("unknown")
+    return f"…{identifier[-4:]}"
+
+
+def type_text(eep: str | None) -> str:
+    """Name the kind of a device, with its profile."""
+    if eep is None:
+        return tr("unknown")
+    kind = EEP_MAPPINGS.get(eep, ("", ""))[0]
+    if eep.startswith(HEATING_EEPS):
+        name = tr("Heating")
+    elif eep in D2_01_CHANNEL_COUNTS:
+        name = tr("Switch, {count} channels", count=D2_01_CHANNEL_COUNTS[eep])
+    elif kind == "switch":
+        name = tr("Switch")
+    elif kind == "light":
+        name = tr("Light or dimmer")
+    elif kind == "cover":
+        name = tr("Blind or shutter")
+    elif kind == "event":
+        name = tr("Wireless button")
+    elif kind:
+        name = tr("Sensor")
+    else:
+        return eep
+    return f"{name} ({eep})"
+
+
+def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
+    """Return names and values of the settings, and how many are not on the sheet."""
+    shown, left = [], 0
+    for key, value in device.parameters.items():
+        base = key.partition("#")[0]
+        if base in PARAMETER_NAMES or base.startswith(RAMP):
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            unit = f" {device.units[key]}" if key in device.units else ""
+            shown.append([parameter_name(key), f"{value_text(value)}{unit}"])
+        elif base != "lastVerticalMovementTime":
+            left += 1
+    if device.repeater:
+        shown.append([tr("Repeater"), str(device.repeater)])
+    return shown, tr("{count} more only in the backup", count=left) if left else ""
+
+
+def settings_text(device: SavedDevice) -> str:
+    """Return the settings in one text."""
+    shown, more = settings_parts(device)
+    texts = [f"{name}: {value}" for name, value in shown]
+    return " · ".join([*texts, more] if more else texts)
+
+
+def link_text(
+    link: Link,
+    side: str,
+    labels: Mapping[str, str],
+    gateways: Collection[str],
+) -> str:
+    """Name the linked device and what the link does."""
+    linked = link["deviceId"].upper()
+    label = labels.get(linked)
+    if linked in gateways:
+        name = tr("another gateway ({ending})", ending=id_ending(linked))
+    elif label:
+        name = f"{label}, {linked}"
+    elif side == "outbound" or not str(link.get("eep")).startswith(SENDER_EEPS):
+        name = tr("unknown device ({ending})", ending=id_ending(linked))
+    else:
+        name = linked
+    parameters = link_parameters(link)
+    details = []
+    if (channel := link.get("channel", parameters.get("channel"))) is not None:
+        details.append(tr("channel {channel}", channel=channel))
+    if (rocker := parameters.get("rocker")) is not None:
+        details.append(tr("rocker {value}", value=rocker))
+    for key, text in (
+        ("centralOn", tr("central on")),
+        ("centralOff", tr("central off")),
+        ("illuminationThreshold", tr("brightness")),
+        ("smartMotionSensor", tr("motion sensor")),
+    ):
+        if value_text(parameters.pop(key, None)).lower() == "true":
+            details.append(text)
+    left = [
+        value
+        for key, value in parameters.items()
+        if key not in ("channel", "rocker")
+        and value_text(value).lower() not in ("false", "none")
+    ]
+    if left:
+        details.append(tr("{count} more only in the backup", count=len(left)))
+    return f"{name} ({', '.join(details)})" if details else name
+
+
+def name_and_room(device: SavedDevice, places: Places) -> tuple[str, str]:
+    """Return name and room as on the gateway, else as in Home Assistant."""
+    here, area = places.get(device.device_id, (None, None))
+    return device.name or here or device.device_id, device.location or area or ""
+
+
+def natural_key(text: str) -> list[tuple[int, int, str]]:
+    """Return a key that sorts "Blind 2" before "Blind 10"."""
+    return [
+        (0, int(part), "") if part.isdecimal() else (1, 0, part)
+        for part in re.split(r"(\d{1,18})", text.casefold())
+        if part
+    ]
+
+
+def _steps() -> list[str]:
+    """Return what to do after everything has failed, in this order."""
+    return [
+        tr(
+            "Check power, network and gateway. Wall switches and linked wireless "
+            "buttons usually work even without gateway and Home Assistant."
+        ),
+        tr(
+            "If Home Assistant is gone, install it again and restore its full "
+            "backup. If the gateway is missing there, add it under Settings > "
+            "Devices & services."
+        ),
+        tr(
+            "Look which devices the gateway still knows. If all are there, go on "
+            "with the last step."
+        ),
+        tr(
+            "Turn on write access: Settings > Devices & services > Opus GreenNet "
+            "Bridge > Configure."
+        ),
+        tr(
+            "Learn in what is missing, room by room: at the gateway in Home "
+            "Assistant press “Start learn mode”, then press the learn button on the "
+            "device. Tick it off on this sheet."
+        ),
+        tr(
+            "Open the page “Opus GreenNet Bridge” and there the gateway backup "
+            "(opus-gateway-….ogwp, upload it if it is not listed). Select the "
+            "devices, check, write back. This brings back names, settings and links."
+        ),
+        tr(
+            "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
+            "calendars anew, and everything the page names as open. A replacement "
+            "device has another ID: set its values by hand as well."
+        ),
+        tr(
+            "Last, check the Home Assistant backup on the same page and restore it. "
+            "This brings back areas, helpers, automations and dashboards."
+        ),
+    ]
+
+
+def emergency_sheet(
+    backup: Mapping[str, Any], places: Places, gateways: Collection[str]
+) -> dict[str, Any]:
+    """Return the texts of the sheet, in the language of the request.
+
+    ``gateways`` are the IDs of the gateways that are set up here, in upper case.
+    """
+    found = saved_devices(backup)
+    labels = device_labels(found, places)
+    notes = stored_notes(backup)
+    rooms: dict[str, list[dict[str, Any]]] = {}
+    others = []
+    for key, device in found.items():
+        here = places.get(key, (None, None))[0]
+        name, room = name_and_room(device, places)
+        entry: dict[str, Any] = {
+            "name": name,
+            "type": type_text(device.eep),
+            "id": key,
+        }
+        if not device.actuator:
+            others.append({**entry, "room": room, "settings": settings_text(device)})
+            continue
+        entry["values"], entry["more"] = settings_parts(device)
+        lines = []
+        for side, title in (
+            ("inbound", tr("Switched by")),
+            ("outbound", tr("Reports to")),
+        ):
+            texts = [
+                link_text(link, side, labels, gateways) for link in device.links[side]
+            ]
+            lines.append((title, "; ".join(texts)))
+        if here and here.strip() != name:
+            lines.insert(0, (tr("In Home Assistant"), here))
+        lines.append((tr("Note"), " ".join(notes.get(key, []))))
+        entry["lines"] = [[title, text] for title, text in lines if text]
+        rooms.setdefault(room, []).append(entry)
+    for devices in rooms.values():
+        devices.sort(key=lambda entry: natural_key(entry["name"]))
+    others.sort(
+        key=lambda entry: (natural_key(entry["room"]), natural_key(entry["name"]))
+    )
+    created = when_text(backup.get("created"))
+    warnings = []
+    if backup.get("interrupted"):
+        warnings.append(
+            tr("This backup is incomplete: the gateway stopped answering meanwhile.")
+        )
+    if not backup.get("radio"):
+        warnings.append(
+            tr(
+                "The values are what the gateway had stored. They were not read from "
+                "the actuators by radio."
+            )
+        )
+    return {
+        "language": LANGUAGE.get(),
+        "title": tr("Emergency sheet for OPUS actuators"),
+        "page_line": tr("Emergency sheet, backup of {date}", date=created),
+        "facts": [
+            [tr("Backup of"), created],
+            [tr("Gateway firmware"), firmware(backup) or tr("unknown")],
+            [tr("Gateway ID"), id_ending(source_eurid(backup))],
+            [tr("Actuators"), str(sum(map(len, rooms.values())))],
+        ],
+        "warnings": warnings,
+        "steps_title": tr("After a total failure, in this order"),
+        "steps": _steps(),
+        "blanks": [
+            tr("The backup file is here:"),
+            tr("The password of the backup is kept here (do not write it down here):"),
+        ],
+        "rooms_title": tr("Actuators by room"),
+        "rooms": [
+            {"name": room or tr("Without room"), "devices": rooms[room]}
+            # Those without a room come last.
+            for room in sorted(rooms, key=lambda room: (not room, natural_key(room)))
+        ],
+        "others_title": tr("Buttons, sensors and other devices"),
+        "others_columns": [tr("Name"), tr("Room"), tr("Type"), tr("Device ID")],
+        "others": others,
+        "footer": tr("This sheet holds no keys and no passwords."),
+    }
