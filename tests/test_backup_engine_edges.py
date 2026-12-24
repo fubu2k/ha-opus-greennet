@@ -2293,3 +2293,14 @@ async def test_the_present_gateway_keeps_its_travel_times_without_overwrite() ->
     assert home.times is None
     await _set_times(home, saved, overwrite=True)
     assert home.times == TIMES
+
+
+async def test_a_gateway_that_is_not_loaded_is_not_loaded_for_travel_times() -> None:
+    """It reads them anyway when it is set up."""
+    home = _Home()
+    restorer = _restorer(home, {})
+    target = {**GATEWAY, "state": "setup_retry"}
+    await restorer.set_travel_times(target, {}, TIMES, "Gateway")
+    await restorer.load_gateways()
+    assert home.times == TIMES
+    assert not home.sent and not restorer.report.manual
