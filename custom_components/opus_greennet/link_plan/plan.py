@@ -14,10 +14,14 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 
 from ..const import (
     CONF_EAG_ID,
     DOMAIN,
+    ISSUE_DATA_CONFIG_ENTRY_ID,
+    ISSUE_DATA_DEVICE_ID,
+    ISSUE_NEW_DEVICE,
     LINKABLE_ENTITY_TYPES,
     ROCKER_EEP_PREFIXES,
     SIGNAL_GOOD_DBM,
@@ -26,6 +30,12 @@ from ..const import (
 from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice, LinkedDevice
 from ..protocol import parse_last_seen
+from ..system_check.checks import (
+    WEAK_ACTUATOR_DBM,
+    gateway_addresses,
+    is_actuator,
+    usable_dbm,
+)
 
 # Heating zones are actuators too, but the gateway may keep no table for them.
 ACTUATOR_TYPES = LINKABLE_ENTITY_TYPES | {"climate"}
@@ -34,36 +44,22 @@ ROCKERS = {"A0AI": "A", "B0BI": "B", "C0CI": "C", "D0DI": "D", "all": "all"}
 ROLES = ("centralOn", "centralOff", "illuminationThreshold", "smartMotionSensor")
 # Addresses that name no single device: an empty entry and the broadcast.
 NO_DEVICE = frozenset({"00000000", "FFFFFFFF"})
-# Profiles only wall switches and sensors announce. An unknown address with
-# another profile may be another gateway, whose EURID is its factory password.
+# Profiles of wall switches and sensors.
 SENDER_EEP_PREFIXES = ("F6-", "D5-", "A5-")
-GATEWAY_EEP_PREFIX = "A5-38-"
+# An unknown address may be another gateway's, whose EURID is its factory
+# password. Whatever its profile, only its end is passed on.
 SHOWN_ID_CHARS = 4
 # Values of parameters the page has no words for that mean "not used".
-# On one installation every failed radio read came from the switches and blinds
-# received with -82 dBm or weaker on average. Everything else is weak where the
-# signal quality sensor says "poor".
-WEAK_ACTUATOR_DBM = -82
 UNUSED_VALUES = frozenset({"", "0", "false"})
 
 
-def _is_sender(eep: str) -> bool:
-    """Return whether only wall switches and sensors announce this profile."""
-    return eep.startswith(SENDER_EEP_PREFIXES) and not eep.startswith(
-        GATEWAY_EEP_PREFIX
-    )
-
-
 def _reception(device: EnOceanDevice) -> tuple[int | None, str | None]:
-    """Return the signal strength and how to rate it."""
-    dbm = device.dbm
-    # Zero stands for no measurement, never for a strong signal.
-    if dbm is None or dbm >= 0:
+    """Return the signal strength and how to rate it, like the system check."""
+    if (dbm := usable_dbm(device)) is None:
         return None, None
     if dbm > SIGNAL_GOOD_DBM:
         return dbm, "good"
-    actuator = _kind(device) in LINKABLE_ENTITY_TYPES
-    weak = dbm <= WEAK_ACTUATOR_DBM if actuator else dbm < SIGNAL_POOR_DBM
+    weak = dbm <= WEAK_ACTUATOR_DBM if is_actuator(device) else dbm < SIGNAL_POOR_DBM
     return dbm, "weak" if weak else "close"
 
 
@@ -138,7 +134,17 @@ class _GatewayPlan:
         }
         self._nodes: dict[str, dict[str, Any]] = {}
         self._links: list[dict[str, Any]] = []
-        self._maybe_gateways: set[str] = set()
+        # Found by the gateway; Home Assistant offers to add them under Repairs.
+        self._waiting = {
+            str(issue.data[ISSUE_DATA_DEVICE_ID]).casefold(): (
+                issue.translation_placeholders or {}
+            ).get("name")
+            for issue in ir.async_get(hass).issues.values()
+            if issue.domain == DOMAIN
+            and issue.translation_key == ISSUE_NEW_DEVICE
+            and issue.data
+            and issue.data.get(ISSUE_DATA_CONFIG_ENTRY_ID) == entry.entry_id
+        }
         self._by_id = {key.casefold(): key for key in coordinator.devices}
 
     def build(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -146,14 +152,6 @@ class _GatewayPlan:
         devices = self._coordinator.devices
         for device in devices.values():
             self._add_known(device)
-        # One doubtful entry is enough, whatever the others say.
-        self._maybe_gateways = {
-            linked.device_id.casefold()
-            for device in devices.values()
-            for side in ("inbound", "outbound")
-            for linked in self._linked(device, side)
-            if side == "outbound" or not _is_sender(linked.eep)
-        }
         inbound: set[tuple[str, str]] = set()
         for device in devices.values():
             for linked in self._linked(device, "inbound"):
@@ -178,7 +176,7 @@ class _GatewayPlan:
             return
         for linked in getattr(device.link_tables, side):
             if (
-                linked.device_id.casefold() not in self._gateway_ids
+                linked.device_id.upper() not in self._gateway_ids
                 and linked.device_id.upper() not in NO_DEVICE
             ):
                 yield linked
@@ -211,7 +209,7 @@ class _GatewayPlan:
             ),
             "channels": device.channel_count,
             "tables_known": tables is not None,
-            "tables_expected": kind in LINKABLE_ENTITY_TYPES,
+            "tables_expected": is_actuator(device),
             "tables_read_at": (
                 tables.read_at.isoformat()
                 if tables is not None and tables.read_at is not None
@@ -227,26 +225,30 @@ class _GatewayPlan:
         folded = linked.device_id.casefold()
         if (key := self._by_id.get(folded)) is not None:
             return key
-        # The page never gets the full address of a device that may be a
-        # gateway, so the key of an unknown device is only a number.
+        # The page never gets the full address, so the key is only a number.
         key = f"unknown-{len(self._nodes)}"
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
+        if name:
+            # Still registered in Home Assistant: it was there once.
+            state = "deleted"
+        elif folded in self._waiting:
+            state, name = "waiting", self._waiting[folded]
+        else:
+            # An unknown receiver can be a second gateway or a service tool, so
+            # it is no sign of a problem. Whatever is also listened to is there
+            # already, from the inbound tables.
+            state = "receiver" if reported_to else "unknown"
         self._nodes[key] = {
             "key": key,
             "id": (
-                linked.device_id
-                if name
-                else f"…{linked.device_id[-SHOWN_ID_CHARS:]}"
-                if folded in self._maybe_gateways
-                else linked.device_id
+                linked.device_id if name else f"…{linked.device_id[-SHOWN_ID_CHARS:]}"
             ),
             "name": name,
             "area": area,
             "kind": "unknown" if reported_to else _sender_kind(linked.eep),
-            "actuator": reported_to,
-            # Still registered in Home Assistant: it was there once.
-            "state": "deleted" if name else "unknown",
+            "actuator": reported_to and state != "receiver",
+            "state": state,
             "channels": 1,
             "tables_known": False,
             "tables_expected": False,
@@ -275,7 +277,16 @@ def async_build_plan(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Return the link plan of every gateway that is set up."""
     known = hass.config_entries.async_entries(DOMAIN, include_ignore=False)
     # A disabled gateway is not shown, but its address stays a secret.
-    gateway_ids = frozenset(entry.data[CONF_EAG_ID].casefold() for entry in known)
+    gateway_ids = frozenset(
+        address
+        for entry in known
+        for address in gateway_addresses(
+            entry.data[CONF_EAG_ID],
+            entry.runtime_data.coordinator.gateway_info.get("baseId")
+            if entry.state is ConfigEntryState.LOADED
+            else None,
+        )
+    )
     entries = [entry for entry in known if entry.disabled_by is None]
     plans: list[dict[str, Any]] = []
     for entry in entries:

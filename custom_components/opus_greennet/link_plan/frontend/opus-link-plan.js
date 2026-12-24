@@ -67,6 +67,9 @@ const GERMAN = {
   "Unknown device": "Unbekanntes Gerät",
   "Not known to this gateway": "Diesem Gateway nicht bekannt",
   "Deleted on the gateway": "Am Gateway gelöscht",
+  "Found by the gateway, not added yet": "Vom Gateway gefunden, noch nicht hinzugefügt",
+  "This can be a second gateway or a service tool.": "Das kann ein zweites Gateway oder ein Servicegerät sein.",
+  "You can add this device under Settings, Repairs.": "Du kannst das Gerät unter Einstellungen, Reparaturen hinzufügen.",
   "Links unknown": "Verknüpfungen unbekannt",
   "No direct link": "Keine direkte Verknüpfung",
   "Controlled by no other device": "Wird von keinem anderen Gerät geschaltet",
@@ -423,18 +426,17 @@ function ago(value) {
 const compare = (a, b) => a.localeCompare(b, language, { numeric: true, sensitivity: "base" });
 const fold = (text) => text.toLocaleLowerCase(language);
 
-/**
- * An unknown address could be that of a gateway, which is its password. So only
- * the details show it in full, not the plan and pictures of it.
- */
-const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.state === "unknown" ? `…${device.id.slice(-4)}` : device.id}`;
-const isOdd = (device) => device.state !== "known";
+const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.id}`;
+/** In the device list of the gateway. */
+const isListed = (device) => device.state === "known";
+/** A link to such a device needs a look; others may have a good reason. */
+const isOdd = (device) => device.state === "unknown" || device.state === "deleted";
 const lacksLinks = (device) => device.actuator && device.state === "known" && !device.tables_known;
 /** Heating zones often have no table, so a missing one is no problem there. */
 const missesLinks = (device) => device.tables_expected && lacksLinks(device);
 const roomOf = (device) => {
   if (device.area) return `area:${device.area}`;
-  return device.state === "unknown" ? UNKNOWN_ROOM : NO_ROOM;
+  return device.state === "unknown" || device.state === "receiver" ? UNKNOWN_ROOM : NO_ROOM;
 };
 const roomName = (room) => {
   if (room === NO_ROOM) return t("Without room");
@@ -570,7 +572,7 @@ class OpusLinkPlan extends HTMLElement {
       if (request !== this._request) return;
       // While waiting for a gateway the others stay as they are: something is
       // heard all the time, and drawing again would close what is open.
-      const state = (list) => JSON.stringify(waiting ? list?.map(({ entry_id, loaded }) => [entry_id, loaded]) : list);
+      const state = (list) => JSON.stringify(waiting && !this._restarted ? list?.map(({ entry_id, loaded }) => [entry_id, loaded]) : list);
       const same = !this._failed && state(gateways) === state(this._gateways);
       if (gateways.some((gateway) => !gateway.loaded)) this._retry();
       if (same) { this._age(); return; }
@@ -579,11 +581,13 @@ class OpusLinkPlan extends HTMLElement {
         this._selected = gateways.flatMap((gateway) => (gateway.entry_id === this._entry ? gateway.links : []))
           .find((item) => JSON.stringify(item) === link) || null;
       }
+      this._restarted = false;
       this._gateways = gateways;
       this._failed = false;
     } catch (error) {
       if (request !== this._request) return;
-      // Meanwhile a plan that is already shown stays.
+      // Meanwhile a plan that is already shown stays, but it may be outdated.
+      this._restarted = true;
       if (error?.code === "unknown_command" && this._retry()) return;
       this._failed = true;
     }
@@ -762,7 +766,7 @@ class OpusLinkPlan extends HTMLElement {
     const signal = this._view === "signal";
     const filtered = Boolean(query || this._room || this._problems);
     const fits = (device) => {
-      if (signal && isOdd(device)) return false;
+      if (signal && !isListed(device)) return false;
       if (this._room && roomOf(device) !== this._room) return false;
       if (!signal && this._problems && !this._needsLook(device)) return false;
       if (query && !fold([nameOf(device), roomName(roomOf(device)), device.id, t(KINDS[device.kind][0])].join("\n")).includes(query)) {
@@ -915,7 +919,7 @@ class OpusLinkPlan extends HTMLElement {
   /** Devices the tree has no place for: nothing controls or uses them. */
   _rest(devices) {
     const links = this._gateway.links;
-    const controlled = new Set(links.map((link) => link.target));
+    const controlled = new Set(links.filter((link) => link.direction === "listens").map((link) => link.target));
     const section = (title, own) => own.length > 0 && el("section", { className: "rest" }, el("h2", {}, title),
       el("div", { className: "tiles" }, ...own.sort((a, b) => compareRooms(roomOf(a), roomOf(b)) || compare(nameOf(a), nameOf(b)))
         .map((device) => this._node(device, [device.area, this._stateAsTarget(device)]))));
@@ -1004,7 +1008,8 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   _state(device) {
-    if (device.state === "unknown") return t("Not known to this gateway");
+    if (device.state === "waiting") return t("Found by the gateway, not added yet");
+    if (device.state === "unknown" || device.state === "receiver") return t("Not known to this gateway");
     if (device.state === "deleted") return t("Deleted on the gateway");
     if (lacksLinks(device)) return t("Links unknown");
     return this._linked.has(device.key) ? null : t("No direct link");
@@ -1012,7 +1017,7 @@ class OpusLinkPlan extends HTMLElement {
 
   /** An actuator that only reports to others is not controlled by them. */
   _stateAsTarget(device) {
-    const controlled = this._gateway.links.some((link) => link.target === device.key);
+    const controlled = this._gateway.links.some((link) => link.target === device.key && link.direction === "listens");
     return this._state(device) || (controlled || !device.actuator ? null : t("Controlled by no other device"));
   }
 
@@ -1140,6 +1145,8 @@ class OpusLinkPlan extends HTMLElement {
         el("p", { className: "muted" }, facts.filter(Boolean).join(" · "))), close),
       state && el("p", {}, state),
       device.state === "unknown" && el("p", {}, t("This device may have been deleted, or it was never added to this gateway.")),
+      device.state === "receiver" && el("p", {}, t("This can be a second gateway or a service tool.")),
+      device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),
       ...parts,
     ].filter(Boolean);

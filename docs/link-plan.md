@@ -59,10 +59,12 @@ A dashed frame and line mark a link to a device the gateway does not list. It ma
 have been deleted, or it was never added to this gateway. If Home Assistant still
 knows the device, its name is shown and it is marked as deleted.
 
+Two cases need no look and are not marked. A device that only receives status
+reports can be a second gateway or a service tool. A device the gateway has found
+but nobody has added yet is named as such; add it under **Settings > Repairs**.
+
 Unknown addresses are shortened to their last four characters, because one may be
-that of another gateway, whose address is its factory password. Tap an unknown wall
-switch or sensor to see its full address in the details. Any other unknown address
-stays shortened there too.
+that of another gateway, whose address is its factory password.
 
 The page only shows links. Change them with the OPUS app or the configuration
 tool.

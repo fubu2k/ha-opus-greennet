@@ -145,7 +145,7 @@ async def test_the_gateway_itself_is_left_out(
 async def test_unknown_devices_stand_out(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    """A foreign address that may belong to a gateway is shortened."""
+    """An unknown address may be a gateway's, so only its end is shown."""
     devices, links = await _plan(
         hass,
         gateway,
@@ -158,41 +158,46 @@ async def test_unknown_devices_stand_out(
             outbound=({"deviceId": "05AABBEE", "eep": "F6-02-01"},),
         ),
     )
-    unknown = [d for d in devices.values() if d["state"] == "unknown"]
-    assert [(d["id"], d["kind"], d["name"]) for d in unknown] == [
-        ("FE0099AA", "button", None),
-        ("…BBCC", "sensor", None),
-        ("…BBDD", "unknown", None),
-        ("0190BB01", "sensor", None),
-        ("…BBEE", "unknown", None),
+    unknown = [d for key, d in devices.items() if key != ACTUATOR]
+    assert [(d["id"], d["kind"], d["name"], d["state"]) for d in unknown] == [
+        ("…99AA", "button", None, "unknown"),
+        ("…BBCC", "sensor", None, "unknown"),
+        ("…BBDD", "unknown", None, "unknown"),
+        ("…BB01", "sensor", None, "unknown"),
+        # Reports may go to a second gateway or a service tool.
+        ("…BBEE", "unknown", None, "receiver"),
     ]
     assert len(links) == 6
     assert links[0]["source"] == links[1]["source"]
     text = json.dumps(async_build_plan(hass))
-    for hidden in ("05AABBCC", "05AABBDD", "05AABBEE"):
-        assert hidden not in text
+    for hidden in ("FE0099AA", "05AABBCC", "05AABBDD", "0190BB01", "05AABBEE"):
+        assert hidden not in text.upper()
 
 
-@pytest.mark.parametrize("reversed_order", [False, True])
-async def test_one_doubtful_entry_is_enough_to_shorten_an_address(
-    hass: HomeAssistant, gateway: FakeGateway, reversed_order: bool
+async def test_the_sender_addresses_of_a_gateway_are_no_devices(
+    hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    """A gateway can also be linked with the profile of a wall switch."""
-    entries = [_entry("05AABBCC"), _entry("05aabbcc", "A5-38-08")]
-    if reversed_order:
-        entries.reverse()
-    await _plan(
+    """A gateway also sends with 128 addresses from its base ID on."""
+    gateway.system_info = {"baseId": "FF9B0000"}
+    devices, links = await _plan(
+        hass, gateway, _actuator(_entry("FF9B0001"), _entry("ff9b007f"))
+    )
+    assert set(devices) == {ACTUATOR}
+    assert links == []
+
+
+async def test_a_device_waiting_to_be_added_is_not_unknown(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    devices, links = await _plan(
         hass,
         gateway,
-        _actuator(*entries, _entry("05AABBDD")),
-        _actuator(
-            device_id=TWO_CHANNELS,
-            outbound=({"deviceId": "05AABBDD", "eep": "D2-01-01"},),
-        ),
+        _actuator(_entry(SWITCH)),
+        device_object(SWITCH, "F6-02-01", friendly_id="New", operable=False),
     )
-    text = json.dumps(async_build_plan(hass)).upper()
-    assert "05AABBCC" not in text
-    assert "05AABBDD" not in text
+    (new,) = (d for key, d in devices.items() if key != ACTUATOR)
+    assert (new["state"], new["name"], new["kind"]) == ("waiting", "New", "button")
+    assert len(links) == 1
 
 
 async def test_a_reported_link_is_listed_once(
@@ -312,6 +317,8 @@ async def test_signal_strength_comes_with_its_rating_and_time(
         device_object("0181AA06", "A5-04-01"),
         device_object("0181AA07", "D2-01-01", dbm=-81),
         device_object("0181AA08", "D2-05-02", dbm=-82),
+        # It only receives, like a sensor it never answers the gateway.
+        device_object("0181AA09", "A5-38-08", dbm=-83),
     )
     assert [(d["dbm"], d["signal"]) for d in devices.values()] == [
         (-74, "good"),
@@ -324,6 +331,7 @@ async def test_signal_strength_comes_with_its_rating_and_time(
         (None, None),
         (-81, "close"),
         (-82, "weak"),
+        (-83, "close"),
     ]
     assert devices["0181AA00"]["last_seen"] == "2026-12-01T09:49:13.870000+01:00"
     assert devices["0181AA05"]["last_seen"] is None
