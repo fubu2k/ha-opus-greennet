@@ -105,7 +105,8 @@ through what it could not read. Both are listed under **Good to know**.
 
 The ID of a gateway is never shown. A link to the gateway of a backup is called
 "this gateway". Of any other linked device that the backups do not know, unless it is a
-button or sensor, only the last four characters are shown, as it may be a gateway too.
+button or sensor, only the last four characters are shown, as it may be a gateway too. That
+also holds for a button or sensor that a device reports to.
 
 ## Restoring the Home Assistant backup
 

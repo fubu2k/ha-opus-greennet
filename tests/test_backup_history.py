@@ -760,6 +760,22 @@ def test_an_unknown_linked_device_may_be_another_gateway() -> None:
         assert line[3].startswith("unbekanntes Gerät (…0C0D)")
 
 
+def test_an_old_gateway_linked_like_a_button_is_cut_as_well() -> None:
+    """A device reports to it and nobody knows it, so it may be a gateway."""
+    foreign = {"deviceId": OTHER, "eep": "D2-05-02"}
+    button = {**foreign, "eep": "F6-02-01"}
+    tables = {"inbound": [LINK, button], "outbound": [OWN_LINK, foreign]}
+    new = _backup(TUESDAY, _device(linkTables=tables))
+    lines = _lines(_compare(_backup(MONDAY, _device()), new))
+    assert len(lines) == 2
+    assert all(OTHER not in line[3] for line in lines)
+    # Without such a report it is a button like any other.
+    tables = {"inbound": [LINK, button], "outbound": [OWN_LINK]}
+    new = _backup(TUESDAY, _device(linkTables=tables))
+    (line,) = _lines(_compare(_backup(MONDAY, _device()), new))
+    assert OTHER in line[3]
+
+
 def _config(kind: str, key: str, *uses: str, **values: Any) -> dict[str, Any]:
     entity_id = f"{kind}.{key}_entity"
     config = {"uses": list(uses), **values}
