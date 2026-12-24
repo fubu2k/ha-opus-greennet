@@ -733,9 +733,90 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     ready.store.path(first).write_bytes(before[first])
     ready.store.delete(second)
     await ready.copies.async_fetch(second)
-    assert (await _copied(ready))["error"] is None
-    assert (nas.folder / f"{first}.ogwp").read_bytes() == before[first]
+    info = await _copied(ready)
+    assert (info["missing"], info["error"]) == (0, None)
+    # The copy keeps the newer password: it may be the only one still known.
+    copy = (nas.folder / f"{first}.ogwp").read_bytes()
+    assert copy != before[first] and parse_gateway_backup(copy, NEW_PASSWORD)
     assert parse_gateway_backup(ready.store.read(second), NEW_PASSWORD)
+    # A later change of the password reaches it again.
+    await ready.async_executor(ready.store.relock_all, PASSWORD, "noch-ein-kennwort")
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert (nas.folder / f"{first}.ogwp").read_bytes() == ready.store.read(first)
+
+
+async def test_a_folder_with_the_name_of_a_backup_stops_nothing(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """It is not ours, and no handle of it stays open."""
+    ids = [await _automatic(ready, day) for day in (1, 2, 3)]
+    (nas.folder / f"{ids[0]}.ogwp").mkdir()
+    (nas.folder / f"{ids[1]}.ogwp.part").mkdir()
+    handles = []
+    for _ in range(4):
+        ready.copies.async_soon()
+        info = await _copied(ready)
+        handles.append(len(os.listdir("/proc/self/fd")))
+    assert info["error"].count("another file") == 2
+    assert f"{ids[2]}.ogwp" in nas.files
+    assert handles[1:] == handles[:-1]
+    ready.store.delete(ids[0])
+    with pytest.raises(JobError, match="another file"):
+        await ready.copies.async_fetch(ids[0])
+
+
+async def test_copies_that_vanish_are_noticed_within_a_day(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """Also when no new backup comes for weeks."""
+    backup_id = await _gateway_backup(ready)
+    with patch.object(copies, "async_track_time_interval") as track:
+        await ready.copies.async_start()
+    await _copied(ready)
+    (nas.folder / f"{backup_id}.ogwp").unlink()
+    assert (await ready.copies.async_info())["missing"] == 0
+    look, every = track.call_args.args[1:]
+    assert every.days == 1
+    look(None)
+    assert (await _copied(ready))["error"] is None
+    assert nas.files == [f"{backup_id}.ogwp"]
+    ready.copies.async_shutdown()
+    track.return_value.assert_called_once()
+
+
+async def test_an_encrypted_undo_is_known_by_its_content(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+) -> None:
+    """Its name says nothing once the file was renamed outside of Home Assistant."""
+    entry = await setup_bridge(hass, gateway)
+    jobs = BackupManager(hass)
+    await jobs.async_key_set(PASSWORD)
+    backup_id = await _home_backup(jobs, admin)
+    hass.config_entries.async_update_entry(entry, title="Other")
+
+    async def restore(backup_id: str, overwrite: bool, **more: Any) -> dict[str, Any]:
+        jobs.async_restore(admin, backup_id, overwrite=overwrite, **more)
+        job = await _finish(jobs)
+        assert job["state"] == "done", job
+        result: dict[str, Any] = job["result"]
+        return {**result, "id": job["id"]}
+
+    check = await restore(backup_id, True, apply=False, password=PASSWORD)
+    assert not check["undo"]
+    done = await restore(backup_id, True, apply=True, check_id=check["id"])
+    undo = jobs.store.read(done["undo_id"])
+    renamed = await jobs.async_import(undo, "something.ohap")
+    assert SAFETY not in renamed
+    assert (await jobs.async_show(renamed, PASSWORD))["details"]["undo"]
+    assert not (await jobs.async_show(backup_id, PASSWORD))["details"]["undo"]
+    with patch.object(jobs, "_engine_args", wraps=jobs._engine_args) as args:
+        check = await restore(renamed, False, apply=False, password=PASSWORD)
+    assert check["undo"] and args.call_args.kwargs["overwrite"]
+    jobs.copies.async_shutdown()
+    jobs.automatic.async_stop()
 
 
 async def test_files_that_do_not_belong_here_do_not_stop_the_list(
@@ -784,6 +865,11 @@ async def test_unusable_notes_do_not_stop_the_page(
     path.write_text(json.dumps({"version": 1, "key": "x", "data": {"storage": 1}}))
     again = BackupManager(hass)
     assert (await again.copies.async_info())["storage"] is None
+    notes = {"storage": NAS, "copies": {NAS: {"a": {"sha256": "1"}, "b": 2}, "x": 3}}
+    path.write_text(json.dumps({"version": 1, "key": "x", "data": notes}))
+    again = BackupManager(hass)
+    assert (await again.copies.async_info())["storage"] == NAS
+    assert again.copies._data["copies"] == {NAS: {}}
     path.write_text("{")
     again = BackupManager(hass)
     assert (await again.copies.async_info())["storage"] is None
@@ -1039,7 +1125,8 @@ async def test_a_renamed_backup_tells_its_real_date(
     assert await told(home, device) == [None, None]
     assert all(await told(*renamed.values()))
     now = dt_util.now()
-    assert store.other_time("ha-20990101-000000-abcd-upload", now) is None
+    # Named after its upload; what it holds can be much older.
+    assert store.other_time("ha-20990101-000000-abcd-upload", now)
     assert store.other_time("ha-20991399-000000-abcd", now)
     assert store.created_time({"created_at": "2026-99-01T00:00:00"}) is None
 

@@ -155,10 +155,17 @@ def _read(folder: int, file: str) -> bytes | None:
         if err.errno != errno.ELOOP:
             raise
         raise _other_file(file) from err
+    try:
+        found = os.fstat(handle)
+        regular = stat.S_ISREG(found.st_mode) and found.st_size <= MAX_FILE_BYTES
+    except BaseException:
+        os.close(handle)
+        raise
+    if not regular:
+        # A folder cannot be wrapped below, and its handle would stay open.
+        os.close(handle)
+        raise _other_file(file)
     with os.fdopen(handle, "rb") as source:
-        found = os.fstat(source.fileno())
-        if not stat.S_ISREG(found.st_mode) or found.st_size > MAX_FILE_BYTES:
-            raise _other_file(file)
         data = source.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise _other_file(file)
@@ -176,8 +183,13 @@ def _other_file(file: str) -> StorageConflictError:
 
 
 def _remove(folder: int, file: str) -> None:
-    with suppress(FileNotFoundError):
+    try:
         os.unlink(file, dir_fd=folder)
+    except FileNotFoundError:
+        pass
+    except (IsADirectoryError, PermissionError) as err:
+        # A folder of that name: not ours.
+        raise _other_file(file) from err
 
 
 def digest_of(data: bytes) -> str:
@@ -234,21 +246,24 @@ def read(name: str, file: str) -> bytes:
 
 
 def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
-    """Copy one backup, read it back and return the checksum of its content.
+    """Copy one backup, read it back and return the checksum of the file there.
 
-    Only a file with this content, or with the one of ``replaces``, which was written
-    from here before, is ever replaced. Until the copy is known to be right it has
-    another name.
+    Only the very file with the checksum ``replaces``, which was written from here
+    before, is ever replaced. The same backup with another password stays as it is
+    and counts as copied: after Home Assistant was set back to an earlier state it is
+    the newer one. Until the copy is known to be right it has another name.
     """
-    digest, content = digest_of(data), content_digest(data)
+    digest = digest_of(data)
     part = file + PART
     with _folder(name, create=True) as folder:
         if folder is None:
             raise StorageError(tr("The network storage is not connected."))
         if (there := _read(folder, file)) is not None:
-            if digest_of(there) == digest:
-                return content
-            if content_digest(there) not in (content, replaces):
+            if (found := digest_of(there)) == digest:
+                return digest
+            if found != replaces:
+                if content_digest(there) == content_digest(data):
+                    return found
                 raise _other_file(file)
         # Left behind by an interrupted copy of this very backup.
         _remove(folder, part)
@@ -270,7 +285,7 @@ def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
             with suppress(OSError):
                 _remove(folder, part)
             raise
-    return content
+    return digest
 
 
 def remove(name: str, file: str, content: str) -> None:

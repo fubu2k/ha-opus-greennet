@@ -370,9 +370,10 @@ def other_time(backup_id: str, created: datetime | None) -> str | None:
     """Return when a backup was really made if its name tells something else.
 
     The signature covers the content, not the name: outside of Home Assistant an old
-    backup can be given the name of a newer one.
+    backup can be given the name of a newer one. An uploaded one is named after its
+    upload, which is no reason to keep its real time back.
     """
-    if created is None or created.year not in KNOWN_YEARS or UPLOADED in backup_id:
+    if created is None or created.year not in KNOWN_YEARS:
         return None
     # Without a time zone, as in the name: that one may have changed since.
     try:
