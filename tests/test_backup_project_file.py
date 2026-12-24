@@ -399,9 +399,14 @@ async def test_notes_about_the_file(compare: Compare) -> None:
     result = await compare(project)
     assert result["items"] == []
     assert result["warnings"] == [
-        "The file does not name this gateway. It may belong to another one.",
-        "The file was written in a format that is not known yet. Something may be "
-        "missing here.",
+        (
+            "This gateway is not in the project file. The file probably belongs to "
+            "another gateway. Check that you chose the right file."
+        ),
+        (
+            "The file comes from a ConfigTool version whose format this page does not "
+            "know yet. The comparison may be incomplete."
+        ),
     ]
     assert result["notes"][:2] == [
         "Planned in the file, but without a device ID and so not compared: ?, Später",

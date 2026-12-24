@@ -14,7 +14,7 @@ export const GERMAN = {
     "Das ist der Export deiner Anlage aus dem OPUS ConfigTool, dem PC-Programm zum USB-Funkstick. Darin steht, was dort geplant wurde: Geräte, Namen, Räume, Einstellungen und Verknüpfungen.",
   "Save your project in the ConfigTool.": "Speichere dein Projekt im ConfigTool.",
   "Choose the saved file here. Its name ends in .viactp.": "Wähle die gespeicherte Datei hier aus. Ihr Name endet auf .viactp.",
-  "This page shows what is different on the gateway.": "Diese Seite zeigt, was im Gateway anders ist.",
+  "This page shows what is different on the gateway.": "Die Seite zeigt dir dann, was im Gateway anders ist.",
   "It only compares. Nothing is changed, and no device is asked by radio.": "Es wird nur verglichen. Dabei wird nichts geändert und kein Gerät per Funk abgefragt.",
   "The file holds keys. It is read in this browser only and not stored. For the comparison, Home Assistant gets names, rooms, device IDs, settings and links, but no keys.":
     "Die Datei enthält Schlüssel. Sie wird nur hier im Browser gelesen und nicht gespeichert. Für den Vergleich bekommt Home Assistant Namen, Räume, Geräte-IDs, Einstellungen und Verknüpfungen, aber keine Schlüssel.",
@@ -30,7 +30,7 @@ export const GERMAN = {
   "The project file holds no devices.": "In der Projektdatei sind keine Geräte.",
   "The project file holds too many devices.": "In der Projektdatei sind zu viele Geräte.",
   "No differences found": "Keine Unterschiede gefunden",
-  "No device is in both": "Kein Gerät kommt in beiden vor",
+  "No device is in both": "Datei und Gateway haben kein Gerät gemeinsam",
   "No different settings or links found": "Keine Unterschiede bei Einstellungen und Verknüpfungen gefunden",
   "One device is set up differently": "Ein Gerät ist anders eingestellt",
   "{number} devices are set up differently": "{number} Geräte sind anders eingestellt",
@@ -38,18 +38,18 @@ export const GERMAN = {
   "This is when the file was last saved. After copying or downloading it can be a later time. The gateway may have been changed since.":
     "Das ist der Zeitpunkt, an dem die Datei zuletzt gespeichert wurde. Nach dem Kopieren oder Herunterladen kann er später liegen. Am Gateway kann sich seitdem etwas geändert haben.",
   "no difference": "ohne Unterschied",
-  "not fully comparable": "nicht ganz vergleichbar",
+  "not fully comparable": "nicht vollständig vergleichbar",
   "set up differently": "anders eingestellt",
   "only name or room": "nur Name oder Raum",
   "only in the file": "nur in der Datei",
   "only on the gateway": "nur im Gateway",
   "Set up differently": "Anders eingestellt",
-  "Settings, links or the repeater differ. Look at these first.": "Einstellungen, Verknüpfungen oder der Repeater weichen ab. Schau dir diese zuerst an.",
+  "Settings, links or the repeater differ. Look at these first.": "Einstellungen, Verknüpfungen oder der Repeater weichen ab. Schau dir diese Geräte zuerst an.",
   "Only name or room": "Nur Name oder Raum",
   "Only the labels differ. That has no effect on how the devices work.": "Nur die Beschriftung ist anders. Auf die Funktion hat das keinen Einfluss.",
   "Only in the file": "Nur in der Datei",
   "The gateway does not list these devices. That can be on purpose: for devices that were hidden or taken out, or wall switches that are linked with an actuator directly.":
-    "Diese Geräte führt das Gateway nicht. Das kann gewollt sein: bei ausgeblendeten oder ausgebauten Geräten und bei Wandsendern, die direkt mit einem Aktor verknüpft sind.",
+    "Diese Geräte stehen nicht in der Geräteliste des Gateways. Das kann gewollt sein, zum Beispiel bei ausgeblendeten oder ausgebauten Geräten und bei Wandsendern, die direkt mit einem Aktor verknüpft sind.",
   "Only on the gateway": "Nur im Gateway",
   "These devices are missing in the file, for example because they were learned in without the ConfigTool.":
     "Diese Geräte fehlen in der Datei, zum Beispiel weil sie ohne das ConfigTool angelernt wurden.",
@@ -323,7 +323,7 @@ export class ProjectView {
     return el("label", { className: "pick" }, t("Gateway"), box);
   }
 
-  _shown({ modified, compared, items, unknown, warnings, notes }, choose) {
+  _shown({ modified, compared, items, unknown, warnings = [], notes }, choose) {
     const { el, t } = this._kit;
     const [both, file, gateway] = ["both", "file", "gateway"].map((where) => items.filter((item) => item.where === where));
     const labels = both.filter((item) => item.changes.every((change) => change.label));
@@ -348,12 +348,13 @@ export class ProjectView {
               `${this._title(item)}: ${item.texts.join("; ")}`))))),
           ...notes.map((note) => el("p", {}, note)))),
     };
-    const tile = (number, text, tone, target) => {
-      const content = [el("strong", {}, String(number)), el("span", {}, text)];
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const tile = (number, label, tone, target) => {
+      const content = [el("strong", {}, String(number)), el("span", {}, label)];
       if (!target) return el("div", { className: `tile ${tone}` }, ...content);
       return el("button", { type: "button", className: `tile ${tone}`, onclick: () => {
         target.open = true;
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        target.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
         target.querySelector("summary").focus({ preventScroll: true });
       } }, ...content);
     };
