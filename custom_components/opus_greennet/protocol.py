@@ -466,7 +466,9 @@ def link_tables(data: WireMapping) -> LinkTables | None:
     if not isinstance(inbound, list) and not isinstance(outbound, list):
         return None
     return LinkTables(
-        inbound=_linked_devices(inbound), outbound=_linked_devices(outbound)
+        inbound=_linked_devices(inbound),
+        outbound=_linked_devices(outbound),
+        read_at=_read_time(table),
     )
 
 
@@ -727,10 +729,30 @@ def configuration_read_time(data: WireMapping) -> datetime | None:
     missing, malformed or offset-less value is unknown: the time zone is never
     guessed.
     """
-    configuration = data.get("configuration")
-    if not isinstance(configuration, dict):
+    configuration = as_object(data.get("configuration"))
+    return None if configuration is None else _read_time(configuration)
+
+
+def parse_last_seen(value: str) -> datetime | None:
+    """Return the gateway's last-seen time, or None when it is not usable.
+
+    The gateway writes an ISO 8601 time with a UTC offset (for example
+    ``2026-10-19T18:17:17.571+0200``). A missing, malformed or offset-less
+    value is unknown: a timestamp sensor must be timezone-aware, and the
+    time zone is never guessed.
+    """
+    if not value:
         return None
-    value = configuration.get("lastUpdateTime")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _read_time(block: WireMapping) -> datetime | None:
+    """Return the ``lastUpdateTime`` of a block, None if it is not usable."""
+    value = block.get("lastUpdateTime")
     if not isinstance(value, str) or not value:
         return None
     try:

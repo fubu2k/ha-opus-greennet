@@ -194,6 +194,9 @@ ERROR_CODE_EEPS: Final = frozenset({"A5-07-01", "A5-07-03"})
 # Upper end of the A5-07-03 illumination range; "overRange" lies above it.
 ILLUMINATION_MAX_LUX: Final = 1000.0
 
+# Actuators hold link tables; sensors and wall switches never list one.
+LINKABLE_ENTITY_TYPES: Final = frozenset({"switch", "light", "cover"})
+
 # Rocker switch profiles that may also be announced by actuators.
 ROCKER_EEP_PREFIXES: Final = ("F6-02-", "F6-03-")
 

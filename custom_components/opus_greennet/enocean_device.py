@@ -80,6 +80,8 @@ from .const import (
     ROUTING_OFF,
     ROUTING_ON,
     SETTING_CONSTRAINTS,
+    SIGNAL_GOOD_DBM,
+    SIGNAL_POOR_DBM,
     STATE_ON,
     UNIVERSAL_DIMMER_PRODUCT_IDS,
     UNLOCK_ALLOWED,
@@ -283,11 +285,13 @@ class LinkTableCapacity:
 class LinkTables:
     """What a device listens to (inbound) and reports to (outbound).
 
-    Read only: the integration never writes link tables.
+    Read only: the integration never writes link tables. ``read_at`` is when
+    the gateway read them from the device; None where it does not say so.
     """
 
     inbound: tuple[LinkedDevice, ...] = ()
     outbound: tuple[LinkedDevice, ...] = ()
+    read_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -635,6 +639,15 @@ class EnOceanDevice:
             if maximum is not None:
                 return maximum
         return ILLUMINATION_MAX_LUX
+
+    @property
+    def signal_quality(self) -> str | None:
+        """Rate the signal strength; None while the gateway reported none."""
+        if self.dbm is None:
+            return None
+        if self.dbm > SIGNAL_GOOD_DBM:
+            return "good"
+        return "sufficient" if self.dbm >= SIGNAL_POOR_DBM else "poor"
 
     @property
     def rocker_eep(self) -> str | None:

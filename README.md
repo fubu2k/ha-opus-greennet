@@ -42,6 +42,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
+- **[Link plan](docs/link-plan.md)**: a page that shows which wall switch or
+  sensor directly controls which actuator, and how well the gateway receives
+  each device. Read only, without radio traffic.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -370,6 +373,7 @@ Looking for an automation you can import? Browse the
 | Page | Contents |
 |------|----------|
 | [Devices](docs/devices.md) | Behaviour per device type, removing devices, actions |
+| [Link plan](docs/link-plan.md) | Page with the direct links between wall switches, sensors and actuators |
 | [Examples and use cases](docs/examples.md) | Automations, actions and typical uses |
 | [How it works](docs/how-it-works.md) | Updates, availability, commands, all known limitations, REST API |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |

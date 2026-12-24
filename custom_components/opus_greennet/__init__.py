@@ -80,6 +80,7 @@ from .entity import (
     async_set_legacy_port_sunset_issue,
     async_set_non_local_address_issue,
 )
+from .link_plan import async_setup_link_plan
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
 from .wire import json_body_problem
@@ -174,8 +175,13 @@ type OpusGreenNetConfigEntry = ConfigEntry[OpusGreenNetRuntimeData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up integration-wide service actions."""
+    """Set up integration-wide service actions and the link plan page."""
     _register_services(hass)
+    try:
+        await async_setup_link_plan(hass)
+    except Exception:
+        # The gateways matter more than a page that only shows something.
+        _LOGGER.exception("The link plan page could not be set up")
     return True
 
 

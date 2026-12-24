@@ -1,0 +1,538 @@
+"""The link plan page: what it shows, to whom, and that it sends nothing."""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+from datetime import timedelta
+from pathlib import Path
+from string import Formatter
+from types import MappingProxyType
+from typing import Any
+
+import aiohttp
+import pytest
+from homeassistant.auth import auth_manager_from_config
+from homeassistant.auth.models import User
+from homeassistant.components.frontend import (
+    DATA_PANELS,
+    async_panel_exists,
+    async_register_built_in_panel,
+)
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryDisabler,
+    ConfigEntryState,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
+
+from custom_components.opus_greennet import link_plan
+from custom_components.opus_greennet.const import CONF_EAG_ID, DOMAIN
+from custom_components.opus_greennet.link_plan import (
+    COMMAND,
+    DATA_READY,
+    PANEL_FILE,
+    PANEL_URL_PATH,
+    STATIC_URL,
+    async_setup_link_plan,
+)
+from custom_components.opus_greennet.link_plan.plan import ROLES, async_build_plan
+from tests.fake_gateway import EURID, FakeGateway, device_object
+from tests.ha_helpers import setup_bridge, wait_until
+
+SWITCH = "FE001001"
+ACTUATOR = "019D5001"
+TWO_CHANNELS = "019D5002"
+
+
+def _entry(device_id: str, eep: str = "F6-02-01", **parameters: Any) -> dict[str, Any]:
+    return {
+        "deviceId": device_id,
+        "eep": eep,
+        "parameters": [{"key": k, "value": v} for k, v in parameters.items()],
+    }
+
+
+def _actuator(
+    *inbound: dict[str, Any],
+    outbound: tuple[dict[str, Any], ...] = (),
+    device_id: str = ACTUATOR,
+    eep: str = "D2-01-01",
+    **tables: Any,
+) -> dict[str, Any]:
+    return device_object(
+        device_id,
+        eep,
+        linkTables={
+            "inbound": list(inbound),
+            "outbound": [{"deviceId": EURID, "eep": eep}, *outbound],
+            **tables,
+        },
+    )
+
+
+async def _plan(
+    hass: HomeAssistant, gateway: FakeGateway, *devices: dict[str, Any]
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Set up a gateway with these devices and return nodes by key and links."""
+    gateway.devices = list(devices)
+    await setup_bridge(hass, gateway)
+    (plan,) = async_build_plan(hass)
+    assert plan["loaded"]
+    assert plan["available"]
+    return {device["key"]: device for device in plan["devices"]}, plan["links"]
+
+
+# ── Links ────────────────────────────────────────────────────────────────────
+
+
+async def test_rocker_channel_and_roles_are_read_from_the_link(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    devices, links = await _plan(
+        hass,
+        gateway,
+        device_object(SWITCH, "F6-02-01", friendly_id="Switch hall"),
+        _actuator(
+            _entry(SWITCH, rocker="A0AI", channel=0, centralOff="true"),
+            _entry(SWITCH, rocker="all", channel="1", centralOn="True"),
+            _entry(SWITCH, rocker="new", channel="left", centralOn="false", mode="7"),
+            _entry(SWITCH, unused="0"),
+            device_id=TWO_CHANNELS,
+            eep="D2-01-11",
+        ),
+    )
+    assert devices[SWITCH]["name"] == "Switch hall"
+    assert (devices[SWITCH]["kind"], devices[SWITCH]["actuator"]) == ("button", False)
+    assert devices[TWO_CHANNELS]["channels"] == 2
+    assert devices[TWO_CHANNELS]["actuator"]
+    assert {(link["source"], link["target"]) for link in links} == {
+        (SWITCH, TWO_CHANNELS)
+    }
+    assert {link["direction"] for link in links} == {"listens"}
+    details = [
+        (link["rocker"], link["channel"], link["roles"], link["other"])
+        for link in links
+    ]
+    # Channels count from 1 like the entities; what has no name stays as it is.
+    assert details == [
+        ("A", 1, ["centralOff"], []),
+        ("all", 2, ["centralOn"], []),
+        ("new", "left", [], [["mode", "7"]]),
+        (None, None, [], []),
+    ]
+
+
+async def test_the_gateway_itself_is_left_out(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Its EURID is also its factory password and must not reach the page."""
+    devices, links = await _plan(
+        hass,
+        gateway,
+        _actuator(
+            _entry(EURID.lower()),
+            _entry("00000000"),
+            outbound=({"deviceId": "ffffffff", "eep": "D2-01-01"},),
+        ),
+    )
+    assert set(devices) == {ACTUATOR}
+    assert links == []
+    assert EURID not in json.dumps(async_build_plan(hass))
+
+
+async def test_unknown_devices_stand_out(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A foreign address that may belong to a gateway is shortened."""
+    devices, links = await _plan(
+        hass,
+        gateway,
+        _actuator(
+            _entry("FE0099AA"),
+            _entry("fe0099aa", rocker="B0BI"),
+            _entry("05AABBCC", "A5-38-08"),
+            _entry("05AABBDD", "D2-01-01"),
+            _entry("0190BB01", "D5-00-01"),
+            outbound=({"deviceId": "05AABBEE", "eep": "F6-02-01"},),
+        ),
+    )
+    unknown = [d for d in devices.values() if d["state"] == "unknown"]
+    assert [(d["id"], d["kind"], d["name"]) for d in unknown] == [
+        ("FE0099AA", "button", None),
+        ("…BBCC", "sensor", None),
+        ("…BBDD", "unknown", None),
+        ("0190BB01", "sensor", None),
+        ("…BBEE", "unknown", None),
+    ]
+    assert len(links) == 6
+    assert links[0]["source"] == links[1]["source"]
+    text = json.dumps(async_build_plan(hass))
+    for hidden in ("05AABBCC", "05AABBDD", "05AABBEE"):
+        assert hidden not in text
+
+
+@pytest.mark.parametrize("reversed_order", [False, True])
+async def test_one_doubtful_entry_is_enough_to_shorten_an_address(
+    hass: HomeAssistant, gateway: FakeGateway, reversed_order: bool
+) -> None:
+    """A gateway can also be linked with the profile of a wall switch."""
+    entries = [_entry("05AABBCC"), _entry("05aabbcc", "A5-38-08")]
+    if reversed_order:
+        entries.reverse()
+    await _plan(
+        hass,
+        gateway,
+        _actuator(*entries, _entry("05AABBDD")),
+        _actuator(
+            device_id=TWO_CHANNELS,
+            outbound=({"deviceId": "05AABBDD", "eep": "D2-01-01"},),
+        ),
+    )
+    text = json.dumps(async_build_plan(hass)).upper()
+    assert "05AABBCC" not in text
+    assert "05AABBDD" not in text
+
+
+async def test_a_reported_link_is_listed_once(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The table of the receiving device already lists it, with its details."""
+    _, links = await _plan(
+        hass,
+        gateway,
+        _actuator(
+            outbound=(
+                {"deviceId": TWO_CHANNELS, "eep": "D2-01-01"},
+                {"deviceId": "019D5003", "eep": "D2-01-01"},
+            )
+        ),
+        _actuator(_entry(ACTUATOR, "D2-01-01"), device_id=TWO_CHANNELS, eep="D2-01-11"),
+        _actuator(device_id="019D5003"),
+    )
+    assert [(link["source"], link["target"], link["direction"]) for link in links] == [
+        (ACTUATOR, TWO_CHANNELS, "listens"),
+        (ACTUATOR, "019D5003", "reports"),
+    ]
+
+
+async def test_a_disabled_gateway_is_neither_shown_nor_unknown(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Shared actuators still name it, and its address stays a secret."""
+    other = ConfigEntry(
+        version=1,
+        minor_version=2,
+        domain=DOMAIN,
+        title="Other gateway",
+        data={CONF_EAG_ID: "05AABBCC"},
+        source="user",
+        unique_id="05AABBCC",
+        options={},
+        discovery_keys=MappingProxyType({}),
+        subentries_data=None,
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+    await hass.config_entries.async_add(other)
+    devices, links = await _plan(
+        hass,
+        gateway,
+        _actuator(outbound=({"deviceId": "05AABBCC", "eep": "D2-01-01"},)),
+    )
+    assert set(devices) == {ACTUATOR}
+    assert links == []
+
+
+# ── Devices ──────────────────────────────────────────────────────────────────
+
+
+async def test_name_and_room_come_from_home_assistant(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    await _plan(hass, gateway, _actuator())
+    registry = dr.async_get(hass)
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    (device,) = (
+        item
+        for item in dr.async_entries_for_config_entry(registry, entry.entry_id)
+        if (DOMAIN, f"{EURID}_{ACTUATOR}") in item.identifiers
+    )
+    area = ar.async_get(hass).async_create("Hall")
+    registry.async_update_device(device.id, area_id=area.id, name_by_user="Lamp")
+    ((node,),) = (plan["devices"] for plan in async_build_plan(hass))
+    assert (node["name"], node["area"]) == ("Lamp", "Hall")
+
+
+async def test_missing_tables_and_their_age_are_told_apart(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    devices, _ = await _plan(
+        hass,
+        gateway,
+        _actuator(lastUpdateTime="2026-12-01T09:49:13.870+01:00"),
+        _actuator(device_id=TWO_CHANNELS, lastUpdateTime="yesterday"),
+        device_object("019D5003", "D2-05-02", linkTables={}),
+        device_object("05110001", "D1-4B-04", linkTables={}),
+        device_object("0181AA01", "A5-07-03", linkTables={}),
+        device_object("0181AA02", "A5-04-01"),
+    )
+    assert {
+        key: (d["kind"], d["actuator"], d["tables_known"], d["tables_read_at"])
+        for key, d in devices.items()
+    } == {
+        ACTUATOR: ("switch", True, True, "2026-12-01T09:49:13.870000+01:00"),
+        TWO_CHANNELS: ("switch", True, True, None),
+        "019D5003": ("cover", True, False, None),
+        "05110001": ("climate", True, False, None),
+        "0181AA01": ("motion", False, False, None),
+        "0181AA02": ("sensor", False, False, None),
+    }
+    # The gateway may keep no table for a heating zone; that is no problem.
+    assert {key for key, d in devices.items() if d["tables_expected"]} == {
+        ACTUATOR,
+        TWO_CHANNELS,
+        "019D5003",
+    }
+
+
+async def test_signal_strength_comes_with_its_rating_and_time(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The limits are those of the signal quality sensor."""
+    heard = "2026-12-01T09:49:13.870+0100"
+    devices, _ = await _plan(
+        hass,
+        gateway,
+        *(
+            device_object(f"0181AA{index:02}", "A5-04-01", dbm=dbm, lastSeen=heard)
+            for index, dbm in enumerate((-74, -75, -85, -86, 0))
+        ),
+        device_object("0181AA05", "A5-04-01", dbm=-60, lastSeen="earlier"),
+        device_object("0181AA06", "A5-04-01"),
+    )
+    assert [(d["dbm"], d["signal"]) for d in devices.values()] == [
+        (-74, "good"),
+        (-75, "sufficient"),
+        (-85, "sufficient"),
+        (-86, "poor"),
+        # Zero is no measurement.
+        (None, None),
+        (-60, "good"),
+        (None, None),
+    ]
+    assert devices["0181AA00"]["last_seen"] == "2026-12-01T09:49:13.870000+01:00"
+    assert devices["0181AA05"]["last_seen"] is None
+    (plan,) = async_build_plan(hass)
+    assert plan["signal_limits"] == {"good": -75, "poor": -85}
+
+
+async def test_deleted_devices_are_marked(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Deleted while running or since the last start, the name is still known."""
+    await _plan(
+        hass,
+        gateway,
+        device_object(SWITCH, "F6-02-01", friendly_id="Switch hall"),
+        _actuator(_entry(SWITCH)),
+    )
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    coordinator = entry.runtime_data.coordinator
+    coordinator._mark_device_deleted({"deviceId": SWITCH})
+    (plan,) = async_build_plan(hass)
+    assert {d["key"]: d["state"] for d in plan["devices"]} == {
+        SWITCH: "deleted",
+        ACTUATOR: "known",
+    }
+
+    gateway.devices = [_actuator(_entry(SWITCH))]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    (plan,) = async_build_plan(hass)
+    (gone,) = (d for d in plan["devices"] if d["key"] != ACTUATOR)
+    assert (gone["name"], gone["id"], gone["state"]) == (
+        "Switch hall",
+        SWITCH,
+        "deleted",
+    )
+
+
+async def test_a_gateway_that_is_not_loaded_or_not_reachable(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    await _plan(hass, gateway, _actuator(_entry(SWITCH)))
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    entry.runtime_data.coordinator._gateway_available = False
+    (plan,) = async_build_plan(hass)
+    assert (plan["loaded"], plan["available"], len(plan["links"])) == (True, False, 1)
+    await hass.config_entries.async_unload(entry.entry_id)
+    (plan,) = async_build_plan(hass)
+    assert plan == {
+        "entry_id": entry.entry_id,
+        "title": entry.title,
+        "loaded": False,
+        "available": False,
+        "signal_limits": {"good": -75, "poor": -85},
+        "devices": [],
+        "links": [],
+    }
+    assert entry.data[CONF_EAG_ID] not in json.dumps(plan)
+
+
+# ── Page and command ─────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+async def admin(hass: HomeAssistant) -> User:
+    """Start Home Assistant's web server and return an administrator."""
+    hass.auth = await auth_manager_from_config(hass, [], [])
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    assert await async_setup_component(
+        hass, "http", {"http": {"server_host": "127.0.0.1", "server_port": port}}
+    )
+    assert await async_setup_component(hass, "websocket_api", {})
+    hass.config.components.add("frontend")
+    return await hass.auth.async_create_user("Admin", group_ids=["system-admin"])
+
+
+async def _ask(hass: HomeAssistant, user: User) -> dict[str, Any]:
+    """Send the command of the page over a real connection as this user."""
+    refresh = await hass.auth.async_create_refresh_token(
+        user,
+        client_id="http://localhost/",
+        access_token_expiration=timedelta(minutes=5),
+    )
+    url = f"http://127.0.0.1:{hass.http.server_port}"
+    async with (
+        aiohttp.ClientSession() as session,
+        session.ws_connect(f"{url}/api/websocket") as ws,
+    ):
+        await ws.receive_json()
+        token = hass.auth.async_create_access_token(refresh)
+        await ws.send_json({"type": "auth", "access_token": token})
+        assert (await ws.receive_json())["type"] == "auth_ok"
+        await ws.send_json({"id": 1, "type": COMMAND})
+        answer: dict[str, Any] = await ws.receive_json(timeout=10)
+        return answer
+
+
+async def test_no_page_without_the_frontend(hass: HomeAssistant) -> None:
+    await async_setup_link_plan(hass)
+    assert DATA_READY not in hass.data
+
+
+async def test_only_administrators_see_the_plan_and_nothing_is_sent(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    gateway.devices = [_actuator(_entry(SWITCH))]
+    await setup_bridge(hass, gateway)
+    await hass.http.start()
+    await wait_until(lambda: gateway.stream_count == 1)
+    # The first user owns the instance and always counts as an administrator.
+    user = await hass.auth.async_create_user("User", group_ids=["system-users"])
+    gateway.requests.clear()
+
+    answer = await _ask(hass, admin)
+    assert answer["success"]
+    (plan,) = answer["result"]["gateways"]
+    assert len(plan["links"]) == 1
+
+    refused = await _ask(hass, user)
+    assert not refused["success"]
+    assert refused["error"]["code"] == "unauthorized"
+    # Neither the gateway nor any actuator noticed; only the regular health
+    # check may run in the meantime.
+    assert {path for _, path, _ in gateway.requests} <= {"/system/uptime"}
+
+
+@pytest.mark.parametrize(
+    ("language", "title"), [("de", "OPUS Verknüpfungen"), ("en", "OPUS links")]
+)
+async def test_the_page_comes_and_goes_with_the_gateway(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,
+    language: str,
+    title: str,
+) -> None:
+    hass.config.language = language
+    entry = await setup_bridge(hass, gateway)
+    panel = hass.data[DATA_PANELS][PANEL_URL_PATH]
+    assert panel.require_admin
+    assert panel.sidebar_title == title
+    module = panel.config["_panel_custom"]["module_url"]
+    assert re.fullmatch(re.escape(STATIC_URL) + r"\?v=[0-9a-f]{12}", module)
+    # A second setup and a reload add nothing.
+    await async_setup_link_plan(hass)
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert async_panel_exists(hass, PANEL_URL_PATH)
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not async_panel_exists(hass, PANEL_URL_PATH)
+
+
+async def test_a_broken_page_does_not_stop_the_gateways(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(link_plan, "PANEL_FILE", tmp_path / "missing.js")
+    entry = await setup_bridge(hass, gateway)
+    assert entry.state is ConfigEntryState.LOADED
+    assert "The link plan page could not be set up" in caplog.text
+
+
+async def test_a_dashboard_at_the_same_address_is_left_alone(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async_register_built_in_panel(
+        hass, "lovelace", sidebar_title="Mine", frontend_url_path=PANEL_URL_PATH
+    )
+    entry = await setup_bridge(hass, gateway)
+    assert hass.data[DATA_PANELS][PANEL_URL_PATH].sidebar_title == "Mine"
+    assert "The link plan page is not shown" in caplog.text
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert async_panel_exists(hass, PANEL_URL_PATH)
+
+
+# ── Texts ────────────────────────────────────────────────────────────────────
+
+
+def _fields(text: str) -> set[str]:
+    return {name for _, name, _, _ in Formatter().parse(text) if name}
+
+
+def test_every_text_of_the_page_has_both_languages() -> None:
+    page = PANEL_FILE.read_text(encoding="utf-8")
+    start = page.index("const GERMAN = {")
+    end = page.index("\n};\n", start)
+    table: dict[str, str] = json.loads(
+        page[start + len("const GERMAN = ") : end].rstrip(",") + "}"
+    )
+    code = page[:start] + page[end:]
+    assert not re.search("[äöüßÄÖÜ„]", code)
+    used = set(re.findall(r'\bt\("([^"]+)"', code))
+    literals = set(re.findall(r'"([^"\n]*)"', code))
+    assert used <= set(table) <= literals
+    for english, german in table.items():
+        assert _fields(english) == _fields(german), english
+
+
+def test_the_page_names_every_role_and_never_builds_html() -> None:
+    page = PANEL_FILE.read_text(encoding="utf-8")
+    for role in ROLES:
+        assert f"  {role}: " in page
+    for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert unsafe not in page
