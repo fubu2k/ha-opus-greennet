@@ -54,6 +54,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     JobError,
     _load_yaml,
 )
+from custom_components.opus_greennet.config_backup.saved_device import setting_text
 from custom_components.opus_greennet.config_backup.store import (
     BackupFileError,
     BackupStore,
@@ -1012,6 +1013,22 @@ def test_unusual_saved_links_are_not_written(change: dict[str, Any]) -> None:
     """Only links with known fields and values reach the gateway."""
     merged, changes, manual = merge_links([], [{**LINK, **change}])
     assert (merged, changes, len(manual)) == ([], {}, 1)
+
+
+def test_a_setting_is_shown_as_words_or_with_its_unit() -> None:
+    """Not as the gateway writes it; what is not known stays as it is."""
+    units = {"timer": "s"}
+    shown = [
+        setting_text(key, value, units)
+        for key, value in (
+            ("ledColor", "red"),
+            ("functionRockerA#1", "channelsAll"),
+            ("ledColor", "blue"),
+            ("timer", 5.0),
+            ("odd", True),
+        )
+    ]
+    assert shown == ["Rot", "Kanal 1 + 2", "blue", "5.0 s", "true"]
 
 
 @pytest.mark.parametrize(

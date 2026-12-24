@@ -46,7 +46,9 @@ from .saved_device import (
     link_parameters,
     name_text,
     parameter_name,
+    parameter_units,
     parameter_values,
+    setting_text,
     value_text,
 )
 from .texts import tr
@@ -99,6 +101,17 @@ class DevicePlan:
     # The device as the gateway listed it, and what it answered, for saving it.
     read: dict[str, Any] = field(default_factory=dict)
 
+    # Name, value before and value after of a change that sets a value, by key.
+    values: dict[str, tuple[str, str, str]] = field(default_factory=dict)
+    # Name and place on their own; ``label`` is both in one line.
+    title: str = ""
+    place: str = ""
+
+    def set_value(self, key: str, name: str, before: str, after: str) -> None:
+        """Note a value that is to be written."""
+        self.values[key] = name, before, after
+        self.changes[key] = f"{name}: {before} → {after}"
+
     def without(self, parts: Iterable[str]) -> DevicePlan:
         """Return this plan with nothing to write in these parts."""
         left = replace(self, changes=dict(self.changes))
@@ -121,6 +134,22 @@ class DevicePlan:
         return {
             "id": self.device_id,
             "name": self.label,
+            "title": self.title or self.label,
+            "place": self.place,
+            # Lets the page show such a line of ``changes`` as a table.
+            "values": [
+                {
+                    "text": line,
+                    "name": name,
+                    "before": before,
+                    "after": after,
+                    # What an undo adds, see ``_note_undo``.
+                    "note": line.removeprefix(f"{name}: {before} → {after}").strip(),
+                }
+                for key, line in self.changes.items()
+                if key in self.values
+                for name, before, after in [self.values[key]]
+            ],
             "changes": list(self.changes.values()),
             "manual": list(self.manual.values()),
             "errors": self.errors,
@@ -471,7 +500,7 @@ async def async_plan(
     plan.present["location"] = (tr("Room"), name_text(present.get("location")))
     if saved.name and saved.name != name:
         plan.name = saved.name
-        plan.changes["name"] = f"Name: {name or '-'} → {saved.name}"
+        plan.set_value("name", "Name", name or "-", saved.name)
     if saved.location and saved.location != name_text(present.get("location")):
         plan.manual["location"] = tr(
             "Set the room “{location}” in the gateway by hand, the "
@@ -520,8 +549,8 @@ def _note_undo(plan: DevicePlan, undo: Undo) -> None:
                 "{name} is now {new}, before it was {old}. The page did not write "
                 "this, please check by hand.",
                 name=title,
-                new=value_text(value),
-                old=value_text(undo.before[setting]),
+                new=setting_text(setting, value),
+                old=setting_text(setting, undo.before[setting]),
             )
     for key in drifted:
         plan.changes[key] += tr(" (not the value that was written back)")
@@ -552,7 +581,7 @@ async def _plan_parameters(
     try:
         answer = await coordinator.async_read_and_show_settings(plan.device_id, written)
         plan.read["configuration"] = strip_envelope(answer)
-        current = parameter_values(answer)
+        current, units = parameter_values(answer), saved.units | parameter_units(answer)
         plan.present |= {
             f"parameter {key}": (parameter_name(key), value)
             for key, value in current.items()
@@ -589,20 +618,19 @@ async def _plan_parameters(
                 "{name} = {value}: the device has settings for each channel, "
                 "please set it by hand.",
                 name=name,
-                value=value_text(value),
+                value=setting_text(key, value, saved.units),
             )
         elif key not in current or not allowed:
             plan.manual[f"parameter {key}"] = tr(
                 "{name} = {value}: the device does not accept this, "
                 "please check by hand.",
                 name=name,
-                value=value_text(value),
+                value=setting_text(key, value, saved.units),
             )
         elif not _same(current[key], value, step):
             plan.parameters[key] = value
-            plan.changes[f"parameter {key}"] = (
-                f"{name}: {value_text(current[key])} → {value_text(value)}"
-            )
+            before, after = (setting_text(key, v, units) for v in (current[key], value))
+            plan.set_value(f"parameter {key}", name, before, after)
     _leave_out_conflicts(saved, plan, current)
 
 

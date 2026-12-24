@@ -1289,7 +1289,7 @@ async def test_only_allowed_and_really_different_values_are_written() -> None:
     )
     assert plan.parameters == {"ledColor": "green", "rampingTime": 2.0}
     assert list(plan.changes.values()) == [
-        "LED colour: red → green",
+        "LED colour: Red → Green",
         "Dimming ramp: 1.0 → 2.0",
     ]
     assert [line.split(":")[0] for line in plan.manual.values()] == [

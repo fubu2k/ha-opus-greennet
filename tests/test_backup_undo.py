@@ -42,7 +42,7 @@ from custom_components.opus_greennet.config_backup.store import (
 )
 from tests.fake_gateway import FakeGateway
 from tests.test_backup_restore_home import _furnish, _Home, _settings, home
-from tests.test_backup_restore_races import Checked, _restore, checked
+from tests.test_backup_restore_races import Checked, _check, _restore, checked
 from tests.test_config_backup import (
     DEVICE,
     DEVICE_KEY,
@@ -99,12 +99,16 @@ async def test_writing_back_can_be_undone_and_redone(
 ) -> None:
     """Name, setting and links are as before; other links are never touched."""
     manager, _, check_id = checked
+    gateway.devices[0]["location"] = "Hall"
+    check_id = await _check(manager)
     before = json.loads(json.dumps(gateway.devices[0]))
     undo_id = await _written(manager, check_id)
     after = json.loads(json.dumps(gateway.devices[0]))
     assert before != after
 
     plan = await _check_undo(manager, undo_id)
+    # The page does not write the room, but still names it.
+    assert plan["title"] == "Neues Gerät" and plan["place"].startswith("Hall, ")
     assert plan["changes"] == [
         "Name: Rollo Süd → Neues Gerät",
         "Travel time: 25.5 → 12.0",
@@ -257,6 +261,8 @@ async def test_what_was_changed_since_is_named(
     device["linkTables"]["inbound"] = [NEW_LINK, changed, own]
     plan = await _check_undo(manager, undo_id)
     drift = " (not the value that was written back)"
+    # In the table of the page it stands behind the value.
+    assert {value["note"] for value in plan["values"]} == {drift.strip()}
     assert plan["changes"] == [
         f"Name: Mine → Neues Gerät{drift}",
         f"Travel time: 30.0 → 12.0{drift}",
@@ -369,7 +375,7 @@ def test_a_value_rounded_by_the_device_counts_as_set_back() -> None:
     plan = gateway_restore.DevicePlan(DEVICE, "Lamp")
     plan.present = {"name": ("Name", "Lamp"), "parameter time": ("Time", 12.0)}
     plan.steps["time"] = 0.1
-    took = Undo("Lamp", None, {"time": 25.5}, {"time": 12.04}, {}, {})
+    took = Undo("Lamp", "Hall", None, {"time": 25.5}, {"time": 12.04}, {}, {})
     gateway_restore._note_undo(plan, took)
     assert not plan.manual
     plan.present["parameter time"] = ("Time", 12.2)

@@ -193,6 +193,7 @@ def undo_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
             links=_links(did, "removed"),
             undo=Undo(
                 label=device.name,
+                place=device.location,
                 name=name,
                 parameters=parameters,
                 before=device.parameters,
