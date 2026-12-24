@@ -1,18 +1,18 @@
 /**
- * System check page of the Opus GreenNet integration. It only reads.
+ * System check tab of the page of the Opus GreenNet integration. It only reads.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway is set as text, never as HTML.
  */
 
 const COMMAND = "opus_greennet/system_check";
+const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
 const RETRY_MS = 3000;
 
 /** Texts of the page. Findings are [what stands out, what to do]. */
 const TEXTS = {
   en: {
-    title: "OPUS system check",
     intro: "Shows what the gateway already knows. No radio telegram is sent and nothing is changed.",
     again: "Check again",
     checking: "Checking …",
@@ -78,7 +78,6 @@ const TEXTS = {
     },
   },
   de: {
-    title: "OPUS Anlagen-Check",
     intro: "Zeigt, was das Gateway schon weiß. Es wird nichts gefunkt und nichts geändert.",
     again: "Erneut prüfen",
     checking: "Prüfe …",
@@ -162,6 +161,8 @@ const STYLE = `
     height: var(--header-height, 56px); padding: 0 12px; font-size: 20px;
     background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); }
+  .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
     grid-template-columns: minmax(0, 1fr); }
   h2, p, ul, dl, dd { margin: 0; }
@@ -292,7 +293,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._state = el("p", { className: "muted", role: "status" });
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
-      el("div", { className: "bar" }, this._menu, el("span", {}, texts.title)),
+      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
+      // The frame of the page puts its tabs here.
+      el("slot", { name: "tabs" }),
       el("main", {}, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
         this._state, this._filters, this._search, this._result),
     );

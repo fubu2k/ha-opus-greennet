@@ -1,0 +1,145 @@
+/**
+ * Frame of the Opus GreenNet page: shows one tab at a time.
+ *
+ * Every tab is a custom element of its own, loaded when it is opened. It gets
+ * hass, narrow and route like a page of Home Assistant and is removed when
+ * another tab is opened. The list of tabs comes from bridge_page/__init__.py.
+ */
+
+const STYLE = `
+  :host { display: block; min-height: 100%; background: var(--primary-background-color);
+    color: var(--primary-text-color); }
+  nav { position: sticky; top: var(--header-height, 56px); z-index: 2; display: flex; overflow-x: auto;
+    padding: 0 8px; background: var(--app-header-background-color, var(--primary-color));
+    color: var(--app-header-text-color, #fff); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
+  a { flex: none; display: grid; place-items: center; min-height: 48px; padding: 0 16px; font-size: 15px;
+    font-weight: 500; color: inherit; text-decoration: none; opacity: .75; border-bottom: 3px solid transparent; }
+  a:hover { opacity: 1; }
+  a[aria-current] { opacity: 1; border-bottom-color: currentColor; }
+  a:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+  .failed { padding: 24px 16px; line-height: 1.5; }
+`;
+
+const TEXTS = {
+  en: { tabs: "Parts of this page", failed: "This tab could not be loaded. Reload the page to try again." },
+  de: { tabs: "Bereiche dieser Seite", failed: "Dieser Reiter ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen." },
+};
+
+class OpusBridgePanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = STYLE;
+    this._nav = document.createElement("nav");
+    this._nav.slot = "tabs";
+    this.shadowRoot.append(style);
+    this._tab = null;
+    this._content = null;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._content) this._content.hass = hass;
+    this._update();
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    if (this._content) this._content.narrow = narrow;
+  }
+
+  set route(route) {
+    this._route = route;
+    this._update();
+  }
+
+  set panel(panel) {
+    this._panel = panel;
+    this._update();
+  }
+
+  /** The tab an address belongs to, and the route inside of it. */
+  _find() {
+    const { prefix = "", path = "" } = this._route;
+    const [first] = this._panel.config.tabs;
+    const name = path.split("/")[1];
+    const tab = this._panel.config.tabs.find((item) => item.path === name);
+    if (!tab || tab === first) return [first, this._route];
+    return [tab, { prefix: `${prefix}/${name}`, path: path.slice(name.length + 1) }];
+  }
+
+  _update() {
+    if (!this._hass || !this._route || !this._panel) return;
+    const [tab, route] = this._find();
+    this._label();
+    // Home Assistant can hand over a new list with the same tabs at any time.
+    if (this._tab === tab.path) {
+      if (this._content) this._content.route = route;
+      return;
+    }
+    this._tab = tab.path;
+    this._open(tab);
+  }
+
+  /** The names of the tabs, in the user's language. */
+  _label() {
+    const german = /^de\b/i.test(this._hass.locale?.language || this._hass.language || "");
+    this._texts = german ? TEXTS.de : TEXTS.en;
+    const { tabs } = this._panel.config;
+    if (!this._nav.childElementCount) {
+      this._nav.append(...tabs.map((tab, index) => {
+        const link = document.createElement("a");
+        link.href = `/${this._panel.url_path}${index ? `/${tab.path}` : ""}`;
+        return link;
+      }));
+    }
+    if (this._nav.ariaLabel !== this._texts.tabs) this._nav.ariaLabel = this._texts.tabs;
+    tabs.forEach((tab, index) => {
+      const name = german ? tab.german : tab.english;
+      if (this._nav.children[index].textContent !== name) this._nav.children[index].textContent = name;
+    });
+  }
+
+  async _open(tab) {
+    let content;
+    try {
+      await import(tab.module_url);
+      content = document.createElement(tab.element);
+    } catch (err) {
+      console.error("Opus GreenNet: tab not loaded", err);
+      content = this._failed();
+    }
+    // Another tab was opened while this one was loading.
+    if (this._tab !== tab.path) return;
+    const focused = this.shadowRoot.activeElement;
+    this._content?.remove();
+    this._content = content;
+    content.hass = this._hass;
+    content.narrow = this._narrow;
+    [, content.route] = this._find();
+    this._panel.config.tabs.forEach((item, index) => {
+      if (item.path === tab.path) this._nav.children[index].setAttribute("aria-current", "page");
+      else this._nav.children[index].removeAttribute("aria-current");
+    });
+    content.append(this._nav);
+    this.shadowRoot.append(content);
+    window.scrollTo(0, 0);
+    if (focused && this._nav.contains(focused)) focused.focus();
+  }
+
+  /** Stands in for a tab, so the others stay within reach. */
+  _failed() {
+    const box = document.createElement("div");
+    const text = document.createElement("p");
+    text.className = "failed";
+    text.setAttribute("role", "alert");
+    text.textContent = this._texts.failed;
+    box.append(text);
+    return box;
+  }
+}
+
+if (!customElements.get("opus-bridge-panel")) {
+  customElements.define("opus-bridge-panel", OpusBridgePanel);
+}

@@ -1,32 +1,26 @@
-"""System check page in the Home Assistant sidebar (administrators only).
+"""System check tab of the page in the sidebar (administrators only).
 
-The page asks for a check when it is opened. A check reads the device list the
+The tab asks for a check when it is opened. A check reads the device list the
 gateway keeps in memory: no radio telegram is sent and nothing is written.
 """
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import probatio as vol
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import (
-    SIGNAL_CONFIG_ENTRY_CHANGED,
-    ConfigEntry,
-    ConfigEntryChange,
-    ConfigEntryState,
-)
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from ..api import OpusApiError
+from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
 from ..protocol import metadata_text
 from ..wire import JsonObject
@@ -52,15 +46,13 @@ _LOGGER = logging.getLogger(__name__)
 
 DATA_SETUP: HassKey[bool] = HassKey(f"{DOMAIN}_system_check")
 COMMAND = f"{DOMAIN}/system_check"
-PANEL_URL_PATH = "opus-system-check"
 PANEL_ELEMENT = "opus-system-check-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
-STATIC_URL = f"/{DOMAIN}_static/{PANEL_ELEMENT}.js"
 STATUS_ORDER = list(Status)
 
 
 async def async_setup_system_check(hass: HomeAssistant) -> None:
-    """Register the command once and show the page while a gateway is set up.
+    """Register the command once and add the tab.
 
     Without the frontend there is no page.
     """
@@ -70,59 +62,17 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
         return
     hass.data[DATA_SETUP] = True
 
-    # Only importable where the frontend is installed.
-    from homeassistant.components.frontend import (
-        async_panel_exists,
-        async_register_built_in_panel,
-        async_remove_panel,
-    )
-    from homeassistant.components.http import StaticPathConfig
-
     websocket_api.async_register_command(hass, _handle_check)
-    content = await hass.async_add_executor_job(PANEL_FILE.read_bytes)
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(PANEL_FILE), cache_headers=False)]
+    async_add_tab(
+        hass,
+        Tab(
+            path="system-check",
+            element=PANEL_ELEMENT,
+            module_url=await async_serve_module(hass, PANEL_FILE),
+            english="System check",
+            german="Anlagen-Check",
+        ),
     )
-    version = hashlib.sha256(content).hexdigest()[:12]
-
-    @callback
-    def _update_panel() -> None:
-        wanted = bool(
-            hass.config_entries.async_entries(
-                DOMAIN, include_ignore=False, include_disabled=False
-            )
-        )
-        if wanted == async_panel_exists(hass, PANEL_URL_PATH):
-            return
-        if not wanted:
-            async_remove_panel(hass, PANEL_URL_PATH)
-            return
-        german = hass.config.language.lower().startswith("de")
-        async_register_built_in_panel(
-            hass,
-            component_name="custom",
-            sidebar_title="OPUS Anlagen-Check" if german else "OPUS system check",
-            sidebar_icon="mdi:clipboard-check-outline",
-            frontend_url_path=PANEL_URL_PATH,
-            config={
-                "_panel_custom": {
-                    "name": PANEL_ELEMENT,
-                    "embed_iframe": False,
-                    "trust_external": False,
-                    "module_url": f"{STATIC_URL}?v={version}",
-                }
-            },
-            require_admin=True,
-        )
-
-    @callback
-    def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
-        if entry.domain == DOMAIN:
-            _update_panel()
-
-    # Lives as long as Home Assistant, like the command and the static path.
-    async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed)
-    _update_panel()
 
 
 @websocket_api.require_admin

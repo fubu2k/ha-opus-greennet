@@ -1,6 +1,7 @@
 # System check
 
-**OPUS system check** in the sidebar (administrators only) lists every device
+The tab **System check** of the **Opus GreenNet Bridge** page in the sidebar
+(administrators only) lists every device
 with its name and room and one of these results:
 
 | Result | Meaning |
@@ -15,7 +16,7 @@ data is and what is not known yet.
 
 ## No radio, no changes
 
-Opening the page or pressing **Check again** reads the gateway's device list
+Opening the tab or pressing **Check again** reads the gateway's device list
 once (`GET /devices`), the same request the integration sends every 30 minutes.
 The gateway answers from memory: no device is asked over the radio and nothing
 is written. The result is therefore as old as the gateway's data. Many gateways

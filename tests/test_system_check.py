@@ -13,7 +13,6 @@ import aiohttp
 import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
-from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -30,7 +29,6 @@ from custom_components.opus_greennet.system_check import (
     COMMAND,
     DATA_SETUP,
     PANEL_FILE,
-    PANEL_URL_PATH,
     async_setup_system_check,
 )
 from custom_components.opus_greennet.system_check.checks import (
@@ -43,7 +41,7 @@ from custom_components.opus_greennet.system_check.checks import (
     listed_devices,
 )
 from tests.fake_gateway import EURID, FakeGateway, device_object
-from tests.ha_helpers import configure_bridge, setup_bridge
+from tests.ha_helpers import setup_bridge
 
 NOW = datetime(2026, 12, 24, 10, tzinfo=UTC)
 SWITCH = "D2-01-01"
@@ -417,26 +415,6 @@ async def page(hass: HomeAssistant, admin: User) -> AsyncIterator[Any]:
 async def test_no_page_without_the_frontend(hass: HomeAssistant) -> None:
     await async_setup_system_check(hass)
     assert DATA_SETUP not in hass.data
-
-
-@pytest.mark.parametrize(
-    ("language", "title"),
-    [("de", "OPUS Anlagen-Check"), ("en", "OPUS system check")],
-)
-async def test_the_page_comes_and_goes_with_the_gateway(
-    hass: HomeAssistant, gateway: FakeGateway, admin: User, language: str, title: str
-) -> None:
-    hass.config.language = language
-    entry = await setup_bridge(hass, gateway)
-    panel = hass.data[DATA_PANELS][PANEL_URL_PATH]
-    assert panel.require_admin
-    assert panel.sidebar_title == title
-    await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
-    assert not async_panel_exists(hass, PANEL_URL_PATH)
-    await configure_bridge(hass, gateway)
-    await hass.async_block_till_done()
-    assert async_panel_exists(hass, PANEL_URL_PATH)
 
 
 async def test_a_check_reads_the_device_list_once_and_nothing_else(
