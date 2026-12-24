@@ -270,8 +270,9 @@ Rooms are those of the gateway; where it has none, the area in Home Assistant is
 used. Device keys and passwords are never on it. Of settings and link details only
 known ones are printed, others are counted. A linked device that nothing here knows
 can be another gateway, whose ID is a password: unless its link has the profile of a
-button or sensor, only the last four characters are printed. Heating calendars are
-not on it.
+button or sensor, only the last four characters are printed. The same goes for an
+unknown device that actuators report to, even where it is linked like a button.
+Heating calendars are not on it.
 
 **Device list (CSV)** next to it downloads all devices as a table: name, room, type,
 device ID, last message and signal strength at the time of the backup, settings and
