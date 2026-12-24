@@ -89,8 +89,9 @@ READ_ONLY_PARAMETERS = frozenset({"lastVerticalMovementTime"})
 class Undo:
     """What a restore wrote to a device, to take it back."""
 
-    # The name from before, None if there was none.
+    # Name and room from before, None if there was none.
     label: str | None
+    place: str | None
     # What was written, and all settings from before.
     name: str | None
     parameters: dict[str, Any]
@@ -325,11 +326,13 @@ def restore_title(device: SavedDevice, places: Places) -> tuple[str, str]:
     """Return the saved name, and where the device is and its name here."""
     before = device.undo.label if device.undo else None
     name = device.name or before or device.device_id
+    # The room is not written, so ``location`` does not have it.
+    room = device.undo.place if device.undo else device.location
     here, area = places.get(device.device_id, (None, None))
-    notes = [device.location] if device.location else []
+    notes = [room] if room else []
     if here and here.strip() == name:
         here = None
-    if area == device.location:
+    if area == room:
         area = None
     if other := place_text(here, area) if here else area:
         notes.append(tr("in Home Assistant: {name}", name=other))
