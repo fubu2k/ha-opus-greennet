@@ -592,9 +592,16 @@ class CoverRun:
 
 
 def certainly_refused(err: HomeAssistantError) -> bool:
-    """Return whether the gateway refused the request without sending it."""
+    """Return whether the request certainly did not reach the device.
+
+    The gateway refused it, or it never got there.
+    """
     cause = err.__cause__
-    return isinstance(cause, OpusAuthError) or (
+    if isinstance(cause, OpusApiError) and cause.not_sent:
+        return True
+    return isinstance(
+        cause, OpusAuthError | OpusTokenExpiredError | OpusPermissionError
+    ) or (
         isinstance(cause, OpusResponseError)
         and cause.status is not None
         and 400 <= cause.status < 500

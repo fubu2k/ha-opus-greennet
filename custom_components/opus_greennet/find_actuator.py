@@ -32,7 +32,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .api import OpusResponseError, RadioHold
+from .api import OpusConnectionError, OpusResponseError, RadioHold
 from .const import (
     CONF_FIND_EXCLUDED,
     DOMAIN,
@@ -170,7 +170,37 @@ def _refusal(err: HomeAssistantError) -> FindResult | None:
     cause = err.__cause__
     if isinstance(cause, OpusResponseError) and cause.gateway_code == _CODE_READ_ONLY:
         return FindResult.LOCKED
-    return FindResult.REFUSED if certainly_refused(err) else None
+    if not certainly_refused(err):
+        return None
+    if isinstance(cause, OpusConnectionError) and cause.not_sent:
+        return FindResult.UNAVAILABLE
+    return FindResult.REFUSED
+
+
+class _Reported:
+    """The level the actuator itself reported last since the creation.
+
+    The level Home Assistant holds can also be the estimate after a command, so
+    it only counts at the moment a report arrives: call ``update`` for each one.
+    """
+
+    def __init__(
+        self, revision: Callable[[], int], held: Callable[[], Level | None]
+    ) -> None:
+        """Take the counter of the reports and the level held for the output."""
+        self._revision = revision
+        self._held = held
+        self._seen = revision()
+        self.level: Level | None = None
+
+    def update(self) -> Level | None:
+        """Take over a new report, if any, and return the last reported level."""
+        revision = self._revision()
+        # A lower one is no report: the counter ends with a deleted device.
+        if revision > self._seen:
+            self.level = self._held()
+        self._seen = revision
+        return self.level
 
 
 class ActuatorFinder:
@@ -243,28 +273,40 @@ class ActuatorFinder:
         base = f"{self._coordinator.eag_id}_{output.device_id}"
         device = self._coordinator.get_device(output.device_id)
         name = (device.friendly_id if device else "") or output.device_id
-        area = None
+        area_id = None
         if (
             entry := dr.async_get(self._hass).async_get_device_by_identifier(
                 (DOMAIN, base), self._entry.entry_id
             )
         ) is not None:
             name = entry.name_by_user or entry.name or name
-            if entry.area_id is not None:
-                area = ar.async_get(self._hass).async_get_area(entry.area_id)
-        if device is not None and device.channel_count > 1:
-            name = f"{name}, {self._channel_name(device, base, output.channel)}"
+            area_id = entry.area_id
+        if device is not None:
+            several = device.channel_count > 1
+            entity = self._entity(
+                device, f"{base}_ch{output.channel}" if several else base
+            )
+            # A single output is the device, unless the user named it as well.
+            own_name = entity.name if entity else None
+            if several:
+                own_name = (
+                    own_name
+                    or (entity.original_name if entity else None)
+                    or str(output.channel)
+                )
+            if own_name:
+                name = f"{name}, {own_name}"
+            # As in Home Assistant, the area of the entity comes first.
+            area_id = (entity.area_id if entity else None) or area_id
+        area = ar.async_get(self._hass).async_get_area(area_id) if area_id else None
         return name if area is None else f"{name} ({area.name})"
 
-    def _channel_name(self, device: EnOceanDevice, base: str, channel: int) -> str:
+    def _entity(self, device: EnOceanDevice, unique_id: str) -> er.RegistryEntry | None:
         registry = er.async_get(self._hass)
         entity_id = registry.async_get_entity_id(
-            device.entity_type or "", DOMAIN, f"{base}_ch{channel}"
+            device.entity_type or "", DOMAIN, unique_id
         )
-        entity = registry.async_get(entity_id) if entity_id else None
-        if entity is None:
-            return str(channel)
-        return entity.name or entity.original_name or str(channel)
+        return registry.async_get(entity_id) if entity_id else None
 
     def _obstacle(self, output: Output) -> FindResult | None:
         """Return why the output must not be switched, if so."""
@@ -431,8 +473,8 @@ class ActuatorFinder:
         Returns ``SUPERSEDED`` when Home Assistant asked the output for another
         state after the first attempt: that command counts then.
         """
-        # Taken once: a late report between two attempts counts as well.
-        revision = self._revision(output, field)
+        # Created once: a late report between two attempts counts as well.
+        reports = self._reports(output, field)
         wanted = output_value(command)
         # Number of the last command before the first restoring one was sent.
         # Those are overwritten: an automation may have reacted to the switching.
@@ -444,10 +486,7 @@ class ActuatorFinder:
 
         def confirmed() -> bool:
             nonlocal reported
-            reported = reported or (
-                self._revision(output, field) != revision
-                and _same_level(self._level(output), before)
-            )
+            reported = reported or _same_level(reports.update(), before)
             return reported
 
         def superseded() -> bool:
@@ -520,12 +559,16 @@ class ActuatorFinder:
         if device is None:
             return FindResult.UNSUPPORTED
         field = KEY_DIMMER if device.is_dimmable else KEY_SWITCH
-        revision = self._revision(output, field)
+        reports = self._reports(output, field)
+        disconnect = self._listen(output, reports.update)
         try:
             async with asyncio.timeout(REQUEST_SECONDS):
                 await self._coordinator.async_query_device_status(
                     output.device_id, output.channel, urgent=urgent
                 )
+            await self._async_wait_for(
+                output, lambda: reports.update() is not None, REPORT_SECONDS
+            )
         except HomeAssistantError as err:
             if _refusal(err) is FindResult.LOCKED:
                 return FindResult.LOCKED
@@ -534,13 +577,9 @@ class ActuatorFinder:
             return FindResult.STATE_UNKNOWN
         except TimeoutError:
             return FindResult.NOT_SENT
-        if not await self._async_wait_for(
-            output,
-            lambda: self._revision(output, field) != revision,
-            REPORT_SECONDS,
-        ):
-            return FindResult.STATE_UNKNOWN
-        level = self._level(output)
+        finally:
+            disconnect()
+        level = reports.level
         return FindResult.STATE_UNKNOWN if level is None else level
 
     # ── helpers ───────────────────────────────────────────────────────────
@@ -548,6 +587,11 @@ class ActuatorFinder:
     def _revision(self, output: Output, field: str) -> int:
         return self._coordinator.feedback_revision(
             output.device_id, output.channel, field
+        )
+
+    def _reports(self, output: Output, field: str) -> _Reported:
+        return _Reported(
+            lambda: self._revision(output, field), lambda: self._level(output)
         )
 
     def _last_command(self, output: Output) -> tuple[int, str | None]:
@@ -561,7 +605,9 @@ class ActuatorFinder:
             return None
         return channel.brightness if device.is_dimmable else channel.is_on
 
-    def _listen(self, output: Output, action: Callable[[], None]) -> Callable[[], None]:
+    def _listen(
+        self, output: Output, action: Callable[[], object]
+    ) -> Callable[[], None]:
         """Call back for reports of the device and changes of the connection."""
 
         @callback

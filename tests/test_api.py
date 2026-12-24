@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -421,6 +422,44 @@ async def test_timeout_raises_timeout_error(
         await client.async_get("/system/uptime", timeout=0.05)
 
 
+@pytest.mark.parametrize(
+    ("error", "not_sent"),
+    [
+        (aiohttp.ConnectionTimeoutError(), True),
+        (aiohttp.SocketTimeoutError(), False),
+        (aiohttp.ServerDisconnectedError(), False),
+    ],
+)
+async def test_errors_tell_whether_the_request_left(
+    session: aiohttp.ClientSession,
+    gateway: FakeGateway,
+    error: Exception,
+    not_sent: bool,
+) -> None:
+    client = _client(session, gateway)
+    with (
+        patch.object(session, "request", side_effect=error),
+        pytest.raises(OpusConnectionError) as err,
+    ):
+        await client.async_put("/devices/1/state", {})
+    assert err.value.not_sent is not_sent
+
+
+async def test_a_failed_login_sends_no_request(
+    session: aiohttp.ClientSession, gateway: FakeGateway
+) -> None:
+    client = _client(session, gateway)
+    with (
+        patch.object(
+            client, "_async_auth_headers", side_effect=OpusConnectionError("login")
+        ),
+        pytest.raises(OpusConnectionError) as err,
+    ):
+        await client.async_put("/devices/1/state", {})
+    assert err.value.not_sent
+    assert gateway.requests == []
+
+
 async def test_connection_refused_raises_connection_error(
     session: aiohttp.ClientSession, gateway: FakeGateway
 ) -> None:
@@ -429,6 +468,7 @@ async def test_connection_refused_raises_connection_error(
     with pytest.raises(OpusConnectionError) as err:
         await client.async_get("/system/info")
     assert not isinstance(err.value, OpusTimeoutError)
+    assert err.value.not_sent
     with pytest.raises(OpusConnectionError):
         async for _ in client.async_stream():
             pass  # pragma: no cover
