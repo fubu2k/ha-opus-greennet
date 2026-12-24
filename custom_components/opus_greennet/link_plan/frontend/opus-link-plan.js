@@ -68,7 +68,7 @@ const GERMAN = {
   "Not known to this gateway": "Diesem Gateway nicht bekannt",
   "Deleted on the gateway": "Am Gateway gelöscht",
   "Found by the gateway, not added yet": "Vom Gateway gefunden, noch nicht hinzugefügt",
-  "This can be a second gateway or a service tool.": "Das kann ein zweites Gateway oder ein Servicegerät sein.",
+  "This can be a second or former gateway or a service tool.": "Das kann ein zweites oder früheres Gateway oder ein Servicegerät sein.",
   "You can add this device under Settings, Repairs.": "Du kannst das Gerät unter Einstellungen, Reparaturen hinzufügen.",
   "Links unknown": "Verknüpfungen unbekannt",
   "No direct link": "Keine direkte Verknüpfung",
@@ -87,6 +87,9 @@ const GERMAN = {
   "Is controlled by": "Wird geschaltet von",
   "Reports to": "Meldet an",
   "Gets reports from": "Bekommt Meldungen von",
+  "Other receivers of status reports": "Weitere Empfänger von Statusmeldungen",
+  "One device reports its status here": "Ein Gerät meldet seinen Status hierher",
+  "{number} devices report their status here": "{number} Geräte melden ihren Status hierher",
   "Selected link": "Gewählte Verknüpfung",
   "Linked to one more device": "Noch mit einem Gerät verknüpft",
   "Linked to {number} more devices": "Noch mit {number} Geräten verknüpft",
@@ -623,7 +626,10 @@ class OpusLinkPlan extends HTMLElement {
     this._entry = gateway.entry_id;
     this._gateway = gateway;
     this._devices = new Map(gateway.devices.map((device) => [device.key, device]));
-    this._linked = new Set(gateway.links.flatMap((link) => [link.source, link.target]));
+    // Often every actuator reports to the same former gateway. That controls
+    // nothing, so the receiver is one card and not a line from each of them.
+    this._links = gateway.links.filter((link) => this._devices.get(link.target).state !== "receiver");
+    this._linked = new Set(this._links.flatMap((link) => [link.source, link.target]));
     if (typeof this._selected === "string" && !this._devices.has(this._selected)) this._selected = null;
     const rooms = unique(gateway.devices.map(roomOf));
     if (this._room && !rooms.includes(this._room)) this._room = "";
@@ -677,7 +683,8 @@ class OpusLinkPlan extends HTMLElement {
       } }, icon(this[field] ? "mdi:check" : name), text);
     const { devices } = this._gateway;
     const problems = devices.filter((device) => this._needsLook(device)).length;
-    const unlinked = devices.filter((device) => !this._linked.has(device.key) && !this._needsLook(device)).length;
+    const unlinked = devices.filter((device) => !this._linked.has(device.key) && !this._needsLook(device)
+      && device.state !== "receiver").length;
     if (!problems) this._problems = false;
     return el("div", { className: "notes" },
       el("div", { className: "controls" },
@@ -772,11 +779,12 @@ class OpusLinkPlan extends HTMLElement {
       if (query && !fold([nameOf(device), roomName(roomOf(device)), device.id, t(KINDS[device.kind][0])].join("\n")).includes(query)) {
         return false;
       }
-      return signal || query || this._unlinked || this._linked.has(device.key) || this._needsLook(device);
+      return signal || query || this._unlinked || this._linked.has(device.key) || this._needsLook(device)
+        || device.state === "receiver";
     };
     // The other end of a link has nothing to do with the reception.
     const hits = new Set([...this._devices.values()].filter(fits).map((device) => device.key));
-    const links = signal ? [] : this._gateway.links.filter((link) => !filtered || hits.has(link.source) || hits.has(link.target));
+    const links = signal ? [] : this._links.filter((link) => !filtered || hits.has(link.source) || hits.has(link.target));
     const keys = new Set([...hits, ...links.flatMap((link) => [link.source, link.target])]);
     return { links, devices: [...this._devices.values()].filter((device) => keys.has(device.key)) };
   }
@@ -927,7 +935,8 @@ class OpusLinkPlan extends HTMLElement {
       section(t("Actuators without a wall switch or sensor"),
         devices.filter((device) => device.actuator && !controlled.has(device.key))),
       section(t("Wall switches and sensors without links"),
-        devices.filter((device) => !device.actuator && !this._linked.has(device.key))),
+        devices.filter((device) => !device.actuator && !this._linked.has(device.key) && device.state !== "receiver")),
+      section(t("Other receivers of status reports"), devices.filter((device) => device.state === "receiver")),
     ].filter(Boolean);
   }
 
@@ -1017,6 +1026,10 @@ class OpusLinkPlan extends HTMLElement {
 
   /** An actuator that only reports to others is not controlled by them. */
   _stateAsTarget(device) {
+    if (device.state === "receiver") {
+      const number = unique(this._gateway.links.filter((link) => link.target === device.key).map((link) => link.source)).length;
+      return number === 1 ? t("One device reports its status here") : t("{number} devices report their status here", { number });
+    }
     const controlled = this._gateway.links.some((link) => link.target === device.key && link.direction === "listens");
     return this._state(device) || (controlled || !device.actuator ? null : t("Controlled by no other device"));
   }
@@ -1145,7 +1158,7 @@ class OpusLinkPlan extends HTMLElement {
         el("p", { className: "muted" }, facts.filter(Boolean).join(" · "))), close),
       state && el("p", {}, state),
       device.state === "unknown" && el("p", {}, t("This device may have been deleted, or it was never added to this gateway.")),
-      device.state === "receiver" && el("p", {}, t("This can be a second gateway or a service tool.")),
+      device.state === "receiver" && el("p", {}, t("This can be a second or former gateway or a service tool.")),
       device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),
       ...parts,

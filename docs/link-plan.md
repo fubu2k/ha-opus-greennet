@@ -60,7 +60,9 @@ have been deleted, or it was never added to this gateway. If Home Assistant stil
 knows the device, its name is shown and it is marked as deleted.
 
 Two cases need no look and are not marked. A device that only receives status
-reports can be a second gateway or a service tool. A device the gateway has found
+reports can be a second or former gateway or a service tool. It is one card below
+the plan instead of a line from every actuator; tap it to see which devices
+report to it. A device the gateway has found
 but nobody has added yet is named as such; add it under **Settings > Repairs**.
 
 Unknown addresses are shortened to their last four characters, because one may be
