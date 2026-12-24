@@ -343,6 +343,18 @@ class FakeGateway:
                                 "message": "missing device ID",
                             }
                         }
+                    name = sent.get("friendlyId")
+                    # Seen on firmware 1.21.30: each name only once.
+                    if name is not None and any(
+                        d is not device and d.get("friendlyId") == name
+                        for d in self.devices
+                    ):
+                        return {
+                            "header": {
+                                "httpStatus": 400,
+                                "message": f"duplicated ID {name}",
+                            }
+                        }
                     device.update(sent)
                 return {"header": {**ok, "content": "device"}, "device": device}
             if parts[2] == "configuration":

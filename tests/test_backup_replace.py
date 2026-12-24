@@ -942,3 +942,32 @@ async def test_a_damaged_place_is_left_out(setup: Setup) -> None:
             setup.hass, setup.entry, "0511A0FF", {("cover", ""): entity}
         )
     assert len(dr.async_get(setup.hass).devices) == before
+
+
+async def test_a_name_that_is_taken_is_named_before(setup: Setup) -> None:
+    """The gateway allows each name only once: it follows when the old one is gone."""
+    setup.gateway.devices.append(_blind(OLD, "Rollo Süd", 25.5, [LINK]))
+    first = (await setup.check())["result"]["devices"][0]
+    assert not any(line.startswith("Name") for line in first["changes"])
+    assert "still belongs to the old device" in first["manual"][0]
+    done = await setup.write()
+    assert not any(d["errors"] for d in done["devices"])
+    assert first["manual"][0] in done["devices"][0]["manual"]
+    assert setup.device(NEW)["friendlyId"] == "Neu"
+    assert done["home"]["moved"] is True
+
+    setup.gateway.devices.pop()
+    again = (await setup.check())["result"]
+    assert again["devices"][0]["changes"] == ["Name: Neu → Rollo Süd"]
+    assert again["home"]["done"] is True
+    last = await setup.write()
+    assert not any(d["errors"] for d in last["devices"])
+    assert setup.device(NEW)["friendlyId"] == "Rollo Süd"
+
+
+async def test_a_name_that_another_device_has(setup: Setup) -> None:
+    """The device that has the name by now is named."""
+    setup.device(LAMP)["friendlyId"] = "Rollo Süd"
+    first = (await setup.check())["result"]["devices"][0]
+    assert not any(line.startswith("Name") for line in first["changes"])
+    assert f"belongs to Rollo Süd, {LAMP}" in first["manual"][0]

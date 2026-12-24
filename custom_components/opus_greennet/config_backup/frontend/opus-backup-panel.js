@@ -404,6 +404,8 @@ const GERMAN = {
     "Der Stand davor ist gesichert. Die Seite zeigt dir zuerst, was zurückgesetzt würde.",
   "Nothing is written yet. Look at the values below, then press “Write back”.":
     "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Zurückschreiben“.",
+  "Nothing is written yet. Look at the values below, then press “Replace”.":
+    "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Ersetzen“.",
   "Everything has arrived and was read back.": "Alles ist angekommen und wurde zurückgelesen.",
   "This would be written:": "Das würde geschrieben:",
   "Written and read back:": "Geschrieben und zurückgelesen:",
@@ -2029,7 +2031,8 @@ class OpusBackupPanel extends HTMLElement {
           parts.push(this._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure > Write access to device settings.", { title: TITLE })));
         }
         if (pending) parts.unshift(el("p", {}, t(undo ? "Nothing is written yet. Look at the values below, then press “Undo”."
-          : "Nothing is written yet. Look at the values below, then press “Write back”.")));
+          : replace ? "Nothing is written yet. Look at the values below, then press “Replace”."
+            : "Nothing is written yet. Look at the values below, then press “Write back”.")));
         parts.push(el("div", { className: "row" },
           pending && this._button(t(undo ? "Undo" : replace ? "Replace" : "Write back"), () => this._gatewayRestore(job), { primary: true, name: undo ? "mdi:undo" : replace ? "mdi:swap-horizontal" : "mdi:upload-network",
             disabled: this._busy || !gateway || !gateway.loaded || !gateway.writes_allowed }),
