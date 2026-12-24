@@ -110,7 +110,7 @@ def reason_lines(changes: Changes | None) -> list[str]:
     """Say for the log why there is a backup."""
     if changes is None:
         return [tr("Automatic backup: there is none yet to compare with.")]
-    if not changes:
+    if not any(changes.as_dict().values()):
         return [tr("Automatic backup, because the last one was incomplete.")]
     lines = [tr("Automatic backup, because something was changed:")]
     if changes.firmware:
@@ -262,8 +262,9 @@ class AutomaticBackup:
         data = await self._async_load()
         known = data["gateways"].get(entry_id) or {"made": []}
         # What only a lost backup held is in none any more.
-        if await self._manager.async_executor(self._usable, known):
-            merge(known["fingerprint"], now)
+        usable = await self._manager.async_executor(self._usable, known)
+        merge(known["fingerprint"] if usable else None, now)
+        gaps = any(device["carried"] for device in now["devices"].values())
         data["gateways"][entry_id] = {
             "backup_id": backup_id,
             "fingerprint": now,
@@ -271,6 +272,8 @@ class AutomaticBackup:
                 *known.get("incomplete", []),
                 *([backup_id] if incomplete else []),
             ],
+            # Complete, but an earlier one holds something this one lacks.
+            "gaps": [*known.get("gaps", []), *([backup_id] if gaps else [])],
             "made": [*known["made"], *([backup_id] if automatic else [])],
         }
         await self._store.async_save(data)
@@ -387,15 +390,17 @@ class AutomaticBackup:
                     _LOGGER.exception("The automatic gateway backup failed")
                 results.append({**result, "title": titles[entry_id]})
             data = await self._async_load()
-            if results:
-                done = {result["entry_id"] for result in results}
-                others = [
-                    result
-                    for result in (data["last"] or {}).get("results", [])
-                    if result["entry_id"] in titles and result["entry_id"] not in done
-                ]
+            before = data["last"] or {"time": None, "results": []}
+            done = {result["entry_id"] for result in results}
+            others = [
+                result
+                for result in before["results"]
+                if result["entry_id"] in titles and result["entry_id"] not in done
+            ]
+            if results or others != before["results"]:
+                now = dt_util.utcnow().isoformat(timespec="seconds")
                 data["last"] = {
-                    "time": dt_util.utcnow().isoformat(timespec="seconds"),
+                    "time": now if results else before["time"],
                     "results": others + results,
                 }
                 await self._store.async_save(data)
@@ -462,7 +467,8 @@ class AutomaticBackup:
         ``before``, as if one more were made right now.
 
         Complete and incomplete ones are counted apart, and after an incomplete one no
-        complete one goes: it never takes the place of those.
+        complete one goes: it never takes the place of those. One that lacks what an
+        earlier one holds counts as incomplete here.
         """
         data = await self._async_load()
         known = data["gateways"].get(entry_id) or {"made": []}
@@ -470,7 +476,7 @@ class AutomaticBackup:
         # Something of these is still to be written back.
         waiting = await self._manager.open_parts.async_all(known["made"])
         now = dt_util.now().replace(tzinfo=None)
-        partial = known.get("incomplete", [])
+        partial = {*known.get("incomplete", []), *known.get("gaps", [])}
         only_partial = not before and known["backup_id"] in partial
 
         def find() -> list[str]:
@@ -512,7 +518,7 @@ class AutomaticBackup:
         known = data["gateways"][entry_id]
         store = self._manager.store
 
-        def remove() -> tuple[list[str], list[str], list[str]]:
+        def remove() -> tuple[dict[str, list[str]], list[str]]:
             removed = []
             for backup_id in gone:
                 try:
@@ -523,16 +529,13 @@ class AutomaticBackup:
                 else:
                     _LOGGER.info("Old automatic backup removed: %s", backup_id)
                     removed.append(backup_id)
-            made, partial = (
-                [b for b in known[key] if store.exists(b)]
-                for key in ("made", "incomplete")
-            )
-            return made, partial, removed
+            left = {
+                key: [b for b in known[key] if store.exists(b)]
+                for key in ("made", "incomplete", "gaps")
+            }
+            return left, removed
 
-        (
-            known["made"],
-            known["incomplete"],
-            removed,
-        ) = await self._manager.async_executor(remove)
+        left, removed = await self._manager.async_executor(remove)
+        known |= left
         await self._store.async_save(data)
         return removed
