@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import probatio as vol
@@ -23,8 +23,8 @@ import yaml  # type: ignore[import-untyped]
 from homeassistant.auth.models import User
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_HOST, __version__
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP, __version__
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import Input
 
@@ -296,6 +296,8 @@ class BackupManager:
         self._checked: RestoreCheck | None = None
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
+        self._forget_check: asyncio.TimerHandle | None = None
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._async_stop)
 
     async def async_executor[**P, T](
         self, target: Callable[P, T], *args: P.args, **kwargs: P.kwargs
@@ -463,6 +465,26 @@ class BackupManager:
             return parse_ha_backup(data), hashlib.sha256(data).hexdigest()
 
         return await self.async_executor(load)
+
+    @callback
+    def _async_hold(self, *check: Any) -> None:
+        """Keep a check of the gateway only as long as it can be written.
+
+        It holds the key that encrypts the state before writing, which was derived
+        from the password. Without a check, the last one is forgotten.
+        """
+        if self._forget_check is not None:
+            self._forget_check.cancel()
+            self._forget_check = None
+        self._gateway_check = cast(GatewayCheck, check) if check else None
+        if check:
+            self._forget_check = self.hass.loop.call_later(
+                CHECK_SECONDS, self._async_hold
+            )
+
+    @callback
+    def _async_stop(self, _: Event) -> None:
+        self._async_hold()
 
     async def _async_keep(
         self,
@@ -952,7 +974,7 @@ class BackupManager:
             return backup, read(backup), sealer(password) if own else None
 
         async def work(say: Say) -> JobResult:
-            self._gateway_check = None
+            self._async_hold()
             own = await self._async_key() is None
             backup, saved, seal = await self.async_executor(load, own)
             source = source_eurid(backup)
@@ -990,7 +1012,7 @@ class BackupManager:
                 ):
                     say(mask(f"  {line}"))
             assert self.job is not None
-            self._gateway_check = (
+            self._async_hold(
                 self.job["id"],
                 entry_id,
                 monotonic(),
@@ -1042,7 +1064,7 @@ class BackupManager:
         async def work(say: Say) -> JobResult:
             # The result repeats texts of the check, so stay in its language.
             LANGUAGE.set(language)
-            self._gateway_check = None
+            self._async_hold()
             changed = [plan for _, plan in planned if plan.changes]
             undo_id = None
             before: dict[str, Any] = {}
@@ -1331,7 +1353,7 @@ class BackupManager:
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
         # A check of it must not be written any more.
-        self._gateway_check = None
+        self._async_hold()
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""
