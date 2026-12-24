@@ -205,6 +205,7 @@ const GERMAN = {
   "Forgot the password?": "Passwort vergessen?",
   "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.": "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues Passwort fest. Frühere Sicherungen behalten das alte.",
   "Set a new password": "Neues Passwort festlegen",
+  "{storage} (not available)": "{storage} (nicht verfügbar)",
   "This backup was really made at another time: {when}. The file was renamed.": "Diese Sicherung ist in Wirklichkeit von einem anderen Zeitpunkt: {when}. Die Datei wurde umbenannt.",
   "Genuine: signed by your Home Assistant and unchanged.": "Echt: von deinem Home Assistant unterschrieben und unverändert.",
   "This backup has a password of its own: the one you typed when you made it.":
@@ -1708,7 +1709,10 @@ class OpusBackupPanel extends HTMLElement {
       const others = storages.filter((entry) => !entry.usable);
       const kinds = { cifs: "Samba", nfs: "NFS" };
       const box = el("select", {}, el("option", { value: "" }, t("No copy")),
-        ...usable.map(({ name, type }) => el("option", { value: name, selected: name === storage }, `${name} (${kinds[type]})`)));
+        ...usable.map(({ name, type }) => el("option", { value: name, selected: name === storage }, `${name} (${kinds[type]})`)),
+        // Else the box would show "No copy", and saving it would switch the copies off unasked.
+        storage && !usable.some(({ name }) => name === storage) &&
+          el("option", { value: storage, selected: true }, t("{storage} (not available)", { storage })));
       box.setAttribute("aria-label", t("Network storage"));
       const why = ({ usage, read_only: readOnly }) => (readOnly ? t("read-only")
         : usage === "backup" ? t("usage “Backup”, only for the backups of Home Assistant itself")
@@ -1731,7 +1735,8 @@ class OpusBackupPanel extends HTMLElement {
         return undefined;
       }, { primary: true });
       this._show(t("Copy on a network storage"), [
-        usable.length ? box : this._note("info", t("There is no network storage with the usage “Share” yet.")),
+        (usable.length > 0 || storage) && box,
+        !usable.length && this._note("info", t("There is no network storage with the usage “Share” yet.")),
         el("p", { className: "muted" }, t("You add one in Home Assistant under Settings > System > Storage. Choose “Share” as the usage.")),
         others.length > 0 && el("div", { className: "tight" }, el("p", { className: "muted" }, t("Cannot be used for this:")),
           el("ul", { className: "muted" }, ...others.map((entry) => el("li", {}, `${entry.name}: ${why(entry)}`)))),

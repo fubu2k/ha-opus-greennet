@@ -234,6 +234,11 @@ def key_of(data: bytes) -> BackupKey:
     )
 
 
+def without_lock(data: bytes) -> bytes:
+    """Return a sealed backup without what changes with its password."""
+    return data[:KEYS_BYTES] + data[KEYS_BYTES + LOCKED_BYTES :]
+
+
 def with_key(data: bytes, key: BackupKey) -> bytes:
     """Return a sealed backup with its private key locked anew.
 

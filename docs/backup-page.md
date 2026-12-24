@@ -213,6 +213,8 @@ The copy is made up for after 5 minutes, then after 30, then every hour. A notif
 gives the reason, once per reason. Home Assistant keeps an empty local folder for a
 storage that is not connected. The page notices that and writes nothing there.
 
+If the storage is full, the page still tidies up there and then tries again.
+
 **Tidying up.** Old automatic backups go from the storage by the same numbers as here.
 Only files the page has copied itself and that still have the same checksum are ever
 replaced or removed. Backups made by hand and those from before writing stay there until
@@ -221,8 +223,8 @@ you delete them there. Deleting a backup on the page leaves its copy.
 **Bring back from there** lists the backups that are only on the storage and copies one
 back under its old name. It works on a fresh installation as well: set up the storage,
 choose it, bring the backup back and open it with the password it was made with. A copy
-that was changed on the storage since is refused, as long as Home Assistant still has its
-note of the checksum.
+whose content was changed on the storage since is refused, as long as Home Assistant still
+has its note of the checksum.
 
 Known limits:
 

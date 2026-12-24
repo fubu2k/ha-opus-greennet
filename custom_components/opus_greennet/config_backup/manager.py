@@ -435,6 +435,7 @@ class BackupManager:
         self._listeners: set[Callable[[], None]] = set()
         self._notify_handle: asyncio.TimerHandle | None = None
         self._checked: RestoreCheck | None = None
+        self._forget_checked: asyncio.TimerHandle | None = None
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
         self._forget_check: asyncio.TimerHandle | None = None
@@ -652,8 +653,21 @@ class BackupManager:
             )
 
     @callback
+    def _async_hold_restore(self, check: RestoreCheck | None = None) -> None:
+        """Keep a check of a restore as long: it holds the opened backup."""
+        if self._forget_checked is not None:
+            self._forget_checked.cancel()
+            self._forget_checked = None
+        self._checked = check
+        if check is not None:
+            self._forget_checked = self.hass.loop.call_later(
+                CHECK_SECONDS, self._async_hold_restore
+            )
+
+    @callback
     def _async_stop(self, _: Event) -> None:
         self._async_hold()
+        self._async_hold_restore()
         self.copies.async_stop()
 
     async def _async_keep(
@@ -870,7 +884,7 @@ class BackupManager:
             raise JobError(tr("The gateway is not connected. Add it again first."))
 
         async def work(say: Say) -> JobResult:
-            self._checked = None
+            self._async_hold_restore()
             if apply and checked is not None:
                 # The plans are compared as text: keep the language of the check.
                 LANGUAGE.set(checked.language)
@@ -938,16 +952,18 @@ class BackupManager:
                 await self._async_narrow(client, undo_id, before, seal, say)
             if not apply:
                 assert self.job is not None
-                self._checked = RestoreCheck(
-                    job_id=self.job["id"],
-                    user_id=user.id,
-                    backup_id=backup_id,
-                    overwrite=overwrite,
-                    digest=digest,
-                    saved=loaded,
-                    time=monotonic(),
-                    plan=report.plan,
-                    language=LANGUAGE.get(),
+                self._async_hold_restore(
+                    RestoreCheck(
+                        job_id=self.job["id"],
+                        user_id=user.id,
+                        backup_id=backup_id,
+                        overwrite=overwrite,
+                        digest=digest,
+                        saved=loaded,
+                        time=monotonic(),
+                        plan=report.plan,
+                        language=LANGUAGE.get(),
+                    )
                 )
             shown = {
                 "counts": report.counts,
@@ -2183,6 +2199,7 @@ class BackupManager:
         await self.open_parts.async_clear(backup_id)
         # A check of it must not be written any more.
         self._async_hold()
+        self._async_hold_restore()
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""
