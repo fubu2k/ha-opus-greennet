@@ -154,6 +154,7 @@ class _GatewayPlan:
         }
         self._keys = hass.data.setdefault(DATA_KEYS, {})
         self._by_id = {key.casefold(): key for key in coordinator.devices}
+        self._names = coordinator.switch_names or {}
 
     def build(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Return the devices and the links between them."""
@@ -256,6 +257,7 @@ class _GatewayPlan:
         key = self._keys.setdefault(folded, f"unknown-{secrets.token_hex(8)}")
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
+        kind = "unknown" if reported_to else _sender_kind(linked.eep)
         if name:
             # Still registered in Home Assistant: it was there once.
             state = "deleted"
@@ -269,19 +271,19 @@ class _GatewayPlan:
             if state == "unknown" and is_base_address(linked.device_id):
                 # A gateway or a radio stick sends from there, never a wall
                 # switch that someone forgot.
-                state = "base"
+                state, kind = "base", "unknown"
+            elif kind == "button" and (given := self._names.get(folded.upper())):
+                state, name = "named", given
         self._nodes[key] = {
             "key": key,
             "id": (
-                linked.device_id if name else f"…{linked.device_id[-SHOWN_ID_CHARS:]}"
+                linked.device_id
+                if name and state != "named"
+                else f"…{linked.device_id[-SHOWN_ID_CHARS:]}"
             ),
             "name": name,
             "area": area,
-            "kind": (
-                "unknown"
-                if reported_to or state == "base"
-                else _sender_kind(linked.eep)
-            ),
+            "kind": kind,
             "actuator": reported_to and state != "receiver",
             "state": state,
             "channels": 1,
@@ -337,6 +339,26 @@ def async_describe_sender(
     return _GatewayPlan(
         hass, entry, gateway_ids, entry.runtime_data.coordinator
     ).sender(address, heard)
+
+
+@callback
+def async_unknown_switch(
+    hass: HomeAssistant, entry: ConfigEntry[Any], key: str
+) -> str | None:
+    """Return the address, in upper case, of an unknown wall switch in the plan."""
+    devices, _ = _GatewayPlan(
+        hass, entry, _async_gateway_ids(hass), entry.runtime_data.coordinator
+    ).build()
+    if not any(
+        node["key"] == key
+        and node["kind"] == "button"
+        and node["state"] in ("unknown", "named")
+        for node in devices
+    ):
+        return None
+    return next(
+        folded.upper() for folded, known in hass.data[DATA_KEYS].items() if known == key
+    )
 
 
 @callback

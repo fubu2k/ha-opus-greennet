@@ -734,6 +734,9 @@ class OpusGreenNetCoordinator:
         # before an outage are never sent after the gateway returns.
         self._outage_generation = 0
         self._unknown_devices: dict[str, float] = {}
+        # Names given to wall switches the gateway does not know, by address in
+        # upper case. None until they are loaded (see ``link_plan.names``).
+        self.switch_names: dict[str, str] | None = None
         # Whoever wants every received telegram, in the order they came.
         self._telegram_listeners: dict[Callable[[JsonObject], None], None] = {}
         # Devices the gateway reported as deleted, with the monotonic time of

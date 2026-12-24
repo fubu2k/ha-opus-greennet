@@ -188,19 +188,28 @@ def gateway_facts(
     now: datetime,
     own_ids: frozenset[str],
     other_gateways: Collection[str] = (),
+    named_ids: Collection[str] = (),
     deleted_ids: Collection[str] = (),
     clock_trusted: bool = True,
 ) -> GatewayFacts:
     """Collect what the check of a single device needs from all of them."""
+    deleted = frozenset(device_id.upper() for device_id in deleted_ids)
     return GatewayFacts(
         now=now,
         own_ids=own_ids,
         base_id_known=len(own_ids) > 1,
         known_ids=frozenset(
             address.upper()
-            for address in (*own_ids, *other_gateways, *devices, BROADCAST_ID)
+            for address in (
+                *own_ids,
+                *other_gateways,
+                # Unless it was a device in the meantime and has been deleted.
+                *(address for address in named_ids if address.upper() not in deleted),
+                *devices,
+                BROADCAST_ID,
+            )
         ),
-        deleted_ids=frozenset(device_id.upper() for device_id in deleted_ids),
+        deleted_ids=deleted,
         reporting_types=frozenset(
             _type(data)
             for data in devices.values()

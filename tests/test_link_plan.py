@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 import socket
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 from string import Formatter
@@ -433,8 +435,11 @@ async def admin(hass: HomeAssistant) -> User:
     return await hass.auth.async_create_user("Admin", group_ids=["system-admin"])
 
 
-async def _ask(hass: HomeAssistant, user: User) -> dict[str, Any]:
-    """Send the command of the page over a real connection as this user."""
+@asynccontextmanager
+async def _socket(
+    hass: HomeAssistant, user: User
+) -> AsyncIterator[aiohttp.ClientWebSocketResponse]:
+    """Open a real connection as this user."""
     refresh = await hass.auth.async_create_refresh_token(
         user,
         client_id="http://localhost/",
@@ -449,6 +454,12 @@ async def _ask(hass: HomeAssistant, user: User) -> dict[str, Any]:
         token = hass.auth.async_create_access_token(refresh)
         await ws.send_json({"type": "auth", "access_token": token})
         assert (await ws.receive_json())["type"] == "auth_ok"
+        yield ws
+
+
+async def _ask(hass: HomeAssistant, user: User) -> dict[str, Any]:
+    """Send the command of the page as this user."""
+    async with _socket(hass, user) as ws:
         await ws.send_json({"id": 1, "type": COMMAND})
         answer: dict[str, Any] = await ws.receive_json(timeout=10)
         return answer
