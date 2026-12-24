@@ -32,7 +32,7 @@ from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
 from ..api import RECOM_TIMEOUT, REQUEST_TIMEOUT
-from .texts import tr, when_text
+from .texts import BAD, GOOD, WARN, tr, when_text
 
 FORMAT_NAME = "opus-gateway-backup"
 FORMAT_VERSION = 1
@@ -277,10 +277,10 @@ async def read_gateway(
         info = None
         errors.append({"path": "/system/info", "error": str(err)})
     else:
-        progress(tr("System information read."))
+        progress(GOOD + tr("System information read."))
     devices_doc = await client.get("/devices")
     devices, skipped = device_list(devices_doc)
-    progress(tr("Device list read: {count} devices.", count=len(devices)))
+    progress(GOOD + tr("Device list read: {count} devices.", count=len(devices)))
     if skipped:
         text = tr("{count} entries without a valid device ID left out", count=skipped)
         errors.append({"path": "/devices", "error": text})
@@ -307,13 +307,12 @@ async def read_gateway(
     except GatewayOfflineError as err:
         # Every further request would fail as well, and it may be restarting.
         interrupted = str(err)
-        progress(
-            tr(
-                "The gateway stopped answering: {err} The backup ends here and "
-                "keeps what was read until then.",
-                err=interrupted,
-            )
+        text = tr(
+            "The gateway stopped answering: {err} The backup ends here and "
+            "keeps what was read until then.",
+            err=interrupted,
         )
+        progress(f"{BAD}{text}")
 
     return {
         "format": FORMAT_NAME,
@@ -358,20 +357,18 @@ class _Pace:
             self._no_answer += 1
             if self._no_answer >= NO_ANSWER_LIMIT:
                 raise GatewayOfflineError(str(err)) from err
-            self._progress(
-                tr(
-                    "The gateway did not answer in time. Waiting {seconds} s.",
-                    seconds=round(NO_ANSWER_REST),
-                )
+            text = tr(
+                "The gateway did not answer in time. Waiting {seconds} s.",
+                seconds=round(NO_ANSWER_REST),
             )
+            self._progress(f"  {WARN}{text}")
             await self.rest(NO_ANSWER_REST)
         elif self._failed >= FAILED_IN_ROW:
-            self._progress(
-                tr(
-                    "Several reads failed. Waiting {seconds} s.",
-                    seconds=round(FAILED_REST),
-                )
+            text = tr(
+                "Several reads failed. Waiting {seconds} s.",
+                seconds=round(FAILED_REST),
             )
+            self._progress(f"  {WARN}{text}")
             await self.rest(FAILED_REST)
         else:
             await self._pause(READ_PAUSE)
@@ -437,9 +434,11 @@ async def _read_actuators(
                     await pace.wait(err)
                 else:
                     await pace.wait()
+            complete = len(entry) == len(_radio_parts(device))
             progress(
-                tr(
-                    "  [{number}/{count}] {name}: {count_2} parts read",
+                f"  {GOOD if complete else WARN}"
+                + tr(
+                    "[{number}/{count}] {name}: {count_2} parts read",
                     number=number,
                     count=len(actuators),
                     name=name,
@@ -507,15 +506,16 @@ async def _read_actuators(
                         missed.append(entry)
                     # The next round begins with a part that was not asked now.
                     again[path] = again.pop(path)
+                    mark = WARN
                     text = tr("no answer")
                 else:
                     del unread[path]
                     answered.append(entry)
                     problem = None
+                    mark = GOOD
                     text = tr("read")
-                progress(
-                    f"  [{number}/{len(queue)}] {name}, {_part_name(part)}: {text}"
-                )
+                text = f"{name}, {_part_name(part)}: {text}"
+                progress(f"  {mark}[{number}/{len(queue)}] {text}")
                 # After the last one a rest follows anyway, or nothing is left to ask.
                 more = any(
                     not _is_in(item[2], silent + missed) for _, item in queue[number:]
@@ -553,7 +553,8 @@ async def _read_calendars(
                 errors += [{"path": p, "error": tr("skipped")} for p in paths[number:]]
                 break
     if heating:
-        progress(tr("Calendars of {count} heating zones read.", count=len(calendars)))
+        text = tr("Calendars of {count} heating zones read.", count=len(calendars))
+        progress(f"{GOOD if len(calendars) == len(heating) else WARN}{text}")
 
 
 # --------------------------------------------------------------------------
