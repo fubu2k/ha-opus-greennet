@@ -411,6 +411,11 @@ def test_replacing_needs_an_existing_backup(tmp_path: Path) -> None:
     backup_id = files.write("ha", b"1", mark=SAFETY)
     files.replace(backup_id, b"2")
     assert files.read(backup_id) == b"2"
+    # What a power cut has left of an earlier attempt is not in the way.
+    files.path(backup_id).with_suffix(".part").write_bytes(b"half")
+    files.replace(backup_id, b"3")
+    assert files.read(backup_id) == b"3"
+    assert [path.name for path in tmp_path.iterdir()] == [files.path(backup_id).name]
     files.delete(backup_id)
     with pytest.raises(BackupFileError):
         files.replace(backup_id, b"3")
@@ -789,6 +794,20 @@ async def test_a_stale_check_leaves_no_backup(home: _Home) -> None:  # noqa: F81
     )
     assert "has changed since the check" in (await _finish(manager))["error"]
     assert _ids(manager) == [backup_id]
+
+
+async def test_a_check_and_its_key_are_forgotten_in_time(
+    hass: HomeAssistant, checked: Checked
+) -> None:
+    """The key from the password does not stay until the next check or restart."""
+    manager, _, check_id = checked
+    timer = manager._forget_check
+    assert manager._gateway_check is not None and timer is not None
+    assert 890 < timer.when() - hass.loop.time() <= 900
+    timer._run()
+    assert manager._gateway_check is None and manager._forget_check is None
+    with pytest.raises(JobError):
+        manager.async_gateway_restore(check_id)
 
 
 async def test_an_undo_needs_its_own_check(
