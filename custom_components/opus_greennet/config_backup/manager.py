@@ -17,6 +17,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
 
+from .. import blind_times
 from ..api import (
     REQUEST_TIMEOUT,
     OpusApiError,
@@ -255,6 +256,7 @@ class BackupManager:
             raise JobError(
                 tr("Something is already running. Wait until it has finished.")
             )
+        self._raise_if_measuring()
         job: dict[str, Any] = {
             "id": uuid4().hex,
             "kind": kind,
@@ -272,6 +274,17 @@ class BackupManager:
         )
         self._notify_soon()
         return str(job["id"])
+
+    def _raise_if_measuring(self) -> None:
+        """Refuse while a blind is measured.
+
+        Its stored times are raised for that, and a backup would keep them.
+        """
+        times = self.hass.data.get(blind_times.DATA_BLIND_TIMES)
+        if times is not None and times.measuring:
+            raise JobError(
+                tr("A blind is being measured. Finish or cancel that first.")
+            )
 
     async def _async_run(
         self, job: dict[str, Any], work: Callable[[Say], Awaitable[JobResult]]

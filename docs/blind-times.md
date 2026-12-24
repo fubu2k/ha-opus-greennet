@@ -46,7 +46,9 @@ same distance.
   after five minutes. The page and a notice in Repairs name the values until it
   worked. A value that somebody changed in the meantime is left alone; the blind
   is asked before that is decided.
-- Only one blind is measured at a time.
+- Only one blind is measured at a time, and never while something runs on the
+  Backup tab. The other way round, the Backup tab starts nothing during a
+  measuring: a backup would keep the raised times.
 - A wall switch or an automation can still move the blind. The run is then
   wrong; measure it again.
 
