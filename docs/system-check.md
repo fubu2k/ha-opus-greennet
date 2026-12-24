@@ -37,6 +37,23 @@ and shows at most the newest 500 telegrams. Status queries of the gateway are
 hidden until you switch them on. A sent telegram has no signal strength. A value of a
 function the integration does not know is not shown, only its name.
 
+## Notes about actuators
+
+**Add a note** below an actuator keeps up to 500 characters about it, for example
+"socket behind the cupboard, switches the pump". The search on this tab finds it.
+
+- The note is kept in Home Assistant, in the options of the gateway entry. Nothing is
+  sent to the gateway or the actuator.
+- It is printed on the [emergency sheet](backup-page.md#emergency-sheet) and stands in
+  the device list (CSV). Both leave Home Assistant unencrypted, so do not write a
+  password in a note.
+- It is part of the Home Assistant backup of the page, and moves along when you
+  [replace an actuator](backup-page.md#replacing-an-actuator).
+- It stays while the gateway does not list the actuator. Deleting the device in Home
+  Assistant deletes its note as well.
+- Only administrators see and change notes. They are not in the log or in the
+  diagnostics.
+
 ## What is checked
 
 | Check | Devices | Result |

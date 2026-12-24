@@ -31,6 +31,7 @@ from custom_components.opus_greennet.config_backup.store import (
     parse_gateway_backup,
 )
 from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.device_notes import async_set_note, device_notes
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 from tests.test_config_backup import (
@@ -632,6 +633,32 @@ async def test_options_are_moved_with_the_entities(setup: Setup) -> None:
     await setup.check()
     await setup.write()
     assert setup.entry.options["cover_travel_times"] == {NEW: {"0": 20.0}}
+
+
+async def test_the_note_moves_with_the_entities(setup: Setup) -> None:
+    """Its text stays as it was written, also if it names the old device."""
+    text = f"{OLD} behind the cupboard"
+    async_set_note(setup.hass, setup.entry, OLD.lower(), text)
+    await setup.check()
+    done = await setup.write()
+    assert device_notes(setup.entry) == {NEW: text}
+    await setup.undo(done["undo_id"])
+    await setup.write()
+    assert device_notes(setup.entry) == {OLD: text}
+
+
+async def test_a_note_of_the_replacement_comes_back_with_an_undo(setup: Setup) -> None:
+    """The note of the old device takes its place meanwhile."""
+    async_set_note(setup.hass, setup.entry, OLD, "old")
+    async_set_note(setup.hass, setup.entry, NEW, "own")
+    manual = (await setup.check())["result"]["home"]["manual"]
+    assert any("note of its own" in line for line in manual)
+    done = await setup.write()
+    assert done["home"]["error"] is None
+    assert device_notes(setup.entry) == {NEW: "old"}
+    await setup.undo(done["undo_id"])
+    await setup.write()
+    assert device_notes(setup.entry) == {OLD: "old", NEW: "own"}
 
 
 async def test_an_entity_only_the_replacement_has(setup: Setup) -> None:

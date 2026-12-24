@@ -1,5 +1,6 @@
 /**
- * System check tab of the page of the Opus GreenNet integration. It only reads.
+ * System check tab of the page of the Opus GreenNet integration. It only reads;
+ * a note about a device is kept in Home Assistant.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway is set as text, never as HTML.
@@ -7,6 +8,8 @@
 
 const COMMAND = "opus_greennet/system_check";
 const COMMAND_TELEGRAMS = `${COMMAND}/telegrams`;
+const COMMAND_NOTE = `${COMMAND}/note`;
+const NOTE_LENGTH = 500;
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
 const RETRY_MS = 3000;
@@ -48,6 +51,11 @@ const TEXTS = {
     not_known: "not known",
     rare: "Sensors, wall switches and battery devices often report rarely. That is normal and is not rated.",
     open: "Open device",
+    note: {
+      label: "Note", add: "Add a note", edit: "Change note", save: "Save", cancel: "Cancel",
+      hint: "For example “socket behind the cupboard”. The note stays in Home Assistant and is also on the emergency sheet and in the device list (CSV). Do not write a password here.",
+      not_saved: "The note could not be saved. Please try again.",
+    },
     log: {
       title: "Radio log",
       loading: "Reading …",
@@ -149,6 +157,11 @@ const TEXTS = {
     not_known: "nicht bekannt",
     rare: "Sensoren, Taster und Batteriegeräte melden sich oft selten. Das ist normal und wird nicht bewertet.",
     open: "Gerät öffnen",
+    note: {
+      label: "Notiz", add: "Notiz hinzufügen", edit: "Notiz ändern", save: "Speichern", cancel: "Abbrechen",
+      hint: "Zum Beispiel „Dose hinter dem Schrank“. Die Notiz bleibt in Home Assistant und steht auch auf dem Notfallblatt und in der Geräteliste (CSV). Schreib hier kein Passwort hinein.",
+      not_saved: "Die Notiz ließ sich nicht speichern. Bitte versuche es noch einmal.",
+    },
     log: {
       title: "Funkverlauf",
       loading: "Lese …",
@@ -247,10 +260,10 @@ const STYLE = `
   .gateway { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
     border-radius: 16px; padding: 16px; }
-  button, input { font: inherit; color: inherit; }
+  button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible {
+  button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible {
     outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .run { min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; font-weight: 500;
     background: var(--primary-color); color: var(--text-primary-color, #fff); }
@@ -262,6 +275,11 @@ const STYLE = `
     box-shadow: inset 0 0 0 1px var(--primary-color); }
   input { width: 100%; min-height: 44px; padding: 0 16px; border-radius: 12px;
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  textarea { width: 100%; min-height: 88px; padding: 12px 16px; border-radius: 12px; resize: vertical;
+    border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  .note { display: grid; gap: 8px; }
+  .note .text { white-space: pre-line; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
+  .note .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .problem { color: var(--problem); } .attention { color: var(--attention); }
   .unknown { color: var(--unknown); } .ok { color: var(--ok); }
   .device { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; }
@@ -280,7 +298,7 @@ const STYLE = `
   .log .way strong { display: block; font-weight: 500; }
   .log label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
   .log input { width: 20px; min-height: 20px; padding: 0; accent-color: var(--primary-color); }
-  .log .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
+  .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
     background: transparent; }
   .log ol { margin: 0; padding: 0; list-style: none; max-height: 480px; overflow-y: auto; }
   .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 10px; padding: 10px 4px;
@@ -316,6 +334,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._unfolded = new Set();
     // Radio logs that are open, by device; each is read when it is opened.
     this._logs = new Map();
+    // Notes that are being written, by gateway and device.
+    this._drafts = new Map();
     this._queriesHidden = true;
   }
 
@@ -345,6 +365,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._started = false;
     this._running = false;
     this._logs.clear();
+    this._drafts.clear();
     this._latest += 1;
     clearTimeout(this._retry);
   }
@@ -485,7 +506,13 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._result.replaceChildren(el("div", { className: "card" }, texts.no_gateway));
       return;
     }
+    // Somebody may be writing a note while the page is drawn again.
+    const { dataset, selectionStart, selectionEnd } = this.shadowRoot.activeElement || {};
     this._result.replaceChildren(...this._gateways.map((gateway) => this._gateway(gateway)));
+    if (!dataset?.note) return;
+    const field = [...this._result.querySelectorAll("textarea")].find((node) => node.dataset.note === dataset.note);
+    field?.focus();
+    field?.setSelectionRange(selectionStart, selectionEnd);
   }
 
   _gateway(gateway) {
@@ -506,7 +533,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     const query = this._search.value.trim().toLowerCase();
     const shown = gateway.devices.filter((device) => (!this._filter || device.status === this._filter)
-      && [device.name, device.gateway_name, device.room, device.device_id]
+      && [device.name, device.gateway_name, device.room, device.device_id, device.note]
         .some((text) => text.toLowerCase().includes(query)));
     section.append(...shown.map((device) => this._device(gateway, device)));
     if (!shown.length) section.append(el("p", { className: "muted" }, texts.no_match));
@@ -526,6 +553,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     } else {
       body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
     }
+    // A device that was not taken over yet cannot have a note.
+    if (device.actuator || device.note) body.append(this._note(gateway, device));
     body.append(this._details(gateway, device));
     // The gateway keeps nothing on a device it does not list.
     if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
@@ -566,6 +595,67 @@ class OpusSystemCheckPanel extends HTMLElement {
       details.append(el("a", { href: `/config/devices/device/${encodeURIComponent(device.registry_id)}` }, texts.open));
     }
     return details;
+  }
+
+  // -- note ---------------------------------------------------------------------
+
+  /** What somebody wrote about the device, or the field for writing it. */
+  _note(gateway, device) {
+    const texts = this._texts.note;
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const box = el("div", { className: "note" });
+    const button = (text, onclick, className = "again") => el("button", { type: "button", className, onclick }, text);
+    const show = (focus) => {
+      const draft = this._drafts.get(key);
+      if (!draft) {
+        const change = button(device.note ? texts.edit : texts.add, () => {
+          this._drafts.set(key, { text: device.note });
+          show(true);
+        });
+        box.replaceChildren(...[
+          device.note ? el("div", { className: "text" }, el("strong", {}, `${texts.label}: `), device.note) : null,
+          el("div", {}, change),
+        ].filter(Boolean));
+        if (focus) change.focus();
+        return;
+      }
+      const field = el("textarea", { value: draft.text, maxLength: NOTE_LENGTH, disabled: Boolean(draft.saving),
+        "aria-label": `${texts.label}: ${device.name}`, oninput: () => { draft.text = field.value; } });
+      field.dataset.note = key;
+      const save = button(texts.save, () => this._saveNote(gateway, device, key), "run");
+      const cancel = button(texts.cancel, () => { this._drafts.delete(key); show(true); });
+      save.disabled = cancel.disabled = Boolean(draft.saving);
+      box.replaceChildren(...[
+        field,
+        el("p", { className: "muted" }, texts.hint),
+        draft.failed ? el("p", { role: "status" }, texts.not_saved) : null,
+        el("div", { className: "buttons" }, save, cancel),
+      ].filter(Boolean));
+      if (focus) field.focus();
+    };
+    show();
+    return box;
+  }
+
+  async _saveNote(gateway, device, key) {
+    const draft = this._drafts.get(key);
+    draft.saving = true;
+    draft.failed = false;
+    this._renderResult();
+    try {
+      const { note } = await this._hass.connection.sendMessagePromise(
+        { type: COMMAND_NOTE, entry_id: gateway.entry_id, device_id: device.device_id, note: draft.text });
+      // The list may have been read again in the meantime, before this was saved.
+      for (const { entry_id: entryId, devices } of this._gateways || []) {
+        const shown = entryId === gateway.entry_id && devices?.find((item) => item.device_id === device.device_id);
+        if (shown) shown.note = note;
+      }
+      if (this._drafts.get(key) === draft) this._drafts.delete(key);
+    } catch (err) {
+      draft.saving = false;
+      draft.failed = true;
+    }
+    this._renderResult();
   }
 
   // -- radio log ----------------------------------------------------------------

@@ -354,7 +354,9 @@ such as icon, device class, category, hidden or disabled, are set back only if t
 entity, device or gateway was added again since the backup. The same goes for the
 title and the options of the gateway, and for the travel times of blinds that were
 entered in Home Assistant. If the restore sets such times, it loads the gateway entry
-again at the end: its entities are unavailable for a moment.
+again at the end: its entities are unavailable for a moment. The same goes for your
+[notes about actuators](system-check.md#notes-about-actuators), without loading again; a
+device without a note in the backup keeps the one it has.
 With it, these are set back as well: all settings of entities, devices and the
 gateway, helpers with their titles and options, blueprints, dashboards, floors,
 areas with their sensors, labels, categories and whether an automation is on or
@@ -522,7 +524,7 @@ left to you.
 
 **Home Assistant.** The registry entries of the old actuator go on with the new one.
 Entity IDs, names, areas, history, automations and helpers stay as they are, and so do
-values set for it in the options, such as blind travel times. The entries made for the
+values set for it in the options, such as blind travel times, and its note. The entries made for the
 new actuator in the meantime are removed. The gateway is loaded again for this, so its
 entities are unavailable for a moment. You can switch this part off in the dialog.
 
@@ -664,7 +666,8 @@ as PDF**. It is laid out for A4 in black and white and holds:
   file and its password are kept
 - the rooms with the number of their actuators
 - every actuator by room with a box to tick off, name, type, device ID, settings and
-  links; what was not read by radio is marked
+  links; what was not read by radio is marked. Your
+  [note about it](system-check.md#notes-about-actuators) is printed as it is today
 - buttons, sensors and other devices with name, room, type, device ID and settings,
   because they have to be learned in again as well
 
@@ -677,8 +680,8 @@ unknown device that actuators report to, even where it is linked like a button.
 Heating calendars are not on it.
 
 **Device list (CSV)** next to it downloads all devices as a table: name, room, type,
-device ID, last message and signal strength at the time of the backup, settings and
-links. The same rules apply to what is left out. The file is made for Excel: a German
+device ID, last message and signal strength at the time of the backup, settings,
+links and your note. The same rules apply to what is left out. The file is made for Excel: a German
 page writes semicolons, an English one commas. Device IDs, and names that Excel would take
 for a number or a date, are written as `="05…"`; another program may show that as it is. A name that begins
 like a formula gets an apostrophe in front.
