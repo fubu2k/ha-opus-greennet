@@ -30,17 +30,21 @@ same distance.
 - **Stop** is on the page during the whole measuring. It is sent up to three
   times if the blind does not confirm it. While a blind moves for the measuring,
   the integration holds back slow requests, such as reading settings, so that a
-  stop does not wait for them. A request that is already on its way is finished
-  first.
-- Every run ends by itself at the longest time you set at the start. If nobody
-  has tapped 10 seconds later, a stop follows.
+  stop does not wait for them. That applies to all devices and can take a few
+  minutes. A request that is already on its way is finished first.
+- A blind that stores its travel time ends every run by itself at the longest time
+  you set at the start. If nobody has tapped 10 seconds later, a stop follows. For
+  motors without a stored time only that stop ends a run that takes too long; most
+  of them switch off at their own end stops.
 - **The earlier values come back** when you cancel, when a step fails, when
   nothing is pressed for 10 minutes and when the gateway entry is reloaded or
   Home Assistant stops. They are saved on disk before anything is written, so a
-  crash does not lose them: they are written back at the next start.
+  crash does not lose them: they are written back at the next start. If they
+  cannot be saved, the measuring does not start.
 - If the blind does not take them, Home Assistant tries again after one and
   after five minutes. The page and a notice in Repairs name the values until it
-  worked. A value that somebody changed in the meantime is left alone.
+  worked. A value that somebody changed in the meantime is left alone; the blind
+  is asked before that is decided.
 - Only one blind is measured at a time.
 - A wall switch or an automation can still move the blind. The run is then
   wrong; measure it again.

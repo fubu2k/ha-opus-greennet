@@ -126,6 +126,8 @@ class Run:
     full: bool
     started: float
     sent: bool = False
+    # When the gateway confirmed the command: the blind started before that.
+    confirmed: float | None = None
 
 
 @dataclass(eq=False)
@@ -149,6 +151,8 @@ class Session:
     notice: str | None = None
     detail: str | None = None
     outcome: str | None = None
+    # The earlier values were put back, or could not be.
+    ended: asyncio.Event = field(default_factory=asyncio.Event)
 
     @property
     def new(self) -> dict[str, float] | None:
@@ -174,6 +178,11 @@ def _pending_key(entry_id: str, device_id: str) -> str:
 
 def _issue_id(entry_id: str, device_id: str) -> str:
     return f"{ISSUE_NOT_RESTORED}_{entry_id}_{device_id}"
+
+
+def _same(one: object, other: float) -> bool:
+    """Compare as exactly as a written value is compared with the read one."""
+    return isinstance(one, int | float) and abs(one - other) <= 0.005
 
 
 def time_kind(device: EnOceanDevice, channel_id: int) -> str:
@@ -431,23 +440,44 @@ class BlindTimes:
             "original": dict(session.old),
             "written": {},
         }
-        await self._async_write(session, coordinator, raised)
+        await self._async_write(session, coordinator, raised, Phase.EXTENDING)
 
     async def _async_write(
         self,
         session: Session,
         coordinator: OpusGreenNetCoordinator,
         times: dict[str, float],
+        phase: Phase,
     ) -> None:
-        """Write times to the blind, on record before and after."""
-        written = self.pending[_pending_key(session.entry_id, session.device_id)][
-            "written"
-        ]
+        """Write times to the blind, on record before and after.
+
+        Nothing is written once the session has left ``phase``: then the
+        earlier values are being put back or are back already.
+        """
+        key = _pending_key(session.entry_id, session.device_id)
+        record = self.pending[key]
+        written = record["written"]
         for name, value in times.items():
             written.setdefault(name, []).append(value)
         await self._store.async_save(self.pending)
+        # A failed save is only logged by Home Assistant, so look.
+        disk: Store[dict[str, Pending]] = Store(self.hass, 1, STORE_KEY)
+        saved = (await disk.async_load() or {}).get(key) == record
+
+        def _still_wanted() -> None:
+            if session.phase is not phase:
+                raise MeasuringError("not_now")
+
+        _still_wanted()
+        if not saved:
+            if phase is Phase.EXTENDING:
+                # Nothing was written to the blind yet.
+                del self.pending[key]
+            raise MeasuringError("disk")
         try:
-            await coordinator.async_set_blind_times(session.device_id, times)
+            await coordinator.async_set_blind_times(
+                session.device_id, times, before_write=_still_wanted
+            )
         except HomeAssistantError:
             # The blind can have stored another value than it was sent.
             device = coordinator.get_device(session.device_id)
@@ -516,8 +546,9 @@ class BlindTimes:
         """Drop both measured times and go on from where the blind is."""
         session = self._active(number, Phase.READY)
         session.measured.clear()
-        session.detail = None
-        self._ready(session)
+        if session.notice != "stop_failed":
+            session.notice = session.detail = None
+        self._ready(session, session.notice)
 
     async def async_run(self, number: int, direction: str) -> None:
         """Move the blind to an end."""
@@ -548,7 +579,8 @@ class BlindTimes:
             session.detail = str(error) if error else None
             self.async_changed()
             return
-        if monotonic() - run.started > MAX_SEND_SECONDS:
+        run.confirmed = monotonic()
+        if run.confirmed - run.started > MAX_SEND_SECONDS:
             run.full = False
             session.notice = "sent_late"
         run.sent = True
@@ -564,7 +596,8 @@ class BlindTimes:
 
     def _settled_at(self, session: Session, run: Run) -> float:
         """Return when the blind has ended the run by its own clock."""
-        return run.started + session.limit + COVER_END_STOP_GRACE_SECONDS
+        started = run.started if run.confirmed is None else run.confirmed
+        return started + session.limit + COVER_END_STOP_GRACE_SECONDS
 
     @callback
     def async_arrived(self, number: int) -> None:
@@ -616,7 +649,7 @@ class BlindTimes:
             raise MeasuringError("other_session")
         if session.phase in (Phase.READY, Phase.RUNNING, Phase.SETTLING):
             await self._async_stop(session, "stopped")
-        else:
+        elif session.phase is not Phase.STOPPING:
             # The time is just being written. The blind stands still then, but
             # somebody may have moved it with a wall switch.
             await self._async_send_stop(session)
@@ -633,13 +666,18 @@ class BlindTimes:
             self._ready(session, notice if stopped else "stop_failed")
 
     async def _async_send_stop(self, session: Session) -> bool:
-        """Send the stop command, again if it was not acknowledged."""
+        """Send the stop command, again if it was not acknowledged.
+
+        It is not repeated once the user has started another run.
+        """
         try:
             _, coordinator = self._loaded(session.entry_id)
         except MeasuringError:
             return False
         try:
             for _ in range(STOP_ATTEMPTS):
+                if session.run is not None:
+                    return False
                 try:
                     delivery = await coordinator.async_stop_cover(
                         session.device_id, session.channel
@@ -651,7 +689,8 @@ class BlindTimes:
                     session.detail = None
                     return True
         finally:
-            coordinator.async_commands_only(False)
+            if session.run is None:
+                coordinator.async_commands_only(False)
         _LOGGER.warning("OPUS blind %s did not confirm a stop", session.device_id)
         return False
 
@@ -667,7 +706,12 @@ class BlindTimes:
         self.async_changed()
         try:
             if session.on_blind:
-                await self._async_write(session, coordinator, new)
+                await self._async_write(session, coordinator, new, Phase.SAVING)
+                if session.phase is not Phase.SAVING:
+                    # Interrupted: the earlier values are being put back.
+                    return
+                session.outcome = "saved"
+                session.phase = Phase.DONE
                 await self._async_forget(
                     _pending_key(session.entry_id, session.device_id)
                 )
@@ -708,7 +752,10 @@ class BlindTimes:
     ) -> None:
         """Stop a run and put the earlier values back."""
         self._clear_timer()
-        moving = session.phase in (Phase.RUNNING, Phase.SETTLING, Phase.STOPPING)
+        moving = (
+            session.phase in (Phase.RUNNING, Phase.SETTLING, Phase.STOPPING)
+            or session.notice == "stop_failed"
+        )
         session.run = None
         session.notice = None
         session.phase = Phase.RESTORING
@@ -718,10 +765,13 @@ class BlindTimes:
         if error is not None and not isinstance(error, MeasuringError):
             session.detail = str(error)
         key = _pending_key(session.entry_id, session.device_id)
-        if not await self._async_restore(key):
-            self._restore_later(session.entry_id)
-        session.outcome = outcome
-        session.phase = Phase.DONE
+        try:
+            if not await self._async_restore(key):
+                self._restore_later(session.entry_id)
+        finally:
+            session.outcome = outcome
+            session.phase = Phase.DONE
+            session.ended.set()
         self.async_changed()
 
     # -- putting the earlier values back -------------------------------------
@@ -763,11 +813,23 @@ class BlindTimes:
                 device = coordinator.get_device(pending["device_id"])
                 if device is None:
                     raise MeasuringError("unavailable")
-                values = {}
-                for name, value in pending["original"].items():
-                    now = device.setting_reading(name)
-                    if now is None or now in (value, *pending["written"].get(name, ())):
-                        values[name] = value
+                values = self._to_put_back(pending, device)
+                if len(values) < len(pending["original"]):
+                    # Changed by somebody else, or only an old value from the
+                    # gateway's device list: the blind itself decides.
+                    read_at = device.settings_read_at
+                    await coordinator.async_reread_device_settings(device.device_id)
+                    if device.settings_read_at == read_at:
+                        raise MeasuringError("not_read")
+                    values = self._to_put_back(pending, device)
+                    session = self.session
+                    if (
+                        len(values) < len(pending["original"])
+                        and session is not None
+                        and _pending_key(session.entry_id, session.device_id) == key
+                        and session.notice is None
+                    ):
+                        session.notice = "changed"
                 if values:
                     await coordinator.async_set_blind_times(
                         pending["device_id"], values
@@ -782,6 +844,16 @@ class BlindTimes:
                 self._raise_issue(pending)
                 return False
             return True
+
+    def _to_put_back(self, pending: Pending, device: EnOceanDevice) -> dict[str, float]:
+        """Return the earlier values, without those somebody else has changed."""
+        values = {}
+        for name, value in pending["original"].items():
+            now = device.setting_reading(name)
+            known = (value, *pending["written"].get(name, ()))
+            if now is None or any(_same(now, one) for one in known):
+                values[name] = value
+        return values
 
     @callback
     def _raise_issue(self, pending: Pending) -> None:
@@ -859,13 +931,16 @@ class BlindTimes:
         session = self.session
         if (
             session is None
-            or session.phase in (Phase.DONE, Phase.RESTORING)
+            or session.phase is Phase.DONE
             or entry_id not in (None, session.entry_id)
         ):
             return
         try:
             async with asyncio.timeout(30):
-                await self._async_end(session, "interrupted")
+                if session.phase is Phase.RESTORING:
+                    await session.ended.wait()
+                else:
+                    await self._async_end(session, "interrupted")
         except TimeoutError:
             session.outcome = "interrupted"
             session.phase = Phase.DONE

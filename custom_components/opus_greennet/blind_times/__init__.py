@@ -12,8 +12,7 @@ from typing import Any
 import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util.hass_dict import HassKey
 
@@ -61,10 +60,9 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
     times = async_blind_times(hass)
     await times.async_load()
 
-    async def _stop(_event: Event) -> None:
-        await times.async_end_session()
-
-    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop)
+    # Runs before Home Assistant tells everybody that it stops: at that moment
+    # the integration logs out of newer gateways and nothing can be sent.
+    hass.async_add_shutdown_job(HassJob(times.async_end_session))
     if not {"frontend", "http"}.issubset(hass.config.components):
         return
     for command in (
