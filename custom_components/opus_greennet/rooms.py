@@ -32,8 +32,20 @@ from .coordinator import OpusGreenNetCoordinator
 _TYPO_RATIO: Final = 0.85
 # A shorter beginning ("Ba") says nothing about a longer name.
 _MIN_PREFIX_LENGTH: Final = 3
-# Words up to this length are floors and the like ("EG", "OG").
-_MAX_MARKER_LENGTH: Final = 2
+# Floors, by abbreviation and written out: two rooms on different floors are not
+# the same room, however similar the words look.
+_FLOORS: Final = {
+    "eg": "eg",
+    "erdgeschoss": "eg",
+    "og": "og",
+    "obergeschoss": "og",
+    "ug": "ug",
+    "untergeschoss": "ug",
+    "dg": "dg",
+    "dachgeschoss": "dg",
+    "kg": "kg",
+    "kellergeschoss": "kg",
+}
 _UMLAUTS: Final = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
 _MARKDOWN: Final = re.compile(r"([!-/:-@\[-`{-~])")
 
@@ -111,7 +123,7 @@ def _clean(text: str) -> str:
 
 
 def _words(name: str) -> tuple[list[str], set[str]]:
-    """Split a name into its long words and its markers (numbers, "EG")."""
+    """Split a name into its long words and its markers (numbers, floors)."""
     # Compose first, so that a decomposed umlaut is written out as well.
     text = unicodedata.normalize("NFC", name.casefold()).translate(_UMLAUTS)
     text = "".join(
@@ -120,8 +132,17 @@ def _words(name: str) -> tuple[list[str], set[str]]:
         if not unicodedata.combining(char)
     )
     words = re.findall(r"[^\W\d_]+|\d+", text)
-    markers = {w for w in words if w.isdigit() or len(w) <= _MAX_MARKER_LENGTH}
-    return [w for w in words if w not in markers], markers
+    names: list[str] = []
+    markers: set[str] = set()
+    for word in words:
+        if word.isdigit():
+            # "Zimmer 01" is "Zimmer 1".
+            markers.add(word.lstrip("0") or "0")
+        elif word in _FLOORS:
+            markers.add(_FLOORS[word])
+        else:
+            names.append(word)
+    return names, markers
 
 
 def similar_names(left: str, right: str) -> bool:
@@ -135,7 +156,7 @@ def similar_names(left: str, right: str) -> bool:
     if not (left_markers <= right_markers or right_markers <= left_markers):
         return False
     if not left_words or not right_words:
-        # Only markers, such as "WC" and "WC EG".
+        # Only markers, such as "EG" and "Erdgeschoss".
         return not left_words and not right_words and bool(left_markers & right_markers)
     shorter, longer = sorted(("".join(left_words), "".join(right_words)), key=len)
     if len(shorter) >= _MIN_PREFIX_LENGTH and longer.startswith(shorter):
@@ -145,6 +166,13 @@ def similar_names(left: str, right: str) -> bool:
     return len(left_words) == len(right_words) and all(
         SequenceMatcher(None, one, other).ratio() >= _TYPO_RATIO
         for one, other in zip(left_words, right_words, strict=True)
+    )
+
+
+def _differs_by_marker_only(left: str, right: str) -> bool:
+    """Return whether two similar names have the same words ("Bad", "Bad EG")."""
+    return similar_names(left, right) and sorted(_words(left)[0]) == sorted(
+        _words(right)[0]
     )
 
 
@@ -168,7 +196,7 @@ def async_room_devices(
                 registry_id=registered.id,
                 name=_clean(registered.name_by_user or registered.name or "")
                 or device.device_id,
-                room=_clean(device.location),
+                room=_clean(device.location or ""),
                 area_id=registered.area_id,
             )
         )
@@ -226,7 +254,8 @@ def async_plan_rooms(
             rooms.setdefault(normalize_name(device.room), []).append(device)
 
     targets: dict[str, RoomTarget | None] = {}
-    # Rooms whose devices all sit in an area with a similar name already.
+    # Rooms whose devices all sit in an area with the same name except for a floor
+    # or number. Any other similar area may be the wrong one, so it is asked about.
     settled: set[str] = set()
     for key, members in rooms.items():
         room = members[0].room
@@ -237,7 +266,9 @@ def async_plan_rooms(
         elif not (candidates := _candidates(room, areas, targets.values())):
             targets[key] = RoomTarget(None, room)
         elif {member.area_id for member in members} <= {
-            candidate.area_id for candidate in candidates if candidate.area_id
+            candidate.area_id
+            for candidate in candidates
+            if candidate.area_id and _differs_by_marker_only(room, candidate.name)
         }:
             targets[key] = None
             settled.add(key)

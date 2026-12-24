@@ -1321,6 +1321,10 @@ class OpusGreenNetCoordinator:
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS device list: %s", err)
             return False
+        if self._unloaded:
+            # The rooms dialog awaits this outside the tracked tasks: after a
+            # reload the entities belong to a new coordinator.
+            return False
         self._apply_device_list(
             document, authoritative=False, requested_at=requested_at
         )
@@ -1405,7 +1409,9 @@ class OpusGreenNetCoordinator:
             hardware_revision=protocol.metadata_text(data.get("hardwareRevision")),
             first_seen=protocol.metadata_text(data.get("firstSeen")),
             last_seen=protocol.metadata_text(data.get("lastSeen")),
-            location=protocol.metadata_text(data.get("location")),
+            location=(
+                protocol.metadata_text(data["location"]) if "location" in data else None
+            ),
             dbm=EnOceanDevice._parse_integer(data.get("dbm")),
             reman_state=protocol.reman_state(data),
             link_tables=protocol.link_tables(data),

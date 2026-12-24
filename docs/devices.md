@@ -771,7 +771,8 @@ yet taken over in its web interface. The gateway marks them with
 over on the gateway, the next device list adds it without a restart.
 
 Each such device appears under **Settings → System → Repairs** as *New device
-… found*. Enable write access under **Configure**. Select the notice to take it over from Home Assistant: enter the name
+… found*. Enable write access under **Configure → Write access to
+device settings**. Select the notice to take it over from Home Assistant: enter the name
 the gateway stores for it (1 to 60 characters from `a-z`, `A-Z`, `0-9`, `_` and
 `-`; the name must be unique on the gateway) and select **Submit**. Home
 Assistant then sends one request, `POST /devices/{id}` with `operable: true` and
@@ -839,15 +840,17 @@ selected in advance, and only the ones you select are changed.
   "Kueche" and "Küche" or a typo, the dialog asks which area is meant instead of
   creating a second one. The same applies to two similar rooms of the gateway.
   Names with a different floor or number ("Flur EG" and "Flur OG") count as
-  different rooms. A room whose devices are all in a similar area already is
-  left as it is.
+  different rooms. If all devices of a room are already in an area that differs
+  only by a floor or number ("Wohnzimmer" in "Wohnzimmer EG"), it is left as it
+  is.
 - A **new area** is marked with `+` and is created only when a selected device
   needs it.
 - If a device was given another area while the dialog was open, it is skipped,
   and the result says so.
 - Nothing is written to the gateway. The dialog reads the gateway's stored
-  device list once and sends no radio telegram. A room you delete on the gateway
-  stays known until the integration is loaded again.
+  device list once and sends no radio telegram. If the gateway lists a
+  device without the field, its last known room is kept until the integration is
+  loaded again; an empty room counts as none.
 - Automations, dashboards and voice commands that use an area include its
   devices, so check them after a change. An entity with an area of its own keeps
   it.

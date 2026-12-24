@@ -123,7 +123,7 @@
       "abort": {
         "device_added": "The gateway added the device {friendly_id}. It appears in Home Assistant once the gateway reports it.",
         "entry_not_loaded": "The gateway is not connected. Try again once it is.",
-        "write_access_disabled": "Adding a device writes to the gateway. Enable write access first under Configure."
+        "write_access_disabled": "Adding a device writes to the gateway. Enable write access first under Configure → Write access to device settings."
       }
     }
   },
@@ -149,7 +149,7 @@
       },
       "room": {
         "title": "Which area is this room?",
-        "description": "The gateway has a room named **{room}**. Home Assistant has no area with exactly this name, but a similar one.\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
+        "description": "The gateway has a room named **{room}**. No area clearly matches this name, but there are similar ones. Which one is meant?\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
         "data": {
           "area": "Area for this room"
         },
@@ -174,6 +174,7 @@
     },
     "abort": {
       "entry_not_loaded": "The gateway is not connected. Try again when the integration is running.",
+      "rooms_without_device": "The gateway stores rooms, but only for devices that Home Assistant does not have. If you have just added a device, try again in a moment.",
       "no_rooms": "The gateway stores no room for any of its devices, so there is nothing to suggest.",
       "rooms_unavailable": "The gateway did not answer, and no rooms are known yet. Try again later.",
       "rooms_unchanged": "No device was selected. Nothing was changed.",
@@ -1044,13 +1045,13 @@
       "message": "This heat area reports heating or cooling but cannot be switched from Home Assistant."
     },
     "write_access_disabled": {
-      "message": "{device_id}: Not written. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure."
+      "message": "{device_id}: Not written. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure → Write access to device settings."
     },
     "learn_mode_not_supported": {
       "message": "Learn mode is only available from gateway firmware 1.21 on."
     },
     "learn_mode_write_access_disabled": {
-      "message": "Learn mode not changed. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure."
+      "message": "Learn mode not changed. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure → Write access to device settings."
     },
     "learn_mode_rejected": {
       "message": "The gateway did not change the learn mode: {reason}"
@@ -1264,7 +1265,7 @@
           "invalid_friendly_id": "Use 1 to 60 characters: letters a-z and A-Z, digits, _ and -."
         },
         "abort": {
-          "write_access_disabled": "Enable write access under Configure before taking over a device.",
+          "write_access_disabled": "Enable write access under Configure → Write access to device settings before taking over a device.",
           "no_longer_pending": "The device is no longer awaiting adoption. Nothing was sent.",
           "adoption_failed": "The device was not taken over: {error}",
           "adoption_outcome_unknown": "The gateway did not confirm the takeover, and it may have taken place anyway: {error}\n\nCheck the device list in the gateway's web interface before submitting again. If the device was taken over, the notice disappears with the next device list.",

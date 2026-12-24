@@ -123,7 +123,7 @@
       "abort": {
         "device_added": "Das Gateway hat das Gerät {friendly_id} angelegt. Es erscheint in Home Assistant, sobald das Gateway es meldet.",
         "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
-        "write_access_disabled": "Ein Gerät hinzuzufügen schreibt auf das Gateway. Aktiviere zuerst den Schreibzugriff unter Konfigurieren."
+        "write_access_disabled": "Ein Gerät hinzuzufügen schreibt auf das Gateway. Aktiviere zuerst den Schreibzugriff unter Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
       }
     }
   },
@@ -149,7 +149,7 @@
       },
       "room": {
         "title": "Welcher Bereich ist dieser Raum?",
-        "description": "Im Gateway gibt es den Raum **{room}**. Home Assistant hat keinen Bereich mit genau diesem Namen, aber einen ähnlichen.\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
+        "description": "Im Gateway gibt es den Raum **{room}**. Kein Bereich passt eindeutig zu diesem Namen, es gibt aber ähnliche. Welcher ist gemeint?\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
         "data": {
           "area": "Bereich für diesen Raum"
         },
@@ -174,6 +174,7 @@
     },
     "abort": {
       "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es noch einmal, wenn die Integration läuft.",
+      "rooms_without_device": "Im Gateway sind Räume hinterlegt, aber nur bei Geräten, die Home Assistant nicht hat. Wenn du gerade ein Gerät hinzugefügt hast, versuche es gleich noch einmal.",
       "no_rooms": "Im Gateway ist bei keinem Gerät ein Raum hinterlegt. Es gibt also nichts vorzuschlagen.",
       "rooms_unavailable": "Das Gateway hat nicht geantwortet, und es sind noch keine Räume bekannt. Versuche es später noch einmal.",
       "rooms_unchanged": "Es wurde kein Gerät ausgewählt. Nichts wurde geändert.",
@@ -1044,13 +1045,13 @@
       "message": "Diese Heizzone meldet Heizen oder Kühlen, lässt sich aber nicht von Home Assistant umschalten."
     },
     "write_access_disabled": {
-      "message": "{device_id}: Nicht geschrieben. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren."
+      "message": "{device_id}: Nicht geschrieben. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
     },
     "learn_mode_not_supported": {
       "message": "Der Lernmodus ist erst ab Gateway-Firmware 1.21 verfügbar."
     },
     "learn_mode_write_access_disabled": {
-      "message": "Lernmodus nicht geändert. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren."
+      "message": "Lernmodus nicht geändert. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
     },
     "learn_mode_rejected": {
       "message": "Das Gateway hat den Lernmodus nicht geändert: {reason}"
@@ -1264,7 +1265,7 @@
           "invalid_friendly_id": "Verwende 1 bis 60 Zeichen: Buchstaben a-z und A-Z, Ziffern, _ und -."
         },
         "abort": {
-          "write_access_disabled": "Aktiviere zuerst den Schreibzugriff unter Konfigurieren, um ein Gerät zu übernehmen.",
+          "write_access_disabled": "Aktiviere zuerst den Schreibzugriff unter Konfigurieren → Schreibzugriff auf Geräteeinstellungen, um ein Gerät zu übernehmen.",
           "no_longer_pending": "Das Gerät wartet nicht mehr auf die Übernahme. Es wurde nichts gesendet.",
           "adoption_failed": "Das Gerät wurde nicht übernommen: {error}",
           "adoption_outcome_unknown": "Das Gateway hat die Übernahme nicht bestätigt; sie kann trotzdem stattgefunden haben: {error}\n\nPrüfe die Geräteliste in der Weboberfläche des Gateways, bevor du erneut absendest. Wurde das Gerät übernommen, verschwindet der Hinweis mit der nächsten Geräteliste.",

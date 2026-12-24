@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntry
@@ -115,6 +117,10 @@ def _labels(flow: Any, field: str) -> list[str]:
         ("Wohnzimmer", "Offenes Wohnzimmer"),
         ("Bad 1 OG", "Bad OG"),
         ("WC", "WC EG"),
+        ("WC", "Gäste WC"),
+        ("Zimmer 01", "Zimmer 1"),
+        ("Flur Erdgeschoss", "Flur EG"),
+        ("EG", "Erdgeschoss"),
         ("Flur-EG", "flur eg"),
     ],
 )
@@ -127,6 +133,8 @@ def test_similar_names(left: str, right: str) -> None:
     ("left", "right"),
     [
         ("Flur EG", "Flur OG"),
+        ("Flur Erdgeschoss", "Flur Obergeschoss"),
+        ("Flur Erdgeschoss", "Flur OG"),
         ("Kinderzimmer 1", "Kinderzimmer 2"),
         ("Kinderzimmer Max", "Kinderzimmer Mia"),
         ("Schlafzimmer", "Wohnzimmer"),
@@ -384,6 +392,22 @@ async def test_a_room_already_in_a_similar_area_is_not_asked_about(
     )
 
 
+async def test_a_device_in_a_merely_similar_area_can_be_moved(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """ "Hanna" looks like a typo of "Anna", but may be the wrong area."""
+    entry = await _setup(hass, gateway, {"01000001": "Kinderzimmer Anna"})
+    _assign(hass, "01000001", ar.async_get(hass).async_create("Kinderzimmer Hanna"))
+
+    flow = await _open_rooms(hass, entry)
+    assert flow["step_id"] == "room"
+    flow = await _submit(hass, flow, {"area": "new_area"})
+
+    assert _labels(flow, "devices_with_area") == [
+        "switch_1: Kinderzimmer Hanna → + Kinderzimmer Anna"
+    ]
+
+
 async def test_an_alias_of_two_areas_is_asked_about(hass: HomeAssistant) -> None:
     registry = ar.async_get(hass)
     registry.async_create("Oben", aliases={"Galerie"})
@@ -454,6 +478,52 @@ async def test_a_room_the_list_omits_stays_known(
     flow = await _open_rooms(hass, entry)
 
     assert _labels(flow, "devices_without_area") == ["switch_1 → + Flur"]
+
+
+async def test_a_room_cleared_on_the_gateway_is_forgotten(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": "Flur"})
+    gateway.devices[0]["location"] = ""
+
+    assert (await _open_rooms(hass, entry))["reason"] == "no_rooms"
+
+
+async def test_rooms_only_of_devices_home_assistant_does_not_have(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": "Flur"})
+    dr.async_get(hass).async_remove_device(_device(hass, "01000001").id)
+
+    assert (await _open_rooms(hass, entry))["reason"] == "rooms_without_device"
+
+
+@pytest.mark.parametrize("reload", [True, False])
+async def test_a_reload_while_the_gateway_answers_ends_the_dialog(
+    hass: HomeAssistant, gateway: FakeGateway, reload: bool
+) -> None:
+    """The former coordinator must not hand its devices to the new entities."""
+    entry = await _setup(hass, gateway, {"01000001": "Flur"})
+    former = entry.runtime_data.coordinator
+    release = asyncio.Event()
+    asked = asyncio.Event()
+
+    async def hold(method: str, path: str, _body: Any) -> None:
+        if path == "/devices" and not asked.is_set():
+            asked.set()
+            await release.wait()
+
+    gateway.on_request = hold
+    dialog = hass.async_create_task(_open_rooms(hass, entry))
+    await asyncio.wait_for(asked.wait(), 5)
+    if reload:
+        await hass.config_entries.async_reload(entry.entry_id)
+    else:
+        await hass.config_entries.async_unload(entry.entry_id)
+    with patch.object(former, "_apply_device_list") as apply:
+        release.set()
+        assert (await dialog)["reason"] == "entry_not_loaded"
+    apply.assert_not_called()
 
 
 async def test_a_change_in_the_meantime_is_not_overwritten(

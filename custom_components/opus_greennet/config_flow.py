@@ -759,13 +759,23 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
             return self.async_abort(reason="entry_not_loaded")
         coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
         refreshed = await coordinator.async_refresh_device_list()
-        if not any(
+        if (
+            entry.state is not ConfigEntryState.LOADED
+            or entry.runtime_data.coordinator is not coordinator
+        ):
+            # Unloaded or reloaded while the gateway was answering.
+            return self.async_abort(reason="entry_not_loaded")
+        if any(
             device.room for device in async_room_devices(self.hass, entry, coordinator)
         ):
-            if refreshed:
-                return self.async_abort(reason="no_rooms")
-            return self.async_abort(reason="rooms_unavailable")
-        return self._next_room_step()
+            return self._next_room_step()
+        if any(
+            (device.location or "").strip() for device in coordinator.devices.values()
+        ):
+            return self.async_abort(reason="rooms_without_device")
+        if refreshed:
+            return self.async_abort(reason="no_rooms")
+        return self.async_abort(reason="rooms_unavailable")
 
     def _next_room_step(self) -> ConfigFlowResult:
         """Ask about the next unclear room, or show the suggestions."""
