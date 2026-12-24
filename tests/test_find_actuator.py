@@ -867,6 +867,9 @@ async def test_excluded_actuators_are_saved_and_not_offered(
     assert flow["data_schema"]({}) == {"excluded": [f"{SWITCH}_0"]}
     options = await hass.config_entries.options.async_init(entry.entry_id)
     await hass.config_entries.options.async_configure(
+        options["flow_id"], {"next_step_id": "write_access"}
+    )
+    await hass.config_entries.options.async_configure(
         options["flow_id"], {CONF_ALLOW_SETTING_WRITES: False}
     )
     assert entry.options[CONF_FIND_EXCLUDED] == [f"{SWITCH}_0", gone]

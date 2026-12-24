@@ -672,6 +672,40 @@ async def test_the_present_gateway_keeps_its_settings_without_overwrite(
     assert restorer.report.manual == []
 
 
+async def test_gateway_options_behind_the_options_menu_are_read_and_written() -> None:
+    """The options dialog of the integration opens with a menu."""
+    menu = (
+        200,
+        {"type": "menu", "flow_id": "1", "menu_options": ["write_access", "rooms"]},
+    )
+    form = _form(allow_setting_writes=True, interval=1)
+    done = (200, {"type": "create_entry"})
+    home = _Home(
+        rest={
+            ("POST", OPTIONS): menu,
+            ("POST", f"{OPTIONS}/1"): lambda body: (
+                form if "next_step_id" in body else done
+            ),
+        }
+    )
+    client: Any = home
+    assert (await read_entry_options(client, "gw"))["values"] == {
+        "allow_setting_writes": True,
+        "interval": 1,
+    }
+    restorer = await _gateway_settings(home, SAVED_GATEWAY)
+    assert home.sent_to(f"POST {OPTIONS}/1")[-1] == SAVED_GATEWAY["options"]["values"]
+    assert restorer.report.counts["Gateway settings applied"] == 2
+
+
+async def test_an_options_menu_that_fails_is_closed() -> None:
+    menu = (200, {"type": "menu", "flow_id": "1", "menu_options": ["write_access"]})
+    home = _Home(rest={("POST", OPTIONS): menu, ("POST", f"{OPTIONS}/1"): (500, None)})
+    client: Any = home
+    assert await read_entry_options(client, "gw") == {"error": "HTTP 500"}
+    assert len(home.sent_to(f"DELETE {OPTIONS}/1")) == 1
+
+
 async def test_gateway_options_are_only_written_when_they_differ() -> None:
     """Unreadable, equal or only waiting for a confirmation: nothing is sent."""
     saved = {**SAVED_GATEWAY, "title": "Cellar", "pref_disable_polling": None}

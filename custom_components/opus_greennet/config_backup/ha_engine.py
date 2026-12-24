@@ -81,6 +81,8 @@ OWNED_OPTION_SUFFIX = ".private"
 # Gateway options that switch on something the integration asks the user to
 # confirm after a warning. A restore never switches them on by itself.
 CONFIRMED_OPTIONS = frozenset({"allow_setting_writes"})
+# The entry of this integration's options menu that leads to those options.
+OPTIONS_MENU_STEP = "write_access"
 # What a backup may leave out. Gateways, devices, entities, floors, areas and
 # labels are always in it: nothing else could be matched without them.
 OPTIONAL_PARTS = ("helpers", "configs", "dashboards")
@@ -680,12 +682,36 @@ async def extended_entities(
     return result
 
 
+async def open_options_flow(
+    client: InternalClient, entry_id: str, **fields: Any
+) -> tuple[int, Any]:
+    """Start an entry's options flow and return its first form.
+
+    The integration's own options open a menu first; that is passed. A menu of
+    another integration is returned as it is.
+    """
+    path = "/api/config/config_entries/options/flow"
+    status, result = await client.rest("POST", path, {"handler": entry_id, **fields})
+    if (
+        status != 200
+        or not isinstance(result, dict)
+        or result.get("type") != "menu"
+        or OPTIONS_MENU_STEP not in (result.get("menu_options") or ())
+    ):
+        return status, result
+    flow = f"{path}/{result['flow_id']}"
+    status, result = await client.rest(
+        "POST", flow, {"next_step_id": OPTIONS_MENU_STEP}
+    )
+    if status != 200 or not isinstance(result, dict):
+        await client.rest("DELETE", flow)
+    return status, result
+
+
 async def read_entry_options(client: InternalClient, entry_id: str) -> dict[str, Any]:
     """Read a config entry's options by opening and aborting its options flow."""
-    status, result = await client.rest(
-        "POST",
-        "/api/config/config_entries/options/flow",
-        {"handler": entry_id, "show_advanced_options": True},
+    status, result = await open_options_flow(
+        client, entry_id, show_advanced_options=True
     )
     if status != 200 or not isinstance(result, dict):
         return {"error": f"HTTP {status}"}
@@ -2804,11 +2830,7 @@ class Restorer:
         self.report.replaces({key: current.get(key) for key in changed})
         if self.dry_run:
             return
-        status, result = await self.client.rest(
-            "POST",
-            "/api/config/config_entries/options/flow",
-            {"handler": entry_id},
-        )
+        status, result = await open_options_flow(self.client, entry_id)
         if status != 200 or not isinstance(result, dict) or "flow_id" not in result:
             self.report.undo(kind)
             self.report.error(
