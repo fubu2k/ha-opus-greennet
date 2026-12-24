@@ -287,6 +287,25 @@ const GERMAN = {
     "Bei der Sicherung hatte das Gateway eine andere Firmware. Sieh dir die geprüften Werte genau an.",
   "The backup was made with another version of Home Assistant. Look at the check closely.":
     "Die Sicherung stammt aus einer anderen Version von Home Assistant. Sieh dir die Prüfung genau an.",
+  "before writing": "vor dem Schreiben",
+  "Undo": "Rückgängig machen",
+  "Undo now?": "Jetzt rückgängig machen?",
+  "The state before is saved.": "Der Stand davor ist gesichert.",
+  "The page made this backup right before it wrote to the gateway. It holds only the devices that were written to.":
+    "Diese Sicherung hat die Seite gemacht, kurz bevor sie ins Gateway geschrieben hat. Sie enthält nur die Geräte, an die geschrieben wurde.",
+  "Name, settings and links are set back, but only what the page wrote. Links it added are removed again. The check first shows you what would change and what you have to do yourself.":
+    "Name, Einstellungen und Verknüpfungen werden zurückgesetzt, aber nur, was die Seite geschrieben hat. Ergänzte Verknüpfungen werden wieder entfernt. Prüfen zeigt dir zuerst, was sich ändern würde und was du selbst machen musst.",
+  "The password is that of the backup you wrote back.": "Das Passwort ist das der Sicherung, die du zurückgeschrieben hast.",
+  "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is.":
+    "Diese Sicherung hat die Seite direkt vor einem Wiederherstellen gemacht. Rückgängig machen setzt zurück, was dabei geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
+  "What the restore created is not deleted. Names and areas of OPUS devices that you changed since are set back as well.":
+    "Was beim Wiederherstellen neu angelegt wurde, wird nicht gelöscht. Namen und Bereiche von OPUS-Geräten, die du seitdem geändert hast, werden mit zurückgesetzt.",
+  "The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.":
+    "Das Wiederherstellen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
+  "This was added since and stays. Delete it by hand if you do not need it:":
+    "Das kam seitdem dazu und bleibt. Lösche es von Hand, wenn du es nicht brauchst:",
+  "There is nothing to undo.": "Es gibt nichts rückgängig zu machen.",
+  "Without it, what was written can no longer be undone.": "Ohne sie lässt sich das Geschriebene nicht mehr rückgängig machen.",
   "Firmware {version}": "Firmware {version}",
   "unknown": "unbekannt",
   "Today, {time}": "Heute, {time}",
@@ -885,13 +904,14 @@ class OpusBackupPanel extends HTMLElement {
   _restore(job) {
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
     const now = this._info.ha_version;
-    this._confirm(t("Restore now?"), [
+    const undo = backup?.safety;
+    this._confirm(t(undo ? "Undo now?" : "Restore now?"), [
       backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${version(backup)}` }),
       t("To: {gateway}", { gateway: `Home Assistant ${now}` }),
       backup?.ha_version && backup.ha_version !== now && t("The backup was made with another version of Home Assistant. Look at the check closely."),
       t("Home Assistant will be changed as the check has shown."),
-      t("It is best to create a full Home Assistant backup first."),
-    ].filter(Boolean), t("Restore"), () => this._run(() => this._ws("restore",
+      !undo && t("It is best to create a full Home Assistant backup first."),
+    ].filter(Boolean), t(undo ? "Undo" : "Restore"), () => this._run(() => this._ws("restore",
       { backup_id: job.backup_id, apply: true, overwrite: job.result.overwrite, check_id: job.id })));
   }
 
@@ -1036,13 +1056,13 @@ class OpusBackupPanel extends HTMLElement {
     const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
     const saved = job.result.firmware;
-    this._confirm(t("Write to the gateway now?"), [
+    this._confirm(t(job.result.undo ? "Undo now?" : "Write to the gateway now?"), [
       backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, job.result)}` }),
       t("To: {gateway}", { gateway: `${gateway.title}, ${firmware(gateway)}` }),
       saved && gateway.firmware && saved !== gateway.firmware && t("The gateway had another firmware when the backup was made. Look at the checked values closely."),
       names.join(", "),
       t("The checked values go to these devices by radio. Wrong values can change how they behave.")].filter(Boolean),
-    t("Write back"), () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
+    t(job.result.undo ? "Undo" : "Write back"), () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
   }
 
   _download(id) {
@@ -1058,7 +1078,8 @@ class OpusBackupPanel extends HTMLElement {
 
   _delete(backup) {
     this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup, this._selected === backup.id && this._opened)}`,
-      t("This cannot be undone.")], t("Delete"), () => this._run(async () => {
+      backup.safety && t("Without it, what was written can no longer be undone."),
+      t("This cannot be undone.")].filter(Boolean), t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
       if (this._selected === backup.id) this._go();
       await this._refresh();
@@ -1177,7 +1198,7 @@ class OpusBackupPanel extends HTMLElement {
 
   _home() {
     const { gateways, backups } = this._info;
-    const latest = (kind) => backups.filter((b) => b.kind === kind && !b.error && !b.uploaded && !b.partial)
+    const latest = (kind) => backups.filter((b) => b.kind === kind && !b.error && !b.uploaded && !b.partial && !b.safety)
       .map((b) => b.stored_at).sort((a, b) => new Date(b) - new Date(a))[0];
     const ha = latest("ha");
     const gateway = latest("gateway");
@@ -1281,6 +1302,7 @@ class OpusBackupPanel extends HTMLElement {
         badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup))),
+        backup.safety && el("span", { className: "tag" }, t("before writing")),
         this._info.open?.[backup.id] && el("span", { className: "tag" }, t("still open")),
         backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
@@ -1353,7 +1375,16 @@ class OpusBackupPanel extends HTMLElement {
       if (open) parts = [this._jobHead(job, "warn", "mdi:alert", open, view, close), this._log(job)];
     }
     parts = parts || [this._jobHead(job, "good", "mdi:check", null, view, close), !known && this._log(job)];
+    parts.push(this._undoHint(job));
     return el("section", { className: "card stack" }, ...parts);
+  }
+
+  /** Leads from what was just written to the backup that was made before. */
+  _undoHint(job) {
+    const id = job.result?.undo_id;
+    return this._info.backups.some((backup) => backup.id === id) && el("div", { className: "row" },
+      el("span", { className: "muted" }, t("The state before is saved.")),
+      this._button(t("Undo"), () => this._go(id), { plain: true, name: "mdi:undo" }));
   }
 
   // -- one backup -----------------------------------------------------------
@@ -1372,45 +1403,47 @@ class OpusBackupPanel extends HTMLElement {
     const partial = (backup.partial || this._opened?.partial)
       && this._note("warn", t("This backup is incomplete: the gateway stopped answering while it was made. Values that could not be read by radio are the ones the gateway had stored."));
     const other = this._busy && !own && this._note("info", t("Another job is running right now."));
-    const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again);
+    const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again, backup.safety || this._opened?.undo);
     return [head, partial, other, ...rest];
   }
 
   _haDetail(backup, job, again) {
     const connected = this._loaded.length > 0;
     const step = !job || job.kind === "compare" ? 0 : job.kind === "check" ? (job.state === "done" ? 1 : 0) : 2;
-    const parts = [this._steps([t("Check"), t("View"), t("Restore")], step)];
+    const undo = backup.safety;
+    const parts = [this._steps([t("Check"), t("View"), t(undo ? "Undo" : "Restore")], step)];
     if (job) {
-      parts.push(...(this._jobState(job) || this._haResult(job)));
+      parts.push(...(this._jobState(job) || this._haResult(job, undo)), this._undoHint(job));
       if (job.state !== "running") {
         const pending = job.kind === "check" && job.state === "done" && Object.keys(job.result.counts).length > 0;
         parts.push(el("div", { className: "row" },
-          pending && this._button(t("Restore"), () => this._restore(job),
-            { primary: true, disabled: this._busy || !connected, name: "mdi:backup-restore" }),
+          pending && this._button(t(undo ? "Undo" : "Restore"), () => this._restore(job),
+            { primary: true, disabled: this._busy || !connected, name: undo ? "mdi:undo" : "mdi:backup-restore" }),
           this._button(t("Close"), again, { plain: pending })));
       }
     } else {
       const start = (command, data) => () => this._run(() => this._ws(command, { backup_id: backup.id, ...data }));
       parts.push(
-        el("p", {}, t("The check first shows you what would change. Nothing happens yet.")),
-        this._switch(t("Overwrite what exists"), t("Off: existing automations, helpers and dashboards keep their content. Names, areas and labels always come back."), this._overwrite,
+        el("p", {}, t(undo ? "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."
+          : "The check first shows you what would change. Nothing happens yet.")),
+        undo ? this._note("info", t("What the restore created is not deleted. Names and areas of OPUS devices that you changed since are set back as well.")) : this._switch(t("Overwrite what exists"), t("Off: existing automations, helpers and dashboards keep their content. Names, areas and labels always come back."), this._overwrite,
           (checked) => { this._overwrite = checked; }, this._busy),
         !connected && this._note("warn", t("Only possible once the gateway is connected again.")),
         el("div", { className: "row" },
-          this._button(t("Check"), () => start("restore", { apply: false, overwrite: this._overwrite })(),
+          this._button(t("Check"), () => start("restore", { apply: false, overwrite: undo || this._overwrite })(),
             { primary: true, disabled: this._busy || !connected, name: "mdi:magnify" }),
-          this._button(t("Compare only"), start("compare", {}), { disabled: this._busy || !connected, name: "mdi:compare" })));
+          !undo && this._button(t("Compare only"), start("compare", {}), { disabled: this._busy || !connected, name: "mdi:compare" })));
     }
     const contents = Object.entries(this._contents || {}).filter(([, items]) => items.length);
     return [
-      el("section", { className: "card stack" }, el("h2", {}, t("Bring back")), ...parts),
+      el("section", { className: "card stack" }, el("h2", {}, t(undo ? "Undo" : "Bring back")), ...parts),
       contents.length > 0 && el("section", { className: "card" }, el("h2", {}, t("What is in it")),
         ...contents.map(([title, items]) => this._fold(`in-${title}`, `${title} (${items.length})`,
           el("ul", {}, ...items.map((item) => el("li", {}, item)))))),
     ];
   }
 
-  _haResult(job) {
+  _haResult(job, undo = false) {
     if (job.kind === "compare") {
       const sections = Object.entries(job.result.sections);
       if (!sections.length) return [this._note("good", t("No differences from the backup.")), this._log(job)];
@@ -1425,16 +1458,17 @@ class OpusBackupPanel extends HTMLElement {
           }))))),
         this._log(job)];
     }
-    const { counts, manual, errors, actions = [], references = [] } = job.result;
+    const { counts, manual, errors, actions = [], references = [], stays = [], whole } = job.result;
     const kinds = Object.entries(counts);
     const check = job.kind === "check";
     return [
+      whole && this._note("warn", t("The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.")),
       errors.length > 0 && this._note("bad", `${count(errors.length, "error", "errors")}:`,
         el("ul", {}, ...errors.map((line) => el("li", {}, line)))),
       kinds.length ? el("p", {}, check ? t("This would change:") : t("This was changed:"))
         // What is left to do by hand means Home Assistant does not match the backup yet.
         : manual.length ? el("p", {}, check ? t("There is nothing to change automatically.") : t("No change was confirmed."))
-        : !errors.length && this._note("good", job.result.overwrite ? t("There is nothing to change. “Compare only” shows the details.")
+        : !errors.length && this._note("good", undo ? t("There is nothing to undo.") : job.result.overwrite ? t("There is nothing to change. “Compare only” shows the details.")
           : t("Nothing is missing. What exists stays as it is, even if it differs. “Compare only” shows the differences.")),
       kinds.length > 0 && el("ul", { className: "lines" },
         ...kinds.map(([kind, number]) => el("li", {}, el("b", {}, String(number)), el("span", {}, kind)))),
@@ -1446,14 +1480,17 @@ class OpusBackupPanel extends HTMLElement {
         el("ul", { style: "padding-left: 18px" }, ...references.map((line) => el("li", {}, line)))),
       manual.length > 0 && this._note("warn", el("strong", {}, t("You do this yourself:")),
         el("ul", { style: "padding-left: 18px" }, ...manual.map((line) => el("li", {}, line)))),
+      stays.length > 0 && this._note("info", el("strong", {}, t("This was added since and stays. Delete it by hand if you do not need it:")),
+        el("ul", { style: "padding-left: 18px" }, ...stays.map((line) => el("li", {}, line)))),
       this._log(job)];
   }
 
-  _gatewayDetail(job, again) {
+  _gatewayDetail(job, again, undo) {
     const step = !job ? 0 : job.kind === "gateway_check" ? 1 : 2;
-    const steps = this._steps([t("Select"), t("Check"), t("Write back")], step);
+    const steps = this._steps(undo ? [t("Open"), t("Check"), t("Undo")] : [t("Select"), t("Check"), t("Write back")], step);
+    const title = t(undo ? "Undo" : "Bring back devices");
     if (job && job.kind !== "gateway_create") {
-      const parts = this._jobState(job) || [...this._gatewayResult(job), this._log(job)];
+      const parts = this._jobState(job) || [...this._gatewayResult(job, undo), this._undoHint(job), this._log(job)];
       if (job.state !== "running") {
         const gateway = this._info.gateways.find((g) => g.entry_id === job.result?.entry_id);
         const pending = job.kind === "gateway_check" && job.state === "done" &&
@@ -1462,20 +1499,40 @@ class OpusBackupPanel extends HTMLElement {
           parts.push(this._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure.", { title: TITLE })));
         }
         parts.push(el("div", { className: "row" },
-          pending && this._button(t("Write back"), () => this._gatewayRestore(job), { primary: true, name: "mdi:upload-network",
+          pending && this._button(t(undo ? "Undo" : "Write back"), () => this._gatewayRestore(job), { primary: true, name: undo ? "mdi:undo" : "mdi:upload-network",
             disabled: this._busy || !gateway || !gateway.loaded || !gateway.writes_allowed }),
           this._button(t("Close"), again, { plain: pending })));
       }
-      return [el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps, ...parts)];
+      return [el("section", { className: "card stack" }, el("h2", {}, title), steps, ...parts)];
     }
     if (!this._opened) {
       return [el("section", { className: "card stack" }, el("h2", {}, t("Open backup")),
-        this._backup?.encryption === "password" && el("p", { className: "muted" },
-          t("This backup has a password of its own: the one you typed when you made it.")),
+        undo && el("p", {}, t("The page made this backup right before it wrote to the gateway. It holds only the devices that were written to.")),
+        this._backup?.encryption === "password" && el("p", { className: "muted" }, t(undo
+          ? "The password is that of the backup you wrote back."
+          : "This backup has a password of its own: the one you typed when you made it.")),
         el("div", { className: "row" }, el("div", { className: "field" }, this._openField),
           this._button(t(this._opening ? "Opening …" : "Open"), () => this._open(), { primary: true, disabled: this._opening, name: "mdi:lock-open-variant" })))];
     }
-    return this._devices(steps);
+    return this._opened.undo ? this._undoDevices(steps, title) : this._devices(steps);
+  }
+
+  /** All devices that were written to: an undo needs no choice. */
+  _undoDevices(steps, title) {
+    const { devices } = this._opened;
+    const missing = this._missing();
+    this._rows = null;
+    return [
+      this._openDevices(missing),
+      el("section", { className: "card stack" }, el("h2", {}, title), steps,
+        el("p", {}, t("Name, settings and links are set back, but only what the page wrote. Links it added are removed again. The check first shows you what would change and what you have to do yourself.")),
+        el("ul", { style: "padding-left: 20px" }, ...devices.map((device) => el("li", {}, placed(device)))),
+        ...missing.map((device) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name: placed(device) }))),
+        !this._target && !this._comparing && this._note("warn", t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
+        ...this._compareState(),
+        el("div", {}, this._button(t("Check"), () => this._checkDevices(devices.map((device) => device.id)),
+          { primary: true, disabled: this._busy || !this._target, name: "mdi:magnify" }))),
+    ];
   }
 
   /** Why nothing is said about missing devices; empty once it is compared. */
@@ -1630,7 +1687,7 @@ class OpusBackupPanel extends HTMLElement {
     this._checkButton.disabled = this._busy || !this._target || !this._chosen.size;
   }
 
-  _gatewayResult(job) {
+  _gatewayResult(job, undo = false) {
     const { devices, missing } = job.result;
     const check = job.kind === "gateway_check";
     const list = (title, lines) => lines.length > 0 && el("div", { className: "tight" },
@@ -1643,7 +1700,7 @@ class OpusBackupPanel extends HTMLElement {
         list(t("Still open, because it could not be read:"), device.open || []),
         device.errors.length > 0 && this._note("bad", device.errors.join(" ")),
         !device.errors.length && !device.changes.length && !device.manual.length && !device.open?.length &&
-          this._note("good", t("Already matches the backup.")))),
+          this._note("good", t(undo ? "There is nothing to undo." : "Already matches the backup.")))),
       devices.some((device) => device.open?.length) &&
         this._note("info", t("What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")),
     ];

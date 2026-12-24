@@ -8,6 +8,7 @@ import json
 import logging
 from argparse import Namespace
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from contextlib import suppress
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,7 +36,7 @@ from ..api import (
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
-from . import gateway_engine, gateway_restore, ha_engine, keys
+from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
 from .client import InternalClient
 from .device_csv import device_csv
 from .emergency_sheet import emergency_sheet, gateway_secrets, masked_texts
@@ -55,12 +56,16 @@ from .saved_device import (
 from .store import (
     FOLDER,
     PARTIAL,
+    SAFETY,
     BackupFileError,
+    BackupKind,
     BackupStore,
+    Seal,
     encrypt,
     firmware_mark,
     parse_gateway_backup,
     parse_ha_backup,
+    sealer,
     too_short,
 )
 from .texts import LANGUAGE, tr
@@ -92,6 +97,9 @@ type GatewayCheck = tuple[
     str,  # language of the texts in the plans
     str,  # the backup
     Callable[[str], str],  # hides the IDs of the gateways
+    # Encrypts the state before writing with the password of the backup, as
+    # long as no password for gateway backups is set: then its keys are used.
+    Seal | None,
 ]
 
 
@@ -246,6 +254,17 @@ def _masked(result: dict[str, Any], mask: Callable[[str], str]) -> dict[str, Any
     """Hide the gateways' IDs in all that the page shows."""
     shown: dict[str, Any] = json.loads(mask(json.dumps(result, ensure_ascii=False)))
     return shown
+
+
+def _not_saved(err: Exception) -> JobError:
+    """Say that nothing is written, because it could not be undone."""
+    text = err.strerror if isinstance(err, OSError) and err.strerror else str(err)
+    return JobError(
+        tr(
+            "The present state could not be saved, so nothing was changed: {err}",
+            err=text,
+        )
+    )
 
 
 def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
@@ -450,6 +469,60 @@ class BackupManager:
 
         return await self.async_executor(load)
 
+    async def _async_keep(
+        self,
+        say: Say,
+        kind: BackupKind,
+        document: dict[str, Any],
+        *,
+        mark: str = "",
+        seal: Seal = bytes,
+    ) -> str:
+        """Save the state before something is written; without it nothing is."""
+
+        def save() -> str:
+            data = json.dumps(document, ensure_ascii=False).encode(errors="replace")
+            sealed = seal(data)
+            backup_id = self.store.write(kind, sealed, mark=mark + SAFETY)
+            if self.store.read(backup_id) != sealed:
+                raise BackupFileError(tr("The backup cannot be read."))
+            return backup_id
+
+        try:
+            backup_id = await self.async_executor(save)
+        except (BackupFileError, OSError) as err:
+            raise _not_saved(err) from err
+        say(tr("The present state is saved, so this can be undone."))
+        return backup_id
+
+    async def _async_home(self, client: Any) -> dict[str, Any]:
+        """Read all of Home Assistant that a restore can change."""
+        args = self._engine_args(everything=True, skip=[])
+        backup = await self._async_engine(
+            lambda _: None, lambda: ha_engine.build_backup(client, args, verbose=False)
+        )
+        if backup is None:
+            raise JobError(tr("No OPUS gateway is set up."))
+        return backup
+
+    async def _async_narrow(
+        self, client: Any, undo_id: str, before: dict[str, Any], say: Say
+    ) -> None:
+        """Leave only what the restore has changed in the state before it."""
+        try:
+            after = await self._async_home(client)
+
+            def save() -> None:
+                kept = undo_home.narrow(before, after)
+                data = json.dumps(kept, ensure_ascii=False).encode(errors="replace")
+                self.store.replace(undo_id, data)
+
+            await self.async_executor(save)
+        except (JobError, BackupFileError, ha_engine.HAError, OSError) as err:
+            # The whole state before is still there, and just as good.
+            _LOGGER.debug("The state before a restore stays whole: %s", err)
+            say(tr("What the restore has changed could not be determined."))
+
     def _engine_args(self, **values: Any) -> Namespace:
         return Namespace(
             integration=DOMAIN,
@@ -525,7 +598,8 @@ class BackupManager:
 
         A restore only runs right after the check it names, by the same user
         and with the same file and options. The check is repeated first: if it
-        shows anything else now, nothing is changed.
+        shows anything else now, nothing is changed. The present state is saved
+        before, and restoring that backup with ``overwrite`` undoes the restore.
         """
         client: Any = InternalClient(self.hass, user)
         checked = self._checked
@@ -556,6 +630,8 @@ class BackupManager:
                 await self._async_engine(say, restorer.run)
                 return restorer.report
 
+            undo_id = None
+            before: dict[str, Any] = {}
             if apply:
                 if checked is None or checked.digest != digest:
                     raise JobError(
@@ -564,6 +640,10 @@ class BackupManager:
                             "check again."
                         )
                     )
+                try:
+                    before = undo_home.mark(await self._async_home(client), backup_id)
+                except ha_engine.HAError as err:
+                    raise _not_saved(err) from err
                 if (await run(False, lambda _: None)).plan != checked.plan:
                     raise JobError(
                         tr(
@@ -571,7 +651,10 @@ class BackupManager:
                             "Nothing was written, please check again."
                         )
                     )
+                undo_id = await self._async_keep(say, "ha", before)
             report = await run(apply, lambda text: say(mask(text)))
+            if undo_id is not None:
+                await self._async_narrow(client, undo_id, before, say)
             if not apply:
                 assert self.job is not None
                 self._checked = RestoreCheck(
@@ -591,10 +674,28 @@ class BackupManager:
                 "actions": sorted(report.actions),
                 "references": report.references,
                 "overwrite": overwrite,
+                "undo_id": undo_id,
             }
+            if undo_home.KEY in saved:
+                now = before or await self._async_home(client)
+                shown["stays"] = undo_home.stays(saved, now)
+                shown["whole"] = undo_home.is_whole(saved)
             return _masked(shown, mask)
 
         return self._start("restore" if apply else "check", work, backup_id)
+
+    async def _async_seal(self, own: Seal | None) -> Seal:
+        """Return what encrypts the state before writing to the gateway.
+
+        Like every new gateway backup it is made for the keys and signed, so it
+        opens with the password for gateway backups. Only while none is set, it
+        gets the password of the backup that is written back.
+        """
+        if (sealing := await self.keys.async_get()) is not None:
+            return partial(keys.seal, sealing=sealing)
+        if own is None:
+            raise JobError(tr("Please check again first."))
+        return own
 
     # -- the password for gateway backups --------------------------------------
 
@@ -755,21 +856,25 @@ class BackupManager:
         if not devices:
             raise JobError(tr("Select at least one device."))
 
-        def load() -> tuple[dict[str, SavedDevice], str | None, str | None]:
+        def load(
+            own: bool,
+        ) -> tuple[dict[str, Any], dict[str, SavedDevice], Seal | None]:
             backup = parse_gateway_backup(self.store.read(backup_id), password)
-            firmware = gateway_engine.firmware(backup)
-            return saved_devices(backup), source_eurid(backup), firmware
+            read = undo.undo_devices if undo.is_undo(backup) else saved_devices
+            return backup, read(backup), sealer(password) if own else None
 
         async def work(say: Say) -> JobResult:
             self._gateway_check = None
-            saved, source, firmware = await self.async_executor(load)
+            own = await self.keys.async_get() is None
+            backup, saved, seal = await self.async_executor(load, own)
+            source = source_eurid(backup)
             mask = self._mask(coordinator, source)
             present = await self._async_gateway_call(
                 coordinator, async_present_devices(coordinator)
             )
             # Kept for the restore: writing a name can change one of them.
             places = async_places(self.hass, self._entry_of(source) or entry_id)
-            labels = device_labels(saved, places)
+            labels = undo.labels(backup) | device_labels(saved, places)
             planned = []
             missing = []
             for number, key in enumerate(dict.fromkeys(devices), start=1):
@@ -806,13 +911,15 @@ class BackupManager:
                 LANGUAGE.get(),
                 backup_id,
                 mask,
+                seal,
             )
             return {
                 "entry_id": entry_id,
                 "devices": [_masked(plan.as_dict(), mask) for _, plan in planned],
                 "missing": missing,
                 # Also for a file whose name does not tell it.
-                "firmware": firmware,
+                "firmware": gateway_engine.firmware(backup),
+                "undo": undo.is_undo(backup),
             }
 
         return self._start("gateway_check", work, backup_id)
@@ -822,7 +929,8 @@ class BackupManager:
         """Write what the check with this ID showed, and read it back.
 
         Each device is compared once more right before writing. If anything
-        moved since the check, that device is left alone.
+        moved since the check, that device is left alone. The state from the check
+        is saved first, which makes this undoable: see ``undo.py``.
         """
         check = self._gateway_check
         if (
@@ -831,7 +939,7 @@ class BackupManager:
             or monotonic() - check[2] > CHECK_SECONDS
         ):
             raise JobError(tr("Please check first, then write back."))
-        _, entry_id, _, planned, missing, language, backup_id, mask = check
+        _, entry_id, _, planned, missing, language, backup_id, mask, seal = check
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None or not setting_writes_allowed(entry):
@@ -847,6 +955,14 @@ class BackupManager:
             # The result repeats texts of the check, so stay in its language.
             LANGUAGE.set(language)
             self._gateway_check = None
+            changed = [plan for _, plan in planned if plan.changes]
+            undo_id = None
+            if changed:
+                before = undo.document(coordinator, changed, backup_id)
+                mark = firmware_mark(gateway_engine.firmware(before))
+                undo_id = await self._async_keep(
+                    say, "gateway", before, mark=mark, seal=await self._async_seal(seal)
+                )
             results = []
             for device, plan in planned:
                 if not plan.changes:
@@ -865,7 +981,12 @@ class BackupManager:
                     backup_id, entry_id, device.device_id, left, unsure
                 )
                 results.append(_masked(result, mask))
-            return {"devices": results, "missing": missing}
+            if undo_id and not any(plan.sent for plan in changed):
+                # Nothing has left, so there is nothing to undo.
+                with suppress(BackupFileError, OSError):
+                    await self.async_executor(self.store.delete, undo_id)
+                undo_id = None
+            return {"devices": results, "missing": missing, "undo_id": undo_id}
 
         return self._start("gateway_restore", work, backup_id)
 
@@ -898,6 +1019,8 @@ class BackupManager:
             for line in _open_lines(now):
                 say(f"  {line}")
             return result, set(now.open), set()
+        # Shared, so that it is also known if this ends in an error.
+        now.sent = plan.sent
         errors = await gateway_restore.async_apply(coordinator, now, say)
         after = await self._async_replan(
             coordinator, device, plan, now.parameters, skip=now.open
@@ -1097,6 +1220,7 @@ class BackupManager:
                 "partial": bool(backup.get("interrupted")),
                 # It opened, so its signature is the one the password confirmed.
                 "signed": signed,
+                "undo": undo.is_undo(backup),
             }
 
         try:

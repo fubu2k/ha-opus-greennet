@@ -58,6 +58,20 @@ READ_ONLY_PARAMETERS = frozenset({"lastVerticalMovementTime"})
 
 
 @dataclass(frozen=True)
+class Undo:
+    """What a restore wrote to a device, to take it back."""
+
+    # The name from before, None if there was none.
+    label: str | None
+    # What was written, and all settings from before.
+    name: str | None
+    parameters: dict[str, Any]
+    before: dict[str, Any]
+    # The links that were added.
+    remove: dict[str, list[Link]]
+
+
+@dataclass(frozen=True)
 class SavedDevice:
     """What a backup holds about one device; never any device key."""
 
@@ -70,6 +84,8 @@ class SavedDevice:
     links: dict[str, list[Link]]
     repeater: str | None = None
     units: dict[str, str] = field(default_factory=dict)
+    # Only if this is to take back a restore.
+    undo: Undo | None = None
 
 
 def name_text(value: Any) -> str | None:
@@ -244,7 +260,8 @@ def device_labels(found: Mapping[str, SavedDevice], places: Places) -> dict[str,
 
 def restore_label(device: SavedDevice, places: Places) -> str:
     """Name a device for writing it back: as saved, then as in Home Assistant."""
-    name = device.name or device.device_id
+    before = device.undo.label if device.undo else None
+    name = device.name or before or device.device_id
     here, area = places.get(device.device_id, (None, None))
     notes = [device.location] if device.location else []
     if here and here.strip() == name:

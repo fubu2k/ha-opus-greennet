@@ -2106,6 +2106,16 @@ class Restorer:
                 self.differs(entity_id)
             changes = {k: v for k, v in changes.items() if k not in kept}
             options = {}
+
+        async def move() -> None:
+            if area != full.get("area_id"):
+                self.report.replaces(full.get("area_id"))
+                await self.set_entity_area(entity_id, area)
+
+        # The name can only go once the area is gone, see set_entity_area.
+        area_first = area is None and changes.get("name", KEEP) is None
+        if area_first:
+            await move()
         if changes:
             await self.ws_change(
                 tr("Entities adjusted"),
@@ -2119,9 +2129,8 @@ class Restorer:
                 entity_id=entity_id,
                 **changes,
             )
-        if area != full.get("area_id"):
-            self.report.replaces(full.get("area_id"))
-            await self.set_entity_area(entity_id, area)
+        if not area_first:
+            await move()
         for domain, values in options.items():
             await self.ws_change(
                 tr("Entity options set"),
