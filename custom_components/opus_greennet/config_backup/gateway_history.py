@@ -31,6 +31,7 @@ from .gateway_engine import (
 )
 from .saved_device import (
     READ_ONLY_PARAMETERS,
+    SENDER_EEPS,
     SIDES,
     Link,
     describe_link,
@@ -48,10 +49,6 @@ from .texts import tr, when_text
 type Status = Literal["new", "removed", "changed"]
 type Doubt = Literal["older", "newer"]
 type Labels = Mapping[str, str]
-
-# Buttons and sensors. An unknown device with any other profile may be a gateway that
-# is not set up here, and the ID of a gateway is its password.
-SENDER_EEPS = ("A5-04-", "A5-07-", "A5-08-", "A5-20-", "A5-30-", "D5-", "F6-")
 
 
 @dataclass(frozen=True)

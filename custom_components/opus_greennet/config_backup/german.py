@@ -11,6 +11,7 @@ GERMAN: dict[str, str] = {
     "Set a password for your gateway backups first.": "Leg zuerst ein Passwort für deine Gateway-Sicherungen fest.",
     "A password is already set. Change it instead.": "Es ist schon ein Passwort festgelegt. Ändere es stattdessen.",
     "The current password is wrong.": "Das aktuelle Passwort ist falsch.",
+    "This backup holds only the devices that were written to.": "Diese Sicherung enthält nur die Geräte, an die geschrieben wurde.",
     "Please check again first.": "Bitte prüf zuerst noch einmal.",
     "The password could not be stored completely. Nothing is lost: try again with the same passwords.": "Das Passwort ließ sich nicht vollständig speichern. Verloren ist nichts: Versuch es mit denselben Passwörtern noch einmal.",
     "The file is not valid JSON.": "Die Datei ist kein gültiges JSON.",
@@ -31,6 +32,11 @@ GERMAN: dict[str, str] = {
     "The present state is saved, so this can be undone.": "Der jetzige Stand ist gesichert, das lässt sich also rückgängig machen.",
     "What the restore has changed could not be determined.": "Was das Wiederherstellen geändert hat, ließ sich nicht feststellen.",
     "The backup from before writing also holds what was not written in the end.": "Die Sicherung von vor dem Schreiben enthält auch, was am Ende nicht geschrieben wurde.",
+    "{name} cannot be read and was left alone.": "{name} lässt sich nicht lesen und blieb unverändert.",
+    "The options of '{title}' could not be read before. An undo does not set them back.": "Die Optionen von „{title}“ ließen sich vorher nicht lesen. Rückgängig machen setzt sie nicht zurück.",
+    "The gateway was called '{title}' before. Please rename it by hand.": "Das Gateway hieß vorher „{title}“. Bitte von Hand umbenennen.",
+    "{name} was switched off before. Please do it by hand.": "{name} war vorher ausgeschaltet. Bitte von Hand ausschalten.",
+    "{name} was hidden before. Please do it by hand.": "{name} war vorher versteckt. Bitte von Hand verstecken.",
     "{describe_link}: remove": "{describe_link} entfernen",
     "{describe_link} was changed since it was added, please remove it by hand.": "{describe_link} wurde seit dem Ergänzen geändert, bitte von Hand entfernen.",
     "The device had no name before. The page cannot remove one, please do it by hand.": "Das Gerät hatte vorher keinen Namen. Die Seite kann keinen entfernen, bitte von Hand machen.",
@@ -118,6 +124,12 @@ GERMAN: dict[str, str] = {
     "this gateway": "dieses Gateway",
     "unknown device ({ending})": "unbekanntes Gerät ({ending})",
     "Older backup: {line}": "Ältere Sicherung: {line}",
+    "Address or options of {title} are only known to one of the backups.": (
+        "Adresse oder Optionen von {title} kennt nur eine der Sicherungen."
+    ),
+    "The list of {kind} blueprints cannot be read: {err}": (
+        "Die Liste der Blueprints für {kind} kann nicht gelesen werden: {err}"
+    ),
     "Newer backup: {line}": "Neuere Sicherung: {line}",
     "Heating calendar": "Heizkalender",
     "Repeater": "Repeater",

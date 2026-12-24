@@ -93,6 +93,8 @@ class DevicePlan:
     sent: set[str] = field(default_factory=set)
     # All else the device has, by the keys of ``changes``: its name and value.
     present: dict[str, tuple[str, Any]] = field(default_factory=dict)
+    # The step the device rounds a setting to.
+    steps: dict[str, float] = field(default_factory=dict)
     # The device as the gateway listed it, and what it answered, for saving it.
     read: dict[str, Any] = field(default_factory=dict)
 
@@ -233,22 +235,35 @@ def merge_links(
 
 
 def remove_links(
-    current: Iterable[Any], added: Iterable[Link], labels: Labels | None = None
+    current: Iterable[Any],
+    added: Iterable[Link],
+    before: Iterable[Link] = (),
+    labels: Labels | None = None,
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Take links away that a restore has added; all others stay as they are.
 
-    Returns the links, what was removed and what is left to the user.
+    As many stay as there were ``before``. Returns the links, what was removed and
+    what is left to the user.
     """
     left = list(current)
+    added = list(added)
+    count = Counter(map(link_key, left))
+    count.subtract(map(link_key, before))
+    # One that is there more often than that was linked by hand since.
+    more = count - Counter(map(link_key, added))
     changes: dict[str, str] = {}
     manual: dict[str, str] = {}
     for link in added:
         key = link_key(link)
         name = describe_link(link, labels)
-        if (found := next((m for m in left if link_key(m) == key), None)) is not None:
-            left.remove(found)
+        if count[key] > 0 and key not in more:
+            left.remove(next(m for m in left if link_key(m) == key))
+            count[key] -= 1
             changes[f"remove {key}"] = tr("{describe_link}: remove", describe_link=name)
-        elif any(_link_identity(m) == _link_identity(link) for m in left):
+        elif key in more or any(
+            _link_identity(m) == _link_identity(link) and link_key(m) != key
+            for m in left
+        ):
             manual[f"remove {key}"] = tr(
                 "{describe_link} was changed since it was added, please remove it "
                 "by hand.",
@@ -436,10 +451,11 @@ def _note_undo(plan: DevicePlan, undo: Undo) -> None:
         setting = key.removeprefix("parameter ")
         if setting == key or setting not in undo.before:
             continue
+        step = plan.steps.get(setting, 0.0)
         if key in plan.changes:
-            if not _same(value, undo.parameters.get(setting)):
+            if not _same(value, undo.parameters.get(setting), step):
                 drifted.add(key)
-        elif key not in plan.manual and not _same(value, undo.before[setting]):
+        elif key not in plan.manual and not _same(value, undo.before[setting], step):
             plan.manual[key] = tr(
                 "{name} is now {new}, before it was {old}. The page did not write "
                 "this, please check by hand.",
@@ -507,6 +523,7 @@ async def _plan_parameters(
     for key, value in different.items():
         name = parameter_name(key)
         allowed, step = _allowed(value, catalog.get(key, []))
+        plan.steps[key] = step
         if channels:
             plan.manual[f"parameter {key}"] = tr(
                 "{name} = {value}: the device has settings for each channel, "
@@ -603,6 +620,7 @@ async def _plan_links(
     coordinator: OpusGreenNetCoordinator, saved: SavedDevice, plan: DevicePlan
 ) -> None:
     remove = saved.undo.remove if saved.undo else {}
+    before = saved.undo.links if saved.undo else {}
     if not any(saved.links.values()) and not any(remove.values()):
         return
     try:
@@ -624,7 +642,7 @@ async def _plan_links(
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
         left, changes, manual = remove_links(
-            current[side], remove.get(side, []), plan.labels
+            current[side], remove.get(side, []), before.get(side, []), plan.labels
         )
         links, added, unclear = merge_links(left, saved.links[side], plan.labels)
         changes |= added

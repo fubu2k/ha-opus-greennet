@@ -67,8 +67,9 @@ class Undo:
     name: str | None
     parameters: dict[str, Any]
     before: dict[str, Any]
-    # The links that were added.
+    # The links that were added, and those from before.
     remove: dict[str, list[Link]]
+    links: dict[str, list[Link]]
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,10 @@ class SavedDevice:
     units: dict[str, str] = field(default_factory=dict)
     # Only if this is to take back a restore.
     undo: Undo | None = None
+
+
+# Profiles of buttons and sensors: a link with one of them leads to no gateway.
+SENDER_EEPS = ("A5-04-", "A5-07-", "A5-08-", "A5-20-", "A5-30-", "D5-", "F6-")
 
 
 def name_text(value: Any) -> str | None:

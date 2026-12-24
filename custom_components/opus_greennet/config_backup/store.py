@@ -57,7 +57,11 @@ FIRMWARE_NAME_RE = re.compile(
 PARTIAL_NAME_RE = re.compile(
     rf"gateway-[\d-]+-[0-9a-f]{{4}}(?:{FIRMWARE})?{PARTIAL}", re.ASCII
 )
-SAFETY_NAME_RE = re.compile(rf"gateway-[\d-]+-[0-9a-f]{{4}}[-.\w]*?{SAFETY}", re.ASCII)
+SAFETY_NAME_RE = re.compile(
+    rf"gateway-[\d-]+-[0-9a-f]{{4}}(?:{FIRMWARE})?(?:{PARTIAL})?{SAFETY}"
+    rf"(?:{UPLOADED})?(?![-\w])",
+    re.ASCII,
+)
 STAMP = "%Y%m%d-%H%M%S"
 KNOWN_YEARS = range(1970, 9999)
 MAX_FILE_BYTES = 64 * 1024 * 1024

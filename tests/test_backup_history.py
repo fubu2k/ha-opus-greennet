@@ -756,6 +756,121 @@ def test_an_unknown_linked_device_may_be_another_gateway() -> None:
         assert line[3].startswith("unbekanntes Gerät (…0C0D)")
 
 
+def test_what_is_only_found_through_something_unread_is_not_removed() -> None:
+    """A helper on a dashboard, a script and a blueprint behind an automation."""
+
+    def config(kind: str, key: str, **values: Any) -> dict[str, Any]:
+        return {
+            "entity_id": f"{kind}.{key}",
+            "kind": kind,
+            "key": key,
+            "config": values,
+        }
+
+    old = _ha_backup(everything=False)
+    old["configs"] = [
+        config("automation", "1", use_blueprint={"path": "a.yaml"}, do="script.eins"),
+        config("script", "eins", do="script.zwei"),
+        config("script", "zwei", do="script.eins"),
+        config("script", "allein"),
+    ]
+    old["configs"][0]["entity_id"] = "automation.rollos"
+    old["entities"] += [
+        _entity("script.eins", "script"),
+        _entity("cover.alle", "group"),
+    ]
+    # In use here also without the automation.
+    old["blueprints"].append({"domain": "script", "path": "b.yaml", "content": "b"})
+    lost: dict[str, Any] = {
+        "everything": False,
+        "entities": old["entities"][:1],
+        "configs": [],
+        "blueprints": old["blueprints"][1:],
+        "entry_helpers": [],
+        "storage_helpers": [],
+        "dashboards": [],
+        "unread": ["dashboard", "automation|1"],
+    }
+    new = _ha_backup(**lost, present_helpers=["g1", "input_text|pin"])
+    items, _ = compare_ha_backups(old, new)
+    assert [(i["name"], i["status"]) for group in items.values() for i in group] == [
+        ("script.allein", "removed")
+    ]
+    items, _ = compare_ha_backups(new, old)
+    assert [(i["name"], i["status"]) for group in items.values() for i in group] == [
+        ("script.allein", "new")
+    ]
+    # Deleted ones are not there any more, whatever could not be read.
+    items, _ = compare_ha_backups(old, _ha_backup(**lost, present_helpers=[]))
+    assert [i["name"] for i in items["Helfer"]] == ["Alle (group)"]
+    assert [i["name"] for i in items["Helfer (input_*)"]] == ["input_text.pin"]
+
+
+def test_a_list_of_blueprints_that_was_not_read() -> None:
+    """Those of the other kind still count."""
+    full = _ha_backup()
+    full["blueprints"].append({"domain": "script", "path": "b.yaml", "content": "b"})
+    silent = _ha_backup(blueprints=[], unread=["blueprint|automation"])
+    items, _ = compare_ha_backups(full, silent)
+    assert [i["name"] for i in items["Blueprints"]] == ["script/b.yaml"]
+
+
+def test_the_address_of_a_gateway_that_was_not_read() -> None:
+    """It has not changed, but the page says that something is missing."""
+    gateway = {
+        "title": "Haus",
+        "prefix": EURID,
+        "entry_id": "1",
+        "host": "gateway.example",
+        "port": 8080,
+        "options": {"values": {"a": 1}},
+    }
+    silent = {k: v for k, v in gateway.items() if k not in ("host", "port")}
+    silent["options"] = {"error": "HTTP 500"}
+    full, other = _ha_backup(gateways=[gateway]), _ha_backup(gateways=[silent])
+    note = "Adresse oder Optionen von Haus kennt nur eine der Sicherungen."
+    assert compare_ha_backups(full, other) == ({}, [note])
+    assert compare_ha_backups(other, full) == ({}, [note])
+    moved = _ha_backup(gateways=[gateway | {"host": "other.example"}])
+    items, notes = compare_ha_backups(full, moved)
+    (change,) = items["Gateways"][0]["changes"]
+    assert (change["old"], change["new"]) == ("gateway.example", "other.example")
+    assert notes == []
+
+
+def _config_change(old: Any, new: Any, **options: Any) -> tuple[Any, Any]:
+    backups = [_ha_backup(), _ha_backup()]
+    for backup, value in zip(backups, (old, new), strict=True):
+        backup["configs"][0]["config"]["conditions"] = value
+    items, _ = compare_ha_backups(*backups, **options)
+    ((item,),) = items.values()
+    (change,) = item["changes"]
+    return change["old"], change["new"]
+
+
+def test_a_difference_far_back_in_a_long_value_is_shown() -> None:
+    """Both texts start shortly before it, and no part of an ID gets through."""
+    lights = [f"light.zimmer_{number:02}" for number in range(10)]
+    old, new = _config_change(lights, [*lights, "light.neu"])
+    assert old.startswith("…") and old.endswith("light.zimmer_09")
+    assert new == f"{old}, light.neu"
+    old, new = _config_change("a" * 100 + "b" * 200, "a" * 100 + "c" * 200)
+    assert old == "…" + "a" * 40 + "b" * 80 + "…"
+    assert new == "…" + "a" * 40 + "c" * 80 + "…"
+    # Cut before it is hidden, the ID would end in the middle.
+    text = "x" * (120 - 4) + EURID
+    for value in _config_change(
+        text, f"y{text}", mask=lambda t: t.replace(EURID, "(versteckt)")
+    ):
+        assert EURID[:4] not in value
+
+
+def test_a_value_that_is_too_much_for_a_line_does_not_look_empty() -> None:
+    """Then only the change is named, on both sides."""
+    assert _config_change("{{ true }}", [{"condition": "sun"}]) == (None, None)
+    assert _config_change("{{ true }}", []) == ("{{ true }}", None)
+
+
 def test_an_added_gateway_is_named() -> None:
     """One that was there before is not."""
     first = {"title": "Haus", "prefix": EURID, "entry_id": "1"}

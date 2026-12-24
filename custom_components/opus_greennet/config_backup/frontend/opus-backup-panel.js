@@ -298,8 +298,8 @@ const GERMAN = {
   "The password is that of the backup you wrote back.": "Das Passwort ist das der Sicherung, die du zurückgeschrieben hast.",
   "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is.":
     "Diese Sicherung hat die Seite direkt vor einem Wiederherstellen gemacht. Rückgängig machen setzt zurück, was dabei geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
-  "What the restore created is not deleted. Names and areas of OPUS devices that you changed since are set back as well.":
-    "Was beim Wiederherstellen neu angelegt wurde, wird nicht gelöscht. Namen und Bereiche von OPUS-Geräten, die du seitdem geändert hast, werden mit zurückgesetzt.",
+  "What the restore created is not deleted. What it changed is set back, also if you changed it again since.":
+    "Was beim Wiederherstellen neu angelegt wurde, wird nicht gelöscht. Was dabei geändert wurde, wird zurückgesetzt, auch wenn du es seitdem noch einmal geändert hast.",
   "The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.":
     "Das Wiederherstellen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
   "This was added since and stays. Delete it by hand if you do not need it:":
@@ -1430,7 +1430,7 @@ class OpusBackupPanel extends HTMLElement {
       parts.push(
         el("p", {}, t(undo ? "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."
           : "The check first shows you what would change. Nothing happens yet.")),
-        undo ? this._note("info", t("What the restore created is not deleted. Names and areas of OPUS devices that you changed since are set back as well.")) : this._switch(t("Overwrite what exists"), t("Off: existing automations, helpers and dashboards keep their content. Names, areas and labels always come back."), this._overwrite,
+        undo ? this._note("info", t("What the restore created is not deleted. What it changed is set back, also if you changed it again since.")) : this._switch(t("Overwrite what exists"), t("Off: existing automations, helpers and dashboards keep their content. Names, areas and labels always come back."), this._overwrite,
           (checked) => { this._overwrite = checked; }, this._busy),
         !connected && this._note("warn", t("Only possible once the gateway is connected again.")),
         el("div", { className: "row" },
@@ -1529,6 +1529,7 @@ class OpusBackupPanel extends HTMLElement {
     return [
       this._openDevices(missing),
       el("section", { className: "card stack" }, el("h2", {}, title), steps,
+        this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         el("p", {}, t("Name, settings and links are set back, but only what the page wrote. Links it added are removed again. The check first shows you what would change and what you have to do yourself.")),
         el("ul", { style: "padding-left: 20px" }, ...devices.map((device) => el("li", {}, placed(device)))),
         ...missing.map((device) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name: placed(device) }))),

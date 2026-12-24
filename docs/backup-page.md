@@ -98,7 +98,8 @@ only says that they changed. What one of the backups was made without is not com
 and what only a backup of everything holds is not shown. In a backup of what uses OPUS
 devices, something can also be new or gone because it began or stopped using one. A
 dashboard or the options of a helper that only one of the backups could read do not
-count as changed; what a backup could not read is listed under **Good to know**.
+count as changed, nor do helpers, scripts and blueprints that a backup only finds
+through what it could not read. That is listed under **Good to know**.
 
 The ID of a gateway is never shown. A link to the gateway of a backup is called
 "this gateway". Of any other linked device that the backups do not know, unless it is a
@@ -301,7 +302,7 @@ and leaves every other link alone. If one of the values was changed since, the c
 says so. These stay with you, and the check names them:
 
 - a name, if the device had none before: the page cannot remove one
-- an added link that was changed since
+- an added link that was changed since, or that was linked once more by hand
 - a setting that is different now although the page did not write it
 - a setting the device no longer accepts
 
@@ -310,10 +311,13 @@ The page reads the list back afterwards. If the gateway keeps the link, that is
 reported as not accepted.
 
 **Home Assistant.** The page first saves everything, and once the restore is done
-keeps only what it changed. The names and areas of OPUS devices and entities are set
-back in any case, also if you changed them since. An undo never deletes: the check
-lists what was added since, and you delete it by hand if you do not need it. If a
-restore stops halfway, the whole state is kept. An undo then sets back everything
+notes what it changed. An undo sets back exactly that, also if you changed it again
+since, and leaves everything else alone. It never deletes: the check
+lists what was added since, and you delete it by hand if you do not need it. Two
+things Home Assistant or the page cannot set back are named by the check: an entity
+that the integration itself had switched off or hidden, and a generated gateway title.
+What cannot be read right before a restore is left alone, because it could not be
+undone. If a restore stops halfway, the whole state is kept. An undo then sets back everything
 that is different, and the page warns about that.
 
 Undo was tested with the simulated gateway only, not on real hardware.
