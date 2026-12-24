@@ -782,19 +782,23 @@ async def backup_dashboards(
     warnings: list[str],
     always: set[str] | None = None,
     unread: set[str] | None = None,
+    failed: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Save the dashboards that show at least one of the given entities.
 
     Dashboards named in always are kept whatever they show (the compare uses
     it for the dashboards of the saved backup). What cannot be read is added to
-    unread, so that it does not count as deleted.
+    unread, so that it does not count as deleted, and to failed, so that an undo
+    leaves it alone.
     """
     unread = set() if unread is None else unread
+    failed = set() if failed is None else failed
     try:
         listed = await client.ws("lovelace/dashboards/list")
     except HAError as err:
         warnings.append(tr("Dashboards cannot be read: {err}", err=err))
         unread.add("dashboard")
+        failed.add("dashboards")
         return []
     candidates: list[dict[str, Any]] = list(listed)
     if all(dash["url_path"] != OVERVIEW for dash in listed):
@@ -808,6 +812,7 @@ async def backup_dashboards(
         except HAError as err:
             if "config_not_found" not in str(err):
                 label = f"Dashboard '{dash.get('title') or dash['url_path']}'"
+                failed.add(f"dashboards {dash['url_path'] or OVERVIEW}")
                 warnings.append(
                     tr("{label}: cannot be read ({err})", label=label, err=err)
                 )
@@ -1254,6 +1259,8 @@ async def build_backup(
     entry_ids = {g["entry_id"] for g in gateways}
     prefix_list = [p for p in prefixes.values() if p]
     warnings: list[str] = []
+    # What is there and could not be read, for a caller that has to know.
+    failed: set[str] = getattr(args, "failed", set())
     gateway_records = [
         await gateway_record(client, integration, gw, prefixes[gw["entry_id"]])
         for gw in gateways
@@ -1339,6 +1346,7 @@ async def build_backup(
             if "unknown_command" not in str(err):
                 # Not just switched off: say that these are missing.
                 unread.add(domain)
+                failed.add(f"storage_helpers {domain}")
                 warnings.append(
                     tr("{domain} not available: {err}", domain=domain, err=err)
                 )
@@ -1367,6 +1375,8 @@ async def build_backup(
                 ):
                     unread_configs.setdefault(status, []).append(entity_id)
                     unread.add(f"{kind}|{reg['unique_id']}")
+                    if status != 404:
+                        failed.add(f"configs {kind}|{reg['unique_id']}")
                 continue
             configs[entity_id] = {
                 "kind": kind,
@@ -1483,6 +1493,7 @@ async def build_backup(
         [] if "dashboards" in skipped else warnings,
         getattr(args, "keep_dashboards", None),
         unread,
+        failed,
     )
 
     # Pull in what the included items need (backward closure).

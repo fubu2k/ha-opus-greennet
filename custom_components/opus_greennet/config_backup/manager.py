@@ -500,9 +500,15 @@ class BackupManager:
         say(tr("The present state is saved, so this can be undone."))
         return backup_id
 
-    async def _async_home(self, client: Any) -> dict[str, Any]:
-        """Read all of Home Assistant that a restore can change."""
-        args = self._engine_args(everything=True, skip=[])
+    async def _async_home(
+        self, client: Any, failed: set[str] | None = None
+    ) -> dict[str, Any]:
+        """Read all of Home Assistant that a restore can change.
+
+        What is there but cannot be read is added to ``failed``.
+        """
+        failed = set() if failed is None else failed
+        args = self._engine_args(everything=True, skip=[], failed=failed)
         backup = await self._async_engine(
             lambda _: None, lambda: ha_engine.build_backup(client, args, verbose=False)
         )
@@ -664,6 +670,14 @@ class BackupManager:
 
             undo_id = None
             before: dict[str, Any] = {}
+            failed: set[str] = set()
+            unsaved: list[str] = []
+            by_hand: list[str] = []
+            undoing = undo_home.KEY in saved
+            if undoing:
+                original, now = saved, await self._async_home(client)
+                saved = undo_home.prepare(original, now)
+                by_hand = undo_home.by_hand(original, now)
             if apply:
                 if checked is None or checked.digest != digest:
                     raise JobError(
@@ -673,9 +687,13 @@ class BackupManager:
                         )
                     )
                 try:
-                    before = undo_home.mark(await self._async_home(client), backup_id)
+                    state = await self._async_home(client, failed)
                 except ha_engine.HAError as err:
                     raise _not_saved(err) from err
+                before = undo_home.mark(state, backup_id, failed)
+                by_hand += undo_home.options_lost(before, saved)
+                # Could they be read at the check, this no longer is its plan.
+                saved, unsaved = undo_home.leave_out(saved, failed)
                 if (await run(False, lambda _: None)).plan != checked.plan:
                     raise JobError(
                         tr(
@@ -701,17 +719,20 @@ class BackupManager:
                 )
             shown = {
                 "counts": report.counts,
-                "manual": report.manual,
-                "errors": report.errors,
+                "manual": report.manual + by_hand,
+                "errors": report.errors
+                + [
+                    tr("{name} cannot be read and was left alone.", name=name)
+                    for name in unsaved
+                ],
                 "actions": sorted(report.actions),
                 "references": report.references,
                 "overwrite": overwrite,
                 "undo_id": undo_id,
             }
-            if undo_home.KEY in saved:
-                now = before or await self._async_home(client)
-                shown["stays"] = undo_home.stays(saved, now)
-                shown["whole"] = undo_home.is_whole(saved)
+            if undoing:
+                shown["stays"] = undo_home.stays(original, now)
+                shown["whole"] = undo_home.is_whole(original)
             return _masked(shown, mask)
 
         return self._start("restore" if apply else "check", work, backup_id)
