@@ -117,7 +117,7 @@ def test_raised_exception_keys_are_translated() -> None:
     # Entity translation keys are also passed as translation_key=; restrict to
     # keys that are not entity names.
     entity_keys = {key for platform in STRINGS["entity"].values() for key in platform}
-    exception_keys = used - entity_keys - set(STRINGS["selector"])
+    exception_keys = used - entity_keys - {"room_area"}
     assert exception_keys
     assert exception_keys <= set(STRINGS["exceptions"]), exception_keys - set(
         STRINGS["exceptions"]

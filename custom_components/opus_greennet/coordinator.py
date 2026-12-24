@@ -1307,28 +1307,50 @@ class OpusGreenNetCoordinator:
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
 
-    async def async_refresh_device_list(self) -> bool:
-        """Read the gateway's device list (no radio); return whether it answered."""
-        return await self._async_refresh_device_list()
+    async def async_refresh_rooms(self) -> bool | None:
+        """Read the rooms of the known devices from the device list (no radio).
 
-    async def _async_refresh_device_list(self) -> bool:
+        Nothing else of the list is applied: the periodic refresh would bring
+        back a device that was just deleted in Home Assistant. The list is
+        complete, so a device it names no room for has none.
+
+        Returns whether the gateway stores a room for any listed device, None
+        when no list could be read.
+        """
+        if not self.available:
+            return None
+        try:
+            document = await self.client.async_get("/devices")
+        except OpusApiError as err:
+            _LOGGER.debug("Could not read the OPUS rooms: %s", err)
+            if isinstance(err, OpusAuthError) and not self._unloaded:
+                self._handle_auth_failure()
+            return None
+        # Awaited by the options dialog, outside the tracked tasks: after a reload
+        # the entities belong to a new coordinator.
+        if self._unloaded or not isinstance(document.get("devices"), list):
+            return None
+        rooms: dict[object, str] = {}
+        for entry in object_items(document.get("devices")):
+            if data := as_object(entry.get("device", entry)):
+                rooms[data.get("deviceId")] = protocol.device_room(data) or ""
+        for device in self.devices.values():
+            device.location = rooms.get(device.device_id, "")
+        return any(rooms.values())
+
+    async def _async_refresh_device_list(self) -> None:
         """Refresh metadata and discover newly paired devices."""
         if not self.available:
-            return False
+            return
         requested_at = monotonic()
         try:
             document = await self.client.async_get("/devices")
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS device list: %s", err)
-            return False
-        if self._unloaded:
-            # The rooms dialog awaits this outside the tracked tasks: after a
-            # reload the entities belong to a new coordinator.
-            return False
+            return
         self._apply_device_list(
             document, authoritative=False, requested_at=requested_at
         )
-        return True
 
     # ──────────────────────────────────────────────────────────────────────
     # Devices
@@ -1409,9 +1431,7 @@ class OpusGreenNetCoordinator:
             hardware_revision=protocol.metadata_text(data.get("hardwareRevision")),
             first_seen=protocol.metadata_text(data.get("firstSeen")),
             last_seen=protocol.metadata_text(data.get("lastSeen")),
-            location=(
-                protocol.metadata_text(data["location"]) if "location" in data else None
-            ),
+            location=protocol.device_room(data),
             dbm=EnOceanDevice._parse_integer(data.get("dbm")),
             reman_state=protocol.reman_state(data),
             link_tables=protocol.link_tables(data),

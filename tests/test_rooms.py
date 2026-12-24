@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntry
@@ -121,6 +120,7 @@ def _labels(flow: Any, field: str) -> list[str]:
         ("Zimmer 01", "Zimmer 1"),
         ("Flur Erdgeschoss", "Flur EG"),
         ("EG", "Erdgeschoss"),
+        ("Flur KG", "Flur UG"),
         ("Flur-EG", "flur eg"),
     ],
 )
@@ -432,15 +432,49 @@ async def test_a_gateway_without_rooms(
     assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
 
 
-async def test_known_rooms_are_used_when_the_gateway_does_not_answer(
+async def test_known_rooms_are_not_offered_when_the_gateway_does_not_answer(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    entry = await _setup(hass, gateway, {"01000001": "Flur\n1"})
+    entry = await _setup(hass, gateway, {"01000001": "Flur"})
+
+    # An answer without a list is no answer either.
+    gateway.responses["/devices"] = {"header": {"httpStatus": 200}}
+    assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
     gateway.status["/devices"] = 500
+    assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
+    entry.runtime_data.coordinator._set_gateway_available(False)
+    assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
+
+
+async def test_refused_credentials_start_the_reauthentication(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": "Flur"})
+    gateway.status["/devices"] = 401
+
+    assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
+    await hass.async_block_till_done()
+
+    assert [
+        flow["context"]["source"]
+        for flow in hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    ] == ["reauth"]
+
+
+async def test_the_dialog_does_not_bring_back_a_deleted_device(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": "Flur", "01000002": "Flur"})
+    deleted = _device(hass, "01000002")
+    entry.runtime_data.coordinator.async_forget_device("01000002")
+    dr.async_get(hass).async_remove_device(deleted.id)
+    await hass.async_block_till_done()
 
     flow = await _open_rooms(hass, entry)
+    await hass.async_block_till_done()
 
-    assert _labels(flow, "devices_without_area") == ["switch_1 → + Flur 1"]
+    assert _labels(flow, "devices_without_area") == ["switch_1 → + Flur"]
+    assert "01000002" not in entry.runtime_data.coordinator.devices
 
 
 async def test_the_integration_has_to_run(
@@ -469,15 +503,21 @@ async def test_a_device_deleted_on_the_gateway_is_not_shown(
     assert _labels(flow, "devices_without_area") == ["switch_1 → + Flur"]
 
 
-async def test_a_room_the_list_omits_stays_known(
+async def test_only_the_dialog_takes_a_missing_room_as_none(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    entry = await _setup(hass, gateway, {"01000001": "Flur"})
+    entry = await _setup(hass, gateway, {"01000001": "Flur\n1", "01000002": "Bad"})
+    coordinator = entry.runtime_data.coordinator
+    device = coordinator.devices["01000001"]
     del gateway.devices[0]["location"]
 
+    # The event stream's list may leave fields out.
+    await coordinator._async_refresh_device_list()
+    assert device.location == "Flur 1"
     flow = await _open_rooms(hass, entry)
 
-    assert _labels(flow, "devices_without_area") == ["switch_1 → + Flur"]
+    assert device.location == ""
+    assert _labels(flow, "devices_without_area") == ["switch_2 → + Bad"]
 
 
 async def test_a_room_cleared_on_the_gateway_is_forgotten(
@@ -502,7 +542,7 @@ async def test_rooms_only_of_devices_home_assistant_does_not_have(
 async def test_a_reload_while_the_gateway_answers_ends_the_dialog(
     hass: HomeAssistant, gateway: FakeGateway, reload: bool
 ) -> None:
-    """The former coordinator must not hand its devices to the new entities."""
+    """The former coordinator must not take the late answer."""
     entry = await _setup(hass, gateway, {"01000001": "Flur"})
     former = entry.runtime_data.coordinator
     release = asyncio.Event()
@@ -520,10 +560,10 @@ async def test_a_reload_while_the_gateway_answers_ends_the_dialog(
         await hass.config_entries.async_reload(entry.entry_id)
     else:
         await hass.config_entries.async_unload(entry.entry_id)
-    with patch.object(former, "_apply_device_list") as apply:
-        release.set()
-        assert (await dialog)["reason"] == "entry_not_loaded"
-    apply.assert_not_called()
+    former.devices["01000001"].location = "before"
+    release.set()
+    assert (await dialog)["reason"] == "entry_not_loaded"
+    assert former.devices["01000001"].location == "before"
 
 
 async def test_a_change_in_the_meantime_is_not_overwritten(

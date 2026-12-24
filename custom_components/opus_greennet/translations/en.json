@@ -176,7 +176,7 @@
       "entry_not_loaded": "The gateway is not connected. Try again when the integration is running.",
       "rooms_without_device": "The gateway stores rooms, but only for devices that Home Assistant does not have. If you have just added a device, try again in a moment.",
       "no_rooms": "The gateway stores no room for any of its devices, so there is nothing to suggest.",
-      "rooms_unavailable": "The gateway did not answer, and no rooms are known yet. Try again later.",
+      "rooms_unavailable": "The rooms could not be read from the gateway. Nothing was changed. Check that it is reachable, and try again later.",
       "rooms_unchanged": "No device was selected. Nothing was changed.",
       "rooms_applied": "Done. Devices assigned: {assigned}. New areas: {created}. Skipped because something changed in the meantime: {skipped}."
     }
