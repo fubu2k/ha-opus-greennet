@@ -209,6 +209,10 @@ def _repeater_note(plan: DevicePlan, saved: SavedDevice, device: Device) -> None
         )
 
 
+def _leads_to(link: Mapping[str, Any], device: str) -> bool:
+    return str(link.get("deviceId")).upper() == device
+
+
 def _swapped(links: Iterable[dict[str, Any]], old: str, new: str) -> list[Any]:
     """Change links of a device to itself, for example to its own rocker."""
     return [
@@ -264,11 +268,18 @@ def async_replace_check(
         new_label = _label(device, places)
 
         raw_new = str(device["deviceId"])
+        wanted = saved[old].links
         first = replace(
             saved[old],
             device_id=new,
             links={
-                side: _swapped(saved[old].links[side], old, raw_new) for side in SIDES
+                # A link to the replacement itself would make it its own partner.
+                side: _swapped(
+                    (link for link in wanted[side] if not _leads_to(link, new)),
+                    old,
+                    raw_new,
+                )
+                for side in SIDES
             },
         )
         others = linked_actuators(old, new, saved, present)
@@ -278,6 +289,16 @@ def async_replace_check(
             coordinator, first, device, label=mask(new_label), labels=labels
         )
         _repeater_note(plan, saved[old], device)
+        if any(_leads_to(link, new) for side in SIDES for link in wanted[side]):
+            plan.manual["partner"] = tr(
+                "The old device was linked with the replacement itself. That link "
+                "is not transferred."
+            )
+        if old in _linked(plan.links):
+            plan.manual["old"] = tr(
+                "The replacement is still linked with the old device. Remove that "
+                "link by hand."
+            )
         _say_plan(lambda line: say(mask(line)), plan)
         planned = [(first, plan)]
         home = None

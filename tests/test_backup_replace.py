@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from typing import Any
@@ -558,8 +559,19 @@ async def test_home_assistant_does_not_unload_or_load(setup: Setup) -> None:
         with patch.object(entries, "async_unload", AsyncMock(**answer)):
             done, error = await take_over(setup.hass, setup.entry, plan)
         assert not done and error is not None and "unloaded" in error
-    with patch.object(replace_home, "_move", side_effect=ValueError("taken")):
+    with patch.object(replace_home, "_check", side_effect=ValueError("taken")):
         assert await take_over(setup.hass, setup.entry, plan) == (False, "taken")
+    assert setup.entry.state is ConfigEntryState.LOADED
+    # Stopped halfway: something was changed, so an undo has to be offered.
+    with patch.object(replace_home, "_move", side_effect=ValueError("half")):
+        assert await take_over(setup.hass, setup.entry, plan) == (True, "half")
+    assert setup.entry.state is ConfigEntryState.LOADED
+    with (
+        patch.object(replace_home, "_move", side_effect=KeyError("odd")),
+        pytest.raises(KeyError),
+    ):
+        await take_over(setup.hass, setup.entry, plan)
+    await setup.hass.async_block_till_done()
     assert setup.entry.state is ConfigEntryState.LOADED
     with patch.object(
         entries, "async_setup", AsyncMock(side_effect=replace_home.OperationNotAllowed)
@@ -682,3 +694,172 @@ def test_an_entry_from_another_way_of_setup() -> None:
     assert replace_home._suffix(None, prefix) is None
     assert replace_home._suffix(f"{prefix}F_x", prefix) is None
     assert replace_home._suffix(f"{prefix.lower()}_ch1", prefix) == "_ch1"
+
+
+async def test_after_an_undo_the_other_way_round_works(setup: Setup) -> None:
+    """Chosen the wrong way round at first: the undo leaves no trace that stops it."""
+    await setup.check()
+    undo_id = (await setup.write())["undo_id"]
+    await setup.undo(undo_id)
+    assert (await setup.write())["home"]["moved"]
+    own = setup.registry.async_get_entity_id(
+        "cover", DOMAIN, f"{setup.gateway.eurid}_{NEW}"
+    )
+    plan = replace_home.async_plan(setup.hass, setup.entry, NEW, OLD)
+    assert plan.ready and not plan.done
+    assert own in plan.kept and "cover.bad" in plan.dropped
+    # And the first way again does not take the given-back entities for moved ones.
+    plan = replace_home.async_plan(setup.hass, setup.entry, OLD, NEW)
+    assert plan.ready and "cover.bad" in plan.kept
+
+
+async def test_an_undo_names_what_only_the_replacement_has(setup: Setup) -> None:
+    """Such an entity goes with the undo, so a helper on it stops the undo."""
+    target = replace_home._device(setup.hass, setup.entry, NEW)
+    assert target is not None
+    extra = setup.registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{setup.gateway.eurid}_{NEW}_extra",
+        config_entry=setup.entry,
+        device_id=target[0].id,
+    )
+    await setup.check()
+    await setup.write()
+    plan = replace_home.async_plan(setup.hass, setup.entry, NEW, OLD, undo=True)
+    assert extra.entity_id in plan.dropped and plan.ready
+    helper = _entry("switch_as_x", {}, {"entity_id": extra.id})
+    with patch.object(
+        type(setup.hass.config_entries), "async_entries", return_value=[helper]
+    ):
+        plan = replace_home.async_plan(setup.hass, setup.entry, NEW, OLD, undo=True)
+    assert not plan.ready and "“Test”" in plan.blocked[0]
+
+
+def _output(setup: Setup, device: str, suffix: str, name: str) -> er.RegistryEntry:
+    found = replace_home._device(setup.hass, setup.entry, device)
+    assert found is not None
+    return setup.registry.async_get_or_create(
+        "switch",
+        DOMAIN,
+        f"{setup.gateway.eurid}_{device}{suffix}",
+        config_entry=setup.entry,
+        device_id=found[0].id,
+        suggested_object_id=name,
+    )
+
+
+@pytest.mark.parametrize(("before", "now"), [("", "_ch0"), ("_ch0", "")])
+async def test_an_output_of_an_earlier_version_is_taken_over(
+    setup: Setup, before: str, now: str
+) -> None:
+    """It gets the ID the replacement uses, else the next start would remove it."""
+    old = _output(setup, OLD, before, "kitchen")
+    new = _output(setup, NEW, now, "fresh")
+    plan = replace_home.async_plan(setup.hass, setup.entry, OLD, NEW)
+    assert old.entity_id in plan.kept and new.entity_id in plan.dropped
+    replace_home._move(setup.hass, setup.entry, plan)
+    moved = setup.registry.entities[old.entity_id]
+    assert moved.unique_id == f"{setup.gateway.eurid}_{NEW}{now}"
+    assert new.entity_id not in setup.registry.entities
+    # An undo gives it the ID it had.
+    back = replace_home.async_plan(setup.hass, setup.entry, NEW, OLD, undo=True)
+    replace_home._move(setup.hass, setup.entry, back)
+    assert setup.registry.entities[old.entity_id].unique_id == old.unique_id
+
+
+async def test_an_output_without_a_counterpart_stops_the_takeover(
+    setup: Setup,
+) -> None:
+    """Home Assistant would remove it as obsolete when the gateway is loaded."""
+    old = _output(setup, OLD, "_ch3", "kitchen")
+    _output(setup, NEW, "_ch0", "fresh")
+    plan = replace_home.async_plan(setup.hass, setup.entry, OLD, NEW)
+    assert not plan.ready and old.entity_id in plan.blocked[0]
+    # Both forms on the old device: none is renamed.
+    _output(setup, OLD, "_ch0", "first")
+    _output(setup, OLD, "", "plain")
+    plan = replace_home.async_plan(setup.hass, setup.entry, OLD, NEW)
+    assert len(plan.blocked) == 2
+
+
+async def test_an_id_that_is_taken_changes_nothing(setup: Setup) -> None:
+    """An entry without a gateway can hold the ID an entity would get."""
+    plan = replace_home.async_plan(setup.hass, setup.entry, OLD, NEW)
+    own = setup.registry.async_get_entity_id(
+        "cover", DOMAIN, f"{setup.gateway.eurid}_{NEW}"
+    )
+    assert own is not None
+    setup.registry.async_update_entity(
+        own, new_unique_id=f"{setup.gateway.eurid}_{NEW}_x"
+    )
+    stray = setup.registry.async_get_or_create(
+        "cover", DOMAIN, f"{setup.gateway.eurid}_{NEW}"
+    )
+    done, error = await replace_home.async_take_over(setup.hass, setup.entry, plan)
+    assert not done and error is not None and stray.entity_id in error
+    assert setup.registry.entities["cover.bad"].unique_id.endswith(OLD)
+    assert own in setup.registry.entities
+
+
+@pytest.mark.parametrize(
+    "mark", [None, 5, {}, {"device": OLD}, {"device": 1, "suffix": ""}]
+)
+async def test_a_damaged_note_is_no_takeover(setup: Setup, mark: Any) -> None:
+    """Only a device and the end of an ID count."""
+    own = setup.registry.async_get_entity_id(
+        "cover", DOMAIN, f"{setup.gateway.eurid}_{NEW}"
+    )
+    assert own is not None
+    setup.registry.async_update_entity_options(own, DOMAIN, {replace_home.MARK: mark})
+    assert replace_home._mark(setup.registry.entities[own]) is None
+    assert not replace_home.async_plan(setup.hass, setup.entry, OLD, NEW).done
+
+
+async def test_a_stop_during_the_takeover_keeps_the_undo(setup: Setup) -> None:
+    """The entities are moved all the same, so the backup has to say so."""
+    await setup.check()
+    started = asyncio.Event()
+    take_over = replace_home.async_take_over
+
+    async def slow(*args: Any) -> tuple[bool, str | None]:
+        started.set()
+        await asyncio.sleep(0.05)
+        return await take_over(*args)
+
+    with patch.object(replace_home, "async_take_over", slow):
+        assert setup.manager.job is not None
+        setup.manager.async_gateway_restore(setup.manager.job["id"])
+        await started.wait()
+        assert setup.manager._task is not None
+        setup.manager._task.cancel()
+        await _finish(setup.manager)
+        await asyncio.sleep(0.2)
+        await setup.hass.async_block_till_done()
+    assert setup.registry.entities["cover.bad"].unique_id.endswith(NEW)
+    (undo_id,) = [
+        b["id"] for b in (await setup.manager.async_info())["backups"] if b["safety"]
+    ]
+    backup = parse_gateway_backup(setup.manager.store.read(undo_id), PASSWORD)
+    assert undo.home(backup) == (OLD, NEW)
+
+
+async def test_old_and_new_were_linked_with_each_other(setup: Setup) -> None:
+    """The replacement does not become its own partner; the rest is named."""
+    lamp = setup.device(LAMP)
+    lamp["linkTables"]["inbound"].append({**TO_OLD})
+    setup.gateway.devices.insert(
+        0, _blind(OLD, "Rollo Süd", 25.5, [LINK, {**TO_OLD, "deviceId": LAMP}])
+    )
+    setup.manager.async_gateway_create(setup.entry.entry_id, PASSWORD, radio=False)
+    setup.backup_id = (await _finish(setup.manager))["result"]["backup_id"]
+    del setup.gateway.devices[0]
+    (first, *_) = (await setup.check(new=LAMP))["result"]["devices"]
+    assert not any(LAMP in line for line in first["changes"])
+    assert [line.split(".")[0] for line in first["manual"][-2:]] == [
+        "The old device was linked with the replacement itself",
+        "The replacement is still linked with the old device",
+    ]
+    await setup.write()
+    inbound = setup.device(LAMP)["linkTables"]["inbound"]
+    assert not any(link["deviceId"] == LAMP for link in inbound)

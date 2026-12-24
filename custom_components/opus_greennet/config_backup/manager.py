@@ -1323,6 +1323,8 @@ class BackupManager:
                         stopped = bool(result["errors"]) and not plan.sent
                     results.append(_masked(result, mask))
                 if home is not None and moving:
+                    # Stopped right then, the entities are moved all the same.
+                    moved = not stopped
                     moved, error = await self._async_take_over(
                         entry_id, home, stopped, lambda line: say(mask(line))
                     )

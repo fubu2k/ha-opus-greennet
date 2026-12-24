@@ -853,6 +853,10 @@ GERMAN: dict[str, str] = {
     "The replacement is of another type. Nothing can be transferred.": "Der Ersatz ist ein anderer Gerätetyp. Es lässt sich nichts übertragen.",
     "The replacement was already there when the backup was made. Its name and settings are overwritten, its links stay.": "Der Ersatz war beim Sichern schon da. Sein Name und seine Einstellungen werden überschrieben, seine Verknüpfungen bleiben.",
     "{describe_link} has unknown details. Please link the replacement by hand.": "{describe_link} enthält unbekannte Angaben. Bitte verknüpfe den Ersatz von Hand.",
+    "The old device was linked with the replacement itself. That link is not transferred.": "Das alte Gerät war mit dem Ersatz selbst verknüpft. Diese Verknüpfung wird nicht übertragen.",
+    "The replacement is still linked with the old device. Remove that link by hand.": "Der Ersatz ist noch mit dem alten Gerät verknüpft. Entferne diese Verknüpfung von Hand.",
+    "{entity_id} comes from an earlier version and has no counterpart at the replacement. Delete it in Home Assistant, then check again.": "{entity_id} stammt aus einer früheren Version und hat beim Ersatz kein Gegenstück. Lösche die Entität in Home Assistant und prüfe dann noch einmal.",
+    "{entity_id} already has the ID that {other} would get. Nothing was changed.": "{entity_id} hat schon die ID, die {other} bekäme. Es wurde nichts geändert.",
     "{describe_link}: now {name}": "{describe_link}: jetzt {name}",
     "{name} already uses the replacement under its present ID. Please adjust it afterwards.": "{name} nutzt den Ersatz schon unter seiner jetzigen ID. Bitte passe das danach an.",
     "This device has no settings that can be copied to another one.": (
