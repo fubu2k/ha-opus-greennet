@@ -326,8 +326,7 @@ async def _socket(
 
 def _listeners(entry: ConfigEntry[Any]) -> int:
     """Return how many searches listen to telegrams."""
-    # One listener belongs to the integration itself (own_rockers).
-    return len(entry.runtime_data.coordinator._telegram_listeners) - 1
+    return len(entry.runtime_data.coordinator._telegram_listeners)
 
 
 async def test_the_command_reports_until_it_is_stopped_or_the_page_is_closed(

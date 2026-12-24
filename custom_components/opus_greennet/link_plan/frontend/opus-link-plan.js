@@ -108,8 +108,8 @@ const GERMAN = {
     "Das Gerät wurde vielleicht gelöscht oder nie an diesem Gateway angelernt.",
   "The gateway has no links stored for this device. It may still be linked.":
     "Das Gateway hat für dieses Gerät keine Verknüpfungen gespeichert. Es kann trotzdem welche haben.",
-  "Not included: automations in Home Assistant, buttons on an actuator that it does not list as a link and the connection to the gateway.":
-    "Nicht enthalten: Automationen aus Home Assistant, Tasten am Aktor, die er nicht als Verknüpfung führt, und die Verbindung zum Gateway.",
+  "Not included: automations in Home Assistant, buttons on the actuator itself and the connection to the gateway.":
+    "Nicht enthalten: Automationen aus Home Assistant, Tasten direkt am Aktor und die Verbindung zum Gateway.",
   "Age unknown: the gateway does not say when it last read the links from the actuators. Recent changes may be missing.":
     "Alter unbekannt: Das Gateway sagt nicht, wann es die Verknüpfungen zuletzt aus den Aktoren gelesen hat. Neue Änderungen können fehlen.",
   "Age unknown for {number} of {total} actuators. Recent changes may be missing there.":
@@ -171,11 +171,6 @@ const GERMAN = {
     "Gemeldet hat das der Aktor: eine eigene Taste oder ein Taster, der mit ihm verknüpft ist. Einen anderen Absender nennt das Gateway nicht.",
   "Wall switches linked to this rocker of the actuator": "Mit dieser Wippe des Aktors verknüpfte Taster",
   "Wall switches linked to the actuator": "Mit dem Aktor verknüpfte Taster",
-  "Rocker of {device}": "Wippe von {device}",
-  "The rocker on the actuator. The gateway does not list it as a device of its own.":
-    "Die Wippe direkt am Aktor. Das Gateway führt sie nicht als eigenes Gerät.",
-  "This is the rocker on the actuator itself.": "Das ist die Wippe direkt an diesem Aktor.",
-  "This rocker also controls": "Diese Wippe schaltet außerdem",
   "Only the end of the address is shown: it may belong to another gateway, whose address is its password.":
     "Von der Adresse siehst du nur das Ende: Sie kann zu einem anderen Gateway gehören, und dort ist sie das Passwort.",
   "Show in the plan": "Im Plan zeigen",
@@ -501,8 +496,7 @@ function ago(value) {
 const compare = (a, b) => a.localeCompare(b, language, { numeric: true, sensitivity: "base" });
 const fold = (text) => text.toLocaleLowerCase(language);
 
-const nameOf = (device) => device.name || (device.state === "own_rocker"
-  ? t("Rocker of {device}", { device: device.of_name }) : `${t(KINDS[device.kind][0])} ${device.id}`);
+const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.id}`;
 /** In the device list of the gateway. */
 const isListed = (device) => device.state === "known";
 /** A link to such a device needs a look; others may have a good reason. */
@@ -856,7 +850,7 @@ class OpusLinkPlan extends HTMLElement {
       fine.push(t("The links were read from the actuators on {when} or later.", { when: when(oldest) }));
     }
     short.push(t("without automations from Home Assistant"));
-    fine.push(t("Not included: automations in Home Assistant, buttons on an actuator that it does not list as a link and the connection to the gateway."));
+    fine.push(t("Not included: automations in Home Assistant, buttons on the actuator itself and the connection to the gateway."));
     return el("div", { className: "notes" }, warnings.length > 0 && this._warning(warnings),
       el("details", { className: "fine" }, el("summary", {}, short.join(" · ")), ...fine.map((text) => el("p", {}, text))));
   }
@@ -981,16 +975,7 @@ class OpusLinkPlan extends HTMLElement {
       hunt.presses.delete(key);
       hunt.presses.set(key, message);
       this._addPress(message);
-      // The press of a rocker on an actuator tells what an unknown switch is.
-      if (this._links.some((link) => link.target === message.device.key && link.direction === "listens"
-        && this._mayBeRocker(link.source, message.device.key))) this._load();
     }
-  }
-
-  /** Whether a press of this actuator can change what the page says about a switch. */
-  _mayBeRocker(source, actuator) {
-    const { state, of } = this._devices.get(source);
-    return state === "unknown" || (state === "own_rocker" && of !== actuator);
   }
 
   _endHunt(missed = false) {
@@ -1118,13 +1103,6 @@ class OpusLinkPlan extends HTMLElement {
       && this._devices.get(link.source).kind === "button") : [];
     const fitting = exact ? inbound.filter((link) => link.rocker === rocker || link.rocker === "all" || !named(link)) : inbound;
     const senders = fitting.length ? fitting : inbound;
-    // The rocker on the actuator sends with an address of its own. If another
-    // switch is linked to the same rocker, nothing tells which one was pressed.
-    const mine = senders.filter((link) => this._devices.get(link.source).of === device.key);
-    const rockers = exact && mine.length === senders.length ? mine : [];
-    const remote = rockers.length ? [] : senders;
-    const also = rockers.length ? this._links.filter((link) => link.direction === "listens" && link.target !== device.key
-      && rockers.some((it) => it.source === link.source && (it.rocker === link.rocker || link.rocker === "all"))) : [];
     const shortened = device.state === "unknown" || device.state === "receiver";
     return el("div", { className: `press${isOdd(device) ? " odd" : ""}` },
       el("div", { className: "head" }, el("h3", {}, nameOf(device)), el("span", { className: "time" }, clock(at))),
@@ -1134,11 +1112,9 @@ class OpusLinkPlan extends HTMLElement {
       device.state !== "known" && el("p", {}, this._state(device)),
       shortened && el("p", { className: "muted" },
         t("Only the end of the address is shown: it may belong to another gateway, whose address is its password.")),
-      itself && el("p", {}, rockers.length ? t("This is the rocker on the actuator itself.")
-        : t("The actuator reported this press: a button of its own, or a wall switch linked to it. The gateway named no other sender.")),
-      also.length > 0 && el("div", {}, el("h4", {}, t("This rocker also controls")),
-        el("ul", {}, ...also.map((link) => el("li", {}, this._sentence(link, link.source))))),
-      group(exact && fitting.length ? t("Wall switches linked to this rocker of the actuator") : t("Wall switches linked to the actuator"), remote),
+      itself && el("p", {},
+        t("The actuator reported this press: a button of its own, or a wall switch linked to it. The gateway named no other sender.")),
+      group(exact && fitting.length ? t("Wall switches linked to this rocker of the actuator") : t("Wall switches linked to the actuator"), senders),
       group(exact ? t("This rocker controls") : t("Controls"), here),
       exact && !here.length && !unstated.length && others.length > 0 && el("p", {}, t("This rocker controls nothing directly.")),
       group(t("Links whose rocker is unclear"), unstated),
@@ -1329,7 +1305,6 @@ class OpusLinkPlan extends HTMLElement {
 
   _state(device) {
     if (device.state === "waiting") return t("Found by the gateway, not added yet");
-    if (device.state === "own_rocker") return t("The rocker on the actuator. The gateway does not list it as a device of its own.");
     if (device.state === "unknown" || device.state === "receiver") return t("Not known to this gateway");
     if (device.state === "deleted") return t("Deleted on the gateway");
     if (lacksLinks(device)) return t("Links unknown");

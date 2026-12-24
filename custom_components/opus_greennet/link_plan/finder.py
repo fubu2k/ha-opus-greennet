@@ -17,18 +17,49 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    BUTTON_KEYS,
     BUTTON_VALUE_PRESSED,
+    BUTTON_VALUE_RELEASED,
     DOMAIN,
 )
 from ..coordinator import OpusGreenNetCoordinator
-from ..own_rockers import MULTIPLE_BUTTONS, button_action
-from ..wire import JsonObject, sendable
+from ..wire import JsonObject, as_object, object_items, sendable, string_key
 from .plan import async_describe_sender
 
 COMMAND_FIND = f"{DOMAIN}/link_plan/find_button"
 SEARCH_SECONDS = 60
 # How often to check that telegrams still arrive.
 CHECK_INTERVAL = timedelta(seconds=1)
+MULTIPLE_BUTTONS = "multipleButtons"
+# Radio telegram type of wall switches, also used by window handles. Without a
+# profile the gateway cannot say which button it was.
+ROCKER_RORG = "F6"
+
+
+def button_action(
+    telegram: JsonObject, *, known: bool
+) -> tuple[str | None, str] | None:
+    """Return the button of a telegram and what was done with it.
+
+    The button is None where the gateway does not say which one it was.
+    """
+    raw = telegram.get("functions")
+    single = as_object(raw)
+    functions = [single] if single is not None else object_items(raw)
+    for function in functions:
+        key, value = function.get("key"), function.get("value")
+        if (
+            isinstance(key, str)
+            and key in BUTTON_KEYS
+            and value in (BUTTON_VALUE_PRESSED, BUTTON_VALUE_RELEASED)
+        ):
+            return key, str(value)
+    info = as_object(telegram.get("telegramInfo")) or {}
+    if known or functions or (string_key(info, "rorg") or "").upper() != ROCKER_RORG:
+        return None
+    # The data of a release is zero.
+    released = not (string_key(info, "data") or "1").strip("0")
+    return None, BUTTON_VALUE_RELEASED if released else BUTTON_VALUE_PRESSED
 
 
 def _connection_mark(entry: ConfigEntry[Any]) -> object:
