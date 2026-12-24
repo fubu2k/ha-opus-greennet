@@ -45,6 +45,7 @@ from .coordinator import (
     SIGNAL_AVAILABILITY_UPDATE,
     SIGNAL_DEVICE_STATE_UPDATE,
     OpusGreenNetCoordinator,
+    output_value,
 )
 from .enocean_device import EnOceanDevice
 from .wire import WireFunction
@@ -188,6 +189,8 @@ class ActuatorFinder:
         self._coordinator = coordinator
         self._task: asyncio.Task[FindResult] | None = None
         self._ready_at = 0.0
+        # The last run ended with the output possibly still switched over.
+        self._abandoned = False
         self._closing = asyncio.Event()
         # Wakes the run (only one at a time) for a report or the shutdown.
         self._updated = asyncio.Event()
@@ -306,7 +309,11 @@ class ActuatorFinder:
         done, _ = await asyncio.wait({task}, timeout=ANSWER_SECONDS)
         if not done:
             return FindResult.RUNNING
-        return FindResult.UNAVAILABLE if task.cancelled() else task.result()
+        if task.cancelled():
+            return (
+                FindResult.NOT_RESTORED if self._abandoned else FindResult.UNAVAILABLE
+            )
+        return task.result()
 
     async def async_shutdown(self) -> None:
         """Accept no more searches and let a running one switch back now."""
@@ -334,6 +341,7 @@ class ActuatorFinder:
         return result
 
     async def _async_switch_over_and_back(self, output: Output) -> FindResult:
+        self._abandoned = False
         before = await self._async_read(output)
         if isinstance(before, FindResult):
             return before
@@ -397,6 +405,7 @@ class ActuatorFinder:
         finally:
             self._coordinator.set_radio_commands_only(False)
             if sent and restored is FindResult.NOT_RESTORED:
+                self._abandoned = True
                 self._report_not_restored(output, name, before)
         if restored is FindResult.FOUND and not confirmed:
             return FindResult.UNCONFIRMED
@@ -420,28 +429,26 @@ class ActuatorFinder:
     ) -> FindResult:
         """Restore the previous state until the actuator confirms it.
 
-        Returns ``SUPERSEDED`` when Home Assistant sent the output another
-        command after the first restoring one: that command counts then.
+        Returns ``SUPERSEDED`` when Home Assistant asked the output for another
+        state after the first attempt: that command counts then.
         """
         # Taken once: a late report between two attempts counts as well.
         revision = self._revision(output, field)
+        wanted = output_value(command)
+        # Commands up to the first attempt are overwritten: an automation may
+        # have reacted to the switching.
+        baseline: int | None = None
+        # The gateway was lost since the last attempt started.
+        offline = False
 
         def confirmed() -> bool:
             return self._revision(output, field) != revision and _same_level(
                 self._level(output), before
             )
 
-        def commands() -> int:
-            return self._coordinator.accepted_commands(output.device_id, output.channel)
-
-        # Set by the first attempt, whatever became of it. Earlier commands are
-        # overwritten: an automation may have reacted to the switching.
-        own: int | None = None
-
         def superseded() -> bool:
-            return own is not None and commands() != own
-
-        offline = False
+            number, value = self._last_command(output)
+            return baseline is not None and number > baseline and value != wanted
 
         def go_on() -> bool:
             # Without the gateway an attempt would be wasted, also while closing.
@@ -451,38 +458,54 @@ class ActuatorFinder:
                 or (self._coordinator.available and (offline or self._closing.is_set()))
             )
 
-        for delay in RESTORE_DELAYS:
-            long_pause = delay >= LONG_PAUSE_SECONDS
-            if long_pause:
-                self._coordinator.set_radio_commands_only(False)
-            await self._async_wait_for(output, go_on, delay)
-            if confirmed():
-                return FindResult.FOUND
-            self._coordinator.set_radio_commands_only(True)
-            offline = False
-            try:
-                async with asyncio.timeout(
-                    REQUEST_AFTER_READ_SECONDS if long_pause else REQUEST_SECONDS
-                ):
-                    await self._coordinator.async_send_command(
-                        output.device_id,
-                        command,
-                        still_needed=lambda: not superseded(),
-                    )
-                own = commands()
-            except HomeAssistantError, TimeoutError:
+        @callback
+        def _on_availability() -> None:
+            nonlocal offline
+            offline = offline or not self._coordinator.available
+
+        disconnect = async_dispatcher_connect(
+            self._hass,
+            f"{SIGNAL_AVAILABILITY_UPDATE}_{self._coordinator.eag_id}",
+            _on_availability,
+        )
+        try:
+            for delay in RESTORE_DELAYS:
+                long_pause = delay >= LONG_PAUSE_SECONDS and not (
+                    self._closing.is_set() or go_on()
+                )
+                if long_pause:
+                    self._coordinator.set_radio_commands_only(False)
+                await self._async_wait_for(output, go_on, delay)
+                if confirmed():
+                    return FindResult.FOUND
                 if superseded():
                     return FindResult.SUPERSEDED
-                if own is None:
-                    own = commands()
-                if offline := not self._coordinator.available:
+                self._coordinator.set_radio_commands_only(True)
+                offline = not self._coordinator.available
+                try:
+                    async with asyncio.timeout(
+                        REQUEST_AFTER_READ_SECONDS if long_pause else REQUEST_SECONDS
+                    ):
+                        await self._coordinator.async_send_command(
+                            output.device_id,
+                            command,
+                            still_needed=lambda: not superseded(),
+                        )
+                except HomeAssistantError, TimeoutError:
+                    # The actuator may have received it: look for its report.
+                    pass
+                if baseline is None:
+                    baseline, _ = self._last_command(output)
+                if not self._coordinator.available:
                     continue
-            if await self._async_wait_for(output, confirmed, REPORT_SECONDS):
-                return FindResult.FOUND
-            # The report may have been lost: ask once before sending again.
-            level = await self._async_read(output, urgent=True)
-            if not isinstance(level, FindResult) and _same_level(level, before):
-                return FindResult.FOUND
+                if await self._async_wait_for(output, confirmed, REPORT_SECONDS):
+                    return FindResult.FOUND
+                # The report may have been lost: ask once before sending again.
+                level = await self._async_read(output, urgent=True)
+                if not isinstance(level, FindResult) and _same_level(level, before):
+                    return FindResult.FOUND
+        finally:
+            disconnect()
         return FindResult.SUPERSEDED if superseded() else FindResult.NOT_RESTORED
 
     async def _async_read(
@@ -525,6 +548,9 @@ class ActuatorFinder:
         return self._coordinator.feedback_revision(
             output.device_id, output.channel, field
         )
+
+    def _last_command(self, output: Output) -> tuple[int, str | None]:
+        return self._coordinator.last_command(output.device_id, output.channel)
 
     def _level(self, output: Output) -> Level | None:
         """Return the state Home Assistant holds for the output."""

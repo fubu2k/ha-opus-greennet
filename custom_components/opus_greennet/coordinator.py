@@ -585,6 +585,18 @@ class CoverRun:
         } == {0, 100}
 
 
+def output_value(functions: Sequence[WireFunction]) -> str | None:
+    """Return the on/off state or percentage a command sets, if any."""
+    return next(
+        (
+            str(function["value"])
+            for function in functions
+            if function.get("key") in (KEY_SWITCH, KEY_DIMMER)
+        ),
+        None,
+    )
+
+
 class OpusGreenNetCoordinator:
     """Own the connection to one gateway and the state of its devices."""
 
@@ -674,8 +686,8 @@ class OpusGreenNetCoordinator:
         self._tasks: set[asyncio.Task[None]] = set()
         self._timers: list[Callable[[], None]] = []
         # One radio request in flight at a time, dispatched by priority.
-        # Commands the gateway accepted, by device and channel.
-        self._accepted_commands: dict[tuple[str, int], int] = {}
+        # Number and value of the last command sent, by device and channel.
+        self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
         self._radio_queue = PriorityLock()
         # What was sent over the radio and how the gateway answered, for the
         # diagnostics download only. Never read to decide anything.
@@ -2736,6 +2748,15 @@ class OpusGreenNetCoordinator:
             if still_needed is not None and not still_needed():
                 raise request_error("request_cancelled", device_id, SUPERSEDED)
             sent_at.append(monotonic())
+            if not is_query:
+                # Recorded before the answer: a command without one may have
+                # reached the device.
+                for channel_id in fields_by_channel:
+                    number, _ = self.last_command(device_id, channel_id)
+                    self._last_commands[device_id, channel_id] = (
+                        number + 1,
+                        output_value(functions),
+                    )
             if is_query:
                 default = protocol.channel_from_functions(functions)
                 if default is not None:
@@ -2788,13 +2809,6 @@ class OpusGreenNetCoordinator:
                         "status query" if is_query else "command",
                     )
                 raise
-            if not is_query:
-                # Without an await since the radio was released: the next
-                # request already sees this command.
-                for channel_id in fields_by_channel:
-                    self._accepted_commands[device_id, channel_id] = (
-                        self.accepted_commands(device_id, channel_id) + 1
-                    )
             delivery = (
                 CommandDelivery.DEFERRED
                 if response_status(response)
@@ -2906,9 +2920,9 @@ class OpusGreenNetCoordinator:
         """Return a counter that changes with every device report of a field."""
         return self._feedback_revisions.get((device_id, channel, field), 0)
 
-    def accepted_commands(self, device_id: str, channel: int) -> int:
-        """Return how many commands for an output the gateway has accepted."""
-        return self._accepted_commands.get((device_id, channel), 0)
+    def last_command(self, device_id: str, channel: int) -> tuple[int, str | None]:
+        """Return a running number and the output value of the last command sent."""
+        return self._last_commands.get((device_id, channel), (0, None))
 
     async def async_turn_on(
         self,

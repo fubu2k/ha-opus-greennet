@@ -7,6 +7,7 @@ each one holds its physical output, which is what the tests compare at the end.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 from unittest.mock import patch
@@ -14,6 +15,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -775,6 +777,108 @@ async def test_a_command_after_a_failed_first_attempt_ends_the_restoring(
     assert actuators.commands == ["off", "on", "off"]
 
 
+async def test_a_command_for_the_previous_state_does_not_end_the_restoring(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """Somebody helps with 'on', but the radio loses that command as well."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.lost = {1, 2}
+    users: list[asyncio.Task[Any]] = []
+
+    async def user(number: int) -> None:
+        if number == 1:
+            users.append(asyncio.create_task(coordinator.async_turn_on(SWITCH)))
+
+    actuators.on_command = user
+    assert await _finder(entry).async_find(Output(SWITCH, 0)) is FindResult.FOUND
+    await users[0]
+    assert actuators.commands == ["off", "on", "on", "on"]
+    assert actuators.level[SWITCH, 0] is True
+
+
+async def test_an_unanswered_later_command_ends_the_restoring(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """It may have reached the actuator although the gateway did not answer."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.lost = {1}
+    users: list[asyncio.Task[Any]] = []
+
+    async def switch_off() -> None:
+        with contextlib.suppress(HomeAssistantError):
+            await coordinator.async_turn_off(SWITCH)
+
+    async def user(number: int) -> None:
+        if number == 1:
+            users.append(asyncio.create_task(switch_off()))
+        elif number == 2:
+            gateway.status[f"/devices/{SWITCH}/state"] = 504
+
+    actuators.on_command = user
+    result = await _finder(entry).async_find(Output(SWITCH, 0))
+    await users[0]
+    assert result is FindResult.SUPERSEDED
+    assert actuators.commands == ["off", "on", "off"]
+
+
+async def test_an_outage_noticed_late_still_shortens_the_pause(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The connection counts as lost only after the command was lost."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.lost = {1}
+
+    async def outage(number: int) -> None:
+        if number == 1:
+            hass.loop.call_later(0.05, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.6, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 60.0)):
+        result = await asyncio.wait_for(
+            _finder(entry).async_find(Output(SWITCH, 0)), 10
+        )
+    assert result is FindResult.FOUND
+    assert actuators.commands == ["off", "on", "on"]
+
+
+async def test_no_read_gets_the_radio_while_closing(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+    finder = _finder(entry)
+    order: list[str] = []
+    tasks: list[asyncio.Task[Any]] = []
+    simulate = gateway.on_request
+
+    async def record(method: str, path: str, body: Any) -> None:
+        if path.endswith("/configuration"):
+            order.append("read")
+        elif method == "PUT" and body["state"]["functions"][-1]["key"] != "query":
+            order.append(body["state"]["functions"][-1]["value"])
+        await simulate(method, path, body)
+
+    async def close(number: int) -> None:
+        if number == 0:
+            tasks.append(
+                asyncio.create_task(coordinator.async_get_device_configuration(DIMMER))
+            )
+        elif number == 2:
+            tasks.append(asyncio.create_task(finder.async_shutdown()))
+
+    gateway.on_request = record
+    actuators.on_command = close
+    actuators.lost = {1, 2}
+    with (
+        patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 0.02, 60.0)),
+        patch.object(find_actuator, "LONG_PAUSE_SECONDS", 60.0),
+    ):
+        result = await asyncio.wait_for(finder.async_find(Output(SWITCH, 0)), 10)
+    await asyncio.gather(*tasks)
+    assert result is FindResult.FOUND
+    assert order == ["off", "on", "on", "on", "read"]
+
+
 async def test_the_pauses_stay_after_a_short_outage(
     hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
 ) -> None:
@@ -967,7 +1071,7 @@ async def test_an_unload_does_not_wait_forever(
     await wait_until(lambda: len(actuators.commands) == 2)
     with patch.object(find_actuator, "SHUTDOWN_SECONDS", 0.05):
         assert await hass.config_entries.async_unload(entry.entry_id)
-    assert await caller is FindResult.UNAVAILABLE
+    assert await caller is FindResult.NOT_RESTORED
     assert len(_issues(hass)) == 1
 
 

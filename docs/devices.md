@@ -907,9 +907,10 @@ actuator was switched over.
 - **Limits.** A power failure or crash of Home Assistant within these two seconds
   leaves the actuator switched over. A command from elsewhere within these
   seconds is overwritten by the restored state. If restoring has to be repeated,
-  a later command from Home Assistant ends it; one from a wall button or another
-  system cannot be told apart from a lost telegram and is overwritten. A switch
-  with a timer starts its time again when it is switched back on.
+  a later command from Home Assistant for another state ends it; one from a wall
+  button or another system cannot be told apart from a lost telegram and is
+  overwritten. A switch with a timer starts its time again when it is switched
+  back on.
 - **Radio.** One search at a time per gateway, and a pause of five seconds after
   each. A search normally sends three telegrams: status query, over, back.
 - **Automations** see the switching like any other and can react to it.
