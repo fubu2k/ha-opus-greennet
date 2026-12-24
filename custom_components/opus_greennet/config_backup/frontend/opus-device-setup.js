@@ -431,7 +431,7 @@ export class DeviceSetupView {
         el("p", { className: "muted" }, t("Learn mode ends by itself after three minutes, also if you close this page."))), el("div", { className: "progress" })),
       supported && el("div", { className: "row" },
         page._button(t(on ? "Start again" : "Start learn mode"), () => learn(true), { primary: !on, disabled: this._acting || !this._writes, name: "mdi:access-point" }),
-        on && page._button(t("End learn mode"), () => learn(false), { disabled: this._acting || !this._writes, name: "mdi:stop" })),
+        on && page._button(t("End learn mode"), () => learn(false), { disabled: this._acting, name: "mdi:stop" })),
       (on || found.length > 0) && el("h3", {}, t("New devices")),
       on && !found.length && el("p", { className: "muted" }, t("Nothing found yet.")),
       found.length > 0 && page._note("info", t("Only choose a device that is yours. Compare the ID with the label on it. A device of your neighbours stays out if you do not choose it.")),
@@ -496,7 +496,9 @@ export class DeviceSetupView {
     form.hint = el("span", { className: "muted", role: "status" });
     form.check = () => {
       const value = form.gateway.value;
-      const taken = value.toLowerCase() !== (device.waiting ? null : device.gateway_name?.toLowerCase())
+      // The device may have come or got its name since the fields were made.
+      const own = (this._current?.id === device.id ? this._current : device).gateway_name;
+      const taken = value.toLowerCase() !== own?.toLowerCase()
         && this._state.names.includes(value.toLowerCase());
       form.hint.textContent = t(taken ? "Another device already has this name." : "Letters without accents, digits, “-” and “_”. Each name only once.");
       form.hint.style.color = taken || (value && !NAME.test(value)) ? "var(--bad)" : "";

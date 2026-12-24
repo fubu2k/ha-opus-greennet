@@ -15,12 +15,13 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from statistics import median_low
 from time import monotonic
 from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -35,6 +36,7 @@ from ..coordinator import (
     RECEIVE_MODE_PATH,
     SIGNAL_DEVICE_STATE_UPDATE,
     OpusGreenNetCoordinator,
+    certainly_refused,
 )
 from ..protocol import learn_mode_supported
 from ..write_access import setting_writes_allowed
@@ -95,6 +97,8 @@ class HomePlace(TypedDict):
     area_id: str | None
     # "No room" was chosen; without it a missing area keeps the present one.
     no_area: NotRequired[bool]
+    # The name at the gateway; missing if it is not known for sure.
+    gateway_name: NotRequired[str | None]
 
 
 class SetupRecord(TypedDict):
@@ -155,6 +159,8 @@ class DeviceSetup:
         # What had come by the end of it. A device from later came another way.
         self._came: dict[str, set[str]] = {}
         self._learn_end: dict[str, CALLBACK_TYPE] = {}
+        # Starting, ending and looking after it: one at a time.
+        self._learning = asyncio.Lock()
         self._reads: dict[tuple[str, str], _Read] = {}
         self._taking = asyncio.Lock()
         # The last job whose result was taken over.
@@ -198,8 +204,12 @@ class DeviceSetup:
 
     async def async_count(self) -> int:
         """Return how many devices are still being set up."""
+        await self._async_load()
         return sum(
-            [len(await self._async_open(key)) for key in await self._async_load()]
+            [
+                len(await self._async_open(entry.entry_id))
+                for entry in self.hass.config_entries.async_entries(DOMAIN)
+            ]
         )
 
     async def _async_done(self, entry_id: str, key: str, step: str) -> None:
@@ -233,10 +243,7 @@ class DeviceSetup:
         records = await self._async_open(entry_id)
         places = async_places(self.hass, entry_id)
         devices = copy_devices(present, places)
-        if (known := self._known.get(entry_id)) is None:
-            came = self._came.get(entry_id, set())
-        else:
-            came = present.keys() - known
+        came = self._found(entry_id, present)
         ends_at = coordinator.learn_mode_ends_at
         found = []
         others = []
@@ -352,76 +359,111 @@ class DeviceSetup:
                 )
             )
 
+    def _found(self, entry_id: str, present: Mapping[str, Any]) -> set[str]:
+        """Return what came in learn mode, also in an earlier round."""
+        came = self._came.get(entry_id, set()) & present.keys()
+        if (known := self._known.get(entry_id)) is not None:
+            came |= present.keys() - known
+        return came
+
     async def async_learn(self, entry_id: str, *, active: bool) -> None:
         """Start or end the learn mode of the gateway.
 
         The gateway ends it after three minutes. Whether it did is looked after
         here and not by the page, which may be closed by then.
         """
-        coordinator = self._manager._coordinator(entry_id)
-        self._require_writes(entry_id)
-        if active and (
-            coordinator.learn_mode_ends_at is None or entry_id not in self._known
-        ):
-            # What is listed later and not here is new.
-            self._known[entry_id] = set(await self._async_present(coordinator))
-        try:
-            await coordinator.async_set_learn_mode(active)
-        except HomeAssistantError as err:
-            raise JobError(await async_error_text(self.hass, coordinator, err)) from err
-        else:
-            if not active:
-                if cancel := self._learn_end.pop(entry_id, None):
-                    # Learn mode that is started elsewhere now is not ours to end.
-                    cancel()
-                await self._async_note_found(entry_id, coordinator)
-        finally:
-            if active:
-                # Also if the answer is lost: the gateway may have started it.
-                self._watch_learn_end(entry_id, coordinator)
+        async with self._learning:
+            coordinator = self._manager._coordinator(entry_id)
+            # What was started here can be ended also without write access.
+            ours = not active and entry_id in self._learn_end
+            if not ours:
+                self._require_writes(entry_id)
+            if active and (
+                coordinator.learn_mode_ends_at is None or entry_id not in self._known
+            ):
+                present = await self._async_present(coordinator)
+                self._came[entry_id] = self._found(entry_id, present)
+                # What is listed later and not here is new.
+                self._known[entry_id] = set(present)
+            try:
+                await coordinator.async_set_learn_mode(active, clean_up=ours)
+            except HomeAssistantError as err:
+                raise JobError(
+                    await async_error_text(self.hass, coordinator, err)
+                ) from err
+            else:
+                if not active:
+                    if cancel := self._learn_end.pop(entry_id, None):
+                        # Learn mode that is started elsewhere now is not ours to end.
+                        cancel()
+                    await self._async_note_found(entry_id, coordinator)
+            finally:
+                if active:
+                    # Also if the answer is lost: the gateway may have started it.
+                    self._watch_learn_end(entry_id)
 
     async def _async_note_found(
         self, entry_id: str, coordinator: OpusGreenNetCoordinator
     ) -> None:
         """Learn mode is over: keep what came with it, and only that."""
-        if (known := self._known.get(entry_id)) is None:
+        if entry_id not in self._known:
             return
         try:
             present = await self._async_present(coordinator)
         except JobError as err:
             _LOGGER.debug("What learn mode has found is not settled: %s", err)
+            # Else a device from much later would count as found.
+            self._watch_learn_end(entry_id)
             return
-        self._came[entry_id] = present.keys() - known
+        self._came[entry_id] = self._found(entry_id, present)
         self._known.pop(entry_id, None)
 
     @callback
-    def _watch_learn_end(
-        self, entry_id: str, coordinator: OpusGreenNetCoordinator
-    ) -> None:
+    def _watch_learn_end(self, entry_id: str, ends_at: datetime | None = None) -> None:
         if cancel := self._learn_end.pop(entry_id, None):
             cancel()
 
         async def ended(_: Any) -> None:
             self._learn_end.pop(entry_id, None)
-            if coordinator.unloaded or coordinator.learn_mode_ends_at is not None:
-                # Started once more elsewhere: that one ends later.
-                return
-            try:
-                answer = await coordinator.client.async_get(RECEIVE_MODE_PATH)
-                if answer.get("receiveMode") == "learnMode":
-                    await coordinator.async_set_learn_mode(False)
-            except (HomeAssistantError, OpusApiError) as err:
-                _LOGGER.warning(
-                    "Whether learn mode has ended is unknown: %s",
-                    coordinator.mask_gateway_identifiers(str(err)),
-                )
-            await self._async_note_found(entry_id, coordinator)
+            async with self._learning:
+                if entry_id not in self._learn_end:
+                    await self._async_learn_ended(entry_id)
 
+        left = LEARN_MODE_DURATION.total_seconds()
+        if ends_at is not None:
+            left = max(0.0, (ends_at - dt_util.utcnow()).total_seconds())
         self._learn_end[entry_id] = async_call_later(
-            self.hass,
-            LEARN_MODE_DURATION.total_seconds() + LEARN_GRACE_SECONDS,
-            ended,
+            self.hass, left + LEARN_GRACE_SECONDS, ended
         )
+
+    async def _async_learn_ended(self, entry_id: str) -> None:
+        """Look whether the gateway has ended learn mode, and end it if not."""
+        try:
+            # The entry can have been reloaded since learn mode was started.
+            coordinator = self._manager._coordinator(entry_id)
+        except JobError:
+            self._known.pop(entry_id, None)
+            return
+        try:
+            learning = (
+                coordinator.learn_mode_ends_at is None
+                and (await coordinator.client.async_get(RECEIVE_MODE_PATH)).get(
+                    "receiveMode"
+                )
+                == "learnMode"
+            )
+            if (ends_at := coordinator.learn_mode_ends_at) is not None:
+                # Started once more elsewhere, maybe just now: that one ends later.
+                self._watch_learn_end(entry_id, ends_at)
+                return
+            if learning:
+                await coordinator.async_set_learn_mode(False, clean_up=True)
+        except (HomeAssistantError, OpusApiError) as err:
+            _LOGGER.warning(
+                "Whether learn mode has ended is unknown: %s",
+                coordinator.mask_gateway_identifiers(str(err)),
+            )
+        await self._async_note_found(entry_id, coordinator)
 
     # -- name and room ---------------------------------------------------------
 
@@ -482,6 +524,7 @@ class DeviceSetup:
                 )
             note = has_now = None
             named = sure = gateway_name is not None
+            at_gateway = before
             if wanted is not None and (waiting or wanted != before):
                 self._require_writes(entry_id)
                 self._manager.raise_if_busy()
@@ -491,7 +534,8 @@ class DeviceSetup:
                     coordinator, str(device["deviceId"]), key, wanted, waiting
                 )
                 sure = arrived is True
-                named = named and arrived is not False
+                if arrived is not False:
+                    at_gateway = wanted if arrived else None
                 if arrived and note is None:
                     has_now = wanted
             # Wanted by the user, so the warning about changes must not report it.
@@ -512,6 +556,7 @@ class DeviceSetup:
                     "name": name or gateway_name,
                     "area_id": area_id,
                     "no_area": no_area and not area_id,
+                    "gateway_name": at_gateway,
                 }
                 if sure:
                     record["done"]["name"] = _now()
@@ -527,6 +572,14 @@ class DeviceSetup:
             # It ends by itself.
             _LOGGER.debug("Learn mode was not ended: %s", err)
 
+    @staticmethod
+    def _unknown_outcome() -> str:
+        return tr(
+            "The gateway stopped answering after the request. Whether it "
+            "took it over is unknown. Wait a moment, then open “Name and "
+            "room” again."
+        )
+
     async def _async_send_name(
         self,
         coordinator: OpusGreenNetCoordinator,
@@ -541,6 +594,7 @@ class DeviceSetup:
         None if that is unknown.
         """
         error: str | None = None
+        refused = False
         try:
             if waiting:
                 await coordinator.async_adopt_device(raw_id, wanted)
@@ -548,6 +602,9 @@ class DeviceSetup:
                 await coordinator.async_rename_gateway_device(raw_id, wanted)
         except (HomeAssistantError, OpusApiError) as err:
             error = await async_error_text(self.hass, coordinator, err)
+            refused = isinstance(err, ServiceValidationError) or (
+                isinstance(err, HomeAssistantError) and certainly_refused(err)
+            )
 
         device: dict[str, Any] = {}
         for pause in (0, LOOK_AGAIN_SECONDS):
@@ -556,11 +613,7 @@ class DeviceSetup:
                 device = (await self._async_present(coordinator)).get(key, {})
             except JobError:
                 # It was sent, so the device must not be forgotten.
-                return tr(
-                    "The gateway stopped answering after the request. Whether it "
-                    "took it over is unknown. Wait a moment, then open “Name and "
-                    "room” again."
-                ), None
+                return self._unknown_outcome(), None
             operable = bool(device) and device.get("operable") is not False
             named = name_text(device.get("friendlyId")) == wanted
             if operable and named:
@@ -569,6 +622,9 @@ class DeviceSetup:
         if waiting and operable:
             coordinator.async_show_listed_device(device)
             return tr("The device is taken over, but it kept its old name."), False
+        if error is not None and not refused:
+            # It may still be at it: reading in a device takes about a minute.
+            return self._unknown_outcome(), None
         if error is not None:
             raise JobError(
                 tr("The gateway did not take it over: {err}", err=error)
@@ -617,6 +673,7 @@ class DeviceSetup:
             return
         registry = dr.async_get(self.hass)
         areas = ar.async_get(self.hass)
+        changed = False
         for key, record in list(records.items()):
             if "home" not in record:
                 continue
@@ -625,11 +682,14 @@ class DeviceSetup:
             )
             if found is None:
                 continue
+            changed = True
             home = record.pop("home")
             name, area_id = home["name"], home["area_id"]
+            # The registry gets a new name of the gateway only with the next reload.
+            same = name == found.name and name == home.get("gateway_name")
             registry.async_update_device(
                 found.id,
-                name_by_user=name if name != found.name else None,
+                name_by_user=None if same else name,
                 area_id=area_id
                 if area_id and areas.async_get_area(area_id)
                 else None
@@ -638,7 +698,8 @@ class DeviceSetup:
             )
             if record.get("finished"):
                 del records[key]
-        await self._async_save()
+        if changed:
+            await self._async_save()
 
     # -- settings --------------------------------------------------------------
 
