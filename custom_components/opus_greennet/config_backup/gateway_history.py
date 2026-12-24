@@ -33,6 +33,7 @@ from .saved_device import (
     READ_ONLY_PARAMETERS,
     SENDER_EEPS,
     SIDES,
+    VALUE_NAMES,
     Link,
     describe_link,
     link_parameters,
@@ -290,6 +291,14 @@ def _value(value: Any, unit: str | None = None) -> str:
     return f"{text} {unit}" if unit else text
 
 
+def _setting(key: str, value: Any, unit: str | None) -> str:
+    """Return the value of a setting in the words the rest of the page uses."""
+    names = VALUE_NAMES.get(key.partition("#")[0], {})
+    if isinstance(value, str) and value in names:
+        return tr(names[value])
+    return _value(value, unit)
+
+
 def _link_identity(link: Link) -> tuple[str, ...]:
     """Tell links apart: a wall switch may be linked once per rocker and channel."""
     parameters = link_parameters(link)
@@ -406,8 +415,8 @@ def _part_changes(
                 key,
                 _status(old, new),
                 parameter_name(key),
-                None if old is None else _value(old, before.units.get(key)),
-                None if new is None else _value(new, after.units.get(key)),
+                None if old is None else _setting(key, old, before.units.get(key)),
+                None if new is None else _setting(key, new, after.units.get(key)),
             )
 
 
