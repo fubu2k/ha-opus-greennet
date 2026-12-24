@@ -61,6 +61,7 @@ administrator.
   one.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
+- **Emergency sheet**: an opened gateway backup as a printed page, see below.
 
 The start page shows the state, one card per kind of backup and the list of
 backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
@@ -235,6 +236,37 @@ finished afterwards. Room, other settings and links stayed as they were. A wall
 switch entry was added to the link table of another switch in the same way, also
 with the connection cut before and after the write. The entries for the two
 gateways stayed. Other kinds of links and devices were not tried.
+
+## Emergency sheet
+
+Open a gateway backup and press **Show** at **Emergency sheet**, then **Print or save
+as PDF**. It is laid out for A4 in black and white and holds:
+
+- date of the backup, firmware of the gateway and the last four characters of its ID
+- what to do after a total failure, in order, and two lines to note where the backup
+  file and its password are kept
+- every actuator by room with a box to tick off, name, type, device ID, settings and
+  links; what was not read by radio is marked
+- buttons, sensors and other devices with name, room, type, device ID and settings,
+  because they have to be learned in again as well
+
+Rooms are those of the gateway; where it has none, the area in Home Assistant is
+used. Device keys and passwords are never on it. Of settings and link details only
+known ones are printed, others are counted. A linked device that nothing here knows
+can be another gateway, whose ID is a password: unless its link has the profile of a
+button or sensor, only the last four characters are printed. Heating calendars are
+not on it.
+
+**Device list (CSV)** next to it downloads all devices as a table: name, room, type,
+device ID, last message and signal strength at the time of the backup, settings and
+links. The same rules apply to what is left out. The file is made for Excel: a German
+page writes semicolons, an English one commas. Device IDs, and names that Excel would take
+for a number or a date, are written as `="05…"`; another program may show that as it is. A name that begins
+like a formula gets an apostrophe in front.
+
+Home Assistant builds the sheet and the list for the open page and stores nothing. PDF and
+CSV are not encrypted: they hold names, rooms and device IDs of your home. Printing needs a
+browser; it was tried in Chromium. The Home Assistant app may not offer it.
 
 ## When something goes wrong
 

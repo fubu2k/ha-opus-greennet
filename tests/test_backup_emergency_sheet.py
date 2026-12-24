@@ -1,0 +1,356 @@
+"""The printable emergency sheet of a gateway backup."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import aiohttp
+import pytest
+from homeassistant.auth.models import User
+from homeassistant.core import HomeAssistant
+
+from custom_components.opus_greennet.config_backup import (
+    SHEET_FILE,
+    SHEET_URL,
+    STATIC_URL,
+    gateway_engine,
+)
+from custom_components.opus_greennet.config_backup.emergency_sheet import (
+    emergency_sheet,
+    gateway_secrets,
+)
+from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.config_backup.store import (
+    BackupFileError,
+    encrypt,
+)
+from custom_components.opus_greennet.config_backup.texts import set_language
+from tests.fake_gateway import FakeGateway, device_object
+from tests.ha_helpers import setup_bridge
+from tests.test_backup_api import Login, login, manager
+from tests.test_config_backup import (
+    DEVICE,
+    DEVICE_KEY,
+    PASSWORD,
+    _finish,
+    _gateway_backup,
+    admin,
+)
+
+__all__ = ["admin", "login", "manager"]
+
+OWN = "A1B2C3D4"
+OTHER = "0A0B0C0D"
+SERIAL = "SN-4711-0815"
+
+
+def _backup(*devices: dict[str, Any], **values: Any) -> dict[str, Any]:
+    return {
+        "format": gateway_engine.FORMAT_NAME,
+        "version": gateway_engine.FORMAT_VERSION,
+        "created": "2026-12-24T05:30:00+00:00",
+        "eurid": OWN,
+        "radio": True,
+        "system_info": {
+            "systemInfo": {"version": "OPUS v1.21.30_2025", "serialNumber": SERIAL}
+        },
+        "devices": list(devices),
+        **values,
+    }
+
+
+def _switch(device_id: str, name: str | None, room: str | None, **more: Any) -> Any:
+    tables = more.pop("tables", {"inbound": [], "outbound": []})
+    device = device_object(
+        device_id,
+        more.pop("eep", "D2-01-01"),
+        location=room,
+        linkTables=tables,
+        **more,
+    )
+    return {**device, "friendlyId": name}
+
+
+def _link(device_id: str, eep: str | None = "F6-02-01", **parameters: Any) -> Any:
+    link: dict[str, Any] = {
+        "deviceId": device_id,
+        "parameters": [{"key": k, "value": v} for k, v in parameters.items()],
+    }
+    return link if eep is None else {**link, "eep": eep}
+
+
+def _lines(sheet: dict[str, Any]) -> dict[str, str]:
+    """Return the lines of the only actuator."""
+    ((entry,),) = [room["devices"] for room in sheet["rooms"]]
+    return dict(entry["lines"])
+
+
+def test_actuators_are_listed_by_room_in_a_natural_order() -> None:
+    """Rooms and names sort like people count; those without a room come last."""
+    sheet = emergency_sheet(
+        _backup(
+            _switch("05000001", "Rollo 10", "Küche"),
+            _switch("05000002", "Rollo 2", "Küche"),
+            _switch("05000003", "Lampe", None),
+            _switch("05000004", None, None),
+            _switch("05000005", "Licht", "Bad", eep="D2-01-11"),
+            device_object("FEF00001", "F6-02-01", friendly_id="Taster"),
+            device_object("05000009", "D5-00-01", friendly_id="Fenster"),
+        ),
+        {"05000004": ("Dose", "Bad"), "05000005": ("Deckenlicht", "Bad")},
+        [],
+    )
+    rooms = {
+        room["name"]: [d["name"] for d in room["devices"]] for room in sheet["rooms"]
+    }
+    assert rooms == {
+        "Bad": ["Dose", "Licht"],
+        "Küche": ["Rollo 2", "Rollo 10"],
+        "Without room": ["Lampe"],
+    }
+    assert list(rooms) == ["Bad", "Küche", "Without room"]
+    light = sheet["rooms"][0]["devices"][1]
+    assert light["type"] == "Switch, 2 channels (D2-01-11)"
+    assert light["lines"] == [["In Home Assistant", "Deckenlicht"]]
+    assert [(o["name"], o["type"]) for o in sheet["others"]] == [
+        ("Fenster", "Sensor (D5-00-01)"),
+        ("Taster", "Wireless button (F6-02-01)"),
+    ]
+    assert dict(sheet["facts"]) == {
+        "Backup of": sheet["facts"][0][1],
+        "Gateway firmware": "1.21.30",
+        "Gateway ID": "…C3D4",
+        "Actuators": "5",
+    }
+    assert sheet["warnings"] == []
+
+
+@pytest.mark.parametrize(
+    ("eep", "expected"),
+    [
+        ("D2-01-01", "Switch (D2-01-01)"),
+        ("D2-01-03", "Light or dimmer (D2-01-03)"),
+        ("D2-05-02", "Blind or shutter (D2-05-02)"),
+        ("D1-4B-06", "Heating (D1-4B-06)"),
+        ("D1-4B-15", "Sensor (D1-4B-15)"),
+        ("D9-99-99", "D9-99-99"),
+        ("", "unknown"),
+    ],
+)
+def test_the_kind_of_a_device_is_named(eep: str, expected: str) -> None:
+    """An unknown profile stands for itself."""
+    sheet = emergency_sheet(_backup(_switch("05000001", "X", "Y", eep=eep)), {}, [])
+    assert sheet["rooms"][0]["devices"][0]["type"] == expected
+
+
+def test_only_known_settings_are_printed() -> None:
+    """Anything else could be a secret of a later firmware: it is only counted."""
+    configuration = {
+        "parameters": [
+            {"key": "timer", "value": 300.0, "unit": "s"},
+            {"key": "rampingTimeRocker1", "value": 4.0, "unit": "s"},
+            {"key": "lastVerticalMovementTime", "value": 19.1},
+            {"key": "remanCode", "value": DEVICE_KEY},
+        ]
+    }
+    device = _switch(
+        "05000001",
+        "Licht",
+        "Bad",
+        configuration=configuration,
+        remanCode=DEVICE_KEY,
+        repeaterState="off",
+    )
+    sheet = emergency_sheet(_backup(device), {}, [])
+    assert _lines(sheet)["Settings"] == (
+        "Timer: 300.0 s · rampingTimeRocker1: 4.0 s · Repeater: off · "
+        "1 more only in the backup"
+    )
+    assert DEVICE_KEY not in json.dumps(sheet)
+
+
+def test_links_name_what_is_known_and_never_a_whole_gateway_id() -> None:
+    """A gateway that is not set up here cannot be told apart, so it is cut."""
+    tables = {
+        "inbound": [
+            _link("FEF00001", rocker="A0AI", centralOn="true", centralOff="false"),
+            _link("FEF00002", secret=DEVICE_KEY, smartMotionSensor=True),
+            {**_link("FEF00003"), "channel": 2},
+            _link("0BADCAFE", "D2-01-01"),
+            _link("0BADBEEF", None),
+            _link("0BADD00D", "d2-01-01"),
+            _link("0BADC0DE", ""),
+        ],
+        "outbound": [_link(OTHER, None), _link("0BADF00D"), _link(OWN)],
+    }
+    device = _switch("05000001", "Licht", "Bad", tables=tables)
+    button = device_object("FEF00001", "F6-02-01", friendly_id="Taster", location="Bad")
+    sheet = emergency_sheet(_backup(device, button), {}, [OWN, OTHER])
+    lines = _lines(sheet)
+    assert lines["Switched by"].split("; ") == [
+        "Taster (Bad), FEF00001 (rocker A0AI, central on)",
+        "FEF00002 (motion sensor, 1 more only in the backup)",
+        "FEF00003 (channel 2)",
+        "unknown device (…CAFE)",
+        "unknown device (…BEEF)",
+        "unknown device (…D00D)",
+        "unknown device (…C0DE)",
+    ]
+    assert lines["Reports to"].split("; ") == [
+        "another gateway (…0C0D)",
+        "unknown device (…F00D)",
+    ]
+    text = json.dumps(sheet)
+    for secret in (OWN, OTHER, SERIAL, DEVICE_KEY, "0BADCAFE", "0BADBEEF", "0BADF00D"):
+        assert secret not in text
+
+
+def test_the_sheet_says_what_was_not_read() -> None:
+    """Stored values and a backup that ended early are named as such."""
+    device = _switch("05000001", "Licht", "Bad")
+    plain = emergency_sheet(_backup(device, radio=False), {}, [])
+    assert len(plain["warnings"]) == 1 and "by radio" in plain["warnings"][0]
+    ended = emergency_sheet(
+        _backup(device, interrupted="gone", radio_reads={"05000001": {}}), {}, []
+    )
+    assert "incomplete" in ended["warnings"][0]
+    assert "Not read by radio" in _lines(ended)["Note"]
+
+
+def test_the_settings_of_a_sensor_are_printed() -> None:
+    """The page does not write them back, so they are set by hand."""
+    sensor = device_object(
+        "05000009",
+        "D5-00-01",
+        linkTables={},
+        configuration={"parameters": [{"key": "timer", "value": 5, "unit": "s"}]},
+    )
+    assert emergency_sheet(_backup(sensor), {}, [])["others"][0]["settings"] == (
+        "Timer: 5 s"
+    )
+
+
+@pytest.mark.parametrize(
+    ("serial", "found"),
+    [("unknown", []), (47110815, ["47110815"]), ("4711", []), (None, [])],
+)
+def test_only_a_serial_number_is_hidden(serial: Any, found: list[str]) -> None:
+    """Hiding a common word would garble the sheet."""
+    backup = _backup(system_info={"systemInfo": {"serialNumber": serial}})
+    assert gateway_secrets(backup) == [OWN, *found]
+
+
+def test_a_short_gateway_id_is_not_printed() -> None:
+    """Four characters of a short one would be most of it."""
+    sheet = emergency_sheet(_backup(eurid="ABCDE"), {}, [])
+    assert dict(sheet["facts"])["Gateway ID"] == "unknown"
+    assert sheet["rooms"] == [] and sheet["others"] == []
+
+
+async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(
+    hass: HomeAssistant, gateway: FakeGateway, german_backup_texts: None
+) -> None:
+    """It is built for the answer: no file, no request to the gateway."""
+    manager, _, backup_id = await _gateway_backup(hass, gateway)
+    before = {p.name: p.read_bytes() for p in manager.store.folder.iterdir()}
+    sheet = await manager.async_gateway_sheet(backup_id, PASSWORD)
+    assert sheet["language"] == "de"
+    assert sheet["title"] == "Notfallblatt für OPUS-Aktoren"
+    ((room, (device,)),) = [(r["name"], r["devices"]) for r in sheet["rooms"]]
+    assert (room, device["name"], device["id"]) == ("Bad", "Rollo Süd", DEVICE)
+    lines = dict(device["lines"])
+    assert "Laufzeit: 25.5" in lines["Einstellungen"]
+    assert lines["Geschaltet von"] == "FEF00001 (Wippe A0AI)"
+    text = json.dumps(sheet)
+    assert gateway.eurid.casefold() not in text.casefold()
+    assert DEVICE_KEY not in text and PASSWORD not in text
+    assert {p.name: p.read_bytes() for p in manager.store.folder.iterdir()} == before
+    assert gateway.requests == []
+    with pytest.raises(BackupFileError, match="Falsches Passwort"):
+        await manager.async_gateway_sheet(backup_id, "falsch-falsch-falsch")
+
+
+async def test_ids_inside_names_are_hidden(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A device can be named after the gateway or its serial number."""
+    await setup_bridge(hass, gateway)
+    manager = BackupManager(hass)
+    set_language("en")
+    name = f"{OWN.lower()} {gateway.eurid} {SERIAL}"
+    data = json.dumps(_backup(_switch("05000001", name, "Bad"))).encode()
+    backup_id = await manager.async_import(encrypt(data, PASSWORD))
+    sheet = await manager.async_gateway_sheet(backup_id, PASSWORD)
+    device = sheet["rooms"][0]["devices"][0]
+    assert device["name"] == "<gateway-id> <gateway-id> <gateway-id>"
+
+
+async def test_a_damaged_backup_is_refused(hass: HomeAssistant) -> None:
+    """Encrypted properly, but not written by this page."""
+    manager = BackupManager(hass)
+    broken = _backup(_switch("05000001", "X", "Y"), radio_reads={"05000001": []})
+    broken["devices"][0]["linkTables"]["inbound"] = [{"deviceId": "FEF00001"}]
+    broken["devices"][0]["configuration"] = {
+        "channel": [],
+        "parameters": [{"key": "timer", "value": 1}],
+    }
+    broken["created"] = {"no": "date"}
+    data = encrypt(json.dumps(broken).encode(), PASSWORD)
+    backup_id = await manager.async_import(data)
+    # Odd values do no harm.
+    sheet = await manager.async_gateway_sheet(backup_id, PASSWORD)
+    assert sheet["facts"][0][1] == "unknown"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            "custom_components.opus_greennet.config_backup.manager.emergency_sheet",
+            lambda *_: {}["devices"],
+        )
+        with pytest.raises(BackupFileError, match="damaged"):
+            await manager.async_gateway_sheet(backup_id, PASSWORD)
+
+
+async def test_only_administrators_get_the_sheet(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    manager: BackupManager,  # noqa: F811
+    login: Login,  # noqa: F811
+) -> None:
+    """The command works over the connection, in the language of the request."""
+    entry = await setup_bridge(hass, gateway)
+    manager.async_gateway_create(entry.entry_id, PASSWORD, radio=False)
+    backup_id = (await _finish(manager))["result"]["backup_id"]
+    fields = {"backup_id": backup_id, "password": PASSWORD}
+    async with (await login(admin)).connect() as call:
+        answer = await call("gateway_sheet", **fields, language="de-DE")
+        assert answer["result"]["title"] == "Notfallblatt für OPUS-Aktoren"
+        answer = await call("gateway_sheet", backup_id=backup_id, password="x" * 12)
+        assert answer["error"]["message"].startswith("Wrong password")
+    user = await hass.auth.async_create_user("User", group_ids=["system-users"])
+    async with (await login(user)).connect() as call:
+        answer = await call("gateway_sheet", **fields)
+        assert answer["error"]["code"] == "unauthorized"
+
+
+async def test_the_layout_is_served_next_to_the_page(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+) -> None:
+    """The page loads it from its own folder."""
+    hass.config.components.add("frontend")
+    await setup_bridge(hass, gateway)
+    assert STATIC_URL.rpartition("/")[0] == SHEET_URL.rpartition("/")[0]
+    await hass.http.start()
+    try:
+        async with (
+            aiohttp.ClientSession() as session,
+            session.get(
+                f"http://127.0.0.1:{hass.http.server_port}{SHEET_URL}"
+            ) as answer,
+        ):
+            assert answer.status == 200
+            assert await answer.read() == SHEET_FILE.read_bytes()
+    finally:
+        await hass.http.stop()

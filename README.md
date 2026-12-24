@@ -44,7 +44,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
 - **Backup of the gateway.** An encrypted copy of names, rooms, settings and
   links of every device, and a way to write most of it back after a deleted
-  device was learned in again; see [Backup page](docs/backup-page.md).
+  device was learned in again; see [Backup page](docs/backup-page.md). An opened
+  backup can be printed as an emergency sheet with all actuators by room, or
+  downloaded as a device list (CSV).
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.

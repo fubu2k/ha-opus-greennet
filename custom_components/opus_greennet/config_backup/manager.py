@@ -37,6 +37,8 @@ from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine, keys
 from .client import InternalClient
+from .device_csv import device_csv
+from .emergency_sheet import emergency_sheet, gateway_secrets, masked_texts
 from .errors import async_error_text, left_unanswered, no_answer
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
@@ -1099,6 +1101,45 @@ class BackupManager:
 
         try:
             return await self.async_executor(show)
+        except (AttributeError, LookupError, TypeError, ValueError) as err:
+            # Encrypted properly, but not written by this page.
+            raise BackupFileError(tr("The gateway backup is damaged.")) from err
+
+    async def async_gateway_sheet(
+        self, backup_id: str, password: str
+    ) -> dict[str, Any]:
+        """Return the emergency sheet of a gateway backup, only for this answer."""
+        return await self._async_for_paper(
+            backup_id,
+            password,
+            lambda *args, mask: masked_texts(emergency_sheet(*args), mask),
+        )
+
+    async def async_gateway_csv(self, backup_id: str, password: str) -> dict[str, Any]:
+        """Return the device list of a gateway backup, only for this answer."""
+        return await self._async_for_paper(backup_id, password, device_csv)
+
+    async def _async_for_paper(
+        self, backup_id: str, password: str, build: Callable[..., dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Open a gateway backup for something that leaves Home Assistant."""
+        backup = await self.async_executor(
+            lambda: parse_gateway_backup(self.store.read(backup_id), password)
+        )
+        gateways = {
+            str(entry.data.get(CONF_EAG_ID) or "").upper()
+            for entry in self.hass.config_entries.async_entries(DOMAIN)
+        }
+        places = async_places(self.hass, self._entry_of(source_eurid(backup)))
+        ids = [*gateways, *gateway_secrets(backup)]
+
+        def mask(text: str) -> str:
+            return mask_gateway_identifiers(text, *ids)
+
+        try:
+            return await self.async_executor(
+                lambda: build(backup, places, gateways, mask=mask)
+            )
         except (AttributeError, LookupError, TypeError, ValueError) as err:
             # Encrypted properly, but not written by this page.
             raise BackupFileError(tr("The gateway backup is damaged.")) from err
