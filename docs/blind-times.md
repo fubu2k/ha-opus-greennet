@@ -49,6 +49,8 @@ same distance.
 - Only one blind is measured at a time, and never while something runs on the
   Backup tab. The other way round, the Backup tab starts nothing during a
   measuring: a backup would keep the raised times.
+- As long as the earlier values could not be put back, a backup still works, but
+  its log names the blinds whose times are too long.
 - A wall switch or an automation can still move the blind. The run is then
   wrong; measure it again.
 

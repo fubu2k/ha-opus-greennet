@@ -286,6 +286,22 @@ class BackupManager:
                 tr("A blind is being measured. Finish or cancel that first.")
             )
 
+    def _raised_blinds(self, entry_id: str) -> dict[str, str]:
+        """Return the blinds whose earlier times could not be put back."""
+        times = self.hass.data.get(blind_times.DATA_BLIND_TIMES)
+        return {} if times is None else times.not_put_back(entry_id)
+
+    def _raised_times(self, entry_id: str) -> str | None:
+        """Say which times in a backup are too long; None if there are none."""
+        if not (blinds := self._raised_blinds(entry_id)):
+            return None
+        return tr(
+            "The travel time of these blinds may still be too long from measuring, "
+            "and the backup keeps it that way: {names}. Put the earlier values back "
+            "under Travel times, then make a new backup.",
+            names=", ".join(sorted(blinds.values(), key=str.casefold)),
+        )
+
     async def _async_run(
         self, job: dict[str, Any], work: Callable[[Say], Awaitable[JobResult]]
     ) -> None:
@@ -353,14 +369,19 @@ class BackupManager:
                 )
 
             backup_id = await self.async_executor(save)
-            summary = gateway_engine.summary(backup, places)
-            for line in summary:
+            outcome = gateway_engine.report(backup)[0]
+            *summary, result = gateway_engine.summary(backup, places)
+            if raised := self._raised_times(entry_id):
+                summary.append(raised)
+                if outcome == "successful":
+                    outcome = "note"
+            for line in (*summary, result):
                 say(line)
             return {
                 "backup_id": backup_id,
                 "errors": len(backup["errors"]),
                 "partial": partial,
-                "outcome": gateway_engine.report(backup)[0],
+                "outcome": outcome,
             }
 
         return self._start("gateway_create", work)

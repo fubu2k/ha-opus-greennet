@@ -1176,3 +1176,35 @@ async def test_no_measuring_while_a_job_runs(
     assert _stored(gateway) == {**OLD, "rotationTime": 0}
     await times.async_start(entry.entry_id, BLIND, 0, 46)
     assert times.measuring
+
+
+async def test_a_backup_names_the_blinds_with_raised_times(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    entry: ConfigEntry,
+    session: Session,
+    gateway: FakeGateway,
+) -> None:
+    gateway.status[CONFIGURATION] = 502
+    await times.async_cancel(session.number)
+    gateway.status.clear()
+    jobs = BackupManager(hass)
+
+    async def log() -> str:
+        jobs.async_gateway_create(entry.entry_id, "correct horse", radio=False)
+        await wait_until(lambda: not jobs.running)
+        assert jobs.job is not None
+        assert jobs.job["state"] == "done"
+        assert jobs.job["result"]["outcome"] != "successful"
+        return str(jobs.job["lines"])
+
+    assert times.not_put_back("another entry") == {}
+    text = await log()
+    assert "may still be too long" in text
+    assert "Küche" in text
+
+    await times.async_restore(entry.entry_id, BLIND)
+    jobs.async_gateway_create(entry.entry_id, "correct horse", radio=False)
+    await wait_until(lambda: not jobs.running)
+    assert jobs.job is not None
+    assert "may still be too long" not in str(jobs.job["lines"])

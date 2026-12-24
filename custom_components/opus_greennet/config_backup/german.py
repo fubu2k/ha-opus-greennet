@@ -14,6 +14,7 @@ GERMAN: dict[str, str] = {
     "The backup cannot be read.": "Die Sicherung ist nicht lesbar.",
     "The backup is too large to be stored.": "Die Sicherung ist zu groß zum Speichern.",
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
+    "The travel time of these blinds may still be too long from measuring, and the backup keeps it that way: {names}. Put the earlier values back under Travel times, then make a new backup.": "Die Fahrzeit dieser Jalousien ist vom Einmessen vielleicht noch zu lang, und so steht sie auch in der Sicherung: {names}. Setze die früheren Werte unter Fahrzeiten zurück und mach dann eine neue Sicherung.",
     "A blind is being measured. Finish or cancel that first.": "Gerade wird eine Jalousie eingemessen. Beende das zuerst oder brich es ab.",
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
     "The gateway does not answer.": "Das Gateway antwortet nicht.",
