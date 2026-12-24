@@ -17,6 +17,7 @@ export const GERMAN = {
   "Choose …": "Auswählen …",
   "missing on the gateway": "fehlt im Gateway",
   "already in this backup": "schon in dieser Sicherung",
+  "successor model": "Nachfolgemodell",
   "Looking for actuators of the same type …": "Aktoren vom gleichen Typ werden gesucht …",
   "There is no other actuator of the same type at the gateway. Learn the new one in, then open this again.":
     "Im Gateway ist kein anderer Aktor vom gleichen Typ. Lerne den neuen an und öffne das hier dann noch einmal.",
@@ -55,7 +56,7 @@ export function replaceDialog(page, { el, t, placed }) {
       // Another one was chosen meanwhile.
       if (old.value !== device) return;
       hint.textContent = found.length ? "" : t("There is no other actuator of the same type at the gateway. Learn the new one in, then open this again.");
-      fresh.append(...found.map((item) => option(item.id, item.name, item.known && t("already in this backup"))));
+      fresh.append(...found.map((item) => option(item.id, item.name, [item.successor && t("successor model"), item.known && t("already in this backup")].filter(Boolean).join(", "))));
       fresh.disabled = !found.length;
     } catch (err) {
       if (old.value === device) hint.textContent = err.message || String(err);

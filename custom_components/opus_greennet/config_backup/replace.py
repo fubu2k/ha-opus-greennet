@@ -19,6 +19,7 @@ from typing import Any
 
 from homeassistant.core import callback
 
+from ..const import SUCCESSOR_EEP, SUCCESSOR_PRODUCT_IDS
 from . import gateway_engine, gateway_restore, undo
 from .errors import JobError, sendable
 from .gateway_engine import (
@@ -27,6 +28,7 @@ from .gateway_engine import (
     as_objects,
     as_text,
     device_id,
+    first_eep,
     is_actuator,
     place_text,
 )
@@ -40,14 +42,17 @@ from .manager import (
     _say_plan,
 )
 from .saved_device import (
+    READ_ONLY_PARAMETERS,
     SIDES,
     SavedDevice,
     async_places,
     async_present_devices,
     device_labels,
     name_text,
+    parameter_name,
     restore_label,
     saved_devices,
+    setting_text,
     source_eurid,
 )
 from .store import BackupFileError, Seal, parse_gateway_backup, sealer
@@ -59,7 +64,8 @@ type Device = Mapping[str, Any]
 def same_type(one: Device, other: Device) -> bool:
     """Tell whether two devices are of the same type.
 
-    All profiles have to be the same, and the product as far as both name it.
+    All profiles have to be the same, and the product as far as both name it. A
+    newer model that may follow an old one is told by ``is_successor``.
     """
     profiles = [
         sorted(str(eep.get("eep")).upper() for eep in as_objects(device.get("eeps")))
@@ -72,6 +78,23 @@ def same_type(one: Device, other: Device) -> bool:
         if all(products):
             return products[0] == products[1]
     return True
+
+
+def is_successor(old: Device, new: Device) -> bool:
+    """Tell whether a device is a newer product that can follow an old one."""
+    before, after = (as_text(d.get("productId")) or "" for d in (old, new))
+    follow = SUCCESSOR_PRODUCT_IDS.get(before.upper())
+    return (
+        follow is not None
+        and after.upper() in follow
+        and SUCCESSOR_EEP in _profiles(old) & _profiles(new)
+    )
+
+
+def _profiles(device: Device) -> frozenset[str]:
+    return frozenset(
+        str(eep.get("eep")).upper() for eep in as_objects(device.get("eeps"))
+    )
 
 
 def _firmware(device: Device) -> str | None:
@@ -161,22 +184,40 @@ async def async_candidates(
             "name": _label(device, places),
             # In use when the backup was made, so hardly the new one.
             "known": key in saved,
+            "successor": not same_type(raw, device),
         }
         for key, device in present.items()
-        if key != old and is_actuator(device) and same_type(raw, device)
+        if key != old
+        and is_actuator(device)
+        and (same_type(raw, device) or is_successor(raw, device))
     ]
-    found.sort(key=lambda item: (item["known"], str(item["name"]).casefold()))
+    found.sort(
+        key=lambda item: (
+            item["known"],
+            item["successor"],
+            str(item["name"]).casefold(),
+        )
+    )
     # Not a job, whose result is made sendable anyway.
     return sendable(_masked(found, mask))
 
 
 def _notes(
-    raw: Device, device: Device, new_known: bool, old_present: bool
+    raw: Device, device: Device, new_known: bool, old_present: bool, successor: bool
 ) -> list[str]:
     """Return what to look at before anything is written."""
     notes = []
     before, now = _firmware(raw), _firmware(device)
-    if before != now and (before or now):
+    if successor:
+        notes.append(
+            tr(
+                "The replacement is the successor model. Name and links are "
+                "transferred, settings are not: it has other ones. Before you switch "
+                "it on, check that its dimming principle and load limits suit your "
+                "lamps, and set it up with the help of the values listed below."
+            )
+        )
+    elif before != now and (before or now):
         notes.append(
             tr(
                 "The devices have different firmware (old: {old}, new: {new}). "
@@ -185,7 +226,14 @@ def _notes(
                 new=now or tr("unknown"),
             )
         )
-    if new_known:
+    if new_known and successor:
+        notes.append(
+            tr(
+                "The replacement was already there when the backup was made. Its "
+                "name is overwritten, its links stay."
+            )
+        )
+    elif new_known:
         notes.append(
             tr(
                 "The replacement was already there when the backup was made. Its "
@@ -208,6 +256,18 @@ def _repeater_note(plan: DevicePlan, saved: SavedDevice, device: Device) -> None
     if saved.repeater and saved.repeater != (now or "off"):
         plan.manual["repeater"] = tr(
             "Set the repeater mode by hand: {value}.", value=saved.repeater
+        )
+
+
+def _settings_notes(plan: DevicePlan, saved: SavedDevice) -> None:
+    """Name the settings of the old device, for setting up its successor."""
+    for key, value in saved.parameters.items():
+        if key.partition("#")[0] in READ_ONLY_PARAMETERS:
+            continue
+        plan.manual[f"old {key}"] = tr(
+            "The old device had {name} = {value}. Set what fits at the replacement.",
+            name=parameter_name(key),
+            value=setting_text(key, value, saved.units),
         )
 
 
@@ -285,7 +345,8 @@ def async_replace_check(
             raise JobError(
                 tr("The replacement is not at the gateway. Learn it in first.")
             )
-        if not same_type(raw, device) or not is_actuator(device):
+        successor = not same_type(raw, device)
+        if (successor and not is_successor(raw, device)) or not is_actuator(device):
             raise JobError(
                 tr("The replacement is of another type. Nothing can be transferred.")
             )
@@ -300,19 +361,35 @@ def async_replace_check(
 
         raw_new = str(device["deviceId"])
         wanted = saved[old].links
+        # Profiles the successor does not have, such as that of the own rocker.
+        lost = _profiles(raw) - _profiles(device) if successor else frozenset()
+        # A wall switch with such a profile is another device: it goes on working.
+        own_links = [
+            link
+            for side in SIDES
+            for link in wanted[side]
+            if (side == "outbound" or _leads_to(link, old))
+            and str(link.get("eep")).upper() in lost
+        ]
         first = replace(
             saved[old],
             device_id=new,
             links={
                 # A link to the replacement itself would make it its own partner.
                 side: _swapped(
-                    (link for link in wanted[side] if not _leads_to(link, new)),
+                    (
+                        link
+                        for link in wanted[side]
+                        if not _leads_to(link, new) and link not in own_links
+                    ),
                     old,
                     raw_new,
                 )
                 for side in SIDES
             },
         )
+        if successor:
+            first = replace(first, eep=first_eep(device), parameters={})
         name_note = _name_note(saved[old].name, old, new, present, places)
         if name_note:
             first = replace(first, name=None)
@@ -325,6 +402,13 @@ def async_replace_check(
         if name_note:
             plan.manual = {"name": name_note, **plan.manual}
         _repeater_note(plan, saved[old], device)
+        if successor:
+            _settings_notes(plan, saved[old])
+        if own_links:
+            plan.manual["own"] = tr(
+                "The rocker at the old device was linked itself. The one at the "
+                "replacement uses another profile. Please link it by hand."
+            )
         if any(_leads_to(link, new) for side in SIDES for link in wanted[side]):
             plan.manual["partner"] = tr(
                 "The old device was linked with the replacement itself. That link "
@@ -342,7 +426,7 @@ def async_replace_check(
             for number, key in enumerate(others, start=2):
                 label = mask(_label(present[key], places))
                 say(f"[{number}/{total}] {label}")
-                other = _only_links(present[key], key, (old, raw_new))
+                other = _only_links(present[key], key, (old, raw_new), lost)
                 plan = await gateway_restore.async_plan(
                     coordinator, other, present[key], label=label, labels=labels
                 )
@@ -350,12 +434,12 @@ def async_replace_check(
                 if plan.changes or plan.manual or plan.open or plan.errors:
                     planned.append((_with_links(other, plan), plan))
             if entities:
-                home = manager._home_plan(entry_id, old, raw_new)
+                home = manager._home_plan(entry_id, old, raw_new, successor=successor)
                 _say_home(lambda line: say(mask(line)), home)
         shown = {
             "old": old_label,
             "new": new_label,
-            "notes": _notes(raw, device, new in saved, old in present),
+            "notes": _notes(raw, device, new in saved, old in present, successor),
         }
         replacement = Replacement(home, shown)
         assert manager.job is not None
@@ -388,7 +472,9 @@ def async_replace_check(
     return manager._start("gateway_check", work, backup_id)
 
 
-def _only_links(device: Device, key: str, swap: tuple[str, str]) -> SavedDevice:
+def _only_links(
+    device: Device, key: str, swap: tuple[str, str], swap_not: frozenset[str]
+) -> SavedDevice:
     """Return another actuator with nothing to write but the links to the old one."""
     return SavedDevice(
         device_id=key,
@@ -399,6 +485,7 @@ def _only_links(device: Device, key: str, swap: tuple[str, str]) -> SavedDevice:
         parameters={},
         links={side: [] for side in SIDES},
         swap=swap,
+        swap_not=swap_not,
     )
 
 

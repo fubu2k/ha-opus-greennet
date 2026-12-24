@@ -406,6 +406,15 @@ ROUTING_ON: Final = "on"
 # dimmers, for example the 1 channel dimmer from 2017 (004000000003), have the
 # ramping, short-press and long-press time. Compared without regard to case.
 UNIVERSAL_DIMMER_PRODUCT_IDS: Final = frozenset({"00400000001B", "00400000001E"})
+# Products an actuator of another product may be replaced with, by the old product
+# ID: the 1 channel dimmer from 2017 (563.035) is no longer made, the universal
+# dimmer (563.076) follows it. Its settings are different ones, so they are not
+# transferred.
+SUCCESSOR_PRODUCT_IDS: Final = MappingProxyType(
+    {"004000000003": UNIVERSAL_DIMMER_PRODUCT_IDS}
+)
+# The profile that switches and dims both of them.
+SUCCESSOR_EEP: Final = "D2-01-03"
 
 DEVICE_OPTIONS: Final = {
     KEY_OPERATION_MODE: "operation_mode",

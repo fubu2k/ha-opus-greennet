@@ -1511,13 +1511,21 @@ class BackupManager:
         return self._start("gateway_restore", work, backup_id)
 
     def _home_plan(
-        self, entry_id: str, old: str, new: str, *, back: bool = False
+        self,
+        entry_id: str,
+        old: str,
+        new: str,
+        *,
+        back: bool = False,
+        successor: bool = False,
     ) -> replace_home.HomePlan | None:
         """Return which entities ``new`` would take over from ``old``."""
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None:
             return None
-        return replace_home.async_plan(self.hass, entry, old, new, undo=back)
+        return replace_home.async_plan(
+            self.hass, entry, old, new, undo=back, successor=successor
+        )
 
     async def _async_take_over(
         self, entry_id: str, home: replace_home.HomePlan, stopped: bool
@@ -1541,7 +1549,14 @@ class BackupManager:
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if (
             entry is None
-            or self._home_plan(entry_id, home.old, home.new, back=home.undo) != home
+            or self._home_plan(
+                entry_id,
+                home.old,
+                home.new,
+                back=home.undo,
+                successor=home.successor,
+            )
+            != home
         ):
             return False, tr("Changed since the check.")
         # Stopped in between, the gateway would stay unloaded.
