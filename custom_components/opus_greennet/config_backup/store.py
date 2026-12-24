@@ -299,6 +299,9 @@ class BackupStore:
         target = self.path(backup_id)
         if not target.exists():
             raise BackupFileError(tr("The backup no longer exists."))
+        # Left behind by a power cut. Nothing else writes this backup: it is there
+        # already, and only one job runs at a time.
+        target.with_suffix(PART).unlink(missing_ok=True)
         self._put(target, data)
 
     @staticmethod
