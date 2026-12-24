@@ -604,7 +604,7 @@ class DeviceSetup:
         for entry in self.hass.config_entries.async_entries(DOMAIN):
             entry_id = entry.entry_id
             # The file is read for it: the name can be from before a restart.
-            if device is not None and entry_id in device.config_entries:
+            if device is not None and device.config_entry_id == entry_id:
                 self.hass.async_create_task(
                     self._async_places(entry_id), f"{DOMAIN} name of a new device"
                 )

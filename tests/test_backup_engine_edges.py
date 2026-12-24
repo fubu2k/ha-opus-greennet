@@ -598,9 +598,24 @@ def _device(device_id: str, ident: str, entry: str = "gw", **fields: Any) -> Any
     return {
         "id": device_id,
         "identifiers": [["opus_greennet", ident]],
-        "config_entries": [entry],
+        "config_entry_id": entry,
         **fields,
     }
+
+
+@pytest.mark.parametrize(
+    ("device", "expected"),
+    [
+        ({"config_entry_id": "gw"}, {"gw"}),
+        ({"config_entry_id": "gw", "config_entries": ["gw"]}, {"gw"}),
+        ({"config_entries": ["gw", "other"]}, {"gw", "other"}),
+        ({"config_entry_id": None, "config_entries": None}, set()),
+        ({}, set()),
+    ],
+)
+def test_the_entries_of_a_device(device: dict[str, Any], expected: set[str]) -> None:
+    """Home Assistant 2027.8 can take the old list away, only the one entry is left."""
+    assert ha_engine.device_entry_ids(device) == expected
 
 
 async def test_devices_get_their_settings_back() -> None:

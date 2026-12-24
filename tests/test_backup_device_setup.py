@@ -424,6 +424,7 @@ async def test_name_and_room_survive_a_restart(
     gateway: FakeGateway,
     wizard: Wizard,
     setup: Setup,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The device comes after it, and nobody opens the page."""
     helper, entry_id = wizard
@@ -436,6 +437,9 @@ async def test_name_and_room_survive_a_restart(
     await helper.async_take(entry_id, NEW, gateway_name="Neu", name="Lampe")
     assert len(gateway.requests_to("POST", f"/devices/{NEW}")) == 2
 
+    # As in Home Assistant 2027.10, which takes the old list of entries away.
+    owner = next(c for c in dr.DeviceEntry.__mro__ if "config_entries" in vars(c))
+    monkeypatch.delattr(owner, "config_entries")
     helper._device_added = lambda event: None  # type: ignore[method-assign]
     helper._data = {}
     DeviceSetup(hass, setup[0])
