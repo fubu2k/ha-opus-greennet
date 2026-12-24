@@ -31,8 +31,9 @@ from .saved_device import (
     SavedDevice,
     parameter_name,
     restore_label,
+    restore_title,
     saved_devices,
-    value_text,
+    setting_text,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +61,9 @@ class CopyDevice:
 
     device: SavedDevice
     label: str
+    # Name and place on their own; ``label`` is both in one line.
+    title: str
+    place: str
     # Equal for devices of the same type.
     type: str
     writable: bool
@@ -91,10 +95,13 @@ def copy_devices(
 ) -> dict[str, CopyDevice]:
     """Return the actuators among the devices the gateway lists (no radio)."""
     found = saved_devices({"devices": list(present.values())})
+    titles = {key: restore_title(device, places) for key, device in found.items()}
     return {
         key: CopyDevice(
             device=device,
             label=restore_label(device, places),
+            title=titles[key][0],
+            place=titles[key][1],
             type=_device_type(present[key], device.eep),
             writable=present[key].get("readOnly") is not True,
         )
@@ -128,7 +135,7 @@ def shown_settings(
         {
             "key": key,
             "name": parameter_name(key),
-            "value": value_text(value) + (f" {units[key]}" if key in units else ""),
+            "value": setting_text(key, value, units),
             "measured": key in MEASURED,
         }
         for key, value in parameters.items()
@@ -202,7 +209,7 @@ class OpenCopies:
                     "id": key,
                     "name": copy["label"],
                     "settings": [
-                        f"{parameter_name(name)}: {value_text(value)}"
+                        f"{parameter_name(name)}: {setting_text(name, value)}"
                         for name, value in copy["parameters"].items()
                     ],
                 }
