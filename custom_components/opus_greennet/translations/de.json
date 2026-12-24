@@ -220,7 +220,7 @@
       },
       "room": {
         "title": "Welcher Bereich ist dieser Raum?",
-        "description": "Im Gateway gibt es den Raum **{room}**. Kein Bereich passt eindeutig zu diesem Namen, es gibt aber ähnliche. Welcher ist gemeint?\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
+        "description": "Im Gateway gibt es den Raum **{room}**. Kein Bereich heißt genau so. Welcher ist gemeint? Zur Wahl stehen die Bereiche, in denen seine Geräte schon sind, und Bereiche mit ähnlichem Namen. Sind die meisten seiner Geräte in einem Bereich, ist dieser vorausgewählt.\n\nGeräte dieses Raums je Bereich heute (– = ohne Bereich): {areas}\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
         "data": {
           "area": "Bereich für diesen Raum"
         },

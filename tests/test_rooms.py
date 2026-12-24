@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
@@ -98,6 +99,12 @@ def _fields(flow: Any) -> dict[str, Any]:
 
 def _labels(flow: Any, field: str) -> list[str]:
     return [option["label"] for option in _fields(flow)[field].config["options"]]
+
+
+def _default(flow: Any) -> str | None:
+    """Return the preselected area of the question about a room."""
+    (marker,) = flow["data_schema"].schema
+    return None if marker.default is vol.UNDEFINED else marker.default()
 
 
 # ── names ──────────────────────────────────────────────────────────────────
@@ -234,6 +241,7 @@ async def test_all_devices_without_area_leaves_existing_areas_alone(
     _assign(hass, "01000002", ar.async_get(hass).async_create("Büro"))
 
     flow = await _open_rooms(hass, entry)
+    flow = await _submit(hass, flow, {"area": "new_area"})
     assert _labels(flow, "devices_with_area") == ["switch_2: Büro → + Flur"]
     done = await _submit(hass, flow, {"all_without_area": True})
 
@@ -256,6 +264,7 @@ async def test_an_existing_area_is_replaced_only_when_selected(
     _assign(hass, "01000002", office)
 
     flow = await _open_rooms(hass, entry)
+    flow = await _submit(hass, flow, {"area": "new_area"})
     assert set(_fields(flow)) == {"devices_with_area"}
     await _submit(hass, flow, {"devices_with_area": [_device(hass, "01000001").id]})
 
@@ -311,6 +320,77 @@ async def test_matching_devices_are_shown_but_not_offered(
 # ── similar names ──────────────────────────────────────────────────────────
 
 
+async def test_the_area_most_devices_are_in_is_preselected(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A name such as "HWR" resembles nothing, but its devices are sorted."""
+    entry = await _setup(
+        hass,
+        gateway,
+        {f"0100000{number}": "HWR" for number in range(1, 6)},
+    )
+    areas = ar.async_get(hass)
+    # Alphabetically first, but with fewer devices.
+    cellar = areas.async_create("Abstellraum [alt]")
+    utility = areas.async_create("Hauswirtschaftsraum")
+    areas.async_create("Küche")
+    _assign(hass, "01000001", cellar)
+    for device_id in ("01000002", "01000003", "01000004"):
+        _assign(hass, device_id, utility)
+
+    flow = await _open_rooms(hass, entry)
+    assert flow["step_id"] == "room"
+    assert flow["description_placeholders"] == {
+        "room": "HWR",
+        "areas": r"Hauswirtschaftsraum: 3, Abstellraum \[alt\]: 1, –: 1",
+    }
+    assert _labels(flow, "area") == [
+        "Hauswirtschaftsraum",
+        "Abstellraum [alt]",
+        "new_area",
+        "leave_out",
+    ]
+    assert _default(flow) == "candidate_0"
+
+    flow = await _submit(hass, flow, {})
+    assert flow["description_placeholders"]["devices"].count("✓") == 3
+    assert _labels(flow, "devices_without_area") == ["switch_5 → Hauswirtschaftsraum"]
+    assert _labels(flow, "devices_with_area") == [
+        "switch_1: Abstellraum [alt] → Hauswirtschaftsraum"
+    ]
+    await _submit(hass, flow, {"all_without_area": True})
+
+    assert _area_of(hass, "01000005") == "Hauswirtschaftsraum"
+    assert _area_of(hass, "01000001") == "Abstellraum [alt]"
+    assert "HWR" not in _area_names(hass)
+
+
+async def test_no_area_is_preselected_without_a_majority(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": "Kochen", "01000002": "Kochen"})
+    _assign(hass, "01000001", ar.async_get(hass).async_create("Küche"))
+
+    flow = await _open_rooms(hass, entry)
+
+    assert _labels(flow, "area") == ["Küche", "new_area", "leave_out"]
+    assert _default(flow) is None
+
+
+async def test_the_area_with_the_name_of_the_room_comes_first(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The name decides, not where the devices are."""
+    entry = await _setup(hass, gateway, {"01000001": "Bad"})
+    areas = ar.async_get(hass)
+    areas.async_create("Bad")
+    _assign(hass, "01000001", areas.async_create("Flur"))
+
+    flow = await _open_rooms(hass, entry)
+
+    assert _labels(flow, "devices_with_area") == ["switch_1: Flur → Bad"]
+
+
 async def test_a_similar_area_is_asked_about_and_used(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -322,7 +402,7 @@ async def test_a_similar_area_is_asked_about_and_used(
     flow = await _open_rooms(hass, entry)
 
     assert flow["step_id"] == "room"
-    assert flow["description_placeholders"] == {"room": "Wohnzimmer"}
+    assert flow["description_placeholders"] == {"room": "Wohnzimmer", "areas": "–: 1"}
     assert _labels(flow, "area") == ["Wohnzimmer EG", "new_area", "leave_out"]
     # Opening the step again without an answer asks again.
     again = await hass.config_entries.options.async_configure(flow["flow_id"])
@@ -402,9 +482,13 @@ async def test_a_room_with_another_number_on_the_same_floor_is_another_room(
     _assign(hass, "01000001", ar.async_get(hass).async_create("1. OG Zimmer 2"))
 
     flow = await _open_rooms(hass, entry)
+    # The device is there, but the name says that it is another room.
+    assert _default(flow) is None
+    flow = await _submit(hass, flow, {"area": "new_area"})
 
-    assert flow["step_id"] == "room_devices"
-    assert len(_labels(flow, "devices_with_area")) == 1
+    assert _labels(flow, "devices_with_area") == [
+        "switch_1: 1. OG Zimmer 2 → + 1. OG Zimmer 1"
+    ]
 
 
 @pytest.mark.parametrize(
