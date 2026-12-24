@@ -767,3 +767,27 @@ async def test_nothing_starts_while_a_blind_is_measured(
     assert _values(gateway, BLIND) == before
     jobs.async_copy_read(entry.entry_id, BLIND)
     await _result(jobs)
+
+
+async def test_nothing_is_copied_from_a_blind_with_raised_times(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Its earlier times could not be put back; other blinds are not affected."""
+    jobs, entry = setup
+    path = f"/devices/{BLIND}/configuration"
+    times = async_blind_times(jobs.hass)
+    await times.async_start(entry.entry_id, BLIND, 0, 200)
+    assert times.session is not None
+    gateway.status[path] = 502
+    await times.async_cancel(times.session.number)
+    gateway.status.clear()
+    assert times.pending
+
+    jobs.async_copy_read(entry.entry_id, BLIND.lower())
+    assert "may still be too long" in await _error(jobs)
+    jobs.async_copy_read(entry.entry_id, BLIND_2)
+    await _result(jobs)
+
+    await times.async_restore(entry.entry_id, BLIND)
+    jobs.async_copy_read(entry.entry_id, BLIND)
+    await _result(jobs)

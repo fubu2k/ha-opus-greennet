@@ -231,6 +231,14 @@ class BlindTimes:
         """Whether a blind is being measured: its stored times are raised then."""
         return self.session is not None and self.session.phase is not Phase.DONE
 
+    def not_put_back(self, entry_id: str) -> dict[str, str]:
+        """Return the blinds that may still have raised times: ID -> name."""
+        return {
+            pending["device_id"].upper(): pending["name"]
+            for pending in self.pending.values()
+            if pending["entry_id"] == entry_id
+        }
+
     # -- the page ------------------------------------------------------------
 
     @callback

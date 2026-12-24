@@ -88,6 +88,8 @@ GERMAN: dict[str, str] = {
     "{name} is now {new}, before it was {old}. The page did not write this, please check by hand.": "{name} ist jetzt {new}, vorher war es {old}. Das hat die Seite nicht geschrieben, bitte von Hand prüfen.",
     " (not the value that was written back)": " (nicht der zurückgeschriebene Wert)",
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
+    "The travel time of these blinds may still be too long from measuring, and the backup keeps it that way: {names}. Put the earlier values back under Travel times, then make a new backup.": "Die Fahrzeit dieser Jalousien ist vom Einmessen vielleicht noch zu lang, und so steht sie auch in der Sicherung: {names}. Setze die früheren Werte unter Fahrzeiten zurück und mach dann eine neue Sicherung.",
+    "The travel time of this blind may still be too long from measuring. Put the earlier values back under Travel times first.": "Die Fahrzeit dieser Jalousie ist vom Einmessen vielleicht noch zu lang. Setze zuerst die früheren Werte unter Fahrzeiten zurück.",
     "A blind is being measured. Finish or cancel that first.": "Gerade wird eine Jalousie eingemessen. Beende das zuerst oder brich es ab.",
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
     "The gateway does not answer.": "Das Gateway antwortet nicht.",

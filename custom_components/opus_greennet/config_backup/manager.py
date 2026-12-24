@@ -595,6 +595,22 @@ class BackupManager:
                 tr("A blind is being measured. Finish or cancel that first.")
             )
 
+    def _raised_blinds(self, entry_id: str) -> dict[str, str]:
+        """Return the blinds whose earlier times could not be put back."""
+        times = self.hass.data.get(blind_times.DATA_BLIND_TIMES)
+        return {} if times is None else times.not_put_back(entry_id)
+
+    def _raised_times(self, entry_id: str) -> str | None:
+        """Say which times in a backup are too long; None if there are none."""
+        if not (blinds := self._raised_blinds(entry_id)):
+            return None
+        return tr(
+            "The travel time of these blinds may still be too long from measuring, "
+            "and the backup keeps it that way: {names}. Put the earlier values back "
+            "under Travel times, then make a new backup.",
+            names=", ".join(sorted(blinds.values(), key=str.casefold)),
+        )
+
     async def _async_run(
         self, job: dict[str, Any], work: Callable[[Say], Awaitable[JobResult]]
     ) -> None:
@@ -1167,7 +1183,9 @@ class BackupManager:
             )
             # Also known when the gateway did not deliver its own information.
             backup["eurid"] = coordinator.eag_id
-            result = await self._async_store_gateway(say, backup, places, password)
+            result = await self._async_store_gateway(
+                say, entry_id, backup, places, password
+            )
             if isinstance(password, SealingKey) and not result["partial"]:
                 await self.automatic.async_made_by_hand(
                     entry_id,
@@ -1184,6 +1202,7 @@ class BackupManager:
     async def _async_store_gateway(
         self,
         say: Say,
+        entry_id: str,
         backup: dict[str, Any],
         places: gateway_engine.Places,
         password: str | SealingKey,
@@ -1210,6 +1229,10 @@ class BackupManager:
         for line in summary:
             # Indented is what one device lacks.
             say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
+        if raised := self._raised_times(entry_id):
+            say(f"{WARN}{raised}")
+            if outcome == "successful":
+                outcome = "note"
         say(f"{OUTCOME_MARKS[outcome]}{result}")
         return {
             "backup_id": backup_id,
@@ -1255,7 +1278,7 @@ class BackupManager:
                 say(line)
             key = await self.async_backup_key()
             result = await self._async_store_gateway(
-                say, backup, places, key, AUTOMATIC
+                say, entry_id, backup, places, key, AUTOMATIC
             )
             await self.automatic.async_made(
                 entry_id,
@@ -1589,6 +1612,14 @@ class BackupManager:
             present, found = await self._async_copy_devices(coordinator, entry_id)
             if (device := found.get(source.upper())) is None:
                 raise JobError(tr("The gateway does not know the device any more."))
+            if source.upper() in self._raised_blinds(entry_id):
+                raise JobError(
+                    tr(
+                        "The travel time of this blind may still be too long from "
+                        "measuring. Put the earlier values back under Travel times "
+                        "first."
+                    )
+                )
             say(device.label)
             raw_id = str(present[source.upper()]["deviceId"])
             try:
