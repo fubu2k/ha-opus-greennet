@@ -176,6 +176,7 @@ async def _async_check_gateway(
         now=now,
         own_ids=own_ids,
         other_gateways=gateways,
+        own_rockers=coordinator.confirmed_rockers(),
         deleted_ids=coordinator.deleted_device_ids | missing,
         clock_trusted=abs(now - local_now) <= CLOCK_TOLERANCE,
     )

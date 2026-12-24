@@ -86,6 +86,8 @@ from .entity import (
 )
 from .find_actuator import ActuatorFinder
 from .link_plan import async_setup_link_plan
+from .own_rockers import async_setup_own_rockers
+from .own_rockers import store as own_rocker_store
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
 from .system_check import async_setup_system_check
@@ -497,6 +499,11 @@ async def async_setup_entry(
     except BaseException:
         await coordinator.async_unload()
         raise
+    try:
+        await async_setup_own_rockers(hass, entry)
+    except Exception:
+        # Only the link plan and the system check say less without it.
+        _LOGGER.exception("The rockers on actuators could not be loaded")
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
@@ -571,6 +578,7 @@ async def async_remove_entry(
     async_delete_config_entry_issues(hass, entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()
+        await own_rocker_store(hass, eag_id).async_remove()
 
 
 async def async_remove_config_entry_device(

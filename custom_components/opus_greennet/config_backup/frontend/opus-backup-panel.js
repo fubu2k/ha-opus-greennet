@@ -355,7 +355,6 @@ const GERMAN = {
   "Print or save as PDF": "Drucken oder als PDF speichern",
   "If printing does nothing, open this page in the browser of a computer.":
     "Klappt das Drucken nicht, öffne diese Seite im Browser eines Computers.",
-  "Select a device": "Gerät auswählen",
   "Select a device first": "Wähle zuerst ein Gerät",
   "Select the devices to bring back, then press “Check”. That only compares, nothing is written yet.":
     "Wähle die Geräte aus, die du zurückholen willst, und drücke dann „Prüfen“. Das vergleicht nur, geschrieben wird noch nichts.",

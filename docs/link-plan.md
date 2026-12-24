@@ -46,7 +46,7 @@ once whether it knows it; that causes no radio traffic.
 ## What it does not show
 
 - Automations in Home Assistant.
-- Buttons on the actuator itself. What they do is a setting of the actuator, see
+- Buttons on an actuator that are not in its link table. What they do is a setting of the actuator, see
   [Devices](devices.md#switches-and-dimmers-d2-01).
 - The link between each actuator and the gateway.
 
@@ -79,6 +79,26 @@ all devices, so it can still say *Sufficient* where this page says *Weak*.
 The value belongs to the last message the gateway received from the device; next
 to it stands how long ago that was. The lines are no radio paths: the gateway does
 not say whether a repeater is in between.
+
+## The rocker on an actuator
+
+Some actuators have a rocker of their own that sends with a separate address. The
+actuator lists it in its link table, but the gateway does not know it as a device,
+so it looks like a wall switch that is missing. Press the rocker once, with or
+without a search running: the gateway reports the press as a button of the
+actuator. If the link table of the actuator names a single wall switch for that
+rocker, and one nobody knows, the integration remembers it as *Rocker of* the
+actuator, also after a restart. With a second wall switch on the same rocker
+nothing tells which one was pressed, and the switch stays unknown. A recognised
+rocker is shown in the room of the actuator and no longer needs a look, here and
+in the [system check](system-check.md). Nothing is sent and no link is changed.
+
+This rests on one observation with firmware 1.21.30. Should an actuator report the
+press of a separate wall switch in the same way, that switch would be named a
+rocker of the actuator too. If a second actuator reports the same switch, it
+counts as unknown again and stays so. The note is dropped once the actuator is
+gone or no longer lists the rocker; it is deleted together with the integration
+entry of the gateway.
 
 ## Unknown and deleted devices
 

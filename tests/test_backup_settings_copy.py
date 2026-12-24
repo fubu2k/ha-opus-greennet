@@ -193,8 +193,8 @@ async def test_only_chosen_settings_are_written_and_can_be_undone(
     assert [d["id"] for d in check["devices"]] == [FIRST, SECOND]
     for device in check["devices"]:
         assert device["changes"] == [
-            "Timer: 300.0 → 600.0",
-            "Timer after a long press: 3600.0 → 7200.0",
+            "Timer: 300.0 s → 600.0 s",
+            "Timer after a long press: 3600.0 s → 7200.0 s",
         ]
         assert not device["manual"] and not device["errors"] and not device["open"]
     assert _writes(gateway) == [] and gateway.devices == before
@@ -305,7 +305,7 @@ async def test_a_silent_target_stays_open_and_is_written_later(
     jobs = BackupManager(jobs.hass)
     check_id = await jobs.async_copy_check_open(entry.entry_id, [FIRST, SECOND])
     check = await _result(jobs)
-    assert check["devices"][0]["changes"] == ["Timer: 300.0 → 600.0"]
+    assert check["devices"][0]["changes"] == ["Timer: 300.0 s → 600.0 s"]
     assert await _waiting(jobs, entry) == {FIRST: {"timer": 600.0}}
     await _write(jobs, check_id)
     assert _values(gateway, FIRST)["timer"] == 600.0
