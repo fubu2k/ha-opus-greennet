@@ -45,6 +45,7 @@ from .api import (
     OpusGatewayClient,
     OpusPermissionError,
 )
+from .blind_times import async_blind_times, async_setup_blind_times
 from .bridge_page import async_setup_bridge_page
 from .config_backup import async_setup_backup_page
 from .config_flow import entry_title, former_entry_title
@@ -185,6 +186,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     for set_up in (
         async_setup_backup_page,
         async_setup_system_check,
+        async_setup_blind_times,
         async_setup_bridge_page,
     ):
         try:
@@ -480,6 +482,7 @@ async def async_setup_entry(
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         async_setup_write_access_notice(hass, entry)
         _flag_missing_devices(hass, entry, coordinator)
+        async_blind_times(hass).async_entry_loaded(entry)
     except BaseException:
         await coordinator.async_unload()
         raise
@@ -541,6 +544,9 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> bool:
     """Unload a config entry."""
+    # While the gateway can still be reached: stop a blind that is being
+    # measured and put its times back.
+    await async_blind_times(hass).async_end_session(entry.entry_id)
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
 
@@ -553,6 +559,7 @@ async def async_remove_entry(
 ) -> None:
     """Remove repair issues and the saved bookkeeping of the removed entry."""
     async_delete_config_entry_issues(hass, entry.entry_id)
+    await async_blind_times(hass).async_entry_removed(entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()
 

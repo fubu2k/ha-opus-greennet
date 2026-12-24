@@ -53,11 +53,12 @@ async def test_one_page_with_all_tabs(
     assert [(tab["path"], tab["english"], tab["german"]) for tab in config["tabs"]] == [
         ("backup", "Backup", "Sicherung"),
         ("system-check", "System check", "Anlagen-Check"),
+        ("blind-times", "Travel times", "Fahrzeiten"),
     ]
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 2
+    assert len(hass.data[DATA_TABS]) == 3
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

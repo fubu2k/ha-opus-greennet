@@ -680,6 +680,9 @@ class OpusGreenNetCoordinator:
         self._timers: list[Callable[[], None]] = []
         # One radio request in flight at a time, dispatched by priority.
         self._radio_queue = PriorityLock()
+        # Cleared while only commands may be sent, see ``async_commands_only``.
+        self._slow_requests_allowed = asyncio.Event()
+        self._slow_requests_allowed.set()
         # What was sent over the radio and how the gateway answered, for the
         # diagnostics download only. Never read to decide anything.
         self._radio_journal: deque[dict[str, object]] = deque(maxlen=RADIO_JOURNAL_SIZE)
@@ -839,6 +842,7 @@ class OpusGreenNetCoordinator:
             "Unloading Opus GreenNet coordinator for EAG %s", log_eurid(self.eag_id)
         )
         self._unloaded = True
+        self._slow_requests_allowed.set()
         self._set_gateway_available(False)
         for device_id in list(self._deleted_devices):
             self._clear_device_deleted(device_id)
@@ -2667,6 +2671,30 @@ class OpusGreenNetCoordinator:
             message,
         )
 
+    @callback
+    def async_commands_only(self, active: bool) -> None:
+        """Hold back everything but commands while a blind moves on request.
+
+        Reading or writing the settings of a device can take 45 seconds, and a
+        stop command would have to wait for it. A request that is already on
+        its way is not interrupted.
+        """
+        if active and not self._unloaded:
+            self._slow_requests_allowed.clear()
+        else:
+            self._slow_requests_allowed.set()
+
+    async def _async_take_radio_slot(self, priority: int) -> None:
+        """Wait for the single in-flight slot."""
+        while True:
+            if priority > PRIORITY_COMMAND:
+                await self._slow_requests_allowed.wait()
+            await self._radio_queue.acquire(priority)
+            if priority <= PRIORITY_COMMAND or self._slow_requests_allowed.is_set():
+                return
+            # Held back while it was queued: let the commands behind it pass.
+            self._radio_queue.release()
+
     async def _async_radio_request(
         self,
         device_id: str,
@@ -2685,7 +2713,7 @@ class OpusGreenNetCoordinator:
         generation = self._request_generation(device_id)
         self._check_request_valid(device_id, generation)
         queued_at = monotonic()
-        await self._radio_queue.acquire(priority)
+        await self._async_take_radio_slot(priority)
         try:
             waited = monotonic() - queued_at
             if waited > 1.0:
@@ -3585,7 +3613,7 @@ class OpusGreenNetCoordinator:
                     translation_key=f"setting_conflict_{conflicts[0]}",
                     translation_placeholders={"device_id": device_id},
                 )
-            document = await self._async_write_and_read_back(device_id, key, value)
+            document = await self._async_write_and_read_back(device_id, {key: value})
             stored = read(document, key)
             if stored is None:
                 raise request_error("parameter_not_confirmed", device_id, key)
@@ -3596,10 +3624,47 @@ class OpusGreenNetCoordinator:
             if not same(stored):
                 raise request_error("parameter_differs", device_id, key)
 
+    async def async_set_blind_times(
+        self, device_id: str, times: Mapping[str, float]
+    ) -> None:
+        """Write times that belong together in one request and read them back.
+
+        For the measuring of blinds, which raises the travel time and the
+        maximum holding time and later puts the earlier values back. Those are
+        not compared with each other: a combination the blind had before must
+        be allowed to return. Everything else is as in
+        ``async_set_device_parameter``: what the device reports is adopted, and
+        a value that differs from the requested one is an error.
+        """
+        self._require_write_access(device_id)
+        device = self.get_device(device_id)
+        if device is None:
+            raise request_error("device_not_found", device_id)
+        names = ", ".join(times)
+        async with self._setting_locks.setdefault(device_id, asyncio.Lock()):
+            document = await self._async_write_and_read_back(device_id, times)
+            stored = {
+                key: value
+                for key in times
+                if (value := protocol.configuration_parameter(document, key))
+                is not None
+            }
+            for key, value in stored.items():
+                previous = device.setting_reading(key)
+                device.update_from_telegram(
+                    {"functions": [{"key": key, "value": value}]}
+                )
+                self._guard_confirmed_setting(device_id, key, previous, value)
+            self._dispatch_state(device)
+            if stored.keys() != times.keys():
+                raise request_error("parameter_not_confirmed", device_id, names)
+            if any(abs(stored[key] - times[key]) > 0.005 for key in times):
+                raise request_error("parameter_differs", device_id, names)
+
     async def _async_write_and_read_back(
-        self, device_id: str, key: str, value: float | str
+        self, device_id: str, settings: Mapping[str, float | str]
     ) -> JsonObject:
-        """Write one setting, read the configuration back and return it.
+        """Write settings in one request, read the configuration back and return it.
 
         A rejection by the gateway says different things for the two steps: a
         rejected write means the device may or may not have the value
@@ -3611,11 +3676,19 @@ class OpusGreenNetCoordinator:
         failed write keeps its own message. Neither step is repeated. The
         caller holds the device's setting lock.
         """
+        key = ", ".join(settings)
         try:
             try:
                 await self.async_set_device_configuration(
                     device_id,
-                    {"configuration": {"parameters": [{"key": key, "value": value}]}},
+                    {
+                        "configuration": {
+                            "parameters": [
+                                {"key": name, "value": value}
+                                for name, value in settings.items()
+                            ]
+                        }
+                    },
                 )
             except HomeAssistantError as err:
                 # A rejected write: refused, or unknown whether the device got it.
@@ -3651,7 +3724,7 @@ class OpusGreenNetCoordinator:
             return
         value: float | str = ROUTING_ON_SECONDS if option == ROUTING_ON else ROUTING_OFF
         stored = protocol.configuration_routing(
-            await self._async_write_and_read_back(device_id, KEY_ROUTING_TIME, value)
+            await self._async_write_and_read_back(device_id, {KEY_ROUTING_TIME: value})
         )
         if stored != option:
             raise request_error("parameter_not_confirmed", device_id, KEY_ROUTING_TIME)

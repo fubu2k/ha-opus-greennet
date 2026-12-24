@@ -48,6 +48,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **System check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md).
+- **Measuring blinds.** The tab *Travel times* measures how long a blind really
+  travels while you watch it, and stores the result after your yes; see
+  [Measuring the travel time](docs/blind-times.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -382,6 +385,7 @@ Looking for an automation you can import? Browse the
 | [How it works](docs/how-it-works.md) | Updates, availability, commands, all known limitations, REST API |
 | [Backup page](docs/backup-page.md) | Saving the gateway, what has to be learned in or set by hand |
 | [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
+| [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |

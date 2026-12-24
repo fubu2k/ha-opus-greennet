@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import MappingProxyType
 from typing import Final
 
@@ -32,6 +33,18 @@ def log_text(value: object) -> str:
     characters become a space, so a value cannot start a forged log line.
     """
     return "".join(char if char.isprintable() else " " for char in str(value))
+
+
+_MARKDOWN: Final = re.compile(r"([!-/:-@\[-`{-~])")
+
+
+def markdown_text(value: object) -> str:
+    """Return gateway text for a dialog description, which is Markdown.
+
+    A name cannot add a link, a picture or formatting there. Titles and field
+    labels are plain text and take the name as it is.
+    """
+    return _MARKDOWN.sub(r"\\\1", log_text(value))
 
 
 DEFAULT_PORT: Final = 8080
@@ -251,6 +264,8 @@ KEY_VERTICAL_MOVEMENT_TIME: Final = "verticalMovementTime"
 # Longest run of a D2-05-02 blind in seconds, a configuration parameter. Not a
 # state key: a command of another controller carrying it is not applied.
 KEY_MAX_HOLDING_TIME: Final = "maxHoldingTime"
+# Blinds whose parameter catalog lists these times (read from a D2-05-02).
+BLIND_TIME_EEPS: Final = frozenset({"D2-05-02"})
 # Configuration parameters of D2-01 dimmers (seconds) and switches (seconds, lux).
 KEY_RAMPING_TIME: Final = "rampingTime"
 KEY_SHORT_PRESS: Final = "shortPress"
