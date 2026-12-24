@@ -22,6 +22,7 @@ custom_components/opus_greennet/
 ├── wire.py               # Typed JSON boundary helpers
 ├── config_backup/        # Backup page in the sidebar (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/
+├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
 ├── enocean_device.py     # Device and channel data model
