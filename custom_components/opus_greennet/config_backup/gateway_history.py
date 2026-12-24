@@ -13,7 +13,7 @@ device key. ``compare_states`` then tells three things apart:
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Literal
@@ -33,6 +33,7 @@ from .saved_device import (
     READ_ONLY_PARAMETERS,
     SENDER_EEPS,
     SIDES,
+    VALUE_NAMES,
     Link,
     describe_link,
     link_parameters,
@@ -290,6 +291,14 @@ def _value(value: Any, unit: str | None = None) -> str:
     return f"{text} {unit}" if unit else text
 
 
+def _setting(key: str, value: Any, unit: str | None) -> str:
+    """Return the value of a setting in the words the rest of the page uses."""
+    names = VALUE_NAMES.get(key.partition("#")[0], {})
+    if isinstance(value, str) and value in names:
+        return tr(names[value])
+    return _value(value, unit)
+
+
 def _link_identity(link: Link) -> tuple[str, ...]:
     """Tell links apart: a wall switch may be linked once per rocker and channel."""
     parameters = link_parameters(link)
@@ -305,12 +314,30 @@ def _link_identity(link: Link) -> tuple[str, ...]:
     )
 
 
-def _link_text(link: Link, side: str, labels: Labels) -> str:
+def _receivers(states: Mapping[str, DeviceState]) -> set[str]:
+    """Return the IDs, in upper case, that the devices of a backup report to."""
+    return {
+        str(link["deviceId"]).upper()
+        for state in states.values()
+        for link in state.links.get("outbound", [])
+    }
+
+
+def _link_text(
+    link: Link, side: str, labels: Labels, receivers: Collection[str] = ()
+) -> str:
+    """Describe a link; ``receivers`` are the IDs that devices report to.
+
+    An unknown one of them may be a gateway that is no longer in use, also where
+    it is linked like a button.
+    """
     linked = link["deviceId"]
     if linked == MASKED_GATEWAY_ID:
         link = {**link, "deviceId": tr("this gateway")}
     elif linked.upper() not in labels and not (
-        side == "inbound" and str(link.get("eep")).startswith(SENDER_EEPS)
+        side == "inbound"
+        and linked.upper() not in receivers
+        and str(link.get("eep")).startswith(SENDER_EEPS)
     ):
         ending = f"…{linked[-4:]}"
         link = {**link, "deviceId": tr("unknown device ({ending})", ending=ending)}
@@ -322,7 +349,11 @@ def _status(old: Any, new: Any) -> Status:
 
 
 def _link_changes(
-    before: list[Link], after: list[Link], side: str, labels: Labels
+    before: list[Link],
+    after: list[Link],
+    side: str,
+    labels: Labels,
+    receivers: Collection[str] = (),
 ) -> Iterator[tuple[str, Status, str | None, str | None]]:
     """Yield key, status, old and new text of each link that is different."""
     sides: tuple[dict[tuple[str, ...], list[Link]], ...] = ({}, {})
@@ -340,7 +371,9 @@ def _link_changes(
                 del new[match]
         for number in range(max(len(old), len(new))):
             texts = [
-                _link_text(links[number], side, labels) if number < len(links) else None
+                _link_text(links[number], side, labels, receivers)
+                if number < len(links)
+                else None
                 for links in (old, new)
             ]
             key = "|".join((*identity, str(number)))
@@ -348,13 +381,17 @@ def _link_changes(
 
 
 def _part_changes(
-    before: DeviceState, after: DeviceState, part: str, labels: Labels
+    before: DeviceState,
+    after: DeviceState,
+    part: str,
+    labels: Labels,
+    receivers: Collection[str] = (),
 ) -> Iterator[Change]:
     """Yield what is different in a part that both backups hold."""
     if part in SIDES:
         name = tr("Button/sensor") if part == "inbound" else tr("Receiver")
         for key, status, one, other in _link_changes(
-            before.links[part], after.links[part], part, labels
+            before.links[part], after.links[part], part, labels, receivers
         ):
             yield Change(part, key, status, name, one, other)
     elif part == "calendar":
@@ -378,8 +415,8 @@ def _part_changes(
                 key,
                 _status(old, new),
                 parameter_name(key),
-                None if old is None else _value(old, before.units.get(key)),
-                None if new is None else _value(new, after.units.get(key)),
+                None if old is None else _setting(key, old, before.units.get(key)),
+                None if new is None else _setting(key, new, after.units.get(key)),
             )
 
 
@@ -408,6 +445,7 @@ def compare_states(
     Devices without any difference or unknown part are left out.
     """
     found = []
+    receivers = _receivers(old) | _receivers(new)
     for key in dict.fromkeys((*new, *old)):
         before, after = old.get(key), new.get(key)
         if before is None or after is None:
@@ -433,7 +471,7 @@ def compare_states(
                 continue
             doubt = _doubt(before, after, part, created)
             side = before if doubt == "older" else after
-            for change in _part_changes(before, after, part, labels or {}):
+            for change in _part_changes(before, after, part, labels or {}, receivers):
                 time = side.origin[part].time if doubt else None
                 entry.changes.append(replace(change, doubt=doubt, doubt_time=time))
         if entry.changes or entry.unknown:

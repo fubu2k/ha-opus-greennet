@@ -23,6 +23,7 @@ from . import gateway_engine
 from .gateway_engine import DEVICE_ID_RE, as_object, as_objects, as_text, device_id
 from .gateway_restore import DevicePlan, link_key
 from .saved_device import SIDES, Link, SavedDevice, Undo, name_text, saved_devices
+from .store import SAFETY
 
 KEY = "undo"
 # In it: which device has taken over the entities of which one in Home Assistant.
@@ -129,9 +130,13 @@ def home(backup: Mapping[str, Any]) -> tuple[str, str] | None:
     return str(old), str(new)
 
 
-def is_undo(backup: Mapping[str, Any]) -> bool:
-    """Tell a backup that was made right before writing from any other."""
-    return isinstance(backup.get(KEY), dict)
+def is_undo(backup: Mapping[str, Any], backup_id: str = SAFETY) -> bool:
+    """Tell a backup that was made right before writing from any other.
+
+    Its name has to say so as well. Only an undo removes links, and an uploaded file
+    is marked in the list if its name says that it is one.
+    """
+    return SAFETY in backup_id and isinstance(backup.get(KEY), dict)
 
 
 def labels(backup: Mapping[str, Any]) -> dict[str, str]:
@@ -186,6 +191,7 @@ def undo_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
             links=_links(did, "removed"),
             undo=Undo(
                 label=device.name,
+                place=device.location,
                 name=name,
                 parameters=parameters,
                 before=device.parameters,

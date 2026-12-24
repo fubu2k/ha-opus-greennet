@@ -21,6 +21,7 @@ from .ha_engine import (
     PLACE_FIELDS,
     PLACE_LISTS,
     SAFETY,
+    TIMES_BEFORE,
     blueprint_name,
     custom_title,
     device_owners,
@@ -126,8 +127,8 @@ def _texts(node: Any) -> Iterator[str]:
     """Yield all texts that a value holds."""
     if isinstance(node, str):
         yield node
-    for value in node.values() if isinstance(node, dict) else node or ():
-        if not isinstance(node, str):
+    elif isinstance(node, dict | list):
+        for value in node.values() if isinstance(node, dict) else node:
             yield from _texts(value)
 
 
@@ -149,21 +150,26 @@ def _references(
     return found
 
 
-def _seen(then: Item, now: Item | None) -> Item | None:
-    """Return a present helper or gateway, with what it did not answer from before.
-
-    Options and the address are asked from the entry itself. If that fails once, it
-    says nothing about a change.
-    """
-    if now is None:
+def _options_differ(then: Item, now: Item) -> bool | None:
+    """Tell whether the options of an entry have changed, None if it is not known."""
+    old, new = as_object(then.get("options")), as_object(now.get("options"))
+    if "error" in new and "error" not in old:
+        # The form did not open. What is stored was read without it.
+        if "stored" in old and "stored" in new:
+            return bool(old["stored"] != new["stored"])
         return None
-    seen = dict(now)
-    if "error" in as_object(now.get("options")) and "options" in then:
-        seen["options"] = then["options"]
-    for field in ("host", "port"):
-        if field not in now and field in then:
-            seen[field] = then[field]
-    return seen
+    return bool(old != new)
+
+
+def _differs(key: str, then: Item, now: Item | None) -> bool:
+    """Tell whether an item has changed; one that is gone has."""
+    if now is None or not key.startswith(("gateways ", "entry_helpers ")):
+        return now != then
+    # The address is only shown, and missing if the gateway did not tell it.
+    skip = {"options", *(f for f in ("host", "port") if f not in now)}
+    return _options_differ(then, now) is not False or any(
+        then.get(field) != now.get(field) for field in (then.keys() | now.keys()) - skip
+    )
 
 
 def _strings(safety: Mapping[str, Any], key: str) -> list[str]:
@@ -203,16 +209,45 @@ def leave_out(
     return kept, names
 
 
+def _times(gateway: Item | None) -> dict[str, Any]:
+    return as_object(as_object(gateway).get("travel_times"))
+
+
+def _changed_times(then: Item, now: Item | None) -> dict[str, Any]:
+    """Return the travel times that the restore has changed, as they were before.
+
+    A channel that had none gets None. All others are left to the user.
+    """
+    if now is None:
+        return {}
+    before, after = _times(then), _times(now)
+    changed: dict[str, Any] = {}
+    for blind in sorted(before.keys() | after.keys()):
+        old, new = before.get(blind, {}), after.get(blind, {})
+        for channel in sorted(old.keys() | new.keys()):
+            if old.get(channel) != new.get(channel):
+                changed.setdefault(blind, {})[channel] = old.get(channel)
+    return changed
+
+
+def unanswered(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
+    """Name what did not tell its options after the restore, but did before.
+
+    Whether the restore has changed them is not known then.
+    """
+    now = _all(after)
+    names = []
+    for name in ("gateways", "entry_helpers"):
+        for key, item in _by_key(before, name).items():
+            if key in now and _options_differ(item, now[key]) is None:
+                names.append(str(item["title"]))
+    return names
+
+
 def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
     """Keep only what the restore has changed, and note what it has created."""
     then, now = _all(before), _all(after)
-    asked = ("gateways ", "entry_helpers ")
-    changed = {
-        key
-        for key, item in then.items()
-        if (_seen(item, now.get(key)) if key.startswith(asked) else now.get(key))
-        != item
-    }
+    changed = {key for key, item in then.items() if _differs(key, item, now.get(key))}
     kept = {**before, "everything": False}
     entities = _by_key(before, "entities")
     moved = {item["entity_id"] for key, item in entities.items() if key in changed}
@@ -240,6 +275,11 @@ def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
         for key, _ in _names(after)
         if key not in then and not _unread(key, safety["unread"])
     }
+    kept["gateways"] = [
+        {field: value for field, value in item.items() if field != "travel_times"}
+        | {TIMES_BEFORE: _changed_times(item, now.get(key))}
+        for key, item in _by_key(before, "gateways").items()
+    ]
     kept[KEY] = {**safety, "changed": sorted(changed), "created": sorted(created)}
     return kept
 

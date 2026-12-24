@@ -63,13 +63,17 @@ export class HistoryView {
     this.close();
   }
 
-  /** Forget the passwords and what was compared. */
+  /** Forget what was entered and compared. */
   close() {
     this._kind = null;
     this._older = null;
     this._newer = null;
     this._result = null;
     this._request = null;
+    this._clear();
+  }
+
+  _clear() {
     this._first.value = "";
     this._second.value = "";
   }
@@ -112,6 +116,8 @@ export class HistoryView {
       return;
     }
     const passwords = [this._first.value, this._second.value || this._first.value];
+    // Only needed for this one request, so they do not stay on the page.
+    this._clear();
     const request = this._request = {};
     this._result = null;
     await page._run(async () => {

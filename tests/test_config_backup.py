@@ -54,6 +54,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     JobError,
     _load_yaml,
 )
+from custom_components.opus_greennet.config_backup.saved_device import setting_text
 from custom_components.opus_greennet.config_backup.store import (
     BackupFileError,
     BackupStore,
@@ -992,6 +993,39 @@ def test_unusual_saved_links_are_not_written(change: dict[str, Any]) -> None:
     """Only links with known fields and values reach the gateway."""
     merged, changes, manual = merge_links([], [{**LINK, **change}])
     assert (merged, changes, len(manual)) == ([], {}, 1)
+
+
+def test_a_setting_is_shown_as_words_or_with_its_unit() -> None:
+    """Not as the gateway writes it; what is not known stays as it is."""
+    units = {"timer": "s"}
+    shown = [
+        setting_text(key, value, units)
+        for key, value in (
+            ("ledColor", "red"),
+            ("functionRockerA#1", "channelsAll"),
+            ("ledColor", "blue"),
+            ("timer", 5.0),
+            ("odd", True),
+        )
+    ]
+    assert shown == ["Rot", "Kanal 1 + 2", "blue", "5.0 s", "true"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"eep": "f6-02-01"},
+        {"deviceId": "fef00001"},
+        {"channel": 0},
+        {"channel": "0"},
+        {"channel": None},
+    ],
+)
+def test_a_link_in_another_spelling_is_not_added_twice(change: dict[str, Any]) -> None:
+    """No channel is channel 0, and upper or lower case makes no other link."""
+    other = {**LINK, **change}
+    assert merge_links([LINK], [other]) == ([LINK], {}, {})
+    assert merge_links([other], [LINK]) == ([other], {}, {})
 
 
 def test_a_saved_link_is_written_without_its_explanations() -> None:
