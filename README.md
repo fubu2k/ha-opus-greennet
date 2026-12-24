@@ -53,6 +53,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.
+- **Copy settings** from one actuator to others of the same type, or keep them as a
+  template such as "Socket standard" and use it later. Old and new values are shown
+  first.
 - **Undo for all of this.** The page saves the present state before it writes anything.
 - **Rooms as areas.** The rooms stored on the gateway can be
   [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
@@ -66,8 +69,6 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Link plan.** Another tab shows which wall switch or sensor directly controls
   which actuator, and how well the gateway receives each device. Press a wall
   switch to find it there. Read only, without radio traffic; see [Link plan](docs/link-plan.md).
-- **Copy settings** from one actuator to others of the same type, with old and new
-  values shown first.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices

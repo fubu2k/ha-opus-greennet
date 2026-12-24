@@ -876,13 +876,13 @@ GERMAN: dict[str, str] = {
     "This device has no settings that can be copied to another one.": (
         "Dieses Gerät hat keine Einstellungen, die sich auf ein anderes kopieren lassen."
     ),
-    "Please read the template again first.": "Bitte lies die Vorlage zuerst neu ein.",
+    "Please read the settings again first.": "Bitte lies die Einstellungen zuerst neu ein.",
     "Select at least one setting.": "Wähle mindestens eine Einstellung aus.",
-    "A selected setting is not one of the template.": (
-        "Eine ausgewählte Einstellung gehört nicht zur Vorlage."
+    "A selected setting does not exist any more.": (
+        "Eine ausgewählte Einstellung gibt es nicht mehr."
     ),
-    "The template cannot be a target as well.": (
-        "Die Vorlage kann nicht zugleich ein Ziel sein."
+    "The settings come from this device itself.": (
+        "Die Einstellungen stammen von diesem Gerät selbst."
     ),
     "This is not a device of the same type that can be written to. "
     "Nothing is written.": (
@@ -927,4 +927,40 @@ GERMAN: dict[str, str] = {
         "Die Projektdatei konnte nicht gelesen werden."
     ),
     "{part}: not stored on the gateway": "{part}: im Gateway nicht gespeichert",
+    "This template is damaged.": ("Diese Vorlage ist beschädigt."),
+    "This template no longer exists.": ("Diese Vorlage gibt es nicht mehr."),
+    "The templates cannot be read. See the Home Assistant log.": (
+        "Die Vorlagen lassen sich nicht lesen. Mehr steht im Home-Assistant-Protokoll."
+    ),
+    "There is already a template named “{name}”.": (
+        "Es gibt schon eine Vorlage namens „{name}“."
+    ),
+    "There are too many templates. Delete one that you do not need.": (
+        "Es gibt zu viele Vorlagen. Lösche eine, die du nicht brauchst."
+    ),
+    "Give the template a name.": ("Gib der Vorlage einen Namen."),
+    "The name can have at most {number} characters.": (
+        "Der Name darf höchstens {number} Zeichen haben."
+    ),
+    "This template is for another type of device. Nothing is saved.": (
+        "Diese Vorlage ist für einen anderen Gerätetyp. Es wird nichts gespeichert."
+    ),
+    "No device of this type answers right now, so new values cannot be checked. Nothing is saved.": (
+        "Gerade antwortet kein Gerät von diesem Typ, deshalb lassen sich neue Werte nicht prüfen. Es wird nichts gespeichert."
+    ),
+    "{name} = {value}: devices of this type do not accept this. Nothing is saved.": (
+        "{name} = {value}: Geräte von diesem Typ nehmen das nicht an. Es wird nichts gespeichert."
+    ),
+    "Templates for settings": ("Vorlagen für Einstellungen"),
+    "Template '{name}'": ("Vorlage '{name}'"),
+    "Templates created": ("Vorlagen angelegt"),
+    "Templates overwritten": ("Vorlagen überschrieben"),
+    "create template '{name}'": ("Vorlage '{name}' anlegen"),
+    "overwrite template '{name}'": ("Vorlage '{name}' überschreiben"),
+    "{label}: another template has this name now. Rename one of them by hand.": (
+        "{label}: So heißt inzwischen eine andere Vorlage. Bitte eine von beiden von Hand umbenennen."
+    ),
+    "The backup is damaged (setting_templates).": (
+        "Die Sicherung ist beschädigt (setting_templates)."
+    ),
 }
