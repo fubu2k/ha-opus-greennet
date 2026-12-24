@@ -1578,8 +1578,17 @@ async def build_backup(
         kept = {p for domain, p in keep.get("blueprints", ()) if domain == kind}
         try:
             available = await client.ws("blueprint/list", domain=kind)
-        except HAError:
+        except HAError as err:
             available = {}
+            if "configs" not in skipped and "unknown_command" not in str(err):
+                unread.add(f"blueprint|{kind}")
+                warnings.append(
+                    tr(
+                        "The list of {kind} blueprints cannot be read: {err}",
+                        kind=kind,
+                        err=err,
+                    )
+                )
         take_all = args.everything and "configs" not in skipped
         wanted = sorted(set(available) if take_all else used | (kept & set(available)))
         for path in wanted:
@@ -4763,6 +4772,8 @@ class Comparison:
             blueprint_name,
             blueprint_name,
             self._same_blueprint,
+            # Only their list as a whole, per kind.
+            lambda b: ("blueprint", b["domain"]),
         )
         self._diff_keyed(
             "Dashboards",

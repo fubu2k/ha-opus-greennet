@@ -7,6 +7,7 @@ is a choice made for the backup, not a change.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -17,6 +18,7 @@ from .ha_engine import (
     OVERVIEW,
     Comparison,
     entity_domain,
+    referenced_tokens,
 )
 from .texts import tr
 
@@ -30,11 +32,13 @@ PART_LISTS = {
 }
 STATUS = {"+": "new", "-": "removed", "~": "changed"}
 MAX_TEXT = 120
+# So much of what is the same stays in front of a difference far back in a text.
+CONTEXT = 40
 # An automation or a helper can hold one; that it changed is enough to know.
 SECRET_RE = re.compile(r"passw|passcode|secret|token|credential|key|code|pin$", re.I)
 # An address with a login or a token in it, in whatever field it is.
 SECRET_URL_RE = re.compile(
-    r"://[^/\s@]+@|[?&][^=&\s]*(passw|secret|token|key|auth|sig)[^=&\s]*=", re.I
+    r"://[^/\s@]+@|[?&#][^=&\s]*(passw|secret|token|key|auth|sig)[^=&\s]*=", re.I
 )
 
 
@@ -88,23 +92,20 @@ def _text(name: str, value: Any) -> str | None:
         value = ", ".join(map(str, value))
     if not isinstance(value, (str, int, float)) or value == "":
         return None
-    text = str(value)
-    return text if len(text) <= MAX_TEXT else f"{text[:MAX_TEXT]}…"
+    return str(value)
 
 
-def _change(name: str, old: Any, new: Any, *, hidden: bool = False) -> Item:
-    hidden = (
-        hidden
-        or SECRET_RE.search(name) is not None
-        # Before they are cut: the end of an address may be the secret one.
-        or any(SECRET_URL_RE.search(str(value)) for value in (old, new))
-    )
-    return {
-        "name": _field_name(name),
-        "status": "changed",
-        "old": None if hidden else _text(name, old),
-        "new": None if hidden else _text(name, new),
-    }
+def _cut(texts: list[str | None]) -> list[str | None]:
+    """Shorten both texts so that the place where they differ stays visible."""
+    known = [text for text in texts if text is not None]
+    same = len(os.path.commonprefix(known)) if len(known) > 1 else 0
+    start = same - CONTEXT if same > MAX_TEXT - CONTEXT else 0
+
+    def cut(text: str) -> str:
+        end = start + MAX_TEXT
+        return f"{'…' * (start > 0)}{text[start:end]}{'…' * (len(text) > end)}"
+
+    return [None if text is None else cut(text) for text in texts]
 
 
 class PlainComparison(Comparison):
@@ -115,9 +116,13 @@ class PlainComparison(Comparison):
         old: dict[str, Any],
         new: dict[str, Any],
         load_blueprint: Callable[[str], Any] | None = None,
+        mask: Callable[[str], str] = str,
     ) -> None:
         """Compare two backups, the older one first."""
         super().__init__(old, new, load_blueprint)
+        self._mask = mask
+        # What to know about the differences.
+        self.notes: list[str] = []
         self.items: dict[str, list[Item]] = {}
         # What the comparison of the present item has found.
         self._found: list[Item] = []
@@ -133,6 +138,28 @@ class PlainComparison(Comparison):
             }
         )
 
+    def _change(self, name: str, old: Any, new: Any, *, hidden: bool = False) -> Item:
+        texts = [_text(name, value) for value in (old, new)]
+        hidden = (
+            hidden
+            or SECRET_RE.search(name) is not None
+            # Before they are cut: the end of an address may be the secret one.
+            or any(SECRET_URL_RE.search(str(value)) for value in (old, new))
+            # Too much for a line. Beside a text it would look as if it were empty.
+            or any(
+                text is None and value not in (None, "", [], {})
+                for text, value in zip(texts, (old, new), strict=True)
+            )
+        )
+        # Masked first, as a part of an ID would not be recognised any more.
+        old_text, new_text = _cut([text and self._mask(text) for text in texts])
+        return {
+            "name": _field_name(name),
+            "status": "changed",
+            "old": None if hidden else old_text,
+            "new": None if hidden else new_text,
+        }
+
     def _diff_records(
         self,
         section: str,
@@ -144,7 +171,7 @@ class PlainComparison(Comparison):
         before = self._view(old, fields, old=True)
         after = self._view(new, fields, old=False)
         self._found = [
-            _change(name, before[name], after[name])
+            self._change(name, before[name], after[name])
             for name in before
             if before[name] != after[name]
         ]
@@ -159,7 +186,7 @@ class PlainComparison(Comparison):
         # A text helper that hides what is typed also starts with a hidden text.
         hidden = "password" in (before.get("mode"), new.get("mode"))
         return [
-            _change(name, before.get(name), new.get(name), hidden=hidden)
+            self._change(name, before.get(name), new.get(name), hidden=hidden)
             for name in dict.fromkeys((*before, *new))
             if before.get(name) != new.get(name)
         ]
@@ -170,11 +197,40 @@ class PlainComparison(Comparison):
         return same
 
     def _diff_gateways(self) -> None:
-        """Also name a gateway that was added; a restore leaves it alone."""
+        """Also name a gateway that was added; a restore leaves it alone.
+
+        What only one backup could read of a gateway is no change.
+        """
+        present = {g.get("entry_id") or "": g for g in self.new.get("gateways", [])}
+        pairs = self._match.pairs
+        saved = [dict(gateway) for gateway in self.old.get("gateways", [])]
+        for gateway in saved:
+            match = present.get(pairs.get(gateway.get("entry_id") or "", "-"))
+            if match is None:
+                continue
+            known = [
+                {
+                    "host": side.get("host"),
+                    "port": side.get("port"),
+                    "options": (side.get("options") or {}).get("values"),
+                }
+                for side in (gateway, match)
+            ]
+            missing = {n for n in known[0] if None in (known[0][n], known[1][n])}
+            for name in missing:
+                gateway.pop(name, None)
+            if any(known[0][name] != known[1][name] for name in missing):
+                self.notes.append(
+                    tr(
+                        "Address or options of {title} are only known to one of the "
+                        "backups.",
+                        title=match["title"],
+                    )
+                )
+        self.old = {**self.old, "gateways": saved}
         super()._diff_gateways()
-        known = set(self._match.pairs.values())
-        for gateway in self.new.get("gateways", []):
-            if (gateway.get("entry_id") or "") not in known:
+        for entry_id, gateway in present.items():
+            if entry_id not in pairs.values():
                 self.add("Gateways", f"+ {gateway['title']}")
 
     def _same_helper(self, old: dict[str, Any], new: dict[str, Any]) -> bool:
@@ -281,26 +337,102 @@ def _narrowed(wide: dict[str, Any], narrow: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _blueprint(config: dict[str, Any]) -> tuple[str, str]:
+    """Return kind and path of the blueprint a saved automation or script uses."""
+    used = config["config"].get("use_blueprint")
+    return config["kind"], str(used.get("path") if isinstance(used, dict) else None)
+
+
 def _readable(backup: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
-    """Leave out the dashboards that the other backup could not read."""
-    unread = other.get("unread") or []
-    if "dashboards" not in backup or not unread:
+    """Leave out what the other backup lacks because it could not read something.
+
+    A backup of what uses OPUS devices finds helpers, scripts and blueprints only
+    through the dashboards, automations and scripts that it could read.
+    """
+    unread = set(other.get("unread") or [])
+    if not unread:
         return backup
-    kept = [
-        dashboard
-        for dashboard in backup["dashboards"]
-        if "dashboard" not in unread
-        and f"dashboard|{dashboard.get('url_path') or OVERVIEW}" not in unread
-    ]
-    return {**backup, "dashboards": kept}
+    result = dict(backup)
+
+    def keep(key: str, wanted: Callable[[dict[str, Any]], bool]) -> None:
+        if key in result:
+            result[key] = [item for item in result[key] if wanted(item)]
+
+    def is_unread(kind: str, name: str) -> bool:
+        return kind in unread or f"{kind}|{name}" in unread
+
+    keep(
+        "dashboards",
+        lambda d: not is_unread("dashboard", d.get("url_path") or OVERVIEW),
+    )
+    if other.get("everything"):
+        return result
+
+    # A helper that is not saved there, but was there.
+    present = set(other.get("present_helpers") or [])
+    held = {
+        key: {i for item in other.get(key) or [] for i in _identities(key, item)}
+        for names in PART_LISTS.values()
+        for key in names
+    }
+    gone: set[str] = set()
+
+    def stays(key: str, item: dict[str, Any], *, there: bool) -> bool:
+        if not there or _identities(key, item) & held[key]:
+            return True
+        gone.update(item.get("entity_ids") or [item["entity_id"]])
+        return False
+
+    keep(
+        "entry_helpers",
+        lambda h: stays("entry_helpers", h, there=h.get("entry_id") in present),
+    )
+    keep(
+        "storage_helpers",
+        lambda h: stays(
+            "storage_helpers",
+            h,
+            there=f"{h['domain']}|{h['item'].get('id')}" in present,
+        ),
+    )
+
+    # Scripts and blueprints behind an automation or script that was not read.
+    configs = backup.get("configs") or []
+    queue = [c for c in configs if is_unread(c["kind"], c["key"])]
+    behind: list[dict[str, Any]] = []
+    while queue:
+        behind.append(config := queue.pop())
+        called, _ = referenced_tokens(config["config"])
+        queue += [
+            c
+            for c in configs
+            if c not in behind
+            and c not in queue
+            and {c["entity_id"], f"{c['kind']}.{c['key']}"} & called
+        ]
+    keep("configs", lambda c: stays("configs", c, there=c in behind))
+    blueprints = {_blueprint(config) for config in behind}
+    keep(
+        "blueprints",
+        lambda b: (
+            (b["domain"], b["path"]) not in blueprints
+            or bool(_identities("blueprints", b) & held["blueprints"])
+        ),
+    )
+    keep("entities", lambda e: "key" in e or e["entity_id"] not in gone)
+    return result
 
 
 def compare_ha_backups(
     old: dict[str, Any],
     new: dict[str, Any],
     load_blueprint: Callable[[str], Any] | None = None,
+    mask: Callable[[str], str] = str,
 ) -> tuple[dict[str, list[Item]], list[str]]:
-    """Return the differences by section, and what to know about them."""
+    """Return the differences by section, and what to know about them.
+
+    ``mask`` hides in a text what must not be shown.
+    """
     notes = []
     skipped = {
         part
@@ -359,6 +491,6 @@ def compare_ha_backups(
         if line not in known[0]
     ]
     old, new = _readable(old, new), _readable(new, old)
-    comparison = PlainComparison(old, new, load_blueprint)
+    comparison = PlainComparison(old, new, load_blueprint, mask)
     comparison.run()
-    return comparison.items, notes
+    return comparison.items, notes + comparison.notes
