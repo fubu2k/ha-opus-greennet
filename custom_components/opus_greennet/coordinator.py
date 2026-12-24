@@ -1363,7 +1363,8 @@ class OpusGreenNetCoordinator:
         """Read the gateway's device list, apply its metadata and return it.
 
         The gateway answers from its own memory, without radio traffic. Without
-        ``discover`` only devices that are already known are updated.
+        ``discover`` only devices that are already known are updated, and those
+        that were missing until now come back.
         """
         requested_at = monotonic()
         document = await self.client.async_get("/devices")
@@ -1400,7 +1401,11 @@ class OpusGreenNetCoordinator:
         devices = object_items(document.get("devices"))
         for entry in devices:
             data = as_object(entry.get("device", entry))
-            if data is not None and (discover or data.get("deviceId") in self.devices):
+            if data is not None and (
+                discover
+                or data.get("deviceId") in self.devices
+                or data.get("deviceId") in self._deleted_devices
+            ):
                 self._apply_device_object(
                     data, authoritative=authoritative, requested_at=requested_at
                 )

@@ -372,6 +372,20 @@ def test_the_page_has_both_languages_for_every_code() -> None:
             assert re.search(rf"\b{status}: \"", texts)
 
 
+@pytest.mark.parametrize(
+    ("eep", "state"),
+    [
+        ("D1-4B-05", {"key": "actuatorNotResponding", "value": "reset"}),
+        ("F6-05-02", {"key": "batteryLow", "value": "ok"}),
+        ("F6-10-00", {"key": "batteryLevel", "value": "80%"}),
+    ],
+)
+def test_a_report_without_a_fault_is_data(eep: str, state: dict) -> None:
+    raw = device_object("0580A1C2", eep, states=[state])
+    assert _check(raw).status is Status.OK
+    assert _check({**raw, "states": []}).status is Status.UNKNOWN
+
+
 def test_the_page_never_writes_html() -> None:
     page = PANEL_FILE.read_text(encoding="utf-8")
     for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval("):
@@ -612,10 +626,36 @@ async def test_a_device_deleted_in_home_assistant_stays_away(
 
     gateway.on_request = forget
     async with page() as call:
-        for _ in range(2):
-            [result] = (await call())["result"]["gateways"]
-            assert [d["device_id"] for d in result["devices"]] == ["0511A001"]
+        [result] = (await call())["result"]["gateways"]
+        assert [d["device_id"] for d in result["devices"]] == ["0511A001"]
+        [result] = (await call())["result"]["gateways"]
+        others = [d for d in result["devices"] if d["device_id"] != "0511A001"]
+        # Until the next refresh adds it again it is only named.
+        assert [(d["name"], d["status"], d["findings"][0]["code"]) for d in others] == (
+            [("Device 0511A002", "unknown", "not_added")] if listed else []
+        )
     assert list(coordinator.devices) == ["0511A001"]
+
+
+async def test_a_missing_device_comes_back_with_the_check(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    """It was not listed when Home Assistant started and was learned in again."""
+    gateway.devices = [device_object("0511A001", SWITCH, dbm=-60)]
+    coordinator = (await setup_bridge(hass, gateway)).runtime_data.coordinator
+    coordinator.async_forget_device("0511A001")
+    coordinator.async_flag_missing_device("0511A001", "Lampe")
+    listed = gateway.devices
+    async with page() as call:
+        gateway.devices = [device_object("0511A002", SWITCH, operable=False)]
+        [result] = (await call())["result"]["gateways"]
+        [device] = result["devices"]
+        assert device["findings"][0]["code"] == "not_listed"
+        gateway.devices = listed
+        [result] = (await call())["result"]["gateways"]
+    [device] = result["devices"]
+    assert device["status"] == "ok"
+    assert not coordinator.deleted_device_ids
 
 
 async def test_a_gateway_without_devices(

@@ -35,6 +35,7 @@ from .checks import (
     last_contact,
     listed_devices,
     missing_device,
+    new_device,
     usable_dbm,
 )
 
@@ -153,6 +154,14 @@ async def _async_check_gateway(
         _device_result(hass, entry, coordinator, device_id, {}, missing_device())
         for device_id in missing
     ]
+    devices += [
+        _device_result(hass, entry, coordinator, device_id, data, new_device())
+        for device_id, data in listed.items()
+        # What was known when the check began was just deleted in Home Assistant.
+        if coordinator.get_device(device_id) is None
+        and device_id not in expected
+        and data.get("operable") is not False
+    ]
     devices.sort(
         key=lambda device: (
             STATUS_ORDER.index(device["status"]),
@@ -190,7 +199,9 @@ def _device_result(
     registered = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, f"{coordinator.eag_id}_{device_id}"), entry.entry_id
     )
-    gateway_name = device.friendly_id if device else ""
+    gateway_name = (
+        device.friendly_id if device else metadata_text(data.get("friendlyId"))
+    )
     name = (registered.name_by_user or registered.name) if registered else None
     area = (
         ar.async_get(hass).async_get_area(registered.area_id)
