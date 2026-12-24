@@ -106,7 +106,9 @@ A dashed frame and line mark a link to a device the gateway does not list. It ma
 have been deleted, or it was never added to this gateway. If Home Assistant still
 knows the device, its name is shown and it is marked as deleted.
 
-Two cases need no look and are not marked. A device that only receives status
+Three cases need no look and are not marked. An address from FF800000 on belongs
+to a gateway or a radio stick, for example that of the configuration tool, never
+to a wall switch. A device that only receives status
 reports can be a second or former gateway or a service tool. It is one card below
 the plan instead of a line from every actuator; tap it to see which devices
 report to it. A device the gateway has found

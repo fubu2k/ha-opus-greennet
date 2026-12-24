@@ -37,6 +37,7 @@ from ..system_check.checks import (
     WEAK_ACTUATOR_DBM,
     gateway_addresses,
     is_actuator,
+    is_base_address,
     usable_dbm,
 )
 
@@ -275,6 +276,10 @@ class _GatewayPlan:
             # it is no sign of a problem. Whatever is also listened to is there
             # already, from the inbound tables.
             state = "receiver" if reported_to else "unknown"
+            if state == "unknown" and is_base_address(linked.device_id):
+                # A gateway or a radio stick sends from there, never a wall
+                # switch that someone forgot.
+                state = "base"
         self._nodes[key] = {
             "key": key,
             "id": (
@@ -282,7 +287,11 @@ class _GatewayPlan:
             ),
             "name": name,
             "area": area,
-            "kind": "unknown" if reported_to else _sender_kind(linked.eep),
+            "kind": (
+                "unknown"
+                if reported_to or state == "base"
+                else _sender_kind(linked.eep)
+            ),
             # The actuator a rocker sits on.
             "of": owner,
             "of_name": None if owner is None else self._nodes[owner]["name"],

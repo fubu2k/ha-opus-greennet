@@ -73,6 +73,8 @@ const GERMAN = {
   "Deleted on the gateway": "Am Gateway gelöscht",
   "Found by the gateway, not added yet": "Vom Gateway gefunden, noch nicht hinzugefügt",
   "This can be a second or former gateway or a service tool.": "Das kann ein zweites oder früheres Gateway oder ein Servicegerät sein.",
+  "A gateway or a radio stick sends from this address, for example the stick of the configuration tool.":
+    "Von dieser Adresse sendet ein Gateway oder ein Funkstick, zum Beispiel der Stick des Konfigurationstools.",
   "You can add this device under Settings, Repairs.": "Du kannst das Gerät unter Einstellungen, Reparaturen hinzufügen.",
   "Links unknown": "Verknüpfungen unbekannt",
   "No direct link": "Keine direkte Verknüpfung",
@@ -512,7 +514,7 @@ const lacksLinks = (device) => device.actuator && device.state === "known" && !d
 const missesLinks = (device) => device.tables_expected && lacksLinks(device);
 const roomOf = (device) => {
   if (device.area) return `area:${device.area}`;
-  return device.state === "unknown" || device.state === "receiver" ? UNKNOWN_ROOM : NO_ROOM;
+  return ["unknown", "receiver", "base"].includes(device.state) ? UNKNOWN_ROOM : NO_ROOM;
 };
 const roomName = (room) => {
   if (room === NO_ROOM) return t("Without room");
@@ -1330,7 +1332,7 @@ class OpusLinkPlan extends HTMLElement {
   _state(device) {
     if (device.state === "waiting") return t("Found by the gateway, not added yet");
     if (device.state === "own_rocker") return t("The rocker on the actuator. The gateway does not list it as a device of its own.");
-    if (device.state === "unknown" || device.state === "receiver") return t("Not known to this gateway");
+    if (["unknown", "receiver", "base"].includes(device.state)) return t("Not known to this gateway");
     if (device.state === "deleted") return t("Deleted on the gateway");
     if (lacksLinks(device)) return t("Links unknown");
     return this._linked.has(device.key) ? null : t("No direct link");
@@ -1473,6 +1475,7 @@ class OpusLinkPlan extends HTMLElement {
       state && el("p", {}, state),
       device.state === "unknown" && el("p", {}, t("This device may have been deleted, or it was never added to this gateway.")),
       device.state === "receiver" && el("p", {}, t("This can be a second or former gateway or a service tool.")),
+      device.state === "base" && el("p", {}, t("A gateway or a radio stick sends from this address, for example the stick of the configuration tool.")),
       device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),
       ...parts,
