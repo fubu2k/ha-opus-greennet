@@ -211,6 +211,35 @@ def _repeater_note(plan: DevicePlan, saved: SavedDevice, device: Device) -> None
         )
 
 
+def _name_note(
+    name: str | None, old: str, new: str, present: Mapping[str, Device], places: Places
+) -> str | None:
+    """Say why the name cannot be given yet: the gateway allows each only once."""
+    holder = next(
+        (
+            key
+            for key, device in present.items()
+            if key != new and name and name_text(device.get("friendlyId")) == name
+        ),
+        None,
+    )
+    if holder is None:
+        return None
+    if holder == old:
+        return tr(
+            "The name “{name}” still belongs to the old device, and the gateway "
+            "allows each name only once. Delete the old device at the gateway, then "
+            "choose the same two actuators here again: the name is written then.",
+            name=name,
+        )
+    return tr(
+        "The name “{name}” belongs to {device}, and the gateway allows each name only "
+        "once. Rename that device, then choose the same two actuators here again.",
+        name=name,
+        device=_label(present[holder], places),
+    )
+
+
 def _leads_to(link: Mapping[str, Any], device: str) -> bool:
     return str(link.get("deviceId")).upper() == device
 
@@ -284,12 +313,17 @@ def async_replace_check(
                 for side in SIDES
             },
         )
+        name_note = _name_note(saved[old].name, old, new, present, places)
+        if name_note:
+            first = replace(first, name=None)
         others = linked_actuators(old, new, saved, present)
         total = len(others) + 1
         say(f"[1/{total}] {mask(new_label)}")
         plan = await gateway_restore.async_plan(
             coordinator, first, device, label=mask(new_label), labels=labels
         )
+        if name_note:
+            plan.manual = {"name": name_note, **plan.manual}
         _repeater_note(plan, saved[old], device)
         if any(_leads_to(link, new) for side in SIDES for link in wanted[side]):
             plan.manual["partner"] = tr(

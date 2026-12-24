@@ -289,11 +289,24 @@ entities are unavailable for a moment. You can switch this part off in the dialo
 - If old and new actuator were linked with each other, that link is not transferred,
   and a link of the new one to the old one is named for you to remove.
 
+**The name.** The gateway allows each name only once (seen on firmware 1.21.30:
+"duplicated ID", status 400). As long as the old actuator, or another device, has the
+name, the check says so and the rest is written without it. Delete the old actuator at
+the gateway, then choose the same two actuators again: only the name is written then.
+
 What cannot be read is **open** and not written. Choose the same two actuators again
 later and only the rest is written. If nothing can be written to the new actuator, the
 others and Home Assistant are left alone.
 
-Replacing was tested with the simulated gateway only, not on real hardware.
+On real hardware (firmware 1.21.30) this was tried with two working switches: the LED
+colour and all 36 entities went to the replacement, and an undo brought both back as
+they were. The gateway refused the name, because the old switch still had it; the
+check now says so before. Replacing a device that is really gone, links and other
+types were tested with the simulated gateway only.
+
+After an undo the replacement is a new device in Home Assistant, with its former
+entity IDs, names, area and labels. A device automation made for it has to be chosen
+again.
 
 ## Emergency sheet
 
