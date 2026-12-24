@@ -125,6 +125,76 @@
         "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
         "write_access_disabled": "Ein Gerät hinzuzufügen schreibt auf das Gateway. Aktiviere zuerst den Schreibzugriff unter Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
       }
+    },
+    "find_actuator": {
+      "initiate_flow": {
+        "user": "Aktor finden"
+      },
+      "entry_type": "Aktorsuche",
+      "step": {
+        "user": {
+          "title": "Aktor finden",
+          "description": "Home Assistant schaltet einen Aktor für etwa zwei Sekunden um und stellt danach den vorherigen Zustand wieder her. So siehst oder hörst du, welcher es ist.",
+          "menu_options": {
+            "select": "Einen Aktor finden",
+            "exclude": "Aktoren ausschließen"
+          }
+        },
+        "select": {
+          "title": "Aktor auswählen",
+          "description": "Zur Auswahl stehen Schalter, Steckdosen und Dimmer. Ausgeschlossene Aktoren und Aktoren mit gesperrter Bedienung fehlen hier. Geschaltet wird noch nichts.",
+          "data": {
+            "actuator": "Aktor"
+          },
+          "data_description": {
+            "actuator": "Der Raum steht in Klammern."
+          }
+        },
+        "confirm": {
+          "title": "{name} schalten?",
+          "description": "**{name}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet der Aktor seinen aktuellen Zustand nicht, wird nichts geschaltet."
+        },
+        "done": {
+          "title": "Aktor geschaltet",
+          "description": "{name} wurde kurz umgeschaltet und hat den vorherigen Zustand wieder bestätigt.",
+          "menu_options": {
+            "confirm": "Noch einmal schalten",
+            "select": "Anderen Aktor auswählen",
+            "finish": "Fertig"
+          }
+        },
+        "exclude": {
+          "title": "Aktoren ausschließen",
+          "description": "Ausgeschlossene Aktoren schaltet die Suche nie, zum Beispiel weil ein Gefrierschrank oder ein Server daran hängt. Alles andere funktioniert wie bisher.",
+          "data": {
+            "excluded": "Ausgeschlossene Aktoren"
+          },
+          "data_description": {
+            "excluded": "Wähle alle Aktoren aus, die die Suche nie schalten darf."
+          }
+        }
+      },
+      "error": {
+        "find_unsupported": "Dieser Aktor steht für die Suche nicht mehr zur Verfügung. Es wurde nichts geschaltet.",
+        "find_locked": "Der Aktor ist gesperrt. Es wurde nichts geschaltet.",
+        "find_excluded": "Der Aktor ist von der Suche ausgeschlossen. Es wurde nichts geschaltet.",
+        "find_busy": "Eine Suche läuft noch oder ist gerade erst zu Ende. Warte ein paar Sekunden. Es wurde nichts geschaltet.",
+        "find_unavailable": "Das Gateway ist nicht erreichbar. Es wurde nichts geschaltet.",
+        "find_state_unknown": "Der Aktor hat seinen aktuellen Zustand nicht gemeldet. Es wurde nichts geschaltet, weil sonst unklar wäre, welcher Zustand wiederherzustellen ist.",
+        "find_state_changed": "Der Aktor wurde gerade anderweitig bedient. Es wurde nichts geschaltet. Versuche es noch einmal.",
+        "find_not_sent": "Der Funk ist noch mit einer anderen Anfrage beschäftigt. Es wurde nichts geschaltet. Versuche es gleich noch einmal.",
+        "find_refused": "Das Gateway hat den Befehl abgelehnt. Es wurde nichts geschaltet.",
+        "find_unconfirmed": "Der Aktor hat das Umschalten nicht bestätigt, vielleicht hat er nicht reagiert. Sein vorheriger Zustand ist bestätigt.",
+        "find_notice_open": "Zu diesem Aktor gibt es noch einen offenen Hinweis unter Reparaturen, weil eine frühere Suche den vorherigen Zustand nicht bestätigt bekam. Prüfe den Aktor und schließe zuerst den Hinweis. Es wurde nichts geschaltet."
+      },
+      "abort": {
+        "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
+        "no_actuators": "Es gibt keinen Aktor zum Suchen. Möglich sind nur Schalter, Steckdosen und Dimmer, die weder ausgeschlossen noch gesperrt sind.",
+        "find_running": "{name} hat den vorherigen Zustand noch nicht bestätigt. Home Assistant versucht es noch einen Moment weiter. Klappt es nicht, erscheint ein Hinweis unter Reparaturen.",
+        "find_not_restored": "{name} hat den vorherigen Zustand nicht bestätigt. Sieh am Aktor nach. Welcher Zustand es war, steht im Hinweis unter Reparaturen.",
+        "exclusions_saved": "Die ausgeschlossenen Aktoren wurden gespeichert.",
+        "finished": "Die Suche ist beendet."
+      }
     }
   },
   "options": {
@@ -1301,6 +1371,39 @@
         },
         "error": {
           "confirmation_required": "Bestätige die Löschung oder schließe den Dialog."
+        }
+      }
+    },
+    "actuator_not_restored_on": {
+      "title": "{name} prüfen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} ist vielleicht noch umgeschaltet",
+            "description": "„Aktor finden“ hat {name} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_off": {
+      "title": "{name} prüfen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} ist vielleicht noch umgeschaltet",
+            "description": "„Aktor finden“ hat {name} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **ausgeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_dimmed": {
+      "title": "{name} prüfen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} ist vielleicht noch umgeschaltet",
+            "description": "„Aktor finden“ hat {name} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **auf {level} % eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+          }
         }
       }
     }

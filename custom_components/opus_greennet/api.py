@@ -545,6 +545,7 @@ class PriorityLock:
         self._locked = False
         self._waiters: list[tuple[int, int, asyncio.Future[None]]] = []
         self._counter = itertools.count()
+        self._commands_only = False
 
     @property
     def queue_depth(self) -> int:
@@ -557,7 +558,11 @@ class PriorityLock:
 
     async def acquire(self, priority: int = PRIORITY_COMMAND) -> None:
         """Acquire the lock, queueing by priority while it is held."""
-        if not self._locked and not self._waiters:
+        # While only commands pass, an unlocked lock may have waiters: they
+        # are all held back.
+        if not self._locked and (
+            priority == PRIORITY_COMMAND if self._commands_only else not self._waiters
+        ):
             self._locked = True
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
@@ -576,9 +581,17 @@ class PriorityLock:
                 heapq.heapify(self._waiters)
             raise
 
+    def set_commands_only(self, active: bool) -> None:
+        """Hold back everything but commands, or let the held-back waiters go."""
+        self._commands_only = active
+        if not active and not self._locked:
+            self.release()
+
     def release(self) -> None:
         """Hand the lock to the highest-priority waiter, if any."""
         while self._waiters:
+            if self._commands_only and self._waiters[0][0] != PRIORITY_COMMAND:
+                break
             _, _, future = heapq.heappop(self._waiters)
             if not future.done():
                 # Ownership transfers directly; the lock stays held.

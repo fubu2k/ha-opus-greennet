@@ -356,6 +356,8 @@ class EnOceanDevice:
         default=None, repr=False, compare=False
     )
     dbm: int | None = None
+    # The gateway lists the device as read-only and accepts no command for it.
+    read_only: bool = False
     last_command_error: str | None = None
     channels: dict[int, EnOceanChannel] = field(default_factory=dict)
     # Channel identity and state before the first unconfirmed switch command.
@@ -392,6 +394,7 @@ class EnOceanDevice:
         "location",
         "reman_state",
         "dbm",
+        "read_only",
         "link_tables",
         "transmit_modes",
     )
@@ -421,6 +424,7 @@ class EnOceanDevice:
         if listed.location is not None:
             self.location = listed.location
         self.first_seen = listed.first_seen
+        self.read_only = listed.read_only
         if listed.last_seen and not keep_signal:
             self.last_seen = listed.last_seen
         if listed.dbm is not None and not keep_signal:

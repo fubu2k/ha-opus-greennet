@@ -54,6 +54,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Rooms as areas.** The rooms stored on the gateway can be
   [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
   devices, nothing is assigned on its own.
+- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
+  two seconds and restores its previous state, after a confirmation that names it.
+  See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices

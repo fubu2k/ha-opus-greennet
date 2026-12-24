@@ -54,6 +54,8 @@ ISSUE_NEW_DEVICE: Final = "new_device"
 # Keys of a repair issue's data.
 ISSUE_DATA_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ISSUE_DATA_DEVICE_ID: Final = "device_id"
+# Outputs that "Find actuator" never switches: "<device ID>_<channel>".
+CONF_FIND_EXCLUDED: Final = "find_actuator_excluded"
 CONF_CERTIFICATE_FINGERPRINT: Final = "certificate_fingerprint"
 WEBUI_2026_PORT: Final = 443
 
