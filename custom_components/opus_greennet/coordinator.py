@@ -1732,13 +1732,16 @@ class OpusGreenNetCoordinator:
 
         One ``POST /devices/{id}`` with ``operable: true`` and the required
         ``friendlyId``, nothing else: the gateway answers an unknown field with
-        code 2005. It is sent once and never repeated, whatever the outcome.
+        code 2005. Firmware 1.21 also gets the device ID, see ``_named_device``.
+        It is sent once and never repeated, whatever the outcome.
         The device object in the answer is applied like a device list; without
         one the next device list adds the device.
         """
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id)
-        body = {"device": {"operable": True, "friendlyId": friendly_id}}
+        body: JsonObject = {
+            "device": {"operable": True, **self._named_device(device_id, friendly_id)}
+        }
         answer = await self._async_radio_request(
             device_id,
             lambda: self.client.async_post(path, body),
@@ -1750,6 +1753,28 @@ class OpusGreenNetCoordinator:
         adopted = as_object(answer.get("device"))
         if adopted is not None and adopted.get("deviceId") == device_id:
             self._apply_device_object(adopted, authoritative=False)
+
+    def _named_device(self, device_id: str, friendly_id: str) -> JsonObject:
+        """Return the body fields that give a device its name.
+
+        Firmware 1.21 refuses the request without the device ID in the body
+        ("missing device ID", status 400). From 2.x on it is left out, as in the
+        documented request.
+        """
+        device: JsonObject = {"friendlyId": friendly_id}
+        major = protocol.firmware_major_version(self.gateway_info.get("version"))
+        if major is None or major < 2:
+            device["deviceId"] = device_id
+        return device
+
+    @callback
+    def async_show_listed_device(self, data: JsonObject) -> None:
+        """Show a device as the gateway has just listed it, before the next refresh."""
+        self._apply_device_object(data, authoritative=False)
+
+    def telegram_received_at(self, device_id: str) -> float | None:
+        """Return when a device was heard last, on the monotonic clock."""
+        return self._telegram_metadata_at.get(device_id)
 
     def _is_registered_device(self, device_id: str) -> bool:
         """Return whether Home Assistant already has this child device."""
@@ -3985,18 +4010,11 @@ class OpusGreenNetCoordinator:
     ) -> None:
         """Give a device a name on the gateway; sent once, never repeated.
 
-        Only used by the gateway restore of the backup page. Firmware 1.21
-        refuses the request without the device ID in the body ("missing device
-        ID", status 400). From 2.x on it is left out, as in the documented
-        request that takes over a device.
+        Only used by the backup page.
         """
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id)
-        device: JsonObject = {"friendlyId": friendly_id}
-        major = protocol.firmware_major_version(self.gateway_info.get("version"))
-        if major is None or major < 2:
-            device["deviceId"] = device_id
-        body: JsonObject = {"device": device}
+        body: JsonObject = {"device": self._named_device(device_id, friendly_id)}
         await self._async_radio_request(
             device_id,
             lambda: self.client.async_post(path, body),

@@ -83,7 +83,7 @@ class Source:
     units: dict[str, str]
 
 
-def _device_type(present: Mapping[str, Any], eep: str | None) -> str:
+def device_type(present: Mapping[str, Any], eep: str | None) -> str:
     """Name profile, product and manufacturer: each can mean other settings."""
     parts = (
         eep,
@@ -105,7 +105,7 @@ def copy_devices(
             label=restore_label(device, places),
             title=titles[key][0],
             place=titles[key][1],
-            type=_device_type(present[key], device.eep),
+            type=device_type(present[key], device.eep),
             writable=present[key].get("readOnly") is not True,
         )
         for key, device in found.items()

@@ -2,7 +2,8 @@
 
 ``ha_engine.py`` saves, compares and restores what Home Assistant keeps,
 ``gateway_engine.py`` reads the gateway and ``gateway_restore.py`` writes back.
-``settings_copy.py`` copies settings from one actuator to others the same way.
+``settings_copy.py`` copies settings from one actuator to others the same way,
+``device_setup.py`` guides through setting up a new one.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ PROJECT_FILE = PANEL_FILE.with_name("opus-project-file.js")
 SHEET_FILE = PANEL_FILE.with_name("opus-emergency-sheet.js")
 REPLACE_FILE = PANEL_FILE.with_name("opus-backup-replace.js")
 COPY_FILE = PANEL_FILE.with_name("opus-settings-copy.js")
+SETUP_FILE = PANEL_FILE.with_name("opus-device-setup.js")
 STATIC_PATH = f"/{DOMAIN}_static"
 STATIC_URL = f"{STATIC_PATH}/{PANEL_FILE.name}"
 SHEET_URL = f"{STATIC_PATH}/{SHEET_FILE.name}"
@@ -63,6 +65,7 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
         SHEET_FILE,
         REPLACE_FILE,
         COPY_FILE,
+        SETUP_FILE,
     )
     content = await hass.async_add_executor_job(
         lambda: b"".join(file.read_bytes() for file in files)
