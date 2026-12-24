@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
+from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
@@ -23,6 +24,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -44,6 +49,7 @@ from .const import (
     CONF_ALLOW_SETTING_WRITES,
     CONF_CERTIFICATE_FINGERPRINT,
     CONF_EAG_ID,
+    CONF_FIND_EXCLUDED,
     CONF_GENERATION,
     DEFAULT_PORT,
     DEFAULT_USERNAME,
@@ -62,6 +68,7 @@ from .discovery import (
     is_local_address,
     parse_host_literal,
 )
+from .find_actuator import ActuatorFinder, FindResult, Output
 from .write_access import async_update_write_access_issue, setting_writes_allowed
 
 if TYPE_CHECKING:
@@ -71,6 +78,10 @@ _LOGGER = logging.getLogger(__name__)
 
 # Adding a device by its IoT label (REST API 5.4).
 SUBENTRY_DEVICE: Final = "device"
+# Finding an actuator by switching it over briefly; it never creates a subentry.
+SUBENTRY_FIND_ACTUATOR: Final = "find_actuator"
+CONF_ACTUATOR: Final = "actuator"
+CONF_EXCLUDED: Final = "excluded"
 CONF_IOT_LABEL: Final = "iot_label"
 CONF_FRIENDLY_ID: Final = "friendly_id"
 # 1 to 60 characters from a-z, A-Z, 0-9, "_" and "-" (REST API 5.4).
@@ -194,14 +205,18 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Offer adding a device only on a WebUI 2026 gateway.
+        """Offer finding an actuator, and adding a device on a WebUI 2026 gateway.
 
-        The REST API documentation that describes it covers firmware 2.1.002
-        and newer; a gateway of the earlier generation keeps what it had.
+        The REST API documentation that describes adding a device covers
+        firmware 2.1.002 and newer; a gateway of the earlier generation does
+        not offer it.
         """
-        if config_entry.data.get(CONF_GENERATION) != GENERATION_WEBUI_2026:
-            return {}
-        return {SUBENTRY_DEVICE: AddDeviceSubentryFlow}
+        flows: dict[str, type[ConfigSubentryFlow]] = {
+            SUBENTRY_FIND_ACTUATOR: FindActuatorSubentryFlow
+        }
+        if config_entry.data.get(CONF_GENERATION) == GENERATION_WEBUI_2026:
+            flows[SUBENTRY_DEVICE] = AddDeviceSubentryFlow
+        return flows
 
     _discovered_host: str | None = None
     # The serial number an announcement carried, and the configured entry of
@@ -818,3 +833,143 @@ class AddDeviceSubentryFlow(ConfigSubentryFlow):
             errors=errors,
             description_placeholders=placeholders or None,
         )
+
+
+class FindActuatorSubentryFlow(ConfigSubentryFlow):
+    """Switch a chosen actuator over briefly after a confirmation.
+
+    The dialog only starts the search; ``ActuatorFinder`` runs it and restores
+    the previous state even if the dialog is closed. No subentry is created.
+    Excluded outputs are kept in the options of the config entry.
+    """
+
+    _output: Output
+
+    def _finder(self) -> ActuatorFinder | None:
+        entry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return None
+        finder: ActuatorFinder = entry.runtime_data.finder
+        return finder
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Offer the search and the list of excluded actuators."""
+        if self._finder() is None:
+            return self.async_abort(reason="entry_not_loaded")
+        return self.async_show_menu(step_id="user", menu_options=["select", "exclude"])
+
+    async def async_step_select(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Choose the actuator."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        outputs = finder.available_outputs()
+        if user_input is not None and user_input[CONF_ACTUATOR] in outputs:
+            self._output = outputs[user_input[CONF_ACTUATOR]]
+            return await self.async_step_confirm()
+        if not outputs:
+            return self.async_abort(reason="no_actuators")
+        return self.async_show_form(
+            step_id="select",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_ACTUATOR): _output_selector(finder, outputs)}
+            ),
+            # The chosen actuator is gone, locked or excluded meanwhile.
+            errors={} if user_input is None else {CONF_ACTUATOR: "find_unsupported"},
+        )
+
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Name the actuator, then switch it once per confirmation."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        placeholders = {"name": finder.name(self._output)}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            result = await finder.async_find(self._output)
+            if result is FindResult.FOUND:
+                return await self.async_step_done()
+            if result in (FindResult.RUNNING, FindResult.NOT_RESTORED):
+                return self.async_abort(
+                    reason=result.value, description_placeholders=placeholders
+                )
+            errors["base"] = result.value
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Offer switching again (after another confirmation) or an end."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        return self.async_show_menu(
+            step_id="done",
+            menu_options=["confirm", "select", "finish"],
+            description_placeholders={"name": finder.name(self._output)},
+        )
+
+    async def async_step_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Close the dialog."""
+        return self.async_abort(reason="finished")
+
+    async def async_step_exclude(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Choose the actuators a search must never switch."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        outputs = finder.outputs()
+        if user_input is not None:
+            entry = self._get_entry()
+            # An excluded actuator the gateway does not list right now stays so.
+            kept = finder.excluded.difference(outputs)
+            self.hass.config_entries.async_update_entry(
+                entry,
+                options={
+                    **entry.options,
+                    CONF_FIND_EXCLUDED: sorted(kept.union(user_input[CONF_EXCLUDED])),
+                },
+            )
+            return self.async_abort(reason="exclusions_saved")
+        return self.async_show_form(
+            step_id="exclude",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_EXCLUDED,
+                        default=sorted(finder.excluded.intersection(outputs)),
+                    ): _output_selector(finder, outputs, multiple=True)
+                }
+            ),
+        )
+
+
+def _output_selector(
+    finder: ActuatorFinder, outputs: Mapping[str, Output], *, multiple: bool = False
+) -> SelectSelector:
+    """List outputs by name; the device ID tells equal names apart."""
+    names = {key: finder.name(output) for key, output in outputs.items()}
+    counts = Counter(names.values())
+    options = [
+        SelectOptionDict(
+            value=key,
+            label=name if counts[name] == 1 else f"{name} [{outputs[key].device_id}]",
+        )
+        for key, name in sorted(names.items(), key=lambda item: item[1].casefold())
+    ]
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options, multiple=multiple, mode=SelectSelectorMode.DROPDOWN
+        )
+    )

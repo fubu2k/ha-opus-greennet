@@ -1,0 +1,520 @@
+"""Find an actuator by switching it over briefly.
+
+One run asks the actuator for its state, switches the output over, waits a
+moment and restores the state the actuator had reported. Without a fresh report
+nothing is switched, because the state to restore would be a guess.
+
+The run belongs to the config entry, not to the dialog that started it: closing
+the dialog, unloading the entry or stopping Home Assistant never leaves the
+actuator switched over as long as the gateway still takes commands. Restoring
+sets an absolute state, so unlike other commands it is repeated until the
+actuator confirms it. If that fails, a notice under Repairs names the actuator
+and the state it had. Only an abrupt end of Home Assistant (power failure)
+within those seconds cannot be handled.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from time import monotonic
+from typing import Final
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from .api import OpusAuthError, OpusResponseError
+from .const import (
+    CONF_FIND_EXCLUDED,
+    DOMAIN,
+    ISSUE_DATA_CONFIG_ENTRY_ID,
+    KEY_DIMMER,
+    KEY_SWITCH,
+    log_text,
+)
+from .coordinator import SIGNAL_DEVICE_STATE_UPDATE, OpusGreenNetCoordinator
+from .enocean_device import EnOceanDevice
+from .wire import WireFunction
+
+_LOGGER = logging.getLogger(__name__)
+
+# How long the output stays switched over, counted from the acknowledgement.
+BLINK_SECONDS = 2.0
+# Pause after a run, so that the radio stays free for everything else.
+PAUSE_SECONDS = 5.0
+# How long to wait for the actuator's own report after a telegram.
+REPORT_SECONDS = 3.0
+# Longest wait for the radio and the gateway's answer to one request. Another
+# request (a settings read takes up to 45 s) can hold the radio.
+REQUEST_SECONDS = 15.0
+# Pauses before each attempt to restore the previous state.
+RESTORE_DELAYS: tuple[float, ...] = (0.0, 3.0, 10.0, 30.0)
+# The dialog gets an answer after this time; the run itself goes on.
+ANSWER_SECONDS = 45.0
+# Longest delay of an unload or of stopping Home Assistant (which allows 20 s).
+SHUTDOWN_SECONDS = 15.0
+# A dimmer rounds its percentage; this much counts as the same brightness.
+LEVEL_TOLERANCE: Final = 1
+
+# Switches and dimmers. They answer a status query and report their output.
+_SUPPORTED_EEP_PREFIX: Final = "D2-01-"
+# A pilot wire controller sets the mode of an electric heater.
+_PILOT_WIRE_EEP: Final = "D2-01-0C"
+# ``header.code`` for a locked channel (REST API 5.5).
+_CODE_READ_ONLY: Final = 3804
+
+ISSUE_NOT_RESTORED: Final = "actuator_not_restored"
+
+
+class FindResult(StrEnum):
+    """How a run ended; the values are translation keys of the dialog."""
+
+    FOUND = "found"
+    # Nothing was switched.
+    UNSUPPORTED = "find_unsupported"
+    LOCKED = "find_locked"
+    EXCLUDED = "find_excluded"
+    BUSY = "find_busy"
+    UNAVAILABLE = "find_unavailable"
+    STATE_UNKNOWN = "find_state_unknown"
+    STATE_CHANGED = "find_state_changed"
+    NOT_SENT = "find_not_sent"
+    REFUSED = "find_refused"
+    # Switched, or possibly switched.
+    UNCONFIRMED = "find_unconfirmed"
+    RUNNING = "find_running"
+    NOT_RESTORED = "find_not_restored"
+
+
+@dataclass(frozen=True, slots=True)
+class Output:
+    """One output of an actuator."""
+
+    device_id: str
+    channel: int
+
+    @property
+    def key(self) -> str:
+        """Return the value stored for an excluded output."""
+        return f"{self.device_id}_{self.channel}"
+
+
+# On or off for a switch, the percentage for a dimmer.
+type Level = bool | int
+
+
+def supports_finding(device: EnOceanDevice) -> bool:
+    """Return whether the device is a switch, socket or dimmer."""
+    eep = device.primary_eep
+    return (
+        eep is not None
+        and eep.startswith(_SUPPORTED_EEP_PREFIX)
+        and eep != _PILOT_WIRE_EEP
+        and device.entity_type in ("switch", "light")
+    )
+
+
+def _is_locked(device: EnOceanDevice, channel: int) -> bool:
+    """Return whether the actuator is locked, at the gateway or on site.
+
+    Local control is reported per device; a two-channel actuator may report it
+    on either channel.
+    """
+    if device.read_only:
+        return True
+    return any(
+        state.local_control is False
+        for channel_id, state in device.channels.items()
+        if channel_id in (0, channel)
+    )
+
+
+def _opposite(level: Level) -> Level:
+    """Return the state that shows best which actuator it is."""
+    if isinstance(level, bool):
+        return not level
+    return 0 if level > 0 else 100
+
+
+def _same_level(current: Level | None, wanted: Level) -> bool:
+    if current is None or isinstance(wanted, bool) or isinstance(current, bool):
+        return current is wanted
+    # A dimmer that is off must not count as one at 1 %.
+    return (current > 0) == (wanted > 0) and abs(current - wanted) <= LEVEL_TOLERANCE
+
+
+def _refusal(err: HomeAssistantError) -> FindResult | None:
+    """Return the result for a command the gateway certainly did not send."""
+    cause = err.__cause__
+    if isinstance(cause, OpusAuthError):
+        return FindResult.REFUSED
+    if not isinstance(cause, OpusResponseError):
+        return None
+    if cause.gateway_code == _CODE_READ_ONLY:
+        return FindResult.LOCKED
+    if cause.status is not None and 400 <= cause.status < 500:
+        return FindResult.REFUSED
+    return None
+
+
+class ActuatorFinder:
+    """Run at most one search at a time for one gateway."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        coordinator: OpusGreenNetCoordinator,
+    ) -> None:
+        """Initialize without sending anything."""
+        self._hass = hass
+        self._entry = entry
+        self._coordinator = coordinator
+        self._task: asyncio.Task[FindResult] | None = None
+        self._ready_at = 0.0
+        self._closing = asyncio.Event()
+
+    # ── selection ─────────────────────────────────────────────────────────
+
+    @property
+    def excluded(self) -> frozenset[str]:
+        """Return the keys of the outputs the user excluded."""
+        stored = self._entry.options.get(CONF_FIND_EXCLUDED)
+        if not isinstance(stored, list | tuple):
+            return frozenset()
+        return frozenset(key for key in stored if isinstance(key, str))
+
+    def outputs(self) -> dict[str, Output]:
+        """Return every output that could be searched, by its key."""
+        return {
+            output.key: output
+            for device in self._coordinator.devices.values()
+            if supports_finding(device)
+            and not self._coordinator.device_deleted_on_gateway(device.device_id)
+            for output in (
+                Output(device.device_id, channel)
+                for channel in range(device.channel_count)
+            )
+        }
+
+    def available_outputs(self) -> dict[str, Output]:
+        """Return the outputs offered for a search."""
+        return {
+            key: output
+            for key, output in self.outputs().items()
+            if self._obstacle(output) is None
+        }
+
+    def name(self, output: Output) -> str:
+        """Return the name Home Assistant shows, with channel and room."""
+        base = f"{self._coordinator.eag_id}_{output.device_id}"
+        device = self._coordinator.get_device(output.device_id)
+        name = (device.friendly_id if device else "") or output.device_id
+        area = None
+        if (
+            entry := dr.async_get(self._hass).async_get_device_by_identifier(
+                (DOMAIN, base), self._entry.entry_id
+            )
+        ) is not None:
+            name = entry.name_by_user or entry.name or name
+            if entry.area_id is not None:
+                area = ar.async_get(self._hass).async_get_area(entry.area_id)
+        if device is not None and device.channel_count > 1:
+            name = f"{name}, {self._channel_name(device, base, output.channel)}"
+        return name if area is None else f"{name} ({area.name})"
+
+    def _channel_name(self, device: EnOceanDevice, base: str, channel: int) -> str:
+        registry = er.async_get(self._hass)
+        entity_id = registry.async_get_entity_id(
+            device.entity_type or "", DOMAIN, f"{base}_ch{channel}"
+        )
+        entity = registry.async_get(entity_id) if entity_id else None
+        if entity is None:
+            return str(channel)
+        return entity.name or entity.original_name or str(channel)
+
+    def _obstacle(self, output: Output) -> FindResult | None:
+        """Return why the output must not be switched, if so."""
+        device = self._coordinator.get_device(output.device_id)
+        if (
+            device is None
+            or not supports_finding(device)
+            or output.channel >= device.channel_count
+            or self._coordinator.device_deleted_on_gateway(output.device_id)
+        ):
+            return FindResult.UNSUPPORTED
+        if output.key in self.excluded:
+            return FindResult.EXCLUDED
+        if _is_locked(device, output.channel):
+            return FindResult.LOCKED
+        return None
+
+    # ── run ───────────────────────────────────────────────────────────────
+
+    async def async_find(self, output: Output) -> FindResult:
+        """Switch the output over briefly and return how that ended.
+
+        Cancelling the caller does not cancel the run.
+        """
+        if (obstacle := self._obstacle(output)) is not None:
+            return obstacle
+        if self._closing.is_set() or not self._coordinator.available:
+            return FindResult.UNAVAILABLE
+        if (
+            self._task is not None and not self._task.done()
+        ) or monotonic() < self._ready_at:
+            return FindResult.BUSY
+        task = self._hass.async_create_background_task(
+            self._async_run(output), f"{DOMAIN} find actuator"
+        )
+        self._task = task
+        done, _ = await asyncio.wait({task}, timeout=ANSWER_SECONDS)
+        if not done:
+            return FindResult.RUNNING
+        return FindResult.UNAVAILABLE if task.cancelled() else task.result()
+
+    async def async_shutdown(self) -> None:
+        """Accept no more searches and let a running one switch back now."""
+        self._closing.set()
+        task = self._task
+        if task is None or task.done():
+            return
+        await asyncio.wait({task}, timeout=SHUTDOWN_SECONDS)
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task}, timeout=1)
+
+    async def _async_run(self, output: Output) -> FindResult:
+        try:
+            result = await self._async_switch_over_and_back(output)
+        finally:
+            self._ready_at = monotonic() + PAUSE_SECONDS
+        _LOGGER.debug(
+            "Find actuator %s channel %s: %s",
+            log_text(output.device_id),
+            output.channel,
+            result,
+        )
+        return result
+
+    async def _async_switch_over_and_back(self, output: Output) -> FindResult:
+        before = await self._async_read(output)
+        if isinstance(before, FindResult):
+            return before
+        # The answer may have reported a lock.
+        if (obstacle := self._obstacle(output)) is not None:
+            return obstacle
+        device = self._coordinator.devices[output.device_id]
+        other = _opposite(before)
+        # Built now: they must not depend on the device still being known.
+        switch_over = self._coordinator.output_command(
+            output.device_id, output.channel, other
+        )
+        switch_back = self._coordinator.output_command(
+            output.device_id, output.channel, before
+        )
+        name = self.name(output)
+        sent = False
+
+        def still_wanted() -> bool:
+            # Evaluated immediately before sending; the command may have waited
+            # for the radio while somebody used the actuator.
+            nonlocal sent
+            sent = (
+                not self._closing.is_set()
+                and self._obstacle(output) is None
+                and self._level(output) == before
+            )
+            return sent
+
+        field = KEY_DIMMER if device.is_dimmable else KEY_SWITCH
+        revision = self._revision(output, field)
+        restored = False
+        try:
+            try:
+                async with asyncio.timeout(REQUEST_SECONDS):
+                    await self._coordinator.async_send_command(
+                        output.device_id, switch_over, still_needed=still_wanted
+                    )
+            except HomeAssistantError as err:
+                if not sent:
+                    return self._not_sent(output, before)
+                if (refusal := _refusal(err)) is not None:
+                    sent = False
+                    return refusal
+                # Without an answer the actuator may have switched: go on.
+            except TimeoutError:
+                if not sent:
+                    return FindResult.NOT_SENT
+            await self._async_pause(BLINK_SECONDS)
+            # A dimmer may stop at its own upper limit: only on or off counts.
+            level = self._level(output)
+            confirmed = (
+                self._revision(output, field) != revision
+                and level is not None
+                and bool(level) == bool(other)
+            )
+            restored = await self._async_restore(output, field, switch_back, before)
+        finally:
+            if sent and not restored:
+                self._report_not_restored(output, name, before)
+        if not restored:
+            return FindResult.NOT_RESTORED
+        return FindResult.FOUND if confirmed else FindResult.UNCONFIRMED
+
+    def _not_sent(self, output: Output, before: Level) -> FindResult:
+        if (obstacle := self._obstacle(output)) is not None:
+            return obstacle
+        if self._closing.is_set() or not self._coordinator.available:
+            return FindResult.UNAVAILABLE
+        if self._level(output) != before:
+            return FindResult.STATE_CHANGED
+        return FindResult.NOT_SENT
+
+    async def _async_restore(
+        self,
+        output: Output,
+        field: str,
+        command: Sequence[WireFunction],
+        before: Level,
+    ) -> bool:
+        """Restore the previous state until the actuator confirms it."""
+        for delay in RESTORE_DELAYS:
+            await self._async_pause(delay)
+            revision = self._revision(output, field)
+
+            def confirmed(revision: int = revision) -> bool:
+                return self._revision(output, field) != revision and _same_level(
+                    self._level(output), before
+                )
+
+            try:
+                async with asyncio.timeout(REQUEST_SECONDS):
+                    await self._coordinator.async_send_command(
+                        output.device_id, command
+                    )
+            except HomeAssistantError, TimeoutError:
+                if not self._coordinator.available:
+                    continue
+            if await self._async_wait_for(output, confirmed):
+                return True
+            # The report may have been lost: ask once before sending again.
+            level = await self._async_read(output)
+            if not isinstance(level, FindResult) and _same_level(level, before):
+                return True
+        return False
+
+    async def _async_read(self, output: Output) -> Level | FindResult:
+        """Ask the actuator for its state; only a new report counts."""
+        device = self._coordinator.get_device(output.device_id)
+        if device is None:
+            return FindResult.UNSUPPORTED
+        field = KEY_DIMMER if device.is_dimmable else KEY_SWITCH
+        revision = self._revision(output, field)
+        try:
+            async with asyncio.timeout(REQUEST_SECONDS):
+                await self._coordinator.async_query_device_status(
+                    output.device_id, output.channel
+                )
+        except HomeAssistantError as err:
+            if _refusal(err) is FindResult.LOCKED:
+                return FindResult.LOCKED
+            if not self._coordinator.available:
+                return FindResult.UNAVAILABLE
+            return FindResult.STATE_UNKNOWN
+        except TimeoutError:
+            return FindResult.NOT_SENT
+        if not await self._async_wait_for(
+            output, lambda: self._revision(output, field) != revision
+        ):
+            return FindResult.STATE_UNKNOWN
+        level = self._level(output)
+        return FindResult.STATE_UNKNOWN if level is None else level
+
+    # ── helpers ───────────────────────────────────────────────────────────
+
+    def _revision(self, output: Output, field: str) -> int:
+        return self._coordinator.feedback_revision(
+            output.device_id, output.channel, field
+        )
+
+    def _level(self, output: Output) -> Level | None:
+        """Return the state Home Assistant holds for the output."""
+        device = self._coordinator.get_device(output.device_id)
+        channel = device.channels.get(output.channel) if device else None
+        if device is None or channel is None:
+            return None
+        return channel.brightness if device.is_dimmable else channel.is_on
+
+    async def _async_pause(self, seconds: float) -> None:
+        """Wait, but not while the entry is being unloaded."""
+        if seconds <= 0:
+            return
+        try:
+            async with asyncio.timeout(seconds):
+                await self._closing.wait()
+        except TimeoutError:
+            return
+
+    async def _async_wait_for(
+        self, output: Output, condition: Callable[[], bool]
+    ) -> bool:
+        """Wait a moment for a report that fulfils the condition."""
+        updated = asyncio.Event()
+
+        @callback
+        def _on_update(_device: EnOceanDevice) -> None:
+            updated.set()
+
+        disconnect = async_dispatcher_connect(
+            self._hass,
+            f"{SIGNAL_DEVICE_STATE_UPDATE}_{self._coordinator.eag_id}_"
+            f"{output.device_id}",
+            _on_update,
+        )
+        try:
+            async with asyncio.timeout(REPORT_SECONDS):
+                while not condition():
+                    updated.clear()
+                    await updated.wait()
+        except TimeoutError:
+            return False
+        finally:
+            disconnect()
+        return True
+
+    @callback
+    def _report_not_restored(self, output: Output, name: str, before: Level) -> None:
+        """Name the actuator and its previous state under Repairs."""
+        _LOGGER.warning(
+            "OPUS device %s channel %s did not confirm its previous state (%s) "
+            "after the search",
+            log_text(output.device_id),
+            output.channel,
+            before,
+        )
+        if isinstance(before, bool):
+            state = "on" if before else "off"
+        else:
+            state = "dimmed" if before else "off"
+        ir.async_create_issue(
+            self._hass,
+            DOMAIN,
+            f"{ISSUE_NOT_RESTORED}_{self._entry.entry_id}_{output.key}",
+            data={ISSUE_DATA_CONFIG_ENTRY_ID: self._entry.entry_id},
+            is_fixable=True,
+            # Stopping Home Assistant can be the reason, so it survives a start.
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=f"{ISSUE_NOT_RESTORED}_{state}",
+            translation_placeholders={"name": name, "level": str(int(before))},
+        )

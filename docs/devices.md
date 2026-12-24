@@ -14,6 +14,7 @@ profiles see [Supported devices](../README.md#supported-devices).
 - [Sensor values](#sensor-values)
 - [Newly found devices](#newly-found-devices)
 - [Removing or replacing a device](#removing-or-replacing-a-device)
+- [Finding an actuator](#finding-an-actuator)
 - [Actions](#actions)
 
 ## Settings entities by device type
@@ -865,6 +866,40 @@ way; remove the integration entry instead.
 - When replacing a device, first remove the old one in the OPUS app, then
   delete it in Home Assistant. Automations that reference the old entities are
   not migrated.
+
+## Finding an actuator
+
+*Settings → Devices & services → Opus GreenNet Bridge → Find actuator* shows which
+actuator belongs to a name: it is switched over for about two seconds and then
+back. Only administrators can open the dialog, and it asks before every
+switching and names the actuator, because a connected device may not tolerate
+being switched off or on briefly. It was tested with a simulated gateway only,
+**not on hardware**.
+
+- **What can be chosen.** Switches, sockets and dimmers with a D2-01 profile,
+  each channel on its own. Not offered are blinds, heating (including the pilot
+  wire controller D2-01-0C), the gateway profiles A5-38-08 and A5-38-09, and
+  locked actuators: local control reported as off, or listed as read-only by
+  the gateway. *Exclude actuators* in the same dialog keeps single outputs out
+  of the search; this changes nothing else.
+- **The state before.** The actuator is asked for its state first. If it does
+  not answer within a few seconds, nothing is switched, even if Home Assistant
+  shows a state: that state could be outdated. Nothing is switched either if
+  somebody uses the actuator before the command goes out.
+- **Restoring.** A switch gets its on or off state back, a dimmer its
+  brightness (a dimmer that is on is switched off for the search, one that is
+  off to 100 %). Restoring goes on if the dialog is closed, the integration is
+  reloaded or Home Assistant is stopped. Unlike other commands it is repeated,
+  up to three times within about a minute, until the actuator confirms the state. If it
+  does not, a notice under *Settings → System → Repairs* names the actuator and
+  the state it had.
+- **Limits.** A power failure or crash of Home Assistant within these two seconds
+  leaves the actuator switched over. A command from elsewhere within these
+  seconds is overwritten by the restored state. A switch with a timer starts its
+  time again when it is switched back on.
+- **Radio.** One search at a time per gateway, and a pause of five seconds after
+  each. A search normally sends three telegrams: status query, over, back.
+- **Automations** see the switching like any other and can react to it.
 
 ## Actions
 

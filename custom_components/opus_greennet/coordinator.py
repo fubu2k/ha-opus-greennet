@@ -1401,6 +1401,7 @@ class OpusGreenNetCoordinator:
             first_seen=protocol.metadata_text(data.get("firstSeen")),
             last_seen=protocol.metadata_text(data.get("lastSeen")),
             dbm=EnOceanDevice._parse_integer(data.get("dbm")),
+            read_only=data.get("readOnly") is True,
             reman_state=protocol.reman_state(data),
             link_tables=protocol.link_tables(data),
             transmit_modes=protocol.transmit_modes(data),
@@ -2707,8 +2708,8 @@ class OpusGreenNetCoordinator:
 
         ``background`` marks delayed reconciliation queries, which are only
         sent when no user command or interactive query is waiting.
-        ``still_needed`` (background only) is checked right before sending; a
-        superseded check is dropped without being sent.
+        ``still_needed`` is checked right before sending; a superseded request
+        is dropped without being sent.
 
         A deferred command (status 201) gets no estimate and no status
         queries: until the device fetches the telegram, a query would be
@@ -2728,7 +2729,7 @@ class OpusGreenNetCoordinator:
         def snapshot_feedback() -> None:
             # Runs while owning the request slot, immediately before sending.
             # Feedback for an earlier queued command cannot confirm this one.
-            if background and still_needed is not None and not still_needed():
+            if still_needed is not None and not still_needed():
                 raise request_error("request_cancelled", device_id, SUPERSEDED)
             sent_at.append(monotonic())
             if is_query:
@@ -2870,6 +2871,21 @@ class OpusGreenNetCoordinator:
                 }
             )
         return functions
+
+    def output_command(
+        self, device_id: str, channel: int, level: bool | int
+    ) -> list[WireFunction]:
+        """Return the command for one output: on/off, or a dimmer's percentage."""
+        functions: list[WireFunction]
+        if isinstance(level, bool):
+            functions = [{"key": KEY_SWITCH, "value": "on" if level else "off"}]
+        else:
+            functions = self._dim_functions(device_id, level, transition=False)
+        return self._with_channel_if_needed(device_id, functions, channel)
+
+    def feedback_revision(self, device_id: str, channel: int, field: str) -> int:
+        """Return a counter that changes with every device report of a field."""
+        return self._feedback_revisions.get((device_id, channel, field), 0)
 
     async def async_turn_on(
         self,
