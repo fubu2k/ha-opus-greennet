@@ -162,7 +162,8 @@ Rules for writing back:
 
 - Write access to device settings has to be on, and only what the last check
   (at most 15 minutes old) showed is written. Each device is compared once more
-  right before; if anything moved, nothing is written to it.
+  right before; if anything moved, nothing is written to it. A part that no longer
+  answers then is left out.
 - Settings changed in Home Assistant meanwhile wait until the device is done. Links
   are read again right before they are sent; if a button was linked in between, they
   are not sent.
@@ -171,6 +172,8 @@ Rules for writing back:
   remembers what is open for each backup, also after a restart. Once the device
   answers again, open the backup and press **Check what is open**. Only the device ID,
   the gateway entry and the open parts are kept in Home Assistant, no saved values.
+  A check alone is enough to note a part as open. If the gateway itself fails or
+  refuses access, that is an error and nothing is written to the device.
 - Every request is sent once and read back. What did not arrive is reported.
   After writing links, the whole list is compared: a link that is missing, new or
   there twice is reported as well. So is a name, a room or a setting that is

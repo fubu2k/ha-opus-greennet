@@ -16,6 +16,8 @@ from ..api import (
     OpusNotReadyError,
     OpusPermissionError,
     OpusRateLimitedError,
+    OpusResponseError,
+    OpusSetupRequiredError,
     OpusTokenExpiredError,
 )
 from ..const import DOMAIN
@@ -23,6 +25,9 @@ from ..coordinator import OpusGreenNetCoordinator
 from .texts import LANGUAGE, tr
 
 _LOGGER = logging.getLogger(__name__)
+
+# The gateway user, not the device.
+REFUSED = (401, 403)
 
 
 async def async_error_text(
@@ -70,3 +75,44 @@ async def async_error_text(
     elif isinstance(err, OpusApiError):
         text = tr("The gateway answered with an error: {text}", text=text)
     return coordinator.mask_gateway_identifiers(text)
+
+
+def no_answer(err: Exception) -> bool:
+    """Tell a request without any answer from one the gateway refused."""
+    cause = err if isinstance(err, OpusApiError) else err.__cause__
+    return isinstance(cause, OpusConnectionError)
+
+
+def left_unanswered(err: Exception) -> bool:
+    """Tell a read the gateway never answered from one it turned down at once.
+
+    An expired token, a login that has to wait and a gateway that is starting
+    are answers. They say nothing about the device that was asked.
+    """
+    cause = err if isinstance(err, OpusApiError) else err.__cause__
+    return no_answer(err) and not isinstance(
+        cause, (OpusTokenExpiredError, OpusRateLimitedError, OpusNotReadyError)
+    )
+
+
+async def async_only_device_failed(
+    coordinator: OpusGreenNetCoordinator, err: Exception
+) -> bool:
+    """Tell a device out of radio range from trouble with the gateway itself.
+
+    Waiting helps with the first only.
+    """
+    if not coordinator.available:
+        return False
+    cause = err if isinstance(err, OpusApiError) else err.__cause__
+    if isinstance(cause, OpusResponseError):
+        refused = isinstance(cause, OpusSetupRequiredError) or cause.status in REFUSED
+        return not refused
+    if not left_unanswered(err):
+        return False
+    # No answer in time can be both: ask the gateway itself.
+    try:
+        await coordinator.client.async_get("/system/info")
+    except OpusApiError as answer:
+        return not isinstance(answer, OpusConnectionError)
+    return True

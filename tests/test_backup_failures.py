@@ -623,10 +623,10 @@ def test_an_answer_that_turns_a_read_down_is_not_a_silent_device(
     error: Exception, unanswered: bool
 ) -> None:
     """Else an expired login would have the device left alone for the backup."""
-    assert manager._left_unanswered(error) is unanswered
+    assert errors.left_unanswered(error) is unanswered
     wrapped = RuntimeError("odd")
     wrapped.__cause__ = error
-    assert manager._left_unanswered(wrapped) is unanswered
+    assert errors.left_unanswered(wrapped) is unanswered
 
 
 class _Everything(set[str]):
@@ -1245,6 +1245,7 @@ async def test_what_a_device_does_not_answer_stays_open() -> None:
     """Settings and links on their own; the name is known without the radio."""
     down = OpusConnectionError("down")
     coordinator = _coordinator(read_and_show_settings=down, get_device_link_tables=down)
+    coordinator.available, coordinator.client = True, AsyncMock()
     links = {"inbound": [LINK], "outbound": []}
     saved = _saved(name="Saved", parameters={"timer": 5}, links=links)
     plan = await gateway_restore.async_plan(coordinator, saved, PRESENT)

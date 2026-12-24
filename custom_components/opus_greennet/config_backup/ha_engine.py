@@ -34,7 +34,7 @@ from urllib.parse import quote
 
 from homeassistant.util import slugify
 
-from .texts import tr
+from .texts import tr, when_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -254,6 +254,27 @@ def category_payload(scope: str, category: dict[str, Any]) -> dict[str, Any]:
 
 
 KEEP = object()
+
+
+def area_names(backup: dict[str, Any]) -> dict[str, str]:
+    """Return the names of the saved areas by ID."""
+    return {
+        area["area_id"]: area["name"]
+        for area in backup.get("areas") or []
+        if area.get("area_id") and area.get("name")
+    }
+
+
+def device_title(device: dict[str, Any], areas: dict[str, str]) -> str:
+    """Name a saved device with its room."""
+    name = device.get("name_by_user") or device.get("name") or device.get("id") or "?"
+    area = areas.get(device.get("area_id") or "")
+    return f"{name} ({area})" if area else str(name)
+
+
+def _short_id(prefix: Any) -> str:
+    """Return the end of a gateway ID: the whole one is the factory password."""
+    return f"…{str(prefix)[-4:]}" if prefix else "?"
 
 
 def custom_title(gateway: dict[str, Any]) -> str | None:
@@ -2520,6 +2541,7 @@ class Restorer:
                 )
         await self.restore_gateway_settings(gateways, match)
 
+        areas = area_names(self.backup)
         missing_devices = 0
         for saved in self.backup["devices"]:
             owner = match.owners.get(saved["id"])
@@ -2541,7 +2563,7 @@ class Restorer:
                     tr(
                         "Device '{name_by_user}' is missing on the gateway "
                         "(not learned in?).",
-                        name_by_user=saved.get("name_by_user") or saved.get("name"),
+                        name_by_user=device_title(saved, areas),
                     )
                 )
                 continue
@@ -2572,7 +2594,7 @@ class Restorer:
                     self.differs(
                         tr(
                             "Device '{name}'",
-                            name=saved.get("name_by_user") or saved.get("name"),
+                            name=device_title(saved, areas),
                         )
                     )
             if changes:
@@ -2580,7 +2602,7 @@ class Restorer:
                     tr("Devices adjusted"),
                     tr(
                         "adjust device '{name_by_user}': {names}",
-                        name_by_user=saved.get("name_by_user") or saved.get("name"),
+                        name_by_user=device_title(saved, areas),
                         names=", ".join(sorted(changes)),
                     ),
                     "config/device_registry/update",
@@ -4391,8 +4413,8 @@ class Restorer:
         say(
             tr(
                 "Backup of {created_at} (HA {ha_version}), target HA {ha_version_2}",
-                created_at=self.backup.get("created_at"),
-                ha_version=self.backup.get("ha_version"),
+                created_at=when_text(self.backup.get("created_at")),
+                ha_version=self.backup.get("ha_version") or tr("unknown"),
                 ha_version_2=self.client.ha_version,
             )
         )
@@ -4716,8 +4738,8 @@ class Comparison:
                     "Gateways",
                     tr(
                         "~ Gateway replaced: {prefix} -> {prefix_2}",
-                        prefix=saved.get("prefix"),
-                        prefix_2=match.get("prefix"),
+                        prefix=_short_id(saved.get("prefix")),
+                        prefix_2=_short_id(match.get("prefix")),
                     ),
                 )
             if match is None:
@@ -4751,7 +4773,7 @@ class Comparison:
         }
         seen: set[str] = set()
         for saved in self.old.get("devices", []):
-            label = saved.get("name_by_user") or saved.get("name") or saved["id"]
+            label = device_title(saved, self._old_area)
             owner = self._match.owners.get(saved["id"])
             match = next(
                 (
@@ -4962,8 +4984,8 @@ async def compare_backup(
     say(
         tr(
             "Backup of {created_at} (HA {ha_version}) against now (HA {ha_version_2})",
-            created_at=saved.get("created_at"),
-            ha_version=saved.get("ha_version"),
+            created_at=when_text(saved.get("created_at")),
+            ha_version=saved.get("ha_version") or tr("unknown"),
             ha_version_2=client.ha_version,
         )
     )

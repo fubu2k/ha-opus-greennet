@@ -31,16 +31,13 @@ from ..api import (
     REQUEST_TIMEOUT,
     OpusApiError,
     OpusConnectionError,
-    OpusNotReadyError,
-    OpusRateLimitedError,
-    OpusTokenExpiredError,
 )
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine
 from .client import InternalClient
-from .errors import async_error_text
+from .errors import async_error_text, left_unanswered, no_answer
 from .open_parts import OpenParts
 from .saved_device import (
     SavedDevice,
@@ -113,24 +110,6 @@ class JobError(Exception):
     """A job cannot start or finish; the text is meant for the user."""
 
 
-def _no_answer(err: Exception) -> bool:
-    """Tell a request without any answer from one the gateway refused."""
-    cause = err if isinstance(err, OpusApiError) else err.__cause__
-    return isinstance(cause, OpusConnectionError)
-
-
-def _left_unanswered(err: Exception) -> bool:
-    """Tell a read the gateway never answered from one it turned down at once.
-
-    An expired token, a login that has to wait and a gateway that is starting
-    are answers. They say nothing about the device that was asked.
-    """
-    cause = err if isinstance(err, OpusApiError) else err.__cause__
-    return _no_answer(err) and not isinstance(
-        cause, (OpusTokenExpiredError, OpusRateLimitedError, OpusNotReadyError)
-    )
-
-
 class _GatewayReader:
     """Reads the gateway through the integration's own connection.
 
@@ -162,7 +141,7 @@ class _GatewayReader:
             text = await async_error_text(self._hass, self._coordinator, err)
             if await self._offline(err):
                 raise gateway_engine.GatewayOfflineError(text) from err
-            if _left_unanswered(err):
+            if left_unanswered(err):
                 raise gateway_engine.GatewayNoAnswerError(text) from err
             raise gateway_engine.GatewayError(text) from err
 
@@ -172,7 +151,7 @@ class _GatewayReader:
         if not coordinator.available or coordinator.outages != self._outages:
             # Also if it is back already: it has restarted meanwhile.
             return True
-        if not _no_answer(err):
+        if not no_answer(err):
             return False
         # No answer in time can also be the device: ask the gateway itself.
         try:
@@ -687,7 +666,9 @@ class BackupManager:
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
                     say(tr("  missing on the gateway: learn it in first"))
-                    await self.open_parts.async_clear(backup_id, device.device_id)
+                    await self.open_parts.async_set(
+                        backup_id, entry_id, device.device_id, ()
+                    )
                     continue
                 plan = await gateway_restore.async_plan(
                     coordinator, device, now, label=label, labels=labels
@@ -763,13 +744,12 @@ class BackupManager:
                 # Settings that are changed in Home Assistant wait until this
                 # device is written and read back.
                 async with coordinator.setting_lock(plan.device_id):
-                    result, left = await self._async_restore_device(
+                    result, left, unsure = await self._async_restore_device(
                         coordinator, device, plan, lambda line: say(mask(line))
                     )
-                if left or not result["errors"]:
-                    await self.open_parts.async_set(
-                        backup_id, entry_id, device.device_id, left
-                    )
+                await self.open_parts.async_written(
+                    backup_id, entry_id, device.device_id, left, unsure
+                )
                 results.append(_masked(result, mask))
             return {"devices": results, "missing": missing}
 
@@ -781,10 +761,11 @@ class BackupManager:
         device: SavedDevice,
         plan: gateway_restore.DevicePlan,
         say: Say,
-    ) -> tuple[dict[str, Any], list[str]]:
+    ) -> tuple[dict[str, Any], set[str], set[str]]:
         """Compare one device again, write it and read it back.
 
-        Returns what the page shows and the parts that are still open.
+        Returns what the page shows, the parts that are still open and those
+        that are not known to be done.
         """
         result = plan.as_dict()
         now = await self._async_replan(coordinator, device, plan, skip=plan.open)
@@ -797,13 +778,12 @@ class BackupManager:
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
                 say(f"  {line}")
-            return result, []
-        result["open"] = list(now.open.values())
+            return result, set(now.open), {"settings", "links"}
         if not shown.changes:
-            result["changes"] = []
+            result["changes"], result["open"] = [], list(now.open.values())
             for line in _open_lines(now):
                 say(f"  {line}")
-            return result, list(now.open)
+            return result, set(now.open), set()
         errors = await gateway_restore.async_apply(coordinator, now, say)
         after = await self._async_replan(
             coordinator, device, plan, now.parameters, skip=now.open
@@ -811,11 +791,19 @@ class BackupManager:
         # Written, but it could not be read back.
         unread = after.open.keys() - now.open.keys()
         unread &= {gateway_restore.part_of(key) for key in now.changes}
-        left = [*now.open, *sorted(unread)]
+        if "links" in unread and not now.links_sent:
+            unread.remove("links")
+            now.open["links"] = after.open["links"]
+            now.changes = now.without(["links"]).changes
+        # The links can have fallen silent right before they were sent.
+        result["open"] = list(now.open.values())
+        left = now.open.keys() | unread
+        unsure = {gateway_restore.part_of(key) for key in now.changes}
         if after.errors:
             # Sent is not the same as arrived: claim nothing.
             result["changes"] = []
-            errors.extend(after.errors)
+            nothing = tr("Nothing is written to this device. Please check again.")
+            errors.extend(line for line in after.errors if line != nothing)
             errors.append(
                 tr(
                     "The device could not be read afterwards. Possibly only a "
@@ -828,11 +816,17 @@ class BackupManager:
             wrong = after.changes | {
                 key: line for key, line in after.manual.items() if key in now.changes
             }
+            unsure = {gateway_restore.part_of(key) for key in wrong}
             errors.extend(
                 tr("Not accepted: {c}", c=line)
                 for key, line in wrong.items()
                 # What was not sent is not refused either: see side_effects.
-                if key in now.changes or key not in now.present
+                if (key in now.changes or key not in now.present)
+                and (
+                    now.links_sent
+                    or now.tables is None
+                    or gateway_restore.part_of(key) != "links"
+                )
             )
             errors.extend(gateway_restore.unexpected_links(now, after))
             errors.extend(gateway_restore.side_effects(now, after))
@@ -850,9 +844,9 @@ class BackupManager:
             say(f"  {line}")
         for line in _open_lines(now):
             say(f"  {line}")
-        if not errors:
+        if result["changes"] and not errors:
             say(tr("  read back and confirmed"))
-        return result, left
+        return result, left, unsure
 
     async def _async_gateway_call[T](
         self, coordinator: OpusGreenNetCoordinator, call: Awaitable[T]
