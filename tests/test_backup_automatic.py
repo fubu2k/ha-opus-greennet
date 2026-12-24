@@ -228,6 +228,15 @@ def test_a_silent_device_with_older_values_is_no_change() -> None:
     assert merge(silent, fingerprint(_backup(changed), {})).changed == ["Light 1"]
 
 
+def test_a_gateway_clock_that_was_wrong_once() -> None:
+    """A time in the future does not hide what is changed later."""
+    before = fingerprint(_backup(_actuator(time="2030-01-01T04:10:00.000+0100")), {})
+    now = _actuator(time=NEXT_NIGHT)
+    _set(now, "timer", 9)
+    later_on = _backup(now, created="2026-12-25T04:30:00+00:00")
+    assert merge(before, fingerprint(later_on, {})).changed == ["Light 1"]
+
+
 def test_the_fingerprint_holds_no_key_and_no_gateway_id() -> None:
     """It is stored without encryption."""
     device = _actuator(security={"key": "DEADBEEF"})
@@ -512,6 +521,117 @@ async def test_an_incomplete_backup_is_the_last_resort(
     gateway.status["/devices"] = 500
     await _night(ready)
     later.assert_not_called()
+
+
+async def test_a_complete_backup_follows_an_incomplete_one(
+    hass: HomeAssistant, gateway: FakeGateway, ready: BackupManager, later: Any
+) -> None:
+    """The notice stays until then, and no complete backup makes room for it."""
+    auto = ready.automatic
+    await auto.async_set(True, at="05:30", keep_last=1, keep_months=0)
+    complete = (await auto.async_info())["last"]["results"][0]["backup_id"]
+    issues = ir.async_get(hass)
+    gateway.devices[0]["location"] = "Kitchen"
+    gateway.status["/devices/states"] = 500
+    first = (await _night(ready, automatic.ATTEMPTS))["backup_id"]
+    assert ready.store.exists(complete)
+
+    # Still incomplete, and nothing else is different: no further one.
+    assert "incomplete" in (await _night(ready))["error"]
+    result = await _night(ready, automatic.ATTEMPTS)
+    assert (result["outcome"], result["incomplete"]) == ("unchanged", True)
+    assert issues.async_get_issue(DOMAIN, automatic.ISSUE_FAILED)
+    # Incomplete ones only take the place of each other.
+    gateway.devices[0]["location"] = "Bath"
+    second = (await _night(ready, automatic.ATTEMPTS))["backup_id"]
+    assert not ready.store.exists(first)
+    assert ready.store.exists(complete)
+    assert await auto.async_preview(keep_last=1, keep_months=0) == [complete]
+
+    gateway.status.clear()
+    result = await _night(ready)
+    assert (result["outcome"], result["incomplete"]) == ("saved", False)
+    assert "the last one was incomplete" in ready.job["lines"][0]
+    assert not issues.async_get_issue(DOMAIN, automatic.ISSUE_FAILED)
+    assert not ready.store.exists(complete)
+    assert ready.store.exists(second)
+    assert (await _night(ready))["outcome"] == "unchanged"
+
+
+async def test_an_incomplete_backup_by_hand_is_followed_too(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """It is the last one, but not good enough."""
+    await ready.automatic.async_set(True, **KEEP)
+    entry_id = ready.gateways()[0]["entry_id"]
+    gateway.status["/devices/states"] = 500
+    ready.async_gateway_create(entry_id, await ready.async_backup_key(), radio=False)
+    assert (await _finish(ready))["result"]["outcome"] == "incomplete"
+    gateway.status.clear()
+    assert (await _night(ready))["outcome"] == "saved"
+    assert (await _night(ready))["outcome"] == "unchanged"
+
+
+async def test_what_only_a_lost_backup_held_is_saved_again(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """The settings are missing in the first backup with the new password."""
+    await ready.automatic.async_set(True, **KEEP)
+    await ready.async_key_set("noch-ein-kennwort", replace=True)
+    settings = gateway.devices[0].pop("configuration")
+    assert (await _night(ready))["outcome"] == "saved"
+    gateway.devices[0]["configuration"] = settings
+    assert (await _night(ready))["changed"] == ["Light 1"]
+
+
+async def test_half_an_emoji_in_a_name_harms_nothing(
+    hass: HomeAssistant, gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """The page gets its answer and the file is written."""
+    await ready.automatic.async_set(True, **KEEP)
+    gateway.devices[1] = _actuator("0511A003") | {"friendlyId": "Lamp \ud83d"}
+    assert (await _night(ready))["new"] == ["Lamp ?"]
+    json.dumps(await ready.async_info(), ensure_ascii=False).encode()
+    again = BackupManager(hass)
+    assert (await _night(again))["outcome"] == "unchanged"
+
+
+async def test_new_numbers_keep_a_pending_attempt(
+    gateway: FakeGateway, ready: BackupManager, later: Any
+) -> None:
+    """Switching off drops it."""
+    await ready.automatic.async_set(True, **KEEP)
+    gateway.status["/devices"] = 500
+    await _night(ready)
+    cancel = later.return_value
+    await ready.automatic.async_set(True, **{**KEEP, "keep_last": 3})
+    cancel.assert_not_called()
+    await ready.automatic.async_set(False, **KEEP)
+    cancel.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("now", "then"), [("03:20", "03:50"), ("03:40", "05:00"), ("04:45", "05:15")]
+)
+def test_no_attempt_in_the_busy_hour(now: str, then: str) -> None:
+    """The gateway restarts between 4 and 5 o'clock."""
+    start = datetime.fromisoformat(f"2026-12-24T{now}").replace(
+        tzinfo=dt_util.get_default_time_zone()
+    )
+    with patch.object(dt_util, "utcnow", return_value=dt_util.as_utc(start)):
+        end = start + timedelta(seconds=automatic.retry_delay())
+    assert end.strftime("%H:%M") == then
+
+
+async def test_a_firmware_that_was_not_known_at_first(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """It is remembered once it is known, so the next update counts."""
+    gateway.system_info = {}
+    await ready.automatic.async_set(True, **KEEP)
+    for version, outcome in (("1.21.30", "unchanged"), ("2.1.2", "saved")):
+        gateway.system_info = {"version": f"OPUS v{version}_2025-07-31"}
+        assert (await _night(ready))["outcome"] == outcome
 
 
 async def test_other_failures_are_named(

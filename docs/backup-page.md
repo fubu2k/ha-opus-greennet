@@ -106,13 +106,16 @@ back up by hand, best with **Thorough backup**: before an update of the gateway 
 Home Assistant, and before you delete a device or learn one in.
 
 **If it does not work,** for example because the gateway is off or another job is running,
-it tries again after 30 minutes, four times in all. After that a notice appears under
-Repairs, also if the backup stayed incomplete. It goes as soon as it works again. The
+it tries again after 30 minutes, four times in all, but not between 4 and 5 o'clock.
+After that a notice appears under Repairs, also if the backup stayed incomplete. In that
+case the page tries again every night until there is a complete one, even if nothing else
+is changed. The notice goes as soon as it works again. The
 gateway card shows the last look with its result and when the next one is due.
 
 **Tidying up.** The last 10 automatic backups stay, and the latest one of each month back
 to six months ago. Both numbers are adjustable, and the page names what would be deleted
-before you save them. Old ones are deleted only after a new backup was stored completely.
+before you save them. Old ones are deleted only after a new backup was stored
+completely. Incomplete backups are counted apart, so they never replace a complete one.
 Each deletion is in the log of the backup and in the log of Home Assistant. Backups
 you made or uploaded, those from before writing and those with something still open are
 never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After

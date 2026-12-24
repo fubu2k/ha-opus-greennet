@@ -59,6 +59,7 @@ const GERMAN = {
   "Last look {when}: {result}": "Letzter Blick {when}: {result}",
   "nothing changed": "nichts geändert",
   "backed up": "gesichert",
+  "nothing changed, the last backup is still incomplete": "nichts geändert, die letzte Sicherung ist weiter unvollständig",
   "backed up, incomplete": "gesichert, aber unvollständig",
   "failed: {error}": "fehlgeschlagen: {error}",
   "new: {names}": "neu: {names}",
@@ -1351,7 +1352,7 @@ class OpusBackupPanel extends HTMLElement {
 
   /** What the last look at a gateway found, in a few words. */
   _looked(result) {
-    if (result.outcome === "unchanged") return t("nothing changed");
+    if (result.outcome === "unchanged") return t(result.incomplete ? "nothing changed, the last backup is still incomplete" : "nothing changed");
     if (result.outcome === "failed") return t("failed: {error}", { error: result.error });
     const names = (list) => [...list.slice(0, 3), list.length > 3 && t("{number} more", { number: list.length - 3 })]
       .filter(Boolean).join(", ");

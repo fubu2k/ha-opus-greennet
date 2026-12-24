@@ -46,7 +46,13 @@ from .emergency_sheet import (
     gateway_secrets,
     masked_texts,
 )
-from .errors import JobError, async_error_text, left_unanswered, no_answer
+from .errors import (
+    JobError,
+    async_error_text,
+    left_unanswered,
+    no_answer,
+    sendable,
+)
 from .fingerprint import Fingerprint
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
@@ -244,16 +250,6 @@ def _load_blueprint(text: str) -> Any:
         return data
 
 
-def _sendable[T](value: T) -> T:
-    """Replace half of an emoji, which a cut-off name can end with.
-
-    Home Assistant cannot send it, and the page would not hear of the job again.
-    """
-    text = json.dumps(value, ensure_ascii=False).encode(errors="replace")
-    sendable: T = json.loads(text)
-    return sendable
-
-
 def _masked(result: dict[str, Any], mask: Callable[[str], str]) -> dict[str, Any]:
     """Hide the gateways' IDs in all that the page shows."""
     shown: dict[str, Any] = json.loads(mask(json.dumps(result, ensure_ascii=False)))
@@ -417,11 +413,11 @@ class BackupManager:
         def say(text: str) -> None:
             lines: list[str] = job["lines"]
             if len(lines) < MAX_LINES:
-                lines.extend(_sendable(text).split("\n"))
+                lines.extend(sendable(text).split("\n"))
             self._notify_soon()
 
         try:
-            job["result"] = _sendable(await work(say))
+            job["result"] = sendable(await work(say))
             job["state"] = "done"
         except (
             JobError,
@@ -430,7 +426,7 @@ class BackupManager:
             gateway_engine.GatewayError,
             gateway_engine.GatewayOfflineError,
         ) as err:
-            job["error"] = _sendable(str(err))
+            job["error"] = sendable(str(err))
             job["state"] = "failed"
         except Exception:
             _LOGGER.exception("Backup job %s failed", job["kind"])
@@ -875,7 +871,11 @@ class BackupManager:
             result = await self._async_store_gateway(say, backup, places, password)
             if isinstance(password, SealingKey) and not result["partial"]:
                 await self.automatic.async_made_by_hand(
-                    entry_id, result["backup_id"], backup, places
+                    entry_id,
+                    result["backup_id"],
+                    backup,
+                    places,
+                    incomplete=result["outcome"] == "incomplete",
                 )
             return result
 
@@ -947,7 +947,11 @@ class BackupManager:
                 say, backup, places, key, AUTOMATIC
             )
             await self.automatic.async_made(
-                entry_id, result["backup_id"], now, automatic=True
+                entry_id,
+                result["backup_id"],
+                now,
+                automatic=True,
+                incomplete=result["outcome"] == "incomplete",
             )
             for old in await self.automatic.async_tidy_up(entry_id):
                 say(tr("Old automatic backup removed: {name}", name=old))

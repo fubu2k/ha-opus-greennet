@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from .errors import sendable
 from .gateway_engine import Places, as_object, as_objects, firmware
 from .gateway_history import DeviceState, created_at, device_states, link_identity
 from .saved_device import READ_ONLY_PARAMETERS, SIDES, link_parameters
@@ -86,7 +87,8 @@ def _times(state: DeviceState, created: datetime | None) -> dict[str, str]:
     """Return how old each part is, as far as the gateway tells.
 
     For links and the repeater mode it often does not. It reads them together with
-    the settings, so their time is the best hint.
+    the settings, so their time is the best hint. Nothing is newer than the backup:
+    with a gateway clock that was wrong once, all later values would look old.
     """
     settings = state.origin.get("settings")
     hint = settings.time if settings else None
@@ -94,7 +96,7 @@ def _times(state: DeviceState, created: datetime | None) -> dict[str, str]:
     for part, origin in state.origin.items():
         time = origin.time or (created if origin.read else hint)
         if time is not None:
-            times[part] = time.isoformat()
+            times[part] = (min(time, created) if created else time).isoformat()
     return times
 
 
@@ -121,7 +123,7 @@ def _device(
         parts["repeater"] = {"": _hash(state.repeater)}
     name, _ = places.get(state.device_id, (None, None))
     return {
-        "name": state.name or name or state.device_id,
+        "name": sendable(state.name or name or state.device_id),
         "parts": parts,
         "times": _times(state, created),
         # Listed without a usable value, which is not the same as gone.

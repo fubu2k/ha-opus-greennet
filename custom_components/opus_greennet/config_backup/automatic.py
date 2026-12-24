@@ -25,7 +25,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
-from .errors import JobError
+from .errors import JobError, sendable
 from .fingerprint import Changes, Fingerprint, fingerprint, merge
 from .gateway_engine import GatewayError, GatewayOfflineError, Places, report
 from .store import AUTOMATIC, BackupFileError, made_at
@@ -64,7 +64,9 @@ def expendable(
     The ``last`` ones stay, and the latest one of each month back to ``last_months``
     months ago.
     """
-    newest = sorted(backups, key=lambda key: backups[key], reverse=True)
+    # Of two from the same second, the one added last is the later one.
+    latest_first = list(backups)[::-1]
+    newest = sorted(latest_first, key=lambda key: backups[key], reverse=True)
     kept = set(newest[:last])
     months: set[int] = set()
     for backup_id in newest:
@@ -75,10 +77,21 @@ def expendable(
     return [backup_id for backup_id in newest if backup_id not in kept]
 
 
+def retry_delay() -> float:
+    """Return the seconds until the next attempt, which is not in the busy hour."""
+    now = dt_util.utcnow()
+    then = dt_util.as_local(now + timedelta(seconds=RETRY_SECONDS))
+    if then.hour == BUSY_HOUR:
+        then = then.replace(hour=BUSY_HOUR + 1, minute=0, second=0, microsecond=0)
+    return (then - now).total_seconds()
+
+
 def reason_lines(changes: Changes | None) -> list[str]:
     """Say for the log why there is a backup."""
     if changes is None:
         return [tr("Automatic backup: there is none yet to compare with.")]
+    if not changes:
+        return [tr("Automatic backup, because the last one was incomplete.")]
     lines = [tr("Automatic backup, because something was changed:")]
     if changes.firmware:
         old, new = changes.firmware
@@ -161,7 +174,9 @@ class AutomaticBackup:
 
     @callback
     def _schedule(self, at: str) -> None:
-        self.async_stop()
+        # An attempt that is still to come stays: it belongs to the last night.
+        if self._stop_timer is not None:
+            self._stop_timer()
         look = time.fromisoformat(at)
 
         @callback
@@ -209,29 +224,54 @@ class AutomaticBackup:
         if first:
             await self._async_run(self._entries(), final=True)
 
+    def _usable(self, known: Mapping[str, Any]) -> bool:
+        """Return whether the last backup is still there and can be opened."""
+        backup_id = known.get("backup_id")
+        return isinstance(backup_id, str) and self._manager.store.exists(backup_id)
+
     async def async_made(
-        self, entry_id: str, backup_id: str, now: Fingerprint, *, automatic: bool = True
+        self,
+        entry_id: str,
+        backup_id: str,
+        now: Fingerprint,
+        *,
+        automatic: bool,
+        incomplete: bool,
     ) -> None:
-        """Remember what a complete backup held."""
+        """Remember what a backup held."""
         data = await self._async_load()
         known = data["gateways"].get(entry_id) or {"made": []}
-        merge(known.get("fingerprint"), now)
+        # What only a lost backup held is in none any more.
+        if await self._manager.async_executor(self._usable, known):
+            merge(known["fingerprint"], now)
         data["gateways"][entry_id] = {
             "backup_id": backup_id,
             "fingerprint": now,
+            "incomplete": [
+                *known.get("incomplete", []),
+                *([backup_id] if incomplete else []),
+            ],
             "made": [*known["made"], *([backup_id] if automatic else [])],
         }
         await self._store.async_save(data)
 
     async def async_made_by_hand(
-        self, entry_id: str, backup_id: str, backup: dict[str, Any], places: Places
+        self,
+        entry_id: str,
+        backup_id: str,
+        backup: dict[str, Any],
+        places: Places,
+        *,
+        incomplete: bool,
     ) -> None:
         """Count a backup of the user as the last one, if this is switched on."""
         if not (await self._async_load())["enabled"]:
             return
         try:
             now = await self._manager.async_executor(fingerprint, backup, places)
-            await self.async_made(entry_id, backup_id, now, automatic=False)
+            await self.async_made(
+                entry_id, backup_id, now, automatic=False, incomplete=incomplete
+            )
         except Exception:
             # The backup itself is stored. At worst there is one more at night.
             _LOGGER.exception("The backup cannot be compared with later ones")
@@ -277,7 +317,7 @@ class AutomaticBackup:
                 self._stop_retry = None
                 self._run_soon(failed, attempt + 1)
 
-            self._stop_retry = async_call_later(self._hass, RETRY_SECONDS, again)
+            self._stop_retry = async_call_later(self._hass, retry_delay(), again)
         else:
             ir.async_create_issue(
                 self._hass,
@@ -314,7 +354,7 @@ class AutomaticBackup:
                     OSError,
                 ) as err:
                     failed.append(entry_id)
-                    result |= {"outcome": "failed", "error": str(err)}
+                    result |= {"outcome": "failed", "error": sendable(str(err))}
                     _LOGGER.warning("The automatic gateway backup failed: %s", err)
                 except Exception:
                     failed.append(entry_id)
@@ -347,7 +387,8 @@ class AutomaticBackup:
         backup, places = await manager.async_read_stored(entry_id)
         if backup["interrupted"] is not None:
             raise JobError(backup["interrupted"])
-        known = (await self._async_load())["gateways"].get(entry_id) or {}
+        data = await self._async_load()
+        known = data["gateways"].get(entry_id) or {}
         before = known.get("fingerprint")
         if not backup["devices"] and before and before["devices"]:
             # Reset, or not ready yet. Either way there is nothing worth saving.
@@ -355,19 +396,27 @@ class AutomaticBackup:
 
         def compare() -> tuple[Fingerprint, Changes | None]:
             now = fingerprint(backup, places)
-            backup_id = known.get("backup_id")
-            if before is None or not backup_id or not manager.store.exists(backup_id):
+            if before is None or not self._usable(known):
                 return now, None
             return now, merge(before, now)
 
         now, changes = await manager.async_executor(compare)
-        if changes is not None and not changes:
+        # Another one follows an incomplete backup until there is a complete one.
+        due = known.get("backup_id") in known.get("incomplete", [])
+        unchanged = changes is not None and not changes
+        if unchanged and before and before["firmware"] != now["firmware"]:
+            # Only known since now. The next one is to be compared with it.
+            before["firmware"] = now["firmware"]
+            await self._store.async_save(data)
+        if unchanged and not due:
             return {"outcome": "unchanged"}
         outcome, text = report(backup, places)
         if incomplete := outcome == "incomplete":
             # Better than nothing, but only if it does not get any better.
             if not final:
                 raise JobError(text)
+            if unchanged:
+                return {"outcome": "unchanged", "incomplete": True}
             _LOGGER.warning("The automatic gateway backup is incomplete: %s", text)
         backup_id = await manager.async_store_automatic(
             entry_id, backup, places, now, reason_lines(changes)
@@ -387,7 +436,10 @@ class AutomaticBackup:
         """Return which backups of this gateway are too many.
 
         Only what is noted here as made automatically, and is named like that. With
-        ``before``, as if one more were made right now.
+        ``before``, as if one more complete one were made right now.
+
+        Complete and incomplete ones are counted apart, and only those like the last
+        one can go: an incomplete backup never takes the place of a complete one.
         """
         data = await self._async_load()
         known = data["gateways"].get(entry_id) or {"made": []}
@@ -395,12 +447,16 @@ class AutomaticBackup:
         # Something of these is still to be written back.
         waiting = await self._manager.open_parts.async_all(known["made"])
         now = dt_util.now().replace(tzinfo=None)
+        partial = known.get("incomplete", [])
+        wanted = not before and known["backup_id"] in partial
 
         def find() -> list[str]:
             backups = {
                 backup_id: made_at(backup_id)
                 for backup_id in known["made"]
-                if AUTOMATIC in backup_id and store.exists(backup_id)
+                if AUTOMATIC in backup_id
+                and (backup_id in partial) == wanted
+                and store.exists(backup_id)
             }
             if before:
                 backups[""] = now
@@ -431,7 +487,7 @@ class AutomaticBackup:
         known = data["gateways"][entry_id]
         store = self._manager.store
 
-        def remove() -> tuple[list[str], list[str]]:
+        def remove() -> tuple[list[str], list[str], list[str]]:
             removed = []
             for backup_id in gone:
                 try:
@@ -442,8 +498,16 @@ class AutomaticBackup:
                 else:
                     _LOGGER.info("Old automatic backup removed: %s", backup_id)
                     removed.append(backup_id)
-            return [b for b in known["made"] if store.exists(b)], removed
+            made, partial = (
+                [b for b in known[key] if store.exists(b)]
+                for key in ("made", "incomplete")
+            )
+            return made, partial, removed
 
-        known["made"], removed = await self._manager.async_executor(remove)
+        (
+            known["made"],
+            known["incomplete"],
+            removed,
+        ) = await self._manager.async_executor(remove)
         await self._store.async_save(data)
         return removed
