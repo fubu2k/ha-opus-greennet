@@ -42,6 +42,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
+- **Rooms as areas.** The rooms stored on the gateway can be
+  [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
+  devices, nothing is assigned on its own.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -155,8 +158,8 @@ mode, ViNET and the action `opus_greennet.set_device_configuration`) are written
 directly to the device by radio, and a wrong value can make it malfunction. A
 **new entry therefore starts with write access off**. Reading settings (the
 *Read settings* button) is not affected. To switch it on, open
-**Settings → Devices & services → Opus GreenNet Bridge → Configure**, read the
-warning and tick the confirmation. If you enable an entity that changes a setting
+**Settings → Devices & services → Opus GreenNet Bridge → Configure → Write access to
+device settings**, read the warning and tick the confirmation. If you enable an entity that changes a setting
 while write access is off, a notice appears under **Settings → System → Repairs**,
 and a change is refused with a message that says where to enable it. Command
 entities of a profile (for example the LEDs of a REG central unit) send a

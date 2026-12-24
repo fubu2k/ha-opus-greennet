@@ -130,6 +130,14 @@
   "options": {
     "step": {
       "init": {
+        "title": "Opus GreenNet",
+        "description": "What do you want to do?",
+        "menu_options": {
+          "write_access": "Write access to device settings",
+          "rooms": "Gateway rooms as areas"
+        }
+      },
+      "write_access": {
         "title": "Write access to device settings",
         "description": "**Caution: These settings are written directly to the actuator.**\n\nIncorrect values can:\n\n- cause malfunctions or device failure\n- damage the actuator or connected equipment\n\nOnly enable write access if you understand the effects of the changes.",
         "data": {
@@ -138,7 +146,38 @@
         "data_description": {
           "allow_setting_writes": "Applies to all devices of this gateway. Reading settings is not affected."
         }
+      },
+      "room": {
+        "title": "Which area is this room?",
+        "description": "The gateway has a room named **{room}**. Home Assistant has no area with exactly this name, but a similar one.\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
+        "data": {
+          "area": "Area for this room"
+        },
+        "data_description": {
+          "area": "This only sets the suggestion. You choose the devices in the last step."
+        }
+      },
+      "room_devices": {
+        "title": "Rooms as areas",
+        "description": "Only the devices you select get a new area. Nothing is changed on the gateway. Automations, dashboards and voice commands that use an area include its devices.\n\n| Device | Gateway room | Area today | Suggestion |\n| --- | --- | --- | --- |\n{devices}\n\n✓ already matches, + new area, – none",
+        "data": {
+          "all_without_area": "Assign all devices that have no area yet",
+          "devices_without_area": "Devices without an area",
+          "devices_with_area": "Replace an existing area"
+        },
+        "data_description": {
+          "all_without_area": "Takes every suggestion of the next list. Devices that already have an area stay as they are.",
+          "devices_without_area": "Or select single devices.",
+          "devices_with_area": "These devices are in a different area today. Select only the ones you want to move."
+        }
       }
+    },
+    "abort": {
+      "entry_not_loaded": "The gateway is not connected. Try again when the integration is running.",
+      "no_rooms": "The gateway stores no room for any of its devices, so there is nothing to suggest.",
+      "rooms_unavailable": "The gateway did not answer, and no rooms are known yet. Try again later.",
+      "rooms_unchanged": "No device was selected. Nothing was changed.",
+      "rooms_applied": "Done. Devices assigned: {assigned}. New areas: {created}. Skipped because something changed in the meantime: {skipped}."
     }
   },
   "entity": {
@@ -1196,7 +1235,7 @@
     },
     "write_access_off": {
       "title": "Write access to device settings is not enabled",
-      "description": "An entity that changes a device setting of {name} is enabled, but write access is not. Changes are refused until you enable write access: open Settings → Devices & services → Opus GreenNet, choose Configure and confirm the warning.\n\nWrite access allows device configuration to be written directly to the actuator. Incorrect settings may cause malfunctions, device failure, or damage to connected equipment. The notice disappears when write access is enabled or the entity is disabled again."
+      "description": "An entity that changes a device setting of {name} is enabled, but write access is not. Changes are refused until you enable write access: open Settings → Devices & services → Opus GreenNet, choose Configure and then Write access to device settings, and confirm the warning.\n\nWrite access allows device configuration to be written directly to the actuator. Incorrect settings may cause malfunctions, device failure, or damage to connected equipment. The notice disappears when write access is enabled or the entity is disabled again."
     },
     "device_deleted_on_gateway": {
       "title": "Device deleted at the gateway: {device_name}",
@@ -1271,6 +1310,12 @@
         "direct": "Direct",
         "first_up": "First up (top end position)",
         "first_down": "First down (bottom end position)"
+      }
+    },
+    "room_area": {
+      "options": {
+        "new_area": "Create a new area with the name of the room",
+        "leave_out": "Leave this room out"
       }
     }
   }

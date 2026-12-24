@@ -13,6 +13,7 @@ profiles see [Supported devices](../README.md#supported-devices).
 - [Single input contacts (D5-00-01)](#single-input-contacts-d5-00-01)
 - [Sensor values](#sensor-values)
 - [Newly found devices](#newly-found-devices)
+- [Gateway rooms as areas](#gateway-rooms-as-areas)
 - [Removing or replacing a device](#removing-or-replacing-a-device)
 - [Actions](#actions)
 
@@ -25,7 +26,7 @@ The settings stored on actuators, as far as the gateway's parameter catalog
 **Write access.** A new entry starts with write access to device settings off:
 enabling one of these entities is not enough, and a change is refused (nothing is
 sent) until you enable write access under *Settings → Devices & services → Opus
-GreenNet Bridge → Configure*, after a warning and a confirmation. Reading the
+GreenNet Bridge → Configure → Write access to device settings*, after a warning and a confirmation. Reading the
 settings (*Read settings*, *Settings read*) always works. The same
 applies to the repeater mode, ViNET and the action
 `opus_greennet.set_device_configuration`. Entries set up before the option existed
@@ -820,6 +821,39 @@ device ID `30S` and the product ID `1P`) and a name of 1 to 60 characters
 - If the gateway does not answer, nothing is sent again. Check the device list
   in the gateway's web interface before you try again.
 - The device appears in Home Assistant once the gateway reports it.
+
+## Gateway rooms as areas
+
+The gateway can store a room for each device (`location` in its device list).
+Open **Settings → Devices & services → Opus GreenNet Bridge → Configure** and
+choose **Gateway rooms as areas**. The dialog lists every device with its
+room on the gateway, its area today and the suggested area. No device is
+selected in advance, and only the ones you select are changed.
+
+- **Existing areas stay.** Devices that already have a different area are in a
+  list of their own. *Assign all devices that have no area yet* never touches
+  them.
+- **Same name:** a room uses the area with the same name or alias (upper and
+  lower case and spaces do not matter).
+- **Similar name:** for a room such as "Wohnzimmer" and an area "Wohnzimmer EG",
+  "Kueche" and "Küche" or a typo, the dialog asks which area is meant instead of
+  creating a second one. The same applies to two similar rooms of the gateway.
+  Names with a different floor or number ("Flur EG" and "Flur OG") count as
+  different rooms. A room whose devices are all in a similar area already is
+  left as it is.
+- A **new area** is marked with `+` and is created only when a selected device
+  needs it.
+- If a device was given another area while the dialog was open, it is skipped,
+  and the result says so.
+- Nothing is written to the gateway. The dialog reads the gateway's stored
+  device list once and sends no radio telegram. A room you delete on the gateway
+  stays known until the integration is loaded again.
+- Automations, dashboards and voice commands that use an area include its
+  devices, so check them after a change. An entity with an area of its own keeps
+  it.
+
+Home Assistant's automatic area suggestion for new devices is not used, because
+it would create and assign areas without asking.
 
 ## Removing or replacing a device
 

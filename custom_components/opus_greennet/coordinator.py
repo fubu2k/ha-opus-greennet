@@ -1307,19 +1307,24 @@ class OpusGreenNetCoordinator:
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
 
-    async def _async_refresh_device_list(self) -> None:
+    async def async_refresh_device_list(self) -> bool:
+        """Read the gateway's device list (no radio); return whether it answered."""
+        return await self._async_refresh_device_list()
+
+    async def _async_refresh_device_list(self) -> bool:
         """Refresh metadata and discover newly paired devices."""
         if not self.available:
-            return
+            return False
         requested_at = monotonic()
         try:
             document = await self.client.async_get("/devices")
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS device list: %s", err)
-            return
+            return False
         self._apply_device_list(
             document, authoritative=False, requested_at=requested_at
         )
+        return True
 
     # ──────────────────────────────────────────────────────────────────────
     # Devices
@@ -1400,6 +1405,7 @@ class OpusGreenNetCoordinator:
             hardware_revision=protocol.metadata_text(data.get("hardwareRevision")),
             first_seen=protocol.metadata_text(data.get("firstSeen")),
             last_seen=protocol.metadata_text(data.get("lastSeen")),
+            location=protocol.metadata_text(data.get("location")),
             dbm=EnOceanDevice._parse_integer(data.get("dbm")),
             reman_state=protocol.reman_state(data),
             link_tables=protocol.link_tables(data),
