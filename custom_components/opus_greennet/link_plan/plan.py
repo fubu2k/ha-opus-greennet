@@ -178,12 +178,15 @@ class _GatewayPlan:
                     self._add_link(device.device_id, target, linked, "reports")
         return list(self._nodes.values()), self._links
 
-    def sender(self, address: str) -> dict[str, Any]:
+    def sender(self, address: str, heard: dict[str, str]) -> dict[str, Any]:
         """Return the device that sent a button telegram, as in the plan.
 
         One that is in no link table and not listed is described the same way.
+        Its key is kept in ``heard`` only, so strangers passing by do not add up.
         """
         self.build()
+        if address.casefold() not in self._by_id:
+            self._keys = heard
         node = self._nodes[
             self._node_key(LinkedDevice(address, eep=""), reported_to=False)
         ]
@@ -313,15 +316,18 @@ def _async_gateway_ids(hass: HomeAssistant) -> frozenset[str]:
 
 @callback
 def async_describe_sender(
-    hass: HomeAssistant, entry: ConfigEntry[Any], address: str
+    hass: HomeAssistant, entry: ConfigEntry[Any], address: str, heard: dict[str, str]
 ) -> dict[str, Any] | None:
-    """Return the device with this address, None for a gateway itself."""
+    """Return the device with this address, None for a gateway itself.
+
+    ``heard`` holds the keys of senders that are in no link table.
+    """
     gateway_ids = _async_gateway_ids(hass)
     if address.upper() in gateway_ids | NO_DEVICE:
         return None
     return _GatewayPlan(
         hass, entry, gateway_ids, entry.runtime_data.coordinator
-    ).sender(address)
+    ).sender(address, heard)
 
 
 @callback

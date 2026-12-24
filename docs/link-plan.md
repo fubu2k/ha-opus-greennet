@@ -20,13 +20,15 @@ Names and rooms are those of Home Assistant (the areas of the devices).
 
 **Find a wall switch** tells which switch you are holding. Start the search and
 press it. The page shows its name and room, the pressed rocker, the actuators this
-rocker controls directly, links whose table names no rocker, and the actuators of
+rocker controls directly, links whose rocker is unclear, and the actuators of
 the other rockers. The search ends after 60 seconds, when you stop it, when you
 leave the tab or when the connection to the gateway is interrupted.
 
 - The switch works as usual: what it controls will switch, and automations react.
 - If several switches are heard, each rocker is listed with the time of its last press.
 - A button on or wired to an actuator is shown with that actuator.
+- If the gateway received only the release of a button, the switch is shown
+  without its rocker.
 - An unknown switch is shown as unknown with the [end of its
   address](#unknown-and-deleted-devices). The gateway may leave out the rocker, and
   whether it reports switches it does not know at all may depend on its firmware;

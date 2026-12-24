@@ -84,8 +84,10 @@ def async_find_button(
     """
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     mark = _connection_mark(entry)
-    # Buttons that are held: their release was not a press of its own.
-    held: dict[str, set[str | None]] = {}
+    # Whose press was reported: a release from there is no press of its own.
+    pressed: set[str] = set()
+    # Keys of senders that are in no link table, for this search only.
+    heard_keys: dict[str, str] = {}
 
     @callback
     def heard(telegram: JsonObject) -> None:
@@ -100,12 +102,16 @@ def async_find_button(
             return
         button, action = found
         if action == BUTTON_VALUE_PRESSED:
-            held.setdefault(address, set()).add(button)
-        elif buttons := held.get(address):
-            buttons.discard(button)
+            pressed.add(address)
+        elif address in pressed:
             return
-        # A release alone still shows the switch: its press was not received.
-        if (sender := async_describe_sender(hass, entry, address)) is None:
+        else:
+            # A release alone still shows the switch: its press was not
+            # received, and the radio telegram of a release names no button.
+            button = None
+            pressed.add(address)
+        sender = async_describe_sender(hass, entry, address, heard_keys)
+        if sender is None:
             return
         several = button == MULTIPLE_BUTTONS
         # "buttonA0" is one side of rocker A.
