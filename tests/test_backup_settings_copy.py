@@ -552,6 +552,25 @@ async def test_a_damaged_list_or_a_deleted_gateway(
         assert await settings_copy.OpenCopies(hass).async_shown() == {}
 
 
+async def test_two_callers_can_wait_for_the_list(
+    hass: HomeAssistant, setup: Setup
+) -> None:
+    """The one that is served last must not replace what the first one holds."""
+    _, entry = setup
+    copy: settings_copy.OpenCopy = {
+        "label": "Eins",
+        "type": "x",
+        "eep": "D2-01-01",
+        "parameters": {"timer": 1.0},
+    }
+    copies = settings_copy.OpenCopies(hass)
+    await asyncio.gather(
+        copies.async_add(entry.entry_id, {FIRST: copy}),
+        copies.async_add(entry.entry_id, {SECOND: copy}),
+    )
+    assert set(await copies.async_get(entry.entry_id)) == {FIRST, SECOND}
+
+
 async def test_the_commands_of_the_page(
     hass: HomeAssistant,
     gateway: FakeGateway,
@@ -581,8 +600,11 @@ async def test_the_commands_of_the_page(
         assert (await call("info"))["result"]["copies"] == {}
     user = await hass.auth.async_create_user("Gast", group_ids=["system-users"])
     async with (await login(user)).connect() as call:
-        for name in ("copy_devices", "copy_read", "copy_check_open", "copy_forget"):
-            assert (await call(name))["error"]["code"] in {
-                "unauthorized",
-                "invalid_format",
-            }
+        for name, message in {
+            "copy_devices": fields,
+            "copy_read": {**fields, "template": SOURCE},
+            "copy_check": {"read_id": "x", **chosen},
+            "copy_check_open": chosen_open,
+            "copy_forget": chosen_open,
+        }.items():
+            assert (await call(name, **message))["error"]["code"] == "unauthorized"

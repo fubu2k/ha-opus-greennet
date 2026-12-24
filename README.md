@@ -50,7 +50,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.
-- **Undo for both.** The page saves the present state before it writes anything.
+- **Copy settings** from one actuator to others of the same type, with old and new
+  values shown first.
+- **Undo for all of this.** The page saves the present state before it writes anything.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
