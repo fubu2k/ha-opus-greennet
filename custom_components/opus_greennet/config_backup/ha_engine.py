@@ -1609,9 +1609,11 @@ async def build_backup(
         kept = {p for domain, p in keep.get("blueprints", ()) if domain == kind}
         try:
             available = await client.ws("blueprint/list", domain=kind)
-        except HAError:
+        except HAError as err:
             available = {}
-            failed.add(f"blueprints {kind}")
+            if "unknown_command" not in str(err):
+                # Not just switched off.
+                failed.add(f"blueprints {kind}")
         take_all = args.everything and "configs" not in skipped
         wanted = sorted(set(available) if take_all else used | (kept & set(available)))
         for path in wanted:
@@ -4429,6 +4431,7 @@ class Restorer:
                         "blueprint/list", domain=domain
                     )
                 except HAError:
+                    # Home Assistant itself refuses to write over one that is there.
                     available[domain] = {}
             entry = available[domain].get(path)
             if entry and "error" not in entry:
