@@ -3542,7 +3542,9 @@ class OpusGreenNetCoordinator:
         """Count a configuration write step of a device (see ``_setting_writes``)."""
         self._setting_writes[device_id] = self._setting_writes.get(device_id, 0) + 1
 
-    async def async_set_learn_mode(self, active: bool) -> None:
+    async def async_set_learn_mode(
+        self, active: bool, *, clean_up: bool = False
+    ) -> None:
         """Start or end the learn mode of the gateway.
 
         One ``POST /system/receiveMode`` (REST API 4.1), never repeated and
@@ -3552,12 +3554,19 @@ class OpusGreenNetCoordinator:
         state stays and the outcome is reported as unclear; learn mode ends by
         itself anyway. The answer to an older request (a newer press was sent
         meanwhile) and any answer after unloading change nothing shown.
+
+        ``clean_up`` ends what the assistant for new devices has started, also
+        if write access was turned off meanwhile: learn mode must not stay on.
         """
         if not protocol.learn_mode_supported(self.gateway_info.get("version")):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="learn_mode_not_supported"
             )
-        if self._write_access_allowed is not None and not self._write_access_allowed():
+        if (
+            (active or not clean_up)
+            and self._write_access_allowed is not None
+            and not self._write_access_allowed()
+        ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="learn_mode_write_access_disabled",

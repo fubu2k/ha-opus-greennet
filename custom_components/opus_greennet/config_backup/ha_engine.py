@@ -187,6 +187,18 @@ def portable(value: str, prefixes: Iterable[str]) -> str:
     return value
 
 
+def device_entry_ids(device: dict[str, Any]) -> set[str]:
+    """Return the config entries of a device in Home Assistant's device list.
+
+    ``config_entries`` is the old list, which Home Assistant can take away with
+    2027.8. ``config_entry_id`` takes its place.
+    """
+    entry_ids = set(device.get("config_entries") or [])
+    if entry_id := device.get("config_entry_id"):
+        entry_ids.add(entry_id)
+    return entry_ids
+
+
 def device_keys(
     device: dict[str, Any], integration: str, prefixes: list[str]
 ) -> list[str]:
@@ -942,7 +954,7 @@ def gateway_prefixes(
         idents = [
             str(ident)
             for device in snap.devices
-            if entry_id in device.get("config_entries", [])
+            if entry_id in device_entry_ids(device)
             for domain, ident in device.get("identifiers", [])
             if domain == integration
         ]
@@ -1361,9 +1373,7 @@ async def build_backup(
             )
 
     # Integration devices and entities.
-    devices = [
-        d for d in snap.devices if entry_ids.intersection(d.get("config_entries", []))
-    ]
+    devices = [d for d in snap.devices if entry_ids.intersection(device_entry_ids(d))]
     device_ids = {d["id"] for d in devices}
     core_entities = {
         e["entity_id"] for e in snap.entities if e.get("config_entry_id") in entry_ids
@@ -2678,7 +2688,7 @@ class Restorer:
         devices_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         present_keys: dict[str, set[str]] = {}
         for device in self.snap.devices:
-            for entry_id in entry_ids.intersection(device.get("config_entries", [])):
+            for entry_id in entry_ids.intersection(device_entry_ids(device)):
                 for key in device_keys(device, self.integration, prefixes):
                     devices_by_key.setdefault((entry_id, key), device)
                     present_keys.setdefault(entry_id, set()).add(key)

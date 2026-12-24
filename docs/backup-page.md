@@ -643,8 +643,8 @@ yet**, also after a restart, until you do what is open or press **Finish**.
 5. **Backup.** Makes a gateway backup. If something is missing in it, the step stays open.
 
 Learn mode always ends. The gateway does it after three minutes. Home Assistant looks a
-moment later, whether the page is open or not, and ends it if it is still on. After a
-restart of Home Assistant in between only the gateway does.
+moment later, whether the page is open or not, and ends it if it is still on, also if write
+access was turned off meanwhile. After a restart of Home Assistant in between only the gateway does.
 
 What is open is in `.storage/opus_greennet.device_setups`.
 

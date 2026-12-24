@@ -220,7 +220,181 @@ async def test_learn_mode_that_cannot_be_started(
     assert _writes(gateway) == []
 
 
+def _wait_short(monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in (coordinator_module, device_setup):
+        monkeypatch.setattr(module, "LEARN_MODE_DURATION", timedelta(seconds=0.1))
+    monkeypatch.setattr(device_setup, "LEARN_GRACE_SECONDS", 0.1)
+
+
+@pytest.mark.parametrize("by_hand", [True, False])
+async def test_learn_mode_ends_also_without_write_access(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    wizard: Wizard,
+    setup: Setup,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    by_hand: bool,
+) -> None:
+    """Write access was turned off meanwhile; what was started here still ends."""
+    if not by_hand:
+        _wait_short(monkeypatch)
+    helper, entry_id = wizard
+    await helper.async_learn(entry_id, active=True)
+    hass.config_entries.async_update_entry(
+        setup[1], options={CONF_ALLOW_SETTING_WRITES: False}
+    )
+    if by_hand:
+        await helper.async_learn(entry_id, active=False)
+        assert gateway.receive_mode == "normalMode"
+        # Learn mode that was started elsewhere is not ours to end.
+        with pytest.raises(JobError, match="Write access"):
+            await helper.async_learn(entry_id, active=False)
+    else:
+        await wait_until(lambda: gateway.receive_mode == "normalMode")
+
+
+async def test_learn_mode_ends_after_a_reload(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    wizard: Wizard,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    helper, entry_id = wizard
+    _wait_short(monkeypatch)
+    monkeypatch.setattr(device_setup, "LEARN_GRACE_SECONDS", 1)
+    await helper.async_learn(entry_id, active=True)
+    assert await hass.config_entries.async_reload(entry_id)
+    assert gateway.receive_mode == "learnMode"
+    await wait_until(lambda: gateway.receive_mode == "normalMode")
+    await wait_until(lambda: entry_id not in helper._known)
+
+
+async def test_a_removed_gateway_is_not_looked_after(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    wizard: Wizard,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither its learn mode nor its open devices."""
+    helper, entry_id = wizard
+    await _taken(gateway, wizard)
+    assert await helper.async_count() == 1
+    _wait_short(monkeypatch)
+    await helper.async_learn(entry_id, active=True)
+    await hass.config_entries.async_remove(entry_id)
+    await wait_until(lambda: entry_id not in helper._known)
+    assert helper._learn_end == {}
+    assert await helper.async_count() == 0
+
+
+async def test_learn_mode_started_elsewhere_is_looked_after_later(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    wizard: Wizard,
+    setup: Setup,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Also if that happens just while the gateway is asked."""
+    helper, entry_id = wizard
+    coordinator = setup[1].runtime_data.coordinator
+    _wait_short(monkeypatch)
+    await helper.async_learn(entry_id, active=True)
+    monkeypatch.setattr(coordinator_module, "LEARN_MODE_DURATION", timedelta(seconds=1))
+    started = False
+
+    async def press(method: str, path: str, body: Any) -> None:
+        nonlocal started
+        if (method, path) == ("GET", MODE) and not started:
+            started = True
+            await coordinator.async_set_learn_mode(True)
+
+    gateway.on_request = press
+    await wait_until(lambda: started and entry_id in helper._learn_end)
+    assert gateway.receive_mode == "learnMode"
+    assert coordinator.learn_mode_ends_at is not None
+    await wait_until(lambda: gateway.receive_mode == "normalMode")
+    await wait_until(lambda: entry_id not in helper._known)
+
+
+async def test_a_second_round_keeps_what_the_first_one_found(
+    gateway: FakeGateway, wizard: Wizard
+) -> None:
+    helper, entry_id = wizard
+    await helper.async_learn(entry_id, active=True)
+    _find(gateway, NEW, operable=True)
+    await helper.async_learn(entry_id, active=False)
+    await helper.async_learn(entry_id, active=True)
+    _find(gateway, NEIGHBOUR, operable=True)
+    for _ in range(2):
+        state = await helper.async_state(entry_id)
+        assert {d["id"] for d in state["found"]} == {NEW, NEIGHBOUR}
+        await helper.async_learn(entry_id, active=False)
+
+
+async def test_what_was_found_is_settled_when_the_gateway_answers_again(
+    gateway: FakeGateway, wizard: Wizard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helper, entry_id = wizard
+    _wait_short(monkeypatch)
+    await helper.async_learn(entry_id, active=True)
+    gateway.status["/devices"] = 500
+    await helper.async_learn(entry_id, active=False)
+    assert entry_id in helper._known and entry_id in helper._learn_end
+    del gateway.status["/devices"]
+    await wait_until(lambda: entry_id not in helper._known)
+
+
 # -- name and room -------------------------------------------------------------
+
+
+async def test_the_name_in_home_assistant_outlives_a_new_one_at_the_gateway(
+    hass: HomeAssistant, gateway: FakeGateway, wizard: Wizard
+) -> None:
+    """Both were the same; only the one at the gateway changes."""
+    helper, entry_id = wizard
+    name = _device(hass, entry_id, FIRST).name
+    await helper.async_take(entry_id, FIRST, gateway_name="Eins-Bad", name=name)
+    assert await hass.config_entries.async_reload(entry_id)
+    await hass.async_block_till_done()
+    device = _device(hass, entry_id, FIRST)
+    assert device.name == "Eins-Bad" and device.name_by_user == name
+
+
+async def test_a_takeover_that_is_still_going_on_keeps_name_and_room(
+    hass: HomeAssistant, gateway: FakeGateway, wizard: Wizard
+) -> None:
+    """The answer is lost, and the device is read in only later."""
+    helper, entry_id = wizard
+    device = _find(gateway, NEW)
+    gateway.drop_connection.add(f"/devices/{NEW}")
+    note = await helper.async_take(
+        entry_id, NEW, gateway_name="Neu", name="Lampe", new_area="Bad"
+    )
+    assert note is not None and "unknown" in note
+    assert await _done(wizard) == []
+    device.update(operable=True, friendlyId="Neu")
+    await gateway.push(gateway.devices_document())
+    await wait_until(
+        lambda: (d := _device(hass, entry_id, NEW)) and d.name_by_user == "Lampe"
+    )
+    assert _device(hass, entry_id, NEW).area_id is not None
+
+
+async def test_waiting_for_a_device_does_not_write_the_file(
+    gateway: FakeGateway, wizard: Wizard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helper, entry_id = wizard
+    _find(gateway, NEW)
+    gateway.responses[f"/devices/{NEW}"] = {"header": {"httpStatus": 200}}
+    await helper.async_take(entry_id, NEW, gateway_name="Neu", name="Lampe")
+    saves: list[Any] = []
+
+    async def save(data: Any) -> None:
+        saves.append(data)
+
+    monkeypatch.setattr(helper._store, "async_save", save)
+    await helper.async_state(entry_id)
+    assert saves == []
 
 
 async def test_a_found_device_gets_name_and_room_at_once(
@@ -376,6 +550,10 @@ async def test_the_gateway_takes_its_time_or_keeps_the_name(
     note = await helper.async_take(entry_id, NEIGHBOUR, gateway_name="Neu-2")
     assert note is not None and "kept its old name" in note
     assert await _done(wizard) == []
+    # The name in Home Assistant does not depend on it.
+    await wait_until(
+        lambda: (d := _device(hass, entry_id, NEIGHBOUR)) and d.name_by_user == "Neu-2"
+    )
 
 
 async def test_a_device_that_was_taken_over_is_no_stranger(
@@ -424,6 +602,7 @@ async def test_name_and_room_survive_a_restart(
     gateway: FakeGateway,
     wizard: Wizard,
     setup: Setup,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The device comes after it, and nobody opens the page."""
     helper, entry_id = wizard
@@ -436,6 +615,9 @@ async def test_name_and_room_survive_a_restart(
     await helper.async_take(entry_id, NEW, gateway_name="Neu", name="Lampe")
     assert len(gateway.requests_to("POST", f"/devices/{NEW}")) == 2
 
+    # As in Home Assistant 2027.10, which takes the old list of entries away.
+    owner = next(c for c in dr.DeviceEntry.__mro__ if "config_entries" in vars(c))
+    monkeypatch.delattr(owner, "config_entries")
     helper._device_added = lambda event: None  # type: ignore[method-assign]
     helper._data = {}
     DeviceSetup(hass, setup[0])
