@@ -29,7 +29,7 @@ read their actuators once a night, so a repaired link may only show the next day
 | Reception of the last telegram | all | -82 dBm or weaker (actuators) or below -85 dBm (others): worth a look. Below -95 dBm: problem, because the gateway then refuses to configure the device |
 | No contact for more than 7 days | actuators (D2-01, D2-05) | worth a look |
 | Link to the gateway is missing in the device | actuators | problem |
-| Link to a deleted or unknown device (not the [rocker on an actuator](link-plan.md#the-rocker-on-an-actuator), once it was pressed) | actuators and heating zones | worth a look |
+| Link to a deleted or unknown device | actuators and heating zones | worth a look |
 | Contradictory settings, such as a holding time shorter than the travel time | actuators | worth a look |
 | What the device reports itself | all | low battery (or 10 % and less), power failure, deactivated or missing temperature: worth a look. Any other fault: problem |
 | The gateway no longer lists the device | all | problem |

@@ -26,7 +26,6 @@ custom_components/opus_greennet/
 ├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── system_check/         # System check tab (see docs/system-check.md)
 │                         # checks.py rates the devices, the texts are at the top of the page's JS file
-├── own_rockers.py        # Recognises the rocker on an actuator from its button telegrams
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)

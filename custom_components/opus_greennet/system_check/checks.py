@@ -188,7 +188,6 @@ def gateway_facts(
     now: datetime,
     own_ids: frozenset[str],
     other_gateways: Collection[str] = (),
-    own_rockers: Collection[str] = (),
     deleted_ids: Collection[str] = (),
     clock_trusted: bool = True,
 ) -> GatewayFacts:
@@ -199,14 +198,7 @@ def gateway_facts(
         base_id_known=len(own_ids) > 1,
         known_ids=frozenset(
             address.upper()
-            for address in (
-                *own_ids,
-                *other_gateways,
-                # The rocker on an actuator is no device of its own.
-                *own_rockers,
-                *devices,
-                BROADCAST_ID,
-            )
+            for address in (*own_ids, *other_gateways, *devices, BROADCAST_ID)
         ),
         deleted_ids=frozenset(device_id.upper() for device_id in deleted_ids),
         reporting_types=frozenset(

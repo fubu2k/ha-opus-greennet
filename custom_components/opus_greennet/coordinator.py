@@ -734,9 +734,6 @@ class OpusGreenNetCoordinator:
         # before an outage are never sent after the gateway returns.
         self._outage_generation = 0
         self._unknown_devices: dict[str, float] = {}
-        # Addresses of rockers that sit on an actuator, with the ID of that
-        # actuator (see ``own_rockers``). Shown only, never sent anywhere.
-        self.own_rockers: dict[str, str] = {}
         # Whoever wants every received telegram, in the order they came.
         self._telegram_listeners: dict[Callable[[JsonObject], None], None] = {}
         # Devices the gateway reported as deleted, with the monotonic time of
@@ -1899,25 +1896,6 @@ class OpusGreenNetCoordinator:
             return
         if (data := as_object(document.get("device"))) is not None:
             self._apply_device_object(data, authoritative=True)
-
-    def confirmed_rockers(self) -> dict[str, str]:
-        """Return the rockers on actuators that still fit the link tables.
-
-        The addresses are in upper case. One that has become a device, or whose
-        actuator is gone or no longer names it, is left out.
-        """
-        listed = {device_id.upper() for device_id in self.devices}
-        return {
-            address: actuator_id
-            for address, actuator_id in self.own_rockers.items()
-            if address not in listed
-            and (actuator := self.devices.get(actuator_id)) is not None
-            and actuator.link_tables is not None
-            and any(
-                linked.device_id.upper() == address
-                for linked in actuator.link_tables.inbound
-            )
-        }
 
     def get_device(self, device_id: str) -> EnOceanDevice | None:
         """Get a device by ID."""
