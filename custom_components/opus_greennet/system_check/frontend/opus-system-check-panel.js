@@ -24,6 +24,7 @@ const TEXTS = {
       unavailable: "This gateway does not answer at the moment. Check its power and network, then check again.",
       login: "Home Assistant cannot sign in to this gateway. Open Settings > Devices & services and sign in again.",
       setup_failed: "Home Assistant could not set up this gateway. Open Settings > Devices & services to see why.",
+      failed: "The check of this gateway did not work. The Home Assistant log says why.",
       empty: "The gateway sent an empty device list. If it was just restarted, check again in a few minutes.",
     },
     no_devices: "The gateway has no devices yet.",
@@ -97,6 +98,7 @@ const TEXTS = {
       unavailable: "Dieses Gateway antwortet gerade nicht. Prüfe Strom und Netzwerk und starte die Prüfung dann erneut.",
       login: "Home Assistant kann sich an diesem Gateway nicht anmelden. Öffne Einstellungen > Geräte & Dienste und melde dich neu an.",
       setup_failed: "Home Assistant konnte dieses Gateway nicht einrichten. Unter Einstellungen > Geräte & Dienste steht, warum.",
+      failed: "Die Prüfung dieses Gateways hat nicht geklappt. Im Protokoll von Home Assistant steht, warum.",
       empty: "Das Gateway hat eine leere Geräteliste geschickt. Wurde es gerade neu gestartet, prüfe in ein paar Minuten noch einmal.",
     },
     no_devices: "Das Gateway hat noch keine Geräte.",
@@ -346,10 +348,29 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     this._running = false;
     this._render();
-    // After a restart the gateways follow later than the page.
-    if (attempt < RETRIES && this._gateways?.some((gateway) => gateway.reason === "starting")) {
-      this._retry = setTimeout(() => this._check(attempt + 1), RETRY_MS);
-    }
+    this._follow(check, 0);
+  }
+
+  /** After a restart the gateways follow later than the page. Only they are asked again. */
+  _follow(check, attempt) {
+    const starting = (this._gateways || [])
+      .filter((gateway) => gateway.reason === "starting").map((gateway) => gateway.entry_id);
+    if (!starting.length || attempt >= RETRIES) return;
+    this._retry = setTimeout(async () => {
+      let fresh = new Map();
+      try {
+        const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND, entry_ids: starting });
+        fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
+      } catch (err) {
+        // The next attempt may work.
+      }
+      if (check !== this._latest) return;
+      if (fresh.size) {
+        this._gateways = this._gateways.map((gateway) => fresh.get(gateway.entry_id) || gateway);
+        this._render();
+      }
+      this._follow(check, attempt + 1);
+    }, RETRY_MS);
   }
 
   get _devices() {
