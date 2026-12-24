@@ -76,9 +76,14 @@ answer the gateway. On one installation every failed radio read came from those
 with an average of -82 dBm or weaker. The *Signal quality* sensor uses -85 dBm for
 all devices, so it can still say *Sufficient* where this page says *Weak*.
 
-The value belongs to the last message the gateway received from the device; next
-to it stands how long ago that was. The lines are no radio paths: the gateway does
-not say whether a repeater is in between.
+The rating uses what arrives directly from the device: the median of its latest
+direct messages. As long as none has arrived since the start of Home Assistant, it
+uses the last known value, whose path may be unknown. What arrived through a
+repeater stands next to it. A device that is weak on its own but good through a
+repeater is marked *Weak, good through a repeater*; leave the repeater switched on.
+
+Next to the value stands how long ago the device was last heard. The lines are no
+radio paths: the gateway does not say which repeater is in between.
 
 ## Unknown and deleted devices
 

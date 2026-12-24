@@ -29,6 +29,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import (
+    ExtraStoredData,
+    RestoredExtraData,
+    RestoreEntity,
+)
 from homeassistant.util import dt as dt_util
 
 from . import OpusGreenNetConfigEntry
@@ -54,6 +59,7 @@ from .coordinator import (
 )
 from .enocean_device import EnOceanChannel, EnOceanDevice
 from .entity import OpusGreenNetEntity, migrate_legacy_entity_suffix
+from .last_change import ChangeSource, restored_change, stored_change
 from .number import DEVICE_TIMES, PRESENCE_SETTINGS, DeviceTime
 from .protocol import learn_mode_supported, parse_last_seen
 from .readings import CHANNEL_READINGS, READINGS, ReadingSpec
@@ -308,6 +314,14 @@ async def async_setup_entry(
             # Measured travel of the last command (diagnostic).
             entities.extend(
                 OpusGreenNetCoverRunSensor(
+                    coordinator, eag_id, gateway_device_id, device, channel_id
+                )
+                for channel_id in range(device.channel_count)
+            )
+
+        if device.entity_type in LINKABLE_ENTITY_TYPES:
+            entities.extend(
+                OpusGreenNetLastChangeSensor(
                     coordinator, eag_id, gateway_device_id, device, channel_id
                 )
                 for channel_id in range(device.channel_count)
@@ -707,6 +721,21 @@ class OpusGreenNetSignalStrengthSensor(OpusGreenNetBaseSensor):
         """Return the signal strength value."""
         return self._device.dbm
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the values by radio path, for the telegrams since the start."""
+        reception = self._device.reception
+        attributes: dict[str, Any] = {"path": reception.last_path}
+        for name, side in (
+            ("direct", reception.direct),
+            ("repeater", reception.repeated),
+        ):
+            last = side.last
+            attributes[f"{name}_last"] = None if last is None else last.dbm
+            attributes[f"{name}_median"] = side.median
+            attributes[f"{name}_received"] = None if last is None else last.at
+        return attributes
+
 
 class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
     """Radio link quality of a device, rated from its signal strength."""
@@ -734,8 +763,14 @@ class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
 
     @property
     def native_value(self) -> str | None:
-        """Return good, sufficient or poor, or None without a signal strength."""
-        dbm = self._device.dbm
+        """Return good, sufficient or poor, or None without a signal strength.
+
+        Once the device was heard directly, that decides: a repeater close to
+        the gateway would make every device behind it look good.
+        """
+        dbm = self._device.reception.direct.median
+        if dbm is None:
+            dbm = self._device.dbm
         if dbm is None:
             return None
         if dbm > SIGNAL_GOOD_DBM:
@@ -1272,6 +1307,69 @@ class OpusGreenNetCoverRunSensor(OpusGreenNetEntity, RestoreSensor):
             "full_travel": run.full_travel,
             "finished_at": run.finished_at,
         }
+
+
+class OpusGreenNetLastChangeSensor(OpusGreenNetEntity, RestoreEntity, SensorEntity):
+    """What switched an output last.
+
+    Worked out from the order of the telegrams. It stays unknown when a change
+    was missed or only found by a status query. The last one is kept over a
+    restart as long as the output still has the same state.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "last_changed_by"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [
+        source.value for source in ChangeSource if source is not ChangeSource.UNKNOWN
+    ]
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self,
+        coordinator: OpusGreenNetCoordinator,
+        eag_id: str,
+        gateway_device_id: str,
+        device: EnOceanDevice,
+        channel_id: int = DEFAULT_CHANNEL,
+    ) -> None:
+        """Initialize the sensor for one output."""
+        super().__init__(coordinator, eag_id, gateway_device_id, device, channel_id)
+        channel_suffix = f"_ch{channel_id}" if device.channel_count > 1 else ""
+        self._attr_unique_id = (
+            f"{eag_id}_{device.device_id}_last_changed_by{channel_suffix}"
+        )
+        self._output = (device.device_id, channel_id)
+
+    async def async_added_to_hass(self) -> None:
+        """Take over the last change from before the restart."""
+        await super().async_added_to_hass()
+        if (extra := await self.async_get_last_extra_data()) is not None and (
+            restored := restored_change(extra.as_dict())
+        ) is not None:
+            self._coordinator.last_changes.restore(self._output, *restored)
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData | None:
+        """Return the last change and the state it led to."""
+        tracker = self._coordinator.last_changes
+        if (change := tracker.changes.get(self._output)) is None:
+            return None
+        return RestoredExtraData(stored_change(change, tracker.values(self._output)))
+
+    @property
+    def native_value(self) -> str | None:
+        """Return what switched the output last, None if it is not known."""
+        change = self._coordinator.last_changes.changes.get(self._output)
+        if change is None or change.source is ChangeSource.UNKNOWN:
+            return None
+        return change.source.value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return when that was."""
+        change = self._coordinator.last_changes.changes.get(self._output)
+        return {"changed_at": None if change is None else change.at}
 
 
 # The boot time is derived from the uptime once a minute. Readings that only

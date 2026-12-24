@@ -34,6 +34,7 @@ from urllib.parse import quote
 
 from homeassistant.util import slugify
 
+from ..device_notes import valid_notes
 from .texts import BAD, GOOD, WARN, tr, when_text
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,6 +91,8 @@ OPTIONS_MENU_STEP = "write_access"
 TRAVEL_TIMES = "cover_travel_times"
 # In an undo: only the travel times that a restore has changed, None for none.
 TIMES_BEFORE = "travel_times_before"
+# The same for the notes about devices.
+NOTES_BEFORE = "device_notes_before"
 TRAVEL_SECONDS = (0.1, 300.0)
 # Marks the state before a restore: restoring it takes that restore back.
 SAFETY = "safety"
@@ -833,6 +836,7 @@ async def gateway_record(
     record["travel_times"] = travel_times(
         await client.gateway_travel_times(entry["entry_id"])
     )
+    record["device_notes"] = await client.gateway_notes(entry["entry_id"])
     return record
 
 
@@ -2886,7 +2890,10 @@ class Restorer:
             times = await self.travel_times_to_set(target["entry_id"], saved)
             if times is not None and allowed:
                 await self.set_travel_times(target, *times, label)
-            if (changes or options or excluded or times) and not allowed:
+            notes = await self.notes_to_set(target["entry_id"], saved)
+            if notes is not None and allowed:
+                await self.set_notes(target, *notes, label)
+            if (changes or options or excluded or times or notes) and not allowed:
                 self.differs(label)
 
     async def missing_exclusions(
@@ -2962,6 +2969,53 @@ class Restorer:
             )
         elif target.get("state") == "loaded":
             self.to_load[entry_id] = label
+
+    async def notes_to_set(
+        self, entry_id: str, saved: dict[str, Any]
+    ) -> tuple[dict[str, str], dict[str, str]] | None:
+        """Return the present notes about devices and those to be set, None if equal.
+
+        A device without a note in the backup keeps the one it has, unless this takes
+        back a restore that stopped before it was known what it changed.
+        """
+        before = saved.get(NOTES_BEFORE)
+        undone = before if isinstance(before, dict) else None
+        if undone is None and "device_notes" not in saved:
+            return None
+        current = await self.client.gateway_notes(entry_id)
+        source = saved.get("device_notes") if undone is None else undone
+        wanted = {k.upper(): v for k, v in valid_notes(source).items()}
+        safety = self.backup.get(SAFETY)
+        if not isinstance(safety, dict) or "changed" in safety:
+            wanted = current | wanted
+        for device, note in (undone or {}).items():
+            if note is None:
+                wanted.pop(device, None)
+        return None if wanted == current else (current, wanted)
+
+    async def set_notes(
+        self,
+        target: dict[str, Any],
+        current: dict[str, str],
+        wanted: dict[str, str],
+        label: str,
+    ) -> None:
+        """Store the notes. The report only says how many: it is kept as a log."""
+        changed = [
+            key
+            for key in sorted(current.keys() | wanted.keys())
+            if current.get(key) != wanted.get(key)
+        ]
+        kind = tr("Gateway settings applied")
+        self.report.action(
+            kind, tr("{label}: notes about devices: {n}", label=label, n=len(changed))
+        )
+        self.report.replaces({key: current.get(key) for key in changed})
+        if self.dry_run:
+            return
+        if not await self.client.set_gateway_notes(target["entry_id"], wanted):
+            self.report.undo(kind)
+            self.report.error(tr("{label}: the notes cannot be stored.", label=label))
 
     async def load_gateways(self) -> None:
         """Load the gateways again whose travel times were set, after all else."""
@@ -4878,6 +4932,7 @@ GATEWAY_COMPARE_FIELDS = (
     "port",
     "options",
     "travel_times",
+    "device_notes",
     "pref_disable_new_entities",
     "pref_disable_polling",
     "find_excluded",
@@ -4994,7 +5049,7 @@ class Comparison:
             return
         parts = []
         for name in changed:
-            if name in ("options", "travel_times"):
+            if name in ("options", "travel_times", "device_notes"):
                 parts.append(name)
             else:
                 parts.append(f"{name} {before[name]!r} -> {after[name]!r}")

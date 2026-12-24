@@ -1150,3 +1150,16 @@ async def test_the_command_takes_exactly_two_backups(
     connection.user.is_admin = False
     with pytest.raises(Exception, match="Unauthorized"):
         handler(hass, connection, schema({**message, "backups": [backup, backup]}))
+
+
+def test_notes_about_devices_are_named_but_not_shown() -> None:
+    """The history is no place for what somebody wrote."""
+    gateway = {"title": "Haus", "prefix": EURID, "entry_id": "1"}
+    older = _ha_backup(gateways=[gateway])
+    none = _ha_backup(gateways=[gateway | {"device_notes": {}}])
+    some = _ha_backup(gateways=[gateway | {"device_notes": {"05000001": "geheim"}}])
+    assert compare_ha_backups(older, some) == ({}, [])
+    items, _ = compare_ha_backups(none, some)
+    (change,) = items["Gateways"][0]["changes"]
+    assert change["name"] == "Notizen zu Geräten"
+    assert "geheim" not in str(items)

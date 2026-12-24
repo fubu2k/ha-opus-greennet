@@ -39,6 +39,10 @@ const GERMAN = {
   "Switches, dimmers and blinds from {actuator} dBm, others below {other} dBm. Messages can get lost.":
     "Schalter, Dimmer und Jalousien ab {actuator} dBm, andere unter {other} dBm. Nachrichten können verloren gehen.",
   "{dbm} dBm": "{dbm} dBm",
+  "{dbm} dBm through a repeater": "{dbm} dBm über Repeater",
+  "Weak, good through a repeater": "Schwach, über Repeater gut",
+  "Too weak on its own, but a repeater passes the messages on. Leave it switched on.":
+    "Direkt zu schwach, aber ein Repeater gibt die Nachrichten weiter. Lass ihn eingeschaltet.",
   "received {when}": "empfangen {when}",
   "time unknown": "Zeitpunkt unbekannt",
   "How strongly the last message of each device arrived at the gateway. The value can be old.":
@@ -212,10 +216,11 @@ const ROLES = {
 const SIGNALS = {
   good: ["Good", "mdi:signal-cellular-3"],
   close: ["Close to the limit", "mdi:signal-cellular-2"],
+  relayed: ["Weak, good through a repeater", "mdi:access-point-network"],
   weak: ["Weak", "mdi:signal-cellular-1"],
   none: ["No value", "mdi:signal-cellular-outline"],
 };
-const SIGNAL_ORDER = ["weak", "close", "good", "none"];
+const SIGNAL_ORDER = ["weak", "relayed", "close", "good", "none"];
 
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
@@ -313,6 +318,7 @@ const STYLE = `
   .level svg { width: 34px; height: 10px; margin-left: auto; }
   .good { --tint: var(--report); }
   .close { --tint: var(--warn); }
+  .relayed { --tint: var(--warn); }
   .weak { --tint: var(--bad); }
   .none { --tint: var(--line); }
   .cols, .room { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 44px; align-items: center; }
@@ -347,6 +353,7 @@ const STYLE = `
   .link.reports .dot { fill: var(--report); }
   .link.good .line { stroke: var(--report); }
   .link.close .line { stroke: var(--warn); stroke-dasharray: 9 5; }
+  .link.relayed .line { stroke: var(--warn); stroke-dasharray: 2 6; stroke-linecap: round; stroke-width: 3; }
   .link.weak .line { stroke: var(--bad); stroke-dasharray: 3 5; stroke-width: 3; }
   .link.none .line { stroke: var(--line); stroke-dasharray: 1 6; stroke-linecap: round; }
   .link { transition: opacity .15s; }
@@ -1276,7 +1283,7 @@ class OpusLinkPlan extends HTMLElement {
         const [word, symbol] = SIGNALS[level(device)];
         const value = device.signal ? `${t("{dbm} dBm", { dbm: device.dbm })} · ${t(word)}` : t(word);
         const leaf = this._node(device, [
-          el("span", { className: `signal ${level(device)}` }, icon(symbol), value), this._aging(device)], "", level(device));
+          el("span", { className: `signal ${level(device)}` }, icon(symbol), value), this._relayed(device), this._aging(device)], "", level(device));
         if (device.signal) {
           // From -100 dBm, hardly received, to -50 dBm, right beside the gateway.
           const share = Math.max(4, Math.min(100, (device.dbm + 100) * 2));
@@ -1290,6 +1297,7 @@ class OpusLinkPlan extends HTMLElement {
     const { good, actuator, other } = this._gateway.signal_limits;
     const limits = { good: t("stronger than {limit} dBm", { limit: good }),
       close: t("from {limit} dBm", { limit: good }),
+      relayed: t("Too weak on its own, but a repeater passes the messages on. Leave it switched on."),
       weak: t("Switches, dimmers and blinds from {actuator} dBm, others below {other} dBm. Messages can get lost.", { actuator, other }) };
     const levels = rooms.flatMap(([, devices]) => devices.map(level));
     const summary = SIGNAL_ORDER.filter((name) => levels.includes(name)).map((name) => el("div", { className: `level ${name}` },
@@ -1298,6 +1306,12 @@ class OpusLinkPlan extends HTMLElement {
     this._plan = el("div", { className: "plan" }, this._lines, el("div", { className: "radio" }, gateway,
       el("div", { className: "plan inner" }, ...branches)));
     return el("div", { className: "canvas" }, el("div", { className: "levels" }, ...summary), this._plan);
+  }
+
+  /** What arrives through a repeater, next to the direct value. */
+  _relayed(device) {
+    return device.repeater_dbm === null ? null
+      : el("span", {}, t("{dbm} dBm through a repeater", { dbm: device.repeater_dbm }));
   }
 
   _aging(device) {
@@ -1455,7 +1469,8 @@ class OpusLinkPlan extends HTMLElement {
     const facts = [t(KINDS[device.kind][0]), device.area, t("Address {id}", { id: device.id })];
     if (device.signal) {
       facts.push([`${t("{dbm} dBm", { dbm: device.dbm })} (${t(SIGNALS[device.signal][0])})`,
-        device.last_seen ? t("received {when}", { when: when(device.last_seen) }) : t("time unknown")].join(", "));
+        device.repeater_dbm === null ? null : t("{dbm} dBm through a repeater", { dbm: device.repeater_dbm }),
+        device.last_seen ? t("received {when}", { when: when(device.last_seen) }) : t("time unknown")].filter(Boolean).join(", "));
     }
     if (device.tables_known) {
       facts.push(device.tables_read_at ? t("Links read on {when}", { when: when(device.tables_read_at) }) : t("Age of the links unknown"));

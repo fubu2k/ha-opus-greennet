@@ -33,6 +33,7 @@ from homeassistant.helpers import label_registry as lr
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import ISSUE_DEVICE_DELETED
+from ..device_notes import CONF_DEVICE_NOTES, device_notes, valid_notes
 from ..entity import OUTPUT_DOMAINS
 from .texts import tr
 
@@ -52,6 +53,8 @@ class HomePlan:
     # The entities have been taken over before.
     done: bool = False
     undo: bool = False
+    # The new device is a newer model with other settings.
+    successor: bool = False
 
     @property
     def ready(self) -> bool:
@@ -215,11 +218,19 @@ def _helpers_with(hass: HomeAssistant, dropped: list[er.RegistryEntry]) -> list[
 
 @callback
 def async_plan(
-    hass: HomeAssistant, entry: ConfigEntry, old: str, new: str, *, undo: bool = False
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    old: str,
+    new: str,
+    *,
+    undo: bool = False,
+    successor: bool = False,
 ) -> HomePlan:
     """Say what ``new`` would take over from ``old``; changes nothing.
 
-    An undo only goes back from a device that has taken over before.
+    A ``successor`` has other settings, so some entities have no use any more. They
+    are moved as well: an undo then finds them again. An undo only goes back from a
+    device that has taken over before.
     """
     source = _device(hass, entry, old)
     if undo and not _moved(hass, entry, old, new, back=True):
@@ -247,6 +258,7 @@ def async_plan(
         kept=sorted(item.entity_id for item in theirs.values()),
         dropped=sorted(item.entity_id for item in dropped),
         undo=undo,
+        successor=successor,
     )
     outputs = any(key[0] in OUTPUT_DOMAINS for key in own)
     plan.blocked.extend(
@@ -283,6 +295,23 @@ def async_plan(
         )
         for name in sorted(users)
     )
+    if not undo and {old.upper(), new.upper()} <= device_notes(entry).keys():
+        plan.manual.append(
+            tr(
+                "The replacement has a note of its own. That of the old device takes "
+                "its place; an undo brings it back."
+            )
+        )
+    unused = sorted(item.entity_id for key, item in theirs.items() if key not in own)
+    if successor and unused:
+        plan.manual.append(
+            tr(
+                "The successor model has no counterpart for these entities so far: "
+                "{entities}. If they stay unavailable and you do not want to go "
+                "back, delete them in Home Assistant.",
+                entities=", ".join(unused),
+            )
+        )
     return plan
 
 
@@ -313,6 +342,17 @@ def _renamed(value: Any, old: str, new: str) -> Any:
     return value
 
 
+def _place_before(theirs: _Entries) -> Mapping[str, Any]:
+    """Return what a former replacement had, noted when it took over."""
+    place: Mapping[str, Any] = {}
+    for item in theirs.values():
+        options: Mapping[str, Any] = item.options.get(DOMAIN) or {}
+        mark = options.get(MARK)
+        if isinstance(mark, Mapping) and isinstance(mark.get("place"), Mapping):
+            place = mark["place"]
+    return place
+
+
 @callback
 def _place_again(
     hass: HomeAssistant, entry: ConfigEntry, device_id: str, theirs: _Entries
@@ -321,12 +361,7 @@ def _place_again(
 
     ``theirs`` are the entities it had taken over, as they were before the undo.
     """
-    place: Mapping[str, Any] = {}
-    for item in theirs.values():
-        options: Mapping[str, Any] = item.options.get(DOMAIN) or {}
-        mark = options.get(MARK)
-        if isinstance(mark, Mapping) and isinstance(mark.get("place"), Mapping):
-            place = mark["place"]
+    place = _place_before(theirs)
     area, name, labels = (place.get(key) for key in ("area", "name", "labels"))
     if not isinstance(area, str) or ar.async_get(hass).async_get_area(area) is None:
         area = None
@@ -404,6 +439,15 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
             "labels": sorted(target[0].labels),
         }
         devices.async_remove_device(target[0].id)
+    notes = device_notes(entry)
+    old_id, new_id = plan.old.upper(), plan.new.upper()
+    if old_id in notes:
+        # Only one can stay; an undo gives the other one back.
+        if new_id in notes:
+            place["note"] = notes[new_id]
+        notes[new_id] = notes.pop(old_id)
+    if plan.undo:
+        notes |= valid_notes({old_id: _place_before(theirs).get("note")})
     devices.async_update_device(
         device.id,
         new_identifiers=(device.identifiers - {identifier})
@@ -422,7 +466,14 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
         entities.async_update_entity_options(item.entity_id, DOMAIN, {MARK: mark})
     if plan.undo:
         _place_again(hass, entry, plan.old, theirs)
-    options = _renamed(dict(entry.options), plan.old, plan.new)
+    options = _renamed(
+        {k: v for k, v in entry.options.items() if k != CONF_DEVICE_NOTES},
+        plan.old,
+        plan.new,
+    )
+    if notes:
+        # Only the device has changed, not what somebody wrote about it.
+        options[CONF_DEVICE_NOTES] = notes
     if options != dict(entry.options):
         hass.config_entries.async_update_entry(entry, options=options)
     # The notice that the old device is missing has no device any more.

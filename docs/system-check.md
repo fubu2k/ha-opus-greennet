@@ -22,11 +22,43 @@ The gateway answers from memory: no device is asked over the radio and nothing
 is written. The result is therefore as old as the gateway's data. Many gateways
 read their actuators once a night, so a repaired link may only show the next day.
 
+## Radio log
+
+**Radio log** below a device lists what the gateway received from it and sent to it,
+newest first: the time, the content in words, the way (direct or through one or two
+repeaters) and the signal strength. Above the list stand the number of received
+telegrams, the median and the weakest value for each way. That tells whether a
+device needs its repeater, and how reliably it is heard directly.
+
+The log is read from the gateway's memory when you open it or press **Read again**
+(`GET /devices/{id}/telegrams`), for this device only. It sends nothing over the
+radio. It reaches back to the last restart of the gateway, usually the one at night,
+and shows at most the newest 500 telegrams. Status queries of the gateway are
+hidden until you switch them on. A sent telegram has no signal strength. A value of a
+function the integration does not know is not shown, only its name.
+
+## Notes about actuators
+
+**Add a note** below an actuator keeps up to 500 characters about it, for example
+"socket behind the cupboard, switches the pump". The search on this tab finds it.
+
+- The note is kept in Home Assistant, in the options of the gateway entry. Nothing is
+  sent to the gateway or the actuator.
+- It is printed on the [emergency sheet](backup-page.md#emergency-sheet) and stands in
+  the device list (CSV). Both leave Home Assistant unencrypted, so do not write a
+  password in a note.
+- It is part of the Home Assistant backup of the page, and moves along when you
+  [replace an actuator](backup-page.md#replacing-an-actuator).
+- It stays while the gateway does not list the actuator. Deleting the device in Home
+  Assistant deletes its note as well.
+- Only administrators see and change notes. They are not in the log or in the
+  diagnostics.
+
 ## What is checked
 
 | Check | Devices | Result |
 |-------|---------|--------|
-| Reception of the last telegram | all | -82 dBm or weaker (actuators) or below -85 dBm (others): worth a look. Below -95 dBm: problem, because the gateway then refuses to configure the device |
+| Reception: median of the direct telegrams, or the last known value while none arrived directly | all | -82 dBm or weaker (actuators) or below -85 dBm (others): worth a look. Below -95 dBm: problem, because the gateway then refuses to configure the device |
 | No contact for more than 7 days | actuators (D2-01, D2-05) | worth a look |
 | Link to the gateway is missing in the device | actuators | problem |
 | Link to a deleted or unknown device, unless you named it in the [link plan](link-plan.md) | actuators and heating zones | worth a look |
@@ -35,6 +67,9 @@ read their actuators once a night, so a repaired link may only show the next day
 | The gateway no longer lists the device | all | problem |
 | Home Assistant has not added the device yet | all | too little data; happens by itself within about 30 minutes |
 
+- **Weak directly, good through a repeater** is named, but it is no fault and the
+  device stays *All right*, as long as the repeater passed something on within a day
+  of the last direct telegram. **Data and age** shows both values.
 - **Rarely heard devices are normal.** Wall switches, sensors and battery
   devices are never rated by the time of their last telegram.
 - **Unknown is not a fault.** A missing value is listed as not known.

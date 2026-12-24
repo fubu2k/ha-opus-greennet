@@ -214,9 +214,8 @@ cancels the queued commands instead of replaying them after recovery.
   the radio; its entities are unavailable for about five minutes in that time
   (see [Daily gateway restart](#daily-gateway-restart)).
 - Battery level and signal strength are refreshed every 30 minutes.
-- The signal strength is the direct link to the gateway, without repeaters. The
-  gateway reports no radio path, so the integration cannot show which repeater
-  serves a device (see [Devices](devices.md)).
+- The gateway reports whether a telegram came directly or through a repeater, but
+  not which repeater it was (see [Devices](devices.md)).
 - Device management requires write access. Some settings are
   available only as actions (see the [roadmap](../README.md#roadmap)).
 - Quiet devices are never removed automatically.

@@ -403,7 +403,34 @@
         "name": "Leistungsaufnahme"
       },
       "signal_strength": {
-        "name": "Signalstärke"
+        "name": "Signalstärke",
+        "state_attributes": {
+          "path": {
+            "name": "Funkweg des letzten Telegramms",
+            "state": {
+              "direct": "Direkt",
+              "repeater": "Über Repeater"
+            }
+          },
+          "direct_last": {
+            "name": "Direkt: letzter Wert"
+          },
+          "direct_median": {
+            "name": "Direkt: Median"
+          },
+          "direct_received": {
+            "name": "Direkt: zuletzt empfangen"
+          },
+          "repeater_last": {
+            "name": "Über Repeater: letzter Wert"
+          },
+          "repeater_median": {
+            "name": "Über Repeater: Median"
+          },
+          "repeater_received": {
+            "name": "Über Repeater: zuletzt empfangen"
+          }
+        }
       },
       "last_seen": {
         "name": "Zuletzt gesehen"
@@ -456,6 +483,20 @@
         "state": {
           "requested": "Angefordert",
           "not_requested": "Nicht angefordert"
+        }
+      },
+      "last_changed_by": {
+        "name": "Zuletzt geschaltet durch",
+        "state": {
+          "device_button": "Taste am Gerät",
+          "home_assistant": "Home Assistant",
+          "other_controller": "Andere Steuerung über das Gateway",
+          "wireless_or_timer": "Funktaster oder Zeitschaltung"
+        },
+        "state_attributes": {
+          "changed_at": {
+            "name": "Geschaltet am"
+          }
         }
       },
       "last_run_time": {

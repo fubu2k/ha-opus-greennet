@@ -246,11 +246,15 @@ def _steps() -> list[str]:
 
 
 def emergency_sheet(
-    backup: Mapping[str, Any], places: Places, gateways: Collection[str]
+    backup: Mapping[str, Any],
+    places: Places,
+    gateways: Collection[str],
+    own_notes: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Return the texts of the sheet, in the language of the request.
 
     ``gateways`` are the IDs of the gateways that are set up here, in upper case.
+    ``own_notes`` are the notes in Home Assistant, by upper-case device ID.
     """
     found = saved_devices(backup)
     labels = device_labels(found, places)
@@ -283,6 +287,8 @@ def emergency_sheet(
         if here and here.strip() != name:
             lines.insert(0, (tr("In Home Assistant"), here))
         lines.append((tr("Note"), " ".join(notes.get(key, []))))
+        own = " ".join((own_notes or {}).get(key.upper(), "").split())
+        lines.append((tr("Your note"), own))
         entry["lines"] = [[title, text] for title, text in lines if text]
         rooms.setdefault(room, []).append(entry)
     for devices in rooms.values():

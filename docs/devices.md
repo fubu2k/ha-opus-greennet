@@ -313,7 +313,12 @@ through these entities, so try a single switch first. The ranges are those of
 the parameter catalog read from one D2-01-01 and one D2-01-11; other switch
 types get no such entities.
 
-**Device information.** The device page shows the product ID (*model ID*), the
+**Device information.** The model of a device is its product name with the EEP,
+for example *ViACT-1C, 1-Kanal Schaltaktor (D2-01-01)*. The names come from the
+gateway's product catalog (`GET /productIds`), read once when the integration starts
+and without radio traffic. They are in the language of the gateway. If the catalog or
+the product is missing, the model is the EEP alone, as before. Names, IDs and entities
+do not change. The device page also shows the product ID (*model ID*), the
 software version, the hardware version from the gateway's device list. The
 device ID is shown as the *serial number* and, in addition, as the diagnostic
 sensor **Device ID** of every device (disabled by default).
@@ -678,18 +683,21 @@ battery percentage is invented when the gateway publishes none.
   *Poor* below -85 dBm (a repeater, usually level 1 halfway, is recommended).
   The icon follows the rating; colours are not offered by the integration
   (a dashboard card can colour the value by these limits).
-  The signal strength is the direct radio link to the gateway, without
-  repeaters (information from an OPUS technician, reported by the user). A
-  device rated *Poor* can still be reached reliably through a repeater, so check
-  whether one already serves it before adding another. The OPUS app shows the
-  same values as Home Assistant. The OPUS config tool with a USB stick often
-  shows better values, probably because it evaluates the repeater telegrams
-  (not verified). The gateway reports no radio path: on 2026-10-31 (firmware
-  1.21.30) the device list and the event stream snapshot carried no field for a
-  repeater or a hop count. Which telegrams were repeated by which device cannot
-  be read from the gateway interface, so the integration cannot draw a network
-  plan from it. The radio coverage analysis of the config tool does show the
-  repeater level of the received telegrams (see below).
+  Once a telegram arrived directly, the rating uses the median of the direct
+  telegrams, because a repeater close to the gateway would make every device
+  behind it look good. A device rated *Poor* can still be reached reliably
+  through a repeater.
+- The **Signal strength** sensor shows the value of the last telegram, whichever
+  way it came. Its attributes keep both ways apart: the path of the last telegram
+  (*Direct* or *Through a repeater*) and, for each way, the last value, the median
+  and the time. The median covers up to 20 telegrams of the last seven days, since
+  single telegrams of one switch press differ by up to 10 dB. All of them start
+  empty when Home Assistant starts.
+  The number of repeaters comes from the status byte of every telegram
+  (`telegramInfo.status`, lower four bits; seen on firmware 1.21.30). The
+  gateway's device list carries a signal strength without it, so that value never
+  counts as direct. Which repeater passed a telegram on is not reported, so the
+  integration cannot draw a network plan.
   The radio coverage analysis of the OPUS config tool (version 3.0.5.54, USB
   stick next to the gateway, one installation, 2026-11-01) lists for every
   device the direct link (`D`) and the links through a level 1 (`L1`) and a
@@ -704,6 +712,23 @@ battery percentage is invented when the gateway publishes none.
   two devices in that installation with a repeater switched on (about -68 and
   -69 dBm). This suggests that one of them forwarded the telegrams; it is
   **not verified**, and the report does not name the forwarding device.
+- Every output of a switch, dimmer or blind has a diagnostic **Last changed by**
+  sensor. The integration works it out from the order of the telegrams, without
+  sending anything:
+  - *Button on the device*: the rocker of the actuator itself.
+  - *Home Assistant*: an action or automation of this Home Assistant.
+  - *Another controller through the gateway*: for example HomeKit or the OPUS app.
+  - *Wall switch or timer*: a wall switch linked directly to the actuator or a timer
+    inside it. The gateway does not tell these two apart.
+  - Unknown: the change happened while the connection was down, or only a status
+    query found it.
+
+  Only a real change counts, not a report of the same state. A blind keeps the
+  cause for the whole run; a button that stops it counts as the last change. The
+  attribute `changed_at` holds the time. The last value is kept over a restart of
+  Home Assistant if the output still has the same state. The order was observed on
+  one-channel switches with firmware 1.21.30; blinds, dimmers and two-channel
+  switches are tested with simulated telegrams only.
 - Every device also has a diagnostic **Last seen** sensor (enabled by
   default for new installations; an entity that was disabled before stays
   disabled until you enable it): the time of its newest report, from the telegram timestamp or the

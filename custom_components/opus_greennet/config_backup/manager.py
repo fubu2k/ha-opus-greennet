@@ -37,6 +37,7 @@ from ..api import (
 )
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
+from ..device_notes import device_notes
 from ..write_access import setting_writes_allowed
 from . import (
     gateway_engine,
@@ -1534,13 +1535,21 @@ class BackupManager:
         return self._start("gateway_restore", work, backup_id)
 
     def _home_plan(
-        self, entry_id: str, old: str, new: str, *, back: bool = False
+        self,
+        entry_id: str,
+        old: str,
+        new: str,
+        *,
+        back: bool = False,
+        successor: bool = False,
     ) -> replace_home.HomePlan | None:
         """Return which entities ``new`` would take over from ``old``."""
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None:
             return None
-        return replace_home.async_plan(self.hass, entry, old, new, undo=back)
+        return replace_home.async_plan(
+            self.hass, entry, old, new, undo=back, successor=successor
+        )
 
     async def _async_take_over(
         self, entry_id: str, home: replace_home.HomePlan, stopped: bool
@@ -1564,7 +1573,14 @@ class BackupManager:
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if (
             entry is None
-            or self._home_plan(entry_id, home.old, home.new, back=home.undo) != home
+            or self._home_plan(
+                entry_id,
+                home.old,
+                home.new,
+                back=home.undo,
+                successor=home.successor,
+            )
+            != home
         ):
             return False, tr("Changed since the check.")
         # Stopped in between, the gateway would stay unloaded.
@@ -2237,7 +2253,9 @@ class BackupManager:
             backup_id,
             password,
             tr("Emergency-sheet"),
-            lambda *args, mask: masked_texts(emergency_sheet(*args), mask),
+            lambda backup, places, gateways, *, mask, notes: masked_texts(
+                emergency_sheet(backup, places, gateways, notes), mask
+            ),
         )
 
     async def async_gateway_csv(self, backup_id: str, password: str) -> dict[str, Any]:
@@ -2273,6 +2291,7 @@ class BackupManager:
         ids = [*gateways, *gateway_secrets(backup)]
         entry = self.hass.config_entries.async_get_entry(entry_id or "")
         title = entry.title if entry else f"Gateway {eurid or ''}"
+        notes = device_notes(entry) if entry else {}
 
         def mask(text: str) -> str:
             return mask_gateway_identifiers(text, *ids)
@@ -2280,7 +2299,7 @@ class BackupManager:
         try:
             name = file_name(backup.get("created"), title, kind, ids)
             result = await self.async_executor(
-                lambda: build(backup, places, gateways, mask=mask)
+                lambda: build(backup, places, gateways, mask=mask, notes=notes)
             )
         except (AttributeError, LookupError, TypeError, ValueError) as err:
             # Encrypted properly, but not written by this page.

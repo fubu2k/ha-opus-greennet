@@ -1,11 +1,15 @@
 /**
- * System check tab of the page of the Opus GreenNet integration. It only reads.
+ * System check tab of the page of the Opus GreenNet integration. It only reads;
+ * a note about a device is kept in Home Assistant.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway is set as text, never as HTML.
  */
 
 const COMMAND = "opus_greennet/system_check";
+const COMMAND_TELEGRAMS = `${COMMAND}/telegrams`;
+const COMMAND_NOTE = `${COMMAND}/note`;
+const NOTE_LENGTH = 500;
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
 const RETRY_MS = 3000;
@@ -41,11 +45,41 @@ const TEXTS = {
       links: "links", times: "settings",
     },
     details: "Data and age",
+    way: { last: "{dbm} dBm at last", direct: "{dbm} dBm directly", repeater: "{dbm} dBm through a repeater" },
     device_id: "Device ID", gateway_name: "Name in the gateway", contact: "Last contact", dbm: "Reception",
     settings: "Settings read", links: "Links", links_age: "The gateway does not say how old they are",
     not_known: "not known",
     rare: "Sensors, wall switches and battery devices often report rarely. That is normal and is not rated.",
     open: "Open device",
+    note: {
+      label: "Note", add: "Add a note", edit: "Change note", save: "Save", cancel: "Cancel",
+      hint: "For example “socket behind the cupboard”. The note stays in Home Assistant and is also on the emergency sheet and in the device list (CSV). Do not write a password here.",
+      not_saved: "The note could not be saved. Please try again.",
+    },
+    log: {
+      title: "Radio log",
+      loading: "Reading …",
+      no_answer: "The gateway did not give the radio log. Please try again.",
+      again: "Read again",
+      nothing: "No telegram since the last restart of the gateway.",
+      since: "Since {when}. The log starts again with every restart of the gateway, usually at night.",
+      newest: "Shows the newest {shown} of {total} telegrams.",
+      hide: "Hide status queries",
+      only_queries: "There are only status queries.",
+      ways: { 0: "Direct", 1: "Through one repeater", 2: "Through two repeaters", null: "Way not known" },
+      way: "{count} received, median {median} dBm, weakest {weakest} dBm",
+      sent: "Sent by the gateway", received: "Received",
+      output: "Output {channel}: {text}",
+      pressed: "Button {button} pressed", released: "Button {button} released", several: "Several buttons",
+      moving: "Blind is moving", stop: "Stop", query: "Status queried", no_text: "No readable content",
+      functions: { "switch:on": "On", "switch:off": "Off", dimValue: "Brightness {value} %",
+        position: "Blind {value} % closed", angle: "Slats {value} %", temperature: "Temperature {value} {unit}",
+        humidity: "Humidity {value} {unit}" },
+      session: { succeeded: "Settings or links read or written by radio: succeeded",
+        failed: "Settings or links read or written by radio: failed",
+        aborted: "Settings or links read or written by radio: aborted",
+        unknown: "Settings or links read or written by radio" },
+    },
     ago: "{time} ({ago})",
     findings: {
       not_listed: ["The gateway no longer knows this device.",
@@ -56,6 +90,8 @@ const TEXTS = {
         "Move the gateway closer or put a repeater in between."],
       reception_weak: ["The reception is weak ({dbm} dBm).",
         "If commands get lost, put a repeater in between or move the gateway closer."],
+      reception_by_repeater: ["Weak on its own ({dbm} dBm), but good through a repeater ({repeater_dbm} dBm).",
+        "There is nothing to do. Do not unplug or move the repeater."],
       silent: ["Nothing was heard from this device for {days} days.",
         "Switch it once by hand. If the last contact stays old, check its power supply and the reception."],
       gateway_link_missing: ["The link to the gateway is missing in the device.",
@@ -115,11 +151,41 @@ const TEXTS = {
       links: "Verknüpfungen", times: "Einstellungen",
     },
     details: "Daten und Alter",
+    way: { last: "zuletzt {dbm} dBm", direct: "direkt {dbm} dBm", repeater: "über Repeater {dbm} dBm" },
     device_id: "Geräte-ID", gateway_name: "Name im Gateway", contact: "Letzter Kontakt", dbm: "Empfang",
     settings: "Einstellungen gelesen", links: "Verknüpfungen", links_age: "Wie alt sie sind, sagt das Gateway nicht",
     not_known: "nicht bekannt",
     rare: "Sensoren, Taster und Batteriegeräte melden sich oft selten. Das ist normal und wird nicht bewertet.",
     open: "Gerät öffnen",
+    note: {
+      label: "Notiz", add: "Notiz hinzufügen", edit: "Notiz ändern", save: "Speichern", cancel: "Abbrechen",
+      hint: "Zum Beispiel „Dose hinter dem Schrank“. Die Notiz bleibt in Home Assistant und steht auch auf dem Notfallblatt und in der Geräteliste (CSV). Schreib hier kein Passwort hinein.",
+      not_saved: "Die Notiz ließ sich nicht speichern. Bitte versuche es noch einmal.",
+    },
+    log: {
+      title: "Funkverlauf",
+      loading: "Lese …",
+      no_answer: "Das Gateway hat den Funkverlauf nicht geliefert. Bitte versuche es noch einmal.",
+      again: "Neu lesen",
+      nothing: "Seit dem letzten Neustart des Gateways kam kein Telegramm.",
+      since: "Seit {when}. Mit jedem Neustart des Gateways, meist nachts, beginnt der Verlauf neu.",
+      newest: "Zeigt die neuesten {shown} von {total} Telegrammen.",
+      hide: "Statusabfragen ausblenden",
+      only_queries: "Es gibt nur Statusabfragen.",
+      ways: { 0: "Direkt", 1: "Über einen Repeater", 2: "Über zwei Repeater", null: "Weg nicht bekannt" },
+      way: "{count} empfangen, Median {median} dBm, schwächstes {weakest} dBm",
+      sent: "Vom Gateway gesendet", received: "Empfangen",
+      output: "Ausgang {channel}: {text}",
+      pressed: "Taste {button} gedrückt", released: "Taste {button} losgelassen", several: "Mehrere Tasten",
+      moving: "Jalousie fährt", stop: "Stopp", query: "Status abgefragt", no_text: "Kein lesbarer Inhalt",
+      functions: { "switch:on": "An", "switch:off": "Aus", dimValue: "Helligkeit {value} %",
+        position: "Jalousie {value} % geschlossen", angle: "Lamellen {value} %", temperature: "Temperatur {value} {unit}",
+        humidity: "Luftfeuchte {value} {unit}" },
+      session: { succeeded: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: geklappt",
+        failed: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: fehlgeschlagen",
+        aborted: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: abgebrochen",
+        unknown: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben" },
+    },
     ago: "{time} ({ago})",
     findings: {
       not_listed: ["Das Gateway kennt dieses Gerät nicht mehr.",
@@ -130,6 +196,8 @@ const TEXTS = {
         "Stelle das Gateway näher auf oder setze einen Repeater dazwischen."],
       reception_weak: ["Der Empfang ist schwach ({dbm} dBm).",
         "Gehen Befehle verloren, setze einen Repeater dazwischen oder stelle das Gateway näher auf."],
+      reception_by_repeater: ["Direkt schwach ({dbm} dBm), über einen Repeater gut ({repeater_dbm} dBm).",
+        "Du musst nichts tun. Lass den Repeater eingeschaltet und an seinem Platz."],
       silent: ["Von diesem Gerät kam seit {days} Tagen nichts mehr an.",
         "Schalte es einmal von Hand. Bleibt der letzte Kontakt alt, prüfe Strom und Empfang."],
       gateway_link_missing: ["Im Gerät fehlt die Verknüpfung zum Gateway.",
@@ -192,10 +260,10 @@ const STYLE = `
   .gateway { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
     border-radius: 16px; padding: 16px; }
-  button, input { font: inherit; color: inherit; }
+  button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible {
+  button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible {
     outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .run { min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; font-weight: 500;
     background: var(--primary-color); color: var(--text-primary-color, #fff); }
@@ -207,6 +275,11 @@ const STYLE = `
     box-shadow: inset 0 0 0 1px var(--primary-color); }
   input { width: 100%; min-height: 44px; padding: 0 16px; border-radius: 12px;
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  textarea { width: 100%; min-height: 88px; padding: 12px 16px; border-radius: 12px; resize: vertical;
+    border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  .note { display: grid; gap: 8px; }
+  .note .text { white-space: pre-line; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
+  .note .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .problem { color: var(--problem); } .attention { color: var(--attention); }
   .unknown { color: var(--unknown); } .ok { color: var(--ok); }
   .device { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; }
@@ -219,6 +292,19 @@ const STYLE = `
     padding-top: 8px; font-size: 14px; }
   dt { color: var(--secondary-text-color); }
   a { color: var(--primary-color); }
+  .log { display: grid; gap: 12px; padding-top: 12px; }
+  .log .ways { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .log .way { padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 14px; }
+  .log .way strong { display: block; font-weight: 500; }
+  .log label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+  .log input { width: 20px; min-height: 20px; padding: 0; accent-color: var(--primary-color); }
+  .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
+    background: transparent; }
+  .log ol { margin: 0; padding: 0; list-style: none; max-height: 480px; overflow-y: auto; }
+  .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 10px; padding: 10px 4px;
+    border-top: 1px solid var(--divider-color); --mdc-icon-size: 20px; }
+  .log li ha-icon { color: var(--secondary-text-color); }
+  .log li.received ha-icon { color: var(--primary-color); }
 `;
 
 /** Create an element; children are nodes or plain text. */
@@ -246,6 +332,11 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._latest = 0;
     this._filter = null;
     this._unfolded = new Set();
+    // Radio logs that are open, by device; each is read when it is opened.
+    this._logs = new Map();
+    // Notes that are being written, by gateway and device.
+    this._drafts = new Map();
+    this._queriesHidden = true;
   }
 
   set hass(hass) {
@@ -273,6 +364,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._gateways = null;
     this._started = false;
     this._running = false;
+    this._logs.clear();
+    this._drafts.clear();
     this._latest += 1;
     clearTimeout(this._retry);
   }
@@ -413,7 +506,13 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._result.replaceChildren(el("div", { className: "card" }, texts.no_gateway));
       return;
     }
+    // Somebody may be writing a note while the page is drawn again.
+    const { dataset, selectionStart, selectionEnd } = this.shadowRoot.activeElement || {};
     this._result.replaceChildren(...this._gateways.map((gateway) => this._gateway(gateway)));
+    if (!dataset?.note) return;
+    const field = [...this._result.querySelectorAll("textarea")].find((node) => node.dataset.note === dataset.note);
+    field?.focus();
+    field?.setSelectionRange(selectionStart, selectionEnd);
   }
 
   _gateway(gateway) {
@@ -434,7 +533,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     const query = this._search.value.trim().toLowerCase();
     const shown = gateway.devices.filter((device) => (!this._filter || device.status === this._filter)
-      && [device.name, device.gateway_name, device.room, device.device_id]
+      && [device.name, device.gateway_name, device.room, device.device_id, device.note]
         .some((text) => text.toLowerCase().includes(query)));
     section.append(...shown.map((device) => this._device(gateway, device)));
     if (!shown.length) section.append(el("p", { className: "muted" }, texts.no_match));
@@ -454,7 +553,13 @@ class OpusSystemCheckPanel extends HTMLElement {
     } else {
       body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
     }
+    // A device that was not taken over yet cannot have a note.
+    if (device.actuator || device.note) body.append(this._note(gateway, device));
     body.append(this._details(gateway, device));
+    // The gateway keeps nothing on a device it does not list.
+    if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
+      body.append(this._log(gateway, device));
+    }
     return el("div", { className: "card device" }, icon(device.status), body);
   }
 
@@ -465,7 +570,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const age = (value) => (value ? this._fill(texts.ago,
       { time: this._time(value), ago: this._ago(value, gateway.checked_at) }) : texts.not_known);
     line(texts.contact, age(device.last_contact));
-    line(texts.dbm, device.dbm === null ? texts.not_known : `${device.dbm} dBm`);
+    line(texts.dbm, this._reception(device));
     if (device.actuator && !device.findings.some((finding) => finding.code === "not_listed")) {
       line(texts.settings, age(device.settings_read_at));
       line(texts.links, device.unknown.includes("links") ? texts.not_known : texts.links_age);
@@ -492,10 +597,166 @@ class OpusSystemCheckPanel extends HTMLElement {
     return details;
   }
 
+  // -- note ---------------------------------------------------------------------
+
+  /** What somebody wrote about the device, or the field for writing it. */
+  _note(gateway, device) {
+    const texts = this._texts.note;
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const box = el("div", { className: "note" });
+    const button = (text, onclick, className = "again") => el("button", { type: "button", className, onclick }, text);
+    const show = (focus) => {
+      const draft = this._drafts.get(key);
+      if (!draft) {
+        const change = button(device.note ? texts.edit : texts.add, () => {
+          this._drafts.set(key, { text: device.note });
+          show(true);
+        });
+        box.replaceChildren(...[
+          device.note ? el("div", { className: "text" }, el("strong", {}, `${texts.label}: `), device.note) : null,
+          el("div", {}, change),
+        ].filter(Boolean));
+        if (focus) change.focus();
+        return;
+      }
+      const field = el("textarea", { value: draft.text, maxLength: NOTE_LENGTH, disabled: Boolean(draft.saving),
+        "aria-label": `${texts.label}: ${device.name}`, oninput: () => { draft.text = field.value; } });
+      field.dataset.note = key;
+      const save = button(texts.save, () => this._saveNote(gateway, device, key), "run");
+      const cancel = button(texts.cancel, () => { this._drafts.delete(key); show(true); });
+      save.disabled = cancel.disabled = Boolean(draft.saving);
+      box.replaceChildren(...[
+        field,
+        el("p", { className: "muted" }, texts.hint),
+        draft.failed ? el("p", { role: "status" }, texts.not_saved) : null,
+        el("div", { className: "buttons" }, save, cancel),
+      ].filter(Boolean));
+      if (focus) field.focus();
+    };
+    show();
+    return box;
+  }
+
+  async _saveNote(gateway, device, key) {
+    const draft = this._drafts.get(key);
+    draft.saving = true;
+    draft.failed = false;
+    this._renderResult();
+    try {
+      const { note } = await this._hass.connection.sendMessagePromise(
+        { type: COMMAND_NOTE, entry_id: gateway.entry_id, device_id: device.device_id, note: draft.text });
+      // The list may have been read again in the meantime, before this was saved.
+      for (const { entry_id: entryId, devices } of this._gateways || []) {
+        const shown = entryId === gateway.entry_id && devices?.find((item) => item.device_id === device.device_id);
+        if (shown) shown.note = note;
+      }
+      if (this._drafts.get(key) === draft) this._drafts.delete(key);
+    } catch (err) {
+      draft.saving = false;
+      draft.failed = true;
+    }
+    this._renderResult();
+  }
+
+  // -- radio log ----------------------------------------------------------------
+
+  /** What the gateway heard from the device and sent to it, read when it is opened. */
+  _log(gateway, device) {
+    const texts = this._texts.log;
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const content = el("div", { className: "log" });
+    const show = () => content.replaceChildren(...this._logContent(this._logs.get(key), read, show));
+    const read = async () => {
+      const mine = { loading: true };
+      this._logs.set(key, mine);
+      show();
+      let log;
+      try {
+        log = await this._hass.connection.sendMessagePromise(
+          { type: COMMAND_TELEGRAMS, entry_id: gateway.entry_id, device_id: device.device_id });
+      } catch (err) {
+        log = { failed: true };
+      }
+      if (this._logs.get(key) !== mine) return;
+      this._logs.set(key, log);
+      // The page may have been drawn again in the meantime.
+      if (content.isConnected) show();
+      else this._renderResult();
+    };
+    const details = el("details", { open: this._logs.has(key) }, el("summary", {}, texts.title), content);
+    if (details.open) show();
+    details.addEventListener("toggle", () => {
+      if (!details.open) this._logs.delete(key);
+      else if (!this._logs.has(key)) read();
+    });
+    return details;
+  }
+
+  _logContent(log, read, show) {
+    const texts = this._texts.log;
+    if (log.loading) return [el("p", { className: "muted", role: "status" }, texts.loading)];
+    const again = el("button", { type: "button", className: "again", onclick: read }, texts.again);
+    if (log.failed) return [el("p", { role: "status" }, texts.no_answer), el("div", {}, again)];
+    if (!log.total) return [el("p", {}, texts.nothing), el("div", {}, again)];
+    const ways = log.ways.map((way) => el("div", { className: "way" },
+      el("strong", {}, texts.ways[way.level]), this._fill(texts.way, way)));
+    const hide = el("input", { type: "checkbox", checked: this._queriesHidden,
+      onchange: () => { this._queriesHidden = hide.checked; show(); } });
+    const outputs = log.telegrams.some(({ functions }) => functions.some(({ channel }) => channel > 1));
+    const isQuery = ({ sent, functions }) => sent && functions.some((item) => item.key === "query");
+    const shown = log.telegrams.filter((telegram) => !this._queriesHidden || !isQuery(telegram));
+    return [
+      el("p", { className: "muted" }, this._fill(texts.since, { when: this._time(log.since) })),
+      ways.length ? el("div", { className: "ways" }, ...ways) : null,
+      el("div", { className: "row" }, el("label", {}, hide, texts.hide), again),
+      log.total > log.telegrams.length ? el("p", { className: "muted" },
+        this._fill(texts.newest, { shown: log.telegrams.length, total: log.total })) : null,
+      shown.length ? el("ol", {}, ...shown.map((telegram) => this._telegram(telegram, outputs)))
+        : el("p", {}, texts.only_queries),
+    ].filter(Boolean);
+  }
+
+  _telegram(telegram, outputs) {
+    const texts = this._texts.log;
+    const content = telegram.session ? texts.session[telegram.session]
+      : telegram.functions.map((item) => this._function(item, outputs)).join(", ") || texts.no_text;
+    const facts = [this._time(telegram.at, "medium"), telegram.sent ? texts.sent : texts.received];
+    if (telegram.dbm !== null) {
+      if (!telegram.session) facts.push(texts.ways[telegram.level]);
+      facts.push(`${telegram.dbm} dBm`);
+    }
+    return el("li", { className: telegram.sent ? "sent" : "received" },
+      el("ha-icon", { icon: telegram.sent ? "mdi:arrow-up" : "mdi:arrow-down", "aria-hidden": "true" }),
+      el("div", {}, el("div", {}, content), el("div", { className: "muted" }, facts.join(" · "))));
+  }
+
+  /** One value in words; what the page has no words for keeps the gateway's name. */
+  _function({ key, value, unit, channel }, outputs) {
+    const texts = this._texts.log;
+    const button = /^button(\w+)$/.exec(key);
+    const words = texts.functions[`${key}:${value}`] || (value !== null && texts.functions[key]);
+    let text;
+    if (key === "query") text = texts.query;
+    else if (key === "stop") text = texts.stop;
+    else if (key === "multipleButtons") text = texts.several;
+    else if (button) text = this._fill(value === "released" ? texts.released : texts.pressed, { button: button[1] });
+    else if (key === "position" && value === "unknown") text = texts.moving;
+    else if (words) text = this._fill(words, { value, unit });
+    else text = value === null ? key : `${key}: ${this._fill("{value}", { value })}${unit ? ` ${unit}` : ""}`;
+    return outputs && channel ? this._fill(texts.output, { channel, text }) : text;
+  }
+
+  /** The last signal strength and the usual ones by radio path, as far as known. */
+  _reception(device) {
+    const values = { last: device.dbm, direct: device.direct_dbm, repeater: device.repeater_dbm };
+    return Object.entries(values).filter(([, dbm]) => dbm !== null)
+      .map(([way, dbm]) => this._fill(this._texts.way[way], { dbm })).join(", ") || this._texts.not_known;
+  }
+
   /** Date and time in the language, clock and time zone of the user's profile. */
-  _time(value) {
+  _time(value, timeStyle = "short") {
     const { time_format: format, time_zone: zone } = this._hass.locale || {};
-    const options = { dateStyle: "medium", timeStyle: "short" };
+    const options = { dateStyle: "medium", timeStyle };
     if (format === "12") options.hourCycle = "h12";
     if (format === "24") options.hourCycle = "h23";
     if (zone === "server") options.timeZone = this._hass.config.time_zone;

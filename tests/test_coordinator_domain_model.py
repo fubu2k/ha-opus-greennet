@@ -59,6 +59,8 @@ RUNTIME_FIELDS = {
     # End of the last remote management session, reported by a telegram; a
     # list carries no such report and keeps it.
     "reman_session",
+    # Signal strength by radio path: only telegrams tell it.
+    "reception",
 }
 
 

@@ -268,6 +268,14 @@ def test_the_sheet_says_what_was_not_read() -> None:
     assert "Not read by radio" in _lines(ended)["Note"]
 
 
+def test_the_note_of_today_is_printed_on_one_line() -> None:
+    """It comes from Home Assistant, not from the backup."""
+    backup = _backup(_switch("05000001", "Dose", None))
+    sheet = emergency_sheet(backup, {}, [], {"05000001": "hinter\ndem Schrank"})
+    assert _lines(sheet)["Your note"] == "hinter dem Schrank"
+    assert "Your note" not in _lines(emergency_sheet(backup, {}, []))
+
+
 def test_the_settings_of_a_sensor_are_printed() -> None:
     """The page does not write them back, so they are set by hand."""
     sensor = device_object(
