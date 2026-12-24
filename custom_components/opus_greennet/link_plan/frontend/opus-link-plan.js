@@ -167,8 +167,10 @@ const GERMAN = {
     "Mit ihm ist kein Aktor direkt verknüpft. Automationen können ihn trotzdem nutzen.",
   "The gateway has no links stored for some actuators, so there may be more.":
     "Bei manchen Aktoren hat das Gateway keine Verknüpfungen gespeichert, es können also mehr sein.",
-  "This button belongs to the actuator itself. What it does is a setting of the actuator.":
-    "Diese Taste gehört zum Aktor selbst. Was sie tut, ist eine Einstellung des Aktors.",
+  "The actuator reported this press: a button of its own, or a wall switch linked to it. The gateway named no other sender.":
+    "Gemeldet hat das der Aktor: eine eigene Taste oder ein Taster, der mit ihm verknüpft ist. Einen anderen Absender nennt das Gateway nicht.",
+  "Wall switches linked to this rocker of the actuator": "Mit dieser Wippe des Aktors verknüpfte Taster",
+  "Wall switches linked to the actuator": "Mit dem Aktor verknüpfte Taster",
   "Only the end of the address is shown: it may belong to another gateway, whose address is its password.":
     "Von der Adresse siehst du nur das Ende: Sie kann zu einem anderen Gateway gehören, und dort ist sie das Passwort.",
   "Show in the plan": "Im Plan zeigen",
@@ -1085,9 +1087,9 @@ class OpusLinkPlan extends HTMLElement {
     const { at, device, rocker, button } = press;
     const own = this._links.filter((link) => link.source === device.key && link.direction === "listens");
     const exact = rocker && rocker !== "several";
-    const here = own.filter((link) => !rocker || !exact || link.rocker === rocker || link.rocker === "all");
     // A rocker the page has no letter for cannot be compared with the pressed one.
     const named = (link) => ["A", "B", "C", "D", "all"].includes(link.rocker);
+    const here = own.filter((link) => !rocker || !exact || link.rocker === rocker || link.rocker === "all");
     const unstated = own.filter((link) => !here.includes(link) && !named(link));
     const others = own.filter((link) => !here.includes(link) && named(link));
     press.linked = own.length > 0;
@@ -1096,6 +1098,11 @@ class OpusLinkPlan extends HTMLElement {
       : rocker ? t("Several rockers at once") : t("The gateway does not say which rocker it was");
     const group = (title, links) => links.length > 0 && el("div", {}, el("h4", {}, title),
       el("ul", {}, ...links.map((link) => el("li", {}, this._sentence(link, device.key)))));
+    // An actuator reports the press of a switch linked to it under its own name.
+    const inbound = itself ? this._links.filter((link) => link.target === device.key && link.direction === "listens"
+      && this._devices.get(link.source).kind === "button") : [];
+    const fitting = exact ? inbound.filter((link) => link.rocker === rocker || link.rocker === "all" || !named(link)) : inbound;
+    const senders = fitting.length ? fitting : inbound;
     const shortened = device.state === "unknown" || device.state === "receiver";
     return el("div", { className: `press${isOdd(device) ? " odd" : ""}` },
       el("div", { className: "head" }, el("h3", {}, nameOf(device)), el("span", { className: "time" }, clock(at))),
@@ -1105,7 +1112,9 @@ class OpusLinkPlan extends HTMLElement {
       device.state !== "known" && el("p", {}, this._state(device)),
       shortened && el("p", { className: "muted" },
         t("Only the end of the address is shown: it may belong to another gateway, whose address is its password.")),
-      itself && el("p", {}, t("This button belongs to the actuator itself. What it does is a setting of the actuator.")),
+      itself && el("p", {},
+        t("The actuator reported this press: a button of its own, or a wall switch linked to it. The gateway named no other sender.")),
+      group(exact && fitting.length ? t("Wall switches linked to this rocker of the actuator") : t("Wall switches linked to the actuator"), senders),
       group(exact ? t("This rocker controls") : t("Controls"), here),
       exact && !here.length && !unstated.length && others.length > 0 && el("p", {}, t("This rocker controls nothing directly.")),
       group(t("Links whose rocker is unclear"), unstated),
@@ -1113,7 +1122,7 @@ class OpusLinkPlan extends HTMLElement {
       !own.length && !itself && el("p", {}, t("No actuator is linked to it directly. Automations can still use it.")),
       this._gateway.devices.some(missesLinks) && el("p", { className: "muted" },
         t("The gateway has no links stored for some actuators, so there may be more.")),
-      own.length > 0 && el("button", { className: "btn", type: "button", onclick: () => this._showInPlan(device.key) },
+      (own.length > 0 || senders.length > 0) && el("button", { className: "btn", type: "button", onclick: () => this._showInPlan(device.key) },
         icon("mdi:file-tree"), t("Show in the plan")));
   }
 

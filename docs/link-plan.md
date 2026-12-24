@@ -26,13 +26,16 @@ leave the tab or when the connection to the gateway is interrupted.
 
 - The switch works as usual: what it controls will switch, and automations react.
 - If several switches are heard, each rocker is listed with the time of its last press.
-- A button on or wired to an actuator is shown with that actuator.
+- An actuator reports a press under its own name: a button on or wired to it, and
+  on firmware 1.21.30 also the press of a wall switch that is linked to it but
+  not known to the gateway. The page then shows the actuator and the wall
+  switches its link table names for that rocker.
 - If the gateway received only the release of a button, the switch is shown
   without its rocker.
 - An unknown switch is shown as unknown with the [end of its
-  address](#unknown-and-deleted-devices). The gateway may leave out the rocker, and
-  whether it reports switches it does not know at all may depend on its firmware;
-  this has not been tested on hardware. Without a rocker it can also be another
+  address](#unknown-and-deleted-devices). The gateway may leave out the rocker.
+  Firmware 1.21.30 did not report an unknown switch itself in one test, only the
+  actuator it is linked to; other firmware was not tested. Without a rocker it can also be another
   device that sends in the same way, such as a window handle.
 - Known motion detectors, window handles and other sensors are left out.
 
