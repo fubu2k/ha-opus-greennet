@@ -469,6 +469,9 @@ backup needs no password; you type it to open a backup or to write one back.
   keep the old password. If the change stops halfway, repeat it with the same passwords.
 - **Forgot the password:** you can start over with a new one. Backups made before
   keep the old password and stay closed without it.
+- **If the stored key cannot be read** (the file is damaged), the page says so and
+  makes no backup until you set a new password. It does not take that for "no
+  password yet". Backups made before keep the old password and still open with it.
 - Backups made before this, each with a password of its own, stay readable with
   that password. The page says so when you open one.
 - The key for signing is not protected by the password, because backups are

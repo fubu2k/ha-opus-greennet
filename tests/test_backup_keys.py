@@ -565,7 +565,7 @@ async def test_nothing_else_runs_while_the_password_changes(
 
 
 async def test_a_lost_key_file_costs_no_backup(
-    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
     """Every backup carries its key, so the stored one can be set anew."""
     entry_id = await _bridge(hass, gateway)
@@ -573,23 +573,54 @@ async def test_a_lost_key_file_costs_no_backup(
     await jobs.async_key_set(PASSWORD)
     backup_id = await _backup(jobs, entry_id)
 
-    for damage in ('{"version": 1, "key": "x", "data": {"public": "zz"}}', None):
-        path = Path(hass.config.path(KEY_FILE))
-        if damage is None:
-            path.unlink()
-        else:
-            path.write_text(damage)
-        fresh = BackupManager(hass)
-        assert (await fresh.async_info())["key"] is None
-        assert await fresh.async_gateway_show(backup_id, PASSWORD)
+    Path(hass.config.path(KEY_FILE)).unlink()
+    fresh = BackupManager(hass)
+    assert (await fresh.async_info())["key"] is None
+    assert await fresh.async_gateway_show(backup_id, PASSWORD)
+    await fresh.async_key_set(NEW_PASSWORD)
+    assert await _backup(fresh, entry_id)
+
+
+async def test_a_key_file_that_cannot_be_used_is_not_replaced_unasked(
+    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It is not taken for "no password yet": only a new password replaces it."""
+    entry_id = await _bridge(hass, gateway)
+    jobs = BackupManager(hass)
+    await jobs.async_key_set(PASSWORD)
+    backup_id = await _backup(jobs, entry_id)
+    path = Path(hass.config.path(KEY_FILE))
+    path.write_text('{"version": 1, "key": "x", "data": {"public": "zz"}}')
+
+    damaged = BackupManager(hass)
+    for _ in range(2):
+        assert (await damaged.async_info())["key"] == {
+            "created_at": None,
+            "unreadable": True,
+        }
     assert "is damaged" in caplog.text
+    # The backup itself still opens, but nothing new is made or written.
+    assert await damaged.async_gateway_show(backup_id, PASSWORD)
+    for call in (
+        damaged.async_backup_key(),
+        damaged.async_key_set(NEW_PASSWORD),
+        damaged.async_key_change(PASSWORD, NEW_PASSWORD),
+        damaged._async_seal(bytes),
+    ):
+        with pytest.raises(JobError, match="cannot be read"):
+            await call
+    assert "zz" in path.read_text()
 
     with patch.object(Store, "async_load", side_effect=HomeAssistantError("odd")):
         unreadable = BackupManager(hass)
-        assert await unreadable.keys.async_get() is None
+        with pytest.raises(keys.KeyUnreadableError):
+            await unreadable.keys.async_get()
+        assert (await unreadable.async_info())["key"]["unreadable"]
     assert "cannot be read: odd" in caplog.text
-    await fresh.async_key_set(NEW_PASSWORD)
-    assert await _backup(fresh, entry_id)
+
+    await damaged.async_key_set(NEW_PASSWORD, replace=True)
+    assert (await damaged.async_info())["key"]["created_at"]
+    assert await _backup(damaged, entry_id)
 
 
 async def test_the_page_sets_and_changes_the_password(
