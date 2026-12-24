@@ -126,8 +126,8 @@ const GERMAN = {
     "Diese Sicherung hat ein eigenes Passwort: das, das du beim Sichern eingegeben hast.",
   "Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.":
     "Ohne HTTPS geht das Passwort unverschlüsselt durch dein Netz. Nimm eins, das du sonst nirgends nutzt.",
-  "Turn on write access first: Settings > Devices & services > {title} > Configure.":
-    "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > {title} > Konfigurieren.",
+  "Turn on write access first: Settings > Devices & services > {title} > Configure > Write access to device settings.":
+    "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > {title} > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
   "Stored in: {folder}": "Speicherort: {folder}",
   "At least {number} characters, please.": "Bitte mindestens {number} Zeichen.",
   "{gateway} connected": "{gateway} verbunden",
@@ -1625,7 +1625,7 @@ class OpusBackupPanel extends HTMLElement {
         const pending = job.kind === "gateway_check" && job.state === "done" &&
           job.result.devices.some((device) => device.changes.length);
         if (pending && gateway && !gateway.writes_allowed) {
-          parts.push(this._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure.", { title: TITLE })));
+          parts.push(this._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure > Write access to device settings.", { title: TITLE })));
         }
         parts.push(el("div", { className: "row" },
           pending && this._button(t(undo ? "Undo" : "Write back"), () => this._gatewayRestore(job), { primary: true, name: undo ? "mdi:undo" : "mdi:upload-network",

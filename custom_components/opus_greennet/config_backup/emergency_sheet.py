@@ -201,7 +201,7 @@ def _steps() -> list[str]:
         ),
         tr(
             "Turn on write access: Settings > Devices & services > Opus GreenNet "
-            "Bridge > Configure."
+            "Bridge > Configure > Write access to device settings."
         ),
         tr(
             "Learn in what is missing, room by room: at the gateway in Home "

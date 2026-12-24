@@ -99,10 +99,12 @@ GERMAN: dict[str, str] = {
     "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückschreiben.",
     (
         "Write access to devices is off. Turn it on under Settings > Devices & "
-        "services > Opus GreenNet Bridge > Configure."
+        "services > Opus GreenNet Bridge > Configure > Write access to device "
+        "settings."
     ): (
         "Der Schreibzugriff auf Geräte ist aus. Schalte ihn unter Einstellungen > "
-        "Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren ein."
+        "Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff "
+        "auf Geräteeinstellungen ein."
     ),
     "The gateway does not know the device any more.": "Das Gateway kennt das Gerät nicht mehr.",
     "Changed in the meantime, so they were not sent.": "Haben sich inzwischen geändert und wurden darum nicht gesendet.",
@@ -354,10 +356,10 @@ GERMAN: dict[str, str] = {
     ),
     (
         "Turn on write access: Settings > Devices & services > Opus GreenNet "
-        "Bridge > Configure."
+        "Bridge > Configure > Write access to device settings."
     ): (
         "Schreibzugriff einschalten: Einstellungen > Geräte & Dienste > Opus GreenNet "
-        "Bridge > Konfigurieren."
+        "Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen."
     ),
     (
         "Learn in what is missing, room by room: at the gateway in Home "

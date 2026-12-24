@@ -1093,7 +1093,7 @@ class BackupManager:
                 tr(
                     "Write access to devices is off. Turn it on under "
                     "Settings > Devices & services > Opus GreenNet Bridge > "
-                    "Configure."
+                    "Configure > Write access to device settings."
                 )
             )
 
