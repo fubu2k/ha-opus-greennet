@@ -58,8 +58,12 @@ class OpenParts:
         One that is gone counts as well: a gateway that was deleted and added
         again has a new entry.
         """
-        known = self._hass.config_entries.async_get_entry
-        return [key for key in devices if key == entry_id or known(key) is None]
+        entries = self._hass.config_entries.async_entries(
+            DOMAIN, include_ignore=False, include_disabled=False
+        )
+        # Like the list of gateways on the page.
+        others = {entry.entry_id for entry in entries} - {entry_id}
+        return [key for key in devices if key not in others]
 
     async def _async_before(
         self, backup_id: str, entry_id: str, device_id: str

@@ -174,6 +174,8 @@ Rules for writing back:
   the gateway entry and the open parts are kept in Home Assistant, no saved values.
   A check alone is enough to note a part as open. If the gateway itself fails or
   refuses access, that is an error and nothing is written to the device.
+- If the answer of a device does not name a list of links, it counts as empty only if
+  the gateway has none stored either. Otherwise the links stay open.
 - Every request is sent once and read back. What did not arrive is reported.
   After writing links, the whole list is compared: a link that is missing, new or
   there twice is reported as well. So is a name, a room or a setting that is

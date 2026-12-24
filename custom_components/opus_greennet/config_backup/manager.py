@@ -791,10 +791,10 @@ class BackupManager:
         # Written, but it could not be read back.
         unread = after.open.keys() - now.open.keys()
         unread &= {gateway_restore.part_of(key) for key in now.changes}
-        if "links" in unread and not now.links_sent:
-            unread.remove("links")
-            now.open["links"] = after.open["links"]
-            now.changes = now.without(["links"]).changes
+        for part in sorted(unread - now.sent):
+            unread.remove(part)
+            now.open[part] = after.open[part]
+            now.changes = now.without([part]).changes
         # The links can have fallen silent right before they were sent.
         result["open"] = list(now.open.values())
         left = now.open.keys() | unread
@@ -817,17 +817,16 @@ class BackupManager:
                 key: line for key, line in after.manual.items() if key in now.changes
             }
             unsure = {gateway_restore.part_of(key) for key in wrong}
-            errors.extend(
-                tr("Not accepted: {c}", c=line)
-                for key, line in wrong.items()
+            for key, line in wrong.items():
                 # What was not sent is not refused either: see side_effects.
-                if (key in now.changes or key not in now.present)
-                and (
-                    now.links_sent
-                    or now.tables is None
-                    or gateway_restore.part_of(key) != "links"
-                )
-            )
+                if key not in now.changes and key in now.present:
+                    continue
+                if gateway_restore.part_of(key) in now.sent:
+                    errors.append(tr("Not accepted: {c}", c=line))
+                elif key not in now.changes:
+                    errors.append(
+                        tr("{name}: different now, but not written.", name=line)
+                    )
             errors.extend(gateway_restore.unexpected_links(now, after))
             errors.extend(gateway_restore.side_effects(now, after))
             result["changes"] = [
@@ -994,6 +993,8 @@ class BackupManager:
             raise JobError(tr("Nothing can be deleted while a job is running."))
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
+        # A check of it must not be written any more.
+        self._gateway_check = None
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""
