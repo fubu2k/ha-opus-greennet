@@ -37,6 +37,7 @@ from .manager import (
     Say,
     _masked,
     _say_plan,
+    _sendable,
 )
 from .saved_device import (
     SIDES,
@@ -165,7 +166,8 @@ async def async_candidates(
         if key != old and is_actuator(device) and same_type(raw, device)
     ]
     found.sort(key=lambda item: (item["known"], str(item["name"]).casefold()))
-    return _masked(found, mask)
+    # Not a job, whose result is made sendable anyway.
+    return _sendable(_masked(found, mask))
 
 
 def _notes(

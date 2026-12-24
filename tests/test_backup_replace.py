@@ -347,6 +347,19 @@ async def test_what_cannot_be_replaced(
         setup.manager.async_gateway_restore(job["id"])
 
 
+async def test_a_broken_name_does_not_stop_the_list(setup: Setup) -> None:
+    """The gateway can cut a name in the middle of an emoji."""
+    present = {NEW: {**setup.device(NEW), "friendlyId": "Neu \ud83d"}}
+    with patch.object(
+        replace, "async_present_devices", AsyncMock(return_value=present)
+    ):
+        (found,) = await replace.async_candidates(
+            setup.manager, setup.entry.entry_id, setup.backup_id, PASSWORD, OLD
+        )
+    assert found["name"].startswith("Neu ")
+    found["name"].encode()
+
+
 async def test_sensors_and_undo_backups_are_refused(setup: Setup) -> None:
     """A sensor sleeps; a backup before writing does not hold all devices."""
     setup.gateway.devices.append(device_object("0511A008", "A5-04-01"))
