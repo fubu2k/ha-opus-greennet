@@ -375,17 +375,34 @@ def _behind(backup: dict[str, Any], gaps: set[Node]) -> set[Node]:
             ]
             refs[node] = set().union(*referenced_tokens(used))
 
-    found: set[Node] = set()
+    def spared(node: Node) -> bool:
+        return not node[0].endswith("helpers") and bool(refs[node] & devices)
+
+    # What uses one of them, and what uses that. A dashboard has no name to use.
+    users: set[Node] = set()
     queue = list(gaps)
     while queue:
         node = queue.pop()
         more = {
             other
+            for other in names.keys() - users - gaps
+            if refs[other] & names[node] and not spared(other)
+        }
+        users |= more
+        queue += more
+    # What all these use. Not the other way round from here: something else that
+    # uses the same helper is found without them.
+    found = set(users)
+    queue = [*gaps, *users]
+    while queue:
+        node = queue.pop()
+        more = {
+            other
             for other in names.keys() - found - gaps
-            if (names[other] & refs[node] or refs[other] & names[node])
+            if names[other] & refs[node]
             # Of what a dashboard shows only the helpers.
             and not (node[0] == "dashboards" and other[0] == "configs")
-            and (other[0].endswith("helpers") or not refs[other] & devices)
+            and not spared(other)
         }
         found |= more
         queue += more
