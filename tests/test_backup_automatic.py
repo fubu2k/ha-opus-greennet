@@ -18,7 +18,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from custom_components.opus_greennet.config_backup import automatic, keys, store
+from custom_components.opus_greennet.config_backup import (
+    automatic,
+    gateway_engine,
+    keys,
+    store,
+)
 from custom_components.opus_greennet.config_backup.automatic import (
     AutomaticBackup,
     expendable,
@@ -536,17 +541,19 @@ async def test_a_complete_backup_follows_an_incomplete_one(
     first = (await _night(ready, automatic.ATTEMPTS))["backup_id"]
     assert ready.store.exists(complete)
 
-    # Still incomplete, and nothing else is different: no further one.
-    assert "incomplete" in (await _night(ready))["error"]
-    result = await _night(ready, automatic.ATTEMPTS)
+    # Still incomplete, and nothing else is different: no further one, one look.
+    result = await _night(ready)
     assert (result["outcome"], result["incomplete"]) == ("unchanged", True)
+    later.assert_not_called()
     assert issues.async_get_issue(DOMAIN, automatic.ISSUE_FAILED)
     # Incomplete ones only take the place of each other.
     gateway.devices[0]["location"] = "Bath"
     second = (await _night(ready, automatic.ATTEMPTS))["backup_id"]
     assert not ready.store.exists(first)
     assert ready.store.exists(complete)
-    assert await auto.async_preview(keep_last=1, keep_months=0) == [complete]
+    # The next one can be either, so both are named.
+    preview = await auto.async_preview(keep_last=1, keep_months=0)
+    assert preview == [complete, second]
 
     gateway.status.clear()
     result = await _night(ready)
@@ -570,6 +577,22 @@ async def test_an_incomplete_backup_by_hand_is_followed_too(
     gateway.status.clear()
     assert (await _night(ready))["outcome"] == "saved"
     assert (await _night(ready))["outcome"] == "unchanged"
+
+
+async def test_a_silent_actuator_in_a_thorough_backup_is_no_reason(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """Without the radio the same is missing, until the gateway has read it."""
+    entry_id = ready.gateways()[0]["entry_id"]
+    settings = gateway.devices[0].pop("configuration")
+    await ready.automatic.async_set(True, **KEEP)
+    gateway.status[f"/devices/{FIRST}/configuration"] = 504
+    ready.async_gateway_create(entry_id, await ready.async_backup_key(), radio=True)
+    with patch.multiple(gateway_engine, FAILED_REST=0, NO_ANSWER_REST=0, AGAIN_REST=0):
+        assert (await _finish(ready))["result"]["outcome"] == "incomplete"
+    assert (await _night(ready))["outcome"] == "unchanged"
+    gateway.devices[0]["configuration"] = settings
+    assert (await _night(ready))["changed"] == ["Light 1"]
 
 
 async def test_what_only_a_lost_backup_held_is_saved_again(

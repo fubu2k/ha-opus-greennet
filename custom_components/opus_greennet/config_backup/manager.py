@@ -37,7 +37,7 @@ from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
-from .automatic import AutomaticBackup
+from .automatic import AutomaticBackup, lacks_common_parts
 from .client import InternalClient
 from .device_csv import device_csv
 from .emergency_sheet import (
@@ -875,7 +875,7 @@ class BackupManager:
                     result["backup_id"],
                     backup,
                     places,
-                    incomplete=result["outcome"] == "incomplete",
+                    incomplete=lacks_common_parts(backup),
                 )
             return result
 

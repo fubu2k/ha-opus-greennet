@@ -27,7 +27,13 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN
 from .errors import JobError, sendable
 from .fingerprint import Changes, Fingerprint, fingerprint, merge
-from .gateway_engine import GatewayError, GatewayOfflineError, Places, report
+from .gateway_engine import (
+    GatewayError,
+    GatewayOfflineError,
+    Places,
+    as_objects,
+    report,
+)
 from .store import AUTOMATIC, BackupFileError, made_at
 from .texts import set_language, tr
 
@@ -84,6 +90,20 @@ def retry_delay() -> float:
     if then.hour == BUSY_HOUR:
         then = then.replace(hour=BUSY_HOUR + 1, minute=0, second=0, microsecond=0)
     return (then - now).total_seconds()
+
+
+def lacks_common_parts(backup: Mapping[str, Any]) -> bool:
+    """Tell whether a backup by hand lacks something that is also read at night.
+
+    What a single device did not answer is missing at night as well. Its settings,
+    links and repeater mode count as a change once the gateway has them.
+    """
+    common = [
+        error
+        for error in as_objects(backup.get("errors"))
+        if str(error.get("path")).count("/") < 3
+    ]
+    return report({**backup, "errors": common, "radio_reads": {}})[0] == "incomplete"
 
 
 def reason_lines(changes: Changes | None) -> list[str]:
@@ -308,9 +328,11 @@ class AutomaticBackup:
         if self._stop_timer is None:
             # Switched off meanwhile.
             return
-        if not failed:
+        last = (await self._async_load())["last"] or {}
+        incomplete = any(r.get("incomplete") for r in last.get("results", []))
+        if not failed and not incomplete:
             ir.async_delete_issue(self._hass, DOMAIN, ISSUE_FAILED)
-        elif attempt < ATTEMPTS:
+        elif failed and attempt < ATTEMPTS:
 
             @callback
             def again(_: datetime) -> None:
@@ -344,7 +366,7 @@ class AutomaticBackup:
                 result: dict[str, Any] = {"entry_id": entry_id}
                 try:
                     result |= await self._async_gateway(entry_id, final=final)
-                    if result.get("incomplete"):
+                    if result["outcome"] == "saved" and result["incomplete"]:
                         failed.append(entry_id)
                 except (
                     BackupFileError,
@@ -412,11 +434,12 @@ class AutomaticBackup:
             return {"outcome": "unchanged"}
         outcome, text = report(backup, places)
         if incomplete := outcome == "incomplete":
+            if unchanged:
+                # One look per night is enough: a gateway may never answer a part.
+                return {"outcome": "unchanged", "incomplete": True}
             # Better than nothing, but only if it does not get any better.
             if not final:
                 raise JobError(text)
-            if unchanged:
-                return {"outcome": "unchanged", "incomplete": True}
             _LOGGER.warning("The automatic gateway backup is incomplete: %s", text)
         backup_id = await manager.async_store_automatic(
             entry_id, backup, places, now, reason_lines(changes)
@@ -436,10 +459,10 @@ class AutomaticBackup:
         """Return which backups of this gateway are too many.
 
         Only what is noted here as made automatically, and is named like that. With
-        ``before``, as if one more complete one were made right now.
+        ``before``, as if one more were made right now.
 
-        Complete and incomplete ones are counted apart, and only those like the last
-        one can go: an incomplete backup never takes the place of a complete one.
+        Complete and incomplete ones are counted apart, and after an incomplete one no
+        complete one goes: it never takes the place of those.
         """
         data = await self._async_load()
         known = data["gateways"].get(entry_id) or {"made": []}
@@ -448,21 +471,23 @@ class AutomaticBackup:
         waiting = await self._manager.open_parts.async_all(known["made"])
         now = dt_util.now().replace(tzinfo=None)
         partial = known.get("incomplete", [])
-        wanted = not before and known["backup_id"] in partial
+        only_partial = not before and known["backup_id"] in partial
 
         def find() -> list[str]:
-            backups = {
-                backup_id: made_at(backup_id)
-                for backup_id in known["made"]
-                if AUTOMATIC in backup_id
-                and (backup_id in partial) == wanted
-                and store.exists(backup_id)
-            }
-            if before:
-                backups[""] = now
+            complete: dict[str, datetime] = {}
+            others: dict[str, datetime] = {}
+            for backup_id in known["made"]:
+                if AUTOMATIC in backup_id and store.exists(backup_id):
+                    group = others if backup_id in partial else complete
+                    group[backup_id] = made_at(backup_id)
+            gone = []
+            for group in (others,) if only_partial else (complete, others):
+                if before:
+                    group[""] = now
+                gone += expendable(group, now, keep_last, keep_months)
             return [
                 backup_id
-                for backup_id in expendable(backups, now, keep_last, keep_months)
+                for backup_id in gone
                 if backup_id
                 and backup_id not in waiting
                 and (before or backup_id != known["backup_id"])

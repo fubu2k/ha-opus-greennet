@@ -108,8 +108,8 @@ Home Assistant, and before you delete a device or learn one in.
 **If it does not work,** for example because the gateway is off or another job is running,
 it tries again after 30 minutes, four times in all, but not between 4 and 5 o'clock.
 After that a notice appears under Repairs, also if the backup stayed incomplete. In that
-case the page tries again every night until there is a complete one, even if nothing else
-is changed. The notice goes as soon as it works again. The
+case the page looks again once every night until there is a complete one, even if nothing
+else is changed. The notice goes as soon as it works again. The
 gateway card shows the last look with its result and when the next one is due.
 
 **Tidying up.** The last 10 automatic backups stay, and the latest one of each month back
