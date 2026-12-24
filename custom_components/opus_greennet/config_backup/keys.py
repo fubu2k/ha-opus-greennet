@@ -272,6 +272,10 @@ class KeyNotStoredError(Exception):
     """The key did not reach the disk; the one before is still in use."""
 
 
+class KeyUnreadableError(Exception):
+    """A key was stored here, but its file cannot be read or is damaged."""
+
+
 class KeyStore:
     """Keeps the key in Home Assistant's own storage, readable by its user only."""
 
@@ -282,18 +286,24 @@ class KeyStore:
             hass, 1, f"{DOMAIN}.backup_key", private=True
         )
         self._loaded = False
+        self._damaged = False
         self._key: SealingKey | None = None
         self.created_at: str | None = None
 
     async def async_get(self) -> SealingKey | None:
-        """Return the key, or nothing if no password was set here yet."""
+        """Return the key, or nothing if no password was set here yet.
+
+        A file that is there but cannot be used is not taken for "no password
+        yet": a new one would replace it unasked. Every backup carries its key,
+        so none is lost with this file.
+        """
         if not self._loaded:
             try:
                 data = await self._store.async_load() or {}
             except HomeAssistantError as err:
-                # Every backup carries its key, so none is lost with this file.
+                # Not remembered: the next try may read it.
                 _LOGGER.warning("The key for gateway backups cannot be read: %s", err)
-                data = {}
+                raise KeyUnreadableError from err
             if not self._loaded:
                 self._loaded = True
                 try:
@@ -308,7 +318,10 @@ class KeyStore:
                     self.created_at = str(data.get("created_at"))
                 except KeyError, TypeError, ValueError:
                     if data:
+                        self._damaged = True
                         _LOGGER.warning("The key for gateway backups is damaged")
+        if self._damaged:
+            raise KeyUnreadableError
         return self._key
 
     async def async_set(self, sealing: SealingKey) -> None:
@@ -339,3 +352,4 @@ class KeyStore:
         if not await self._hass.async_add_executor_job(on_disk):
             raise KeyNotStoredError
         self._loaded, self._key, self.created_at = True, sealing, created_at
+        self._damaged = False

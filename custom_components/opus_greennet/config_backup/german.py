@@ -11,6 +11,13 @@ GERMAN: dict[str, str] = {
     "Set a password for your gateway backups first.": "Leg zuerst ein Passwort für deine Gateway-Sicherungen fest.",
     "A password is already set. Change it instead.": "Es ist schon ein Passwort festgelegt. Ändere es stattdessen.",
     "The current password is wrong.": "Das aktuelle Passwort ist falsch.",
+    (
+        "The key for gateway backups cannot be read. Set a new password. "
+        "Backups made before keep the old one."
+    ): (
+        "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues "
+        "Passwort fest. Frühere Sicherungen behalten das alte."
+    ),
     "This backup holds only the devices that were written to.": "Diese Sicherung enthält nur die Geräte, an die geschrieben wurde.",
     "Please check again first.": "Bitte prüf zuerst noch einmal.",
     "The password could not be stored completely. Nothing is lost: try again with the same passwords.": "Das Passwort ließ sich nicht vollständig speichern. Verloren ist nichts: Versuch es mit denselben Passwörtern noch einmal.",
