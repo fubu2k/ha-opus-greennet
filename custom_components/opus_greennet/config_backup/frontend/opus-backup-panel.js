@@ -50,9 +50,16 @@ const PARTS = {
 const GERMAN = {
   "Automatic backup": "Automatische Sicherung",
   "Back up after changes": "Nach Änderungen sichern",
-  "At night the page looks at what the gateway has stored, without any radio query. It only backs up if a device is new, removed or changed, or if the gateway has another firmware.": "Nachts schaut die Seite nach, was im Gateway gespeichert ist, ganz ohne Funkabfrage. Gesichert wird nur, wenn ein Gerät neu, entfernt oder geändert ist oder das Gateway eine andere Firmware hat.",
-  "Time": "Uhrzeit",
-  "Best after 5 o'clock: around 4 the gateway reads all actuators itself.": "Am besten nach 5 Uhr: Gegen 4 Uhr liest das Gateway selbst alle Aktoren ein.",
+  "There is no fixed schedule. A backup is only made if something was changed on the gateway:": "Es gibt keinen festen Zeitplan. Gesichert wird nur, wenn sich am Gateway etwas geändert hat:",
+  "a device is new": "ein Gerät ist neu",
+  "a device was removed": "ein Gerät wurde entfernt",
+  "name, room, settings, links or repeater mode of a device were changed": "Name, Raum, Einstellungen, Verknüpfungen oder Repeater-Modus eines Geräts wurden geändert",
+  "the gateway has another firmware": "das Gateway hat eine andere Firmware",
+  "If nothing was changed, nothing is backed up.": "Hat sich nichts geändert, wird nichts gesichert.",
+  "Time of the nightly comparison": "Uhrzeit des nächtlichen Vergleichs",
+  "Then the page looks, without any radio query, whether something was changed. Best after 5 o'clock: around 4 the gateway reads all actuators itself.": "Dann schaut die Seite ohne Funkabfrage nach, ob sich etwas geändert hat. Am besten nach 5 Uhr: Gegen 4 Uhr liest das Gateway selbst alle Aktoren ein.",
+  "Tidy up old backups (keep the last {last}, and one per month for {months} months)": "Alte Sicherungen aufräumen (die letzten {last} behalten, dazu eine je Monat für {months} Monate)",
+  "This only decides which old automatic backups are deleted. It does not make any backup.": "Das regelt nur, welche alten automatischen Sicherungen gelöscht werden. Gesichert wird dadurch nichts.",
   "Keep the last automatic backups": "So viele automatische Sicherungen behalten",
   "Also keep one per month, for so many months": "Dazu eine pro Monat, so viele Monate lang",
   "Only automatic backups are tidied up. Those you made or uploaded are never deleted.": "Aufgeräumt werden nur automatische Sicherungen. Was du selbst gesichert oder hochgeladen hast, wird nie gelöscht.",
@@ -968,11 +975,16 @@ class OpusBackupPanel extends HTMLElement {
     if (!this._info.key) return this._passwordDialog("set", () => this._automaticDialog());
     const { automatic } = this._info;
     const on = this._switch(t("Back up after changes"),
-      t("At night the page looks at what the gateway has stored, without any radio query. It only backs up if a device is new, removed or changed, or if the gateway has another firmware."),
+      t("There is no fixed schedule. A backup is only made if something was changed on the gateway:"),
       automatic.enabled);
+    const reasons = el("div", { className: "tight" },
+      el("ul", { className: "muted" }, ...["a device is new", "a device was removed",
+        "name, room, settings, links or repeater mode of a device were changed", "the gateway has another firmware",
+      ].map((text) => el("li", {}, t(text)))),
+      el("p", { className: "muted" }, t("If nothing was changed, nothing is backed up.")));
     const at = el("input", { type: "time", value: automatic.at, required: true });
     const number = (value, min, max) => el("input", { type: "number", value, min, max, step: 1, required: true,
-      onchange: () => preview() });
+      onchange: () => { name(); preview(); } });
     const last = number(automatic.keep_last, 1, 50);
     const months = number(automatic.keep_months, 0, 24);
     const field = (label, input, hint) => el("label", { className: "tight" }, el("span", {}, label), input,
@@ -982,6 +994,11 @@ class OpusBackupPanel extends HTMLElement {
     const gone = el("p", { className: "muted", role: "status" });
     const keep = () => ({ keep_last: last.valueAsNumber, keep_months: months.valueAsNumber });
     const valid = () => last.checkValidity() && months.checkValidity();
+    const title = el("summary");
+    const name = () => {
+      if (valid()) title.textContent = t("Tidy up old backups (keep the last {last}, and one per month for {months} months)",
+        { last: last.value, months: months.value });
+    };
     let asked = 0;
     const preview = async () => {
       const number = ++asked;
@@ -999,7 +1016,10 @@ class OpusBackupPanel extends HTMLElement {
     };
     const save = this._button(t("Save"), async () => {
       if (!at.value) return complain(t("Enter a time."));
-      if (!valid()) return complain(t("Enter whole numbers: 1 to 50 backups and 0 to 24 months."));
+      if (!valid()) {
+        tidy.open = true;
+        return complain(t("Enter whole numbers: 1 to 50 backups and 0 to 24 months."));
+      }
       save.disabled = true;
       try {
         // Answers after the first look, which can end in a backup.
@@ -1014,13 +1034,18 @@ class OpusBackupPanel extends HTMLElement {
       }
       return undefined;
     }, { primary: true });
-    this._show(t("Automatic backup"), [
-      on,
-      field(t("Time"), at, t("Best after 5 o'clock: around 4 the gateway reads all actuators itself.")),
+    const tidy = el("details", {}, title,
+      el("p", { className: "muted" }, t("This only decides which old automatic backups are deleted. It does not make any backup.")),
       field(t("Keep the last automatic backups"), last),
       field(t("Also keep one per month, for so many months"), months),
       el("div", { className: "tight" },
-        el("p", { className: "muted" }, t("Only automatic backups are tidied up. Those you made or uploaded are never deleted.")), gone),
+        el("p", { className: "muted" }, t("Only automatic backups are tidied up. Those you made or uploaded are never deleted.")), gone));
+    name();
+    this._show(t("Automatic backup"), [
+      on,
+      reasons,
+      field(t("Time of the nightly comparison"), at, t("Then the page looks, without any radio query, whether something was changed. Best after 5 o'clock: around 4 the gateway reads all actuators itself.")),
+      tidy,
       this._note("info", t("Back up by hand as well: before an update of the gateway or of Home Assistant, and before you delete a device or learn one in. Best with “Thorough backup”, which also reads heating calendars.")),
       error,
     ], this._button(t("Cancel"), () => this._dialog.close(), { plain: true }), save);
