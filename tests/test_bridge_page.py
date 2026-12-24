@@ -53,8 +53,9 @@ async def test_one_page_with_all_tabs(
     assert [(tab["path"], tab["english"], tab["german"]) for tab in config["tabs"]] == [
         ("backup", "Backup", "Sicherung"),
         ("system-check", "System check", "Anlagen-Check"),
-        ("blind-times", "Travel times", "Fahrzeiten"),
     ]
+    # The travel times are known, but not shown: this gateway has no blind.
+    assert [tab.path for tab in hass.data[DATA_TABS]][-1] == "blind-times"
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)

@@ -42,7 +42,6 @@ const TEXTS = {
     slats: "Only the travel time is measured. The turning time of the slats stays as it is.",
     limit: "Longest time for one run (seconds)",
     limit_hint: "After this time every run ends by itself. It has to be clearly longer than the blind needs.",
-    change: "{old} → {new}",
     travel: "Travel time", holding: "Maximum holding time",
     begin_blind: "Yes, raise it and start",
     begin_ha: "Start",
@@ -143,7 +142,6 @@ const TEXTS = {
     slats: "Gemessen wird nur die Fahrzeit. Die Wendezeit der Lamellen bleibt, wie sie ist.",
     limit: "Höchstdauer einer Fahrt (Sekunden)",
     limit_hint: "Nach dieser Zeit endet jede Fahrt von selbst. Sie muss deutlich länger sein, als die Jalousie braucht.",
-    change: "{old} → {new}",
     travel: "Fahrzeit", holding: "Maximale Haltezeit",
     begin_blind: "Ja, verlängern und starten",
     begin_ha: "Starten",
@@ -473,6 +471,8 @@ class OpusBlindTimesPanel extends HTMLElement {
 
   async _send(command, fields) {
     if (this._sending && fields.step !== "stop") return;
+    // The pressed button is disabled or gone in a moment: keep the place.
+    this._focusKey = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
     this._sending = true;
     this._error = null;
     this._render();
@@ -525,7 +525,7 @@ class OpusBlindTimesPanel extends HTMLElement {
   _render() {
     if (!this._main) return;
     const texts = this._texts;
-    const focused = this.shadowRoot.activeElement?.dataset?.key;
+    const focused = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
     const parts = [];
     if (this._lost) parts.push(note("bad", el("p", { role: "alert" }, texts.failed)));
     if (this._state) {
@@ -542,7 +542,14 @@ class OpusBlindTimesPanel extends HTMLElement {
     if (this._error) parts.unshift(note("bad", el("p", { role: "alert" }, this._error)));
     this._main.replaceChildren(...parts);
     if (focused) {
-      [...this._main.querySelectorAll("[data-key]")].find((node) => node.dataset.key === focused)?.focus();
+      const usable = [...this._main.querySelectorAll("[data-key]")].filter((node) => !node.disabled);
+      // The same button, else the next step of the measuring, so that the
+      // keyboard does not lose its place during a run.
+      const next = ["arrived", "run-down", "run-up", "save", "done", "stop"];
+      const target = usable.find((node) => node.dataset.key === focused)
+        || next.map((key) => usable.find((node) => node.dataset.key === key)).find(Boolean);
+      target?.focus();
+      if (!this._sending) this._focusKey = null;
     }
     this._tick();
   }
@@ -770,8 +777,9 @@ class OpusBlindTimesPanel extends HTMLElement {
       el("div", { className: "result" },
         el("h3", {}, texts.new_time),
         el("div", { className: "number" }, this._seconds(session.new[TRAVEL])),
-        el("div", { className: "muted" }, this._fill(texts.before, { old: this._seconds(session.old[TRAVEL]) }),
-          ". ", this._fill(texts.result_text, { extra }))),
+        el("div", { className: "muted" }, TRAVEL in session.old
+          ? `${this._fill(texts.before, { old: this._seconds(session.old[TRAVEL]) })}. ` : null,
+        this._fill(texts.result_text, { extra }))),
       HOLDING in session.new && session.new[HOLDING] !== session.old[HOLDING]
         ? el("ul", { className: "changes" }, this._change(texts.holding, session.old[HOLDING], session.new[HOLDING]))
         : null,
@@ -813,7 +821,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       body.push(el("p", {}, session.on_blind ? texts.saved_blind : texts.saved_ha),
         el("ul", { className: "changes" }, this._change(texts.travel, session.old[TRAVEL], session.new[TRAVEL]),
           HOLDING in session.new ? this._change(texts.holding, session.old[HOLDING], session.new[HOLDING]) : null));
-    } else if (!open && session.notice !== "changed") {
+    } else if (!open && !session.changed) {
       const read = ["not_read", "limit_too_short", "disk"].includes(session.outcome);
       body.push(el("p", {}, session.on_blind && !read ? texts.put_back : texts.unchanged));
     }
