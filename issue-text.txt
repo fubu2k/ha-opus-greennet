@@ -1,0 +1,188 @@
+🎄 **Merry Christmas!**
+
+This is a roadmap of what I have built or would like to build for the integration, so that you can see the whole picture before the next pull requests arrive. It follows on from #238; the first part is already in #242.
+
+**You decide what you want, and in which order.** Every feature gets its own pull request as far as possible, and apart from A1 to A3, which we discussed in #238, I open one only if you are interested. "Ready" means that it is built, tested and reviewed in my fork, not that it is finished for your project. I will add the link to each pull request in the table.
+
+### Overview
+
+| | Feature | Status | Pull request |
+|---|---|---|---|
+| A1 | Encrypted gateway backup | 🔍 In review | #242 |
+| A2 | Write back to the gateway | ✅ Ready | – |
+| A3 | Back up and restore Home Assistant data | ✅ Ready | – |
+| A4 | One password, signed backups | ✅ Ready | – |
+| A5 | Safety copy and undo | ✅ Ready | with A3 |
+| A6 | What changed between two backups | ✅ Ready | – |
+| A7 | Emergency sheet and device list | ✅ Ready | – |
+| A8 | Automatic backups | 💡 Planned | – |
+| A9 | Clean up old backups | 💡 Planned | – |
+| A10 | Copy to network storage | 💡 Planned | – |
+| A11 | Warn about unexpected changes | 💡 Planned | – |
+| A12 | Replace a broken actuator | 💡 Planned | – |
+| B1 | System check | ✅ Ready | – |
+| B2 | Link plan and reception view | ✅ Ready | – |
+| B3 | Find a wall switch | 💡 Planned | – |
+| B4 | Find an actuator | ✅ Ready | – |
+| B5 | Gateway rooms as areas | ✅ Ready | – |
+| C1 | Measure blind travel times | 💡 Planned | – |
+| C2 | Copy settings to several actuators | 💡 Planned | – |
+| C3 | Templates for settings | 💡 Planned | – |
+| C4 | Assistant for new actuators | 💡 Planned | – |
+| C5 | Compare with the ConfigTool project file | 💡 Planned | – |
+
+## A. Backup and restore
+
+### A1. Encrypted gateway backup 🔍
+
+Saves name, room, settings, links and keys of every device in an encrypted file. If a device is deleted by mistake or the gateway fails, you still know how everything was set up. It only reads.
+
+*Tested:* real gateway, details in #242.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/01-backup-overview.png" alt="Backup page" width="640">
+
+### A2. Write back to the gateway ✅
+
+After a deleted device was learned in again, the page writes its name, settings and links back. You see beforehand what will be written and what you have to do by hand. That saves setting up every value again.
+
+*Tested:* real gateway, but only two switches of the same type. Other device types: simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/02-write-back.png" alt="Check before writing back" width="640">
+
+### A3. Back up and restore Home Assistant data ✅
+
+Deleting the gateway entry in Home Assistant also removes the "switch as light" helpers built on its switches. This part brings back helpers, names, areas, automations and dashboards that use OPUS devices.
+
+*Tested:* full restore in a disposable Home Assistant with a real gateway, read only on the gateway side.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/03-helper-restored.png" alt="A deleted helper is restored" width="640">
+
+### A4. One password, signed backups ✅
+
+You set a password once. New backups then need no password, only opening and writing back do, and the password is never stored. Each backup is signed, so a changed file is refused. This is also the basis for automatic backups.
+
+*Tested:* simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/04-set-password.png" alt="Set a password once" width="640">
+
+### A5. Safety copy and undo ✅
+
+Before anything is written, the page saves the present state of what it is about to change. If that fails, nothing is written. Afterwards you can undo the change, with a preview.
+
+*Tested:* simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/05-undo.png" alt="Undo after writing back" width="640">
+
+### A6. What changed between two backups ✅
+
+Compares two backups and shows per device what is new, removed or changed, with the old and the new value. This helps when something suddenly behaves differently. Values that were not read are not reported as removed.
+
+*Tested:* simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/06-what-changed.png" alt="Changes between two backups" width="640">
+
+### A7. Emergency sheet and device list ✅
+
+A printable sheet with all actuators by room and the steps to follow after a total failure. An electrician can work with it even when Home Assistant is down. The same list is available as a CSV file for a spreadsheet, both without keys or passwords.
+
+*Tested:* simulated gateway only; printing in Firefox, Safari and the Home Assistant app not tried.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/07-emergency-sheet.png" alt="Emergency sheet" width="640">
+
+### A8. Automatic backups 💡
+
+If you switch it on, the page makes a backup at night, but only when something has changed: a device is new, was removed or has a different configuration, or the gateway got a firmware update. A fixed schedule would only put unnecessary load on the gateway. The latest state is then saved without having to think of it, and you get a notification if a backup fails.
+
+### A9. Clean up old backups 💡
+
+Keeps a set number of automatic backups and deletes older ones. Backups made by hand and the last successful one always stay. This keeps the storage small without losing what matters.
+
+### A10. Copy to network storage 💡
+
+Copies each backup to a network storage that is already set up in Home Assistant and checks the copy. The backups then survive a broken disk or SD card. Only encrypted files are copied.
+
+### A11. Warn about unexpected changes 💡
+
+After each automatic backup, reports missing devices and changed names, settings or links in one notification. You can confirm wanted changes, and a silent device does not count as missing. Mistakes are noticed early instead of months later.
+
+### A12. Replace a broken actuator 💡
+
+Transfers name, settings and links from the backup of a broken actuator to a new one of the same type. It also finds other actuators whose links still point to the old one. Today a replacement has another ID and everything has to be set up by hand.
+
+## B. Overview and finding devices
+
+### B1. System check ✅
+
+Rates every device: all right, worth a look, problem or too little data, each with a sentence on what to do. It finds weak reception, missing links to the gateway or links to deleted devices before something fails. It causes no radio traffic and changes nothing.
+
+*Tested:* simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/08-system-check.png" alt="System check" width="640">
+
+### B2. Link plan and reception view ✅
+
+Shows which wall switch or sensor controls which actuator directly, with rocker and channel. A second view shows how well the gateway hears each device, which helps to decide where a repeater is needed. It only shows data the integration already has.
+
+*Tested:* simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/09-link-plan.png" alt="Link plan" width="640">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/10-reception.png" alt="Reception view" width="640">
+
+### B3. Find a wall switch 💡
+
+Press any wall switch and the plan shows which one it is, which rocker you pressed and what it controls. Useful in houses where nobody remembers which switch is which. It only listens.
+
+### B4. Find an actuator ✅
+
+Switches a chosen switch, socket or dimmer over for about two seconds and restores its previous state. You see or hear which device it is. It asks first, and single actuators can be excluded.
+
+*Tested:* real gateway: a one-channel switch, a two-channel switch and a dimmer, also with interruptions.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/12-find-actuator.png" alt="Question before switching" width="640">
+
+### B5. Gateway rooms as areas ✅
+
+Suggests the rooms stored on the gateway as areas in Home Assistant. For a new installation this saves assigning every device by hand. Only the devices you select are changed, and similar names are asked about instead of creating a second area.
+
+*Tested:* simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/85541b4644be7bbdad60c31d653e9a0f1f91a13c/11-rooms-as-areas.png" alt="Rooms as areas" width="640">
+
+## C. Setting up devices
+
+### C1. Measure blind travel times 💡
+
+An assistant that measures how long a blind needs up and down and stores the values after your confirmation. Exact times make positions in Home Assistant accurate. It has to fit in with the travel time that came with 1.3.0b7.
+
+### C2. Copy settings to several actuators 💡
+
+Takes chosen settings of one actuator and applies them to others of the same type, with a preview and a backup first. Setting up ten identical sockets then takes one pass instead of ten.
+
+### C3. Templates for settings 💡
+
+Saves a set of settings under a name, for example "Socket standard", and applies it later. New devices then get the same settings as the existing ones. Names, rooms, links and keys are never part of a template.
+
+### C4. Assistant for new actuators 💡
+
+Leads through learning in, name and room, settings, reception and backup in one go. Newcomers do not forget a step, and nothing found is taken over without asking. Steps after learning in can be skipped.
+
+### C5. Compare with the ConfigTool project file 💡
+
+Shows where a project file from the OPUS ConfigTool and the gateway differ: missing devices, names, rooms, settings and links. This reveals whether the installer's documentation is still correct. It only compares, and the keys in the file are never stored or shown.
+
+### Good to know
+
+- **Tests on real hardware are limited.** My gateway runs firmware 1.21.30. The line "Tested" under each feature says what was tried there and what only ran against the simulated gateway from the test suite.
+- **Suggested order:** A1 (#242); B4 and B5, which need no other part; B1, which adds the tabs to the page from #242; A2; A3 together with A5; B2; A4; A6; A7; then A8 and A9. The rest comes later.
+- **Dependencies:** A2 builds on A1, A3 with A5 on A2, then A4, A6 and A7 one after the other. B1 needs A1, B2 needs B1. A8 needs A4 and A6; A10 needs A4; A9 and A11 need A8; A12 and C2 need A5; B3 needs B2; C3 needs C2; C4 needs C3.
+- **One entry in the sidebar:** all pages are tabs of "Opus GreenNet Bridge", for administrators only.
+- **Pictures:** they show all ready features together on one test branch, so a single pull request looks a little different. All devices, rooms and IDs are invented.
+
+### My questions
+
+1. Which of these would you like to have in the integration, and which not?
+2. Does the suggested order suit you, or is something more important to you?
+
+---
+_Generated by [Claude Code](https://claude.ai/code)_
