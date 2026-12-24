@@ -608,3 +608,27 @@ async def test_the_commands_of_the_page(
             "copy_forget": chosen_open,
         }.items():
             assert (await call(name, **message))["error"]["code"] == "unauthorized"
+
+
+async def test_a_newer_copy_replaces_an_open_one(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """A device that has the newer value already is not asked for the older one."""
+    jobs, entry = setup
+    listed = {d["id"]: d for d in await jobs.async_copy_devices(entry.entry_id)}
+    older: settings_copy.OpenCopy = {
+        "label": "Eins",
+        "type": listed[FIRST]["type"],
+        "eep": "D2-01-01",
+        "parameters": {"timer": 120.0, "timerLong": 1800.0},
+    }
+    await jobs.open_copies.async_add(entry.entry_id, {FIRST: older})
+    for parameter in gateway.devices[1]["configuration"]["parameters"]:
+        if parameter["key"] == "timer":
+            parameter["value"] = 600.0
+    read_id = jobs.async_copy_read(entry.entry_id, SOURCE)
+    await _result(jobs)
+    jobs.async_copy_check(read_id, ["timer"], [FIRST])
+    check = await _result(jobs)
+    assert not check["devices"][0]["changes"]
+    assert await _waiting(jobs, entry) == {FIRST: {"timerLong": 1800.0}}

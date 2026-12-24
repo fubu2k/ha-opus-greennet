@@ -230,14 +230,18 @@ class OpenCopies:
     async def async_done(
         self, entry_id: str, device_id: str, parameters: Mapping[str, Any]
     ) -> None:
-        """Forget settings that have arrived; one with another value stays open."""
+        """Forget settings the device has by now.
+
+        By name, not by value: the caller has just compared the device with what
+        is wanted now. An older value for the same setting is out of date then.
+        """
         devices = (await self._async_load()).get(entry_id, {})
         if (copy := devices.get(device_id)) is None:
             return
         left = {
             key: value
             for key, value in copy["parameters"].items()
-            if key not in parameters or parameters[key] != value
+            if key not in parameters
         }
         if left == copy["parameters"]:
             return
