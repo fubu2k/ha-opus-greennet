@@ -185,7 +185,7 @@ def test_every_kind_of_change_has_old_and_new_value() -> None:
         ("Raum", "removed", "Bad", None, None),
         ("Profil", "changed", "D2-05-02", "D2-05-00", None),
         ("Laufzeit", "changed", "25.5 s", "30 s", None),
-        ("LED-Farbe", "changed", "grün", "rot", None),
+        ("LED-Farbe", "changed", "Grün", "Rot", None),
         ("Timer", "removed", "5", None, None),
         ("central", "changed", "nein", "ja", None),
         ("Dimmrampe", "new", None, "2", None),
@@ -760,6 +760,22 @@ def test_an_unknown_linked_device_may_be_another_gateway() -> None:
         assert line[3].startswith("unbekanntes Gerät (…0C0D)")
 
 
+def test_an_old_gateway_linked_like_a_button_is_cut_as_well() -> None:
+    """A device reports to it and nobody knows it, so it may be a gateway."""
+    foreign = {"deviceId": OTHER, "eep": "D2-05-02"}
+    button = {**foreign, "eep": "F6-02-01"}
+    tables = {"inbound": [LINK, button], "outbound": [OWN_LINK, foreign]}
+    new = _backup(TUESDAY, _device(linkTables=tables))
+    lines = _lines(_compare(_backup(MONDAY, _device()), new))
+    assert len(lines) == 2
+    assert all(OTHER not in line[3] for line in lines)
+    # Without such a report it is a button like any other.
+    tables = {"inbound": [LINK, button], "outbound": [OWN_LINK]}
+    new = _backup(TUESDAY, _device(linkTables=tables))
+    (line,) = _lines(_compare(_backup(MONDAY, _device()), new))
+    assert OTHER in line[3]
+
+
 def _config(kind: str, key: str, *uses: str, **values: Any) -> dict[str, Any]:
     entity_id = f"{kind}.{key}_entity"
     config = {"uses": list(uses), **values}
@@ -881,6 +897,20 @@ def test_a_gap_that_has_nothing_to_do_with_it_hides_nothing() -> None:
     }
 
 
+def test_what_only_shares_a_helper_with_something_unread_is_removed() -> None:
+    """The deleted automation was found by its area, not through the other one."""
+    helpers = _ha_backup()["storage_helpers"]
+    kept = _config("automation", "a", "cover.rollo", "input_text.pin")
+    unread = _config("automation", "g", "cover.rollo", "input_text.pin")
+    deleted = _config("automation", "k", "input_text.pin", target={"area_id": "bad"})
+    old = _opus_backup(kept, unread, deleted, dashboards=[], storage_helpers=helpers)
+    new = _opus_backup(
+        kept, dashboards=[], storage_helpers=helpers, unread=["automation|g"]
+    )
+    assert _names(old, new) == {("automation.k_entity", "removed")}
+    assert not any("Nur in einer" in note for note in compare_ha_backups(old, new)[1])
+
+
 def test_a_helper_that_is_still_there_is_never_called_removed() -> None:
     """Also if something that could be read has stopped using it."""
     helpers = _ha_backup()["storage_helpers"]
@@ -965,6 +995,28 @@ def test_the_address_of_a_gateway_that_was_not_read() -> None:
     items, notes = compare_ha_backups(full, moved)
     (change,) = items["Gateways"][0]["changes"]
     assert (change["old"], change["new"]) == ("gateway.example", "other.example")
+    assert notes == []
+
+
+def test_travel_times_of_blinds_are_named_and_older_backups_know_none() -> None:
+    """A backup from before they were saved does not count as a change."""
+    gateway = {
+        "title": "Haus",
+        "prefix": EURID,
+        "entry_id": "1",
+        "host": "gateway.example",
+        "port": 8080,
+        "options": {"values": {"a": 1}},
+    }
+    times = {"05000001": {"1": 20.0}}
+    older = _ha_backup(gateways=[gateway])
+    none = _ha_backup(gateways=[gateway | {"travel_times": {}}])
+    some = _ha_backup(gateways=[gateway | {"travel_times": times}])
+    assert compare_ha_backups(older, some) == ({}, [])
+    assert compare_ha_backups(some, older) == ({}, [])
+    items, notes = compare_ha_backups(none, some)
+    (change,) = items["Gateways"][0]["changes"]
+    assert change["name"] == "Fahrzeiten der Jalousien"
     assert notes == []
 
 
