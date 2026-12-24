@@ -456,13 +456,16 @@ def compare_project(
     warnings = []
     if own[-4:] not in project["gateways"]:
         warnings.append(
-            tr("The file does not name this gateway. It may belong to another one.")
+            tr(
+                "This gateway is not in the project file. The file probably belongs to "
+                "another gateway. Check that you chose the right file."
+            )
         )
     if not project["version"].startswith(KNOWN_VERSION):
         warnings.append(
             tr(
-                "The file was written in a format that is not known yet. Something may "
-                "be missing here."
+                "The file comes from a ConfigTool version whose format this page does "
+                "not know yet. The comparison may be incomplete."
             )
         )
     notes = []
