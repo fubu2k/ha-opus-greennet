@@ -284,6 +284,10 @@ entities are unavailable for a moment. You can switch this part off in the dialo
   afterwards.
 - Delete the old actuator at the gateway in the end. As long as it is there, it gets
   new entities.
+- A switch or light entry from an earlier version gets the ID the new actuator
+  uses. If it has no counterpart there, nothing is taken over until you delete it.
+- If old and new actuator were linked with each other, that link is not transferred,
+  and a link of the new one to the old one is named for you to remove.
 
 What cannot be read is **open** and not written. Choose the same two actuators again
 later and only the rest is written. If nothing can be written to the new actuator, the

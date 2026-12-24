@@ -6,7 +6,8 @@ as before; no automation has to be changed. The entries Home Assistant has made
 for the replacement in the meantime are removed.
 
 The gateway's entry is unloaded for that and loaded again. An undo is the same
-the other way round.
+the other way round. Each entry that was taken over notes in its options which
+device it came from, so an undo finds it and gives it its former ID back.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import ISSUE_DEVICE_DELETED
+from ..entity import OUTPUT_DOMAINS
 from .texts import tr
 
 
@@ -73,6 +75,12 @@ def _suffix(unique_id: str | None, prefix: str) -> str | None:
     return rest if not rest or rest.startswith("_") else None
 
 
+# In the options of an entity, under the domain: the device it was taken over from
+# and the end its unique ID had there.
+MARK = "replaced"
+# The end of the unique ID of a single output, and of the first of several.
+_FIRST_OUTPUT = {"": "_ch0", "_ch0": ""}
+
 type _Entries = dict[tuple[str, str], er.RegistryEntry]
 
 
@@ -101,21 +109,78 @@ def _device(
     return None
 
 
-def _moved(hass: HomeAssistant, entry: ConfigEntry, now: str, before: str) -> _Entries:
-    """Return the entities of ``now`` that ``before`` had until they were moved."""
-    prefix = f"{entry.data[CONF_EAG_ID]}_{before}"
+def _mark(item: er.RegistryEntry) -> tuple[str, str, bool] | None:
+    """Return where an entity was before: device, end of its ID there, and how.
+
+    The last part tells an entity that an undo gave back from one that was taken
+    over. Both can go the way back, but only the second one is a replacement.
+    """
+    options: Mapping[str, Any] = item.options.get(DOMAIN) or {}
+    mark = options.get(MARK)
+    if not isinstance(mark, Mapping):
+        return None
+    device, suffix = mark.get("device"), mark.get("suffix")
+    if not isinstance(device, str) or not isinstance(suffix, str):
+        return None
+    return device, suffix, mark.get("back") is True
+
+
+def _moved(
+    hass: HomeAssistant, entry: ConfigEntry, now: str, before: str, *, back: bool
+) -> _Entries:
+    """Return the entities ``now`` has from ``before``.
+
+    They are named by domain and the end of the unique ID they had there. With
+    ``back`` those count as well that an undo gave back to ``now``.
+    """
     return {
-        key: item
-        for key, item in _entries(hass, entry, now).items()
-        if _suffix(item.previous_unique_id, prefix) is not None
+        (item.domain, mark[1]): item
+        for item in _entries(hass, entry, now).values()
+        if (mark := _mark(item))
+        and mark[0].casefold() == before.casefold()
+        and (back or not mark[2])
     }
+
+
+def _fitted(theirs: _Entries, own: _Entries) -> _Entries:
+    """Name a switch or light of an earlier release as the replacement names it.
+
+    A single output had no channel in its unique ID once, the first of several
+    had. Taken over as it is, such an entry would be removed as obsolete when
+    the gateway is loaded again.
+    """
+    fitted = {}
+    for key, item in theirs.items():
+        other = (key[0], _FIRST_OUTPUT.get(key[1], key[1]))
+        if (
+            key[0] in OUTPUT_DOMAINS
+            and key not in own
+            and other in own
+            and other not in theirs
+        ):
+            key = other
+        fitted[key] = item
+    return fitted
 
 
 def _theirs(
     hass: HomeAssistant, entry: ConfigEntry, old: str, new: str, undo: bool
 ) -> _Entries:
     """Return the entities that go from ``old`` to ``new``."""
-    return _moved(hass, entry, old, new) if undo else _entries(hass, entry, old)
+    if undo:
+        return _moved(hass, entry, old, new, back=True)
+    return _fitted(_entries(hass, entry, old), _entries(hass, entry, new))
+
+
+def _stays(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> _Entries:
+    """Return the entities the replacement has for itself: an undo removes them."""
+    theirs = _theirs(hass, entry, plan.old, plan.new, plan.undo)
+    kept = {item.entity_id for item in theirs.values()}
+    return {
+        key: item
+        for key, item in _entries(hass, entry, plan.old).items()
+        if item.entity_id not in kept
+    }
 
 
 def _texts(value: Any) -> Iterator[str]:
@@ -155,9 +220,9 @@ def async_plan(
     An undo only goes back from a device that has taken over before.
     """
     source = _device(hass, entry, old)
-    if undo and not _moved(hass, entry, old, new):
+    if undo and not _moved(hass, entry, old, new, back=True):
         return HomePlan(old, new, undo=True)
-    if not undo and _moved(hass, entry, new, old):
+    if not undo and _moved(hass, entry, new, old, back=False):
         # The old device is still at the gateway and has got new entities: taking
         # those over as well would delete the right ones.
         return HomePlan(old, new, done=True)
@@ -171,12 +236,25 @@ def async_plan(
     old = source[1][1].rpartition("_")[2]
     theirs, own = _theirs(hass, entry, old, new, undo), _entries(hass, entry, new)
     dropped = [item for key, item in own.items() if key in theirs]
+    # After an undo the replacement is a device of its own again and gets new
+    # entities; those it has only for itself cannot stay with the old device.
+    dropped += _stays(hass, entry, HomePlan(old, new, undo=undo)).values()
     plan = HomePlan(
         old,
         new,
         kept=sorted(item.entity_id for item in theirs.values()),
         dropped=sorted(item.entity_id for item in dropped),
         undo=undo,
+    )
+    outputs = any(key[0] in OUTPUT_DOMAINS for key in own)
+    plan.blocked.extend(
+        tr(
+            "{entity_id} comes from an earlier version and has no counterpart at "
+            "the replacement. Delete it in Home Assistant, then check again.",
+            entity_id=item.entity_id,
+        )
+        for key, item in theirs.items()
+        if outputs and not undo and key[0] in OUTPUT_DOMAINS and key not in own
     )
     plan.blocked.extend(
         tr(
@@ -234,6 +312,30 @@ def _renamed(value: Any, old: str, new: str) -> Any:
 
 
 @callback
+def _check(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
+    """Raise ValueError if an ID the entities are to get belongs to another one."""
+    entities = er.async_get(hass)
+    theirs = _theirs(hass, entry, plan.old, plan.new, plan.undo)
+    own = _entries(hass, entry, plan.new)
+    for key, item in theirs.items():
+        unique_id = f"{entry.data[CONF_EAG_ID]}_{plan.new}{key[1]}"
+        taken = entities.async_get_entity_id(key[0], DOMAIN, unique_id)
+        if taken not in (
+            None,
+            item.entity_id,
+            own[key].entity_id if key in own else None,
+        ):
+            raise ValueError(
+                tr(
+                    "{entity_id} already has the ID that {other} would get. "
+                    "Nothing was changed.",
+                    entity_id=taken,
+                    other=item.entity_id,
+                )
+            )
+
+
+@callback
 def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
     """Give the entries of the old device to the new one, all in one go."""
     entities, devices = er.async_get(hass), dr.async_get(hass)
@@ -241,13 +343,13 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
     if source is None:
         return
     device, identifier = source
+    eag_id = entry.data[CONF_EAG_ID]
     theirs = _theirs(hass, entry, plan.old, plan.new, plan.undo)
     own = _entries(hass, entry, plan.new)
-    for key, item in _entries(hass, entry, plan.old).items():
-        if key not in theirs:
-            # Only the replacement has it. Home Assistant remembers it and brings it
-            # back with the replacement.
-            entities.async_remove(item.entity_id)
+    for item in _stays(hass, entry, plan).values():
+        # Only the replacement has it. Home Assistant remembers it and brings it
+        # back with the replacement.
+        entities.async_remove(item.entity_id)
     for key, item in own.items():
         if key in theirs:
             entities.async_remove(item.entity_id)
@@ -256,16 +358,22 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
             entities.async_update_entity(item.entity_id, device_id=device.id)
     if target := _device(hass, entry, plan.new):
         devices.async_remove_device(target[0].id)
-    eag_id = entry.data[CONF_EAG_ID]
     devices.async_update_device(
         device.id,
         new_identifiers=(device.identifiers - {identifier})
         | {(DOMAIN, f"{eag_id}_{plan.new}")},
     )
     for (_, suffix), item in theirs.items():
+        before = _suffix(item.unique_id, f"{eag_id}_{plan.old}") or ""
         entities.async_update_entity(
             item.entity_id, new_unique_id=f"{eag_id}_{plan.new}{suffix}"
         )
+        # An undo finds the entity by this note. One that an undo gives back is no
+        # replacement; undone once more, it is one again.
+        was = _mark(item)
+        back = plan.undo and not (was and was[2])
+        mark = {"device": plan.old, "suffix": before, "back": back}
+        entities.async_update_entity_options(item.entity_id, DOMAIN, {MARK: mark})
     options = _renamed(dict(entry.options), plan.old, plan.new)
     if options != dict(entry.options):
         hass.config_entries.async_update_entry(entry, options=options)
@@ -276,7 +384,7 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
 async def async_take_over(
     hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan
 ) -> tuple[bool, str | None]:
-    """Carry out a plan; return whether it is done and what went wrong."""
+    """Carry out a plan; return whether anything was changed and what went wrong."""
     failed = tr("The gateway could not be unloaded in Home Assistant.")
     try:
         if not await hass.config_entries.async_unload(entry.entry_id):
@@ -287,15 +395,19 @@ async def async_take_over(
     error = None
     try:
         # Without a pause after unloading, so nothing can load it in between.
-        _move(hass, entry, plan)
+        _check(hass, entry, plan)
+        # From here on an undo is needed, also if it stops halfway.
         done = True
+        _move(hass, entry, plan)
     except (HomeAssistantError, ValueError) as err:
         error = str(err)
-    try:
-        loaded = await hass.config_entries.async_setup(entry.entry_id)
-    except OperationNotAllowed:
-        # Something else loads it already.
-        loaded = True
+    finally:
+        # Whatever happened, the gateway must not stay unloaded.
+        try:
+            loaded = await hass.config_entries.async_setup(entry.entry_id)
+        except OperationNotAllowed:
+            # Something else loads it already.
+            loaded = True
     if not loaded:
         error = error or tr(
             "The gateway could not be loaded again right away. Home Assistant keeps "
