@@ -178,6 +178,42 @@ async def test_the_page_saves_and_writes_back_the_gateway(
         assert gateway.devices[0]["friendlyId"] == "Before"
 
 
+async def test_the_page_replaces_an_actuator(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    manager: BackupManager,
+    login: Login,
+) -> None:
+    """Choosing, checking and replacing work over the connection."""
+    links = {"linkTables": {"inbound": [], "outbound": []}}
+    gateway.devices = [device_object(DEVICE, "D2-01-0E", friendly_id="Before", **links)]
+    entry = await setup_bridge(hass, gateway)
+    manager.async_gateway_create(entry.entry_id, PASSWORD, radio=False)
+    fields = {
+        "entry_id": entry.entry_id,
+        "backup_id": (await _finish(manager))["result"]["backup_id"],
+        "password": PASSWORD,
+        "device": DEVICE,
+    }
+    new = "0511A002"
+    gateway.devices = [device_object(new, "D2-01-0E", friendly_id="Fresh", **links)]
+    browser = await login(admin)
+    async with browser.connect() as call:
+        found = await call("replace_candidates", **fields)
+        assert [(d["id"], d["known"]) for d in found["result"]] == [(new, False)]
+        assert (await call("replace_check", **fields))["success"] is False
+        check = await call(
+            "replace_check", **fields, replacement=new, entities=False, language="de"
+        )
+        result = (await _finish(manager))["result"]
+        assert result["devices"][0]["changes"] == ["Name: Fresh → Before"]
+        assert result["home"] is None
+        assert (await call("gateway_restore", check_id=check["result"]))["success"]
+        assert (await _finish(manager))["result"]["devices"][0]["errors"] == []
+    assert gateway.devices[0]["friendlyId"] == "Before"
+
+
 async def test_the_page_follows_a_job_without_repeating_lines(
     admin: User,  # noqa: F811
     manager: BackupManager,

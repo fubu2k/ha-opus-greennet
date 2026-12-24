@@ -36,7 +36,15 @@ from ..api import (
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
-from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
+from . import (
+    gateway_engine,
+    gateway_restore,
+    ha_engine,
+    keys,
+    replace_home,
+    undo,
+    undo_home,
+)
 from .client import InternalClient
 from .device_csv import device_csv
 from .emergency_sheet import (
@@ -105,7 +113,21 @@ type GatewayCheck = tuple[
     # Encrypts the state before writing with the password of the backup, as
     # long as no password for gateway backups is set: then its keys are used.
     Seal | None,
+    "Replacement | None",
 ]
+
+
+@dataclass(frozen=True)
+class Replacement:
+    """What replacing a device, or taking that back, needs besides the plans.
+
+    The first plan is that of the replacement; without it the others make no sense.
+    """
+
+    home: replace_home.HomePlan | None
+    # What the page shows about it.
+    shown: dict[str, Any]
+    undo: bool = False
 
 
 @dataclass(frozen=True)
@@ -285,6 +307,31 @@ def _not_saved(err: Exception) -> JobError:
 def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
     """Name for the log what stays open because it could not be read."""
     return [tr("Still open: {reason}", reason=text) for text in plan.open.values()]
+
+
+def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
+    """Write what a check has found about one device to the log."""
+    for line in (
+        *plan.changes.values(),
+        *plan.manual.values(),
+        *_open_lines(plan),
+        *plan.errors,
+    ):
+        say(f"  {line}")
+
+
+def _shown(
+    replacement: Replacement | None, mask: Callable[[str], str]
+) -> dict[str, Any]:
+    """Return what the page shows about a replacement."""
+    if replacement is None:
+        return {"replace": None, "home": None}
+    home = replacement.home.as_dict() if replacement.home else None
+    return _masked({"replace": replacement.shown or None, "home": home}, mask)
+
+
+def _replacement_failed() -> str:
+    return tr("Left alone, because nothing could be written to the replacement.")
 
 
 def _not_stored() -> str:
@@ -578,9 +625,16 @@ class BackupManager:
         plans: list[gateway_restore.DevicePlan],
         seal: Seal,
         say: Say,
+        *,
+        moved: bool = False,
     ) -> str | None:
-        """Bring the state before writing in line with what was sent."""
-        if any(plan.sent for plan in plans):
+        """Bring the state before writing in line with what was sent.
+
+        ``moved`` tells whether entities were taken over in Home Assistant.
+        """
+        if not moved:
+            before[undo.KEY].pop(undo.HOME, None)
+        if moved or any(plan.sent for plan in plans):
             await self._async_narrow_gateway(undo_id, before, plans, seal, say)
             return undo_id
         # Nothing has left, so there is nothing to undo.
@@ -978,7 +1032,8 @@ class BackupManager:
     ) -> str:
         """Compare the chosen devices with a gateway backup; writes nothing."""
         coordinator = self._coordinator(entry_id)
-        if not devices:
+        # Taking back a replacement can concern Home Assistant only.
+        if not devices and SAFETY not in backup_id:
             raise JobError(tr("Select at least one device."))
 
         def load(
@@ -1019,13 +1074,12 @@ class BackupManager:
                 )
                 await self.open_parts.async_checked(backup_id, entry_id, plan)
                 planned.append((device, plan))
-                for line in (
-                    *plan.changes.values(),
-                    *plan.manual.values(),
-                    *_open_lines(plan),
-                    *plan.errors,
-                ):
-                    say(mask(f"  {line}"))
+                _say_plan(lambda line: say(mask(line)), plan)
+            replacement = None
+            if (pair := undo.home(backup)) and self._entry_of(source) == entry_id:
+                old, new = pair
+                home = self._home_plan(entry_id, new, old, back=True)
+                replacement = Replacement(home, {}, undo=True)
             assert self.job is not None
             self._async_hold(
                 self.job["id"],
@@ -1037,8 +1091,10 @@ class BackupManager:
                 backup_id,
                 mask,
                 seal,
+                replacement,
             )
             return {
+                **_shown(replacement, mask),
                 "entry_id": entry_id,
                 "devices": [_masked(plan.as_dict(), mask) for _, plan in planned],
                 "missing": missing,
@@ -1064,7 +1120,9 @@ class BackupManager:
             or monotonic() - check[2] > CHECK_SECONDS
         ):
             raise JobError(tr("Please check first, then write back."))
-        _, entry_id, _, planned, missing, language, backup_id, mask, seal = check
+        _, entry_id, _, planned, missing, language, backup_id = check[:7]
+        mask, seal, replacement = check[7:]
+        home = replacement.home if replacement else None
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None or not setting_writes_allowed(entry):
@@ -1084,20 +1142,30 @@ class BackupManager:
             undo_id = None
             before: dict[str, Any] = {}
             # Used twice: before the first write, and for what was really sent.
-            seal_state = await self._async_seal(seal) if changed else bytes
-            if changed:
+            moving = home is not None and home.ready
+            seal_state = await self._async_seal(seal) if changed or moving else bytes
+            if changed or moving:
                 before = undo.document(coordinator, changed, backup_id)
+                if home is not None and moving:
+                    before[undo.KEY][undo.HOME] = {"old": home.old, "new": home.new}
                 mark = firmware_mark(gateway_engine.firmware(before))
                 undo_id = await self._async_keep(
                     say, "gateway", before, mark=mark, seal=seal_state
                 )
             results = []
+            moved, stopped = False, False
+            shown_home = home.as_dict() if home is not None else None
             try:
-                for device, plan in planned:
+                for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
                         # Nothing to write, but open steps stay on the screen.
                         if plan.manual or plan.errors or plan.open:
                             results.append(_masked(plan.as_dict(), mask))
+                        continue
+                    if stopped:
+                        left_alone = [_replacement_failed()]
+                        result = {**plan.as_dict(), "changes": [], "errors": left_alone}
+                        results.append(_masked(result, mask))
                         continue
                     say(plan.label)
                     # Settings that are changed in Home Assistant wait until this
@@ -1106,20 +1174,79 @@ class BackupManager:
                         result, left, unsure = await self._async_restore_device(
                             coordinator, device, plan, lambda line: say(mask(line))
                         )
-                    await self.open_parts.async_written(
-                        backup_id, entry_id, device.device_id, left, unsure
-                    )
+                    if replacement is None or replacement.undo:
+                        await self.open_parts.async_written(
+                            backup_id, entry_id, device.device_id, left, unsure
+                        )
+                    elif index == 0:
+                        stopped = bool(result["errors"]) and not plan.sent
                     results.append(_masked(result, mask))
+                if home is not None and moving:
+                    moved, error = await self._async_take_over(
+                        entry_id, home, stopped, lambda line: say(mask(line))
+                    )
+                    shown_home = home.as_dict() | {"error": error, "moved": moved}
             finally:
                 # Also if this is stopped halfway: the backup must not hold what
                 # was never sent.
                 if undo_id:
                     undo_id = await asyncio.shield(
-                        self._async_settle(undo_id, before, changed, seal_state, say)
+                        self._async_settle(
+                            undo_id, before, changed, seal_state, say, moved=moved
+                        )
                     )
-            return {"devices": results, "missing": missing, "undo_id": undo_id}
+            return {
+                **_shown(replacement, mask),
+                "home": _masked(shown_home, mask),
+                "devices": results,
+                "missing": missing,
+                "undo_id": undo_id,
+            }
 
         return self._start("gateway_restore", work, backup_id)
+
+    def _home_plan(
+        self, entry_id: str, old: str, new: str, *, back: bool = False
+    ) -> replace_home.HomePlan | None:
+        """Return which entities ``new`` would take over from ``old``."""
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if entry is None:
+            return None
+        return replace_home.async_plan(self.hass, entry, old, new, undo=back)
+
+    async def _async_take_over(
+        self, entry_id: str, home: replace_home.HomePlan, stopped: bool, say: Say
+    ) -> tuple[bool, str | None]:
+        """Let the replacement take over the entities; say what went wrong."""
+        if stopped:
+            return False, _replacement_failed()
+        try:
+            coordinator = self._coordinator(entry_id)
+        except JobError as err:
+            return False, str(err)
+        if not home.undo:
+            try:
+                present = await gateway_restore.async_present_device(
+                    coordinator, home.new
+                )
+            except OpusApiError as err:
+                return False, await async_error_text(self.hass, coordinator, err)
+            if present is None:
+                return False, tr("The gateway does not know the device any more.")
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if (
+            entry is None
+            or self._home_plan(entry_id, home.old, home.new, back=home.undo) != home
+        ):
+            return False, tr("Changed since the check.")
+        say(tr("The entities in Home Assistant are taken over."))
+        # Stopped in between, the gateway would stay unloaded.
+        moved, error = await asyncio.shield(
+            replace_home.async_take_over(self.hass, entry, home)
+        )
+        if error:
+            say(f"  {error}")
+        return moved, error
 
     async def _async_restore_device(
         self,
@@ -1329,6 +1456,7 @@ class BackupManager:
                     "eep": device.eep,
                     "parameters": len(values["settings"]),
                     "links": len(device.links["inbound"]),
+                    "actuator": device.actuator,
                     "present_on": [
                         entry_id
                         for entry_id, ids in present.items()
@@ -1350,6 +1478,7 @@ class BackupManager:
                 # It opened, so its signature is the one the password confirmed.
                 "signed": signed,
                 "undo": undo.is_undo(backup),
+                "home": undo.home(backup) is not None,
             }
             return _masked(result, mask)
 

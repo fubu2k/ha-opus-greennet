@@ -9,7 +9,8 @@ not answer stays open, the name and the other one are written all the same.
 Link tables are merged, never replaced: what the device holds now stays exactly
 as it is, saved links are added. The gateway replaces each list that is sent, so
 a list always has to be complete (measured with firmware 1.21.30). Only an undo
-takes links away, namely those that a restore has added.
+takes links away, namely those that a restore has added, and a replacement: links
+to the old device then lead to the new one.
 """
 
 from __future__ import annotations
@@ -272,6 +273,59 @@ def remove_links(
                 "{describe_link} was changed since it was added, please remove it "
                 "by hand.",
                 describe_link=name,
+            )
+    return left, changes, manual
+
+
+def swap_links(
+    current: Iterable[Any],
+    old: str,
+    new: str,
+    labels: Labels | None = None,
+    side: str = "inbound",
+) -> tuple[list[Any], dict[str, str], dict[str, str]]:
+    """Let links to the device ``old`` lead to ``new``; all others stay as they are.
+
+    Returns the links, what was changed and what is left to the user. The key of a
+    change is that of the new link, as if it was added.
+    """
+    current = list(current)
+    left: list[Any] = []
+    changes: dict[str, str] = {}
+    manual: dict[str, str] = {}
+    for link in current:
+        identity = _link_identity(link)
+        if identity is None or identity[0] != old.casefold():
+            left.append(link)
+            continue
+        name = describe_link(link, labels, side)
+        if (clean := _clean_link(link)) is None:
+            left.append(link)
+            manual[link_key(link)] = tr(
+                "{describe_link} has unknown details. Please link the replacement "
+                "by hand.",
+                describe_link=name,
+            )
+            continue
+        moved = {**clean, "deviceId": new}
+        same = [m for m in current if _link_identity(m) == _link_identity(moved)]
+        if any(link_parameters(m) != link_parameters(moved) for m in same):
+            left.append(link)
+            manual[link_key(link)] = tr(
+                "{describe_link} is already linked with other values, "
+                "please check by hand.",
+                describe_link=describe_link(moved, labels, side),
+            )
+        elif same or moved in left:
+            changes[f"remove {link_key(link)}"] = tr(
+                "{describe_link}: remove", describe_link=name
+            )
+        else:
+            left.append(moved)
+            changes[link_key(moved)] = tr(
+                "{describe_link}: now {name}",
+                describe_link=name,
+                name=link_name(moved, labels, side),
             )
     return left, changes, manual
 
@@ -625,7 +679,8 @@ async def _plan_links(
 ) -> None:
     remove = saved.undo.remove if saved.undo else {}
     before = saved.undo.links if saved.undo else {}
-    if not any(saved.links.values()) and not any(remove.values()):
+    wanted = (*saved.links.values(), *remove.values(), saved.swap)
+    if not any(wanted):
         return
     try:
         read = await _read_links(coordinator, plan.device_id)
@@ -645,9 +700,18 @@ async def _plan_links(
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
-        left, changes, manual = remove_links(
-            current[side], remove.get(side, []), before.get(side, []), plan.labels, side
-        )
+        if saved.swap is not None:
+            left, changes, manual = swap_links(
+                current[side], *saved.swap, plan.labels, side
+            )
+        else:
+            left, changes, manual = remove_links(
+                current[side],
+                remove.get(side, []),
+                before.get(side, []),
+                plan.labels,
+                side,
+            )
         links, added, unclear = merge_links(left, saved.links[side], plan.labels, side)
         changes |= added
         manual |= unclear

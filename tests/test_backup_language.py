@@ -46,9 +46,13 @@ FOLDER = (
     Path(__file__).resolve().parents[1]
     / "custom_components/opus_greennet/config_backup"
 )
-PANEL, HISTORY = (
+PANEL, HISTORY, REPLACE = (
     (FOLDER / "frontend" / name).read_text(encoding="utf-8")
-    for name in ("opus-backup-panel.js", "opus-backup-history.js")
+    for name in (
+        "opus-backup-panel.js",
+        "opus-backup-history.js",
+        "opus-backup-replace.js",
+    )
 )
 GERMAN_LETTERS = re.compile("[äöüßÄÖÜ„]")
 
@@ -119,7 +123,9 @@ def test_every_message_has_both_languages() -> None:
             assert not GERMAN_LETTERS.search(path.read_text(encoding="utf-8")), path
 
 
-@pytest.mark.parametrize("script", [PANEL, HISTORY], ids=["page", "history"])
+@pytest.mark.parametrize(
+    "script", [PANEL, HISTORY, REPLACE], ids=["page", "history", "replace"]
+)
 def test_every_text_of_the_page_has_both_languages(script: str) -> None:
     """The table fits the code of the page."""
     table, code = _panel_parts(script)

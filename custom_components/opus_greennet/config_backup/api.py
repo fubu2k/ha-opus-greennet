@@ -19,6 +19,7 @@ from ..const import DOMAIN
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
 from .manager import BackupManager, JobError
+from .replace import async_candidates, async_replace_check
 from .store import MAX_FILE_BYTES, BackupFileError
 from .texts import set_language, tr
 
@@ -137,6 +138,22 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             msg["entry_id"], msg["backup_id"], msg["password"], msg["devices"]
         )
 
+    async def replace_candidates(_: Any, msg: dict[str, Any]) -> Any:
+        return await async_candidates(
+            manager, msg["entry_id"], msg["backup_id"], msg["password"], msg["device"]
+        )
+
+    async def replace_check(_: Any, msg: dict[str, Any]) -> Any:
+        return async_replace_check(
+            manager,
+            msg["entry_id"],
+            msg["backup_id"],
+            msg["password"],
+            msg["device"],
+            msg["replacement"],
+            entities=msg["entities"],
+        )
+
     async def gateway_restore(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_gateway_restore(msg["check_id"])
 
@@ -212,6 +229,22 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             vol.Required("devices"): [str],
         },
         gateway_check,
+    )
+    replaced = {
+        vol.Required("entry_id"): str,
+        **backup_id,
+        **password,
+        vol.Required("device"): str,
+    }
+    command("replace_candidates", replaced, replace_candidates)
+    command(
+        "replace_check",
+        {
+            **replaced,
+            vol.Required("replacement"): str,
+            vol.Optional("entities", default=True): bool,
+        },
+        replace_check,
     )
     command("gateway_restore", {vol.Required("check_id"): str}, gateway_restore)
 

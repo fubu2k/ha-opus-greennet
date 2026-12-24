@@ -90,6 +90,8 @@ class SavedDevice:
     units: dict[str, str] = field(default_factory=dict)
     # Only if this is to take back a restore.
     undo: Undo | None = None
+    # The IDs of a replaced device and its replacement, which takes over its links.
+    swap: tuple[str, str] | None = None
 
 
 def name_text(value: Any) -> str | None:

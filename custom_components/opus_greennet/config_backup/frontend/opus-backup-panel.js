@@ -39,6 +39,25 @@ const PARTS = {
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "Replace an actuator": "Aktor ersetzen",
+  "For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs.":
+    "Für einen defekten Aktor, an dessen Stelle ein neuer sitzt: überträgt Name, Einstellungen und Verknüpfungen, in Home Assistant auch die Entity-IDs.",
+  "Choose": "Auswählen",
+  "Replace": "Ersetzen",
+  "Replace now?": "Jetzt ersetzen?",
+  "Old device: {name}": "Altes Gerät: {name}",
+  "Replacement: {name}": "Ersatz: {name}",
+  "Home Assistant: the replacement goes on with the entities of the old device": "Home Assistant: Der Ersatz führt die Entitäten des alten Geräts weiter",
+  "Home Assistant: the old device gets its entities back": "Home Assistant: Das alte Gerät bekommt seine Entitäten zurück",
+  "{count} entity IDs stay as they are, with name, area, history and automations": "{count} Entity-IDs bleiben, mit Name, Bereich, Verlauf und Automationen",
+  "{count} entities made for the other device in the meantime go": "{count} zwischenzeitlich für das andere Gerät angelegte Entitäten fallen weg",
+  "The gateway is loaded again in Home Assistant for this. Its entities are unavailable for a moment.":
+    "Dafür wird das Gateway in Home Assistant neu geladen. Seine Entitäten sind kurz nicht verfügbar.",
+  "The entities were already taken over.": "Die Entitäten wurden schon übernommen.",
+  "What is open is not written. Replace the same devices again later: only what is missing is written then.":
+    "Was offen ist, wurde nicht geschrieben. Ersetze später noch einmal dieselben Geräte, dann wird nur geschrieben, was noch fehlt.",
+  "Make a new gateway backup now: this one still holds the old device.": "Sichere das Gateway jetzt neu: Diese Sicherung enthält noch das alte Gerät.",
+  "In Home Assistant the old device gets its entities back.": "In Home Assistant bekommt das alte Gerät seine Entitäten zurück.",
   "Backing up Home Assistant": "Home Assistant wird gesichert",
   "Home Assistant is backed up": "Home Assistant ist gesichert",
   "Refresh": "Aktualisieren",
@@ -160,8 +179,8 @@ const GERMAN = {
   "Open the gateway backup, select the device, check it and write it back.":
     "Gateway-Sicherung öffnen, Gerät auswählen, prüfen und zurückschreiben.",
   "Restore the Home Assistant backup.": "Home-Assistant-Sicherung wiederherstellen.",
-  "This only works with the same device, not with a replacement.":
-    "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.",
+  "For another device in its place, use “Replace an actuator” in the opened backup.":
+    "Für ein anderes Gerät an seiner Stelle nimm in der geöffneten Sicherung „Aktor ersetzen“.",
   "Page gone?": "Seite weg?",
   "Close": "Schließen",
   "New password": "Neues Passwort",
@@ -801,7 +820,7 @@ class OpusBackupPanel extends HTMLElement {
           el("li", {}, t("Learn it in again: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.")),
           el("li", {}, t("Open the gateway backup, select the device, check it and write it back.")),
           el("li", {}, t("Restore the Home Assistant backup."))),
-        el("p", { className: "muted" }, t("This only works with the same device, not with a replacement."))),
+        el("p", { className: "muted" }, t("For another device in its place, use “Replace an actuator” in the opened backup."))),
       el("div", { className: "tight" }, el("h3", {}, t("Page gone?")),
         el("p", { className: "muted" }, t("It is there as long as a gateway is set up. If you deleted the gateway, add it again. Your backups are kept."))),
       this._info && el("p", { className: "muted" }, t("Stored in: {folder}", { folder: this._info.folder })),
@@ -1054,17 +1073,21 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _gatewayRestore(job) {
+    const { replace, home } = job.result;
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
     const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
     const saved = job.result.firmware;
-    this._confirm(t(job.result.undo ? "Undo now?" : "Write to the gateway now?"), [
+    this._confirm(t(job.result.undo ? "Undo now?" : replace ? "Replace now?" : "Write to the gateway now?"), [
       backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, job.result)}` }),
       t("To: {gateway}", { gateway: `${gateway.title}, ${firmware(gateway)}` }),
       saved && gateway.firmware && saved !== gateway.firmware && t("The gateway had another firmware when the backup was made. Look at the checked values closely."),
-      names.join(", "),
-      t("The checked values go to these devices by radio. Wrong values can change how they behave.")].filter(Boolean),
-    t(job.result.undo ? "Undo" : "Write back"), () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
+      replace && t("Old device: {name}", { name: replace.old }),
+      replace && t("Replacement: {name}", { name: replace.new }),
+      names.join("; "),
+      names.length > 0 && t("The checked values go to these devices by radio. Wrong values can change how they behave."),
+      home?.kept.length > 0 && t("The gateway is loaded again in Home Assistant for this. Its entities are unavailable for a moment.")].filter(Boolean),
+    t(job.result.undo ? "Undo" : replace ? "Replace" : "Write back"), () => this._run(() => this._ws("gateway_restore", { check_id: job.id })));
   }
 
   _download(id) {
@@ -1340,7 +1363,8 @@ class OpusBackupPanel extends HTMLElement {
 
   /** Whether a restore that has ended did not write everything. */
   _wrong(job) {
-    return job.state === "failed" || job.result.missing.length > 0 || job.result.devices.some((device) => device.errors.length);
+    return job.state === "failed" || job.result.missing.length > 0 || job.result.devices.some((device) => device.errors.length) ||
+      Boolean(job.result.home?.error || job.result.home?.blocked.length);
   }
 
   _homeJob() {
@@ -1491,20 +1515,21 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _gatewayDetail(job, again, undo) {
+    const replace = Boolean(job?.result?.replace);
     const step = !job ? 0 : job.kind === "gateway_check" ? 1 : 2;
-    const steps = this._steps(undo ? [t("Open"), t("Check"), t("Undo")] : [t("Select"), t("Check"), t("Write back")], step);
-    const title = t(undo ? "Undo" : "Bring back devices");
+    const steps = this._steps(undo ? [t("Open"), t("Check"), t("Undo")] : [t("Select"), t("Check"), t(replace ? "Replace" : "Write back")], step);
+    const title = t(undo ? "Undo" : replace ? "Replace an actuator" : "Bring back devices");
     if (job && job.kind !== "gateway_create") {
       const parts = this._jobState(job) || [...this._gatewayResult(job, undo), this._undoHint(job), this._log(job)];
       if (job.state !== "running") {
         const gateway = this._info.gateways.find((g) => g.entry_id === job.result?.entry_id);
         const pending = job.kind === "gateway_check" && job.state === "done" &&
-          job.result.devices.some((device) => device.changes.length);
+          (job.result.devices.some((device) => device.changes.length) || job.result.home?.kept.length > 0);
         if (pending && gateway && !gateway.writes_allowed) {
           parts.push(this._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure.", { title: TITLE })));
         }
         parts.push(el("div", { className: "row" },
-          pending && this._button(t(undo ? "Undo" : "Write back"), () => this._gatewayRestore(job), { primary: true, name: undo ? "mdi:undo" : "mdi:upload-network",
+          pending && this._button(t(undo ? "Undo" : replace ? "Replace" : "Write back"), () => this._gatewayRestore(job), { primary: true, name: undo ? "mdi:undo" : replace ? "mdi:swap-horizontal" : "mdi:upload-network",
             disabled: this._busy || !gateway || !gateway.loaded || !gateway.writes_allowed }),
           this._button(t("Close"), again, { plain: pending })));
       }
@@ -1533,6 +1558,7 @@ class OpusBackupPanel extends HTMLElement {
         this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         el("p", {}, t("Name, settings and links are set back, but only what the page wrote. Links it added are removed again. The check first shows you what would change and what you have to do yourself.")),
         el("ul", { style: "padding-left: 20px" }, ...devices.map((device) => el("li", {}, placed(device)))),
+        this._opened.home && el("p", {}, t("In Home Assistant the old device gets its entities back.")),
         ...missing.map((device) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name: placed(device) }))),
         !this._target && !this._comparing && this._note("warn", t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
         ...this._compareState(),
@@ -1575,6 +1601,11 @@ class OpusBackupPanel extends HTMLElement {
         el("div", { className: "row" },
           this._button(t("Device list (CSV)"), (event) => this._deviceList(event.currentTarget), { plain: true, name: "mdi:download" }),
           this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget))))),
+      devices.some((device) => device.actuator) && el("section", { className: "card" },
+        el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:swap-horizontal"),
+          el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Replace an actuator")),
+            el("p", { className: "muted" }, t("For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs."))),
+          this._button(t("Choose"), () => this._replaceDialog(), { disabled: this._busy || !this._target }))),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         !this._target && !this._comparing && this._note("warn",
@@ -1621,6 +1652,18 @@ class OpusBackupPanel extends HTMLElement {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(href), 60000);
+    });
+  }
+
+  _replaceDialog() {
+    const id = this._selected;
+    return this._run(async () => {
+      const file = new URL(`opus-backup-replace.js${new URL(import.meta.url).search}`, import.meta.url);
+      const { GERMAN: texts, replaceDialog } = await import(file.href);
+      Object.assign(GERMAN, texts);
+      // Closed meanwhile, or another dialog was opened.
+      if (this._selected !== id || !this._opened || this._dialog.open) return;
+      replaceDialog(this, { el, t, placed });
     });
   }
 
@@ -1694,11 +1737,15 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _gatewayResult(job, undo = false) {
-    const { devices, missing } = job.result;
+    const { devices, missing, replace, home } = job.result;
     const check = job.kind === "gateway_check";
     const list = (title, lines) => lines.length > 0 && el("div", { className: "tight" },
       el("p", { className: "muted" }, title), el("ul", { style: "padding-left: 20px" }, ...lines.map((line) => el("li", {}, line))));
+    const open = devices.some((device) => device.open?.length);
     return [
+      replace && el("div", { className: "tight" }, el("p", {}, t("Old device: {name}", { name: replace.old })),
+        el("p", {}, t("Replacement: {name}", { name: replace.new }))),
+      ...(replace?.notes || []).map((note) => this._note("warn", note)),
       ...missing.map((name) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name }))),
       ...devices.map((device) => el("div", { className: "tight" }, el("h3", {}, device.name),
         list(check ? t("This would be written:") : t("Written and read back:"), device.changes),
@@ -1707,9 +1754,31 @@ class OpusBackupPanel extends HTMLElement {
         device.errors.length > 0 && this._note("bad", device.errors.join(" ")),
         !device.errors.length && !device.changes.length && !device.manual.length && !device.open?.length &&
           this._note("good", t(undo ? "There is nothing to undo." : "Already matches the backup.")))),
-      devices.some((device) => device.open?.length) &&
-        this._note("info", t("What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")),
-    ];
+      home && this._homeResult(home, list, undo),
+      open && this._note("info", t(replace ? "What is open is not written. Replace the same devices again later: only what is missing is written then."
+        : "What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")),
+      replace && !check && (devices.some((device) => device.changes.length) || home?.moved) &&
+        this._note("info", t("Make a new gateway backup now: this one still holds the old device.")),
+    ].filter(Boolean);
+  }
+
+  /** What goes from one device to the other in Home Assistant. */
+  _homeResult(home, list, undo) {
+    const { kept, dropped, manual, blocked, error, done } = home;
+    // Often twenty or more for each device.
+    const fold = (key, title, lines) => lines.length > 0 && this._fold(key, t(title, { count: lines.length }),
+      el("ul", { style: "padding-left: 20px" }, ...lines.map((line) => el("li", {}, line))));
+    // Everything has stayed as it was.
+    const failed = home.moved === false;
+    if (!kept.length && !blocked.length && !done) return null;
+    return el("div", { className: "tight" },
+      el("h3", {}, t(undo ? "Home Assistant: the old device gets its entities back" : "Home Assistant: the replacement goes on with the entities of the old device")),
+      !failed && fold("home-kept", "{count} entity IDs stay as they are, with name, area, history and automations", kept),
+      !failed && fold("home-dropped", "{count} entities made for the other device in the meantime go", dropped),
+      !failed && list(t("You do this yourself:"), manual),
+      list(t("Still open"), blocked),
+      error && this._note("bad", error),
+      done && this._note("good", t("The entities were already taken over.")));
   }
 }
 
