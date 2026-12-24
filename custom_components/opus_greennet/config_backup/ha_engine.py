@@ -988,6 +988,14 @@ class GatewayMatch:
         return entry_id in self._left and not self._free
 
 
+def unread_before(key: str, failed: Iterable[str]) -> bool:
+    """Whether an item belongs to what ``build_backup`` could not read."""
+    return any(
+        key == what or key.startswith((f"{what}|", f"{what} ", f"{what}/"))
+        for what in failed
+    )
+
+
 def own_gateway_key(key: str) -> bool:
     """Whether a device or entity key belongs to the gateway device itself."""
     uid = key.rsplit("|", 1)[-1]
@@ -1607,6 +1615,7 @@ async def build_backup(
             available = await client.ws("blueprint/list", domain=kind)
         except HAError as err:
             available = {}
+            failed.add(f"blueprints {kind}")
             if "configs" not in skipped and "unknown_command" not in str(err):
                 unread.add(f"blueprint|{kind}")
                 warnings.append(
@@ -1729,6 +1738,9 @@ class Restorer:
         self.args = args
         self.dry_run = not args.apply
         self.overwrite = args.overwrite
+        # What could not be saved right before: it is not written, as that could
+        # not be undone.
+        self.failed: set[str] = set(getattr(args, "failed", ()))
         self.report = Report(self.dry_run, keeps_existing=not args.overwrite)
         self.maps = Maps()
         self.snap: Snapshot
@@ -1777,6 +1789,13 @@ class Restorer:
                 if names[0] in states:
                     moved[names[1]] = states[names[0]]
         self.snap.states |= moved
+
+    def left_alone(self, key: str, label: str) -> bool:
+        """Say that an item stays as it is, if it could not be saved before."""
+        if not unread_before(key, self.failed):
+            return False
+        self.report.error(tr("{name} cannot be read and was left alone.", name=label))
+        return True
 
     def taken(self, entity_id: str) -> bool:
         """Whether an entity ID is in use in the target."""
@@ -4211,6 +4230,8 @@ class Restorer:
             if url in done or dash.get("mode") == "yaml":
                 continue
             label = f"Dashboard '{dash.get('title') or url or tr('Overview')}'"
+            if self.left_alone(f"dashboards {url or OVERVIEW}", label):
+                continue
             try:
                 current = await self.client.ws("lovelace/config", url_path=url)
             except HAError as err:
@@ -4258,6 +4279,8 @@ class Restorer:
                     or entity_domain(reg["entity_id"]) != kind
                     or (kind, key) in skip
                 ):
+                    continue
+                if self.left_alone(f"configs {kind}|{key}", reg["entity_id"]):
                     continue
                 path = config_path(kind, key)
                 status, current = await self.client.rest("GET", path)

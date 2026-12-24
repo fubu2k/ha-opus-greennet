@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import errno
 import json
+from argparse import Namespace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -596,11 +597,100 @@ def test_what_home_assistant_cannot_set_back_is_named() -> None:
 
 
 def test_options_that_were_not_read_are_named() -> None:
-    """An undo has nothing to set them back to."""
+    """An undo has nothing to set them back to, whatever ID the entry has now."""
+    lost = {"error": "HTTP 500"}
+    helper = {"domain": "group", "title": "All", "entity_ids": [], "options": {}}
     before = _two_gateways()
-    before["gateways"][0]["options"] = {"error": "HTTP 500"}
-    (line,) = undo_home.options_lost(before, _two_gateways())
-    assert "(aaaa)" in line
+    before["gateways"][0] |= {"entry_id": "new", "options": lost}
+    before["entry_helpers"] = [
+        {**helper, "entry_id": "h1", "options": lost},
+        {**helper, "entry_id": "h2", "title": "Other", "options": lost},
+    ]
+    saved = _two_gateways() | {"entry_helpers": [helper]}
+    first, second = undo_home.options_lost(before, saved)
+    assert "(aaaa)" in first and "'All'" in second
+    # A helper without an ID is told apart by domain and title.
+    assert undo_home.leave_out(saved, [])[0] == saved
+    assert not undo_home.narrow(undo_home.mark(saved, "x"), saved)["safety"]["changed"]
+
+
+def test_only_what_is_named_comes_back() -> None:
+    """A deleted label does not return because a device class has its name."""
+    label = {"label_id": "battery", "name": "Battery"}
+    area = {"area_id": "hall", "name": "Hall", "floor_id": "up"}
+    before = _two_gateways()
+    before |= {"labels": [label], "areas": [area]}
+    before["floors"] = [{"floor_id": "up", "name": "Up"}]
+    before["categories"] = {"sensor": [{"category_id": "c1", "name": "Mine"}]}
+    before["entities"][0]["original_device_class"] = "battery"
+    after = _two_gateways()
+    after["entities"][0]["name"] = "Restored"
+    places = {key: before[key] for key in ("labels", "areas", "floors", "categories")}
+    # All of them were deleted after the restore.
+    kept = undo_home.narrow(undo_home.mark(before, "x"), after | places)
+    ready = undo_home.prepare(kept, after)
+    assert not ready["labels"] and not ready["areas"] and not ready["floors"]
+    assert ready["categories"] == {"sensor": []}
+
+    before["entities"][0] |= {
+        "labels": ["battery"],
+        "area_id": "hall",
+        "categories": {"sensor": "c1"},
+    }
+    kept = undo_home.narrow(undo_home.mark(before, "x"), after | places)
+    ready = undo_home.prepare(kept, after)
+    assert ready["labels"] == [label] and ready["areas"] == [area]
+    assert ready["floors"] == before["floors"]
+    assert ready["categories"] == before["categories"]
+
+
+def test_what_was_not_saved_is_not_repaired() -> None:
+    """Neither a blueprint of a kind whose list could not be read."""
+    failed = {"dashboards", "blueprints automation", "configs script|1"}
+    args = Namespace(apply=False, overwrite=False, failed=failed)
+    restorer = ha_engine.Restorer(
+        cast(Any, None), _two_gateways() | {"integration": "x"}, args
+    )
+    assert restorer.left_alone("dashboards lovelace", "Dashboard")
+    assert restorer.left_alone("configs script|1", "script.one")
+    assert not restorer.left_alone("configs script|12", "script.other")
+    assert len(restorer.report.errors) == 2
+    blueprint = {"domain": "automation", "path": "demo/off.yaml"}
+    saved = {"blueprints": [blueprint, {**blueprint, "domain": "script"}]}
+    kept, names = undo_home.leave_out(saved, failed)
+    assert names == ["Blueprint automation/demo/off.yaml"]
+    assert kept["blueprints"] == [{**blueprint, "domain": "script"}]
+
+
+async def test_an_incomplete_look_afterwards_keeps_the_whole_state(home: _Home) -> None:  # noqa: F811
+    """What could not be read after the restore would count as changed by it."""
+    backup_id = await _prepared(home)
+    manager = home.manager
+    real = manager._async_home
+    calls = 0
+
+    async def read(client: Any, failed: set[str] | None = None) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls == 2 and failed is not None:
+            failed.add("storage_helpers input_number")
+        return await real(client, failed)
+
+    with patch.object(manager, "_async_home", read):
+        undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    assert undo_home.is_whole(json.loads(manager.store.read(undo_id)))
+
+
+async def test_a_writing_back_that_breaks_off_leaves_only_what_was_sent(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """Here nothing was sent, so no backup is left that could undo anything."""
+    manager, _, check_id = checked
+    with patch.object(manager, "_async_restore_device", side_effect=RuntimeError):
+        manager.async_gateway_restore(check_id)
+        job = await _finish(manager)
+    assert job["state"] == "failed" and not _writes(gateway)
+    assert not any(SAFETY in backup_id for backup_id in _ids(manager))
 
 
 @pytest.mark.parametrize("always", [True, False])
@@ -643,6 +733,7 @@ async def test_what_cannot_be_saved_is_not_overwritten(
         assert "has changed since the check" in job["error"]
         assert await _alias(home, "1") == "Newer"
         return
+    assert job["state"] == "done", (job["error"], job["lines"][-6:])
     assert job["result"]["errors"] == ["Level cannot be read and was left alone."]
     assert await _alias(home, "1") == "Saved"
     # It was there before, so it is not taken for something new.

@@ -319,7 +319,7 @@ lists what was added since, and you delete it by hand if you do not need it. Two
 things Home Assistant or the page cannot set back are named by the check: an entity
 that the integration itself had switched off or hidden, and a generated gateway title.
 What cannot be read right before a restore is left alone, because it could not be
-undone. If a restore stops halfway, the whole state is kept. An undo then sets back everything
+undone. If something cannot be read right after it, the whole state is kept as well. If a restore stops halfway, the whole state is kept. An undo then sets back everything
 that is different, and the page warns about that.
 
 Undo was tested with the simulated gateway only, not on real hardware.
