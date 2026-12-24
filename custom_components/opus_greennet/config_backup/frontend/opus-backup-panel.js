@@ -37,6 +37,8 @@ const JOBS = {
   copy_read: ["Reading the settings", "The settings are read", "Reading failed"],
   copy_check: ["Checking the devices", "Checked", "Check failed"],
   copy_restore: ["Copying settings", "Copying finished", "Copying failed"],
+  // The same job while an actuator is set up: nothing was copied there.
+  setup_copy_restore: ["Writing the settings", "The settings are written", "Writing failed"],
 };
 
 /** Parts of a Home Assistant backup that can be left out. */
@@ -54,6 +56,9 @@ const GERMAN = {
   "Copying settings": "Einstellungen werden kopiert",
   "Copying finished": "Kopieren beendet",
   "Copying failed": "Kopieren fehlgeschlagen",
+  "Writing the settings": "Einstellungen werden geschrieben",
+  "The settings are written": "Die Einstellungen sind geschrieben",
+  "Writing failed": "Schreiben fehlgeschlagen",
   "Set up a new actuator": "Neuen Aktor einrichten",
   "Learn it in, give it a name and a room, set it, check reception and back up. You can skip steps and do them later.":
     "Anlernen, Name und Raum vergeben, einstellen, Empfang prüfen und sichern. Schritte kannst du überspringen und später nachholen.",
@@ -1527,7 +1532,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _jobHead(job, tone, name, text, ...actions) {
-    const [running, done, failed] = JOBS[job.kind] || [job.kind, job.kind, job.kind];
+    const [running, done, failed] = (job.setup && JOBS[`setup_${job.kind}`]) || JOBS[job.kind] || [job.kind, job.kind, job.kind];
     const title = job.result?.outcome === "incomplete" ? t("Backup incomplete") : t({ running, done, failed }[job.state]);
     return el("div", { className: "head" }, badge(name, tone, true),
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);

@@ -49,7 +49,7 @@ export const GERMAN = {
     "Mit dem ConfigTool oder schon früher angelernt? Dann wähle den Aktor hier aus und mach mit dem nächsten Schritt weiter.",
   "Not finished yet": "Noch nicht fertig",
   "Still to do: {steps}": "Noch zu tun: {steps}",
-  "Everything is done.": "Alles ist erledigt.",
+  "Everything is done, you can finish.": "Alles ist erledigt, du kannst abschließen.",
   "The gateway does not have this device any more.": "Das Gateway hat dieses Gerät nicht mehr.",
   "Go on": "Weitermachen",
   "Go on with {name}": "Mit {name} weitermachen",
@@ -80,7 +80,7 @@ export const GERMAN = {
     "Das Gateway liest dieses Gerät noch ein. Das dauert etwa eine Minute, die Seite macht dann von selbst weiter.",
   "Where should the settings come from?": "Woher sollen die Einstellungen kommen?",
   "Template “{name}”": "Vorlage „{name}“",
-  "The same as {name}": "Wie bei {name}",
+  "The same as another actuator": "Wie bei einem anderen Aktor",
   "Set the values myself": "Werte selbst einstellen",
   "The page reads the settings of this device by radio first.": "Dafür liest die Seite zuerst die Einstellungen dieses Geräts per Funk.",
   "The page reads the settings of that actuator by radio first.": "Dafür liest die Seite zuerst die Einstellungen jenes Aktors per Funk.",
@@ -239,13 +239,18 @@ export class DeviceSetupView {
       if (this._request !== request || !this._shown) return;
       this._failed = !this._state;
       this._page._fail(err);
+      this._complaint = this._page._message;
       this._watch();
       return;
     }
     if (this._request !== request) return;
     this._until = state.learning === null ? null : Date.now() + state.learning * 1000;
     const still = ({ learning, ...rest }) => JSON.stringify([learning === null, rest]);
-    const news = !this._state || this._failed || still(this._state) !== still(state);
+    // The gateway answers again: the reason why it did not is out of date.
+    const again = Boolean(this._complaint) && this._page._message === this._complaint;
+    if (again) this._page._message = null;
+    this._complaint = null;
+    const news = !this._state || this._failed || again || still(this._state) !== still(state);
     this._state = state;
     this._failed = false;
     // Rendering would close a list that is open right now.
@@ -311,6 +316,11 @@ export class DeviceSetupView {
     return t(KINDS[device.kind] || (device.actuator ? "Switch or socket" : "Sensor or button"));
   }
 
+  /** The ID, unless it is the name already. */
+  _id(device) {
+    return device.name !== device.id && this._kit.t("ID {id}", { id: device.id });
+  }
+
   _open(device) {
     return STEPS.filter((step) => !device.done.includes(step) && (step !== "settings" || device.actuator || device.missing));
   }
@@ -350,7 +360,7 @@ export class DeviceSetupView {
       reception: () => this._receptionStep(device), backup: () => this._backupStep(device), end: () => this._end(device) }[this._step]();
     return [access, note, other, el("section", { className: "card stack" },
       el("div", { className: "head" }, el("div", { className: "tight" }, el("h2", {}, device.name),
-        el("p", { className: "muted" }, [this._kind(device), t("ID {id}", { id: device.id }), device.area].filter(Boolean).join(" · "))),
+        el("p", { className: "muted" }, [this._kind(device), this._id(device), device.area].filter(Boolean).join(" · "))),
       page._button(t("Overview"), () => { this._leave(); this._goTo(null); this._load(); }, { plain: true })),
       page._steps([t("Learn in"), ...STEPS.map((step) => t(TITLES[step]))], now),
       ...body.filter(Boolean))];
@@ -377,7 +387,7 @@ export class DeviceSetupView {
         const go = page._button(t("Go on"), () => { this._device = device.id; this._goTo(open[0] || "end"); }, { disabled: this._acting });
         go.setAttribute("aria-label", t("Go on with {name}", { name: device.name }));
         return this._row(device, [device.missing ? t("The gateway does not have this device any more.")
-          : open.length ? t("Still to do: {steps}", { steps: this._titles(open) }) : t("Everything is done.")],
+          : open.length ? t("Still to do: {steps}", { steps: this._titles(open) }) : t("Everything is done, you can finish.")],
         !device.missing && go,
         page._iconButton("mdi:close", t("Do not remind me of {name}", { name: device.name }), () => this._finish(device), this._acting));
       })));
@@ -417,7 +427,7 @@ export class DeviceSetupView {
       on && !found.length && el("p", { className: "muted" }, t("Nothing found yet.")),
       found.length > 0 && page._note("info", t("Only choose a device that is yours. Compare the ID with the label on it. A device of your neighbours stays out if you do not choose it.")),
       found.length > 0 && el("div", { className: "list" }, ...found.map((device) => this._choice(device, [
-        [this._kind(device), t("ID {id}", { id: device.id }), device.manufacturer, device.dbm && `${device.dbm} dBm`].filter(Boolean).join(" · "),
+        [this._kind(device), this._id(device), device.manufacturer, device.dbm && `${device.dbm} dBm`].filter(Boolean).join(" · "),
         !device.eep && t("The gateway has not recognised this device yet. Wait a moment or press the learn button again."),
         !device.waiting && t("The gateway has already taken over this device by itself."),
         !device.waiting && t("If it is not yours, delete it: open the device in Home Assistant, choose “Delete” and confirm it under Repairs for the gateway as well."),
@@ -437,7 +447,7 @@ export class DeviceSetupView {
     const { others } = this._state;
     if (!others.length) return null;
     this._rows = others.map((device) => this._choice(device,
-      [[device.area, this._kind(device), t("ID {id}", { id: device.id })].filter(Boolean).join(" · ")], this._acting));
+      [[device.area, this._kind(device), this._id(device)].filter(Boolean).join(" · ")], this._acting));
     return el("section", { className: "card" }, this._page._fold("setup-others", t("Already on the gateway"),
       el("div", { className: "stack" },
         el("p", { className: "muted" }, t("Learned in with the ConfigTool or earlier? Then choose the actuator here and go on with the next step.")),
@@ -554,19 +564,25 @@ export class DeviceSetupView {
     const templates = (page._info.templates || []).filter((template) => template.type === device.type);
     const { setups, others } = this._state;
     const same = [...setups, ...others].filter((other) => other.id !== device.id && other.type === device.type && other.readable);
+    if (!same.some((entry) => entry.id === this._like)) this._like = same[0]?.id;
+    // Rooms tell actuators apart that are named alike.
+    const other = same.length > 0 && el("select", { hidden: this._source !== "other", disabled: this._busy, onchange: () => { this._like = other.value; } },
+      ...same.map((entry) => el("option", { value: entry.id, selected: entry.id === this._like },
+        entry.area ? `${entry.name} (${entry.area})` : entry.name)));
+    if (other) other.setAttribute("aria-label", t("The same as another actuator"));
     const options = [
       ...templates.map((template) => ({ key: `template:${template.id}`, text: t("Template “{name}”", { name: template.name }), template })),
       { key: "own", text: t("Set the values myself"), hint: t("The page reads the settings of this device by radio first.") },
-      ...same.map((other) => ({ key: `device:${other.id}`, text: t("The same as {name}", { name: other.name }),
-        hint: [other.area, t("The page reads the settings of that actuator by radio first.")].filter(Boolean).join(" · "), other })),
-    ];
+      same.length > 0 && { key: "other", text: t("The same as another actuator"), hint: t("The page reads the settings of that actuator by radio first."),
+        field: other },
+    ].filter(Boolean);
     if (!options.some((option) => option.key === this._source)) this._source = options[0].key;
     const go = () => {
       const chosen = options.find((option) => option.key === this._source);
       if (chosen.template) {
         this._take({ ...chosen.template, body: { template_id: chosen.template.id } });
         page._render();
-      } else if (chosen.other) this._run(() => this._ws("setup_read", { device: device.id, source: chosen.other.id }));
+      } else if (chosen.field) this._run(() => this._ws("setup_read", { device: device.id, source: this._like }));
       else this._readOwn(device);
     };
     return [
@@ -574,11 +590,15 @@ export class DeviceSetupView {
       open && el("div", {}, page._button(t("Check what is open"), () => this._check(device, {}), { primary: true, disabled: this._busy, name: "mdi:magnify" })),
       device.done.includes("settings") && page._note("good", t("Everything has arrived and was read back.")),
       el("h3", {}, t("Where should the settings come from?")),
-      el("div", { className: "list" }, ...options.map(({ key, text, hint }) => {
-        const mark = el("input", { type: "radio", name: "setup-source", checked: key === this._source, disabled: this._busy, onchange: () => { this._source = key; } });
+      el("div", { className: "list" }, ...options.map(({ key, text, hint, field }) => {
+        const mark = el("input", { type: "radio", name: "setup-source", checked: key === this._source, disabled: this._busy, onchange: () => {
+          this._source = key;
+          if (other) other.hidden = key !== "other";
+        } });
         const row = el("label", { className: "device" }, mark, el("span", { className: "tight" }, el("span", {}, text), hint && el("span", { className: "muted" }, hint)));
-        row.dataset.key = `setup-source-${key}`;
-        return row;
+        const box = el("div", {}, row, field);
+        box.dataset.key = `setup-source-${key}`;
+        return box;
       })),
       this._foot(device, page._button(t("Select"), go, { primary: !device.done.includes("settings") && !open, disabled: this._busy, name: "mdi:arrow-right" })),
     ];

@@ -53,6 +53,10 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Copy settings** from one actuator to others of the same type, or keep them as a
   template such as "Socket standard" and use it later. Old and new values are shown
   first.
+- **Set up a new actuator step by step:** learn it in, give it a name and a room, set
+  it, check how well the gateway hears it, back up. Found devices are only taken over
+  if you choose them, and every later step can wait; see
+  [Backup page](docs/backup-page.md#setting-up-a-new-actuator).
 - **Undo for all of this.** The page saves the present state before it writes anything.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
@@ -364,8 +368,8 @@ buttons only work while write access to device settings is enabled (see
 [Devices](docs/devices.md#gateway-learn-mode)). Older firmware gets none of
 these entities.
 
-With write access enabled, use **Repairs** to take over devices found by
-the gateway. WebUI 2026 also supports [adding a device by its IoT label](docs/devices.md#adding-a-device-by-its-iot-label).
+With write access enabled, use **Set up a new actuator** on the backup page or
+**Repairs** to take over devices found by the gateway. WebUI 2026 also supports [adding a device by its IoT label](docs/devices.md#adding-a-device-by-its-iot-label).
 The integration checks the gateway inventory before submitting a label.
 
 Removing a device in Home Assistant is local. With write access enabled,
