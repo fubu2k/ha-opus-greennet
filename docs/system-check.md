@@ -33,6 +33,7 @@ read their actuators once a night, so a repaired link may only show the next day
 | Contradictory settings, such as a holding time shorter than the travel time | actuators | worth a look |
 | What the device reports itself | all | low battery (or 10 % and less), power failure, deactivated or missing temperature: worth a look. Any other fault: problem |
 | The gateway no longer lists the device | all | problem |
+| Home Assistant has not added the device yet | all | too little data; happens by itself within about 30 minutes |
 
 - **Rarely heard devices are normal.** Wall switches, sensors and battery
   devices are never rated by the time of their last telegram.
