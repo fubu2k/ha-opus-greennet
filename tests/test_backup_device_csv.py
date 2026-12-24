@@ -86,7 +86,6 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         [OWN, OTHER],
         lambda text: text.replace(OWN, "<gateway-id>"),
     )
-    assert file["name"] == "opus-geraeteliste-2026-12-24.csv"
     header, *rows = _rows(file["content"], ";")
     assert header == [
         "Name",
@@ -107,7 +106,7 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         '="05000001"',
         "2026-12-24 07:12",
         "-70,5",
-        "Timer: 300.0 s",
+        "Timer: 300 s",
         "Geschaltet von: FEF00001 (Wippe A0AI) · Meldet an: anderes Gateway (…0C0D)",
     ]
     assert rows[2][0] == '\'=HYPERLINK("x")' and rows[2][4:6] == ["", ""]
@@ -137,7 +136,6 @@ def test_an_english_page_writes_commas() -> None:
         [],
         str,
     )
-    assert file["name"] == "opus-device-list.csv"
     header, row = _rows(file["content"], ",")
     assert header[4:6] == ["Last message", "Signal (dBm)"]
     assert row[5] == "-70.5"
@@ -171,7 +169,7 @@ async def test_only_administrators_get_the_list(
     fields: dict[str, Any] = {"backup_id": backup_id, "password": PASSWORD}
     async with (await login(admin)).connect() as call:
         answer = await call("gateway_csv", **fields, language="en")
-        assert answer["result"]["name"].startswith("opus-device-list-")
+        assert answer["result"]["name"].endswith("_Device-list.csv")
     user = await hass.auth.async_create_user("User", group_ids=["system-users"])
     async with (await login(user)).connect() as call:
         answer = await call("gateway_csv", **fields)

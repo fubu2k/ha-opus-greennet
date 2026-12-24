@@ -39,7 +39,12 @@ from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
 from .client import InternalClient
 from .device_csv import device_csv
-from .emergency_sheet import emergency_sheet, gateway_secrets, masked_texts
+from .emergency_sheet import (
+    emergency_sheet,
+    file_name,
+    gateway_secrets,
+    masked_texts,
+)
 from .errors import async_error_text, left_unanswered, no_answer
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
@@ -1236,15 +1241,23 @@ class BackupManager:
         return await self._async_for_paper(
             backup_id,
             password,
+            tr("Emergency-sheet"),
             lambda *args, mask: masked_texts(emergency_sheet(*args), mask),
         )
 
     async def async_gateway_csv(self, backup_id: str, password: str) -> dict[str, Any]:
         """Return the device list of a gateway backup, only for this answer."""
-        return await self._async_for_paper(backup_id, password, device_csv)
+        file = await self._async_for_paper(
+            backup_id, password, tr("Device-list"), device_csv
+        )
+        return {**file, "name": f"{file['name']}.csv"}
 
     async def _async_for_paper(
-        self, backup_id: str, password: str, build: Callable[..., dict[str, Any]]
+        self,
+        backup_id: str,
+        password: str,
+        kind: str,
+        build: Callable[..., dict[str, Any]],
     ) -> dict[str, Any]:
         """Open a gateway backup for something that leaves Home Assistant."""
         backup = await self.async_executor(
@@ -1254,19 +1267,25 @@ class BackupManager:
             str(entry.data.get(CONF_EAG_ID) or "").upper()
             for entry in self.hass.config_entries.async_entries(DOMAIN)
         }
-        places = async_places(self.hass, self._entry_of(source_eurid(backup)))
+        eurid = source_eurid(backup)
+        entry_id = self._entry_of(eurid)
+        places = async_places(self.hass, entry_id)
         ids = [*gateways, *gateway_secrets(backup)]
+        entry = self.hass.config_entries.async_get_entry(entry_id or "")
+        title = entry.title if entry else f"Gateway {eurid or ''}"
 
         def mask(text: str) -> str:
             return mask_gateway_identifiers(text, *ids)
 
         try:
-            return await self.async_executor(
+            name = file_name(backup.get("created"), title, kind, ids)
+            result = await self.async_executor(
                 lambda: build(backup, places, gateways, mask=mask)
             )
         except (AttributeError, LookupError, TypeError, ValueError) as err:
             # Encrypted properly, but not written by this page.
             raise BackupFileError(tr("The gateway backup is damaged.")) from err
+        return {**result, "name": name}
 
     async def async_delete(self, backup_id: str) -> None:
         """Delete one backup file."""
