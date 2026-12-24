@@ -465,6 +465,7 @@ async def test_a_placeholder_for_the_serial_number_is_not_hidden(
         (f"/api/camera_proxy/camera.door?{'x' * 200}&access_token=abc", False),
         ("http://camera.example/snap?usr=admin&pwd=geheim", False),
         ("http://camera.example/snap?pass=geheim", False),
+        ("http://camera.example/snap?user=admin&pw=geheim", False),
         ("http://camera.example/#/login?pin=1234", False),
         ("https://camera.example/live?size=5", True),
         ("Mail an a@example.org", True),
@@ -783,13 +784,12 @@ def _opus_backup(
             **fields,
         }
     )
+    entities = {c["entity_id"]: c["key"] for c in configs}
+    entities |= {h["entity_id"]: "pin" for h in backup["storage_helpers"]}
+    entities |= {e: e for h in backup["entry_helpers"] for e in h["entity_ids"]}
     backup["entities"][1:] = [
-        _entity(name, name.partition(".")[0], id=f"{number:032x}")
-        for number, name in enumerate(
-            [c["entity_id"] for c in configs]
-            + [h["entity_id"] for h in backup["storage_helpers"]]
-            + [e for h in backup["entry_helpers"] for e in h["entity_ids"]]
-        )
+        _entity(name, name.partition(".")[0], id=f"{number:032x}", unique_id=unique)
+        for number, (name, unique) in enumerate(entities.items())
     ]
     return backup
 
@@ -830,6 +830,12 @@ def test_what_is_only_found_through_something_unread_is_not_removed() -> None:
     new = _opus_backup(dashboards=[], unread=unread)
     alone = {("script.allein_entity", "removed")}
     assert _names(old, new) == alone
+    note = compare_ha_backups(old, new)[1][-1]
+    assert note.startswith("Nur in einer der Sicherungen enthalten")
+    assert note.endswith(
+        ": Alle, automation/a.yaml, input_text.pin, script.eins_entity, "
+        "script.zwei_entity"
+    )
     # Deleted helpers are not there any more, whatever could not be read.
     new["present_helpers"] = []
     assert _names(old, new) == alone | {
@@ -873,6 +879,51 @@ def test_a_gap_that_has_nothing_to_do_with_it_hides_nothing() -> None:
         ("automation.1_entity", "changed"),
         ("input_text.pin", "new"),
     }
+
+
+def test_a_helper_that_is_still_there_is_never_called_removed() -> None:
+    """Also if something that could be read has stopped using it."""
+    helpers = _ha_backup()["storage_helpers"]
+    old = _opus_backup(
+        _config("automation", "a", "cover.rollo", "input_text.pin"),
+        _config("automation", "g", "cover.rollo", "input_text.pin"),
+        dashboards=[],
+        storage_helpers=helpers,
+    )
+    new = _opus_backup(
+        _config("automation", "a", "cover.rollo"),
+        dashboards=[],
+        unread=["automation|g"],
+    )
+    assert _names(old, new) == {("automation.a_entity", "changed")}
+
+
+@pytest.mark.parametrize(
+    ("part", "unread"), [("configs", "automation|1"), ("dashboards", "dashboard|haus")]
+)
+def test_a_gap_in_a_part_that_was_left_out(part: str, unread: str) -> None:
+    """Whichever of the backups was made without it."""
+    helpers = _ha_backup()["storage_helpers"]
+    automation = _config("automation", "1", "cover.rollo", "input_text.pin")
+    old = _opus_backup(automation, storage_helpers=helpers, shown="input_text.pin")
+    without: dict[str, Any] = {"skipped": [part], part: []}
+    new = _opus_backup(automation, shown="input_text.pin", unread=[unread])
+    assert _names(old, new | without) - {("automation.1_entity", "removed")} == set()
+    assert _names(old | without, new) - {("automation.1_entity", "new")} == set()
+
+
+def test_a_blueprint_in_use_by_something_unread_is_not_removed() -> None:
+    """The other automation with it was deleted."""
+    use = {"use_blueprint": {"path": "a.yaml"}}
+    blueprint = {"domain": "automation", "path": "a.yaml", "content": "a"}
+    old = _opus_backup(
+        _config("automation", "a", "cover.rollo", **use),
+        _config("automation", "g", "cover.rollo", **use),
+        dashboards=[],
+        blueprints=[blueprint],
+    )
+    new = _opus_backup(dashboards=[], unread=["automation|g"])
+    assert _names(old, new) == {("automation.a_entity", "removed")}
 
 
 def test_a_helper_without_an_entity_is_no_damage() -> None:
