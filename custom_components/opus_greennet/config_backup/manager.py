@@ -849,7 +849,9 @@ class BackupManager:
 
         def load() -> tuple[dict[str, Any], dict[str, SavedDevice], Seal]:
             backup = parse_gateway_backup(self.store.read(backup_id), password)
-            read = undo.undo_devices if undo.is_undo(backup) else saved_devices
+            read = (
+                undo.undo_devices if undo.is_undo(backup, backup_id) else saved_devices
+            )
             return backup, read(backup), sealer(password)
 
         async def work(say: Say) -> JobResult:
@@ -907,7 +909,7 @@ class BackupManager:
                 "missing": missing,
                 # Also for a file whose name does not tell it.
                 "firmware": gateway_engine.firmware(backup),
-                "undo": undo.is_undo(backup),
+                "undo": undo.is_undo(backup, backup_id),
             }
 
         return self._start("gateway_check", work, backup_id)
@@ -1207,7 +1209,7 @@ class BackupManager:
                 "source": source,
                 "firmware": gateway_engine.firmware(backup),
                 "partial": bool(backup.get("interrupted")),
-                "undo": undo.is_undo(backup),
+                "undo": undo.is_undo(backup, backup_id),
             }
             return _masked(result, mask)
 

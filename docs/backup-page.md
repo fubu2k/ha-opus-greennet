@@ -219,6 +219,9 @@ In the list these backups are tagged **before writing**, and their file name hol
 `-before`. They do not count as the last backup. The page does not delete backups on
 its own today. Anything that tidies up later has to keep these for at least 30 days.
 You can delete them yourself at any time, but then there is no undo.
+One that is uploaded stays an undo backup only if its file name still holds `-before`,
+and the page then warns that it was uploaded: an undo removes links and overwrites what
+exists, which a restore never does. Renamed, it is a normal backup of those devices.
 
 **Gateway.** The backup holds only the devices that were written to, with the values
 the check has read. It is encrypted with the password of the backup you wrote back.
