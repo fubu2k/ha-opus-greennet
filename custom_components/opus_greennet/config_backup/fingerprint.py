@@ -126,7 +126,7 @@ def _device(
     }
     if "settings" in state.origin:
         parts["settings"] = {
-            key: hashed(_plain(value))
+            sendable(key): hashed(_plain(value))
             for key, value in state.settings.items()
             if key.partition("#")[0] not in READ_ONLY_PARAMETERS
         }
@@ -141,7 +141,7 @@ def _device(
         "parts": parts,
         "times": _times(state, created),
         # Listed without a usable value, which is not the same as gone.
-        "unread": sorted(state.unread),
+        "unread": sorted(map(sendable, state.unread)),
         # What the backup itself lacks and is only known from before, see ``merge``.
         "carried": [],
         # The gateway only received it, nobody has taken it over.

@@ -10,6 +10,7 @@ Values are only known as hashes, so a deviation names a setting but not its valu
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import re
@@ -54,7 +55,7 @@ def _different(confirmed: Device, seen: Device) -> list[tuple[str, str]]:
     for part, values in seen["parts"].items():
         if (old := confirmed["parts"].get(part)) is None:
             continue
-        if part == OWN and seen.get("found"):
+        if part == OWN and (seen.get("found") or confirmed.get("found")):
             continue
         for key in sorted({*old, *values}):
             if old.get(key) == values.get(key):
@@ -98,6 +99,7 @@ def _settle(known: dict[str, Any]) -> None:
         arrived = {
             (part, name)
             for part in now["parts"]
+            if part != OWN or not now.get("found")
             for name in list(pending.get(part, {}))
             if _arrived(pending, part, name, now)
         }
@@ -105,7 +107,7 @@ def _settle(known: dict[str, Any]) -> None:
         settled["parts"] = {**copy.deepcopy(confirmed["parts"]), **settled["parts"]}
         if now.get("found"):
             settled["parts"][OWN] = confirmed["parts"][OWN]
-            settled["name"] = confirmed["name"]
+            settled |= {key: confirmed.get(key) for key in ("name", "found")}
         before = confirmed["parts"].get("settings", {})
         for name in now["unread"]:
             # Compared again once the gateway lists a value.
@@ -145,7 +147,10 @@ def _deviations(known: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
             status = "changed"
         else:
             continue
-        values = [[*d, now["parts"][d[0]].get(d[1])] for d in different] if now else []
+        values: Any = [[*d, now["parts"][d[0]].get(d[1])] for d in different if now]
+        if before is None:
+            # Confirming it covers all of it.
+            values = now["parts"]
         found[key] = {
             "status": status,
             "name": (before or now)["name"],
@@ -187,6 +192,58 @@ def _plain_text(text: str) -> str:
     return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", " ".join(text.split()))
 
 
+def _is_state(state: Any) -> bool:
+    """Return whether a stored fingerprint can be compared."""
+    return (
+        isinstance(state, dict)
+        and {"firmware", "complete", "devices"} <= state.keys()
+        and isinstance(state["devices"], dict)
+        and all(
+            isinstance(device, dict)
+            and isinstance(device.get("name"), str)
+            and isinstance(device.get("unread"), list)
+            and isinstance(device.get("times"), dict)
+            and all(_is_time(time) for time in device["times"].values())
+            and isinstance(device.get("parts"), dict)
+            and OWN in device["parts"]
+            and all(
+                isinstance(values, dict)
+                and all(isinstance(value, str) for value in values.values())
+                for values in device["parts"].values()
+            )
+            for device in state["devices"].values()
+        )
+    )
+
+
+def _is_time(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and _time(value).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def _is_usable(known: Any) -> bool:
+    """Return whether the stored notes on a gateway are complete."""
+    return (
+        isinstance(known, dict)
+        and _is_state(known.get("confirmed"))
+        and _is_state(known.get("seen"))
+        and isinstance(known.get("told"), list)
+        and isinstance(known.get("written"), dict)
+        and all(_is_time(time) for time in known["written"].values())
+        and isinstance(known.get("pending"), dict)
+        and all(
+            isinstance(sent, dict)
+            and isinstance(sent.get("value"), str)
+            and _is_time(sent.get("time"))
+            for parts in known["pending"].values()
+            for names in (parts.values() if isinstance(parts, dict) else [None])
+            for sent in (names.values() if isinstance(names, dict) else [None])
+        )
+    )
+
+
 class DeviationWarning:
     """The confirmed state of each gateway and what differs from it."""
 
@@ -198,6 +255,7 @@ class DeviationWarning:
             manager.hass, 1, f"{DOMAIN}.deviations", private=True
         )
         self._data: dict[str, Any] | None = None
+        self._lock = asyncio.Lock()
 
     async def _async_load(self) -> dict[str, Any]:
         if self._data is None:
@@ -212,8 +270,23 @@ class DeviationWarning:
                 )
             # Two callers can have waited for the file.
             if self._data is None:
-                self._data = {"enabled": False, "gateways": {}, **(loaded or {})}
+                self._data = self._repaired(loaded)
         return self._data
+
+    def _repaired(self, loaded: Any) -> dict[str, Any]:
+        """Leave out what cannot be used: nothing else may stop because of it."""
+        data = loaded if isinstance(loaded, dict) else {}
+        gateways = data.get("gateways")
+        usable = {}
+        for entry_id, known in gateways.items() if isinstance(gateways, dict) else ():
+            if _is_usable(known):
+                usable[entry_id] = known
+            else:
+                _LOGGER.warning(
+                    "The confirmed state of a gateway is damaged. The next one that "
+                    "is seen counts as confirmed"
+                )
+        return {"enabled": data.get("enabled") is True, "gateways": usable}
 
     async def async_start(self) -> None:
         """Show again what is still open: a restart removes all notifications."""
@@ -223,35 +296,65 @@ class DeviationWarning:
                 known["told"] = []
             await self.async_tell()
 
-    async def async_set(
-        self, enabled: bool, states: Mapping[str, Fingerprint] | None = None
-    ) -> None:
+    async def async_set(self, enabled: bool) -> None:
         """Switch it on or off.
 
-        What the last backup of each gateway held counts as confirmed from then on.
-        For a gateway without one it is what is seen next.
+        What the gateways have stored right then counts as confirmed. For one that
+        does not answer it is the last backup, else what is seen next.
         """
-        data = await self._async_load()
-        if data["enabled"] == enabled:
-            return
-        data["enabled"] = enabled
-        data["gateways"] = {
-            entry_id: self._known(self._without_ids(copy.deepcopy(state)))
-            for entry_id, state in (states or {}).items()
-            if enabled
-        }
-        if not enabled:
-            persistent_notification.async_dismiss(self._hass, NOTIFICATION)
-        await self._store.async_save(data)
+        # Switching off waits until switching on is done, else that would win.
+        async with self._lock:
+            data = await self._async_load()
+            if data["enabled"] == enabled:
+                return
+            states = await self._async_states() if enabled else {}
+            data["enabled"] = enabled
+            data["gateways"] = {
+                entry_id: self._known(self._without_ids(copy.deepcopy(state)))
+                for entry_id, state in states.items()
+            }
+            if not enabled:
+                persistent_notification.async_dismiss(self._hass, NOTIFICATION)
+            await self._store.async_save(data)
+
+    async def _async_states(self) -> dict[str, Fingerprint]:
+        """Read the present states, but not while the page is writing."""
+        manager = self._manager
+        manager.raise_if_busy()
+        job = manager.job
+        states = await manager.automatic.async_states()
+        if manager.job is not job:
+            raise JobError(
+                tr("Something else was changed meanwhile. Please look again.")
+            )
+        return states
 
     def _without_ids(self, state: Fingerprint) -> Fingerprint:
-        """Leave out a gateway that lists itself: its ID is a password."""
+        """Leave out a gateway in the list: its ID is a password.
+
+        One that is not set up here cannot be told from a device, so a device without
+        a name is called by the end of its ID only.
+        """
         masked = self._manager.masked
-        state["devices"] = {
-            key: {**device, "name": masked(device["name"])}
-            for key, device in state["devices"].items()
-            if masked(key) == key
-        }
+        devices = {}
+        for key, device in state["devices"].items():
+            if masked(key) != key:
+                continue
+            name = masked(device["name"])
+            devices[key] = {**device, "name": f"…{key[-4:]}" if name == key else name}
+            if "settings" in device["parts"]:
+                devices[key]["parts"] = {
+                    **device["parts"],
+                    "settings": {
+                        name: value
+                        for name, value in device["parts"]["settings"].items()
+                        if masked(name) == name
+                    },
+                }
+            for part in ("unread", "carried"):
+                texts = device.get(part, [])
+                devices[key][part] = [text for text in texts if masked(text) == text]
+        state["devices"] = devices
         return state
 
     @staticmethod
@@ -284,6 +387,12 @@ class DeviationWarning:
             merge(None, now)
             data["gateways"][entry_id] = self._known(now)
         else:
+            # Another gateway can have been set up since.
+            for state in ("confirmed", "seen"):
+                self._without_ids(known[state])
+            for notes in ("pending", "written"):
+                for key in [k for k in known[notes] if self._manager.masked(k) != k]:
+                    del known[notes][key]
             for key, time in known["written"].items():
                 if _time(time) >= started and key in known["seen"]["devices"]:
                     device = copy.deepcopy(known["seen"]["devices"][key])
@@ -308,6 +417,8 @@ class DeviationWarning:
         """
         try:
             await self._async_note(entry_id, eurid, plan, after)
+            # A report that is settled by this goes at once.
+            await self.async_tell()
         except Exception:
             _LOGGER.exception("What was written can be reported as a change")
 
@@ -328,13 +439,13 @@ class DeviationWarning:
         time = dt_util.utcnow().isoformat()
         known["written"][key] = time
 
-        def parts_of(device: Any, radio: Mapping[str, Any]) -> dict[str, Any]:
+        def state_of(device: Any, radio: Mapping[str, Any]) -> Device:
             backup = {"devices": [device], "radio_reads": {key: radio}, "eurid": eurid}
-            parts: dict[str, Any] = fingerprint(backup, {})["devices"][key]["parts"]
-            return parts
+            state: Device = fingerprint(backup, {})["devices"][key]
+            return state
 
         parameters = [{"key": k, "value": v} for k, v in plan.parameters.items()]
-        sent = parts_of(
+        sent = state_of(
             {
                 **present,
                 "friendlyId": plan.name,
@@ -342,12 +453,12 @@ class DeviationWarning:
                 "linkTables": plan.tables or {},
             },
             {},
-        )
-        before = parts_of({**present, "linkTables": plan.links or {}}, {})
+        )["parts"]
+        before = state_of({**present, "linkTables": plan.links or {}}, {})["parts"]
         read = dict(after.read)
-        after_parts = (
-            parts_of(device, read) if (device := read.pop("device", 0)) else {}
-        )
+        device = read.pop("device", None)
+        there_now = state_of(device, read) if device else {"parts": {}, "unread": []}
+        after_parts = there_now["parts"]
         confirmed = known["confirmed"]["devices"].get(key)
         states = (confirmed, known["seen"]["devices"].get(key))
 
@@ -367,12 +478,19 @@ class DeviationWarning:
                 return
             now = after_parts.get(part, {}).get(name)
             foreign = part in SIDES and unexpected_links(plan, after)
+            # Then ``after`` does not say what was refused.
+            refused = refused or bool(after.errors and now != value)
             for state in states:
                 if state is None or now is None:
                     continue
                 if state is confirmed and (refused or now == old):
                     continue
-                state["parts"].setdefault(part, {})[name] = (
+                if part not in state["parts"]:
+                    # Not known so far, so there is nothing to compare the rest with.
+                    state["parts"][part] = dict(after_parts[part])
+                    if part == "settings":
+                        state["unread"] = list(there_now["unread"])
+                state["parts"][part][name] = (
                     value if state is confirmed and foreign else now
                 )
                 if part != OWN:
@@ -383,8 +501,10 @@ class DeviationWarning:
             known["pending"].get(key, {}).get(part, {}).pop(name, None)
 
         wrong = after.changes | after.manual
+        # One that is being read in is listed without its name.
+        named = bool(device) and device.get("operable") is not False
         if "name" in plan.sent and plan.name is not None:
-            note(OWN, "name", answered=bool(after_parts), refused="name" in wrong)
+            note(OWN, "name", answered=named, refused="name" in wrong)
         if "settings" in plan.sent:
             for name in plan.parameters:
                 note(

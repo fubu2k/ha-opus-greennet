@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import json
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -62,7 +64,7 @@ STATE_FILE = ".storage/opus_greennet.deviations"
 async def watched(hass: HomeAssistant, ready: BackupManager) -> BackupManager:  # noqa: F811
     """Switch on the nightly look and the warning."""
     await ready.automatic.async_set(True, **KEEP)
-    await ready.deviations.async_set(True, await ready.automatic.async_states())
+    await ready.deviations.async_set(True)
     return ready
 
 
@@ -617,7 +619,7 @@ async def test_switching_off_forgets_everything(
     assert _told(hass) is None
     assert (await watched.deviations._async_load())["gateways"] == {}
     await watched.deviations.async_start()
-    await watched.deviations.async_set(True, await watched.automatic.async_states())
+    await watched.deviations.async_set(True)
     await _night(watched)
     assert await _found(watched) == {}
 
@@ -737,3 +739,263 @@ async def test_an_older_value_after_a_newer_one_is_no_change(
     gateway.devices[0]["configuration"]["lastUpdateTime"] = NIGHT
     await _night(watched)
     assert await _found(watched) == {"Light 1": ["changed: Timer"]}
+
+
+# -- what the third review found ------------------------------------------------
+
+
+async def test_the_same_change_after_a_write_back_is_told_again(
+    hass: HomeAssistant, watch: _Watch
+) -> None:
+    """Writing back removes the notification; the same value again is news."""
+    values = watch.device["configuration"]["parameters"]
+    values[0]["value"] = 77.0
+    assert await watch.look() == [TIME]
+    assert _told(hass)
+    manager = watch.manager
+    assert manager.job is not None
+    check_id = manager.async_gateway_check(
+        watch.entry_id, manager.job["backup_id"], PASSWORD_OF_CHECK, [DEVICE]
+    )
+    await _finish(manager)
+    await _written(manager, check_id)
+    assert _told(hass) is None
+    values[0]["value"] = 77.0
+    assert await watch.look(days=2) == [TIME]
+    assert _told(hass)
+
+
+async def test_writing_settings_that_were_not_known(watch: _Watch) -> None:
+    """The others of the same device are no change then."""
+    data = await watch.manager.deviations._async_load()
+    known = data["gateways"][watch.entry_id]
+    for state in ("confirmed", "seen"):
+        del known[state]["devices"][DEVICE]["parts"]["settings"]
+    await _written(watch.manager, watch.check_id)
+    assert await _found(watch.manager) == {}
+    assert await watch.look() == []
+
+
+async def test_a_refused_value_is_not_confirmed(
+    gateway: FakeGateway, watch: _Watch
+) -> None:
+    """Also if the links then do not answer, so that nothing is compared."""
+    values = watch.device["configuration"]["parameters"]
+    values[0]["value"] = 77.0
+    assert await watch.look() == [TIME]
+    manager = watch.manager
+    assert manager.job is not None
+    check_id = manager.async_gateway_check(
+        watch.entry_id, manager.job["backup_id"], PASSWORD_OF_CHECK, [DEVICE]
+    )
+    await _finish(manager)
+    path = f"/devices/{DEVICE}/linkTables"
+
+    async def stubborn(method: str, asked: str, body: Any) -> None:
+        if method == "GET" and any(
+            (m, p) == ("PUT", path) for m, p, _ in gateway.requests
+        ):
+            values = watch.device["configuration"]["parameters"]
+            values[0]["value"] = 77.0
+            gateway.status[path] = 503
+
+    gateway.on_request = stubborn
+    assert (await _restore(manager, check_id))["errors"]
+    gateway.on_request = None
+    gateway.status.clear()
+    assert TIME in (await watch.look(days=2))[0]
+
+
+async def test_a_device_read_in_when_it_was_switched_on(
+    gateway: FakeGateway,
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """Its name follows later and is none that somebody has changed."""
+    device = gateway.devices[1]
+    await ready.automatic.async_set(True, **KEEP)
+    gateway.devices[1] = device | {"friendlyId": "", "operable": False}
+    await ready.deviations.async_set(True)
+    gateway.devices[1] = device
+    await _night(ready)
+    assert await _found(ready) == {}
+    gateway.devices[1] = device | {"friendlyId": "Lamp"}
+    await _night(ready)
+    assert await _found(ready) == {"Light 2": ["now called “Lamp”"]}
+
+
+async def test_the_present_state_is_confirmed_when_switching_on(
+    gateway: FakeGateway,
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """Not the one of the last backup, unless the gateway does not answer."""
+    await ready.automatic.async_set(True, **KEEP)
+    _set(gateway.devices[0], "timer", 9)
+    await ready.deviations.async_set(True)
+    await _night(ready)
+    assert await _found(ready) == {}
+    await ready.deviations.async_set(False)
+    _set(gateway.devices[0], "timer", 10)
+    gateway.status["/devices"] = 500
+    await ready.deviations.async_set(True)
+    gateway.status.clear()
+    await _night(ready)
+    assert await _found(ready) == {"Light 1": ["changed: Timer"]}
+
+
+async def test_not_switched_on_while_the_page_writes(
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """What is read then would be half done."""
+    done = asyncio.Event()
+
+    async def work(_: Any) -> dict[str, Any]:
+        await done.wait()
+        return {}
+
+    states = ready.automatic.async_states
+
+    async def meanwhile() -> Any:
+        ready._start("gateway_restore", work)
+        return await states()
+
+    with (
+        patch.object(ready.automatic, "async_states", meanwhile),
+        pytest.raises(JobError, match="Something else"),
+    ):
+        await ready.deviations.async_set(True)
+    with pytest.raises(JobError, match="already running"):
+        await ready.deviations.async_set(True)
+    done.set()
+    await _finish(ready)
+    assert not (await ready.deviations.async_info())["enabled"]
+
+
+async def test_switching_off_wins_over_a_slow_switching_on(
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """Without the nightly look there is no warning."""
+    going = asyncio.Event()
+
+    async def slow() -> dict[str, Any]:
+        await going.wait()
+        return {}
+
+    with patch.object(ready.automatic, "async_states", slow):
+        on = asyncio.create_task(ready.deviations.async_set(True))
+        await asyncio.sleep(0)
+        off = asyncio.create_task(ready.deviations.async_set(False))
+        await asyncio.sleep(0)
+        going.set()
+        await asyncio.gather(on, off)
+    assert not (await ready.deviations.async_info())["enabled"]
+
+
+async def test_nothing_is_read_in_the_busy_hour(
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """The list may be incomplete while the gateway restarts."""
+    busy = dt_util.now().replace(hour=4, minute=10)
+    with patch.object(dt_util, "now", return_value=busy):
+        assert await ready.automatic.async_states() == {}
+
+
+async def test_switching_on_without_any_state(
+    gateway: FakeGateway,
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """Then it is what is seen next."""
+    devices, gateway.devices = gateway.devices, []
+    await ready.deviations.async_set(True)
+    assert (await ready.deviations._async_load())["gateways"] == {}
+    gateway.devices = devices
+    await ready.automatic.async_set(True, **KEEP)
+    assert len((await ready.deviations._async_load())["gateways"]) == 1
+    assert await _found(ready) == {}
+
+
+async def test_a_new_device_that_changes_again_has_to_be_seen(
+    gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """Confirming it covers everything about it, so what was shown must be it."""
+    gateway.devices.append(_actuator("0511A003"))
+    await _night(watched)
+    (before,) = (await watched.deviations.async_info())["found"]
+    _set(gateway.devices[2], "timer", 9)
+    await _night(watched)
+    with pytest.raises(JobError):
+        await watched.deviations.async_confirm(before["entry_id"], [before["mark"]])
+    await _confirm(watched, "Light 3")
+    assert await _found(watched) == {}
+
+
+async def test_ids_and_odd_keys_do_not_reach_the_file(
+    hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """A setting named after the gateway, half an emoji, a device without a name."""
+    parameters = gateway.devices[0]["configuration"]["parameters"]
+    parameters.append({"key": f"x{gateway.eurid}", "value": 1})
+    parameters.append({"key": "bad\ud83d", "value": 1})
+    gateway.devices.append({"deviceId": "0511C0DE", "eeps": []})
+    await _night(watched)
+    assert await _found(watched) == {
+        "Light 1": ["changed: bad?"],
+        "…C0DE": ["new on the gateway"],
+    }
+    data = await watched.deviations._async_load()
+    assert gateway.eurid.casefold() not in str(data).casefold()
+    json.dumps([data, await watched.async_info()], ensure_ascii=False).encode()
+
+    # Another gateway in the list is set up here later.
+    await _confirm(watched, "…C0DE")
+    masked = watched.masked
+
+    def with_another(value: Any) -> Any:
+        if isinstance(value, str):
+            return masked(value).replace("0511C0DE", "<gateway-id>")
+        return masked(value)
+
+    known = next(iter(data["gateways"].values()))
+    known["written"]["0511C0DE"] = dt_util.utcnow().isoformat()
+    with patch.object(watched, "masked", with_another):
+        await _night(watched)
+        assert "0511C0DE" not in str(data)
+        assert set(await _found(watched)) == {"Light 1"}
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda data: [],
+        lambda data: {"enabled": True, "gateways": []},
+        lambda data: {"enabled": True, "gateways": {"x": {}}},
+        lambda data: _changed(data, "confirmed", {}),
+        lambda data: _changed(data, "seen", {**_state(data), "devices": {FIRST: {}}}),
+        lambda data: _changed(data, "told", None),
+        lambda data: _changed(data, "written", {FIRST: "soon"}),
+        lambda data: _changed(data, "pending", {FIRST: {"settings": None}}),
+        lambda data: _changed(data, "pending", {FIRST: []}),
+    ],
+)
+async def test_a_file_somebody_has_edited_harms_nothing(
+    hass: HomeAssistant, watched: BackupManager, damage: Any
+) -> None:
+    """The integration starts, the page opens and the night starts anew."""
+    data = copy.deepcopy(await watched.deviations._async_load())
+    again = BackupManager(hass)
+    with patch.object(
+        again.deviations._store, "async_load", AsyncMock(return_value=damage(data))
+    ):
+        await again.deviations.async_start()
+    assert (await again.async_info())["deviations"]["found"] == []
+    await _night(again)
+    assert await _found(again) == {}
+
+
+def _state(data: dict[str, Any]) -> dict[str, Any]:
+    state: dict[str, Any] = next(iter(data["gateways"].values()))["seen"]
+    return state
+
+
+def _changed(data: dict[str, Any], key: str, value: Any) -> dict[str, Any]:
+    next(iter(data["gateways"].values()))[key] = value
+    return data
