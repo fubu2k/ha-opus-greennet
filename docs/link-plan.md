@@ -16,6 +16,26 @@ in the sidebar shows these links. It is for administrators.
 
 Names and rooms are those of Home Assistant (the areas of the devices).
 
+## Find a wall switch
+
+**Find a wall switch** tells which switch you are holding. Start the search and
+press it. The page shows its name and room, the pressed rocker, the actuators this
+rocker controls directly and those of the other rockers. The search ends after
+60 seconds, when you stop it or when you leave the tab.
+
+- The switch works as usual: what it controls will switch, and automations react.
+- If several switches are heard, each is listed with the time of its last press.
+- A button on or wired to an actuator is shown with that actuator.
+- An unknown switch is shown as unknown with the [end of its
+  address](#unknown-and-deleted-devices). The gateway may leave out the rocker, and
+  whether it reports switches it does not know at all may depend on its firmware;
+  this has not been tested on hardware.
+- Motion detectors and other sensors are left out.
+
+The search only listens to the event stream that is open anyway and sends nothing.
+As always when an unknown device is heard, the integration may ask the gateway
+once whether it knows it; that causes no radio traffic.
+
 ## What it does not show
 
 - Automations in Home Assistant.

@@ -1,8 +1,8 @@
 """Link plan tab: which wall switch or sensor directly controls which actuator.
 
 The tab is for administrators, like the action that reads link tables. It only
-shows what the device list of the gateway already contained: it sends nothing to
-the gateway and changes nothing.
+shows what the device list of the gateway already contained, and which button was
+just pressed: it sends nothing to the gateway and changes nothing.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from homeassistant.util.hass_dict import HassKey
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import DOMAIN
 from ..wire import sendable
+from .finder import async_register_finder
 from .plan import async_build_plan
 
 DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_link_plan")
@@ -47,7 +48,7 @@ def _async_register_command(hass: HomeAssistant) -> None:
 
 
 async def async_setup_link_plan(hass: HomeAssistant) -> None:
-    """Register the command once and add the tab.
+    """Register the commands once and add the tab.
 
     Without the frontend there is no page.
     """
@@ -58,6 +59,7 @@ async def async_setup_link_plan(hass: HomeAssistant) -> None:
     hass.data[DATA_READY] = True
 
     _async_register_command(hass)
+    async_register_finder(hass)
     async_add_tab(
         hass,
         Tab(
