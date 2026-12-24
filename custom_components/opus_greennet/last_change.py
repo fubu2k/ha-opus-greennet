@@ -198,38 +198,38 @@ class ChangeTracker:
             output = (device_id, channel)
             if not isinstance(values.get(KEY_POSITION, 0.0), float):
                 # A blind that moves reports its position as "unknown".
-                self._started(output, now, telegram=telegram)
+                self._started(output, now, RUN_SECONDS, telegram=telegram)
                 continue
-            values = {
-                key: value
-                for key, value in values.items()
-                if key == KEY_SWITCH or isinstance(value, float)
-            }
-            if values:
-                self._settled(output, values, now, at, telegram=telegram)
+            # A dimmer reports "invalid" until it has reached its new level.
+            fading = not isinstance(values.get(KEY_DIMMER, 0.0), float)
+            if fading:
+                self._started(output, now, DIMMING_SECONDS, telegram=telegram)
+            if values := _readings(values):
+                self._settled(output, values, now, at, telegram=telegram, fading=fading)
 
     def listed(self, device_id: str, functions: Sequence[WireFunction]) -> None:
         """Take the state at the start of a connection."""
         for channel, values in _by_channel(functions).items():
+            if not isinstance(values.get(KEY_POSITION, 0.0), float):
+                # It moves: the report at the end of the run tells the rest.
+                continue
             output = (device_id, channel)
             known = self._values.setdefault(output, {})
-            usable = {
-                key: value
-                for key, value in values.items()
-                if key == KEY_SWITCH or isinstance(value, float)
-            }
+            usable = _readings(values)
             if _changed(known, usable):
                 self.changes[output] = LastChange(ChangeSource.UNKNOWN, None)
             known.update(usable)
 
-    def _started(self, output: OutputKey, now: float, *, telegram: bool) -> None:
+    def _started(
+        self, output: OutputKey, now: float, seconds: float, *, telegram: bool
+    ) -> None:
         cause = self._newest_cause(output, now, START_SECONDS, START_SECONDS, {})
         if cause is None:
             if (run := self._runs.get(output)) is not None and now <= run.until:
                 # Another report of a run that is known already.
                 return
             cause = (self._unseen(output[0], now, telegram=telegram), now)
-        self._runs[output] = _Run(*cause, until=now + RUN_SECONDS)
+        self._runs[output] = _Run(*cause, until=now + seconds)
 
     def _settled(
         self,
@@ -239,6 +239,7 @@ class ChangeTracker:
         at: datetime,
         *,
         telegram: bool,
+        fading: bool = False,
     ) -> None:
         known = self._values.setdefault(output, {})
         changed = _changed(known, values)
@@ -270,9 +271,9 @@ class ChangeTracker:
             if cover:
                 since = now if cause is None else cause[1]
                 self._runs[output] = _Run(source, since, now + AFTERMATH_SECONDS)
-            else:
+            elif not fading:
                 self._runs.pop(output, None)
-        elif cover:
+        elif cover or KEY_DIMMER in values:
             # It did not move, or came back to where it was.
             self._runs.pop(output, None)
         press = self._presses.get(output[0])
@@ -320,6 +321,15 @@ class ChangeTracker:
         ):
             return ChangeSource.UNKNOWN
         return ChangeSource.WIRELESS_OR_TIMER
+
+
+def _readings(values: Mapping[str, OutputValue]) -> dict[str, OutputValue]:
+    """Return what is a real state; the gateway can also list "unknown" or null."""
+    return {
+        key: value
+        for key, value in values.items()
+        if (value in ("on", "off") if key == KEY_SWITCH else isinstance(value, float))
+    }
 
 
 def _is_on(values: Mapping[str, OutputValue]) -> bool | None:

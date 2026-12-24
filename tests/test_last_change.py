@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import restore_state
 
@@ -149,6 +152,47 @@ def test_a_dimmer_keeps_the_cause_while_it_dims() -> None:
     dimmer.press(1100.0)
     dimmer.report(1104.0, _state(30, "dimValue"))
     assert dimmer.source() is BUTTON
+
+
+def test_a_dimmer_that_fades_slowly_keeps_the_cause() -> None:
+    """It reports an invalid level until the fade is over."""
+    dimmer = Actuator(_state(0, "dimValue") + _state("off"))
+    dimmer.press(1000.0)
+    dimmer.press(1000.2, "released")
+    dimmer.report(1000.3, _state("invalid", "dimValue") + _state("on"))
+    assert dimmer.source() is BUTTON
+    dimmer.report(1012.0, _state(100, "dimValue") + _state("on"))
+    assert dimmer.source() is BUTTON
+    # The fade is over, and one that ends where it began leaves nothing behind.
+    dimmer.report(1020.0, _state(0, "dimValue") + _state("off"))
+    assert dimmer.source() is WALL
+    dimmer.press(1100.0, "released")
+    dimmer.report(1100.1, _state("invalid", "dimValue"))
+    dimmer.report(1105.0, _state(0, "dimValue"))
+    dimmer.report(1110.0, _state(50, "dimValue"))
+    assert dimmer.source() is WALL
+
+
+@pytest.mark.parametrize("value", ["unknown", None, "toggle"])
+def test_what_is_no_state_changes_nothing(lamp: Actuator, value: object) -> None:
+    """The next real state is then compared with the last real one."""
+    lamp.command(1000.0, _state("on"))
+    lamp.report(1000.1, _state("on"))
+    lamp.tracker.listed(DEVICE, _state(value))
+    lamp.report(1100.0, _state(value))
+    lamp.report(1200.0, _state("on"))
+    assert lamp.source() is HOME
+
+
+def test_slats_that_turn_keep_the_cause(blind: Actuator) -> None:
+    """The gateway passes on a device object while the blind still moves."""
+    blind.command(1000.0, _state(100, "angle"))
+    moving = _state("unknown", "position") + _state(100, "angle")
+    blind.report(1000.5, moving, telegram=False)
+    blind.tracker.listed(DEVICE, moving)
+    assert blind.source() is None
+    blind.report(1002.0, _state(0, "position") + _state(100, "angle"))
+    assert blind.source() is HOME
 
 
 def test_a_wall_switch_right_after_a_command_counts() -> None:
@@ -333,3 +377,34 @@ async def test_sensor_survives_a_restart(
     await setup_bridge(hass, gateway)
     await wait_until(lambda: hass.states.get(sensor) is not None)
     assert hass.states.get(sensor).state == state
+
+
+async def test_a_command_in_the_queue_hides_no_other_controller(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Only one that was sent can have an echo."""
+    gateway.devices = [device_object(DEVICE, "D2-01-01", states=_state("off"))]
+    entry = await setup_bridge(hass, gateway)
+    sensor = await wait_for_entity(hass, "sensor", f"{EURID}_{DEVICE}_last_changed_by")
+    switch = await wait_for_entity(hass, "switch", f"{EURID}_{DEVICE}")
+    coordinator = entry.runtime_data.coordinator
+    release = asyncio.Event()
+
+    async def queued(*args: object, **options: object) -> None:
+        await release.wait()
+        raise HomeAssistantError("cancelled")
+
+    with patch.object(coordinator, "_async_radio_request", queued):
+        command = hass.async_create_task(
+            hass.services.async_call(
+                "switch", "turn_on", {"entity_id": switch}, blocking=True
+            )
+        )
+        await wait_until(lambda: DEVICE in coordinator._command_waiters)  # noqa: SLF001
+        await gateway.push(telegram(DEVICE, _state("on"), direction="to"))
+        await gateway.push(telegram(DEVICE, _state("on")))
+        await wait_until(lambda: hass.states.get(sensor).state == "other_controller")
+        release.set()
+        with pytest.raises(HomeAssistantError):
+            await command
+    assert not coordinator._waiting_commands[DEVICE]  # noqa: SLF001

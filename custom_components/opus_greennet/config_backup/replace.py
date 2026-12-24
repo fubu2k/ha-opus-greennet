@@ -364,24 +364,22 @@ def async_replace_check(
         # Profiles the successor does not have, such as that of the own rocker.
         lost = _profiles(raw) - _profiles(device) if successor else frozenset()
         # A wall switch with such a profile is another device: it goes on working.
-        own_links = [
-            link
+        kept = {
+            side: [
+                link
+                for link in wanted[side]
+                if str(link.get("eep")).upper() not in lost
+                or (side == "inbound" and not _leads_to(link, old))
+            ]
             for side in SIDES
-            for link in wanted[side]
-            if (side == "outbound" or _leads_to(link, old))
-            and str(link.get("eep")).upper() in lost
-        ]
+        }
         first = replace(
             saved[old],
             device_id=new,
             links={
                 # A link to the replacement itself would make it its own partner.
                 side: _swapped(
-                    (
-                        link
-                        for link in wanted[side]
-                        if not _leads_to(link, new) and link not in own_links
-                    ),
+                    (link for link in kept[side] if not _leads_to(link, new)),
                     old,
                     raw_new,
                 )
@@ -404,7 +402,7 @@ def async_replace_check(
         _repeater_note(plan, saved[old], device)
         if successor:
             _settings_notes(plan, saved[old])
-        if own_links:
+        if any(len(kept[side]) < len(wanted[side]) for side in SIDES):
             plan.manual["own"] = tr(
                 "The rocker at the old device was linked itself. The one at the "
                 "replacement uses another profile. Please link it by hand."

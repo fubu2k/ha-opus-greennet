@@ -3071,6 +3071,7 @@ class OpusGreenNetCoordinator:
                     self._mark_cover_runs_queried(device_id, default)
                 self.last_changes.queried(device_id, sent_at[0])
             else:
+                self._waiting_commands[device_id] += 1
                 self.last_changes.commanded(
                     device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
                 )
@@ -3095,7 +3096,6 @@ class OpusGreenNetCoordinator:
             priority = PRIORITY_COMMAND
 
         self._command_waiters[device_id] = self._command_waiters.get(device_id, 0) + 1
-        self._waiting_commands[device_id] += not is_query
         try:
             try:
                 response = await self._async_radio_request(
@@ -3184,7 +3184,8 @@ class OpusGreenNetCoordinator:
                     protocol.command_signature(functions),
                 )
             )
-            self._waiting_commands[device_id] -= not is_query
+            # Only one that was really sent has been counted.
+            self._waiting_commands[device_id] -= bool(sent_at) and not is_query
             remaining = self._command_waiters[device_id] - 1
             if remaining:
                 self._command_waiters[device_id] = remaining
