@@ -46,9 +46,13 @@ FOLDER = (
     Path(__file__).resolve().parents[1]
     / "custom_components/opus_greennet/config_backup"
 )
-PANEL, HISTORY = (
+PANEL, HISTORY, COPY = (
     (FOLDER / "frontend" / name).read_text(encoding="utf-8")
-    for name in ("opus-backup-panel.js", "opus-backup-history.js")
+    for name in (
+        "opus-backup-panel.js",
+        "opus-backup-history.js",
+        "opus-settings-copy.js",
+    )
 )
 GERMAN_LETTERS = re.compile("[äöüßÄÖÜ„]")
 
@@ -119,14 +123,19 @@ def test_every_message_has_both_languages() -> None:
             assert not GERMAN_LETTERS.search(path.read_text(encoding="utf-8")), path
 
 
-@pytest.mark.parametrize("script", [PANEL, HISTORY], ids=["page", "history"])
+@pytest.mark.parametrize(
+    "script", [PANEL, HISTORY, COPY], ids=["page", "history", "copy"]
+)
 def test_every_text_of_the_page_has_both_languages(script: str) -> None:
     """The table fits the code of the page."""
     table, code = _panel_parts(script)
     assert not GERMAN_LETTERS.search(code)
     used = set(re.findall(r'\bt\("([^"]+)"', code))
     literals = set(re.findall(r'"([^"\n]*)"', code))
-    assert used <= set(table) <= literals
+    # The page merges the tables: a view only needs what the page does not have.
+    shared = set(_panel_parts(PANEL)[0]) if script == COPY else set()
+    assert used <= set(table) | shared
+    assert set(table) <= literals and (script != COPY or not set(table) & shared)
     for english, german in table.items():
         assert _fields(english) == _fields(german), english
 
