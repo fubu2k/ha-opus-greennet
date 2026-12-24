@@ -333,8 +333,8 @@ class FakeGateway:
                 if method == "POST":
                     sent = (body or {}).get("device", {})
                     # Seen on firmware 1.21.30 for a new name; not tried there
-                    # for taking over a device.
-                    if not {"deviceId", "operable"} & sent.keys() and not (
+                    # for taking over a device, so the strict reading.
+                    if "deviceId" not in sent and not (
                         str(self.system_info.get("version", "")).startswith("2.")
                     ):
                         return {

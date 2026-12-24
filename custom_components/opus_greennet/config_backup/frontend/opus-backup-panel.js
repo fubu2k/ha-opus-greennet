@@ -18,6 +18,9 @@ const COPY_URL = new URL(`opus-settings-copy.js${new URL(import.meta.url).search
 // So has the comparison with a project file of the ConfigTool.
 const PROJECT = "project";
 const PROJECT_URL = new URL(`opus-project-file.js${new URL(import.meta.url).search}`, import.meta.url);
+// And the one that guides through setting up a new actuator.
+const SETUP = "setup";
+const SETUP_URL = new URL(`opus-device-setup.js${new URL(import.meta.url).search}`, import.meta.url);
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
 const RETRIES = 40;
@@ -37,6 +40,8 @@ const JOBS = {
   copy_read: ["Reading the settings", "The settings are read", "Reading failed"],
   copy_check: ["Checking the devices", "Checked", "Check failed"],
   copy_restore: ["Copying settings", "Copying finished", "Copying failed"],
+  // The same job while an actuator is set up: nothing was copied there.
+  setup_copy_restore: ["Writing the settings", "The settings are written", "Writing failed"],
 };
 
 /** Parts of a Home Assistant backup that can be left out. */
@@ -147,6 +152,12 @@ const GERMAN = {
   "Copying settings": "Einstellungen werden kopiert",
   "Copying finished": "Kopieren beendet",
   "Copying failed": "Kopieren fehlgeschlagen",
+  "Writing the settings": "Einstellungen werden geschrieben",
+  "The settings are written": "Die Einstellungen sind geschrieben",
+  "Writing failed": "Schreiben fehlgeschlagen",
+  "Set up a new actuator": "Neuen Aktor einrichten",
+  "Learn it in, give it a name and a room, set it, check reception and back up. You can skip steps and do them later.":
+    "Anlernen, Name und Raum vergeben, einstellen, Empfang prüfen und sichern. Schritte kannst du überspringen und später nachholen.",
   "Settings and templates": "Einstellungen und Vorlagen",
   "Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first.":
     "Einstellungen von einem Aktor oder aus einer gespeicherten Vorlage auf andere vom gleichen Typ übertragen. Du siehst vorher jeden alten und neuen Wert.",
@@ -783,6 +794,10 @@ class OpusBackupPanel extends HTMLElement {
       this._loadCopy();
     }
     if (id === PROJECT) this._loadProject();
+    if (id === SETUP) {
+      this._setup?.open();
+      this._loadSetup();
+    }
     if (this._info) this._loadContents();
     this._render();
     // With the key pair the state before writing opens with the one password, which
@@ -819,11 +834,13 @@ class OpusBackupPanel extends HTMLElement {
     // Its fields are labelled in the language of the page.
     this._history = null;
     this._copy = null;
+    this._setup = null;
     if (this._selected === HISTORY) this._loadHistory();
     this._project?.close();
     this._project = null;
     if (this._selected === PROJECT) this._loadProject();
     if (this._selected === COPY) this._loadCopy();
+    if (this._selected === SETUP) this._loadSetup();
     this._dialog = el("dialog");
     // Nothing typed into a dialog outlives it.
     this._dialog.addEventListener("close", () => this._dialog.replaceChildren());
@@ -907,13 +924,18 @@ class OpusBackupPanel extends HTMLElement {
       const seen = ({ gateways, automatic, deviations, storage_copies: copies }) => JSON.stringify([gateways, automatic, deviations, copies]);
       if (info && seen(info) !== seen(this._info)) await this._refresh();
       else this._watch();
-    }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess && !this._info.storage_copies.running ? WATCH_MS : RETRY_MS);
+    }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess && !this._info.storage_copies.running && !this._setupWaits ? WATCH_MS : RETRY_MS);
   }
 
   /** A check is ready to be written, but write access has to be turned on first. */
   get _awaitsAccess() {
     return ["gateway_check", "copy_check"].includes(this._job?.kind) && this._job.id !== this._closedJob &&
       this._info.gateways.some((gateway) => gateway.entry_id === this._job.result?.entry_id && !gateway.writes_allowed);
+  }
+
+  /** New devices can only be taken over with write access. */
+  get _setupWaits() {
+    return this._selected === SETUP && this._info.gateways.some((gateway) => !gateway.writes_allowed);
   }
 
   async _refresh() {
@@ -945,9 +967,13 @@ class OpusBackupPanel extends HTMLElement {
     this._job = job;
     const news = !before || before.id !== job.id || before.state !== job.state;
     if (news && job.state === "failed") this._unfolded.add(`log-${job.id}`);
-    if (news && job.state !== "running") this._refresh();
+    if (news && job.state !== "running") {
+      this._refresh();
+      this._setup?.refresh();
+    }
     // An opened backup shows only its own jobs. Rendering would close its list of gateways.
-    if (news || !this._selected || job.backup_id === this._selected || this._selected === COPY) this._render();
+    if (news || !this._selected || job.backup_id === this._selected || this._selected === COPY
+      || (this._selected === SETUP && job.setup)) this._render();
   }
 
   /** With ``connection`` the message goes as soon as Home Assistant answers again. */
@@ -1374,6 +1400,16 @@ class OpusBackupPanel extends HTMLElement {
     });
   }
 
+  _loadSetup() {
+    if (this._setup) return;
+    this._run(async () => {
+      const [{ GERMAN: texts, DeviceSetupView }, { GERMAN: more, settingEditor }] = await Promise.all([import(SETUP_URL), import(COPY_URL)]);
+      Object.assign(GERMAN, more, texts);
+      this._setup ??= new DeviceSetupView(this, { el, t, badge, when, settingEditor, title: TITLE });
+      this._render();
+    });
+  }
+
   _loadContents() {
     const id = this._selected;
     if (!id || this._contents || this._backup?.kind !== "ha" || this._backup.error) return;
@@ -1520,7 +1556,8 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
-    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare project file") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare project file")
+      : this._selected === SETUP ? t("Set up a new actuator") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1533,6 +1570,9 @@ class OpusBackupPanel extends HTMLElement {
       else if (this._selected === PROJECT) {
         parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted" }, t("Loading …"))]));
       }
+      else if (this._selected === SETUP) {
+        parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+      }
       else if (!backup) {
         parts.push(this._note("warn", t("This backup no longer exists.")),
           el("div", {}, this._button(t("To the overview"), () => this._go(), { primary: true })));
@@ -1541,6 +1581,7 @@ class OpusBackupPanel extends HTMLElement {
     this._main.replaceChildren(...parts.filter(Boolean));
     this._filter();
     this._copy?.filter();
+    this._setup?.filter();
     const log = this.shadowRoot.querySelector(".log");
     if (log && this._busy) log.scrollTop = log.scrollHeight;
     if (!focused || focused === this.shadowRoot.activeElement) return;
@@ -1557,6 +1598,7 @@ class OpusBackupPanel extends HTMLElement {
     const gateway = latest("gateway");
     return [this._status(ha, gateway), this._homeJob(),
       gateways.length > 0 && el("div", { className: "cards" }, this._haCard(ha), this._gatewayCard(gateway)),
+      gateways.length > 0 && this._setupCard(),
       gateways.length > 0 && this._copyCard(),
       this._storageCard(), this._list()];
   }
@@ -1686,6 +1728,14 @@ class OpusBackupPanel extends HTMLElement {
         this._button(t("Compare project file"), () => this._go(PROJECT), { plain: true }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
+  }
+
+  _setupCard() {
+    return el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:plus-network"),
+      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Set up a new actuator")),
+        el("p", { className: "muted" }, t("Learn it in, give it a name and a room, set it, check reception and back up. You can skip steps and do them later."))),
+      this._info.setups > 0 && el("span", { className: "tag" }, t("still open")),
+      this._button(t("Open"), () => this._go(SETUP), { name: "mdi:arrow-right" })));
   }
 
   _copyCard() {
@@ -1913,7 +1963,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _jobHead(job, tone, name, text, ...actions) {
-    const [running, done, failed] = JOBS[job.kind] || [job.kind, job.kind, job.kind];
+    const [running, done, failed] = (job.setup && JOBS[`setup_${job.kind}`]) || JOBS[job.kind] || [job.kind, job.kind, job.kind];
     const title = job.result?.outcome === "incomplete" ? t("Backup incomplete") : t({ running, done, failed }[job.state]);
     return el("div", { className: "head" }, badge(name, tone, true),
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
@@ -1941,7 +1991,7 @@ class OpusBackupPanel extends HTMLElement {
     const close = this._iconButton("mdi:close", t("Hide"), () => { this._closedJob = job.id; this._render(); });
     const known = this._info.backups.some((backup) => backup.id === job.backup_id);
     const copy = job.kind.startsWith("copy_");
-    const view = (known || copy) && this._button(t("View"), () => this._go(copy ? COPY : job.backup_id));
+    const view = (known || copy) && this._button(t("View"), () => this._go(job.setup ? SETUP : copy ? COPY : job.backup_id));
     let parts = this._jobState(job, view, close);
     if (!parts && job.result.partial) {
       parts = [this._jobHead(job, "warn", "mdi:alert",

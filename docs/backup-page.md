@@ -28,6 +28,7 @@ administrator.
   file name of a gateway backup holds the firmware, because the content is encrypted.
 - **Settings and templates**: copy settings from one actuator to others of the same
   type, or keep them as a template, see below.
+- **Set up a new actuator**: from learning in to the backup, step by step, see below.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
@@ -585,6 +586,44 @@ missing ones and replaces changed ones only with **Overwrite what exists**. An u
 delete a template that a restore created.
 
 Copying and templates were tested with the simulated gateway only, not on real hardware.
+
+## Setting up a new actuator
+
+**Set up a new actuator** on the start page leads through five steps. Only learning in
+has to come first. Every other step can be skipped: the device stays under **Not finished
+yet**, also after a restart, until you do what is open or press **Finish**.
+
+1. **Learn in.** Starts the gateway's learn mode (firmware 1.21 or newer, write access on).
+   Devices the gateway finds are listed with ID, type and signal strength. Nothing is sent
+   for a device you do not choose, so one of your neighbours stays out. If the gateway takes
+   over a device by itself, Home Assistant adds it too; the page then says so and how to
+   delete it. Actuators that were learned in with the OPUS ConfigTool are under **Already on
+   the gateway**.
+2. **Name and room.** The name you type is the one in Home Assistant. The page derives the
+   name for the gateway from it, without accents and spaces, and you can change it. A name
+   another device has is refused before anything is sent. Taking over and naming is one
+   request; learn mode ends before it. The room is an area in Home Assistant. Firmware
+   1.21.30 does not accept a room, so it is not sent to the gateway.
+3. **Settings.** From a template, from another actuator of the same type, or typed in.
+   Everything works as for copying: check, state saved before, values read back, **Undo**
+   and **Still open**.
+4. **Reception.** The page asks the actuator for its state three times, which switches
+   nothing, and shows the strength of the answers in plain words. From -82 dBm down, or if an
+   answer is missing, reception is called weak and a tip says what helps. For a sensor the
+   page shows how the gateway heard it last. Without any answer the step stays open.
+5. **Backup.** Makes a gateway backup. If something is missing in it, the step stays open.
+
+Learn mode always ends. The gateway does it after three minutes. Home Assistant looks a
+moment later, whether the page is open or not, and ends it if it is still on. After a
+restart of Home Assistant in between only the gateway does.
+
+What is open is in `.storage/opus_greennet.device_setups`.
+
+What is known about firmware 1.21.30 from a real gateway: starting and ending learn mode,
+giving a name (with the device ID in the request), writing settings, status queries with a
+fresh signal strength, and backups. Not tried there: whether devices found in learn mode
+wait to be taken over, whether the request to take one over is accepted, and that learn mode
+ends by itself. The assistant as a whole was tested with the simulated gateway only.
 
 ## Emergency sheet
 
