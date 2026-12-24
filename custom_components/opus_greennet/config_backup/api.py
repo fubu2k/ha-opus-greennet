@@ -193,6 +193,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             name=msg.get("name"),
             area_id=msg.get("area_id"),
             new_area=msg.get("new_area"),
+            # Sent as null for "No room"; left out it changes nothing.
+            no_area="area_id" in msg and msg["area_id"] is None,
         )
 
     async def setup_settings(_: Any, msg: dict[str, Any]) -> Any:

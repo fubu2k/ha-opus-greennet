@@ -920,4 +920,7 @@ GERMAN: dict[str, str] = {
     "The gateway is still reading in the device. That takes about a minute, then it appears in Home Assistant.": (
         "Das Gateway liest das Gerät noch ein. Das dauert etwa eine Minute, dann erscheint es in Home Assistant."
     ),
+    "The gateway stopped answering after the request. Whether it took it over is unknown. Wait a moment, then look at this step again.": (
+        "Das Gateway hat nach der Anfrage nicht mehr geantwortet. Ob es sie übernommen hat, ist unklar. Warte einen Moment und sieh dir diesen Schritt dann noch einmal an."
+    ),
 }
