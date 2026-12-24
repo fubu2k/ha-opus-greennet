@@ -397,6 +397,8 @@ async def admin(hass: HomeAssistant) -> User:
         hass, "http", {"http": {"server_host": "127.0.0.1", "server_port": port}}
     )
     assert await async_setup_component(hass, "websocket_api", {})
+    # The backup tab works through the config component.
+    assert await async_setup_component(hass, "config", {})
     hass.config.components.add("frontend")
     return await hass.auth.async_create_user("Admin", group_ids=["system-admin"])
 

@@ -524,6 +524,10 @@ GERMAN: dict[str, str] = {
     "\n   Existing items will then point to other devices or entities:": "\n   Vorhandenes zeigt danach auf andere Geräte oder Entitäten:",
     "\n   To be done by hand ({count}):": "\n   Von Hand zu erledigen ({count}):",
     "\n   Errors ({count}):": "\n   Fehler ({count}):",
+    "{label}: keep out of 'Find an actuator': {names}": (
+        "{label}: von „Aktor finden“ ausgenommen: {names}"
+    ),
+    "Kept out of 'Find an actuator'": "Von „Aktor finden“ ausgenommen",
     "The options flow ended with {type}": "Optionsfluss endete mit {type}",
     (
         "Dashboard '{title}' is defined in YAML. It is backed up but not written "

@@ -72,6 +72,7 @@ def _field_name(name: str) -> str:
         "port": "Port",
         "pref_disable_new_entities": tr("New entities disabled"),
         "pref_disable_polling": tr("Polling disabled"),
+        "find_excluded": tr("Kept out of 'Find an actuator'"),
         "sequence": tr("Actions"),
         "title": "Name",
         "trigger": tr("Triggers"),

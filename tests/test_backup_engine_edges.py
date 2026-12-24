@@ -60,11 +60,20 @@ class _Home:
         self.answers = ws or {}
         self.views = rest or {}
         self.stored: dict[str, dict[str, Any]] = {}
+        self.excluded: list[str] = []
         self.sent: list[tuple[str, Any]] = []
 
     async def helper_options(self, entry_id: str) -> dict[str, Any] | None:
         """Return what a helper has stored, if anything is known."""
         return self.stored.get(entry_id)
+
+    async def find_excluded(self, entry_id: str) -> list[str]:
+        """Return the actuators kept out of the search."""
+        return self.excluded
+
+    async def exclude_from_find(self, entry_id: str, outputs: Any) -> None:
+        """Keep more actuators out of the search."""
+        self.excluded = sorted({*self.excluded, *outputs})
 
     @staticmethod
     def _answer(answer: Any, fields: Any) -> Any:
@@ -723,6 +732,33 @@ async def test_gateway_options_behind_the_options_menu_are_read_and_written() ->
     restorer = await _gateway_settings(home, SAVED_GATEWAY)
     assert home.sent_to(f"POST {OPTIONS}/1")[-1] == SAVED_GATEWAY["options"]["values"]
     assert restorer.report.counts["Gateway settings applied"] == 2
+
+
+@pytest.mark.parametrize(
+    ("entry_id", "overwrite", "expected"),
+    [
+        ("old", False, ["A_0", "B_0"]),
+        ("gw", False, ["B_0"]),
+        ("gw", True, ["A_0", "B_0"]),
+    ],
+)
+async def test_excluded_actuators_come_back(
+    entry_id: str, overwrite: bool, expected: list[str]
+) -> None:
+    """A siren must not become searchable because the gateway was added again."""
+    home = _Home()
+    home.excluded = ["B_0"]
+    saved = {
+        "entry_id": entry_id,
+        "prefix": "GW1",
+        "title": "Cellar",
+        "find_excluded": ["A_0", 5],
+    }
+    restorer = await _gateway_settings(home, saved, options=False, overwrite=overwrite)
+    assert home.excluded == expected
+    assert restorer.report.counts == (
+        {"Gateway settings applied": 1} if "A_0" in expected else {}
+    )
 
 
 async def test_an_options_menu_that_fails_is_closed() -> None:

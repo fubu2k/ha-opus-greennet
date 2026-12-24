@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterable
 from typing import Any
 
 from aiohttp import web
@@ -23,6 +23,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util.aiohttp import MockRequest
 from yarl import URL
 
+from ..const import CONF_FIND_EXCLUDED, DOMAIN
 from .ha_engine import HAError
 from .texts import tr
 
@@ -115,6 +116,36 @@ class InternalClient:
         except TypeError, ValueError:
             return None
         return options
+
+    async def find_excluded(self, entry_id: str) -> list[str]:
+        """Return the actuators a gateway keeps out of "Find an actuator".
+
+        No dialog shows this list in a form the engine could read.
+        """
+        return await self._on_hass_loop(self._async_find_excluded(entry_id))
+
+    async def exclude_from_find(self, entry_id: str, outputs: Iterable[str]) -> None:
+        """Add actuators to that list; nothing is ever taken off it."""
+        await self._on_hass_loop(
+            self._async_find_excluded(entry_id, frozenset(outputs))
+        )
+
+    async def _async_find_excluded(
+        self, entry_id: str, add: frozenset[str] = frozenset()
+    ) -> list[str]:
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            return []
+        stored = entry.options.get(CONF_FIND_EXCLUDED)
+        if not isinstance(stored, list | tuple):
+            stored = []
+        known = {item for item in stored if isinstance(item, str)}
+        if add - known:
+            known |= add
+            self._hass.config_entries.async_update_entry(
+                entry, options={**entry.options, CONF_FIND_EXCLUDED: sorted(known)}
+            )
+        return sorted(known)
 
     async def _async_ws(self, msg_type: str, payload: dict[str, Any]) -> Any:
         answer: asyncio.Future[dict[str, Any]] = self._hass.loop.create_future()

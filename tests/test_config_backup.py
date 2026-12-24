@@ -822,6 +822,26 @@ async def test_only_helpers_tell_what_they_have_stored(
     assert await ask("unknown") is None
 
 
+async def test_the_client_only_adds_to_the_excluded_actuators(
+    hass: HomeAssistant, admin: User
+) -> None:
+    client = InternalClient(hass, admin)
+    ours = _entry(DOMAIN, {}, {"find_actuator_excluded": ["B_0", 5], "x": 1})
+    other = _entry("sun", {}, {})
+    for entry in (ours, other):
+        hass.config_entries._entries[entry.entry_id] = entry
+
+    async def run(call: Any) -> Any:
+        return await hass.async_add_executor_job(lambda: asyncio.run(call))
+
+    assert await run(client.find_excluded(ours.entry_id)) == ["B_0"]
+    await run(client.exclude_from_find(ours.entry_id, ["A_0"]))
+    assert ours.options == {"find_actuator_excluded": ["A_0", "B_0"], "x": 1}
+    await run(client.exclude_from_find(other.entry_id, ["A_0"]))
+    assert other.options == {}
+    assert await run(client.find_excluded("unknown")) == []
+
+
 async def test_internal_client_sends_the_command_it_was_given(
     hass: HomeAssistant, admin: User
 ) -> None:

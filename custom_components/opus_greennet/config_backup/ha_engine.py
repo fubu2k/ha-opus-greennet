@@ -798,6 +798,7 @@ async def gateway_record(
     record.update(await read_gateway_address(client, integration, entry["entry_id"]))
     if entry.get("supports_options"):
         record["options"] = await read_entry_options(client, entry["entry_id"])
+    record["find_excluded"] = await client.find_excluded(entry["entry_id"])
     return record
 
 
@@ -2796,8 +2797,33 @@ class Restorer:
                     tr("Gateway settings applied"),
                     label,
                 )
-            if (changes or options) and not allowed:
+            excluded = await self.missing_exclusions(target, saved)
+            if excluded and allowed:
+                self.report.action(
+                    tr("Gateway settings applied"),
+                    tr(
+                        "{label}: keep out of 'Find an actuator': {names}",
+                        label=label,
+                        names=", ".join(excluded),
+                    ),
+                )
+                if not self.dry_run:
+                    await self.client.exclude_from_find(target["entry_id"], excluded)
+            if (changes or options or excluded) and not allowed:
                 self.differs(label)
+
+    async def missing_exclusions(
+        self, target: dict[str, Any], saved: dict[str, Any]
+    ) -> list[str]:
+        """Return the actuators that were kept out of the search and are not now.
+
+        An exclusion added since the backup stays: it protects something.
+        """
+        wanted = saved.get("find_excluded")
+        if not isinstance(wanted, list):
+            return []
+        present = await self.client.find_excluded(target["entry_id"])
+        return sorted({key for key in wanted if isinstance(key, str)} - {*present})
 
     async def gateway_options(
         self, target: dict[str, Any], saved: dict[str, Any], label: str
@@ -4544,6 +4570,7 @@ GATEWAY_COMPARE_FIELDS = (
     "options",
     "pref_disable_new_entities",
     "pref_disable_polling",
+    "find_excluded",
 )
 
 
@@ -4835,7 +4862,12 @@ class Comparison:
                 "title": custom_title(match),
                 "options": (match.get("options") or {}).get("values"),
             }
-            fields = [name for name in GATEWAY_COMPARE_FIELDS if name in saved]
+            fields = [
+                name
+                for name in GATEWAY_COMPARE_FIELDS
+                # A backup from before it was saved says nothing about it.
+                if name in saved and (name != "find_excluded" or name in match)
+            ]
             self._diff_records("Gateways", saved["title"], before, after, fields)
 
     def _diff_devices(self) -> None:
