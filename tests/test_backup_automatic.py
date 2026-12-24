@@ -297,6 +297,20 @@ def test_what_an_earlier_version_saved_can_be_compared() -> None:
         assert not merge(before, now)
 
 
+def test_a_gateway_clock_that_is_behind_hides_no_change() -> None:
+    """Its times say nothing then, so the values are compared."""
+    before = fingerprint(_backup(_actuator()), {})
+    changed = _actuator(time="2025-07-31T00:05:00.000+0100")
+    _set(changed, "timer", 9)
+    assert not merge(before, fingerprint(_backup(changed), {}))
+    for gateway_time in ("2025-07-31T00:10:00+01:00", "2026-12-24T07:00:00+00:00"):
+        now = fingerprint(_backup(changed), {}, gateway_time)
+        assert merge(before, now).changed == ["Light 1"], gateway_time
+    for gateway_time in ("2026-12-24T05:00:00+00:00", "soon", "2026-12-24T05:00:00"):
+        now = fingerprint(_backup(changed), {}, gateway_time)
+        assert not merge(before, now), gateway_time
+
+
 def test_a_device_that_was_only_found_does_not_count() -> None:
     """Not when it comes, not when it goes, but once it is taken over."""
     one, found = _actuator(), _actuator(SECOND, operable=False)
@@ -672,6 +686,95 @@ async def test_a_silent_actuator_in_a_thorough_backup_is_no_reason(
     assert (await _night(ready))["changed"] == ["Light 1"]
 
 
+async def test_a_thorough_backup_without_the_heating_zones_is_no_reason(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """The night does not ask for them at all."""
+    entry_id = ready.gateways()[0]["entry_id"]
+    await ready.automatic.async_set(True, **KEEP)
+    gateway.status["/devices?category=Heating"] = 500
+    with (
+        patch.object(gateway_engine, "_read_actuators", AsyncMock()),
+        patch.object(
+            gateway_engine,
+            "_read_calendars",
+            AsyncMock(
+                side_effect=lambda client, calendars, errors, progress: errors.append(
+                    {"path": "/devices?category=Heating", "error": "status 500"}
+                )
+            ),
+        ),
+    ):
+        ready.async_gateway_create(entry_id, await ready.async_backup_key(), radio=True)
+        assert (await _finish(ready))["result"]["outcome"] == "incomplete"
+    assert (await _night(ready))["outcome"] == "unchanged"
+
+
+async def test_the_id_of_a_gateway_is_not_shown(
+    gateway: FakeGateway, ready: BackupManager, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A gateway that is listed without a name is called by its ID."""
+    await ready.automatic.async_set(True, **KEEP)
+    gateway.devices.append({"deviceId": gateway.eurid, "eeps": []})
+    result = await _night(ready)
+    assert result["new"] == ["<gateway-id>"]
+    assert "  New: <gateway-id>" in ready.job["lines"]
+    gateway.status["/devices"] = 500
+    with patch.object(
+        ready, "async_read_stored", side_effect=JobError(f"no {gateway.eurid}")
+    ):
+        assert (await _night(ready))["error"] == "no <gateway-id>"
+    assert gateway.eurid.casefold() not in caplog.text.casefold()
+
+
+async def test_nothing_is_read_while_a_job_runs(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """Else what it writes would be read half done."""
+    await ready.automatic.async_set(True, **KEEP)
+    done = asyncio.Event()
+
+    async def work(_: Any) -> dict[str, Any]:
+        await done.wait()
+        return {}
+
+    ready._start("create", work)
+    gateway.requests.clear()
+    assert "already running" in (await _night(ready))["error"]
+    assert not [path for method, path, _ in gateway.requests if path == "/devices"]
+    done.set()
+    await _finish(ready)
+
+
+async def test_switching_on_in_the_busy_hour_waits_for_the_night(
+    ready: BackupManager,
+) -> None:
+    """The gateway restarts then."""
+    busy = dt_util.now().replace(hour=4, minute=20)
+    with patch.object(dt_util, "now", return_value=busy):
+        await ready.automatic.async_set(True, **KEEP)
+    assert (await ready.automatic.async_info())["last"] is None
+    assert (await _night(ready))["outcome"] == "saved"
+
+
+async def test_settings_that_cannot_be_used_are_replaced(hass: HomeAssistant) -> None:
+    """The page opens and the time is waited for."""
+    odd = {
+        "enabled": True,
+        "at": "soon",
+        "keep_last": "all",
+        "keep_months": -1,
+        "gateways": [],
+    }
+    backup = AutomaticBackup(BackupManager(hass))
+    with patch.object(backup._store, "async_load", AsyncMock(return_value=odd)):
+        await backup.async_start()
+    info = await backup.async_info()
+    assert (info["at"], info["keep_last"], info["keep_months"]) == ("05:30", 10, 6)
+    assert info["next"]
+    backup.async_stop()
+
+
 async def test_what_only_a_lost_backup_held_is_saved_again(
     gateway: FakeGateway, ready: BackupManager
 ) -> None:
@@ -785,7 +888,7 @@ async def test_other_failures_are_named(
         assert "Unexpected" in (await _night(ready))["error"]
     with patch.object(automatic, "fingerprint", side_effect=TypeError):
         assert "Unexpected" in (await _night(ready))["error"]
-    offline = {"interrupted": "gone", "devices": []}, {}
+    offline = {"interrupted": "gone", "devices": []}, {}, None
     with patch.object(ready, "async_read_stored", AsyncMock(return_value=offline)):
         assert (await _night(ready))["error"] == "gone"
     # A gateway that was removed since the last attempt is not looked for.

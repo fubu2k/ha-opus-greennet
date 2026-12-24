@@ -100,7 +100,8 @@ backup holds newer ones, the older ones do not count either. A change on such an
 is noticed once the gateway has read it again. The gateway gives no time for links and
 the repeater mode, so the time of the settings is used for them. Devices the gateway only
 found, but nobody has taken over, do not count either. If it is not known
-which value is newer, the page rather makes one backup too many.
+which value is newer, or if the clock of the gateway is off by more than an hour, the page
+rather makes one backup too many.
 
 An automatic backup holds what the gateway had stored, and no heating calendars. So also
 back up by hand, best with **Thorough backup**: before an update of the gateway or of

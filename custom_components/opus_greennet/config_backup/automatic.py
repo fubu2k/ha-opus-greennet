@@ -56,6 +56,8 @@ KEEP_MONTHS = 6
 MAX_KEEP_LAST = 50
 MAX_KEEP_MONTHS = 24
 ISSUE_FAILED = "automatic_backup_failed"
+# What is read at night. All else is only asked for by a thorough backup.
+NIGHTLY_PATHS = ("/system/info", "/devices", "/devices/states")
 
 
 def _month(when: datetime) -> int:
@@ -101,7 +103,7 @@ def lacks_common_parts(backup: Mapping[str, Any]) -> bool:
     common = [
         error
         for error in as_objects(backup.get("errors"))
-        if str(error.get("path")).count("/") < 3
+        if error.get("path") in NIGHTLY_PATHS
     ]
     return report({**backup, "errors": common, "radio_reads": {}})[0] == "incomplete"
 
@@ -166,7 +168,26 @@ class AutomaticBackup:
                     "last": None,
                     **(loaded or {}),
                 }
+                self._repair(self._data)
         return self._data
+
+    @staticmethod
+    def _repair(data: dict[str, Any]) -> None:
+        """Replace settings that cannot be used: the page must still open."""
+        try:
+            time.fromisoformat(data["at"])
+        except TypeError, ValueError:
+            data["at"] = AT
+        for key, default, highest in (
+            ("keep_last", KEEP_LAST, MAX_KEEP_LAST),
+            ("keep_months", KEEP_MONTHS, MAX_KEEP_MONTHS),
+        ):
+            value = data[key]
+            if type(value) is not int or not 0 <= value <= highest:
+                data[key] = default
+        data["keep_last"] = max(data["keep_last"], 1)
+        if not isinstance(data["gateways"], dict):
+            data["gateways"] = {}
 
     async def async_info(self) -> dict[str, Any]:
         """Return what the page shows."""
@@ -241,7 +262,8 @@ class AutomaticBackup:
         data |= {"enabled": True, **kept}
         await self._store.async_save(data)
         self._schedule(at)
-        if first:
+        # In the busy hour the first look is left to the night.
+        if first and dt_util.now().hour != BUSY_HOUR:
             await self._async_run(self._entries(), final=True)
 
     def _usable(self, known: Mapping[str, Any]) -> bool:
@@ -380,7 +402,10 @@ class AutomaticBackup:
                 ) as err:
                     failed.append(entry_id)
                     result |= {"outcome": "failed", "error": sendable(str(err))}
-                    _LOGGER.warning("The automatic gateway backup failed: %s", err)
+                    _LOGGER.warning(
+                        "The automatic gateway backup failed: %s",
+                        self._manager.masked(result["error"]),
+                    )
                 except Exception:
                     failed.append(entry_id)
                     text = tr(
@@ -388,6 +413,8 @@ class AutomaticBackup:
                     )
                     result |= {"outcome": "failed", "error": text}
                     _LOGGER.exception("The automatic gateway backup failed")
+                # A gateway without a name is listed by its ID, also in another one.
+                result = self._manager.masked(result)
                 results.append({**result, "title": titles[entry_id]})
             data = await self._async_load()
             before = data["last"] or {"time": None, "results": []}
@@ -409,9 +436,11 @@ class AutomaticBackup:
     async def _async_gateway(self, entry_id: str, *, final: bool) -> dict[str, Any]:
         """Back up one gateway if it was changed; the page shows the answer."""
         manager = self._manager
-        # Else this would only fail after the gateway was read.
+        # Else this would only fail after the gateway was read, and what a job is
+        # writing right now would be read half done.
         await manager.async_backup_key()
-        backup, places = await manager.async_read_stored(entry_id)
+        manager.raise_if_busy()
+        backup, places, gateway_time = await manager.async_read_stored(entry_id)
         if backup["interrupted"] is not None:
             raise JobError(backup["interrupted"])
         data = await self._async_load()
@@ -422,7 +451,7 @@ class AutomaticBackup:
             raise JobError(tr("The gateway lists no devices."))
 
         def compare() -> tuple[Fingerprint, Changes | None]:
-            now = fingerprint(backup, places)
+            now = fingerprint(backup, places, gateway_time)
             if before is None or not self._usable(known):
                 return now, None
             return now, merge(before, now)
@@ -445,9 +474,11 @@ class AutomaticBackup:
             # Better than nothing, but only if it does not get any better.
             if not final:
                 raise JobError(text)
-            _LOGGER.warning("The automatic gateway backup is incomplete: %s", text)
+            _LOGGER.warning(
+                "The automatic gateway backup is incomplete: %s", manager.masked(text)
+            )
         backup_id = await manager.async_store_automatic(
-            entry_id, backup, places, now, reason_lines(changes)
+            entry_id, backup, places, now, manager.masked(reason_lines(changes))
         )
         return {
             "outcome": "saved",

@@ -20,7 +20,14 @@ from datetime import datetime
 from typing import Any
 
 from .errors import sendable
-from .gateway_engine import Places, as_object, as_objects, device_id, firmware
+from .gateway_engine import (
+    CLOCK_TOLERANCE,
+    Places,
+    as_object,
+    as_objects,
+    device_id,
+    firmware,
+)
 from .gateway_history import DeviceState, created_at, device_states, link_identity
 from .saved_device import READ_ONLY_PARAMETERS, SIDES, link_parameters
 
@@ -141,8 +148,27 @@ def _device(
     }
 
 
-def fingerprint(backup: Mapping[str, Any], places: Places) -> Fingerprint:
-    """Return what tells this state of a gateway from another one."""
+def _clock_is_right(created: datetime | None, gateway_time: str | None) -> bool:
+    """Tell whether the gateway's times can be compared with earlier ones.
+
+    Without its time nothing speaks against it.
+    """
+    try:
+        time = datetime.fromisoformat(gateway_time) if gateway_time else None
+    except ValueError:
+        return True
+    if time is None or time.tzinfo is None or created is None:
+        return True
+    return abs(created - time) <= CLOCK_TOLERANCE
+
+
+def fingerprint(
+    backup: Mapping[str, Any], places: Places, gateway_time: str | None = None
+) -> Fingerprint:
+    """Return what tells this state of a gateway from another one.
+
+    ``gateway_time`` is what the gateway takes for the present time.
+    """
     created = created_at(backup)
     found = {
         device_id(device)
@@ -151,6 +177,8 @@ def fingerprint(backup: Mapping[str, Any], places: Places) -> Fingerprint:
     }
     return {
         "firmware": firmware(backup),
+        # With a wrong clock, a changed value would look older than the saved one.
+        "clock": _clock_is_right(created, gateway_time),
         # Entries without a valid ID: a device that is missing can be one of them.
         "complete": not any(
             error.get("path") == "/devices"
@@ -171,7 +199,9 @@ def _is_older(before: Mapping[str, Any], now: Mapping[str, Any], part: str) -> b
     return datetime.fromisoformat(other) < datetime.fromisoformat(one)
 
 
-def _merge_device(before: dict[str, Any], now: dict[str, Any]) -> tuple[bool, bool]:
+def _merge_device(
+    before: dict[str, Any], now: dict[str, Any], clock: bool
+) -> tuple[bool, bool]:
     """Fill ``now`` with what is only known from before.
 
     Return whether it differs, and whether it has what the last backup lacks.
@@ -180,7 +210,9 @@ def _merge_device(before: dict[str, Any], now: dict[str, Any]) -> tuple[bool, bo
     parts = now["parts"]
     carried = set(now["carried"])
     for part, old in before["parts"].items():
-        if part not in parts or (part != OWN and _is_older(before, now, part)):
+        if part not in parts or (
+            clock and part != OWN and _is_older(before, now, part)
+        ):
             # Not readable at the moment, or an older state than the saved one.
             if parts.get(part) != old:
                 carried.add(part)
@@ -228,7 +260,7 @@ def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
         if (old := saved.get(key)) is None:
             changes.new.append(device["name"])
             continue
-        differs, filled = _merge_device(old, device)
+        differs, filled = _merge_device(old, device, now.get("clock", True))
         changes.filled |= filled
         if differs:
             changes.changed.append(device["name"])

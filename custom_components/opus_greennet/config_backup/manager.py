@@ -918,16 +918,48 @@ class BackupManager:
 
     async def async_read_stored(
         self, entry_id: str
-    ) -> tuple[dict[str, Any], gateway_engine.Places]:
-        """Read what the gateway has stored, without any radio request."""
+    ) -> tuple[dict[str, Any], gateway_engine.Places, str | None]:
+        """Read what the gateway has stored, without any radio request.
+
+        The last value is what the gateway takes for the present time.
+        """
         coordinator = self._coordinator(entry_id)
-        reader: Any = _GatewayReader(self.hass, coordinator)
+        inner = _GatewayReader(self.hass, coordinator)
+        times: list[Any] = []
+
+        class Reader:
+            async def get(self, path: str, **kwargs: Any) -> Any:
+                document = await inner.get(path, **kwargs)
+                if path == "/devices":
+                    header = gateway_engine.as_object(document).get("header")
+                    times.append(gateway_engine.as_object(header).get("timestamp"))
+                return document
+
+        reader: Any = Reader()
         places = async_places(self.hass, entry_id)
         backup = await gateway_engine.read_gateway(
             reader, radio=False, progress=lambda _: None, places=places
         )
         backup["eurid"] = coordinator.eag_id
-        return backup, places
+        time = times[0] if times and isinstance(times[0], str) else None
+        return backup, places, time
+
+    def masked[T](self, value: T) -> T:
+        """Hide the IDs of all gateways that are set up in what is shown or logged."""
+        ids: list[object] = []
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            ids.append(entry.data.get(CONF_EAG_ID))
+            coordinator = getattr(
+                getattr(entry, "runtime_data", None), "coordinator", None
+            )
+            if isinstance(coordinator, OpusGreenNetCoordinator):
+                ids += [
+                    coordinator.eag_id,
+                    coordinator.gateway_info.get("serialNumber"),
+                ]
+        text = mask_gateway_identifiers(json.dumps(value, ensure_ascii=False), *ids)
+        shown: T = json.loads(text)
+        return shown
 
     async def async_store_automatic(
         self,
@@ -955,6 +987,8 @@ class BackupManager:
             )
             for old in await self.automatic.async_tidy_up(entry_id):
                 say(tr("Old automatic backup removed: {name}", name=old))
+                # A check of it must not be written any more.
+                self._gateway_check = None
             return result
 
         self._start("gateway_create", work)
