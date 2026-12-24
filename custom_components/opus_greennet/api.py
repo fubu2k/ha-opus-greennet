@@ -25,7 +25,6 @@ import asyncio
 import base64
 import codecs
 import hashlib
-import heapq
 import itertools
 import logging
 import re
@@ -34,6 +33,7 @@ import ssl
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, field
+from enum import IntEnum
 from math import ceil, isfinite
 from time import monotonic
 from typing import Final
@@ -537,15 +537,26 @@ class _LineFramingRefused(Exception):
     """The gateway refused the line-framing parameters before any document."""
 
 
+class RadioHold(IntEnum):
+    """What has to wait although the radio is free."""
+
+    NONE = 0
+    # Everything that can occupy the radio for up to 45 seconds.
+    LONG_REQUESTS = 1
+    # Everything but commands, which take a moment only.
+    ALL_BUT_COMMANDS = 2
+
+
 class PriorityLock:
     """An asyncio lock whose waiters are woken by priority, then FIFO."""
 
     def __init__(self) -> None:
         """Create an unlocked lock without waiters."""
         self._locked = False
-        self._waiters: list[tuple[int, int, asyncio.Future[None]]] = []
+        # Priority, running number, long request, future.
+        self._waiters: list[tuple[int, int, bool, asyncio.Future[None]]] = []
         self._counter = itertools.count()
-        self._commands_only = False
+        self._hold = RadioHold.NONE
 
     @property
     def queue_depth(self) -> int:
@@ -556,18 +567,25 @@ class PriorityLock:
         """Return whether the lock is currently held."""
         return self._locked
 
-    async def acquire(self, priority: int = PRIORITY_COMMAND) -> None:
-        """Acquire the lock, queueing by priority while it is held."""
-        # While only commands pass, an unlocked lock may have waiters: they
-        # are all held back.
-        if not self._locked and (
-            priority == PRIORITY_COMMAND if self._commands_only else not self._waiters
-        ):
+    def _held_back(self, priority: int, long: bool) -> bool:
+        if self._hold is RadioHold.ALL_BUT_COMMANDS:
+            return long or priority != PRIORITY_COMMAND
+        return long and self._hold is RadioHold.LONG_REQUESTS
+
+    async def acquire(
+        self, priority: int = PRIORITY_COMMAND, *, long: bool = False
+    ) -> None:
+        """Acquire the lock, queueing by priority while it is held.
+
+        ``long`` marks a request that can occupy the radio for many seconds.
+        """
+        # Waiters of an unlocked lock are all held back.
+        if not self._locked and not self._held_back(priority, long):
             self._locked = True
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        entry = (priority, next(self._counter), future)
-        heapq.heappush(self._waiters, entry)
+        entry = (priority, next(self._counter), long, future)
+        self._waiters.append(entry)
         try:
             await future
         except BaseException:
@@ -578,24 +596,24 @@ class PriorityLock:
                 # ``release`` may already have dropped the cancelled entry
                 # before this task resumed; then there is nothing to remove.
                 self._waiters.remove(entry)
-                heapq.heapify(self._waiters)
             raise
 
-    def set_commands_only(self, active: bool) -> None:
-        """Hold back everything but commands, or let the held-back waiters go."""
-        self._commands_only = active
-        if not active and not self._locked:
+    def set_hold(self, hold: RadioHold) -> None:
+        """Hold back some requests, and let those go that need not wait now."""
+        self._hold = hold
+        if not self._locked:
             self.release()
 
     def release(self) -> None:
-        """Hand the lock to the highest-priority waiter, if any."""
-        while self._waiters:
-            if self._commands_only and self._waiters[0][0] != PRIORITY_COMMAND:
-                break
-            _, _, future = heapq.heappop(self._waiters)
-            if not future.done():
+        """Hand the lock to the highest-priority waiter that may go, if any."""
+        for entry in sorted(self._waiters, key=lambda waiter: waiter[:2]):
+            priority, _, long, future = entry
+            if future.done():
+                self._waiters.remove(entry)
+            elif not self._held_back(priority, long):
+                self._waiters.remove(entry)
                 # Ownership transfers directly. The lock is usually still held,
-                # but not when a hold on everything but commands ends.
+                # but not when a hold ends.
                 self._locked = True
                 future.set_result(None)
                 return

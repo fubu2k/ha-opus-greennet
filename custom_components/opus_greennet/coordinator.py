@@ -25,6 +25,7 @@ Lifecycle:
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import math
 import random
@@ -68,6 +69,7 @@ from .api import (
     OpusTimeoutError,
     OpusTokenExpiredError,
     PriorityLock,
+    RadioHold,
     gateway_uptime_value,
     response_status,
 )
@@ -303,6 +305,10 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
             )
     return text
 
+
+# Requests that occupy the radio for a moment only. The others talk to the
+# device itself (ReCom) or change the gateway's device list.
+SHORT_REQUEST_KINDS: Final = frozenset({"command", "status_query"})
 
 # A request the gateway rejected: the general message and the messages of the
 # documented error codes. Every one of them is handled as a rejection.
@@ -585,6 +591,16 @@ class CoverRun:
         } == {0, 100}
 
 
+def certainly_refused(err: HomeAssistantError) -> bool:
+    """Return whether the gateway refused the request without sending it."""
+    cause = err.__cause__
+    return isinstance(cause, OpusAuthError) or (
+        isinstance(cause, OpusResponseError)
+        and cause.status is not None
+        and 400 <= cause.status < 500
+    )
+
+
 def output_value(functions: Sequence[WireFunction]) -> str | None:
     """Return the on/off state or percentage a command sets, if any."""
     return next(
@@ -688,6 +704,8 @@ class OpusGreenNetCoordinator:
         # One radio request in flight at a time, dispatched by priority.
         # Number and value of the last command sent, by device and channel.
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
+        # Never reused, also not after a refused command.
+        self._command_numbers = itertools.count(1)
         self._radio_queue = PriorityLock()
         # What was sent over the radio and how the gateway answered, for the
         # diagnostics download only. Never read to decide anything.
@@ -2649,7 +2667,7 @@ class OpusGreenNetCoordinator:
         generation = self._request_generation(device_id)
         self._check_request_valid(device_id, generation)
         queued_at = monotonic()
-        await self._radio_queue.acquire(priority)
+        await self._radio_queue.acquire(priority, long=kind not in SHORT_REQUEST_KINDS)
         try:
             waited = monotonic() - queued_at
             if waited > 1.0:
@@ -2736,6 +2754,7 @@ class OpusGreenNetCoordinator:
         revisions: dict[tuple[int, str], int] = {}
         started_movements: dict[int, CoverMovement] = {}
         sent_at: list[float] = []
+        previous_commands: dict[int, tuple[int, str | None]] = {}
         body = {"state": {"functions": list(functions)}}
         _LOGGER.debug("Sending command to OPUS device %s: %s", device_id, body)
 
@@ -2752,9 +2771,11 @@ class OpusGreenNetCoordinator:
                 # Recorded before the answer: a command without one may have
                 # reached the device.
                 for channel_id in fields_by_channel:
-                    number, _ = self.last_command(device_id, channel_id)
+                    previous_commands[channel_id] = self.last_command(
+                        device_id, channel_id
+                    )
                     self._last_commands[device_id, channel_id] = (
-                        number + 1,
+                        next(self._command_numbers),
                         output_value(functions),
                     )
             if is_query:
@@ -2795,6 +2816,11 @@ class OpusGreenNetCoordinator:
                     before_send=snapshot_feedback,
                 )
             except HomeAssistantError as err:
+                if certainly_refused(err):
+                    # The device never got it. The radio slot was held since
+                    # the entry was made, so no newer one can be lost.
+                    for channel_id, previous in previous_commands.items():
+                        self._last_commands[device_id, channel_id] = previous
                 if err.translation_key in REQUEST_REJECTED_KEYS and device is not None:
                     device.last_command_error = (
                         err.translation_placeholders or {}
@@ -2908,20 +2934,19 @@ class OpusGreenNetCoordinator:
             functions = self._dim_functions(device_id, level, transition=False)
         return self._with_channel_if_needed(device_id, functions, channel)
 
-    def set_radio_commands_only(self, active: bool) -> None:
-        """Hold back queries and settings reads for a moment.
+    def set_radio_hold(self, hold: RadioHold) -> None:
+        """Hold back requests that would delay a command that must follow soon.
 
-        A settings read can occupy the radio for 45 seconds; a command that
-        must follow another one in time would wait for it.
+        A settings read or write can occupy the radio for 45 seconds.
         """
-        self._radio_queue.set_commands_only(active)
+        self._radio_queue.set_hold(hold)
 
     def feedback_revision(self, device_id: str, channel: int, field: str) -> int:
         """Return a counter that changes with every device report of a field."""
         return self._feedback_revisions.get((device_id, channel, field), 0)
 
     def last_command(self, device_id: str, channel: int) -> tuple[int, str | None]:
-        """Return a running number and the output value of the last command sent."""
+        """Return the rising number and the output value of the last command sent."""
         return self._last_commands.get((device_id, channel), (0, None))
 
     async def async_turn_on(

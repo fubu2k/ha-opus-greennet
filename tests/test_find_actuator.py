@@ -15,8 +15,8 @@ from unittest.mock import patch
 import pytest
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -928,39 +928,178 @@ async def test_closing_during_a_short_outage_waits_for_the_gateway(
     assert not _issues(hass)
 
 
-async def test_other_requests_pass_during_a_long_pause(
+async def test_queries_but_no_reads_pass_during_a_long_pause(
     entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
 ) -> None:
-    """One silent actuator must not hold up the rest for a minute."""
+    """A silent actuator holds up no status queries; a read would delay it."""
     coordinator = entry.runtime_data.coordinator
     order: list[str] = []
-    reads: list[asyncio.Task[Any]] = []
+    tasks: list[asyncio.Task[Any]] = []
     simulate = gateway.on_request
 
     async def record(method: str, path: str, body: Any) -> None:
         if path.endswith("/configuration"):
             order.append("read")
         elif method == "PUT":
-            order.append(body["state"]["functions"][-1]["value"])
+            value = body["state"]["functions"][-1]["value"]
+            order.append(value if SWITCH in path else f"dimmer {value}")
         await simulate(method, path, body)
 
-    async def read(number: int) -> None:
+    async def others(number: int) -> None:
         if number == 0:
-            reads.append(
-                asyncio.create_task(coordinator.async_get_device_configuration(DIMMER))
+            tasks.extend(
+                asyncio.create_task(request)
+                for request in (
+                    coordinator.async_get_device_configuration(DIMMER),
+                    coordinator.async_query_device_status(DIMMER),
+                )
             )
 
     gateway.on_request = record
-    actuators.on_command = read
+    actuators.on_command = others
     actuators.lost = {1, 2}
     with (
         patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 0.02, 0.5)),
         patch.object(find_actuator, "LONG_PAUSE_SECONDS", 0.5),
     ):
         result = await _finder(entry).async_find(Output(SWITCH, 0))
-    await asyncio.wait_for(reads[0], 5)
+    await asyncio.wait_for(asyncio.gather(*tasks), 5)
     assert result is FindResult.FOUND
-    assert order == ["status", "off", "on", "status", "on", "status", "read", "on"]
+    assert order == [
+        "status",
+        "off",
+        "on",
+        "status",
+        "on",
+        "status",
+        "dimmer status",
+        "on",
+        "read",
+    ]
+
+
+async def test_a_confirmation_while_waiting_for_the_radio_ends_the_restoring(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """Then somebody uses the wall button: that must not be undone."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.reports_commands = False
+
+    async def first(number: int) -> None:
+        if number == 1:
+            actuators.answers_queries = False
+
+    actuators.on_command = first
+    queue = coordinator._radio_queue
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 0.3)):
+        caller = asyncio.create_task(_finder(entry).async_find(Output(SWITCH, 0)))
+        await wait_until(lambda: len(actuators.sent) == 4)
+        await queue.acquire()
+        await wait_until(lambda: queue.queue_depth > 0)
+        await actuators._report(SWITCH, 0)
+        await wait_until(lambda: coordinator.devices[SWITCH].channels[0].is_on is True)
+        actuators.level[SWITCH, 0] = False
+        await actuators._report(SWITCH, 0)
+        await wait_until(lambda: coordinator.devices[SWITCH].channels[0].is_on is False)
+        queue.release()
+        await caller
+    assert actuators.commands == ["off", "on"]
+
+
+async def test_a_refused_later_command_does_not_end_the_restoring(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+    path = f"/devices/{DIMMER}/state"
+    actuators.lost = {1, 2}
+    users: list[asyncio.Task[Any]] = []
+
+    async def refused() -> None:
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_turn_on(DIMMER, brightness=80)
+        gateway.status.pop(path)
+
+    async def user(number: int) -> None:
+        if number == 1:
+            users.append(asyncio.create_task(refused()))
+        elif number == 2:
+            gateway.status[path] = 400
+
+    actuators.on_command = user
+    result = await _finder(entry).async_find(Output(DIMMER, 0))
+    await users[0]
+    assert result is FindResult.FOUND
+    assert actuators.commands == ["0", "37", "80", "37"]
+
+
+async def test_an_older_command_that_was_sent_late_is_overwritten(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The first attempt never got the radio, an automation's command did."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.level[DIMMER, 0] = 0
+    tasks: list[asyncio.Task[Any]] = []
+
+    async def react(number: int) -> None:
+        if number == 0:
+            tasks.extend(
+                asyncio.create_task(request)
+                for request in (
+                    coordinator.async_turn_off(SWITCH),
+                    coordinator.async_turn_on(DIMMER, brightness=30),
+                )
+            )
+        elif number == 1:
+            # The other actuator occupies the radio longer than an attempt waits.
+            await asyncio.sleep(0.4)
+
+    actuators.on_command = react
+    with patch.object(find_actuator, "REQUEST_SECONDS", 0.2):
+        result = await _finder(entry).async_find(Output(DIMMER, 0))
+    await asyncio.gather(*tasks)
+    assert result is FindResult.FOUND
+    assert actuators.level[DIMMER, 0] == 0
+    assert actuators.commands[1:] == ["off", "30", "0"]
+
+
+async def test_a_command_after_a_refused_attempt_counts(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """The refused restoring command must not hide the user's later one."""
+    coordinator = entry.runtime_data.coordinator
+    path = f"/devices/{DIMMER}/state"
+    loop = asyncio.get_running_loop()
+    users: list[asyncio.Task[Any]] = []
+
+    def user() -> None:
+        gateway.status.pop(path)
+        users.append(loop.create_task(coordinator.async_turn_on(DIMMER, brightness=80)))
+
+    async def refuse(number: int) -> None:
+        if number == 0:
+            queue = coordinator._radio_queue
+            release = queue.release
+            releases = 0
+
+            def after_the_attempt() -> None:
+                # First the switching over ends, then the refused attempt.
+                nonlocal releases
+                releases += queue.locked()
+                if releases == 1:
+                    gateway.status[path] = 400
+                else:
+                    queue.release = release  # type: ignore[method-assign]
+                    loop.call_soon(user)
+                release()
+
+            queue.release = after_the_attempt  # type: ignore[method-assign]
+
+    actuators.lost = {1}
+    actuators.on_command = refuse
+    result = await _finder(entry).async_find(Output(DIMMER, 0))
+    await asyncio.gather(*users)
+    assert result is FindResult.SUPERSEDED
+    assert actuators.level[DIMMER, 0] == 80
 
 
 async def test_a_command_while_switched_over_is_overwritten(

@@ -900,10 +900,9 @@ actuator was switched over.
   up to three times within about a minute, until the actuator confirms the state. If it
   does not, a notice under *Settings → System → Repairs* names the actuator and
   the state it had.
-  Until you dismiss it, this actuator cannot be searched again. Settings reads
-  and status queries wait during the search and the first two attempts to
-  restore the state, so they do not delay the way back; between later attempts
-  they can pass.
+  Until you dismiss it, this actuator cannot be searched again. Settings
+  reads and writes wait until the search is over and status queries during its
+  first seconds, so they do not delay the way back.
 - **Limits.** A power failure or crash of Home Assistant within these two seconds
   leaves the actuator switched over. A command from elsewhere within these
   seconds is overwritten by the restored state. If restoring has to be repeated,
