@@ -781,16 +781,20 @@ async def backup_dashboards(
     everything: bool,
     warnings: list[str],
     always: set[str] | None = None,
+    unread: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Save the dashboards that show at least one of the given entities.
 
     Dashboards named in always are kept whatever they show (the compare uses
-    it for the dashboards of the saved backup).
+    it for the dashboards of the saved backup). What cannot be read is added to
+    unread, so that it does not count as deleted.
     """
+    unread = set() if unread is None else unread
     try:
         listed = await client.ws("lovelace/dashboards/list")
     except HAError as err:
         warnings.append(tr("Dashboards cannot be read: {err}", err=err))
+        unread.add("dashboard")
         return []
     candidates: list[dict[str, Any]] = list(listed)
     if all(dash["url_path"] != OVERVIEW for dash in listed):
@@ -807,6 +811,7 @@ async def backup_dashboards(
                 warnings.append(
                     tr("{label}: cannot be read ({err})", label=label, err=err)
                 )
+                unread.add(f"dashboard|{dash['url_path'] or OVERVIEW}")
             # Otherwise not saved yet: the generated default view.
             continue
         refs, _ = referenced_tokens(config)
@@ -1477,6 +1482,7 @@ async def build_backup(
         args.everything,
         [] if "dashboards" in skipped else warnings,
         getattr(args, "keep_dashboards", None),
+        unread,
     )
 
     # Pull in what the included items need (backward closure).

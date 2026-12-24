@@ -9,6 +9,9 @@ const PREFIX = "opus_greennet/config_backup";
 const VIEW_URL = "/api/opus_greennet/config_backup";
 const PAGE_URL = "/opus-backup";
 const TITLE = "Opus GreenNet Bridge";
+// The view with the changes between two backups has a file and an address of its own.
+const HISTORY = "history";
+const HISTORY_URL = new URL(`opus-backup-history.js${new URL(import.meta.url).search}`, import.meta.url);
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
 const RETRIES = 40;
@@ -205,6 +208,8 @@ const GERMAN = {
   "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.":
     "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
+  "What changed": "Was sich geändert hat",
+  "Loading …": "Wird geladen …",
   "Upload": "Hochladen",
   "Uploaded {when}": "Hochgeladen {when}",
   "Your backups will appear here.": "Hier erscheinen deine Sicherungen.",
@@ -555,6 +560,7 @@ class OpusBackupPanel extends HTMLElement {
     this._closeBackup();
     this._selected = id;
     this._message = null;
+    if (id === HISTORY) this._loadHistory();
     if (this._info) this._loadContents();
     this._render();
     window.scrollTo(0, 0);
@@ -583,6 +589,9 @@ class OpusBackupPanel extends HTMLElement {
     this._back = this._iconButton("mdi:arrow-left", t("Back"), () => this._go());
     this._heading = el("div", { className: "title" }, TITLE);
     this._main = el("main");
+    // Its fields are labelled in the language of the page.
+    this._history = null;
+    if (this._selected === HISTORY) this._loadHistory();
     this._dialog = el("dialog");
     // Nothing typed into a dialog outlives it.
     this._dialog.addEventListener("close", () => this._dialog.replaceChildren());
@@ -981,12 +990,23 @@ class OpusBackupPanel extends HTMLElement {
     this._wasMissing = [];
     this._opening = null;
     this._comparing = null;
+    this._history?.close();
     // The log belongs to its job, not to the backup.
     [...this._unfolded].filter((key) => !key.startsWith("log-")).forEach((key) => this._unfolded.delete(key));
     if (this._openField) {
       this._openField.value = "";
       this._search.value = "";
     }
+  }
+
+  _loadHistory() {
+    if (this._history) return;
+    this._run(async () => {
+      const { GERMAN: texts, HistoryView } = await import(HISTORY_URL);
+      Object.assign(GERMAN, texts);
+      this._history ??= new HistoryView(this, { el, t, inText, made, version });
+      this._render();
+    });
   }
 
   _loadContents() {
@@ -1122,10 +1142,13 @@ class OpusBackupPanel extends HTMLElement {
     const backup = this._info && this._selected ? this._backup : null;
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
-    this._heading.textContent = !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
+      else if (this._selected === HISTORY) {
+        parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted" }, t("Loading …"))]));
+      }
       else if (!backup) {
         parts.push(this._note("warn", t("This backup no longer exists.")),
           el("div", {}, this._button(t("To the overview"), () => this._go(), { primary: true })));
@@ -1217,8 +1240,10 @@ class OpusBackupPanel extends HTMLElement {
   _list() {
     const { backups } = this._info;
     const shown = this._showAll ? backups : backups.slice(0, LIST_LENGTH);
+    const comparable = ["ha", "gateway"].some((kind) => backups.filter((b) => b.kind === kind && !b.error).length > 1);
     return el("section", { className: "card stack" },
-      el("div", { className: "head" }, el("h2", { style: "flex: 1" }, t("Backups")),
+      el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Backups")),
+        comparable && this._button(t("What changed"), () => this._go(HISTORY), { name: "mdi:history" }),
         this._button(t("Upload"), () => this._file.click(), { disabled: this._busy, name: "mdi:upload" })),
       backups.length ? el("div", { className: "list" }, ...shown.map((backup) => this._item(backup)))
         : el("p", { className: "muted" }, t("Your backups will appear here.")),
