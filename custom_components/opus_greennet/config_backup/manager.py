@@ -144,6 +144,8 @@ class _GatewayReader:
         self, hass: HomeAssistant, coordinator: OpusGreenNetCoordinator
     ) -> None:
         self._hass = hass
+        # What the gateway takes for the present time, from the device list.
+        self.gateway_time: str | None = None
         self._coordinator = coordinator
         self._outages = coordinator.outages
 
@@ -156,8 +158,11 @@ class _GatewayReader:
         try:
             if len(parts) == 3 and (read := RADIO_PATHS.get(parts[2])) is not None:
                 return await read(self._coordinator, parts[1])
-            return await self._coordinator.client.async_get(
-                path + (f"?{query}" if query else ""), timeout=timeout
+            return self._noted(
+                path + (f"?{query}" if query else ""),
+                await self._coordinator.client.async_get(
+                    path + (f"?{query}" if query else ""), timeout=timeout
+                ),
             )
         except Exception as err:
             self._raise_if_unloaded()
@@ -167,6 +172,14 @@ class _GatewayReader:
             if left_unanswered(err):
                 raise gateway_engine.GatewayNoAnswerError(text) from err
             raise gateway_engine.GatewayError(text) from err
+
+    def _noted(self, path: str, document: Any) -> Any:
+        """Keep the gateway's time from the header of the device list."""
+        if path == "/devices":
+            header = gateway_engine.as_object(document).get("header")
+            time = gateway_engine.as_object(header).get("timestamp")
+            self.gateway_time = time if isinstance(time, str) else None
+        return document
 
     async def _offline(self, err: Exception) -> bool:
         """Tell a gateway that is gone from a device that did not answer."""
@@ -933,6 +946,7 @@ class BackupManager:
                     result["backup_id"],
                     backup,
                     places,
+                    reader.gateway_time,
                     incomplete=lacks_common_parts(backup),
                 )
             return result
@@ -976,8 +990,11 @@ class BackupManager:
 
     async def async_read_stored(
         self, entry_id: str
-    ) -> tuple[dict[str, Any], gateway_engine.Places]:
-        """Read what the gateway has stored, without any radio request."""
+    ) -> tuple[dict[str, Any], gateway_engine.Places, str | None]:
+        """Read what the gateway has stored, without any radio request.
+
+        The last value is what the gateway takes for the present time.
+        """
         coordinator = self._coordinator(entry_id)
         reader: Any = _GatewayReader(self.hass, coordinator)
         places = async_places(self.hass, entry_id)
@@ -985,7 +1002,11 @@ class BackupManager:
             reader, radio=False, progress=lambda _: None, places=places
         )
         backup["eurid"] = coordinator.eag_id
-        return backup, places
+        return backup, places, reader.gateway_time
+
+    def masked[T](self, value: T) -> T:
+        """Hide the IDs of all gateways that are set up in what is shown or logged."""
+        return _masked(value, self._gateway_mask())
 
     async def async_store_automatic(
         self,
@@ -1013,6 +1034,8 @@ class BackupManager:
             )
             for old in await self.automatic.async_tidy_up(entry_id):
                 say(tr("Old automatic backup removed: {name}", name=old))
+                # A check of it must not be written any more.
+                self._gateway_check = None
             return result
 
         self._start("gateway_create", work)
