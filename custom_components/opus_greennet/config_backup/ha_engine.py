@@ -268,13 +268,32 @@ def area_names(backup: dict[str, Any]) -> dict[str, str]:
 def device_title(device: dict[str, Any], areas: dict[str, str]) -> str:
     """Name a saved device with its room."""
     name = device.get("name_by_user") or device.get("name") or device.get("id") or "?"
-    area = areas.get(device.get("area_id") or "")
+    area_id = device.get("area_id")
+    area = areas.get(area_id) if isinstance(area_id, str) else None
     return f"{name} ({area})" if area else str(name)
 
 
 def _short_id(prefix: Any) -> str:
     """Return the end of a gateway ID: the whole one is the factory password."""
     return f"…{str(prefix)[-4:]}" if prefix else "?"
+
+
+# As versions before 1.2 named an entry; now only four characters are left.
+GENERATED_TITLE_RE = re.compile(
+    r"Opus GreenNet \(([0-9A-F]{8}|[0-9A-F]{4})\)", re.IGNORECASE
+)
+
+
+def gateway_ids(backup: dict[str, Any]) -> set[str]:
+    """Return the IDs of the saved gateways, to keep them off the page."""
+    found = set()
+    for gateway in backup.get("gateways") or []:
+        for part in GENERATED_TITLE_RE.findall(str(gateway.get("title"))):
+            if len(part) > 4:
+                found.add(part)
+        if isinstance(prefix := gateway.get("prefix"), str) and prefix:
+            found.add(prefix)
+    return found
 
 
 def custom_title(gateway: dict[str, Any]) -> str | None:
@@ -289,6 +308,8 @@ def custom_title(gateway: dict[str, Any]) -> str | None:
     if not title:
         return None
     if prefix and (prefix in title or f"({prefix[-4:]})" in title):
+        return None
+    if not prefix and GENERATED_TITLE_RE.fullmatch(str(title)):
         return None
     return str(title)
 
@@ -2542,6 +2563,7 @@ class Restorer:
         await self.restore_gateway_settings(gateways, match)
 
         areas = area_names(self.backup)
+        areas_now = area_names({"areas": self.snap.areas})
         missing_devices = 0
         for saved in self.backup["devices"]:
             owner = match.owners.get(saved["id"])
@@ -2570,10 +2592,7 @@ class Restorer:
             self.replace_id(
                 saved,
                 target,
-                (
-                    saved.get("name_by_user") or saved.get("name"),
-                    target.get("name_by_user") or target.get("name"),
-                ),
+                (device_title(saved, areas), device_title(target, areas_now)),
             )
             changes: dict[str, Any] = {}
             area = self.wanted_area(saved, target)
@@ -4797,7 +4816,7 @@ class Comparison:
             if device["id"] not in seen:
                 self.add(
                     tr("Devices"),
-                    f"+ {device.get('name_by_user') or device.get('name')}",
+                    f"+ {device_title(device, self._new_area)}",
                 )
 
     def _diff_entities(self) -> None:
