@@ -117,6 +117,7 @@ def fast() -> Iterator[None]:
         find_actuator,
         BLINK_SECONDS=0.05,
         OUTAGE_SECONDS=0.0,
+        OUTAGE_RETRY_SECONDS=0.02,
         PAUSE_SECONDS=0.0,
         REPORT_SECONDS=0.15,
         RESTORE_DELAYS=(0.0, 0.02, 0.02),
@@ -844,6 +845,106 @@ async def test_a_long_outage_uses_up_no_attempts(
     assert actuators.level[SWITCH, 0] is True
     assert actuators.commands == ["off", "on"]
     assert not _issues(hass)
+
+
+async def test_an_outage_nobody_noticed_uses_up_no_attempts(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The gateway lost power: connections fail, the stream is still silent."""
+    coordinator = entry.runtime_data.coordinator
+    put = coordinator.client.async_put
+    failures = 0
+
+    async def broken(path: str, body: Any, **kwargs: Any) -> Any:
+        nonlocal failures
+        if actuators.commands and failures < 6:
+            failures += 1
+            error = OpusConnectionError("no route")
+            error.not_sent = True
+            raise error
+        return await put(path, body, **kwargs)
+
+    with (
+        patch.object(coordinator.client, "async_put", broken),
+        patch.object(find_actuator, "OUTAGE_SECONDS", 5.0),
+    ):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    assert failures == 6
+    assert result is not FindResult.NOT_RESTORED
+    assert actuators.level[SWITCH, 0] is True
+
+
+async def test_an_outage_holds_up_no_other_request(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """A settings read that waits for the radio fails when the gateway is lost."""
+    coordinator = entry.runtime_data.coordinator
+    loop = hass.loop
+    ended: list[float] = []
+
+    async def read() -> None:
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_get_device_configuration(DIMMER)
+        ended.append(loop.time())
+
+    tasks: list[asyncio.Task[None]] = []
+    back_at = 0.0
+
+    async def outage(number: int) -> None:
+        nonlocal back_at
+        if number == 0:
+            tasks.append(asyncio.create_task(read()))
+            back_at = loop.time() + 0.6
+            loop.call_later(0.02, coordinator._set_gateway_available, False)
+            loop.call_at(back_at, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    await tasks[0]
+    assert ended[0] < back_at - 0.2
+    assert result is not FindResult.NOT_RESTORED
+    assert actuators.level[SWITCH, 0] is True
+
+
+async def test_a_dimmer_set_by_hand_during_an_outage_is_left_alone(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+
+    def by_hand() -> None:
+        actuators.level[DIMMER, 0] = 80
+
+    async def outage(number: int) -> None:
+        if number == 0:
+            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.2, by_hand)
+            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
+        result = await _finder(entry).async_find(Output(DIMMER, 0))
+    assert result is FindResult.CHANGED
+    assert actuators.commands == ["0"]
+    assert actuators.level[DIMMER, 0] == 80
+    assert not _issues(hass)
+
+
+async def test_a_dimmer_still_off_after_an_outage_is_restored(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+
+    async def outage(number: int) -> None:
+        if number == 0:
+            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
+        await _finder(entry).async_find(Output(DIMMER, 0))
+    assert actuators.commands == ["0", "37"]
+    assert actuators.level[DIMMER, 0] == 37
 
 
 async def test_an_outage_without_end_is_reported(

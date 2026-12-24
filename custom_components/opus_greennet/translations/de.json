@@ -186,6 +186,7 @@
         "find_refused": "Das Gateway hat den Befehl abgelehnt. Es wurde nichts geschaltet.",
         "find_unconfirmed": "Der Aktor hat das Umschalten nicht bestätigt, vielleicht hat er nicht reagiert. Sein vorheriger Zustand ist bestätigt.",
         "find_superseded": "Home Assistant hat diesem Aktor einen anderen Befehl geschickt, während die Suche den vorherigen Zustand wiederherstellen wollte. Dieser Befehl gilt, darum wurde der vorherige Zustand nicht weiter wiederhergestellt.",
+        "find_changed": "Das Gateway war eine Weile nicht erreichbar. In der Zeit hat jemand den Aktor auf eine andere Helligkeit gestellt. Das bleibt so, der vorherige Zustand wurde nicht wiederhergestellt.",
         "find_notice_open": "Zu diesem Aktor gibt es noch einen offenen Hinweis unter Reparaturen, weil eine frühere Suche den vorherigen Zustand nicht bestätigt bekam. Prüfe den Aktor und schließe zuerst den Hinweis. Es wurde nichts geschaltet."
       },
       "abort": {

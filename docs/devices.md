@@ -902,7 +902,8 @@ actuator was switched over.
   the state it had.
   Until you dismiss it, this actuator cannot be searched again. While the
   gateway is not reachable, no attempt is used up: the search waits up to five
-  minutes for it. Settings
+  minutes for it. After such a wait a dimmer that was on is asked first; if
+  somebody set another brightness meanwhile, it is left like that. Settings
   reads and writes wait until the search is over and status queries during its
   first seconds, so they do not delay the way back.
 - **Limits.** A power failure or crash of Home Assistant within these two seconds
