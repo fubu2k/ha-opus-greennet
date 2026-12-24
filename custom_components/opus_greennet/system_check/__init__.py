@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import probatio as vol
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -23,7 +23,7 @@ from ..api import OpusApiError
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
 from ..protocol import metadata_text
-from ..wire import JsonObject
+from ..wire import JsonObject, sendable
 from .checks import (
     DeviceCheck,
     Status,
@@ -89,24 +89,22 @@ async def _handle_check(
         DOMAIN, include_ignore=False, include_disabled=False
     )
     gateways = [await _async_check_gateway(hass, entry) for entry in entries]
-    connection.send_result(msg["id"], {"gateways": gateways})
+    connection.send_result(msg["id"], sendable({"gateways": gateways}))
 
 
 async def _async_check_gateway(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> dict[str, object]:
-    """Check one gateway; ``devices`` is None when it could not be asked.
+    """Check one gateway.
 
-    ``starting`` tells the page to ask again soon: after a restart of Home
-    Assistant the gateways follow later than the page.
+    ``devices`` is None when it could not be asked, and ``reason`` says why.
     """
     result: dict[str, object] = {
         "entry_id": entry.entry_id,
         "title": entry.title,
         "checked_at": None,
         "devices": None,
-        "starting": entry.state
-        in (ConfigEntryState.NOT_LOADED, ConfigEntryState.SETUP_IN_PROGRESS),
+        "reason": _why_not_asked(hass, entry),
     }
     if entry.state is not ConfigEntryState.LOADED:
         return result
@@ -119,12 +117,26 @@ async def _async_check_gateway(
         document = await coordinator.async_read_device_list(discover=False)
     except OpusApiError as err:
         _LOGGER.debug("System check: no device list: %s", err)
+        result["reason"] = _why_not_asked(hass, entry)
+        return result
+    if coordinator.unloaded:
+        result["reason"] = "starting"
         return result
     listed = listed_devices(document)
-    if coordinator.unloaded or (not listed and expected):
+    if not listed and expected - coordinator.deleted_device_ids:
         # A gateway that is just starting is no proof that all devices are gone.
+        result["reason"] = "empty"
         return result
 
+    own_ids = gateway_addresses(
+        coordinator.eag_id, coordinator.gateway_info.get("baseId")
+    )
+    other_gateways = _other_gateways(hass)
+    # The ID of a gateway is its first password and never goes to the page.
+    for device_id in listed.keys() | expected:
+        if device_id.upper() in own_ids | other_gateways:
+            listed.pop(device_id, None)
+            expected.discard(device_id)
     # The answer can be older than a deletion that was reported in the meantime.
     for device_id in coordinator.deleted_device_ids & coordinator.devices.keys():
         listed.pop(device_id, None)
@@ -133,13 +145,10 @@ async def _async_check_gateway(
         coordinator.devices.keys() | coordinator.deleted_device_ids
     )
     now = gateway_time(document) or dt_util.utcnow()
-    other_gateways = _other_gateways(hass)
     facts = gateway_facts(
         listed,
         now=now,
-        own_ids=gateway_addresses(
-            coordinator.eag_id, coordinator.gateway_info.get("baseId")
-        ),
+        own_ids=own_ids,
         other_gateways=other_gateways,
         deleted_ids=coordinator.deleted_device_ids | missing,
     )
@@ -161,8 +170,6 @@ async def _async_check_gateway(
         # What was known when the check began was just deleted in Home Assistant.
         if coordinator.get_device(device_id) is None
         and device_id not in expected
-        # The ID of a gateway is its first password and never goes to the page.
-        and device_id.upper() not in facts.own_ids | other_gateways
         and data.get("operable") is not False
     ]
     devices.sort(
@@ -171,9 +178,25 @@ async def _async_check_gateway(
             device["name"].casefold(),
         )
     )
+    result["reason"] = None
     result["checked_at"] = now.isoformat()
     result["devices"] = devices
     return result
+
+
+def _why_not_asked(hass: HomeAssistant, entry: OpusGreenNetConfigEntry) -> str:
+    """Return why a gateway gives no result; the page has a text for each."""
+    if any(entry.async_get_active_flows(hass, {SOURCE_REAUTH})):
+        return "login"
+    if entry.state in (
+        ConfigEntryState.NOT_LOADED,
+        ConfigEntryState.SETUP_IN_PROGRESS,
+    ):
+        # After a restart of Home Assistant the gateways follow later than the page.
+        return "starting"
+    if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
+        return "unavailable"
+    return "setup_failed"
 
 
 def _other_gateways(hass: HomeAssistant) -> set[str]:

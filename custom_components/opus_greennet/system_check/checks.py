@@ -55,6 +55,7 @@ NOTICE_SENSORS: Final = frozenset(
 )
 # Rated by the signal strength itself.
 RECEPTION_SENSOR: Final = "radio_signal_weak"
+ERROR_CODE_SENSOR: Final = "error_code"
 
 
 class Status(StrEnum):
@@ -277,7 +278,9 @@ def _check_gateway_link(
         return None
     # Some devices have no such table and always list it empty. An empty one
     # counts only where a device of the same type does name the gateway.
-    if not outbound and _type(data) not in facts.reporting_types:
+    # Without a product ID the type is not known.
+    kind = _type(data)
+    if not outbound and (not kind[0] or kind not in facts.reporting_types):
         return None
     return [Finding("gateway_link_missing", Status.PROBLEM)]
 
@@ -353,6 +356,11 @@ def _reported_faults(device: EnOceanDevice) -> list[Finding] | None:
         and sensor.key != RECEPTION_SENSOR
         and sensor.applies_to(device)
         and (value := sensor.value_fn(device)) is not None
+        # This one says "no fault" even when nothing was ever reported.
+        and (
+            sensor.key != ERROR_CODE_SENSOR
+            or any(channel.error_code is not None for channel in channels)
+        )
     }
     if not (batteries or mechanics or sensors):
         return None
