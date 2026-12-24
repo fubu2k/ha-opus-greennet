@@ -152,7 +152,7 @@
         },
         "confirm": {
           "title": "Switch {name}?",
-          "description": "**{name}** is switched over for about two seconds and then back.\n\n- Check first what is connected. A freezer, a server or a machine may not tolerate being switched off or on briefly.\n- Automations can react to the switching.\n- If the actuator does not report its current state, nothing is switched."
+          "description": "**{name}** is switched over for about two seconds and then back.\n\n- Check first what is connected. An alarm siren would sound. A freezer, a server or a machine may not tolerate being switched off or on briefly.\n- Automations can react to the switching.\n- If the actuator does not report its current state, nothing is switched."
         },
         "done": {
           "title": "Actuator switched",
@@ -165,7 +165,7 @@
         },
         "exclude": {
           "title": "Exclude actuators",
-          "description": "Excluded actuators are never switched by the search, for example because a freezer or a server is connected. Everything else keeps working as before.",
+          "description": "Excluded actuators are never switched by the search. Exclude every actuator that must not be switched even for a moment, for example one with an alarm siren, a freezer or a server. Everything else keeps working as before.",
           "data": {
             "excluded": "Excluded actuators"
           },
@@ -185,6 +185,7 @@
         "find_not_sent": "The radio is busy with another request. Nothing was switched. Try again in a moment.",
         "find_refused": "The gateway refused the command. Nothing was switched.",
         "find_unconfirmed": "The actuator did not confirm the switching, so it may not have reacted. Its previous state is confirmed.",
+        "find_superseded": "Home Assistant sent this actuator another command while the search was restoring its previous state. That command counts, so the previous state was not restored any further.",
         "find_notice_open": "A notice under Repairs is still open for this actuator, because an earlier search could not confirm its previous state. Check the actuator and dismiss the notice first. Nothing was switched."
       },
       "abort": {

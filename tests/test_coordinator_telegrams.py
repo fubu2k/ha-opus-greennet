@@ -734,6 +734,7 @@ async def test_status_query_payload(commands) -> None:
         "DEV1",
         [{"key": "query", "value": "status"}],
         background=False,
+        urgent=False,
         still_needed=None,
     )
 

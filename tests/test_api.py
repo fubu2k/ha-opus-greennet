@@ -295,6 +295,25 @@ async def test_priority_lock_cancel_before_a_release_hands_over_to_the_next() ->
     assert not lock.locked()
 
 
+async def test_priority_lock_is_held_by_a_waiter_released_from_a_hold() -> None:
+    """Ending the hold while the lock is free must not let two through."""
+    lock = PriorityLock()
+    lock.set_commands_only(True)
+    held_back = asyncio.create_task(lock.acquire(PRIORITY_QUERY))
+    await asyncio.sleep(0)
+    assert not held_back.done()
+    lock.set_commands_only(False)
+    await held_back
+    assert lock.locked()
+    second = asyncio.create_task(lock.acquire())
+    await asyncio.sleep(0)
+    assert not second.done()
+    lock.release()
+    await second
+    lock.release()
+    assert not lock.locked()
+
+
 # ── HTTP ───────────────────────────────────────────────────────────────────
 
 

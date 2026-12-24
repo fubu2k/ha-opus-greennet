@@ -913,15 +913,22 @@ way; remove the integration entry instead.
 actuator belongs to a name: it is switched over for about two seconds and then
 back. Only administrators can open the dialog, and it asks before every
 switching and names the actuator, because a connected device may not tolerate
-being switched off or on briefly. It was tested with a simulated gateway only,
-**not on hardware**.
+being switched off or on briefly. **Tested on hardware** (firmware 1.21.30) with a
+one-channel switch, one output of a two-channel switch and a dimmer, also with
+the dialog closed, the connection cut and Home Assistant stopped while the
+actuator was switched over.
 
 - **What can be chosen.** Switches, sockets and dimmers with a D2-01 profile,
   each channel on its own. Not offered are blinds, heating (including the pilot
   wire controller D2-01-0C), the gateway profiles A5-38-08 and A5-38-09, and
   locked actuators: local control reported as off, or listed as read-only by
-  the gateway. *Exclude actuators* in the same dialog keeps single outputs out
-  of the search; this changes nothing else.
+  the gateway.
+- **Excluding actuators.** *Exclude actuators* in the same dialog keeps single
+  outputs out of the search; this changes nothing else. Do this before the first
+  search for everything that must not be switched even for a moment. Example: an
+  actuator with an alarm siren is an ordinary switch for the integration, so it is
+  listed like any other, and a search would sound the siren. A freezer, a server
+  or a machine are further examples.
 - **The state before.** The actuator is asked for its state first. If it does
   not answer within a few seconds, nothing is switched, even if Home Assistant
   shows a state: that state could be outdated. Nothing is switched either if
@@ -934,12 +941,14 @@ being switched off or on briefly. It was tested with a simulated gateway only,
   does not, a notice under *Settings → System → Repairs* names the actuator and
   the state it had.
   Until you dismiss it, this actuator cannot be searched again. Settings reads
-  and status queries wait while the actuator is switched over, so they do not
-  delay the way back.
+  and status queries wait until the state is restored, so they do not delay the
+  way back.
 - **Limits.** A power failure or crash of Home Assistant within these two seconds
   leaves the actuator switched over. A command from elsewhere within these
-  seconds is overwritten by the restored state. A switch with a timer starts its
-  time again when it is switched back on.
+  seconds is overwritten by the restored state. If restoring has to be repeated,
+  a later command from Home Assistant ends it; one from a wall button or another
+  system cannot be told apart from a lost telegram and is overwritten. A switch
+  with a timer starts its time again when it is switched back on.
 - **Radio.** One search at a time per gateway, and a pause of five seconds after
   each. A search normally sends three telegrams: status query, over, back.
 - **Automations** see the switching like any other and can react to it.
