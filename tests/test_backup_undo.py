@@ -538,6 +538,35 @@ async def test_travel_times_of_blinds_come_back_and_can_be_undone(home: _Home) -
     assert times() is None
 
 
+async def test_an_undo_keeps_travel_times_that_were_set_later(home: _Home) -> None:  # noqa: F811
+    """Also after the gateway was added again, which gives it another entry."""
+    manager, key = home.hass.config_entries, "cover_travel_times"
+
+    def store(times: dict[str, Any]) -> None:
+        (entry,) = manager.async_entries("opus_greennet")
+        manager.async_update_entry(entry, options={**entry.options, key: times})
+
+    def times() -> Any:
+        (entry,) = manager.async_entries("opus_greennet")
+        return entry.options.get(key)
+
+    new, later = "0000AA07", "0000AA08"
+    store({DEVICE: {"0": 21.5}, new: {"0": 5}})
+    backup_id = await home.backup()
+    store({DEVICE: {"0": 30}})
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    assert times() == {DEVICE: {"0": 21.5}, new: {"0": 5}}
+    store({**times(), later: {"0": 7}})
+    await home.restore(undo_id, overwrite=True)
+    assert times() == {DEVICE: {"0": 30}, later: {"0": 7}}
+
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    await home.swap_gateway()
+    store({later: {"0": 8}})
+    await home.restore(undo_id, overwrite=True)
+    assert times() == {DEVICE: {"0": 30}, later: {"0": 8}}
+
+
 async def test_travel_times_are_only_kept_for_a_gateway(home: _Home) -> None:  # noqa: F811
     """Not for an entry that is gone or that belongs to something else."""
     other = ConfigEntry(

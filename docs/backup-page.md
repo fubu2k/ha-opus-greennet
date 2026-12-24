@@ -79,7 +79,9 @@ security check.
 
 Without **Overwrite what exists**, whatever is still there keeps its content, and the
 check names what differs. Entities and devices are the exception: their names,
-entity IDs, areas, labels and aliases are always set back. Their other settings,
+entity IDs, areas, labels and aliases are always set back. If an automation, script,
+scene or dashboard that stays as it is still names an entity ID that moves this way,
+the check lists it, because the ID can stand for another entity then. Their other settings,
 such as icon, device class, category, hidden or disabled, are set back only if the
 entity, device or gateway was added again since the backup. The same goes for the
 title and the options of the gateway, and for the travel times of blinds that were
@@ -100,6 +102,9 @@ Write access to device settings is never switched on or off by a restore.
   created. A helper that did not get all its options and an area that did not get its
   floor are named by the check, and **Overwrite what exists** sets them. After a power
   cut, an automation with `initial_state: true` that was off can be on until then.
+  An interrupted restore can leave `initial_state: false` in an automation that was
+  off. The next one takes it out, also without **Overwrite what exists**, and the
+  check names it: if you set it yourself, set it again afterwards.
 - What only looks like a saved item is not taken for it. If there is a helper with the
   same title and other options, or another area was given the saved name, the check
   leaves it to you.
