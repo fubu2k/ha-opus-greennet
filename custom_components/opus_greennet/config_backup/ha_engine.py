@@ -1647,15 +1647,15 @@ async def build_backup(
             if "unknown_command" not in str(err):
                 # Not just switched off.
                 failed.add(f"blueprints {kind}")
-            if "configs" not in skipped and "unknown_command" not in str(err):
-                unread.add(f"blueprint|{kind}")
-                warnings.append(
-                    tr(
-                        "The list of {kind} blueprints cannot be read: {err}",
-                        kind=kind,
-                        err=err,
+                if "configs" not in skipped:
+                    unread.add(f"blueprint|{kind}")
+                    warnings.append(
+                        tr(
+                            "The list of {kind} blueprints cannot be read: {err}",
+                            kind=kind,
+                            err=err,
+                        )
                     )
-                )
         take_all = args.everything and "configs" not in skipped
         wanted = sorted(set(available) if take_all else used | (kept & set(available)))
         for path in wanted:
