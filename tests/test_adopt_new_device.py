@@ -90,7 +90,7 @@ async def test_found_device_is_offered_under_repairs(
 
 @pytest.mark.parametrize(
     ("version", "extra"),
-    [("OPUS-GW 1.21.30", {"deviceId": "NEW"}), ("2.1.0", {})],
+    [("OPUS-GW 1.21.30", {"deviceId": "NEW"}), ("2.1.0", {}), ("OPUS-GW", {})],
 )
 async def test_confirmed_adoption_sends_operable_and_name_once(
     hass: HomeAssistant, gateway: FakeGateway, version: str, extra: dict[str, str]

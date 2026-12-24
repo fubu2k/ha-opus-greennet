@@ -93,6 +93,8 @@ class HomePlace(TypedDict):
 
     name: str | None
     area_id: str | None
+    # "No room" was chosen; without it a missing area keeps the present one.
+    no_area: NotRequired[bool]
 
 
 class SetupRecord(TypedDict):
@@ -126,6 +128,10 @@ def rate(dbm: int | None, answered: int, asked: int) -> str:
     if dbm is None:
         return "unknown"
     return "good" if dbm > SIGNAL_GOOD_DBM else "fair"
+
+
+def _now() -> str:
+    return dt_util.utcnow().isoformat(timespec="seconds")
 
 
 def _dbm(value: Any) -> int | None:
@@ -197,7 +203,7 @@ class DeviceSetup:
     async def _async_done(self, entry_id: str, key: str, step: str) -> None:
         record = (await self._async_load()).get(entry_id, {}).get(key)
         if record is not None:
-            record["done"][step] = dt_util.utcnow().isoformat(timespec="seconds")
+            record["done"][step] = _now()
             await self._async_save()
 
     # -- what the page shows ---------------------------------------------------
@@ -250,10 +256,10 @@ class DeviceSetup:
             "others": sorted(others, key=lambda d: d["name"].casefold()),
             "setups": [
                 self._shown_record(
-                    entry_id,
                     key,
                     record,
                     self._shown(key, present[key], devices.get(key), places)
+                    | {"waiting": present[key].get("operable") is False}
                     if key in present
                     else None,
                 )
@@ -304,14 +310,24 @@ class DeviceSetup:
             "in_home": key in places,
         }
 
-    @staticmethod
     def _shown_record(
-        entry_id: str, key: str, record: SetupRecord, shown: dict[str, Any] | None
+        self, key: str, record: SetupRecord, shown: dict[str, Any] | None
     ) -> dict[str, Any]:
+        # What was typed in, until Home Assistant has the device.
+        home: dict[str, Any] = {}
+        if "home" in record:
+            area = ar.async_get(self.hass).async_get_area(
+                record["home"]["area_id"] or ""
+            )
+            home = {
+                "name": record["home"]["name"] or key,
+                "area": area.name if area else None,
+            }
         return {
             "id": key,
             "name": key,
             **(shown or {}),
+            **home,
             "missing": shown is None,
             "started": record["started"],
             "done": [step for step in STEPS if step in record["done"]],
@@ -348,6 +364,10 @@ class DeviceSetup:
             await coordinator.async_set_learn_mode(active)
         except HomeAssistantError as err:
             raise JobError(await async_error_text(self.hass, coordinator, err)) from err
+        else:
+            if not active and (cancel := self._learn_end.pop(entry_id, None)):
+                # Learn mode that is started elsewhere now is not ours to end.
+                cancel()
         finally:
             if active:
                 # Also if the answer is lost: the gateway may have started it.
@@ -392,6 +412,7 @@ class DeviceSetup:
         name: str | None = None,
         area_id: str | None = None,
         new_area: str | None = None,
+        no_area: bool = False,
     ) -> str | None:
         """Take over a device the user has chosen, or name one that is there.
 
@@ -438,7 +459,7 @@ class DeviceSetup:
                     )
                 )
             note = None
-            named = gateway_name is not None
+            named = sure = gateway_name is not None
             if wanted is not None and (waiting or wanted != before):
                 self._require_writes(entry_id)
                 self._manager.raise_if_busy()
@@ -447,8 +468,12 @@ class DeviceSetup:
                 note, arrived = await self._async_send_name(
                     coordinator, str(device["deviceId"]), key, wanted, waiting
                 )
-                named = named and arrived
+                sure = arrived is True
+                named = named and arrived is not False
             await self._async_begin(entry_id, key, str(device["deviceId"]))
+            if entry_id in self._known:
+                # From now on it is no stranger, also once it is finished.
+                self._known[entry_id].add(key)
             record = await self._async_record(entry_id, key)
             if named:
                 if new_area:
@@ -456,8 +481,14 @@ class DeviceSetup:
                     area = areas.async_get_area_by_name(new_area)
                     area_id = (area or areas.async_create(new_area)).id
                 # Its entities may still be on their way to Home Assistant.
-                record["home"] = {"name": name or gateway_name, "area_id": area_id}
-                await self._async_done(entry_id, key, "name")
+                record["home"] = {
+                    "name": name or gateway_name,
+                    "area_id": area_id,
+                    "no_area": no_area and not area_id,
+                }
+                if sure:
+                    record["done"]["name"] = _now()
+                await self._async_save()
             await self._async_places(entry_id)
         return note
 
@@ -476,10 +507,11 @@ class DeviceSetup:
         key: str,
         wanted: str,
         waiting: bool,
-    ) -> tuple[str | None, bool]:
+    ) -> tuple[str | None, bool | None]:
         """Send once, then look at what the gateway made of it.
 
-        Returns a note for the user, and whether the device has the name or will.
+        Returns a note for the user, and whether the device has the name or will;
+        None if that is unknown.
         """
         error: str | None = None
         try:
@@ -493,7 +525,15 @@ class DeviceSetup:
         device: dict[str, Any] = {}
         for pause in (0, LOOK_AGAIN_SECONDS):
             await asyncio.sleep(pause)
-            device = (await self._async_present(coordinator)).get(key, {})
+            try:
+                device = (await self._async_present(coordinator)).get(key, {})
+            except JobError:
+                # It was sent, so the device must not be forgotten.
+                return tr(
+                    "The gateway stopped answering after the request. Whether it "
+                    "took it over is unknown. Wait a moment, then look at this "
+                    "step again."
+                ), None
             operable = bool(device) and device.get("operable") is not False
             named = name_text(device.get("friendlyId")) == wanted
             if operable and named:
@@ -531,13 +571,13 @@ class DeviceSetup:
 
     @callback
     def _device_added(self, event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
-        if event.data["action"] != "create" or not self._data:
+        if event.data["action"] != "create":
             return
-        entry = dr.async_get(self.hass).async_get(event.data["device_id"])
-        for entry_id, records in self._data.items():
-            if any("home" in record for record in records.values()) and (
-                entry is not None and entry_id in entry.config_entries
-            ):
+        device = dr.async_get(self.hass).async_get(event.data["device_id"])
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            entry_id = entry.entry_id
+            # The file is read for it: the name can be from before a restart.
+            if device is not None and entry_id in device.config_entries:
                 self.hass.async_create_task(
                     self._async_places(entry_id), f"{DOMAIN} name of a new device"
                 )
@@ -565,6 +605,8 @@ class DeviceSetup:
                 name_by_user=name if name != found.name else None,
                 area_id=area_id
                 if area_id and areas.async_get_area(area_id)
+                else None
+                if home.get("no_area")
                 else found.area_id,
             )
             if record.get("finished"):
@@ -729,6 +771,12 @@ class DeviceSetup:
             if result["outcome"] != "incomplete":
                 await self._async_done(entry_id, key, "backup")
         elif job["kind"] in ("copy_check", "copy_restore"):
+            if key in await self._manager.open_copies.async_get(entry_id):
+                # Also something that was sent earlier and never arrived.
+                record = (await self._async_load()).get(entry_id, {}).get(key)
+                if record and record["done"].pop("settings", None):
+                    await self._async_save()
+                return
             devices = result["devices"]
             left = ["errors", "open", "manual"]
             if job["kind"] == "copy_check":

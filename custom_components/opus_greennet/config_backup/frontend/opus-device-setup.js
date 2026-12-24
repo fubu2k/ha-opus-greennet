@@ -69,6 +69,9 @@ export const GERMAN = {
   "Take over, name later": "Übernehmen, Name später",
   "Not my device": "Nicht mein Gerät",
   "Taking over ends learn mode.": "Mit dem Übernehmen endet der Lernmodus.",
+  "The gateway has not taken over this device completely yet. That can take about a minute, this page goes on by itself.":
+    "Das Gateway hat dieses Gerät noch nicht ganz übernommen. Das kann etwa eine Minute dauern, die Seite macht dann von selbst weiter.",
+  "Take over again": "Noch einmal übernehmen",
   "Save name": "Name speichern",
   "Give the device a name.": "Gib dem Gerät einen Namen.",
   "Give the new room a name.": "Gib dem neuen Raum einen Namen.",
@@ -216,7 +219,7 @@ export class DeviceSetupView {
     if (!this._shown || !this._state) return;
     const device = this._current;
     if (this._state.learning === null && !this._state.found.some((entry) => !entry.eep)
-      && !(device?.actuator && !device.readable)) return;
+      && !device?.waiting && !(device?.actuator && !device.readable)) return;
     this._timer = setTimeout(() => this._load(), POLL_MS);
   }
 
@@ -251,6 +254,8 @@ export class DeviceSetupView {
     this._complaint = null;
     const news = !this._state || this._failed || again || still(this._state) !== still(state);
     this._state = state;
+    // Finished here or on another page: only its name can still be given.
+    if (this._device && this._step !== "name" && !state.setups.some((device) => device.id === this._device)) this._leave();
     this._failed = false;
     // Rendering would close a list that is open right now.
     if (news && this._shown) this._page._render();
@@ -362,6 +367,9 @@ export class DeviceSetupView {
         el("p", { className: "muted" }, [this._kind(device), this._id(device), device.area].filter(Boolean).join(" · "))),
       page._button(t("Overview"), () => { this._leave(); this._goTo(null); this._load(); }, { plain: true })),
       page._steps([t("Learn in"), ...STEPS.map((step) => t(TITLES[step]))], now),
+      this._step !== "name" && device.waiting && el("div", { className: "stack" },
+        page._note("info", t("The gateway has not taken over this device completely yet. That can take about a minute, this page goes on by itself.")),
+        el("div", {}, page._button(t("Take over again"), () => this._goTo("name"), { disabled: this._acting }))),
       ...body.filter(Boolean))];
   }
 
@@ -467,15 +475,18 @@ export class DeviceSetupView {
   _fields(device) {
     const { el, t } = this._kit;
     if (this._form?.id === device.id) return this._form;
-    const known = device.waiting ? "" : device.name === device.id ? "" : device.name;
-    const form = { id: device.id, own: !device.waiting && Boolean(device.gateway_name) };
+    const stranger = device.waiting && !device.started;
+    const known = stranger || device.name === device.id ? "" : device.name;
+    // The ID stands in where no name was given yet.
+    const named = !device.waiting && device.gateway_name && device.gateway_name.toUpperCase() !== device.id ? device.gateway_name : "";
+    const form = { id: device.id, own: Boolean(named) };
     const labelled = (text, field, hint) => el("label", { className: "tight" }, el("span", { className: "muted" }, text), field, hint);
     form.name = el("input", { type: "text", value: known, maxLength: 100, autocomplete: "off", placeholder: t("for example “Socket kitchen”"),
       oninput: () => {
         if (!form.own) form.gateway.value = gatewayName(form.name.value);
         form.check();
       } });
-    form.gateway = el("input", { type: "text", value: device.waiting ? "" : device.gateway_name || "", maxLength: 60, autocomplete: "off",
+    form.gateway = el("input", { type: "text", value: named || gatewayName(known), maxLength: 60, autocomplete: "off",
       spellcheck: false, oninput: () => { form.own = Boolean(form.gateway.value); form.check(); } });
     form.hint = el("span", { className: "muted", role: "status" });
     form.check = () => {
@@ -524,7 +535,7 @@ export class DeviceSetupView {
         : "Letters without accents, digits, “-” and “_”. Each name only once.", form.gateway);
       if (form.area.value === NEW_ROOM && !room) return complain("Give the new room a name.", form.room);
       return take({ name, gateway_name: form.gateway.value,
-        ...(form.area.value === NEW_ROOM ? { new_area: room } : form.area.value && { area_id: form.area.value.slice(5) }) });
+        ...(form.area.value === NEW_ROOM ? { new_area: room } : { area_id: form.area.value.slice(5) || null }) });
     };
     const locked = this._busy || !this._writes;
     return [
@@ -554,6 +565,7 @@ export class DeviceSetupView {
       return [page._note("info", t("This device has no settings that can be written here.")), this._foot(device)];
     }
     if (!device.readable) {
+      if (device.waiting) return [this._foot(device)];
       return [page._note("info", t("The gateway is still reading in this device. That takes about a minute, this page goes on by itself.")),
         el("div", { className: "progress" }), this._foot(device)];
     }

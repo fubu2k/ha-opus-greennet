@@ -378,7 +378,120 @@ async def test_the_gateway_takes_its_time_or_keeps_the_name(
     assert await _done(wizard) == []
 
 
+async def test_a_device_that_was_taken_over_is_no_stranger(
+    gateway: FakeGateway, wizard: Wizard
+) -> None:
+    """Finished, it is not listed as one the gateway took over by itself."""
+    helper, entry_id = wizard
+    await helper.async_learn(entry_id, active=True)
+    _find(gateway, NEW)
+    await helper.async_take(entry_id, NEW, gateway_name="Neu")
+    # Learn mode has ended, so nobody has to look after it any more.
+    assert helper._learn_end == {}
+    await helper.async_finish(entry_id, NEW)
+    state = await helper.async_state(entry_id)
+    assert state["found"] == [] and NEW in {d["id"] for d in state["others"]}
+
+
+async def test_name_and_room_survive_a_restart(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    wizard: Wizard,
+    setup: Setup,  # noqa: F811
+) -> None:
+    """The device comes after it, and nobody opens the page."""
+    helper, entry_id = wizard
+    device = _find(gateway, NEW)
+    gateway.responses[f"/devices/{NEW}"] = {"header": {"httpStatus": 200}}
+    await helper.async_take(entry_id, NEW, gateway_name="Neu", name="Neue Lampe")
+    (shown,) = (await helper.async_state(entry_id))["setups"]
+    assert shown["waiting"] and shown["name"] == "Neue Lampe"
+    # Taking it over again is possible while it waits.
+    await helper.async_take(entry_id, NEW, gateway_name="Neu", name="Lampe")
+    assert len(gateway.requests_to("POST", f"/devices/{NEW}")) == 2
+
+    helper._device_added = lambda event: None  # type: ignore[method-assign]
+    helper._data = {}
+    DeviceSetup(hass, setup[0])
+    device.update(operable=True, friendlyId="Neu")
+    await gateway.push(gateway.devices_document())
+    await wait_until(
+        lambda: (d := _device(hass, entry_id, NEW)) and d.name_by_user == "Lampe"
+    )
+
+
+async def test_no_room_takes_the_room_away(
+    hass: HomeAssistant, gateway: FakeGateway, wizard: Wizard
+) -> None:
+    helper, entry_id = wizard
+    await helper.async_take(entry_id, FIRST, gateway_name="Eins", new_area="Bad")
+    assert _device(hass, entry_id, FIRST).area_id is not None
+    await helper.async_take(entry_id, FIRST, gateway_name="Eins")
+    assert _device(hass, entry_id, FIRST).area_id is not None
+    await helper.async_take(entry_id, FIRST, gateway_name="Eins", no_area=True)
+    assert _device(hass, entry_id, FIRST).area_id is None
+    assert _writes(gateway) == []
+
+
+async def test_a_gateway_that_falls_silent_after_the_request(
+    hass: HomeAssistant, gateway: FakeGateway, wizard: Wizard
+) -> None:
+    """Name and room are kept, and the step stays open."""
+    helper, entry_id = wizard
+    _find(gateway, NEW)
+
+    async def silent(method: str, path: str, body: Any) -> None:
+        if method == "POST":
+            gateway.status["/devices"] = 500
+
+    gateway.on_request = silent
+    note = await helper.async_take(entry_id, NEW, gateway_name="Neu", name="Lampe")
+    assert note is not None and "unknown" in note
+    del gateway.status["/devices"]
+    gateway.on_request = None
+    await gateway.push(gateway.devices_document())
+    await wait_until(
+        lambda: (d := _device(hass, entry_id, NEW)) and d.name_by_user == "Lampe"
+    )
+    assert await _done(wizard) == []
+
+
 # -- settings ------------------------------------------------------------------
+
+
+async def test_what_is_still_open_keeps_the_step_open(
+    gateway: FakeGateway,
+    wizard: Wizard,
+    setup: Setup,  # noqa: F811
+) -> None:
+    """Another value that arrives does not hide what never did."""
+    helper, entry_id = wizard
+    jobs, _ = setup
+    await _taken(gateway, wizard)
+    await helper.async_settings(entry_id, NEW)
+    check_id = await helper.async_check(entry_id, NEW, parameters={"timer": 120})
+    await _result(jobs)
+    await helper.async_write(entry_id, NEW, check_id)
+    await _result(jobs)
+    assert await _done(wizard) == ["name", "settings"]
+    (shown,) = (await helper.async_state(entry_id))["setups"]
+    await jobs.open_copies.async_add(
+        entry_id,
+        {
+            NEW: {
+                "label": "Neu",
+                "type": shown["type"],
+                "eep": "D2-01-01",
+                "parameters": {"timerLong": 60.0},
+                "units": {},
+            }
+        },
+    )
+    check_id = await helper.async_check(entry_id, NEW, parameters={"timer": 180})
+    await _result(jobs)
+    await helper.async_write(entry_id, NEW, check_id)
+    await _result(jobs)
+    assert await _done(wizard) == ["name"]
 
 
 async def test_a_template_is_checked_and_written(
