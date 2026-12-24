@@ -55,6 +55,7 @@ async def test_one_page_with_all_tabs(
         ("backup", "Backup", "Sicherung"),
         ("system-check", "System check", "Anlagen-Check"),
         ("links", "Links", "Verknüpfungen"),
+        ("blind-times", "Travel times", "Fahrzeiten"),
     ]
 
     # Setting up once more changes nothing.

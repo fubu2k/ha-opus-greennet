@@ -195,6 +195,10 @@ entities:
 
 ### Measure the real travel time of a blind
 
+The easiest way is the tab [Travel times](blind-times.md) of the page in the
+sidebar, which raises a stored time that is too short before it measures. The
+script below is for those who want to do it without that page.
+
 The stored *Vertical movement time* should equal the time the blind really
 needs (see the calibration tip in [Troubleshooting](troubleshooting.md)). The
 sensors cannot show it, so measure it by hand: the script starts a full run,
