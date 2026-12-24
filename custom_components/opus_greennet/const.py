@@ -47,6 +47,13 @@ def markdown_text(value: object) -> str:
     return _MARKDOWN.sub(r"\\\1", log_text(value))
 
 
+def markdown_placeholders(**texts: str) -> dict[str, str]:
+    """Return each text as it is for the title, and escaped for the description."""
+    return texts | {
+        f"{key}_markdown": markdown_text(value) for key, value in texts.items()
+    }
+
+
 DEFAULT_PORT: Final = 8080
 DEFAULT_USERNAME: Final = "admin"
 
