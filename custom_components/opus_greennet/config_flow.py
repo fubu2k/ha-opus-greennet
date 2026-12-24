@@ -5,7 +5,6 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
@@ -844,6 +843,8 @@ class FindActuatorSubentryFlow(ConfigSubentryFlow):
     """
 
     _output: Output
+    # The outputs the list of exclusions showed.
+    _offered: frozenset[str] = frozenset()
 
     def _finder(self) -> ActuatorFinder | None:
         entry = self._get_entry()
@@ -932,8 +933,8 @@ class FindActuatorSubentryFlow(ConfigSubentryFlow):
         outputs = finder.outputs()
         if user_input is not None:
             entry = self._get_entry()
-            # An excluded actuator the gateway does not list right now stays so.
-            kept = finder.excluded.difference(outputs)
+            # An excluded actuator the form did not show stays excluded.
+            kept = finder.excluded.difference(self._offered)
             self.hass.config_entries.async_update_entry(
                 entry,
                 options={
@@ -942,6 +943,7 @@ class FindActuatorSubentryFlow(ConfigSubentryFlow):
                 },
             )
             return self.async_abort(reason="exclusions_saved")
+        self._offered = frozenset(outputs)
         return self.async_show_form(
             step_id="exclude",
             data_schema=vol.Schema(
@@ -958,14 +960,10 @@ class FindActuatorSubentryFlow(ConfigSubentryFlow):
 def _output_selector(
     finder: ActuatorFinder, outputs: Mapping[str, Output], *, multiple: bool = False
 ) -> SelectSelector:
-    """List outputs by name; the device ID tells equal names apart."""
+    """List outputs by name."""
     names = {key: finder.name(output) for key, output in outputs.items()}
-    counts = Counter(names.values())
     options = [
-        SelectOptionDict(
-            value=key,
-            label=name if counts[name] == 1 else f"{name} [{outputs[key].device_id}]",
-        )
+        SelectOptionDict(value=key, label=name)
         for key, name in sorted(names.items(), key=lambda item: item[1].casefold())
     ]
     return SelectSelector(

@@ -85,6 +85,7 @@ class FindResult(StrEnum):
     EXCLUDED = "find_excluded"
     BUSY = "find_busy"
     UNAVAILABLE = "find_unavailable"
+    NOTICE_OPEN = "find_notice_open"
     STATE_UNKNOWN = "find_state_unknown"
     STATE_CHANGED = "find_state_changed"
     NOT_SENT = "find_not_sent"
@@ -123,18 +124,14 @@ def supports_finding(device: EnOceanDevice) -> bool:
     )
 
 
-def _is_locked(device: EnOceanDevice, channel: int) -> bool:
+def _is_locked(device: EnOceanDevice) -> bool:
     """Return whether the actuator is locked, at the gateway or on site.
 
-    Local control is reported per device; a two-channel actuator may report it
-    on either channel.
+    Local control is a setting of the whole device; an actuator with two
+    channels may report it with either of them.
     """
-    if device.read_only:
-        return True
-    return any(
-        state.local_control is False
-        for channel_id, state in device.channels.items()
-        if channel_id in (0, channel)
+    return device.read_only or any(
+        channel.local_control is False for channel in device.channels.values()
     )
 
 
@@ -182,6 +179,8 @@ class ActuatorFinder:
         self._task: asyncio.Task[FindResult] | None = None
         self._ready_at = 0.0
         self._closing = asyncio.Event()
+        # Wakes the run (only one at a time) for a report or the shutdown.
+        self._updated = asyncio.Event()
 
     # ── selection ─────────────────────────────────────────────────────────
 
@@ -215,7 +214,20 @@ class ActuatorFinder:
         }
 
     def name(self, output: Output) -> str:
-        """Return the name Home Assistant shows, with channel and room."""
+        """Return the name Home Assistant shows, with channel and room.
+
+        The device ID is added where another output has the same name: the
+        confirmation has to say which one will be switched.
+        """
+        name = self._plain_name(output)
+        if any(
+            other != output and self._plain_name(other) == name
+            for other in self.outputs().values()
+        ):
+            return f"{name} [{output.device_id}, {output.channel}]"
+        return name
+
+    def _plain_name(self, output: Output) -> str:
         base = f"{self._coordinator.eag_id}_{output.device_id}"
         device = self._coordinator.get_device(output.device_id)
         name = (device.friendly_id if device else "") or output.device_id
@@ -254,7 +266,7 @@ class ActuatorFinder:
             return FindResult.UNSUPPORTED
         if output.key in self.excluded:
             return FindResult.EXCLUDED
-        if _is_locked(device, output.channel):
+        if _is_locked(device):
             return FindResult.LOCKED
         return None
 
@@ -269,6 +281,10 @@ class ActuatorFinder:
             return obstacle
         if self._closing.is_set() or not self._coordinator.available:
             return FindResult.UNAVAILABLE
+        if self._notice_open(output):
+            # The actuator may still be switched over. Another search would
+            # take that for the state to restore.
+            return FindResult.NOTICE_OPEN
         if (
             self._task is not None and not self._task.done()
         ) or monotonic() < self._ready_at:
@@ -285,6 +301,7 @@ class ActuatorFinder:
     async def async_shutdown(self) -> None:
         """Accept no more searches and let a running one switch back now."""
         self._closing.set()
+        self._updated.set()
         task = self._task
         if task is None or task.done():
             return
@@ -334,6 +351,9 @@ class ActuatorFinder:
                 and self._obstacle(output) is None
                 and self._level(output) == before
             )
+            if sent:
+                # Nothing but commands may delay the way back.
+                self._coordinator.set_radio_commands_only(True)
             return sent
 
         field = KEY_DIMMER if device.is_dimmable else KEY_SWITCH
@@ -355,7 +375,7 @@ class ActuatorFinder:
             except TimeoutError:
                 if not sent:
                     return FindResult.NOT_SENT
-            await self._async_pause(BLINK_SECONDS)
+            await self._async_wait_for(output, self._closing.is_set, BLINK_SECONDS)
             # A dimmer may stop at its own upper limit: only on or off counts.
             level = self._level(output)
             confirmed = (
@@ -365,6 +385,7 @@ class ActuatorFinder:
             )
             restored = await self._async_restore(output, field, switch_back, before)
         finally:
+            self._coordinator.set_radio_commands_only(False)
             if sent and not restored:
                 self._report_not_restored(output, name, before)
         if not restored:
@@ -388,15 +409,20 @@ class ActuatorFinder:
         before: Level,
     ) -> bool:
         """Restore the previous state until the actuator confirms it."""
+        # Taken once: a late report between two attempts counts as well.
+        revision = self._revision(output, field)
+
+        def confirmed() -> bool:
+            return self._revision(output, field) != revision and _same_level(
+                self._level(output), before
+            )
+
         for delay in RESTORE_DELAYS:
-            await self._async_pause(delay)
-            revision = self._revision(output, field)
-
-            def confirmed(revision: int = revision) -> bool:
-                return self._revision(output, field) != revision and _same_level(
-                    self._level(output), before
-                )
-
+            await self._async_wait_for(
+                output, lambda: self._closing.is_set() or confirmed(), delay
+            )
+            if confirmed():
+                return True
             try:
                 async with asyncio.timeout(REQUEST_SECONDS):
                     await self._coordinator.async_send_command(
@@ -405,7 +431,9 @@ class ActuatorFinder:
             except HomeAssistantError, TimeoutError:
                 if not self._coordinator.available:
                     continue
-            if await self._async_wait_for(output, confirmed):
+            finally:
+                self._coordinator.set_radio_commands_only(False)
+            if await self._async_wait_for(output, confirmed, REPORT_SECONDS):
                 return True
             # The report may have been lost: ask once before sending again.
             level = await self._async_read(output)
@@ -434,7 +462,9 @@ class ActuatorFinder:
         except TimeoutError:
             return FindResult.NOT_SENT
         if not await self._async_wait_for(
-            output, lambda: self._revision(output, field) != revision
+            output,
+            lambda: self._revision(output, field) != revision,
+            REPORT_SECONDS,
         ):
             return FindResult.STATE_UNKNOWN
         level = self._level(output)
@@ -455,21 +485,11 @@ class ActuatorFinder:
             return None
         return channel.brightness if device.is_dimmable else channel.is_on
 
-    async def _async_pause(self, seconds: float) -> None:
-        """Wait, but not while the entry is being unloaded."""
-        if seconds <= 0:
-            return
-        try:
-            async with asyncio.timeout(seconds):
-                await self._closing.wait()
-        except TimeoutError:
-            return
-
     async def _async_wait_for(
-        self, output: Output, condition: Callable[[], bool]
+        self, output: Output, condition: Callable[[], bool], seconds: float
     ) -> bool:
-        """Wait a moment for a report that fulfils the condition."""
-        updated = asyncio.Event()
+        """Wait until a report of the device or the shutdown fulfils the condition."""
+        updated = self._updated
 
         @callback
         def _on_update(_device: EnOceanDevice) -> None:
@@ -482,7 +502,7 @@ class ActuatorFinder:
             _on_update,
         )
         try:
-            async with asyncio.timeout(REPORT_SECONDS):
+            async with asyncio.timeout(seconds):
                 while not condition():
                     updated.clear()
                     await updated.wait()
@@ -491,6 +511,13 @@ class ActuatorFinder:
         finally:
             disconnect()
         return True
+
+    def _issue_id(self, output: Output) -> str:
+        return f"{ISSUE_NOT_RESTORED}_{self._entry.entry_id}_{output.key}"
+
+    def _notice_open(self, output: Output) -> bool:
+        issue = ir.async_get(self._hass).async_get_issue(DOMAIN, self._issue_id(output))
+        return issue is not None and issue.dismissed_version is None
 
     @callback
     def _report_not_restored(self, output: Output, name: str, before: Level) -> None:
@@ -509,7 +536,7 @@ class ActuatorFinder:
         ir.async_create_issue(
             self._hass,
             DOMAIN,
-            f"{ISSUE_NOT_RESTORED}_{self._entry.entry_id}_{output.key}",
+            self._issue_id(output),
             data={ISSUE_DATA_CONFIG_ENTRY_ID: self._entry.entry_id},
             is_fixable=True,
             # Stopping Home Assistant can be the reason, so it survives a start.

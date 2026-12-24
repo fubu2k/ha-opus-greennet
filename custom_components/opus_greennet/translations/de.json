@@ -184,7 +184,8 @@
         "find_state_changed": "Der Aktor wurde gerade anderweitig bedient. Es wurde nichts geschaltet. Versuche es noch einmal.",
         "find_not_sent": "Der Funk ist noch mit einer anderen Anfrage beschäftigt. Es wurde nichts geschaltet. Versuche es gleich noch einmal.",
         "find_refused": "Das Gateway hat den Befehl abgelehnt. Es wurde nichts geschaltet.",
-        "find_unconfirmed": "Der Aktor hat das Umschalten nicht bestätigt, vielleicht hat er nicht reagiert. Sein vorheriger Zustand ist bestätigt."
+        "find_unconfirmed": "Der Aktor hat das Umschalten nicht bestätigt, vielleicht hat er nicht reagiert. Sein vorheriger Zustand ist bestätigt.",
+        "find_notice_open": "Zu diesem Aktor gibt es noch einen offenen Hinweis unter Reparaturen, weil eine frühere Suche den vorherigen Zustand nicht bestätigt bekam. Prüfe den Aktor und schließe zuerst den Hinweis. Es wurde nichts geschaltet."
       },
       "abort": {
         "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",

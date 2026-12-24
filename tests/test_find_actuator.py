@@ -412,6 +412,24 @@ async def test_a_locked_actuator_is_not_switched(
     assert f"{SWITCH}_0" not in finder.available_outputs()
 
 
+async def test_a_lock_reported_on_the_other_channel_counts(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    await gateway.push(
+        telegram(
+            DOUBLE,
+            [
+                {"key": "channel", "value": "1"},
+                {"key": "localControl", "value": "off"},
+            ],
+        )
+    )
+    for channel in (0, 1):
+        result = await _finder(entry).async_find(Output(DOUBLE, channel))
+        assert result is FindResult.LOCKED
+    assert actuators.sent == []
+
+
 async def test_a_read_only_device_is_locked(
     hass: HomeAssistant, gateway: FakeGateway, actuators: Actuators
 ) -> None:
@@ -569,6 +587,73 @@ async def test_a_failed_restoring_is_reported_under_repairs(
     # Dismissing it is a plain confirmation that sends nothing.
     flow = await async_create_fix_flow(hass, issue_id, issue.data)
     assert type(flow).__name__ == "ConfirmRepairFlow"
+
+
+async def test_no_new_search_while_the_notice_is_open(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The next search would take the switched state for the previous one."""
+    finder = _finder(entry)
+    actuators.lost = {1, 2, 3}
+    assert await finder.async_find(Output(SWITCH, 0)) is FindResult.NOT_RESTORED
+    sent = len(actuators.sent)
+    assert await finder.async_find(Output(SWITCH, 0)) is FindResult.NOTICE_OPEN
+    assert len(actuators.sent) == sent
+    assert await finder.async_find(Output(DIMMER, 0)) is FindResult.FOUND
+
+    (issue_id,) = _issues(hass)
+    ir.async_delete_issue(hass, DOMAIN, issue_id)
+    assert await finder.async_find(Output(SWITCH, 0)) is FindResult.FOUND
+
+
+async def test_a_late_confirmation_ends_the_restoring(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """A report between two attempts counts; nothing is sent again."""
+    real = actuators._report
+
+    async def late(number: int) -> None:
+        if number == 1:
+            actuators.level[SWITCH, 0] = True
+            actuators.answers_queries = actuators.reports_commands = False
+            asyncio.get_running_loop().call_later(
+                0.5, lambda: asyncio.ensure_future(real(SWITCH, 0))
+            )
+
+    actuators.on_command = late
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 5.0)):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    assert result is FindResult.FOUND
+    assert actuators.commands == ["off", "on"]
+
+
+async def test_a_settings_read_does_not_delay_the_way_back(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """A read waiting for the radio lets the restoring command pass."""
+    coordinator = entry.runtime_data.coordinator
+    order: list[str] = []
+    reads: list[asyncio.Task[Any]] = []
+    simulate = gateway.on_request
+
+    async def record(method: str, path: str, body: Any) -> None:
+        if path.endswith("/configuration"):
+            order.append("read")
+        elif method == "PUT" and body["state"]["functions"][-1]["key"] != "query":
+            order.append(body["state"]["functions"][-1]["value"])
+        await simulate(method, path, body)
+
+    async def read(number: int) -> None:
+        if number == 0:
+            reads.append(
+                asyncio.create_task(coordinator.async_get_device_configuration(DIMMER))
+            )
+
+    gateway.on_request = record
+    actuators.on_command = read
+    assert await _finder(entry).async_find(Output(SWITCH, 0)) is FindResult.FOUND
+    await asyncio.wait_for(reads[0], 5)
+    assert order == ["off", "on", "read"]
 
 
 async def test_a_gateway_lost_while_switched_over_is_retried(
@@ -787,6 +872,22 @@ async def test_excluded_actuators_are_saved_and_not_offered(
     assert entry.options[CONF_FIND_EXCLUDED] == [f"{SWITCH}_0", gone]
 
 
+async def test_an_excluded_actuator_listed_again_meanwhile_stays_excluded(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> None:
+    """The form did not show it, so leaving it out is no decision."""
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_FIND_EXCLUDED: [f"{SWITCH}_0", f"{DIMMER}_0"]}
+    )
+    devices = entry.runtime_data.coordinator.devices
+    device = devices.pop(SWITCH)
+    flow = await _next(hass, await _open(hass, entry), {"next_step_id": "exclude"})
+    assert flow["data_schema"]({}) == {"excluded": [f"{DIMMER}_0"]}
+    devices[SWITCH] = device
+    await _next(hass, flow, {"excluded": []})
+    assert entry.options == {CONF_FIND_EXCLUDED: [f"{SWITCH}_0"]}
+
+
 async def test_an_actuator_excluded_while_choosing(
     hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
 ) -> None:
@@ -819,8 +920,11 @@ async def test_equal_names_are_told_apart(
     flow = await _next(hass, await _open(hass, entry), {"next_step_id": "select"})
     (selector,) = flow["data_schema"].schema.values()
     labels = [option["label"] for option in selector.config["options"]]
-    assert f"Lamp [{SWITCH}]" in labels
-    assert f"Lamp [{DIMMER}]" in labels
+    assert f"Lamp [{SWITCH}, 0]" in labels
+    assert f"Lamp [{DIMMER}, 0]" in labels
+    # The confirmation tells them apart as well.
+    flow = await _next(hass, flow, {"actuator": f"{SWITCH}_0"})
+    assert flow["description_placeholders"] == {"name": f"Lamp [{SWITCH}, 0]"}
 
 
 @pytest.mark.parametrize("step", ["user", "select", "exclude", "confirm", "done"])

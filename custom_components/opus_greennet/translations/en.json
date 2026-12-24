@@ -184,7 +184,8 @@
         "find_state_changed": "Somebody or something used the actuator just now. Nothing was switched. Try again.",
         "find_not_sent": "The radio is busy with another request. Nothing was switched. Try again in a moment.",
         "find_refused": "The gateway refused the command. Nothing was switched.",
-        "find_unconfirmed": "The actuator did not confirm the switching, so it may not have reacted. Its previous state is confirmed."
+        "find_unconfirmed": "The actuator did not confirm the switching, so it may not have reacted. Its previous state is confirmed.",
+        "find_notice_open": "A notice under Repairs is still open for this actuator, because an earlier search could not confirm its previous state. Check the actuator and dismiss the notice first. Nothing was switched."
       },
       "abort": {
         "entry_not_loaded": "The gateway is not connected. Try again once it is.",

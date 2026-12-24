@@ -2883,6 +2883,14 @@ class OpusGreenNetCoordinator:
             functions = self._dim_functions(device_id, level, transition=False)
         return self._with_channel_if_needed(device_id, functions, channel)
 
+    def set_radio_commands_only(self, active: bool) -> None:
+        """Hold back queries and settings reads for a moment.
+
+        A settings read can occupy the radio for 45 seconds; a command that
+        must follow another one in time would wait for it.
+        """
+        self._radio_queue.set_commands_only(active)
+
     def feedback_revision(self, device_id: str, channel: int, field: str) -> int:
         """Return a counter that changes with every device report of a field."""
         return self._feedback_revisions.get((device_id, channel, field), 0)
