@@ -152,6 +152,8 @@ class DeviceSetup:
         self._data: dict[str, dict[str, SetupRecord]] | None = None
         # What each gateway knew before learn mode was started here.
         self._known: dict[str, set[str]] = {}
+        # What had come by the end of it. A device from later came another way.
+        self._came: dict[str, set[str]] = {}
         self._learn_end: dict[str, CALLBACK_TYPE] = {}
         self._reads: dict[tuple[str, str], _Read] = {}
         self._taking = asyncio.Lock()
@@ -231,7 +233,10 @@ class DeviceSetup:
         records = await self._async_open(entry_id)
         places = async_places(self.hass, entry_id)
         devices = copy_devices(present, places)
-        known = self._known.get(entry_id)
+        if (known := self._known.get(entry_id)) is None:
+            came = self._came.get(entry_id, set())
+        else:
+            came = present.keys() - known
         ends_at = coordinator.learn_mode_ends_at
         found = []
         others = []
@@ -240,7 +245,7 @@ class DeviceSetup:
                 continue
             waiting = device.get("operable") is False
             shown = self._shown(key, device, devices.get(key), places)
-            if waiting or (known is not None and key not in known):
+            if waiting or key in came:
                 found.append(shown | {"waiting": waiting})
             elif shown["actuator"]:
                 others.append(shown)
@@ -365,13 +370,29 @@ class DeviceSetup:
         except HomeAssistantError as err:
             raise JobError(await async_error_text(self.hass, coordinator, err)) from err
         else:
-            if not active and (cancel := self._learn_end.pop(entry_id, None)):
-                # Learn mode that is started elsewhere now is not ours to end.
-                cancel()
+            if not active:
+                if cancel := self._learn_end.pop(entry_id, None):
+                    # Learn mode that is started elsewhere now is not ours to end.
+                    cancel()
+                await self._async_note_found(entry_id, coordinator)
         finally:
             if active:
                 # Also if the answer is lost: the gateway may have started it.
                 self._watch_learn_end(entry_id, coordinator)
+
+    async def _async_note_found(
+        self, entry_id: str, coordinator: OpusGreenNetCoordinator
+    ) -> None:
+        """Learn mode is over: keep what came with it, and only that."""
+        if (known := self._known.get(entry_id)) is None:
+            return
+        try:
+            present = await self._async_present(coordinator)
+        except JobError as err:
+            _LOGGER.debug("What learn mode has found is not settled: %s", err)
+            return
+        self._came[entry_id] = present.keys() - known
+        self._known.pop(entry_id, None)
 
     @callback
     def _watch_learn_end(
@@ -394,6 +415,7 @@ class DeviceSetup:
                     "Whether learn mode has ended is unknown: %s",
                     coordinator.mask_gateway_identifiers(str(err)),
                 )
+            await self._async_note_found(entry_id, coordinator)
 
         self._learn_end[entry_id] = async_call_later(
             self.hass,
@@ -478,6 +500,7 @@ class DeviceSetup:
             if entry_id in self._known:
                 # From now on it is no stranger, also once it is finished.
                 self._known[entry_id].add(key)
+            self._came.get(entry_id, set()).discard(key)
             record = await self._async_record(entry_id, key)
             if named:
                 if new_area:
@@ -535,8 +558,8 @@ class DeviceSetup:
                 # It was sent, so the device must not be forgotten.
                 return tr(
                     "The gateway stopped answering after the request. Whether it "
-                    "took it over is unknown. Wait a moment, then look at this "
-                    "step again."
+                    "took it over is unknown. Wait a moment, then open “Name and "
+                    "room” again."
                 ), None
             operable = bool(device) and device.get("operable") is not False
             named = name_text(device.get("friendlyId")) == wanted

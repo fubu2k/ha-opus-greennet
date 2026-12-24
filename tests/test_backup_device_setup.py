@@ -393,6 +393,32 @@ async def test_a_device_that_was_taken_over_is_no_stranger(
     assert state["found"] == [] and NEW in {d["id"] for d in state["others"]}
 
 
+@pytest.mark.parametrize("by_hand", [True, False])
+async def test_a_device_from_after_learn_mode_is_no_find(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    wizard: Wizard,
+    monkeypatch: pytest.MonkeyPatch,
+    by_hand: bool,
+) -> None:
+    """One the gateway took over in learn mode stays marked, a later one is not."""
+    if not by_hand:
+        for module in (coordinator_module, device_setup):
+            monkeypatch.setattr(module, "LEARN_MODE_DURATION", timedelta(seconds=0.1))
+        monkeypatch.setattr(device_setup, "LEARN_GRACE_SECONDS", 0.1)
+    helper, entry_id = wizard
+    await helper.async_learn(entry_id, active=True)
+    _find(gateway, NEW, operable=True)
+    if by_hand:
+        await helper.async_learn(entry_id, active=False)
+    else:
+        await wait_until(lambda: entry_id not in helper._known)
+    _find(gateway, NEIGHBOUR, operable=True)
+    state = await helper.async_state(entry_id)
+    assert [d["id"] for d in state["found"]] == [NEW]
+    assert NEIGHBOUR in {d["id"] for d in state["others"]}
+
+
 async def test_name_and_room_survive_a_restart(
     hass: HomeAssistant,
     gateway: FakeGateway,
