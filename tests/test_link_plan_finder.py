@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -22,7 +23,7 @@ from custom_components.opus_greennet.link_plan.finder import (
     async_find_button,
     button_action,
 )
-from custom_components.opus_greennet.link_plan.plan import async_build_plan
+from custom_components.opus_greennet.link_plan.plan import DATA_KEYS, async_build_plan
 from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
 from tests.test_link_plan import ACTUATOR, SWITCH, _actuator, _entry, admin
@@ -112,8 +113,12 @@ async def test_a_release_alone_still_shows_the_switch(
     """The gateway may not have received the press."""
     async with _search(hass, gateway, device_object(SWITCH, "F6-02-01")) as search:
         await gateway.push(_press(SWITCH, value="released"))
-        await wait_until(lambda: bool(search.presses))
-        assert search.presses == [(SWITCH, "A", "A0")]
+        await gateway.push(_press(SWITCH, value="released"))
+        await gateway.push(_press(SWITCH, "buttonBI", "released"))
+        await gateway.push(_press(SWITCH, "buttonBI"))
+        await wait_until(lambda: len(search.presses) == 2)
+        # The radio telegram of a release names no button.
+        assert search.presses == [(SWITCH, None, None), (SWITCH, "B", "BI")]
 
 
 async def test_overlapping_buttons_are_no_new_presses(
@@ -125,7 +130,8 @@ async def test_overlapping_buttons_are_no_new_presses(
             ("multipleButtons", "pressed"),
             ("multipleButtons", "released"),
             ("buttonA0", "released"),
-            ("buttonBI", "released"),
+            ("buttonA0", "released"),
+            ("buttonBI", "pressed"),
         ):
             await gateway.push(_press(SWITCH, button, value))
         await wait_until(lambda: len(search.presses) == 3)
@@ -191,7 +197,15 @@ async def test_an_unknown_switch_shows_only_the_end_of_its_address(
         linked, first, second = (event["device"] for event in search.events[1:])
         assert {linked["kind"], first["kind"], second["kind"]} == {"button"}
         assert {linked["state"], first["state"], second["state"]} == {"unknown"}
-        assert len({linked["key"], first["key"], second["key"]}) == 3
+        keys = [linked["key"], first["key"], second["key"]]
+        assert len(set(keys)) == 3
+        # Random, so a key never names another device after a restart.
+        assert all(re.fullmatch("unknown-[0-9a-f]{16}", key) for key in keys)
+        # Only a sender that is in a link table is remembered after the search.
+        assert list(hass.data[DATA_KEYS]) == [UNKNOWN.casefold()]
+        assert [d["key"] for d in async_build_plan(hass)[0]["devices"]][1:] == [
+            linked["key"]
+        ]
         # The page finds the links of the unknown switch by this key.
         (plan,) = async_build_plan(hass)
         assert [link["source"] for link in plan["links"]] == [linked["key"]]
