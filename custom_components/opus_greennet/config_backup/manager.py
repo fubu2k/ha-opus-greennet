@@ -604,12 +604,11 @@ class BackupManager:
         except (BackupFileError, OSError) as err:
             # The whole state before is still there: rather too much than nothing.
             _LOGGER.debug("The state before writing back stays whole: %s", err)
-            say(
-                tr(
-                    "The backup from before writing also holds what was not written "
-                    "in the end."
-                )
+            text = tr(
+                "The backup from before writing also holds what was not written "
+                "in the end."
             )
+            say(f"{WARN}{text}")
 
     def _engine_args(self, **values: Any) -> Namespace:
         return Namespace(
@@ -649,7 +648,7 @@ class BackupManager:
             backup_id = await self.async_executor(save)
             warnings = [mask(line) for line in backup["warnings"]]
             for line in warnings:
-                say(tr("Note: {line}", line=line))
+                say(WARN + tr("Note: {line}", line=line))
             return {"backup_id": backup_id, "warnings": warnings}
 
         return self._start("create", work)

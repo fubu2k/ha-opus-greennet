@@ -331,17 +331,15 @@ GERMAN: dict[str, str] = {
     "Settings": "Einstellungen",
     "Links": "Verknüpfungen",
     "{msg_type}: no answer": "{msg_type}: keine Antwort",
-    "[dry run] would": "[Trockenlauf] würde",
-    "   ERROR: {text}": "   FEHLER: {text}",
-    "\n== Summary": "\n== Zusammenfassung",
-    "   Nothing is changed automatically.": "   Automatisch geändert wird nichts.",
-    "   No change confirmed.": "   Keine Änderung bestätigt.",
-    "   Nothing is missing. Existing items stay, even if they differ.": "   Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.",
-    "   Nothing to do.": "   Nichts zu tun.",
-    "\n   The content of the backup runs:": "\n   Die Inhalte aus der Sicherung führen aus:",
-    "\n   Existing items will then point to other devices or entities:": "\n   Vorhandenes zeigt danach auf andere Geräte oder Entitäten:",
-    "\n   To be done by hand ({count}):": "\n   Von Hand zu erledigen ({count}):",
-    "\n   Errors ({count}):": "\n   Fehler ({count}):",
+    "Summary": "Zusammenfassung",
+    "Nothing is changed automatically.": "Automatisch geändert wird nichts.",
+    "No change confirmed.": "Keine Änderung bestätigt.",
+    "Nothing is missing. Existing items stay, even if they differ.": "Es fehlt nichts. Vorhandenes bleibt, auch wenn es abweicht.",
+    "Nothing to do.": "Nichts zu tun.",
+    "The content of the backup runs": "Die Inhalte aus der Sicherung führen aus",
+    "Existing items will then point to other devices or entities": "Vorhandenes zeigt danach auf andere Geräte oder Entitäten",
+    "To be done by hand ({count})": "Von Hand zu erledigen ({count})",
+    "Errors ({count})": "Fehler ({count})",
     "The options flow ended with {type}": "Optionsfluss endete mit {type}",
     (
         "Dashboard '{title}' is defined in YAML. It is backed up but not written "
@@ -568,7 +566,8 @@ GERMAN: dict[str, str] = {
     "Backup of {created_at} (HA {ha_version}) against now (HA {ha_version_2})": (
         "Sicherung, Stand {created_at} (HA {ha_version}) gegen jetzt (HA {ha_version_2})"
     ),
-    "\n   This was a dry run. Nothing was changed.": "\n   Das war ein Trockenlauf. Geändert wurde nichts.",
+    "Dry run: nothing is changed.": "Trockenlauf: Es wird nichts geändert.",
+    "This was a dry run. Nothing was changed.": "Das war ein Trockenlauf. Geändert wurde nichts.",
     "Overview": "Übersicht",
     "overwrite {label}": "{label} überschreiben",
     (
