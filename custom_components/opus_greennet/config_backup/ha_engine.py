@@ -81,6 +81,12 @@ OWNED_OPTION_SUFFIX = ".private"
 # Gateway options that switch on something the integration asks the user to
 # confirm after a warning. A restore never switches them on by itself.
 CONFIRMED_OPTIONS = frozenset({"allow_setting_writes"})
+# Seconds of a full run by device and channel, for blinds that report none. The
+# integration keeps them in the options of the entry, but in no form.
+TRAVEL_TIMES = "cover_travel_times"
+TRAVEL_SECONDS = (0.1, 300.0)
+# Marks the state before a restore: restoring it takes that restore back.
+SAFETY = "safety"
 # What a backup may leave out. Gateways, devices, entities, floors, areas and
 # labels are always in it: nothing else could be matched without them.
 OPTIONAL_PARTS = ("helpers", "configs", "dashboards")
@@ -756,6 +762,26 @@ async def discovered_gateways(client: InternalClient, integration: str) -> list[
     return hosts
 
 
+def travel_times(value: Any) -> dict[str, dict[str, float]]:
+    """Return the valid travel times by device and channel; a file can hold any."""
+    low, high = TRAVEL_SECONDS
+    found: dict[str, dict[str, float]] = {}
+    for device_id, channels in (value if isinstance(value, dict) else {}).items():
+        times = {
+            channel: seconds
+            for channel, seconds in (
+                channels if isinstance(channels, dict) else {}
+            ).items()
+            if re.fullmatch("[0-9]{1,3}", channel)
+            and isinstance(seconds, int | float)
+            and not isinstance(seconds, bool)
+            and low <= seconds <= high
+        }
+        if times and re.fullmatch("[0-9A-Fa-f]{8}", device_id):
+            found[device_id] = times
+    return found
+
+
 async def gateway_record(
     client: InternalClient, integration: str, entry: dict[str, Any], prefix: str | None
 ) -> dict[str, Any]:
@@ -772,6 +798,9 @@ async def gateway_record(
     record.update(await read_gateway_address(client, integration, entry["entry_id"]))
     if entry.get("supports_options"):
         record["options"] = await read_entry_options(client, entry["entry_id"])
+    record["travel_times"] = travel_times(
+        await client.gateway_travel_times(entry["entry_id"])
+    )
     return record
 
 
@@ -1732,6 +1761,8 @@ class Restorer:
         self.inputs: dict[tuple[str, str], dict[str, str]] = {}
         # What the present helpers have stored, by entry.
         self.present_options: dict[str, dict[str, Any] | None] = {}
+        # Gateways to load again at the end, with their label.
+        self.to_load: dict[str, str] = {}
 
     # -- generic -----------------------------------------------------------
 
@@ -2774,8 +2805,69 @@ class Restorer:
                     tr("Gateway settings applied"),
                     label,
                 )
-            if (changes or options) and not allowed:
+            times = await self.travel_times_to_set(target["entry_id"], saved)
+            if times is not None and allowed:
+                await self.set_travel_times(target, *times, label)
+            if (changes or options or times) and not allowed:
                 self.differs(label)
+
+    async def travel_times_to_set(
+        self, entry_id: str, saved: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """Return the present travel times and those to be set, None if equal."""
+        if "travel_times" not in saved:
+            return None
+        current = travel_times(await self.client.gateway_travel_times(entry_id))
+        wanted = travel_times(saved["travel_times"])
+        if SAFETY not in self.backup:
+            # A blind that is not in the backup keeps its times.
+            wanted = current | wanted
+        return None if wanted == current else (current, wanted)
+
+    async def set_travel_times(
+        self,
+        target: dict[str, Any],
+        current: dict[str, Any],
+        wanted: dict[str, Any],
+        label: str,
+    ) -> None:
+        """Store the travel times; they count once the entry is loaded again."""
+        changed = [
+            key
+            for key in sorted(current.keys() | wanted.keys())
+            if current.get(key) != wanted.get(key)
+        ]
+        kind = tr("Gateway settings applied")
+        self.report.action(
+            kind,
+            tr("{label}: travel times of blinds: {n}", label=label, n=len(changed)),
+        )
+        self.report.replaces({key: current.get(key) for key in changed})
+        if self.dry_run:
+            return
+        entry_id = target["entry_id"]
+        if not await self.client.set_gateway_travel_times(entry_id, wanted):
+            self.report.undo(kind)
+            self.report.error(
+                tr("{label}: the travel times cannot be stored.", label=label)
+            )
+        elif target.get("state") == "loaded":
+            self.to_load[entry_id] = label
+
+    async def load_gateways(self) -> None:
+        """Load the gateways again whose travel times were set, after all else."""
+        for entry_id, label in self.to_load.items():
+            status, _ = await self.client.rest(
+                "POST", f"/api/config/config_entries/entry/{entry_id}/reload"
+            )
+            if status != 200:
+                self.report.todo(
+                    tr(
+                        "{label}: please reload the entry, the travel times of the "
+                        "blinds only count then.",
+                        label=label,
+                    )
+                )
 
     async def gateway_options(
         self, target: dict[str, Any], saved: dict[str, Any], label: str
@@ -4491,6 +4583,7 @@ class Restorer:
         await self.refresh()
         await self.restore_area_sensors()
         await self.restore_configs()
+        await self.load_gateways()
         self.report.summary()
         return 1 if self.report.errors else 0
 
@@ -4528,6 +4621,7 @@ GATEWAY_COMPARE_FIELDS = (
     "host",
     "port",
     "options",
+    "travel_times",
     "pref_disable_new_entities",
     "pref_disable_polling",
 )
@@ -4638,7 +4732,7 @@ class Comparison:
             return
         parts = []
         for name in changed:
-            if name in ("options",):
+            if name in ("options", "travel_times"):
                 parts.append(name)
             else:
                 parts.append(f"{name} {before[name]!r} -> {after[name]!r}")

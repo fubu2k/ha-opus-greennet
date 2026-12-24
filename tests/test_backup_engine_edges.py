@@ -32,6 +32,7 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     referenced_tokens,
     same_data,
     select_gateways,
+    travel_times,
     used_actions,
     yaml_actions,
 )
@@ -61,10 +62,22 @@ class _Home:
         self.views = rest or {}
         self.stored: dict[str, dict[str, Any]] = {}
         self.sent: list[tuple[str, Any]] = []
+        self.times: Any = None
+        self.times_kept = True
 
     async def helper_options(self, entry_id: str) -> dict[str, Any] | None:
         """Return what a helper has stored, if anything is known."""
         return self.stored.get(entry_id)
+
+    async def gateway_travel_times(self, entry_id: str) -> Any:
+        """Return the travel times that the gateway entry holds."""
+        return self.times
+
+    async def set_gateway_travel_times(self, entry_id: str, times: Any) -> bool:
+        """Store them, unless the entry is gone."""
+        if self.times_kept:
+            self.times = times
+        return self.times_kept
 
     @staticmethod
     def _answer(answer: Any, fields: Any) -> Any:
@@ -2221,3 +2234,73 @@ def test_a_generated_title_is_known_without_the_gateway_id() -> None:
 
 def test_an_odd_area_is_no_room() -> None:
     assert ha_engine.device_title({"name": "Lamp", "area_id": ["a"]}, {}) == "Lamp"
+
+
+# -- travel times ----------------------------------------------------------------
+
+TIMES = {"0000AA01": {"0": 21.5}}
+
+
+def test_only_valid_travel_times_are_taken_from_a_file() -> None:
+    """The integration would ignore the others, but they would stay stored."""
+    odd = {"0": True, "1": "3", "2": 0, "3": 301, "x": 5, "4": float("nan"), "5": 7}
+    given = {"0000AA01": odd, "0000AA02": {"0": 0}, "0000AA03": 5, "odd": {"0": 5}}
+    assert travel_times(given) == {"0000AA01": {"5": 7}}
+    assert travel_times(None) == travel_times([1]) == {}
+
+
+async def _set_times(home: _Home, saved: dict[str, Any], **options: Any) -> Restorer:
+    restorer = await _gateway_settings(
+        home, {**SAVED_GATEWAY, "options": {}, **saved}, options=False, **options
+    )
+    await restorer.load_gateways()
+    return restorer
+
+
+async def test_a_blind_that_is_not_in_the_backup_keeps_its_travel_time() -> None:
+    """They come back for a gateway that was added again, and count at once."""
+    path = "/api/config/config_entries/entry/gw/reload"
+    home = _Home(rest={("POST", path): (200, {})})
+    home.times = {"0000AA01": {"0": 3}, "0000AA02": {"0": 9}}
+    restorer = await _set_times(home, {"travel_times": TIMES})
+    assert home.times == {**TIMES, "0000AA02": {"0": 9}}
+    assert restorer.report.counts["Gateway settings applied"] == 2
+    assert len(home.sent_to(f"POST {path}")) == 1 and not restorer.report.manual
+
+    # A second run has nothing left to do, and an older backup knows of none.
+    for saved in ({"travel_times": TIMES}, {}):
+        home.sent.clear()
+        await _set_times(home, saved)
+        assert not home.sent_to(f"POST {path}") and len(home.times) == 2
+
+
+async def test_travel_times_that_cannot_be_set_are_named() -> None:
+    """The entry is gone, or it does not load again."""
+    home = _Home()
+    restorer = await _set_times(home, {"travel_times": TIMES})
+    assert "please reload the entry" in restorer.report.manual[-1]
+    home.times, home.times_kept = None, False
+    restorer = await _set_times(home, {"travel_times": TIMES})
+    assert "travel times cannot be stored" in restorer.report.errors[0]
+    assert restorer.report.counts == {"Gateway settings applied": 1}
+
+
+async def test_the_present_gateway_keeps_its_travel_times_without_overwrite() -> None:
+    """The check names it instead."""
+    home = _Home()
+    saved = {"entry_id": "gw", "travel_times": TIMES}
+    await _set_times(home, saved)
+    assert home.times is None
+    await _set_times(home, saved, overwrite=True)
+    assert home.times == TIMES
+
+
+async def test_a_gateway_that_is_not_loaded_is_not_loaded_for_travel_times() -> None:
+    """It reads them anyway when it is set up."""
+    home = _Home()
+    restorer = _restorer(home, {})
+    target = {**GATEWAY, "state": "setup_retry"}
+    await restorer.set_travel_times(target, {}, TIMES, "Gateway")
+    await restorer.load_gateways()
+    assert home.times == TIMES
+    assert not home.sent and not restorer.report.manual
