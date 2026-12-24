@@ -13,9 +13,11 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.opus_greennet.api import OpusApiError
 from custom_components.opus_greennet.config_backup import store
+from custom_components.opus_greennet.config_backup.gateway_restore import DevicePlan
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
+    _say_plan,
 )
 from custom_components.opus_greennet.config_backup.saved_device import describe_link
 from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES, DOMAIN
@@ -70,6 +72,35 @@ async def _restore(manager: BackupManager, check_id: str) -> dict[str, Any]:
     (result,) = (await _finish(manager))["result"]["devices"]
     assert isinstance(result, dict)
     return result
+
+
+async def test_the_log_marks_what_worked(checked: Checked) -> None:
+    """The page turns the marks into symbols, below the name of the device."""
+    manager, _, check_id = checked
+    await _restore(manager, check_id)
+    assert manager.job is not None
+    steps = [line for line in manager.job["lines"] if line.startswith(" ")]
+    assert steps[-1] == "  ✓ Read back and confirmed"
+    assert all(line.startswith("  ✓ ") for line in steps)
+
+    entry = manager.hass.config_entries.async_entries(DOMAIN)[0]
+    manager.async_gateway_check(
+        entry.entry_id, manager.job["backup_id"], PASSWORD, [DEVICE]
+    )
+    left = (await _finish(manager))["lines"][1:]
+    assert left and all(line.startswith("  ! ") for line in left)
+
+
+def test_the_log_says_that_there_is_nothing_to_write() -> None:
+    """Otherwise the name of the device would stand there alone."""
+    lines: list[str] = []
+    plan = DevicePlan(DEVICE, "Lamp")
+    _say_plan(lines.append, plan)
+    assert lines == ["  ✓ Nothing to write"]
+    lines.clear()
+    plan.errors.append("Off.")
+    _say_plan(lines.append, plan)
+    assert lines == ["  ✗ Off."]
 
 
 async def test_a_button_linked_meanwhile_is_not_overwritten(

@@ -214,9 +214,13 @@ def test_the_summary_lists_references_and_open_points(
     report.action("Helpers created", "create x")
     report.actions.add("lock.unlock")
     report.references.append("automation 'A': Lamp → Gate")
+    report.todo("log in")
+    report.error("refused")
     report.summary()
     text = caplog.text
-    assert "- lock.unlock" in text and "- automation 'A': Lamp → Gate" in text
+    assert "  ! lock.unlock" in text and "  ! automation 'A': Lamp → Gate" in text
+    # Once where it happened, once in the summary.
+    assert text.count("  ! log in") == text.count("  ✗ refused") == 2
     assert ("This was a dry run" in text) is dry_run
 
 
