@@ -26,7 +26,7 @@ read their actuators once a night, so a repaired link may only show the next day
 
 | Check | Devices | Result |
 |-------|---------|--------|
-| Reception of the last telegram | all | -82 dBm or weaker (actuators) or below -85 dBm (others): worth a look. Below -95 dBm: problem, because the gateway then refuses to configure the device |
+| Reception: median of the direct telegrams, or the last known value while none arrived directly | all | -82 dBm or weaker (actuators) or below -85 dBm (others): worth a look. Below -95 dBm: problem, because the gateway then refuses to configure the device |
 | No contact for more than 7 days | actuators (D2-01, D2-05) | worth a look |
 | Link to the gateway is missing in the device | actuators | problem |
 | Link to a deleted or unknown device, unless you named it in the [link plan](link-plan.md) | actuators and heating zones | worth a look |
@@ -35,6 +35,9 @@ read their actuators once a night, so a repaired link may only show the next day
 | The gateway no longer lists the device | all | problem |
 | Home Assistant has not added the device yet | all | too little data; happens by itself within about 30 minutes |
 
+- **Weak directly, good through a repeater** is named, but it is no fault and the
+  device stays *All right*, as long as the repeater passed something on within a day
+  of the last direct telegram. **Data and age** shows both values.
 - **Rarely heard devices are normal.** Wall switches, sensors and battery
   devices are never rated by the time of their last telegram.
 - **Unknown is not a fault.** A missing value is listed as not known.

@@ -678,18 +678,21 @@ battery percentage is invented when the gateway publishes none.
   *Poor* below -85 dBm (a repeater, usually level 1 halfway, is recommended).
   The icon follows the rating; colours are not offered by the integration
   (a dashboard card can colour the value by these limits).
-  The signal strength is the direct radio link to the gateway, without
-  repeaters (information from an OPUS technician, reported by the user). A
-  device rated *Poor* can still be reached reliably through a repeater, so check
-  whether one already serves it before adding another. The OPUS app shows the
-  same values as Home Assistant. The OPUS config tool with a USB stick often
-  shows better values, probably because it evaluates the repeater telegrams
-  (not verified). The gateway reports no radio path: on 2026-10-31 (firmware
-  1.21.30) the device list and the event stream snapshot carried no field for a
-  repeater or a hop count. Which telegrams were repeated by which device cannot
-  be read from the gateway interface, so the integration cannot draw a network
-  plan from it. The radio coverage analysis of the config tool does show the
-  repeater level of the received telegrams (see below).
+  Once a telegram arrived directly, the rating uses the median of the direct
+  telegrams, because a repeater close to the gateway would make every device
+  behind it look good. A device rated *Poor* can still be reached reliably
+  through a repeater.
+- The **Signal strength** sensor shows the value of the last telegram, whichever
+  way it came. Its attributes keep both ways apart: the path of the last telegram
+  (*Direct* or *Through a repeater*) and, for each way, the last value, the median
+  and the time. The median covers up to 20 telegrams of the last seven days, since
+  single telegrams of one switch press differ by up to 10 dB. All of them start
+  empty when Home Assistant starts.
+  The number of repeaters comes from the status byte of every telegram
+  (`telegramInfo.status`, lower four bits; seen on firmware 1.21.30). The
+  gateway's device list carries a signal strength without it, so that value never
+  counts as direct. Which repeater passed a telegram on is not reported, so the
+  integration cannot draw a network plan.
   The radio coverage analysis of the OPUS config tool (version 3.0.5.54, USB
   stick next to the gateway, one installation, 2026-11-01) lists for every
   device the direct link (`D`) and the links through a level 1 (`L1`) and a

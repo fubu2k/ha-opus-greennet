@@ -41,6 +41,7 @@ const TEXTS = {
       links: "links", times: "settings",
     },
     details: "Data and age",
+    way: { last: "{dbm} dBm at last", direct: "{dbm} dBm directly", repeater: "{dbm} dBm through a repeater" },
     device_id: "Device ID", gateway_name: "Name in the gateway", contact: "Last contact", dbm: "Reception",
     settings: "Settings read", links: "Links", links_age: "The gateway does not say how old they are",
     not_known: "not known",
@@ -56,6 +57,8 @@ const TEXTS = {
         "Move the gateway closer or put a repeater in between."],
       reception_weak: ["The reception is weak ({dbm} dBm).",
         "If commands get lost, put a repeater in between or move the gateway closer."],
+      reception_by_repeater: ["Weak on its own ({dbm} dBm), but good through a repeater ({repeater_dbm} dBm).",
+        "There is nothing to do. Do not unplug or move the repeater."],
       silent: ["Nothing was heard from this device for {days} days.",
         "Switch it once by hand. If the last contact stays old, check its power supply and the reception."],
       gateway_link_missing: ["The link to the gateway is missing in the device.",
@@ -115,6 +118,7 @@ const TEXTS = {
       links: "Verknüpfungen", times: "Einstellungen",
     },
     details: "Daten und Alter",
+    way: { last: "zuletzt {dbm} dBm", direct: "direkt {dbm} dBm", repeater: "über Repeater {dbm} dBm" },
     device_id: "Geräte-ID", gateway_name: "Name im Gateway", contact: "Letzter Kontakt", dbm: "Empfang",
     settings: "Einstellungen gelesen", links: "Verknüpfungen", links_age: "Wie alt sie sind, sagt das Gateway nicht",
     not_known: "nicht bekannt",
@@ -130,6 +134,8 @@ const TEXTS = {
         "Stelle das Gateway näher auf oder setze einen Repeater dazwischen."],
       reception_weak: ["Der Empfang ist schwach ({dbm} dBm).",
         "Gehen Befehle verloren, setze einen Repeater dazwischen oder stelle das Gateway näher auf."],
+      reception_by_repeater: ["Direkt schwach ({dbm} dBm), über einen Repeater gut ({repeater_dbm} dBm).",
+        "Du musst nichts tun. Lass den Repeater eingeschaltet und an seinem Platz."],
       silent: ["Von diesem Gerät kam seit {days} Tagen nichts mehr an.",
         "Schalte es einmal von Hand. Bleibt der letzte Kontakt alt, prüfe Strom und Empfang."],
       gateway_link_missing: ["Im Gerät fehlt die Verknüpfung zum Gateway.",
@@ -465,7 +471,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const age = (value) => (value ? this._fill(texts.ago,
       { time: this._time(value), ago: this._ago(value, gateway.checked_at) }) : texts.not_known);
     line(texts.contact, age(device.last_contact));
-    line(texts.dbm, device.dbm === null ? texts.not_known : `${device.dbm} dBm`);
+    line(texts.dbm, this._reception(device));
     if (device.actuator && !device.findings.some((finding) => finding.code === "not_listed")) {
       line(texts.settings, age(device.settings_read_at));
       line(texts.links, device.unknown.includes("links") ? texts.not_known : texts.links_age);
@@ -490,6 +496,13 @@ class OpusSystemCheckPanel extends HTMLElement {
       details.append(el("a", { href: `/config/devices/device/${encodeURIComponent(device.registry_id)}` }, texts.open));
     }
     return details;
+  }
+
+  /** The last signal strength and the usual ones by radio path, as far as known. */
+  _reception(device) {
+    const values = { last: device.dbm, direct: device.direct_dbm, repeater: device.repeater_dbm };
+    return Object.entries(values).filter(([, dbm]) => dbm !== null)
+      .map(([way, dbm]) => this._fill(this._texts.way[way], { dbm })).join(", ") || this._texts.not_known;
   }
 
   /** Date and time in the language, clock and time zone of the user's profile. */

@@ -86,6 +86,7 @@ from .const import (
     UNLOCK_NOT_ALLOWED,
     VALUE_OVER_RANGE,
 )
+from .radio_path import Reception
 from .readings import CHANNEL_READINGS, READINGS, ReadingSpec, ReadingValue
 from .wire import (
     JsonObject,
@@ -358,6 +359,9 @@ class EnOceanDevice:
         default=None, repr=False, compare=False
     )
     dbm: int | None = None
+    # Signal strength by radio path. Runtime state from telegrams only; the
+    # device list does not tell the path.
+    reception: Reception = field(default_factory=Reception, repr=False, compare=False)
     # The gateway lists the device as read-only and accepts no command for it.
     read_only: bool = False
     last_command_error: str | None = None

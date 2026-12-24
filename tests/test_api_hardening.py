@@ -334,7 +334,8 @@ def test_client_modules_import_no_home_assistant_or_integration_code(
     [
         ("const.py", set()),
         ("readings.py", set()),
-        ("enocean_device.py", {"const", "readings", "wire"}),
+        ("enocean_device.py", {"const", "radio_path", "readings", "wire"}),
+        ("radio_path.py", {"wire"}),
         ("protocol.py", {"const", "enocean_device", "wire"}),
     ],
 )

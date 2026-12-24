@@ -707,6 +707,21 @@ class OpusGreenNetSignalStrengthSensor(OpusGreenNetBaseSensor):
         """Return the signal strength value."""
         return self._device.dbm
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the values by radio path, for the telegrams since the start."""
+        reception = self._device.reception
+        attributes: dict[str, Any] = {"path": reception.last_path}
+        for name, side in (
+            ("direct", reception.direct),
+            ("repeater", reception.repeated),
+        ):
+            last = side.last
+            attributes[f"{name}_last"] = None if last is None else last.dbm
+            attributes[f"{name}_median"] = side.median
+            attributes[f"{name}_received"] = None if last is None else last.at
+        return attributes
+
 
 class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
     """Radio link quality of a device, rated from its signal strength."""
@@ -734,8 +749,14 @@ class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
 
     @property
     def native_value(self) -> str | None:
-        """Return good, sufficient or poor, or None without a signal strength."""
-        dbm = self._device.dbm
+        """Return good, sufficient or poor, or None without a signal strength.
+
+        Once the device was heard directly, that decides: a repeater close to
+        the gateway would make every device behind it look good.
+        """
+        dbm = self._device.reception.direct.median
+        if dbm is None:
+            dbm = self._device.dbm
         if dbm is None:
             return None
         if dbm > SIGNAL_GOOD_DBM:
