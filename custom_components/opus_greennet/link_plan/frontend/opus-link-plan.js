@@ -1353,6 +1353,8 @@ class OpusLinkPlan extends HTMLElement {
     if (missing()) this._reset();
     // The reception leaves out unknown and deleted devices.
     if (missing()) { this._view = "plan"; this._render(); }
+    // An actuator that only reports its status is among those without links.
+    if (missing()) { this._unlinked = true; this._render(); }
     this._showSelection();
     const focused = this.shadowRoot.activeElement;
     const cards = this._cards.filter(({ key }) => key === selected).map(({ card }) => card);
