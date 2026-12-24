@@ -618,6 +618,8 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.narrow = this._narrow;
     this._back = this._iconButton("mdi:arrow-left", t("Back"), () => this._go());
     this._heading = el("div", { className: "title" }, TITLE);
+    // The frame of the page puts its tabs here.
+    this._tabs = el("slot", { name: "tabs" });
     this._main = el("main");
     // Its fields are labelled in the language of the page.
     this._history = null;
@@ -639,6 +641,7 @@ class OpusBackupPanel extends HTMLElement {
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, this._back, this._heading,
         this._iconButton("mdi:help-circle-outline", t("Help"), () => this._help())),
+      this._tabs,
       this._main,
       this._dialog,
       this._file,
@@ -1174,6 +1177,7 @@ class OpusBackupPanel extends HTMLElement {
     const backup = this._info && this._selected ? this._backup : null;
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
+    this._tabs.hidden = Boolean(this._selected);
     this._heading.textContent = this._selected === HISTORY ? t("What changed") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {

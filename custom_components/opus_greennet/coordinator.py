@@ -1325,20 +1325,31 @@ class OpusGreenNetCoordinator:
         """Refresh metadata and discover newly paired devices."""
         if not self.available:
             return False
-        requested_at = monotonic()
         try:
-            document = await self.client.async_get("/devices")
+            await self.async_read_device_list()
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS device list: %s", err)
             return False
-        if self._unloaded:
-            # The rooms dialog awaits this outside the tracked tasks: after a
-            # reload the entities belong to a new coordinator.
-            return False
-        self._apply_device_list(
-            document, authoritative=False, requested_at=requested_at
-        )
-        return True
+        # The rooms dialog awaits this outside the tracked tasks: after a
+        # reload the entities belong to a new coordinator.
+        return not self._unloaded
+
+    async def async_read_device_list(self, *, discover: bool = True) -> JsonObject:
+        """Read the gateway's device list, apply its metadata and return it.
+
+        The gateway answers from its own memory, without radio traffic. Without
+        ``discover`` only devices that are already known are updated.
+        """
+        requested_at = monotonic()
+        document = await self.client.async_get("/devices")
+        if not self._unloaded:
+            self._apply_device_list(
+                document,
+                authoritative=False,
+                requested_at=requested_at,
+                discover=discover,
+            )
+        return document
 
     # ──────────────────────────────────────────────────────────────────────
     # Devices
@@ -1351,18 +1362,20 @@ class OpusGreenNetCoordinator:
         *,
         authoritative: bool,
         requested_at: float | None = None,
+        discover: bool = True,
     ) -> None:
         """Apply a complete device list.
 
         ``authoritative`` lists (the start of every stream) carry the current
         state. A periodic refresh only updates metadata, because the stream
         may already have delivered newer state; ``requested_at`` is when that
-        refresh was requested (finding B-5).
+        refresh was requested (finding B-5). Without ``discover`` devices that are
+        not known yet are left out.
         """
         devices = object_items(document.get("devices"))
         for entry in devices:
             data = as_object(entry.get("device", entry))
-            if data is not None:
+            if data is not None and (discover or data.get("deviceId") in self.devices):
                 self._apply_device_object(
                     data, authoritative=authoritative, requested_at=requested_at
                 )
@@ -1495,6 +1508,11 @@ class OpusGreenNetCoordinator:
             )
         else:
             self._dispatch_state(device)
+
+    @property
+    def deleted_device_ids(self) -> frozenset[str]:
+        """Return the devices the gateway deleted or did not list at the start."""
+        return frozenset(self._deleted_devices)
 
     def device_deleted_on_gateway(self, device_id: str) -> bool:
         """Return whether the gateway reported this device as deleted."""

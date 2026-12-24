@@ -45,6 +45,7 @@ from .api import (
     OpusGatewayClient,
     OpusPermissionError,
 )
+from .bridge_page import async_setup_bridge_page
 from .config_backup import async_setup_backup_page
 from .config_flow import entry_title, former_entry_title
 from .const import (
@@ -85,6 +86,7 @@ from .entity import (
 from .find_actuator import ActuatorFinder
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
+from .system_check import async_setup_system_check
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
@@ -178,9 +180,12 @@ type OpusGreenNetConfigEntry = ConfigEntry[OpusGreenNetRuntimeData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up integration-wide service actions and the backup page."""
+    """Set up integration-wide service actions and the page in the sidebar."""
     _register_services(hass)
+    # The tabs appear in this order.
     await async_setup_backup_page(hass)
+    await async_setup_system_check(hass)
+    await async_setup_bridge_page(hass)
     return True
 
 

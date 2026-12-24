@@ -1,8 +1,9 @@
 # Backup page
 
-Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
-saves and restores what Home Assistant and the gateway keep about your devices,
-without a separate program and without an access token.
+Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. Its
+tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
+without a separate program and without an access token. The other tab is the
+[system check](system-check.md).
 
 The page follows the language in the user's Home Assistant profile: German for
 German users, English for everyone else. That includes messages, warnings and the
