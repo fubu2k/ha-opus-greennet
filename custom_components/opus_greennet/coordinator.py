@@ -1449,6 +1449,16 @@ class OpusGreenNetCoordinator:
             )
         return document
 
+    async def async_read_telegrams(self, device_id: str) -> JsonObject:
+        """Read the telegrams of one device since the gateway's last restart.
+
+        They come from the gateway's memory, without radio traffic. The list of
+        all devices has several megabytes, so it is never read.
+        """
+        return await self.client.async_get(
+            OpusGatewayClient.device_path(device_id, "telegrams")
+        )
+
     # ──────────────────────────────────────────────────────────────────────
     # Devices
     # ──────────────────────────────────────────────────────────────────────

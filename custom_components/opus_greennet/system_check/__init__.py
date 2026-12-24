@@ -39,6 +39,7 @@ from .checks import (
     new_device,
     usable_dbm,
 )
+from .telegrams import telegram_log
 
 if TYPE_CHECKING:
     from .. import OpusGreenNetConfigEntry
@@ -48,6 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DATA_SETUP: HassKey[bool] = HassKey(f"{DOMAIN}_system_check")
 COMMAND = f"{DOMAIN}/system_check"
+COMMAND_TELEGRAMS = f"{COMMAND}/telegrams"
 PANEL_ELEMENT = "opus-system-check-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
 STATUS_ORDER = list(Status)
@@ -65,6 +67,7 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
     hass.data[DATA_SETUP] = True
 
     websocket_api.async_register_command(hass, _handle_check)
+    websocket_api.async_register_command(hass, _handle_telegrams)
     async_add_tab(
         hass,
         Tab(
@@ -98,6 +101,52 @@ async def _handle_check(
         if wanted is None or entry.entry_id in wanted
     ]
     connection.send_result(msg["id"], sendable({"gateways": gateways}))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): COMMAND_TELEGRAMS,
+        vol.Required("entry_id"): str,
+        vol.Required("device_id"): str,
+    }
+)
+@websocket_api.async_response
+async def _handle_telegrams(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Read the radio log of one device from the gateway's memory."""
+    entry: OpusGreenNetConfigEntry | None = hass.config_entries.async_get_entry(
+        msg["entry_id"]
+    )
+    if (
+        entry is None
+        or entry.domain != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+        or entry.runtime_data.coordinator.get_device(msg["device_id"]) is None
+    ):
+        connection.send_error(
+            msg["id"], websocket_api.const.ERR_NOT_FOUND, "Unknown device"
+        )
+        return
+    try:
+        document = await entry.runtime_data.coordinator.async_read_telegrams(
+            msg["device_id"]
+        )
+    except OpusApiError as err:
+        _LOGGER.debug(
+            "Could not read the radio log: %s",
+            entry.runtime_data.coordinator.mask_gateway_identifiers(str(err)),
+        )
+        log = None
+    else:
+        log = telegram_log(document)
+    if log is None:
+        connection.send_error(msg["id"], "unavailable", "No answer from the gateway")
+        return
+    connection.send_result(msg["id"], sendable(log))
 
 
 async def _async_check_safely(

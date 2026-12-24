@@ -22,6 +22,21 @@ The gateway answers from memory: no device is asked over the radio and nothing
 is written. The result is therefore as old as the gateway's data. Many gateways
 read their actuators once a night, so a repaired link may only show the next day.
 
+## Radio log
+
+**Radio log** below a device lists what the gateway received from it and sent to it,
+newest first: the time, the content in words, the way (direct or through one or two
+repeaters) and the signal strength. Above the list stand the number of received
+telegrams, the median and the weakest value for each way. That tells whether a
+device needs its repeater, and how reliably it is heard directly.
+
+The log is read from the gateway's memory when you open it or press **Read again**
+(`GET /devices/{id}/telegrams`), for this device only. It sends nothing over the
+radio. It reaches back to the last restart of the gateway, usually the one at night,
+and shows at most the newest 500 telegrams. Status queries of the gateway are
+hidden until you switch them on. A sent telegram has no signal strength. A value of a
+function the integration does not know is not shown, only its name.
+
 ## What is checked
 
 | Check | Devices | Result |

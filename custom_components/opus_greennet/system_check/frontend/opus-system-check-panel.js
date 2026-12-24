@@ -6,6 +6,7 @@
  */
 
 const COMMAND = "opus_greennet/system_check";
+const COMMAND_TELEGRAMS = `${COMMAND}/telegrams`;
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
 const RETRY_MS = 3000;
@@ -47,6 +48,30 @@ const TEXTS = {
     not_known: "not known",
     rare: "Sensors, wall switches and battery devices often report rarely. That is normal and is not rated.",
     open: "Open device",
+    log: {
+      title: "Radio log",
+      loading: "Reading …",
+      no_answer: "The gateway did not give the radio log. Please try again.",
+      again: "Read again",
+      nothing: "No telegram since the last restart of the gateway.",
+      since: "Since {when}. The log starts again with every restart of the gateway, usually at night.",
+      newest: "Shows the newest {shown} of {total} telegrams.",
+      hide: "Hide status queries",
+      only_queries: "There are only status queries.",
+      ways: { 0: "Direct", 1: "Through one repeater", 2: "Through two repeaters", null: "Way not known" },
+      way: "{count} received, median {median} dBm, weakest {weakest} dBm",
+      sent: "Sent by the gateway", received: "Received",
+      output: "Output {channel}: {text}",
+      pressed: "Button {button} pressed", released: "Button {button} released", several: "Several buttons",
+      moving: "Blind is moving", stop: "Stop", query: "Status queried", no_text: "No readable content",
+      functions: { "switch:on": "On", "switch:off": "Off", dimValue: "Brightness {value} %",
+        position: "Blind {value} % closed", angle: "Slats {value} %", temperature: "Temperature {value} {unit}",
+        humidity: "Humidity {value} {unit}" },
+      session: { succeeded: "Settings or links read or written by radio: succeeded",
+        failed: "Settings or links read or written by radio: failed",
+        aborted: "Settings or links read or written by radio: aborted",
+        unknown: "Settings or links read or written by radio" },
+    },
     ago: "{time} ({ago})",
     findings: {
       not_listed: ["The gateway no longer knows this device.",
@@ -124,6 +149,30 @@ const TEXTS = {
     not_known: "nicht bekannt",
     rare: "Sensoren, Taster und Batteriegeräte melden sich oft selten. Das ist normal und wird nicht bewertet.",
     open: "Gerät öffnen",
+    log: {
+      title: "Funkverlauf",
+      loading: "Lese …",
+      no_answer: "Das Gateway hat den Funkverlauf nicht geliefert. Bitte versuche es noch einmal.",
+      again: "Neu lesen",
+      nothing: "Seit dem letzten Neustart des Gateways kam kein Telegramm.",
+      since: "Seit {when}. Mit jedem Neustart des Gateways, meist nachts, beginnt der Verlauf neu.",
+      newest: "Zeigt die neuesten {shown} von {total} Telegrammen.",
+      hide: "Statusabfragen ausblenden",
+      only_queries: "Es gibt nur Statusabfragen.",
+      ways: { 0: "Direkt", 1: "Über einen Repeater", 2: "Über zwei Repeater", null: "Weg nicht bekannt" },
+      way: "{count} empfangen, Median {median} dBm, schwächstes {weakest} dBm",
+      sent: "Vom Gateway gesendet", received: "Empfangen",
+      output: "Ausgang {channel}: {text}",
+      pressed: "Taste {button} gedrückt", released: "Taste {button} losgelassen", several: "Mehrere Tasten",
+      moving: "Jalousie fährt", stop: "Stopp", query: "Status abgefragt", no_text: "Kein lesbarer Inhalt",
+      functions: { "switch:on": "An", "switch:off": "Aus", dimValue: "Helligkeit {value} %",
+        position: "Jalousie {value} % geschlossen", angle: "Lamellen {value} %", temperature: "Temperatur {value} {unit}",
+        humidity: "Luftfeuchte {value} {unit}" },
+      session: { succeeded: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: geklappt",
+        failed: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: fehlgeschlagen",
+        aborted: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: abgebrochen",
+        unknown: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben" },
+    },
     ago: "{time} ({ago})",
     findings: {
       not_listed: ["Das Gateway kennt dieses Gerät nicht mehr.",
@@ -225,6 +274,19 @@ const STYLE = `
     padding-top: 8px; font-size: 14px; }
   dt { color: var(--secondary-text-color); }
   a { color: var(--primary-color); }
+  .log { display: grid; gap: 12px; padding-top: 12px; }
+  .log .ways { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .log .way { padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 14px; }
+  .log .way strong { display: block; font-weight: 500; }
+  .log label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+  .log input { width: 20px; min-height: 20px; padding: 0; accent-color: var(--primary-color); }
+  .log .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
+    background: transparent; }
+  .log ol { margin: 0; padding: 0; list-style: none; max-height: 480px; overflow-y: auto; }
+  .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 10px; padding: 10px 4px;
+    border-top: 1px solid var(--divider-color); --mdc-icon-size: 20px; }
+  .log li ha-icon { color: var(--secondary-text-color); }
+  .log li.received ha-icon { color: var(--primary-color); }
 `;
 
 /** Create an element; children are nodes or plain text. */
@@ -252,6 +314,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._latest = 0;
     this._filter = null;
     this._unfolded = new Set();
+    // Radio logs that are open, by device; each is read when it is opened.
+    this._logs = new Map();
+    this._queriesHidden = true;
   }
 
   set hass(hass) {
@@ -279,6 +344,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._gateways = null;
     this._started = false;
     this._running = false;
+    this._logs.clear();
     this._latest += 1;
     clearTimeout(this._retry);
   }
@@ -461,6 +527,10 @@ class OpusSystemCheckPanel extends HTMLElement {
       body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
     }
     body.append(this._details(gateway, device));
+    // The gateway keeps nothing on a device it does not list.
+    if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
+      body.append(this._log(gateway, device));
+    }
     return el("div", { className: "card device" }, icon(device.status), body);
   }
 
@@ -498,6 +568,94 @@ class OpusSystemCheckPanel extends HTMLElement {
     return details;
   }
 
+  // -- radio log ----------------------------------------------------------------
+
+  /** What the gateway heard from the device and sent to it, read when it is opened. */
+  _log(gateway, device) {
+    const texts = this._texts.log;
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const content = el("div", { className: "log" });
+    const show = () => content.replaceChildren(...this._logContent(this._logs.get(key), read, show));
+    const read = async () => {
+      const mine = { loading: true };
+      this._logs.set(key, mine);
+      show();
+      let log;
+      try {
+        log = await this._hass.connection.sendMessagePromise(
+          { type: COMMAND_TELEGRAMS, entry_id: gateway.entry_id, device_id: device.device_id });
+      } catch (err) {
+        log = { failed: true };
+      }
+      if (this._logs.get(key) !== mine) return;
+      this._logs.set(key, log);
+      // The page may have been drawn again in the meantime.
+      if (content.isConnected) show();
+      else this._renderResult();
+    };
+    const details = el("details", { open: this._logs.has(key) }, el("summary", {}, texts.title), content);
+    if (details.open) show();
+    details.addEventListener("toggle", () => {
+      if (!details.open) this._logs.delete(key);
+      else if (!this._logs.has(key)) read();
+    });
+    return details;
+  }
+
+  _logContent(log, read, show) {
+    const texts = this._texts.log;
+    if (log.loading) return [el("p", { className: "muted", role: "status" }, texts.loading)];
+    const again = el("button", { type: "button", className: "again", onclick: read }, texts.again);
+    if (log.failed) return [el("p", { role: "status" }, texts.no_answer), el("div", {}, again)];
+    if (!log.total) return [el("p", {}, texts.nothing), el("div", {}, again)];
+    const ways = log.ways.map((way) => el("div", { className: "way" },
+      el("strong", {}, texts.ways[way.level]), this._fill(texts.way, way)));
+    const hide = el("input", { type: "checkbox", checked: this._queriesHidden,
+      onchange: () => { this._queriesHidden = hide.checked; show(); } });
+    const outputs = log.telegrams.some(({ functions }) => functions.some(({ channel }) => channel > 1));
+    const isQuery = ({ sent, functions }) => sent && functions.some((item) => item.key === "query");
+    const shown = log.telegrams.filter((telegram) => !this._queriesHidden || !isQuery(telegram));
+    return [
+      el("p", { className: "muted" }, this._fill(texts.since, { when: this._time(log.since) })),
+      ways.length ? el("div", { className: "ways" }, ...ways) : null,
+      el("div", { className: "row" }, el("label", {}, hide, texts.hide), again),
+      log.total > log.telegrams.length ? el("p", { className: "muted" },
+        this._fill(texts.newest, { shown: log.telegrams.length, total: log.total })) : null,
+      shown.length ? el("ol", {}, ...shown.map((telegram) => this._telegram(telegram, outputs)))
+        : el("p", {}, texts.only_queries),
+    ].filter(Boolean);
+  }
+
+  _telegram(telegram, outputs) {
+    const texts = this._texts.log;
+    const content = telegram.session ? texts.session[telegram.session]
+      : telegram.functions.map((item) => this._function(item, outputs)).join(", ") || texts.no_text;
+    const facts = [this._time(telegram.at, "medium"), telegram.sent ? texts.sent : texts.received];
+    if (telegram.dbm !== null) {
+      if (!telegram.session) facts.push(texts.ways[telegram.level]);
+      facts.push(`${telegram.dbm} dBm`);
+    }
+    return el("li", { className: telegram.sent ? "sent" : "received" },
+      el("ha-icon", { icon: telegram.sent ? "mdi:arrow-up" : "mdi:arrow-down", "aria-hidden": "true" }),
+      el("div", {}, el("div", {}, content), el("div", { className: "muted" }, facts.join(" · "))));
+  }
+
+  /** One value in words; what the page has no words for keeps the gateway's name. */
+  _function({ key, value, unit, channel }, outputs) {
+    const texts = this._texts.log;
+    const button = /^button(\w+)$/.exec(key);
+    const words = texts.functions[`${key}:${value}`] || (value !== null && texts.functions[key]);
+    let text;
+    if (key === "query") text = texts.query;
+    else if (key === "stop") text = texts.stop;
+    else if (key === "multipleButtons") text = texts.several;
+    else if (button) text = this._fill(value === "released" ? texts.released : texts.pressed, { button: button[1] });
+    else if (key === "position" && value === "unknown") text = texts.moving;
+    else if (words) text = this._fill(words, { value, unit });
+    else text = value === null ? key : `${key}: ${this._fill("{value}", { value })}${unit ? ` ${unit}` : ""}`;
+    return outputs && channel ? this._fill(texts.output, { channel, text }) : text;
+  }
+
   /** The last signal strength and the usual ones by radio path, as far as known. */
   _reception(device) {
     const values = { last: device.dbm, direct: device.direct_dbm, repeater: device.repeater_dbm };
@@ -506,9 +664,9 @@ class OpusSystemCheckPanel extends HTMLElement {
   }
 
   /** Date and time in the language, clock and time zone of the user's profile. */
-  _time(value) {
+  _time(value, timeStyle = "short") {
     const { time_format: format, time_zone: zone } = this._hass.locale || {};
-    const options = { dateStyle: "medium", timeStyle: "short" };
+    const options = { dateStyle: "medium", timeStyle };
     if (format === "12") options.hourCycle = "h12";
     if (format === "24") options.hourCycle = "h23";
     if (zone === "server") options.timeZone = this._hass.config.time_zone;
