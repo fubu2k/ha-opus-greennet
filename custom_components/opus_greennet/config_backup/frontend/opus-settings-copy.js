@@ -289,7 +289,7 @@ export class SettingsCopyView {
             el("span", { className: "muted" }, [template.type, count(template.settings.length, "setting", "settings"),
               fits ? t("for {devices} here", { devices: count(fits, "device", "devices") }) : t("no device of this type here")].join(" · "))),
           use,
-          page._iconButton("mdi:pencil-outline", t("Change the template {name}", { name }), () => this._change(template)),
+          page._iconButton("mdi:pencil-outline", t("Change the template {name}", { name }), () => this._change(template), page._busy),
           page._iconButton("mdi:delete-outline", t("Delete the template {name}", { name }), () => this._delete(template)));
         row.dataset.key = `template-${template.id}`;
         return row;
