@@ -214,7 +214,7 @@ const GERMAN = {
     "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
   "What changed": "Was sich geändert hat",
-  "Compare project file": "Projektdatei vergleichen",
+  "Compare with ConfigTool project": "Mit ConfigTool-Projekt vergleichen",
   "Loading …": "Wird geladen …",
   "Upload": "Hochladen",
   "Uploaded {when}": "Hochgeladen {when}",
@@ -1096,7 +1096,7 @@ class OpusBackupPanel extends HTMLElement {
     this._run(async () => {
       const { GERMAN: texts, ProjectView } = await import(PROJECT_URL);
       Object.assign(GERMAN, texts);
-      this._project ??= new ProjectView(this, { el, t });
+      this._project ??= new ProjectView(this, { el, icon, t });
       this._render();
     });
   }
@@ -1235,7 +1235,7 @@ class OpusBackupPanel extends HTMLElement {
     const backup = this._info && this._selected ? this._backup : null;
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
-    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === PROJECT ? t("Compare project file") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === PROJECT ? t("Compare with ConfigTool project") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1332,7 +1332,7 @@ class OpusBackupPanel extends HTMLElement {
           { plain: true, disabled: this._busy })
         : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
           { plain: true, disabled: this._busy }),
-        this._button(t("Compare project file"), () => this._go(PROJECT), { plain: true }),
+        this._button(t("Compare with ConfigTool project"), () => this._go(PROJECT), { plain: true }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
