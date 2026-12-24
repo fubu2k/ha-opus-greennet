@@ -226,6 +226,7 @@ GERMAN: dict[str, str] = {
     "{reason} Sent, but not confirmed.": "{reason} Gesendet, aber nicht bestätigt.",
     "in Home Assistant: {name}": "in Home Assistant: {name}",
     "Links cannot be read: {err}": "Verknüpfungen nicht lesbar: {err}",
+    "unknown": "unbekannt",
     "unexpected answer.": "unerwartete Antwort.",
     "Button/sensor": "Taster/Sensor",
     "Receiver": "Empfänger",

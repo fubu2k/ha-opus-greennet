@@ -32,7 +32,7 @@ from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
 from ..api import RECOM_TIMEOUT, REQUEST_TIMEOUT
-from .texts import tr
+from .texts import tr, when_text
 
 FORMAT_NAME = "opus-gateway-backup"
 FORMAT_VERSION = 1
@@ -790,7 +790,7 @@ def summary(backup: dict[str, Any], places: Places | None = None) -> list[str]:
     lines = [
         tr(
             "Backup of {created} ({gateway_header})",
-            created=backup.get("created"),
+            created=when_text(backup.get("created")),
             gateway_header=backup.get("gateway_header") or "Gateway",
         ),
         tr(
