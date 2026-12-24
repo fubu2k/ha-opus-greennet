@@ -100,7 +100,6 @@ export const GERMAN = {
     "Die Seite fragt den Aktor dreimal nach seinem Zustand und schaut, wie gut das Gateway die Antworten hört. Geschaltet wird nichts.",
   "The page looks how well the gateway heard this device last.": "Die Seite schaut, wie gut das Gateway dieses Gerät zuletzt gehört hat.",
   "Check reception": "Empfang prüfen",
-  "Check again": "Noch einmal prüfen",
   "Checking reception …": "Empfang wird geprüft …",
   "Good reception": "Guter Empfang",
   "The gateway hears this device well.": "Das Gateway hört dieses Gerät gut.",

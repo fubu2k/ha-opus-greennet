@@ -16,13 +16,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -52,6 +52,10 @@ NOTIFICATION = f"{DOMAIN}_backup_copy"
 RETRY_SECONDS = (300, 1800, 3600)
 # A storage that is off is given up by the system after about half a minute.
 PATIENCE = 120
+# Also without a new backup: the copies can be gone from the storage.
+LOOK_AGAIN = timedelta(hours=24)
+# What is noted of each copy; other notes are from an older version.
+NOTED = {"content", "sha256", "file", "made"}
 
 
 class StorageCopies:
@@ -75,6 +79,7 @@ class StorageCopies:
         self._failures = 0
         self._told: str | None = None
         self._stop_retry: CALLBACK_TYPE | None = None
+        self._stop_looking: CALLBACK_TYPE | None = None
         # Right after a start the network may follow later: that is no news yet.
         self._starting = True
 
@@ -89,6 +94,10 @@ class StorageCopies:
             self.async_soon()
 
         async_at_started(self._hass, started)
+        if self._stop_looking is None:
+            self._stop_looking = async_track_time_interval(
+                self._hass, lambda _: self.async_soon(), LOOK_AGAIN
+            )
 
     async def _async_load(self) -> None:
         if self._loaded:
@@ -106,7 +115,17 @@ class StorageCopies:
             chosen, copies = loaded.get("storage"), loaded.get("copies")
             self._data = {
                 "storage": chosen if isinstance(chosen, str) else None,
-                "copies": copies if isinstance(copies, dict) else {},
+                "copies": {
+                    name: {
+                        backup_id: copy
+                        for backup_id, copy in noted.items()
+                        if isinstance(copy, dict) and copy.keys() >= NOTED
+                    }
+                    for name, noted in (
+                        copies if isinstance(copies, dict) else {}
+                    ).items()
+                    if isinstance(noted, dict)
+                },
             }
         self._loaded = True
 
@@ -275,6 +294,14 @@ class StorageCopies:
             self._stop_retry()
             self._stop_retry = None
 
+    @callback
+    def async_shutdown(self) -> None:
+        """Stop for good: Home Assistant is stopping."""
+        self.async_stop()
+        if self._stop_looking is not None:
+            self._stop_looking()
+            self._stop_looking = None
+
     async def _async_run(self) -> None:
         # Nobody asked, so there is no language of a page.
         set_language(self._hass.config.language)
@@ -376,7 +403,7 @@ class StorageCopies:
                     tr("{file} is not encrypted and is not copied.", file=file)
                 )
                 continue
-            known = copy["content"] if copy else None
+            known = copy["sha256"] if copy else None
 
             def work(
                 file: str = file, data: bytes = data, known: str | None = known
@@ -384,7 +411,7 @@ class StorageCopies:
                 return storage.write(name, file, data, known)
 
             try:
-                content = await self._async_work(work)
+                digest = await self._async_work(work)
             except StorageFileError as err:
                 problems.append(str(err))
                 continue
@@ -392,7 +419,9 @@ class StorageCopies:
             # One that was brought back is only known from the copy.
             known_made = copy["made"] if copy else None
             copies[backup_id] = {
-                "content": content,
+                # Of the file there, and of the backup whatever its password is.
+                "sha256": digest,
+                "content": storage.content_digest(data),
                 "file": list(local[backup_id]),
                 "made": list(made[backup_id]) if backup_id in made else known_made,
             }

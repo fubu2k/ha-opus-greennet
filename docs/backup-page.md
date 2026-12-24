@@ -211,6 +211,9 @@ never copied. The copies are in the folder `opus_greennet_backups` on the storag
 **Every copy is checked.** It is written under another name, read back and compared by its
 SHA-256 checksum. Only then does it get its real name.
 
+**Once a day** the page looks whether all copies are still there, also without a new
+backup. **Check again** does that at once.
+
 **If the storage is off,** the backup in Home Assistant is made and counts all the same.
 The copy is made up for after 5 minutes, then after 30, then every hour. A notification
 gives the reason, once per reason. Home Assistant keeps an empty local folder for a
@@ -223,6 +226,9 @@ Only files the page has copied itself and that still have the same checksum are 
 replaced or removed. Backups made by hand and those from before writing stay there until
 you delete them there. Deleting a backup on the page leaves its copy.
 
+After a change of the password the copies get the new one too. If Home Assistant itself is
+later set back to a state from before that change, the copies keep the newer password.
+
 **Bring back from there** lists the backups that are only on the storage and copies one
 back under its old name. It works on a fresh installation as well: set up the storage,
 choose it, bring the backup back and open it with the password it was made with. A copy
@@ -234,7 +240,7 @@ Known limits:
 - A copy that is only on the storage keeps its old password when you change the password.
 - Whoever can write to the storage can delete the copies, or give an old backup the name
   of a newer one. If the date in the name is off by more than a day, the page says so when
-  you open the backup. They cannot read a backup or make one that passes as yours.
+  you open the backup, also for one that counts as uploaded. They cannot read a backup or make one that passes as yours.
 - The file names show when a backup was made and the firmware of the gateway.
 - Copying was tested with a made-up storage only, not with a real NAS.
 
