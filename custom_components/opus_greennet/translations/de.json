@@ -152,7 +152,7 @@
         },
         "confirm": {
           "title": "{name} schalten?",
-          "description": "**{name}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet der Aktor seinen aktuellen Zustand nicht, wird nichts geschaltet."
+          "description": "**{name}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Eine Alarmsirene würde kurz losgehen. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet der Aktor seinen aktuellen Zustand nicht, wird nichts geschaltet."
         },
         "done": {
           "title": "Aktor geschaltet",
@@ -165,7 +165,7 @@
         },
         "exclude": {
           "title": "Aktoren ausschließen",
-          "description": "Ausgeschlossene Aktoren schaltet die Suche nie, zum Beispiel weil ein Gefrierschrank oder ein Server daran hängt. Alles andere funktioniert wie bisher.",
+          "description": "Ausgeschlossene Aktoren schaltet die Suche nie. Schließe alle aus, die auch nicht kurz schalten dürfen, zum Beispiel einen Aktor mit Alarmsirene, Gefrierschrank oder Server. Alles andere funktioniert wie bisher.",
           "data": {
             "excluded": "Ausgeschlossene Aktoren"
           },
@@ -185,6 +185,7 @@
         "find_not_sent": "Der Funk ist noch mit einer anderen Anfrage beschäftigt. Es wurde nichts geschaltet. Versuche es gleich noch einmal.",
         "find_refused": "Das Gateway hat den Befehl abgelehnt. Es wurde nichts geschaltet.",
         "find_unconfirmed": "Der Aktor hat das Umschalten nicht bestätigt, vielleicht hat er nicht reagiert. Sein vorheriger Zustand ist bestätigt.",
+        "find_superseded": "Home Assistant hat diesem Aktor einen anderen Befehl geschickt, während die Suche den vorherigen Zustand wiederherstellen wollte. Dieser Befehl gilt, darum wurde der vorherige Zustand nicht weiter wiederhergestellt.",
         "find_notice_open": "Zu diesem Aktor gibt es noch einen offenen Hinweis unter Reparaturen, weil eine frühere Suche den vorherigen Zustand nicht bestätigt bekam. Prüfe den Aktor und schließe zuerst den Hinweis. Es wurde nichts geschaltet."
       },
       "abort": {

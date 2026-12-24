@@ -594,7 +594,9 @@ class PriorityLock:
                 break
             _, _, future = heapq.heappop(self._waiters)
             if not future.done():
-                # Ownership transfers directly; the lock stays held.
+                # Ownership transfers directly. The lock is usually still held,
+                # but not when a hold on everything but commands ends.
+                self._locked = True
                 future.set_result(None)
                 return
         self._locked = False

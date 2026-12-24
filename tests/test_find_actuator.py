@@ -673,6 +673,117 @@ async def test_a_gateway_lost_while_switched_over_is_retried(
     assert actuators.level[SWITCH, 0] is True
 
 
+async def test_the_way_back_follows_as_soon_as_the_gateway_returns(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The pause between two attempts ends with the outage."""
+    coordinator = entry.runtime_data.coordinator
+
+    async def outage(number: int) -> None:
+        if number == 0:
+            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.2, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 60.0)):
+        result = await asyncio.wait_for(
+            _finder(entry).async_find(Output(SWITCH, 0)), 10
+        )
+    assert result is FindResult.FOUND
+    assert actuators.level[SWITCH, 0] is True
+
+
+async def test_a_settings_read_waits_until_the_state_is_confirmed(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """A lost restoring command must not let a read of 45 seconds in."""
+    coordinator = entry.runtime_data.coordinator
+    order: list[str] = []
+    reads: list[asyncio.Task[Any]] = []
+    simulate = gateway.on_request
+
+    async def record(method: str, path: str, body: Any) -> None:
+        if path.endswith("/configuration"):
+            order.append("read")
+        elif method == "PUT":
+            order.append(body["state"]["functions"][-1]["value"])
+        await simulate(method, path, body)
+
+    async def read(number: int) -> None:
+        if number == 0:
+            reads.append(
+                asyncio.create_task(coordinator.async_get_device_configuration(DIMMER))
+            )
+
+    gateway.on_request = record
+    actuators.on_command = read
+    actuators.lost = {1}
+    assert await _finder(entry).async_find(Output(SWITCH, 0)) is FindResult.FOUND
+    await asyncio.wait_for(reads[0], 5)
+    assert order == ["status", "off", "on", "status", "on", "read"]
+
+
+@pytest.mark.parametrize("delays", [(0.0, 0.3, 0.3), (0.0,)])
+async def test_a_later_command_from_home_assistant_ends_the_restoring(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    actuators: Actuators,
+    delays: tuple[float, ...],
+) -> None:
+    """Nobody wants a machine to start again after switching it off."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.lost = {1}
+    users: list[asyncio.Task[Any]] = []
+
+    async def user(number: int) -> None:
+        if number == 1:
+            users.append(asyncio.create_task(coordinator.async_turn_off(SWITCH)))
+
+    actuators.on_command = user
+    with patch.object(find_actuator, "RESTORE_DELAYS", delays):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    await users[0]
+    assert result is FindResult.SUPERSEDED
+    assert actuators.commands == ["off", "on", "off"]
+    assert not _issues(hass)
+
+
+async def test_a_command_while_switched_over_is_overwritten(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """It may come from an automation that reacted to the switching."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.level[DIMMER, 0] = 0
+    reactions: list[asyncio.Task[Any]] = []
+
+    async def react(number: int) -> None:
+        if number == 0:
+            reactions.append(
+                asyncio.create_task(coordinator.async_turn_on(DIMMER, brightness=30))
+            )
+
+    actuators.on_command = react
+    result = await _finder(entry).async_find(Output(DIMMER, 0))
+    await reactions[0]
+    assert result is FindResult.FOUND
+    assert actuators.commands == ["100", "30", "0"]
+    assert actuators.level[DIMMER, 0] == 0
+
+
+async def test_an_ignored_notice_does_not_hide_the_next_one(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    finder = _finder(entry)
+    actuators.lost = {1, 2, 3}
+    assert await finder.async_find(Output(SWITCH, 0)) is FindResult.NOT_RESTORED
+    (issue_id,) = _issues(hass)
+    ir.async_ignore_issue(hass, DOMAIN, issue_id, True)
+    actuators.lost = {5, 6, 7}
+    assert await finder.async_find(Output(SWITCH, 0)) is FindResult.NOT_RESTORED
+    assert _issues(hass)[issue_id].dismissed_version is None
+    assert await finder.async_find(Output(SWITCH, 0)) is FindResult.NOTICE_OPEN
+
+
 async def test_closing_the_dialog_does_not_stop_the_restoring(
     entry: ConfigEntry, actuators: Actuators
 ) -> None:
