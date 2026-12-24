@@ -248,9 +248,38 @@ because it could not be opened again.
 - `ha-*.json` is not encrypted. It holds automations and dashboards as they
   are, including anything secret written into them. It also holds the gateway ID,
   which is the factory password of the gateway: keep the file as safe as a password.
-- `gateway-*.ogwp` holds device keys and is encrypted with a password of at
-  least 12 characters (scrypt, AES-256-GCM). The password is not stored. Without
-  it the content is lost.
+- `gateway-*.ogwp` holds device keys and is encrypted, see below.
+
+### The password for gateway backups
+
+You set one password, once, with at least 12 characters. After that a gateway
+backup needs no password; you type it to open a backup or to write one back.
+
+- Home Assistant makes a key pair. The public key, which can only encrypt, is
+  stored as it is. The private key is stored locked with your password. The
+  password itself is stored nowhere and is never logged. Both keys are in
+  `.storage/opus_greennet.backup_key`, readable by the owner only.
+- Whoever gets the folder, or a full Home Assistant backup, has encrypted
+  backups and a locked key, and still has to guess the password. So choose one
+  that cannot be guessed and that you use nowhere else.
+- Every backup file carries both keys as well. The file and the password are
+  enough to open it, also on a fresh installation or after the gateway was deleted.
+- **Without the password nothing can be opened again.** Nobody can reset it. The
+  page says so when you set it and asks you to write it down first.
+- **Change the password:** the backups in the folder that the old password opens
+  get the new one, and new backups get a new key pair. Files you downloaded before
+  keep the old password. If the change stops halfway, repeat it with the same passwords.
+- **Forgot the password:** you can start over with a new one. Backups made before
+  keep the old password and stay closed without it.
+- Backups made before this, each with a password of its own, stay readable with
+  that password. The page says so when you open one.
+- The password proves who may read a backup, not who made it: the public key is
+  enough to make one. Open only files that come from your own Home Assistant, and
+  read the check before you write anything back to the gateway.
+
+Methods, all from the Python library `cryptography`: HPKE (RFC 9180) with X25519,
+HKDF-SHA256 and AES-256-GCM for the backup; scrypt (64 MiB) and AES-256-GCM for
+the lock of the private key. Any change to a file is noticed when it is opened.
 
 Without HTTPS the password crosses the network unencrypted between browser and
 Home Assistant; the page says so. No additional ports or firewall rules are
