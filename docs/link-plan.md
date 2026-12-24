@@ -41,12 +41,12 @@ be linked. *No direct link* means that there is a table and it names no device.
 
 The gateway, the rooms and their devices, weakest first. Colour, line style, icon
 and text show the rating: *Good* above -75 dBm, *Close to the limit* from -75 dBm
-and *Weak*, where messages can get lost. An actuator is weak from -82 dBm, any
-other device below -85 dBm. A device without a value is grey.
+and *Weak*, where messages can get lost. A switch, dimmer or blind is weak from
+-82 dBm, any other device below -85 dBm. A device without a value is grey.
 
-Actuators have the stricter limit because they also have to answer the gateway. On
-one installation every failed radio read came from actuators with an average of
--82 dBm or weaker. The *Signal quality* sensor uses -85 dBm for all devices, so it
+Switches, dimmers and blinds have the stricter limit because they also have to
+answer the gateway. On one installation every failed radio read came from those
+with an average of -82 dBm or weaker. The *Signal quality* sensor uses -85 dBm for all devices, so it
 can still say *Sufficient* where this page says *Weak*.
 
 The value belongs to the last message the gateway received from the device; next

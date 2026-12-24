@@ -27,10 +27,10 @@ const GERMAN = {
   "Close to the limit": "Knapp",
   "Weak": "Schwach",
   "No value": "Kein Wert",
-  "Good: stronger than {limit} dBm": "Gut: stärker als {limit} dBm",
-  "Close to the limit: from {limit} dBm": "Knapp: ab {limit} dBm",
-  "Weak: actuators from {actuator} dBm, other devices below {other} dBm. Messages can get lost.":
-    "Schwach: Aktoren ab {actuator} dBm, andere Geräte unter {other} dBm. Nachrichten können verloren gehen.",
+  "stronger than {limit} dBm": "stärker als {limit} dBm",
+  "from {limit} dBm": "ab {limit} dBm",
+  "Switches, dimmers and blinds from {actuator} dBm, others below {other} dBm. Messages can get lost.":
+    "Schalter, Dimmer und Jalousien ab {actuator} dBm, andere unter {other} dBm. Nachrichten können verloren gehen.",
   "{dbm} dBm": "{dbm} dBm",
   "received {when}": "empfangen {when}",
   "time unknown": "Zeitpunkt unbekannt",
@@ -43,11 +43,17 @@ const GERMAN = {
   "Without room": "Ohne Raum",
   "Unknown devices": "Unbekannte Geräte",
   "Search for a device or room": "Gerät oder Raum suchen",
+  "Search": "Suchen",
   "Plan": "Plan",
   "List": "Liste",
   "View": "Ansicht",
-  "Show devices without links ({number})": "Geräte ohne Verknüpfung zeigen ({number})",
-  "Only what needs a look ({number})": "Nur Auffälliges ({number})",
+  "Without links ({number})": "Ohne Verknüpfung ({number})",
+  "Show devices without links": "Geräte ohne Verknüpfung zeigen",
+  "Needs a look ({number})": "Auffällig ({number})",
+  "Show only what needs a look": "Nur Auffälliges zeigen",
+  "Age of some links unknown": "Alter mancher Verknüpfungen unbekannt",
+  "Links from {when} or later": "Verknüpfungen vom {when} oder später",
+  "without automations from Home Assistant": "ohne Automationen aus Home Assistant",
   "Wall switches and sensors": "Taster und Sensoren",
   "Actuators": "Aktoren",
   "Wall switch": "Taster",
@@ -174,9 +180,15 @@ const STYLE = `
   .btn { min-height: 44px; padding: 0 18px; border-radius: 22px; font-weight: 500;
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
   .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .controls select { appearance: none; text-overflow: ellipsis; background: no-repeat var(--card-background-color)
+      linear-gradient(45deg, transparent 50%, currentColor 50%) right 20px center / 6px 6px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 21px center, right 15px center; background-size: 6px 6px; }
+  .controls option { background: var(--card-background-color); }
   .controls select, .controls input[type=search] { font: inherit; min-height: 44px; padding: 0 16px;
     border-radius: 22px; border: 1px solid var(--divider-color); color: inherit; min-width: 0;
-    background: var(--card-background-color); flex: 1 1 160px; }
+    background-color: var(--card-background-color); flex: 1 1 160px; }
+  .controls select { padding-right: 34px; }
   .views { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 22px;
     background: var(--card-background-color); }
   .views button { min-height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: transparent; }
@@ -191,25 +203,49 @@ const STYLE = `
   .note { display: flex; gap: 10px; padding: 10px 14px; border-radius: 14px; --mdc-icon-size: 20px;
     background: color-mix(in srgb, var(--warn) 14%, transparent); }
   .note ha-icon { flex: none; color: var(--warn); }
+  summary { cursor: pointer; border-radius: 6px; }
+  summary:focus-visible { outline: 3px solid var(--strong); outline-offset: 2px; }
+  .fine p { padding: 4px 0 0 16px; }
   .fine { font-size: 13px; line-height: 1.5; color: var(--secondary-text-color); }
   .empty { padding: 32px 16px; text-align: center; display: grid; gap: 14px; justify-items: center; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--secondary-text-color); }
   .legend span { display: inline-flex; align-items: center; gap: 8px; }
   .legend svg { flex: none; width: 34px; height: 10px; }
 
-  .canvas { border: 1px solid var(--divider-color); border-radius: 20px; padding: 20px 24px 28px; display: grid;
-    gap: 22px; background: radial-gradient(circle, color-mix(in srgb, var(--line) 26%, transparent) 1px, transparent 1.2px)
-      0 0 / 22px 22px var(--card-background-color); }
-  .plan { position: relative; display: grid; gap: 34px; }
+  .canvas { display: grid; gap: 14px; }
+  .canvas .hint { font-size: 14px; }
+  .plan { position: relative; display: grid; gap: 14px; }
+  .room, .rest, .level { border: 1px solid var(--divider-color); border-radius: 22px; background: var(--card-background-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .06), 0 6px 20px rgba(0, 0, 0, .04); }
+  .room { padding: 20px 24px; }
+  .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .level { display: grid; align-content: start; gap: 2px; padding: 12px 16px; font-size: 13px; line-height: 1.4;
+    border-radius: 18px; color: var(--secondary-text-color); }
+  .level.weak { grid-column: span 2; }
+  .level b { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--primary-text-color);
+    --mdc-icon-size: 20px; }
+  .level b span { font-size: 22px; font-weight: 600; }
+  .level svg { width: 34px; height: 10px; margin-left: auto; }
+  .good { --tint: var(--report); }
+  .close { --tint: var(--warn); }
+  .weak { --tint: var(--bad); }
+  .none { --tint: var(--line); }
   .cols, .room { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 44px; align-items: center; }
-  .cols.head, .branch { --source: 132px; }
-  .cols.head { font-size: 13px; font-weight: 600; color: var(--secondary-text-color); }
+  .cols.head, .branch { --source: 164px; }
+  .cols.head { padding: 0 25px; font-size: 13px; font-weight: 600; color: var(--secondary-text-color); }
   .cols.head > div:first-child, .cols.head > div > span:first-child { text-align: center; }
   .cols.head > div:last-child { display: grid; grid-template-columns: var(--source) minmax(0, 1fr); column-gap: 210px; }
   .branches { display: grid; gap: 10px; }
   .radio { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 44px; align-items: start; }
-  .radio > .plan { gap: 30px; }
-  .radio .room { column-gap: 84px; }
+  /* Not positioned, so the lines are drawn above the cards of the rooms. */
+  .radio > .plan { position: static; }
+  .radio > .place { padding-top: 24px; }
+  .radio .room { grid-template-columns: 96px minmax(0, 1fr); column-gap: 64px; padding: 16px 24px 16px 16px; }
+  .radio .leaves { justify-items: stretch; gap: 2px; }
+  .radio .node .text { flex: 0 1 260px; }
+  .meter { flex: 1; max-width: 260px; height: 8px; margin-left: auto; border-radius: 4px; overflow: hidden;
+    background: color-mix(in srgb, var(--line) 18%, transparent); }
+  .meter i { display: block; height: 100%; border-radius: 4px; background: var(--tint); }
   .branch { display: grid; grid-template-columns: var(--source) minmax(0, 1fr); column-gap: 44px; align-items: center; }
   .forks { display: grid; gap: 16px; }
   .fork { display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: 50px; align-items: center; }
@@ -240,9 +276,7 @@ const STYLE = `
   .pill.none { width: 12px; height: 12px; padding: 0; border-radius: 50%; background: var(--strong); }
   .signal { display: inline-flex; align-items: center; gap: 5px; justify-self: start; font-weight: 600;
     --mdc-icon-size: 17px; }
-  .signal.good ha-icon { color: var(--report); }
-  .signal.close ha-icon { color: var(--warn); }
-  .signal.weak ha-icon { color: var(--bad); }
+  .signal ha-icon, .level ha-icon { color: var(--tint); }
   .signal.none { font-weight: 400; }
   .place, .node { position: relative; min-width: 0; border: 0; background: transparent; padding: 4px; border-radius: 16px;
     transition: opacity .15s; }
@@ -253,25 +287,34 @@ const STYLE = `
   .place { display: grid; justify-items: center; gap: 6px; font-size: 15px; font-weight: 600; text-align: center; }
   .place h2 { font-size: inherit; font-weight: inherit; overflow-wrap: anywhere; line-height: 1.25; }
   .tile { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px;
-    --mdc-icon-size: 26px; border: 1px solid var(--divider-color); color: var(--primary-text-color);
-    background: linear-gradient(160deg, var(--card-background-color), var(--secondary-background-color));
-    box-shadow: 0 2px 6px rgba(0, 0, 0, .14); }
+    --mdc-icon-size: 26px; border: 1px solid color-mix(in srgb, var(--tint, var(--line)) 34%, var(--card-background-color));
+    color: color-mix(in srgb, var(--tint, var(--line)) 78%, var(--primary-text-color));
+    background: linear-gradient(160deg, color-mix(in srgb, var(--tint, var(--line)) 9%, var(--card-background-color)),
+      color-mix(in srgb, var(--tint, var(--line)) 24%, var(--card-background-color))); }
   .place .tile { border-radius: 50%; }
+  .button { --tint: #2f80ed; }
+  .sensor, .motion { --tint: #0d9488; }
+  .switch { --tint: #5b5fe0; }
+  .light { --tint: #d4a017; }
+  .cover { --tint: #9255e0; }
+  .climate { --tint: #d9508a; }
   .node { display: flex; align-items: center; gap: 12px; min-height: 48px; text-align: left; }
   .node .text { display: grid; gap: 1px; min-width: 0; padding: 2px 4px; border-radius: 6px;
     background: var(--card-background-color); }
   .node .name { font-size: 14px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; hyphens: auto; }
-  .node .meta { font-size: 12.5px; line-height: 1.35; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .node .meta { font-size: 12.5px; line-height: 1.35; color: var(--secondary-text-color); overflow-wrap: anywhere;
+    hyphens: auto; }
   .node.source { display: grid; justify-items: center; justify-self: center; gap: 6px; text-align: center; width: 100%; }
   .node.source .text { justify-items: center; }
   .node:hover .tile { border-color: var(--strong); }
-  .node.odd .tile { border: 2px dashed var(--warn); color: var(--warn); }
+  .node.odd { --tint: var(--warn); }
+  .node.odd .tile { border: 2px dashed var(--warn); }
   .selecting .node:not(.on), .selecting .place:not(.on), .selecting .pill:not(.on) { opacity: .35; }
   .node.on .tile { border: 2px solid var(--strong); }
   .node.on .name { font-weight: 700; }
   .node[aria-pressed=true] .tile { background: var(--strong); color: var(--text-primary-color, #fff);
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--strong) 28%, transparent); }
-  .rest { display: grid; gap: 12px; padding-top: 18px; border-top: 1px solid var(--divider-color); }
+  .rest { display: grid; gap: 12px; padding: 18px 24px; }
   .rest h2 { font-size: 15px; font-weight: 600; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; }
 
@@ -298,11 +341,18 @@ const STYLE = `
   .list li.odd { border-left: 3px dashed var(--warn); }
   @media (max-width: 700px) {
     main { padding: 12px 10px 32px; }
-    .controls input[type=search] { order: 1; flex-basis: 100%; }
-    .canvas { padding: 14px 10px 20px; }
+    .views { order: -1; flex: 1 1 100%; }
+    .views button { flex: 1; padding: 0 8px; }
+    .controls select, .controls input[type=search] { flex-basis: 120px; }
+    .room, .rest { padding: 14px 12px; border-radius: 18px; }
+    .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .level { padding: 10px 12px; font-size: 12.5px; }
+    .level.weak, .level.none { grid-column: 1 / -1; }
+    .meter { display: none; }
     .cols.head { display: none; }
     .room { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
     .place { display: flex; justify-self: start; gap: 10px; text-align: left; }
+    .place > h2 { align-self: center; }
     .place .tile { width: 34px; height: 34px; --mdc-icon-size: 19px; }
     /* Room and wall switch each get a row, so the actuators keep their width. */
     .branches { gap: 22px; margin-left: 28px; }
@@ -310,11 +360,14 @@ const STYLE = `
     .node.source { display: flex; justify-self: start; width: auto; text-align: left; }
     .node.source .text { justify-items: start; align-self: center; }
     .forks { margin-left: 40px; }
-    .radio { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
-    .radio > .plan { margin-left: 28px; }
-    .room > .leaves { margin-left: 46px; }
-    .fork { grid-template-columns: 58px minmax(0, 1fr); column-gap: 24px; }
-    .pill { padding: 3px 7px; font-size: 12.5px; }
+    .radio { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+    .radio > .place { padding: 0 4px; }
+    .radio > .plan { margin-left: 34px; }
+    .radio .room { grid-template-columns: minmax(0, 1fr); padding: 12px 10px 12px 4px; }
+    .room > .leaves { margin-left: 40px; }
+    .radio .node .text { flex: 1; }
+    .fork { grid-template-columns: 62px minmax(0, 1fr); column-gap: 22px; }
+    .pill { padding: 3px 6px; font-size: 12.5px; }
     .node { gap: 8px; }
     .node .name { font-size: 13.5px; }
     .fork .tile, .leaves .tile { width: 36px; height: 36px; border-radius: 12px; --mdc-icon-size: 20px; }
@@ -433,6 +486,8 @@ class OpusLinkPlan extends HTMLElement {
     this._connection = null;
     // After a reconnect, for example a restart of Home Assistant.
     this._onReady = () => this._reload();
+    // Elements that say how long ago a device was heard.
+    this._ages = [];
     this._resize = new ResizeObserver(() => this._draw());
     this._onKey = (event) => { if (event.key === "Escape" && this._selected) this._select(null); };
   }
@@ -457,11 +512,14 @@ class OpusLinkPlan extends HTMLElement {
   connectedCallback() {
     if (!this._bar) { this._build(); this._render(); }
     this.addEventListener("keydown", this._onKey);
+    this._clock = setInterval(() => this._age(), 60000);
+    this._age();
     this._connect();
   }
 
   disconnectedCallback() {
     clearTimeout(this._waiting);
+    clearInterval(this._clock);
     // An answer that is still on its way has no say any more.
     this._request++;
     this.removeEventListener("keydown", this._onKey);
@@ -490,6 +548,11 @@ class OpusLinkPlan extends HTMLElement {
     return true;
   }
 
+  /** Time goes on while the page is open. */
+  _age() {
+    for (const [node, device] of this._ages) node.textContent = this._heard(device);
+  }
+
   /** Ask Home Assistant for what it already knows; the gateway is not asked. */
   async _load() {
     clearTimeout(this._waiting);
@@ -501,7 +564,7 @@ class OpusLinkPlan extends HTMLElement {
       this._gateways = gateways;
       this._failed = false;
       if (gateways.some((gateway) => !gateway.loaded)) this._retry();
-      if (same) return;
+      if (same) { this._age(); return; }
     } catch (error) {
       if (request !== this._request) return;
       // Meanwhile a plan that is already shown stays.
@@ -522,7 +585,7 @@ class OpusLinkPlan extends HTMLElement {
         onclick: () => this._reload() }, icon("mdi:refresh")));
     // Reused, so rendering does not lose what is being typed.
     this._search = el("input", { type: "search", value: this._query,
-      placeholder: t("Search for a device or room"), "aria-label": t("Search for a device or room"),
+      placeholder: t("Search"), title: t("Search for a device or room"), "aria-label": t("Search for a device or room"),
       oninput: () => { this._query = this._search.value; this._selected = null; this._renderContent(); } });
     this._main = el("main");
     this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar, this._main);
@@ -579,7 +642,7 @@ class OpusLinkPlan extends HTMLElement {
           this._fitView();
           again();
         } }, text)));
-    const chip = (text, field, name) => el("button", { className: "chip", type: "button",
+    const chip = (text, title, field, name) => el("button", { className: "chip", type: "button", title,
       "aria-pressed": String(this[field]), onclick: (event) => {
         this[field] = !this[field];
         event.currentTarget.setAttribute("aria-pressed", String(this[field]));
@@ -599,8 +662,10 @@ class OpusLinkPlan extends HTMLElement {
           option("", t("All rooms"), this._room), ...this._rooms.map((room) => option(room, roomName(room), this._room))),
         this._search, views),
       this._chips = el("div", { className: "chips" },
-        problems > 0 && chip(t("Only what needs a look ({number})", { number: problems }), "_problems", "mdi:alert-outline"),
-        unlinked > 0 && chip(t("Show devices without links ({number})", { number: unlinked }), "_unlinked", "mdi:link-off")));
+        problems > 0 && chip(t("Needs a look ({number})", { number: problems }),
+          t("Show only what needs a look"), "_problems", "mdi:alert-outline"),
+        unlinked > 0 && chip(t("Without links ({number})", { number: unlinked }),
+          t("Show devices without links"), "_unlinked", "mdi:link-off")));
   }
 
   /** Filters and notes about links have no meaning for the reception. */
@@ -634,6 +699,7 @@ class OpusLinkPlan extends HTMLElement {
     const { available, loaded, devices, links } = this._gateway;
     const warnings = [];
     const fine = [];
+    const short = [];
     if (!loaded) {
       return this._warning([t("This gateway is not connected yet, so nothing is known about its links.")]);
     }
@@ -651,17 +717,21 @@ class OpusLinkPlan extends HTMLElement {
     const read = devices.filter((device) => device.tables_known);
     const dated = read.filter((device) => device.tables_read_at);
     if (read.length && !dated.length) {
+      short.push(t("Age of the links unknown"));
       fine.push(t("Age unknown: the gateway does not say when it last read the links from the actuators. Recent changes may be missing."));
     } else if (dated.length < read.length) {
+      short.push(t("Age of some links unknown"));
       fine.push(t("Age unknown for {number} of {total} actuators. Recent changes may be missing there.",
         { number: read.length - dated.length, total: read.length }));
     } else if (dated.length) {
       const oldest = Math.min(...dated.map((device) => Date.parse(device.tables_read_at)));
+      short.push(t("Links from {when} or later", { when: when(oldest) }));
       fine.push(t("The links were read from the actuators on {when} or later.", { when: when(oldest) }));
     }
+    short.push(t("without automations from Home Assistant"));
     fine.push(t("Not included: automations in Home Assistant, buttons on the actuator itself and the connection to the gateway."));
     return el("div", { className: "notes" }, warnings.length > 0 && this._warning(warnings),
-      el("p", { className: "fine" }, fine.join(" ")));
+      el("details", { className: "fine" }, el("summary", {}, short.join(" · ")), ...fine.map((text) => el("p", {}, text))));
   }
 
   /** The devices and links that fit the filter, with the other end of each link. */
@@ -688,6 +758,7 @@ class OpusLinkPlan extends HTMLElement {
   _renderContent() {
     this._resize.disconnect();
     this._shown = [];
+    this._ages = [];
     this._plan = null;
     const { links, devices } = this._visible();
     if (!devices.length) {
@@ -722,13 +793,18 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   _sample(kind, text) {
-    return el("span", {}, svg("svg", { viewBox: "0 0 34 10", "aria-hidden": "true" },
-      svg("g", { class: `link ${kind}` }, svg("path", { class: "line", d: "M0 5H34" }))), text);
+    return el("span", {}, this._stroke(kind), text);
+  }
+
+  /** How a line of this kind looks. */
+  _stroke(kind) {
+    return svg("svg", { viewBox: "0 0 34 10", "aria-hidden": "true" },
+      svg("g", { class: `link ${kind}` }, svg("path", { class: "line", d: "M0 5H34" })));
   }
 
   _legend(links) {
     return el("div", { className: "notes" },
-      el("p", {}, t("Tap a device or a line to see only what belongs to it.")),
+      el("p", { className: "hint" }, t("Tap a device or a line to see only what belongs to it.")),
       el("div", { className: "legend" },
         links.some((link) => link.direction === "listens" && !this._odd(link)) && this._sample("", t("Direct link")),
         links.some((link) => this._odd(link)) && this._sample("odd", t("Unknown or deleted device")),
@@ -782,7 +858,7 @@ class OpusLinkPlan extends HTMLElement {
         .sort(([, a], [, b]) => compare(nameOf(a), nameOf(b)))
         .map(([link, target]) => {
           const leaf = this._node(target, this._about(link, source, target));
-          this._line({ links: [link] }, `${this._odd(link) ? "odd" : ""}${reports ? " reports" : ""}`, pill, pill, leaf, link);
+          this._line({ links: [link] }, this._odd(link) ? "odd" : reports ? "reports" : "", pill, pill, leaf, link);
           return leaf;
         });
       return el("div", { className: "fork" }, pill, el("div", { className: "leaves" }, ...leaves));
@@ -804,8 +880,8 @@ class OpusLinkPlan extends HTMLElement {
     ];
   }
 
-  _node(device, about, kind = "") {
-    const card = el("button", { type: "button", className: `node ${kind}${isOdd(device) ? " odd" : ""}`, "aria-pressed": "false",
+  _node(device, about, kind = "", tint = device.kind) {
+    const card = el("button", { type: "button", className: `node ${tint} ${kind}${isOdd(device) ? " odd" : ""}`, "aria-pressed": "false",
       onclick: () => this._select(this._selected === device.key ? null : device.key) },
     el("span", { className: "tile" }, icon(isOdd(device) ? "mdi:alert" : KINDS[device.kind][1])),
     el("span", { className: "text" }, el("span", { className: "name" }, nameOf(device)),
@@ -850,22 +926,36 @@ class OpusLinkPlan extends HTMLElement {
         const [word, symbol] = SIGNALS[level(device)];
         const value = device.signal ? `${t("{dbm} dBm", { dbm: device.dbm })} · ${t(word)}` : t(word);
         const leaf = this._node(device, [
-          el("span", { className: `signal ${level(device)}` }, icon(symbol), value), this._heard(device)]);
+          el("span", { className: `signal ${level(device)}` }, icon(symbol), value), this._aging(device)], "", level(device));
+        if (device.signal) {
+          // From -100 dBm, hardly received, to -50 dBm, right beside the gateway.
+          const share = Math.max(4, Math.min(100, (device.dbm + 100) * 2));
+          leaf.append(el("span", { className: "meter", "aria-hidden": "true" }, el("i", { style: `width: ${share}%` })));
+        }
         this._line({ keys: [device.key] }, `signal ${level(device)}`, place, spot, leaf, device.key);
         return leaf;
       });
       return el("section", { className: "room" }, place, el("div", { className: "leaves" }, ...leaves));
     });
     const { good, actuator, other } = this._gateway.signal_limits;
-    const legend = { good: t("Good: stronger than {limit} dBm", { limit: good }),
-      close: t("Close to the limit: from {limit} dBm", { limit: good }),
-      weak: t("Weak: actuators from {actuator} dBm, other devices below {other} dBm. Messages can get lost.", { actuator, other }),
-      none: t("No value") };
-    const present = new Set(rooms.flatMap(([, devices]) => devices.map(level)));
+    const limits = { good: t("stronger than {limit} dBm", { limit: good }),
+      close: t("from {limit} dBm", { limit: good }),
+      weak: t("Switches, dimmers and blinds from {actuator} dBm, others below {other} dBm. Messages can get lost.", { actuator, other }) };
+    const levels = rooms.flatMap(([, devices]) => devices.map(level));
+    const summary = SIGNAL_ORDER.filter((name) => levels.includes(name)).map((name) => el("div", { className: `level ${name}` },
+      el("b", {}, icon(SIGNALS[name][1]), el("span", {}, String(levels.filter((other) => other === name).length)),
+        t(SIGNALS[name][0]), this._stroke(name)), limits[name]));
     this._plan = el("div", { className: "plan" }, this._lines, el("div", { className: "radio" }, gateway,
       el("div", { className: "plan inner" }, ...branches)));
-    return el("div", { className: "canvas" }, el("div", { className: "legend" },
-      ...SIGNAL_ORDER.filter((name) => present.has(name)).map((name) => this._sample(name, legend[name]))), this._plan);
+    return el("div", { className: "canvas" }, el("div", { className: "levels" }, ...summary), this._plan);
+  }
+
+  _aging(device) {
+    const text = this._heard(device);
+    if (!text) return null;
+    const node = el("span", {}, text);
+    this._ages.push([node, device]);
+    return node;
   }
 
   /** When the device was last heard; the signal strength is from then. */
@@ -924,7 +1014,7 @@ class OpusLinkPlan extends HTMLElement {
     this._shown.forEach(({ from, base, line, dot, hit }, index) => {
       const { stacked, x1, y1, trunk, x2, y2 } = spots[index];
       const middle = trunk + Math.min(18, (x2 - trunk) / 2);
-      const bend = Math.min(8, Math.abs(y2 - y1) / 2, Math.abs(x2 - middle));
+      const bend = Math.min(12, Math.abs(y2 - y1) / 2, Math.abs(x2 - middle));
       const down = Math.sign(y2 - y1);
       let start = `M${x1} ${y1}H${middle}`;
       let bent = "";

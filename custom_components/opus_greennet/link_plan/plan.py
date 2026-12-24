@@ -40,11 +40,10 @@ SENDER_EEP_PREFIXES = ("F6-", "D5-", "A5-")
 GATEWAY_EEP_PREFIX = "A5-38-"
 SHOWN_ID_CHARS = 4
 # Values of parameters the page has no words for that mean "not used".
-# On one installation every failed radio read came from the actuators received
-# with -82 dBm or weaker on average. Other devices only send; they are weak where
-# the signal quality sensor says "poor".
+# On one installation every failed radio read came from the switches and blinds
+# received with -82 dBm or weaker on average. Everything else is weak where the
+# signal quality sensor says "poor".
 WEAK_ACTUATOR_DBM = -82
-MAINS_ACTUATOR_EEP_PREFIXES = ("D2-01-", "D2-05-")
 UNUSED_VALUES = frozenset({"", "0", "false"})
 
 
@@ -63,7 +62,7 @@ def _reception(device: EnOceanDevice) -> tuple[int | None, str | None]:
         return None, None
     if dbm > SIGNAL_GOOD_DBM:
         return dbm, "good"
-    actuator = (device.primary_eep or "").startswith(MAINS_ACTUATOR_EEP_PREFIXES)
+    actuator = _kind(device) in LINKABLE_ENTITY_TYPES
     weak = dbm <= WEAK_ACTUATOR_DBM if actuator else dbm < SIGNAL_POOR_DBM
     return dbm, "weak" if weak else "close"
 
