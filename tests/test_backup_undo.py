@@ -347,6 +347,9 @@ def test_a_damaged_undo_block_does_nothing() -> None:
     assert not found.parameters and found.undo is not None
     assert not any(found.links.values()) and not any(found.undo.remove.values())
     assert not undo.is_undo({"undo": None})
+    # The name has to say it too: a file that was renamed is a normal backup.
+    assert undo.is_undo(backup, "gateway-20260101-120000-abcd-before-upload")
+    assert not undo.is_undo(backup, "gateway-20260101-120000-abcd")
 
 
 def test_one_of_two_equal_links_is_removed() -> None:
@@ -393,7 +396,8 @@ def test_the_mark_survives_downloading_and_uploading(tmp_path: Path) -> None:
     files = BackupStore(tmp_path)
     data = sealer(PASSWORD)(b"{}")
     name = "opus-gateway-20260101-120000-abcd-v1.21.30-before.ogwp"
-    assert "-v1.21.30-before" in files.import_file(data, name)
+    # Always marked as uploaded, so that the page can say where it comes from.
+    assert files.import_file(data, name).endswith("-v1.21.30-before-upload")
     for other in ("", "-before-update", "-old-before"):
         assert SAFETY not in files.import_file(data, name.replace("-before", other))
     assert SAFETY in files.import_file(data, name.replace(".ogwp", " (1).ogwp"))
@@ -536,6 +540,40 @@ async def test_travel_times_of_blinds_come_back_and_can_be_undone(home: _Home) -
     assert not await home.differences(backup_id)
     await home.restore(undo_id, overwrite=True)
     assert times() is None
+
+
+def test_a_gateway_that_went_away_meanwhile_has_no_changed_travel_times() -> None:
+    """Whoever deleted it: the restore has not changed them."""
+    assert undo_home._changed_times({"travel_times": {DEVICE: {"0": 5}}}, None) == {}
+
+
+async def test_an_undo_keeps_travel_times_that_were_set_later(home: _Home) -> None:  # noqa: F811
+    """Also after the gateway was added again, which gives it another entry."""
+    manager, key = home.hass.config_entries, "cover_travel_times"
+
+    def store(times: dict[str, Any]) -> None:
+        (entry,) = manager.async_entries("opus_greennet")
+        manager.async_update_entry(entry, options={**entry.options, key: times})
+
+    def times() -> Any:
+        (entry,) = manager.async_entries("opus_greennet")
+        return entry.options.get(key)
+
+    new, later = "0000AA07", "0000AA08"
+    store({DEVICE: {"0": 21.5}, new: {"0": 5}})
+    backup_id = await home.backup()
+    store({DEVICE: {"0": 30}})
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    assert times() == {DEVICE: {"0": 21.5}, new: {"0": 5}}
+    store({**times(), later: {"0": 7}})
+    await home.restore(undo_id, overwrite=True)
+    assert times() == {DEVICE: {"0": 30}, later: {"0": 7}}
+
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    await home.swap_gateway()
+    store({later: {"0": 8}})
+    await home.restore(undo_id, overwrite=True)
+    assert times() == {DEVICE: {"0": 30}, later: {"0": 8}}
 
 
 async def test_travel_times_are_only_kept_for_a_gateway(home: _Home) -> None:  # noqa: F811
@@ -964,6 +1002,26 @@ async def test_a_check_and_its_key_are_forgotten_in_time(
         manager.async_gateway_restore(check_id)
 
 
+async def test_an_uploaded_file_removes_links_only_under_its_own_name(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """Renamed, it is a backup like any other, which never takes a link away."""
+    manager, _, check_id = checked
+    data = manager.store.read(await _written(manager, check_id))
+    name = "opus-gateway-20260101-120000-abcd-v1.21.30{}.ogwp"
+    for mark, removes in (("", False), ("-before", True)):
+        backup_id = manager.store.import_file(data, name.format(mark))
+        manager.async_gateway_check(_entry_id(manager), backup_id, PASSWORD, [DEVICE])
+        result = (await _finish(manager))["result"]
+        assert result["undo"] is removes
+        changes = result["devices"][0]["changes"]
+        assert len(changes) == 2 + removes
+        assert any(line.endswith(": remove") for line in changes) is removes
+        (listed,) = (b for b in manager.store.describe_all() if b["id"] == backup_id)
+        # The page warns about one that is both.
+        assert (listed["safety"], listed["uploaded"]) == (removes, removes)
+
+
 async def test_an_undo_needs_its_own_check(
     hass: HomeAssistant, gateway: FakeGateway, checked: Checked
 ) -> None:
@@ -992,7 +1050,8 @@ def test_a_downloaded_backup_of_home_assistant_keeps_its_mark(tmp_path: Path) ->
         "safety": {"source": "x", "present": 1},
     }
     files = BackupStore(tmp_path)
-    assert SAFETY in files.import_file(json.dumps(backup).encode(), "renamed.json")
+    backup_id = files.import_file(json.dumps(backup).encode(), "renamed.json")
+    assert backup_id.endswith("-before-upload")
     # A damaged list of what was there names everything rather than nothing.
     now = {
         "areas": [{"area_id": "a", "name": "Hall"}],

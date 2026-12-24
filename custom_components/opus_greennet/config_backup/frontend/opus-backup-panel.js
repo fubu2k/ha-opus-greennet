@@ -335,6 +335,8 @@ const GERMAN = {
     "Das Wiederherstellen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
   "This was added since and stays. Delete it by hand if you do not need it:":
     "Das kam seitdem dazu und bleibt. Lösche es von Hand, wenn du es nicht brauchst:",
+  "This file was uploaded. Undo it only if you downloaded it from this page yourself: unlike a restore, an undo also removes links and overwrites what exists.":
+    "Diese Datei wurde hochgeladen. Mach sie nur rückgängig, wenn du sie selbst von dieser Seite heruntergeladen hast: Anders als ein Wiederherstellen entfernt Rückgängig machen auch Verknüpfungen und überschreibt Vorhandenes.",
   "There is nothing to undo.": "Es gibt nichts rückgängig zu machen.",
   "Without it, what was written can no longer be undone.": "Ohne sie lässt sich das Geschriebene nicht mehr rückgängig machen.",
   "Firmware {version}": "Firmware {version}",
@@ -1538,7 +1540,10 @@ class OpusBackupPanel extends HTMLElement {
       && this._note("warn", t("This backup is incomplete: the gateway stopped answering while it was made. Values that could not be read by radio are the ones the gateway had stored."));
     const other = this._busy && !own && this._note("info", t("Another job is running right now."));
     const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again, backup.safety || this._opened?.undo);
-    return [head, partial, other, ...rest];
+    // An undo does more than a restore, so say where this one comes from.
+    const foreign = backup.safety && backup.uploaded
+      && this._note("warn", t("This file was uploaded. Undo it only if you downloaded it from this page yourself: unlike a restore, an undo also removes links and overwrites what exists."));
+    return [head, partial, foreign, other, ...rest];
   }
 
   _haDetail(backup, job, again) {

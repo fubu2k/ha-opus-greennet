@@ -1013,6 +1013,23 @@ def test_unusual_saved_links_are_not_written(change: dict[str, Any]) -> None:
     assert (merged, changes, len(manual)) == ([], {}, 1)
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"eep": "f6-02-01"},
+        {"deviceId": "fef00001"},
+        {"channel": 0},
+        {"channel": "0"},
+        {"channel": None},
+    ],
+)
+def test_a_link_in_another_spelling_is_not_added_twice(change: dict[str, Any]) -> None:
+    """No channel is channel 0, and upper or lower case makes no other link."""
+    other = {**LINK, **change}
+    assert merge_links([LINK], [other]) == ([LINK], {}, {})
+    assert merge_links([other], [LINK]) == ([other], {}, {})
+
+
 def test_a_saved_link_is_written_without_its_explanations() -> None:
     """Everything that is written is named, explanations are left out."""
     noted = {**LINK["parameters"][0], "meaning": "x", "description": "y"}

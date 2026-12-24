@@ -203,6 +203,38 @@ def leave_out(
     return kept, names
 
 
+def _times(gateway: Item | None) -> dict[str, Any]:
+    return as_object(as_object(gateway).get("travel_times"))
+
+
+def _changed_times(then: Item, now: Item | None) -> dict[str, Any]:
+    """Return the travel times that the restore has changed, as they were before.
+
+    A blind that had none gets an empty entry.
+    """
+    if now is None:
+        return {}
+    before, after = _times(then), _times(now)
+    return {
+        blind: before.get(blind, {})
+        for blind in sorted(before.keys() | after.keys())
+        if before.get(blind) != after.get(blind)
+    }
+
+
+def _wanted_times(gateway: Item, present: Iterable[Item]) -> dict[str, Any]:
+    """Return the present travel times, with those of ``gateway`` set back.
+
+    Another blind can have got its time after the restore.
+    """
+    ids = ("entry_id", "prefix")
+    same = (
+        g for i in ids for g in present if gateway.get(i) and g.get(i) == gateway[i]
+    )
+    times = _times(next(same, None)) | _times(gateway)
+    return {blind: channels for blind, channels in times.items() if channels}
+
+
 def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
     """Keep only what the restore has changed, and note what it has created."""
     then, now = _all(before), _all(after)
@@ -240,6 +272,12 @@ def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
         for key, _ in _names(after)
         if key not in then and not _unread(key, safety["unread"])
     }
+    kept["gateways"] = [
+        {**item, "travel_times": _changed_times(item, now.get(key))}
+        if "travel_times" in item
+        else item
+        for key, item in _by_key(before, "gateways").items()
+    ]
     kept[KEY] = {**safety, "changed": sorted(changed), "created": sorted(created)}
     return kept
 
@@ -315,7 +353,12 @@ def prepare(backup: dict[str, Any], now: Mapping[str, Any]) -> dict[str, Any]:
         scope: fill(items, named("categories", "category_id"))
         for scope, items in _categories(backup).items()
     }
-    ready["gateways"] = fill(_by_key(backup, "gateways"), lambda _: True)
+    ready["gateways"] = [
+        {**item, "travel_times": _wanted_times(item, now["gateways"])}
+        if "travel_times" in item
+        else item
+        for item in fill(_by_key(backup, "gateways"), lambda _: True)
+    ]
     return ready
 
 

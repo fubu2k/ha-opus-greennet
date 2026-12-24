@@ -33,7 +33,7 @@ administrator.
   device keys, read only. An opened backup lists the saved values of each device.
   A linked device that neither the backup nor Home Assistant knows can be another
   gateway, whose ID is its password. The page then shows only the last four characters,
-  unless it is a button or a sensor.
+  unless it is a button or a sensor that no device reports to.
   A thorough one also asks every actuator by radio. What an actuator did not answer
   is asked again at the end, up to two times with half a minute in between, and
   listed as an error if that fails as well. If an actuator stays silent at the first
@@ -179,7 +179,9 @@ security check.
 
 Without **Overwrite what exists**, whatever is still there keeps its content, and the
 check names what differs. Entities and devices are the exception: their names,
-entity IDs, areas, labels and aliases are always set back. Their other settings,
+entity IDs, areas, labels and aliases are always set back. If an automation, script,
+scene or dashboard that stays as it is still names an entity ID that moves this way,
+the check lists it, because the ID can stand for another entity then. Their other settings,
 such as icon, device class, category, hidden or disabled, are set back only if the
 entity, device or gateway was added again since the backup. The same goes for the
 title and the options of the gateway, and for the travel times of blinds that were
@@ -202,6 +204,9 @@ as a gateway option, but a restore only adds them back and never removes one.
   created. A helper that did not get all its options and an area that did not get its
   floor are named by the check, and **Overwrite what exists** sets them. After a power
   cut, an automation with `initial_state: true` that was off can be on until then.
+  An interrupted restore can leave `initial_state: false` in an automation that was
+  off. The next one takes it out, also without **Overwrite what exists**, and the
+  check names it: if you set it yourself, set it again afterwards.
 - What only looks like a saved item is not taken for it. If there is a helper with the
   same title and other options, or another area was given the saved name, the check
   leaves it to you.
@@ -358,6 +363,9 @@ undo is saved beforehand as well, so it can be undone too.
 In the list these backups are tagged **before writing**, and their file name holds
 `-before`. They do not count as the last backup. The page never deletes them on its own.
 You can delete them yourself at any time, but then there is no undo.
+One that is uploaded stays an undo backup only if its file name still holds `-before`,
+and the page then warns that it was uploaded: an undo removes links and overwrites what
+exists, which a restore never does. Renamed, it is a normal backup of those devices.
 
 **Gateway.** The backup holds only the devices that were written to, with the values
 the check has read. Like every gateway backup it is encrypted for your keys and
