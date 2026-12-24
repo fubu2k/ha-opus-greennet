@@ -155,6 +155,21 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     async def gateway_restore(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_gateway_restore(msg["check_id"])
 
+    async def copy_devices(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_copy_devices(msg["entry_id"])
+
+    async def copy_read(_: Any, msg: dict[str, Any]) -> Any:
+        return manager.async_copy_read(msg["entry_id"], msg["template"])
+
+    async def copy_check(_: Any, msg: dict[str, Any]) -> Any:
+        return manager.async_copy_check(msg["read_id"], msg["settings"], msg["targets"])
+
+    async def copy_check_open(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_copy_check_open(msg["entry_id"], msg["devices"])
+
+    async def copy_forget(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.async_copy_forget(msg["entry_id"], msg["devices"])
+
     backup_id = {vol.Required("backup_id"): str}
     # Home Assistant masks the fields "password", "current_password" and
     # "new_password" in its own message log; no other name may carry one.
@@ -246,7 +261,23 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         },
         gateway_check,
     )
+    # Writes what a check has shown, of a backup or of settings to be copied.
     command("gateway_restore", {vol.Required("check_id"): str}, gateway_restore)
+    gateway = {vol.Required("entry_id"): str}
+    command("copy_devices", gateway, copy_devices)
+    command("copy_read", {**gateway, vol.Required("template"): str}, copy_read)
+    command(
+        "copy_check",
+        {
+            vol.Required("read_id"): str,
+            vol.Required("settings"): [str],
+            vol.Required("targets"): [str],
+        },
+        copy_check,
+    )
+    chosen = {**gateway, vol.Required("devices"): [str]}
+    command("copy_check_open", chosen, copy_check_open)
+    command("copy_forget", chosen, copy_forget)
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/subscribe"})

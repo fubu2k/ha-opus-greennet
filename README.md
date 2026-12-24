@@ -64,6 +64,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Link plan.** Another tab shows which wall switch or sensor directly controls
   which actuator, and how well the gateway receives each device. Press a wall
   switch to find it there. Read only, without radio traffic; see [Link plan](docs/link-plan.md).
+- **Copy settings** from one actuator to others of the same type, with old and new
+  values shown first.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices

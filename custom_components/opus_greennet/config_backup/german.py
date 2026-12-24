@@ -838,4 +838,20 @@ GERMAN: dict[str, str] = {
     "{entity_id} is not created: there is another helper named '{name}' with other values, please check.": "{entity_id} wird nicht angelegt: Es gibt einen anderen Helfer namens '{name}' mit anderen Werten, bitte prüfen.",
     "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
     "{label}: set {names}": "{label}: {names} setzen",
+    "This device has no settings that can be copied to another one.": (
+        "Dieses Gerät hat keine Einstellungen, die sich auf ein anderes kopieren lassen."
+    ),
+    "Please read the template again first.": "Bitte lies die Vorlage zuerst neu ein.",
+    "Select at least one setting.": "Wähle mindestens eine Einstellung aus.",
+    "A selected setting is not one of the template.": (
+        "Eine ausgewählte Einstellung gehört nicht zur Vorlage."
+    ),
+    "The template cannot be a target as well.": (
+        "Die Vorlage kann nicht zugleich ein Ziel sein."
+    ),
+    "This is not a device of the same type that can be written to. "
+    "Nothing is written.": (
+        "Das ist kein Gerät vom gleichen Typ, das sich beschreiben lässt. "
+        "Es wird nichts geschrieben."
+    ),
 }
