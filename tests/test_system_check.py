@@ -372,6 +372,17 @@ def test_the_page_has_both_languages_for_every_code() -> None:
             assert re.search(rf"\b{status}: \"", texts)
 
 
+def test_without_a_product_id_devices_are_not_of_the_same_type() -> None:
+    data = _raw(linkTables={"inbound": [], "outbound": []})
+    check = _check(data, _raw(device_id="0511A002"))
+    assert (_codes(check), check.unknown) == ([], ("gateway_link",))
+
+
+def test_a_presence_detector_without_data_is_unknown() -> None:
+    raw = device_object("0580A1C2", "A5-07-03")
+    assert _check(raw).status is Status.UNKNOWN
+
+
 @pytest.mark.parametrize(
     ("eep", "state"),
     [
@@ -384,6 +395,12 @@ def test_a_report_without_a_fault_is_data(eep: str, state: dict) -> None:
     raw = device_object("0580A1C2", eep, states=[state])
     assert _check(raw).status is Status.OK
     assert _check({**raw, "states": []}).status is Status.UNKNOWN
+
+
+def test_the_page_has_a_text_for_every_reason() -> None:
+    page = PANEL_FILE.read_text(encoding="utf-8")
+    for reason in ("starting", "login", "setup_failed", "unavailable", "empty"):
+        assert len(re.findall(rf"^      {reason}: \"", page, re.MULTILINE)) == 2
 
 
 def test_the_page_never_writes_html() -> None:
@@ -534,7 +551,8 @@ async def test_a_gateway_that_cannot_be_asked_rates_no_device(
     async with page() as call:
         [result] = (await call())["result"]["gateways"]
     assert result["devices"] is None
-    assert result["starting"] is (how == "not_loaded")
+    reasons = {"empty": "empty", "not_loaded": "starting"}
+    assert result["reason"] == reasons.get(how, "unavailable")
 
 
 async def test_a_device_deleted_during_the_check_is_not_rated_as_fine(
@@ -656,6 +674,62 @@ async def test_a_missing_device_comes_back_with_the_check(
     [device] = result["devices"]
     assert device["status"] == "ok"
     assert not coordinator.deleted_device_ids
+
+
+async def test_the_reason_a_gateway_gives_no_result(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    entry = await setup_bridge(hass, gateway)
+    async with page() as call:
+        entry._async_set_state(hass, ConfigEntryState.SETUP_ERROR, "broken")
+        [result] = (await call())["result"]["gateways"]
+        assert result["reason"] == "setup_failed"
+        entry._async_set_state(hass, ConfigEntryState.LOADED, None)
+        entry.runtime_data.coordinator._set_gateway_available(False)
+        entry.async_start_reauth(hass)
+        await hass.async_block_till_done()
+        [result] = (await call())["result"]["gateways"]
+        assert result["reason"] == "login"
+
+
+async def test_the_only_device_was_deleted_at_the_gateway(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    gateway.devices = [device_object("0511A001", SWITCH)]
+    coordinator = (await setup_bridge(hass, gateway)).runtime_data.coordinator
+    coordinator._deleted_devices["0511A001"] = monotonic()
+    gateway.devices = []
+    async with page() as call:
+        [result] = (await call())["result"]["gateways"]
+    assert result["reason"] is None
+    assert result["devices"][0]["findings"][0]["code"] == "not_listed"
+
+
+async def test_a_name_that_was_cut_off_does_not_stop_the_check(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    gateway.devices = [device_object("0511A001", SWITCH, friendly_id="Lampe \ud83d")]
+    await setup_bridge(hass, gateway)
+    async with page() as call:
+        [result] = (await call())["result"]["gateways"]
+    assert result["devices"][0]["gateway_name"] == "Lampe ?"
+
+
+@pytest.mark.parametrize("listed", [True, False])
+async def test_a_gateway_taken_over_as_a_device_is_not_shown(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any, listed: bool
+) -> None:
+    gateway.devices = [
+        device_object("0511A001", SWITCH, dbm=-60),
+        device_object(EURID, SWITCH),
+    ]
+    await setup_bridge(hass, gateway)
+    if not listed:
+        gateway.devices.pop()
+    async with page() as call:
+        [result] = (await call())["result"]["gateways"]
+    assert [device["device_id"] for device in result["devices"]] == ["0511A001"]
+    assert EURID not in str(result)
 
 
 async def test_a_gateway_in_the_list_is_not_shown(

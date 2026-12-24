@@ -19,8 +19,13 @@ const TEXTS = {
     checked: "Checked {when}",
     failed: "The check did not work. Please try again.",
     no_gateway: "No gateway is set up.",
-    starting: "Home Assistant is still connecting to this gateway …",
-    unavailable: "This gateway does not answer at the moment. Check its power and network, then check again.",
+    reasons: {
+      starting: "Home Assistant is still connecting to this gateway …",
+      unavailable: "This gateway does not answer at the moment. Check its power and network, then check again.",
+      login: "Home Assistant cannot sign in to this gateway. Open Settings > Devices & services and sign in again.",
+      setup_failed: "Home Assistant could not set up this gateway. Open Settings > Devices & services to see why.",
+      empty: "The gateway sent an empty device list. If it was just restarted, check again in a few minutes.",
+    },
     no_devices: "The gateway has no devices yet.",
     search: "Search for a device or room",
     no_match: "No device matches.",
@@ -87,8 +92,13 @@ const TEXTS = {
     checked: "Geprüft {when}",
     failed: "Die Prüfung hat nicht geklappt. Bitte versuche es noch einmal.",
     no_gateway: "Es ist kein Gateway eingerichtet.",
-    starting: "Home Assistant verbindet sich noch mit diesem Gateway …",
-    unavailable: "Dieses Gateway antwortet gerade nicht. Prüfe Strom und Netzwerk und starte die Prüfung dann erneut.",
+    reasons: {
+      starting: "Home Assistant verbindet sich noch mit diesem Gateway …",
+      unavailable: "Dieses Gateway antwortet gerade nicht. Prüfe Strom und Netzwerk und starte die Prüfung dann erneut.",
+      login: "Home Assistant kann sich an diesem Gateway nicht anmelden. Öffne Einstellungen > Geräte & Dienste und melde dich neu an.",
+      setup_failed: "Home Assistant konnte dieses Gateway nicht einrichten. Unter Einstellungen > Geräte & Dienste steht, warum.",
+      empty: "Das Gateway hat eine leere Geräteliste geschickt. Wurde es gerade neu gestartet, prüfe in ein paar Minuten noch einmal.",
+    },
     no_devices: "Das Gateway hat noch keine Geräte.",
     search: "Gerät oder Raum suchen",
     no_match: "Kein Gerät passt dazu.",
@@ -337,7 +347,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._running = false;
     this._render();
     // After a restart the gateways follow later than the page.
-    if (attempt < RETRIES && this._gateways?.some((gateway) => gateway.starting)) {
+    if (attempt < RETRIES && this._gateways?.some((gateway) => gateway.reason === "starting")) {
       this._retry = setTimeout(() => this._check(attempt + 1), RETRY_MS);
     }
   }
@@ -389,7 +399,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const texts = this._texts;
     const section = el("section", { className: "gateway" }, el("h2", {}, gateway.title));
     if (!gateway.devices) {
-      section.append(el("div", { className: "card device" }, icon("unknown"), el("p", {}, gateway.starting ? texts.starting : texts.unavailable)));
+      section.append(el("div", { className: "card device" }, icon("unknown"), el("p", {}, texts.reasons[gateway.reason])));
       return section;
     }
     section.append(el("p", { className: "muted" },
