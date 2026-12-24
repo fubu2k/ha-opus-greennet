@@ -20,6 +20,8 @@ custom_components/opus_greennet/
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers
+├── system_check/         # System check page in the sidebar (see docs/system-check.md)
+│                         # checks.py rates the devices, the texts are at the top of the page's JS file
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
 ├── enocean_device.py     # Device and channel data model

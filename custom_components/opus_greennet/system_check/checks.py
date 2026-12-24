@@ -1,0 +1,357 @@
+"""Rate the devices of one gateway from what the gateway already knows.
+
+Everything here works on the gateway's device list and on the device model. No
+function sends a request, and nothing is written. What is not known is named as
+unknown and never rated as a fault. The result holds codes and values only; the
+page puts them into words.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Final
+
+from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
+
+from ..binary_sensor_descriptions import BINARY_SENSOR_DESCRIPTIONS
+from ..const import (
+    KEY_MAX_HOLDING_TIME,
+    KEY_OPERATION_MODE,
+    KEY_TIMER,
+    KEY_TIMER_LONG,
+    KEY_VERTICAL_MOVEMENT_TIME,
+    SETTING_CONSTRAINTS,
+    SIGNAL_POOR_DBM,
+)
+from ..enocean_device import EnOceanDevice
+from ..protocol import metadata_text
+from ..wire import JsonObject, as_object, object_items, string_key
+
+# The gateway refuses to configure a device that is received weaker than this
+# (REST API 1.0, section 5.7).
+UNUSABLE_DBM: Final = -95
+# On one installation (firmware 1.21.30, 35 actuators, 2026-12-23) every failed
+# radio read came from the five actuators with an average of -82 dBm or weaker.
+# Other devices only send; they are weak where the signal quality sensor says
+# "poor" (SIGNAL_POOR_DBM).
+WEAK_ACTUATOR_DBM: Final = -82
+# The gateway reads its actuators every night and may miss one for some nights.
+SILENT_AFTER: Final = timedelta(days=7)
+# Mains powered actuators that answer the gateway. Everything else may run on a
+# battery or without one, or only sends when used: silence says nothing there.
+ACTUATOR_EEP_PREFIXES: Final = ("D2-01-", "D2-05-")
+# A gateway sends with its own address or with one of 128 from its base ID on.
+SENDER_ADDRESSES: Final = 128
+BROADCAST_ID: Final = "FFFFFFFF"
+OPERATION_MODE_TIMER: Final = "timer"
+# Problem sensors that tell of a condition or a past event, not of a defect.
+NOTICE_SENSORS: Final = frozenset(
+    {"actuator_deactivated", "missing_temperature", "power_failure"}
+)
+# Rated by the signal strength itself.
+RECEPTION_SENSOR: Final = "radio_signal_weak"
+
+
+class Status(StrEnum):
+    """How a device is doing, worst first."""
+
+    PROBLEM = "problem"
+    ATTENTION = "attention"
+    UNKNOWN = "unknown"
+    OK = "ok"
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """One thing that stands out, with the values the page shows."""
+
+    code: str
+    status: Status
+    values: Mapping[str, float | str | None] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, object]:
+        """Return the finding for the page."""
+        return {"code": self.code, "status": self.status, "values": dict(self.values)}
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceCheck:
+    """The result for one device."""
+
+    status: Status
+    findings: tuple[Finding, ...]
+    # Checks that apply to the device but lack data.
+    unknown: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GatewayFacts:
+    """What the checks need to know about the whole gateway."""
+
+    now: datetime
+    # Addresses of this gateway, and every other address that is accounted for.
+    own_ids: frozenset[str]
+    base_id_known: bool
+    known_ids: frozenset[str]
+    deleted_ids: frozenset[str]
+    # Product and profile of the devices that name the gateway in their link table.
+    reporting_types: frozenset[tuple[str, str]]
+
+
+def gateway_time(document: JsonObject) -> datetime | None:
+    """Return the gateway's clock at the time of its answer."""
+    header = as_object(document.get("header")) or {}
+    return parse_time(header.get("timestamp"))
+
+
+def parse_time(value: object) -> datetime | None:
+    """Read an ISO 8601 time with a UTC offset; anything else is unknown."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def listed_devices(document: JsonObject) -> dict[str, JsonObject]:
+    """Return the device objects of a device list by their ID."""
+    devices: dict[str, JsonObject] = {}
+    for entry in object_items(document.get("devices")):
+        data = as_object(entry.get("device", entry))
+        if data is not None and (device_id := string_key(data, "deviceId")):
+            devices[device_id] = data
+    return devices
+
+
+def gateway_addresses(eag_id: str, base_id: object) -> frozenset[str]:
+    """Return every address a gateway itself uses."""
+    addresses = {eag_id.upper()}
+    if isinstance(base_id, str):
+        try:
+            first = int(base_id, 16)
+        except ValueError:
+            return frozenset(addresses)
+        addresses.update(f"{first + i:08X}" for i in range(SENDER_ADDRESSES))
+    return frozenset(addresses)
+
+
+def _table(data: JsonObject, side: str) -> list[JsonObject] | None:
+    """Return one side of a link table, None if the gateway has not listed it."""
+    tables = as_object(data.get("linkTables")) or {}
+    entries = tables.get(side)
+    return object_items(entries) if isinstance(entries, list) else None
+
+
+def _linked_ids(entries: Iterable[JsonObject]) -> list[str]:
+    """Return the addresses of link table entries once each, in their order."""
+    ids = (string_key(entry, "deviceId") or "" for entry in entries)
+    return list(dict.fromkeys(link.upper() for link in ids if link))
+
+
+def _type(data: JsonObject) -> tuple[str, str]:
+    eeps = object_items(data.get("eeps"))
+    return (
+        metadata_text(data.get("productId")),
+        (string_key(eeps[0], "eep") or "") if eeps else "",
+    )
+
+
+def gateway_facts(
+    devices: Mapping[str, JsonObject],
+    *,
+    now: datetime,
+    own_ids: frozenset[str],
+    other_gateways: Collection[str] = (),
+    deleted_ids: Collection[str] = (),
+) -> GatewayFacts:
+    """Collect what the check of a single device needs from all of them."""
+    return GatewayFacts(
+        now=now,
+        own_ids=own_ids,
+        base_id_known=len(own_ids) > 1,
+        known_ids=frozenset(
+            address.upper()
+            for address in (*own_ids, *other_gateways, *devices, BROADCAST_ID)
+        ),
+        deleted_ids=frozenset(device_id.upper() for device_id in deleted_ids),
+        reporting_types=frozenset(
+            _type(data)
+            for data in devices.values()
+            if own_ids.intersection(_linked_ids(_table(data, "outbound") or []))
+        ),
+    )
+
+
+def is_actuator(device: EnOceanDevice) -> bool:
+    """Return whether the device is a mains powered actuator."""
+    return (device.primary_eep or "").startswith(ACTUATOR_EEP_PREFIXES)
+
+
+def usable_dbm(device: EnOceanDevice) -> int | None:
+    """Return the signal strength; the gateway reports 0 when it has none."""
+    return device.dbm if device.dbm is not None and device.dbm < 0 else None
+
+
+def last_contact(device: EnOceanDevice) -> datetime | None:
+    """Return when the gateway last heard or read the device."""
+    times = [parse_time(device.last_seen), device.settings_read_at]
+    return max((time for time in times if time is not None), default=None)
+
+
+def check_device(
+    device: EnOceanDevice, data: JsonObject, facts: GatewayFacts
+) -> DeviceCheck:
+    """Rate one listed device."""
+    findings: list[Finding] = []
+    unknown: list[str] = []
+    checked = 0
+
+    results = [("reception", _check_reception(device))]
+    links = _check_links(data, facts)
+    if is_actuator(device):
+        results += [
+            ("contact", _check_contact(device, facts)),
+            ("gateway_link", _check_gateway_link(device, data, facts)),
+            ("links", links),
+            ("times", _check_times(device)),
+        ]
+    elif links is not None:
+        # Heating zones list links too; a sensor has none, which is no gap.
+        results.append(("links", links))
+    for name, result in results:
+        if result is None:
+            unknown.append(name)
+            continue
+        checked += 1
+        findings += result
+    findings += _reported_faults(device)
+
+    if findings:
+        status = min((f.status for f in findings), key=list(Status).index)
+    else:
+        status = Status.OK if checked else Status.UNKNOWN
+    findings.sort(key=lambda finding: list(Status).index(finding.status))
+    return DeviceCheck(status, tuple(findings), tuple(unknown))
+
+
+def _check_reception(device: EnOceanDevice) -> list[Finding] | None:
+    if (dbm := usable_dbm(device)) is None:
+        return None
+    if dbm < UNUSABLE_DBM:
+        return [Finding("reception_unusable", Status.PROBLEM, {"dbm": dbm})]
+    weak = dbm <= WEAK_ACTUATOR_DBM if is_actuator(device) else dbm < SIGNAL_POOR_DBM
+    if weak:
+        return [Finding("reception_weak", Status.ATTENTION, {"dbm": dbm})]
+    return []
+
+
+def _check_contact(device: EnOceanDevice, facts: GatewayFacts) -> list[Finding] | None:
+    if (seen := last_contact(device)) is None:
+        return None
+    if (silence := facts.now - seen) <= SILENT_AFTER:
+        return []
+    return [Finding("silent", Status.ATTENTION, {"days": silence.days})]
+
+
+def _check_gateway_link(
+    device: EnOceanDevice, data: JsonObject, facts: GatewayFacts
+) -> list[Finding] | None:
+    if (outbound := _table(data, "outbound")) is None:
+        return None
+    linked = _linked_ids(outbound)
+    if facts.own_ids.intersection(linked):
+        return []
+    # A broadcast reaches the gateway too, and without its base ID one of the
+    # other addresses can be the gateway's.
+    if BROADCAST_ID in linked or (linked and not facts.base_id_known):
+        return None
+    # Some devices have no such table and always list it empty. An empty one
+    # counts only where a device of the same type does name the gateway.
+    if not outbound and _type(data) not in facts.reporting_types:
+        return None
+    return [Finding("gateway_link_missing", Status.PROBLEM)]
+
+
+def _check_links(data: JsonObject, facts: GatewayFacts) -> list[Finding] | None:
+    inbound = _table(data, "inbound")
+    outbound = _table(data, "outbound")
+    if inbound is None and outbound is None:
+        return None
+    known = facts.known_ids
+    listening = [link for link in _linked_ids(inbound or []) if link not in known]
+    # An unknown receiver can be a second gateway or a service tool, so it only
+    # counts when it is a device that was deleted.
+    reporting = [link for link in _linked_ids(outbound or []) if link not in known]
+    findings = []
+    for link in dict.fromkeys(listening + reporting):
+        # The address may be another gateway's, whose ID is its first password.
+        values = {"id_end": link[-4:]}
+        if link in facts.deleted_ids:
+            findings.append(Finding("link_deleted", Status.ATTENTION, values))
+        elif link in listening:
+            findings.append(Finding("link_unknown", Status.ATTENTION, values))
+    return findings
+
+
+def _check_times(device: EnOceanDevice) -> list[Finding] | None:
+    """Compare stored settings; None while an actuator's are not known."""
+    if device.reported_settings is None or (
+        device.is_cover and not device.setting_reading(KEY_VERTICAL_MOVEMENT_TIME)
+    ):
+        return None
+    pairs = {name: (larger, smaller) for name, larger, smaller in SETTING_CONSTRAINTS}
+    findings = []
+    for name in device.setting_conflicts():
+        larger, smaller = pairs[name]
+        # The timer settings do nothing in every other operating mode.
+        if (
+            larger in (KEY_TIMER, KEY_TIMER_LONG)
+            and device.setting_reading(KEY_OPERATION_MODE) != OPERATION_MODE_TIMER
+        ):
+            continue
+        values = {
+            "larger": device.setting_reading(larger),
+            "smaller": device.setting_reading(smaller),
+        }
+        # A blind time of zero was never set.
+        if larger == KEY_MAX_HOLDING_TIME and not values["larger"]:
+            continue
+        findings.append(Finding(name, Status.ATTENTION, values))
+    return findings
+
+
+def _reported_faults(device: EnOceanDevice) -> list[Finding]:
+    """Return what the device itself reports; no report means nothing to say.
+
+    The warnings of heating units about a battery are left out: units without a
+    battery send them too.
+    """
+    findings = []
+    channels = device.channels.values()
+    if any(channel.battery_low for channel in channels):
+        findings.append(Finding("battery_low", Status.ATTENTION))
+    faults = {
+        sensor.key
+        for sensor in BINARY_SENSOR_DESCRIPTIONS
+        if sensor.device_class is BinarySensorDeviceClass.PROBLEM
+        and sensor.key != RECEPTION_SENSOR
+        and sensor.applies_to(device)
+        and sensor.value_fn(device)
+    }
+    if faults - NOTICE_SENSORS or any(channel.mechanics_fault for channel in channels):
+        findings.append(Finding("device_fault", Status.PROBLEM))
+    elif faults:
+        findings.append(Finding("device_notice", Status.ATTENTION))
+    return findings
+
+
+def missing_device() -> DeviceCheck:
+    """Return the result for a device the gateway no longer lists."""
+    return DeviceCheck(
+        Status.PROBLEM, (Finding("not_listed", Status.PROBLEM),), unknown=()
+    )

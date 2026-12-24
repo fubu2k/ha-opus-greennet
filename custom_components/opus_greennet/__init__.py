@@ -82,6 +82,7 @@ from .entity import (
 )
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
+from .system_check import async_setup_system_check
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
@@ -174,8 +175,9 @@ type OpusGreenNetConfigEntry = ConfigEntry[OpusGreenNetRuntimeData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up integration-wide service actions."""
+    """Set up integration-wide service actions and the system check page."""
     _register_services(hass)
+    await async_setup_system_check(hass)
     return True
 
 

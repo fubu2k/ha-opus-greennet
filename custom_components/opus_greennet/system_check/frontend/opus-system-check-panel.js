@@ -1,0 +1,464 @@
+/**
+ * System check page of the Opus GreenNet integration. It only reads.
+ *
+ * Plain custom element without build step or external code. Everything that
+ * comes from the gateway is set as text, never as HTML.
+ */
+
+const COMMAND = "opus_greennet/system_check";
+const RETRIES = 40;
+const RETRY_MS = 3000;
+
+/** Texts of the page. Findings are [what stands out, what to do]. */
+const TEXTS = {
+  en: {
+    title: "OPUS system check",
+    intro: "Shows what the gateway already knows. No radio telegram is sent and nothing is changed.",
+    again: "Check again",
+    checking: "Checking …",
+    checked: "Checked {when}",
+    failed: "The check did not work. Please try again.",
+    no_gateway: "No gateway is set up.",
+    unavailable: "This gateway does not answer at the moment. Check its power and network, then check again.",
+    no_devices: "The gateway has no devices yet.",
+    search: "Search for a device or room",
+    no_match: "No device matches.",
+    all: "All",
+    status: { problem: "Problem", attention: "Worth a look", unknown: "Too little data", ok: "All right" },
+    all_good: "Nothing stands out.",
+    unknown_text: "The gateway has no data on this device yet. That is not a fault.",
+    ok_text: "Nothing stands out.",
+    unknown: {
+      label: "Not known yet, not rated: {list}",
+      reception: "reception", contact: "last contact", gateway_link: "link to the gateway",
+      links: "links", times: "settings",
+    },
+    details: "Data and age",
+    device_id: "Device ID", gateway_name: "Name in the gateway", contact: "Last contact", dbm: "Reception",
+    settings: "Settings read", links: "Links", links_age: "The gateway does not say how old they are",
+    not_known: "not known",
+    rare: "Sensors, wall switches and battery devices often report rarely. That is normal and is not rated.",
+    open: "Open device",
+    ago: "{time} ({ago})",
+    findings: {
+      not_listed: ["The gateway no longer knows this device.",
+        "Learn it in again at the gateway. If you no longer need it, delete it in Home Assistant."],
+      reception_unusable: ["The reception is too weak ({dbm} dBm).",
+        "Move the gateway closer or put a repeater in between."],
+      reception_weak: ["The reception is weak ({dbm} dBm).",
+        "If commands get lost, put a repeater in between or move the gateway closer."],
+      silent: ["Nothing was heard from this device for {days} days.",
+        "Switch it once by hand. If the last contact stays old, check its power supply and the reception."],
+      gateway_link_missing: ["The link to the gateway is missing in the device.",
+        "Check whether Home Assistant follows when you switch it by hand. If not, learn the device in again at the gateway."],
+      link_deleted: ["It is still linked to a deleted device (ID ends in {id_end}).",
+        "Remove this link with the OPUS ConfigTool if you no longer need it."],
+      link_unknown: ["It is linked to a device the gateway does not know (ID ends in {id_end}).",
+        "If this is a wall switch you use, all is well. Otherwise remove the link with the OPUS ConfigTool."],
+      holding_time_shorter_than_travel_time: [
+        "The maximum holding time ({larger} s) is shorter than the travel time ({smaller} s). The blind can stop too early.",
+        "Set the maximum holding time to at least the travel time."],
+      travel_time_shorter_than_rotation_time: [
+        "The travel time ({larger} s) is shorter than the rotation time of the slats ({smaller} s).",
+        "Measure both times again and correct the wrong one."],
+      cleaning_time_shorter_than_run_on_time: [
+        "The timer duration for a long press ({larger} s) is shorter than the normal one ({smaller} s).",
+        "Set the duration for a long press to at least the normal one."],
+      switch_off_warning_longer_than_run_on_time: [
+        "The switch-off warning ({smaller} s) is longer than the timer duration ({larger} s).",
+        "Shorten the warning or set a longer timer duration."],
+      upper_limit_below_lower_limit: [
+        "The upper dimming limit ({larger} %) is below the lower one ({smaller} %).",
+        "Set the upper limit above the lower one."],
+      battery_low: ["The device reports a low battery.", "Replace the battery."],
+      device_fault: ["The device reports a fault.",
+        "Open the device in Home Assistant to see which one, and check it on site."],
+      device_notice: ["The device reports something unusual, for example a power failure.",
+        "Open the device in Home Assistant to see what it is."],
+    },
+  },
+  de: {
+    title: "OPUS Anlagen-Check",
+    intro: "Zeigt, was das Gateway schon weiß. Es wird nichts gefunkt und nichts geändert.",
+    again: "Erneut prüfen",
+    checking: "Prüfe …",
+    checked: "Geprüft {when}",
+    failed: "Die Prüfung hat nicht geklappt. Bitte versuche es noch einmal.",
+    no_gateway: "Es ist kein Gateway eingerichtet.",
+    unavailable: "Dieses Gateway antwortet gerade nicht. Prüfe Strom und Netzwerk und starte die Prüfung dann erneut.",
+    no_devices: "Das Gateway hat noch keine Geräte.",
+    search: "Gerät oder Raum suchen",
+    no_match: "Kein Gerät passt dazu.",
+    all: "Alle",
+    status: { problem: "Problem", attention: "Auffällig", unknown: "Zu wenig Daten", ok: "In Ordnung" },
+    all_good: "Nichts fällt auf.",
+    unknown_text: "Das Gateway hat zu diesem Gerät noch keine Daten. Das ist kein Fehler.",
+    ok_text: "Nichts fällt auf.",
+    unknown: {
+      label: "Noch nicht bekannt, nicht bewertet: {list}",
+      reception: "Empfang", contact: "letzter Kontakt", gateway_link: "Verknüpfung zum Gateway",
+      links: "Verknüpfungen", times: "Einstellungen",
+    },
+    details: "Daten und Alter",
+    device_id: "Geräte-ID", gateway_name: "Name im Gateway", contact: "Letzter Kontakt", dbm: "Empfang",
+    settings: "Einstellungen gelesen", links: "Verknüpfungen", links_age: "Wie alt sie sind, sagt das Gateway nicht",
+    not_known: "nicht bekannt",
+    rare: "Sensoren, Taster und Batteriegeräte melden sich oft selten. Das ist normal und wird nicht bewertet.",
+    open: "Gerät öffnen",
+    ago: "{time} ({ago})",
+    findings: {
+      not_listed: ["Das Gateway kennt dieses Gerät nicht mehr.",
+        "Lerne es am Gateway neu an. Brauchst du es nicht mehr, lösche es in Home Assistant."],
+      reception_unusable: ["Der Empfang ist zu schwach ({dbm} dBm).",
+        "Stelle das Gateway näher auf oder setze einen Repeater dazwischen."],
+      reception_weak: ["Der Empfang ist schwach ({dbm} dBm).",
+        "Gehen Befehle verloren, setze einen Repeater dazwischen oder stelle das Gateway näher auf."],
+      silent: ["Von diesem Gerät kam seit {days} Tagen nichts mehr an.",
+        "Schalte es einmal von Hand. Bleibt der letzte Kontakt alt, prüfe Strom und Empfang."],
+      gateway_link_missing: ["Im Gerät fehlt die Verknüpfung zum Gateway.",
+        "Schalte es von Hand und schau, ob Home Assistant mitzieht. Wenn nicht, lerne das Gerät am Gateway neu an."],
+      link_deleted: ["Es ist noch mit einem gelöschten Gerät verknüpft (ID endet auf {id_end}).",
+        "Entferne die Verknüpfung mit dem OPUS ConfigTool, wenn du sie nicht mehr brauchst."],
+      link_unknown: ["Es ist mit einem Gerät verknüpft, das das Gateway nicht kennt (ID endet auf {id_end}).",
+        "Ist das ein Taster, den du benutzt, ist alles gut. Sonst entferne die Verknüpfung mit dem OPUS ConfigTool."],
+      holding_time_shorter_than_travel_time: [
+        "Die maximale Haltezeit ({larger} s) ist kürzer als die Fahrzeit ({smaller} s). Die Jalousie kann zu früh stoppen.",
+        "Stelle die maximale Haltezeit mindestens auf die Fahrzeit."],
+      travel_time_shorter_than_rotation_time: [
+        "Die Fahrzeit ({larger} s) ist kürzer als die Rotationszeit der Lamellen ({smaller} s).",
+        "Miss beide Zeiten nach und korrigiere die falsche."],
+      cleaning_time_shorter_than_run_on_time: [
+        "Die Timer-Dauer für langen Druck ({larger} s) ist kürzer als die normale ({smaller} s).",
+        "Stelle die Dauer für langen Druck mindestens auf die normale."],
+      switch_off_warning_longer_than_run_on_time: [
+        "Die Abschaltwarnung ({smaller} s) ist länger als die Timer-Dauer ({larger} s).",
+        "Kürze die Warnung oder verlängere die Timer-Dauer."],
+      upper_limit_below_lower_limit: [
+        "Das obere Dimmlimit ({larger} %) liegt unter dem unteren ({smaller} %).",
+        "Stelle das obere Limit höher als das untere."],
+      battery_low: ["Das Gerät meldet eine schwache Batterie.", "Wechsle die Batterie."],
+      device_fault: ["Das Gerät meldet eine Störung.",
+        "Öffne das Gerät in Home Assistant, dort steht welche, und prüfe es vor Ort."],
+      device_notice: ["Das Gerät meldet etwas Ungewöhnliches, zum Beispiel einen Stromausfall.",
+        "Öffne das Gerät in Home Assistant, dort steht, was es ist."],
+    },
+  },
+};
+
+const STATUS_ICONS = {
+  problem: "mdi:alert-circle", attention: "mdi:alert", unknown: "mdi:help-circle", ok: "mdi:check-circle",
+};
+const STATUSES = Object.keys(STATUS_ICONS);
+
+const STYLE = `
+  :host { display: block; min-height: 100vh; background: var(--primary-background-color);
+    color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
+    --problem: var(--error-color, #db4437); --attention: var(--warning-color, #ffa600);
+    --unknown: var(--secondary-text-color); --ok: var(--success-color, #43a047);
+    --soft: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
+    height: var(--header-height, 56px); padding: 0 12px; font-size: 20px;
+    background: var(--app-header-background-color, var(--primary-color));
+    color: var(--app-header-text-color, #fff); }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
+    grid-template-columns: minmax(0, 1fr); }
+  h2, p, ul, dl, dd { margin: 0; }
+  h2 { font-size: 20px; font-weight: 500; }
+  p, li, dd { line-height: 1.5; overflow-wrap: anywhere; }
+  .muted { color: var(--secondary-text-color); font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+  .row > p { flex: 1 1 280px; }
+  .gateway { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
+    border-radius: 16px; padding: 16px; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible {
+    outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .run { min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; font-weight: 500;
+    background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; }
+  .filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+    border-radius: 20px; border: 1px solid var(--divider-color); background: var(--card-background-color);
+    --mdc-icon-size: 18px; }
+  .filters button[aria-pressed=true] { border-color: var(--primary-color); background: var(--soft);
+    box-shadow: inset 0 0 0 1px var(--primary-color); }
+  input { width: 100%; min-height: 44px; padding: 0 16px; border-radius: 12px;
+    border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  .problem { color: var(--problem); } .attention { color: var(--attention); }
+  .unknown { color: var(--unknown); } .ok { color: var(--ok); }
+  .device { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; }
+  .device > div { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+  .name { font-weight: 500; overflow-wrap: anywhere; }
+  ul { padding: 0; list-style: none; display: grid; gap: 8px; }
+  li strong { font-weight: 500; }
+  summary { cursor: pointer; font-size: 14px; color: var(--secondary-text-color); }
+  dl { display: grid; grid-template-columns: minmax(100px, max-content) minmax(0, 1fr); gap: 4px 16px;
+    padding-top: 8px; font-size: 14px; }
+  dt { color: var(--secondary-text-color); }
+  a { color: var(--primary-color); }
+`;
+
+/** Create an element; children are nodes or plain text. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined));
+  return node;
+}
+
+const icon = (status) => el("ha-icon", { icon: STATUS_ICONS[status], className: status, "aria-hidden": "true" });
+
+class OpusSystemCheckPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._language = null;
+    this._gateways = null;
+    this._error = false;
+    this._running = false;
+    this._filter = null;
+    this._unfolded = new Set();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._menu) this._menu.hass = hass;
+    const locale = `${hass.locale?.language}|${hass.locale?.time_format}|${hass.locale?.time_zone}`;
+    if (this._language !== locale) {
+      this._language = locale;
+      this._build();
+    }
+    this._start();
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    if (this._menu) this._menu.narrow = narrow;
+  }
+
+  connectedCallback() {
+    this._start();
+  }
+
+  disconnectedCallback() {
+    // Coming back shows a fresh check, never an old one.
+    this._gateways = null;
+    this._started = false;
+  }
+
+  /** Check once when the page is opened; after that only on request. */
+  _start() {
+    if (this._started || !this._hass || !this.isConnected) return;
+    this._started = true;
+    this._check();
+  }
+
+  get _texts() {
+    return /^de\b/i.test(this._hass.locale?.language || this._hass.language || "") ? TEXTS.de : TEXTS.en;
+  }
+
+  /** Fill in the values; numbers follow the language of the page. */
+  _fill(text, values) {
+    return text.replace(/\{(\w+)\}/g, (whole, key) => {
+      const value = values[key];
+      if (value === undefined) return whole;
+      if (value === null) return "?";
+      return typeof value === "number" ? value.toLocaleString(this._numberLanguage) : value;
+    });
+  }
+
+  get _numberLanguage() {
+    return this._texts === TEXTS.de ? this._hass.locale?.language || "de" : "en";
+  }
+
+  _build() {
+    const texts = this._texts;
+    const query = this._search?.value || "";
+    this._menu = el("ha-menu-button");
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    this._button = el("button", { className: "run", onclick: () => this._check() });
+    this._search = el("input", { type: "search", placeholder: texts.search, value: query,
+      "aria-label": texts.search, oninput: () => this._renderResult() });
+    this._filters = el("div", { className: "filters" });
+    this._result = el("div", { className: "gateway" });
+    this._state = el("p", { className: "muted", role: "status" });
+    this.shadowRoot.replaceChildren(
+      el("style", { textContent: STYLE }),
+      el("div", { className: "bar" }, this._menu, el("span", {}, texts.title)),
+      el("main", {}, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
+        this._state, this._filters, this._search, this._result),
+    );
+    this._render();
+  }
+
+  async _check(attempt = 0) {
+    if (this._running && !attempt) return;
+    this._running = true;
+    this._error = false;
+    this._render();
+    try {
+      const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND });
+      this._gateways = gateways;
+    } catch (err) {
+      // While Home Assistant starts, the command does not exist yet.
+      if (err?.code === "unknown_command" && attempt < RETRIES && this.isConnected) {
+        setTimeout(() => this._check(attempt + 1), RETRY_MS);
+        return;
+      }
+      this._error = true;
+      this._gateways = null;
+    }
+    this._running = false;
+    // Left and opened again while the answer was on its way.
+    if (this.isConnected) this._render();
+  }
+
+  get _devices() {
+    return (this._gateways || []).flatMap((gateway) => gateway.devices || []);
+  }
+
+  _render() {
+    const texts = this._texts;
+    this._button.textContent = this._running ? texts.checking : texts.again;
+    this._button.disabled = this._running;
+    this._state.textContent = this._error ? texts.failed : "";
+    this._state.hidden = !this._error;
+    const devices = this._devices;
+    if (this._filter && !devices.some((device) => device.status === this._filter)) this._filter = null;
+    this._filters.hidden = this._search.hidden = !devices.length;
+    const button = (status, count, label) => {
+      const node = el("button", { onclick: () => { this._filter = status; this._render(); } });
+      if (status) node.append(icon(status));
+      node.append(`${count} ${label}`);
+      node.setAttribute("aria-pressed", String(this._filter === status));
+      node.dataset.status = status || "all";
+      return node;
+    };
+    const focused = this.shadowRoot.activeElement?.dataset.status;
+    this._filters.replaceChildren(button(null, devices.length, texts.all), ...STATUSES
+      .map((status) => [status, devices.filter((device) => device.status === status).length])
+      .filter(([, count]) => count)
+      .map(([status, count]) => button(status, count, texts.status[status])));
+    if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
+    this._renderResult();
+  }
+
+  _renderResult() {
+    const texts = this._texts;
+    if (!this._gateways) {
+      this._result.replaceChildren();
+      return;
+    }
+    if (!this._gateways.length) {
+      this._result.replaceChildren(el("div", { className: "card" }, texts.no_gateway));
+      return;
+    }
+    this._result.replaceChildren(...this._gateways.map((gateway) => this._gateway(gateway)));
+  }
+
+  _gateway(gateway) {
+    const texts = this._texts;
+    const section = el("section", { className: "gateway" }, el("h2", {}, gateway.title));
+    if (!gateway.devices) {
+      section.append(el("div", { className: "card device" }, icon("unknown"), el("p", {}, texts.unavailable)));
+      return section;
+    }
+    section.append(el("p", { className: "muted" },
+      this._fill(texts.checked, { when: this._time(gateway.checked_at) })));
+    if (!gateway.devices.length) {
+      section.append(el("div", { className: "card" }, texts.no_devices));
+      return section;
+    }
+    if (gateway.devices.every((device) => device.status === "ok")) {
+      section.append(el("div", { className: "card device" }, icon("ok"), el("p", {}, texts.all_good)));
+    }
+    const query = this._search.value.trim().toLowerCase();
+    const shown = gateway.devices.filter((device) => (!this._filter || device.status === this._filter)
+      && [device.name, device.gateway_name, device.room, device.device_id]
+        .some((text) => text.toLowerCase().includes(query)));
+    section.append(...shown.map((device) => this._device(gateway, device)));
+    if (!shown.length) section.append(el("p", { className: "muted" }, texts.no_match));
+    return section;
+  }
+
+  _device(gateway, device) {
+    const texts = this._texts;
+    const body = el("div", {},
+      el("div", {}, el("div", { className: "name" }, device.name),
+        el("div", { className: "muted" }, [device.room, texts.status[device.status]].filter(Boolean).join(" · "))));
+    if (device.findings.length) {
+      body.append(el("ul", {}, ...device.findings.map((finding) => {
+        const [what, todo] = texts.findings[finding.code];
+        return el("li", {}, el("strong", {}, this._fill(what, finding.values)), " ", this._fill(todo, finding.values));
+      })));
+    } else {
+      body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
+    }
+    body.append(this._details(gateway, device));
+    return el("div", { className: "card device" }, icon(device.status), body);
+  }
+
+  _details(gateway, device) {
+    const texts = this._texts;
+    const list = el("dl");
+    const line = (label, value) => list.append(el("dt", {}, label), el("dd", {}, value));
+    const age = (value) => (value ? this._fill(texts.ago,
+      { time: this._time(value), ago: this._ago(value, gateway.checked_at) }) : texts.not_known);
+    line(texts.contact, age(device.last_contact));
+    line(texts.dbm, device.dbm === null ? texts.not_known : `${device.dbm} dBm`);
+    if (device.actuator && !device.findings.some((finding) => finding.code === "not_listed")) {
+      line(texts.settings, age(device.settings_read_at));
+      line(texts.links, device.unknown.includes("links") ? texts.not_known : texts.links_age);
+    }
+    line(texts.device_id, device.device_id);
+    if (device.gateway_name && device.gateway_name !== device.name) line(texts.gateway_name, device.gateway_name);
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const details = el("details", { open: this._unfolded.has(key) }, el("summary", {}, texts.details), list);
+    details.addEventListener("toggle", () => {
+      if (details.open) this._unfolded.add(key);
+      else this._unfolded.delete(key);
+    });
+    if (device.unknown.length) {
+      const names = device.unknown.map((name) => texts.unknown[name]).join(", ");
+      details.append(el("p", { className: "muted" }, this._fill(texts.unknown.label, { list: names })));
+    }
+    if (!device.actuator && device.status !== "problem") {
+      details.append(el("p", { className: "muted" }, texts.rare));
+    }
+    if (device.registry_id) {
+      details.append(el("a", { href: `/config/devices/device/${encodeURIComponent(device.registry_id)}` }, texts.open));
+    }
+    return details;
+  }
+
+  /** Date and time in the language, clock and time zone of the user's profile. */
+  _time(value) {
+    const { time_format: format, time_zone: zone } = this._hass.locale || {};
+    const options = { dateStyle: "medium", timeStyle: "short" };
+    if (format === "12") options.hourCycle = "h12";
+    if (format === "24") options.hourCycle = "h23";
+    if (zone === "server") options.timeZone = this._hass.config.time_zone;
+    return new Date(value).toLocaleString(this._numberLanguage, options);
+  }
+
+  /** "3 days ago", counted on the gateway's clock. */
+  _ago(value, now) {
+    const minutes = Math.max(0, Math.round((new Date(now) - new Date(value)) / 60000));
+    const format = new Intl.RelativeTimeFormat(this._numberLanguage, { numeric: "auto" });
+    if (minutes < 60) return format.format(-minutes, "minute");
+    if (minutes < 48 * 60) return format.format(-Math.floor(minutes / 60), "hour");
+    return format.format(-Math.floor(minutes / 1440), "day");
+  }
+}
+
+if (!customElements.get("opus-system-check-panel")) {
+  customElements.define("opus-system-check-panel", OpusSystemCheckPanel);
+}
