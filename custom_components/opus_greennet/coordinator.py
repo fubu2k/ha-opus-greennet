@@ -689,6 +689,9 @@ class OpusGreenNetCoordinator:
         # before an outage are never sent after the gateway returns.
         self._outage_generation = 0
         self._unknown_devices: dict[str, float] = {}
+        # Addresses of rockers that sit on an actuator, with the ID of that
+        # actuator (see ``own_rockers``). Shown only, never sent anywhere.
+        self.own_rockers: dict[str, str] = {}
         # Whoever wants every received telegram, in the order they came.
         self._telegram_listeners: dict[Callable[[JsonObject], None], None] = {}
         # Devices the gateway reported as deleted, with the monotonic time of

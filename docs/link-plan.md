@@ -80,6 +80,21 @@ The value belongs to the last message the gateway received from the device; next
 to it stands how long ago that was. The lines are no radio paths: the gateway does
 not say whether a repeater is in between.
 
+## The rocker on an actuator
+
+Some actuators have a rocker of their own that sends with a separate address. The
+actuator lists it in its link table, but the gateway does not know it as a device,
+so it looks like a wall switch that is missing. Press the rocker once, with or
+without a search running: the gateway reports the press as a button of the
+actuator. If the link table of the actuator names exactly one unknown wall switch
+for that rocker, the integration remembers it as *Rocker of* the actuator. It is
+then shown in the room of the actuator and no longer needs a look, here and in the
+[system check](system-check.md). Nothing is sent and no link is changed.
+
+This rests on one observation with firmware 1.21.30. Should an actuator report the
+press of a separate wall switch in the same way, that switch would be named a
+rocker of the actuator too.
+
 ## Unknown and deleted devices
 
 A dashed frame and line mark a link to a device the gateway does not list. It may

@@ -227,6 +227,8 @@ class _GatewayPlan:
             "name": name or device.friendly_id,
             "area": area,
             "kind": kind,
+            "of": None,
+            "of_name": None,
             "actuator": tables is not None or kind in ACTUATOR_TYPES,
             "state": (
                 "deleted"
@@ -255,7 +257,13 @@ class _GatewayPlan:
         key = self._keys.setdefault(folded, f"unknown-{secrets.token_hex(8)}")
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
-        if name:
+        actuator = self._coordinator.own_rockers.get(linked.device_id.upper())
+        owner = None if reported_to else self._by_id.get((actuator or "").casefold())
+        if owner is not None:
+            # The rocker on an actuator: no device of its own for the gateway.
+            state, name = "own_rocker", None
+            _, area = self._registered(owner)
+        elif name:
             # Still registered in Home Assistant: it was there once.
             state = "deleted"
         elif folded in self._waiting:
@@ -273,6 +281,9 @@ class _GatewayPlan:
             "name": name,
             "area": area,
             "kind": "unknown" if reported_to else _sender_kind(linked.eep),
+            # The actuator a rocker sits on.
+            "of": owner,
+            "of_name": None if owner is None else self._nodes[owner]["name"],
             "actuator": reported_to and state != "receiver",
             "state": state,
             "channels": 1,

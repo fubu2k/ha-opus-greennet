@@ -150,6 +150,7 @@ async def _async_check_gateway(
         now=now,
         own_ids=own_ids,
         other_gateways=other_gateways,
+        own_rockers=coordinator.own_rockers,
         deleted_ids=coordinator.deleted_device_ids | missing,
     )
     devices = [
