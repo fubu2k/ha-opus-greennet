@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -22,12 +23,17 @@ from custom_components.opus_greennet.api import (
 from custom_components.opus_greennet.config_backup.errors import (
     async_only_device_failed,
 )
+from custom_components.opus_greennet.config_backup.gateway_restore import (
+    DevicePlan,
+    async_apply,
+)
 from custom_components.opus_greennet.config_backup.manager import BackupManager
 from custom_components.opus_greennet.config_backup.open_parts import OpenParts
 from custom_components.opus_greennet.config_backup.saved_device import (
     SavedDevice,
     restore_label,
 )
+from custom_components.opus_greennet.config_backup.texts import when_text
 from custom_components.opus_greennet.const import DOMAIN
 from tests.fake_gateway import FakeGateway
 from tests.test_backup_restore_races import (  # noqa: F401
@@ -254,6 +260,33 @@ async def test_open_parts_belong_to_one_gateway(
     del known["one"]
     await parts.async_written("b", "two", DEVICE, (), {"links"})
     assert await parts.async_all(["b"]) == {"b": {"two": {DEVICE: ["links"]}}}
+
+
+async def test_two_callers_share_one_list(hass: HomeAssistant) -> None:
+    parts = OpenParts(hass)
+    await asyncio.gather(
+        parts.async_set("a", "one", DEVICE, ["links"]),
+        parts.async_set("b", "one", DEVICE, ["links"]),
+    )
+    assert (await parts.async_all(["a", "b"])).keys() == {"a", "b"}
+
+
+async def test_an_odd_answer_before_sending_leaves_the_links_open() -> None:
+    odd = AsyncMock(return_value={"linkTables": "odd"})
+    coordinator = MagicMock(async_get_device_link_tables=odd)
+    changes = {"name": "Name", "inbound x": "Link"}
+    plan = DevicePlan(DEVICE, "Lampe", changes=changes, tables={"inbound": []})
+    assert await async_apply(coordinator, plan, lambda _: None) == []
+    assert plan.open == {"links": "Links cannot be read: unexpected answer."}
+    assert plan.changes == {"name": "Name"} and not plan.links_sent
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [("2026-01-31T21:12:00+00:00", "2026-01-31 "), (None, "unknown"), ("x", "unknown")],
+)
+def test_a_time_is_shown_as_the_clock_here(value: str | None, text: str) -> None:
+    assert when_text(value).startswith(text) and "+" not in when_text(value)
 
 
 async def test_an_unreadable_list_does_not_take_the_page_down(
