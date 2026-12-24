@@ -436,10 +436,7 @@ const STYLE = `
   .group li.good > ha-icon { color: var(--good); }
   .group li.warn > ha-icon { color: var(--warn); }
   .group li.bad > ha-icon { color: var(--bad); }
-  div.log { padding: 16px; border: 1px solid var(--divider-color); border-radius: 14px; }
-  div.log.running { max-height: 420px; overflow: auto; }
-  pre { margin: 0; padding: 14px; max-height: 320px; overflow: auto; font-size: 12.5px; background: var(--soft);
-    border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .log { padding: 16px; max-height: 70vh; overflow: auto; border: 1px solid var(--divider-color); border-radius: 14px; }
   .foot { position: sticky; bottom: 12px; display: flex; gap: 12px; align-items: center;
     justify-content: space-between; padding: 12px 12px 12px 20px; border-radius: 28px;
     background: var(--card-background-color); border: 1px solid var(--divider-color);
@@ -528,8 +525,6 @@ const firmware = (backup, opened) => t("Firmware {version}", { version: opened?.
 
 /** What was running when a backup was made: the gateway's firmware or Home Assistant. */
 const version = (backup, opened) => (backup.kind === "ha" ? `Home Assistant ${backup.ha_version || t("unknown")}` : firmware(backup, opened));
-/** Jobs whose log is shown by device. */
-const GROUPED = new Set(["gateway_check", "gateway_restore"]);
 /** First sign of a log line, see texts.py: [tone, icon]. */
 const MARKS = { "✓": ["good", "mdi:check"], "✗": ["bad", "mdi:close"], "!": ["warn", "mdi:alert-circle-outline"] };
 /** Returns the mark of a log line, or "", and its text. */
@@ -1270,30 +1265,32 @@ class OpusBackupPanel extends HTMLElement {
 
   _log(job) {
     if (!this._lines.length) return null;
-    return this._fold(`log-${job.id}`, t("Log"), GROUPED.has(job.kind)
-      ? el("div", job.state === "running" ? { className: "log running", tabIndex: 0 } : { className: "log" }, ...this._groups())
-      : el("pre", { className: "log", tabIndex: 0 }, this._lines.join("\n").trim()));
+    return this._fold(`log-${job.id}`, t("Log"), el("div", { className: "log", tabIndex: 0 }, ...this._groups()));
   }
 
-  /** The log by device: a line at the margin is a heading if indented ones follow. */
+  /**
+   * The log in sections, e.g. by device. A line at the margin is a heading if
+   * indented ones follow, and always if it begins with "== ".
+   */
   _groups() {
     const lines = this._lines.filter((line) => line.trim());
     const groups = [];
     lines.forEach((line, index) => {
-      const heading = !line.startsWith(" ") && lines[index + 1]?.startsWith(" ");
+      const heading = line.startsWith("== ") || !line.startsWith(" ") && lines[index + 1]?.startsWith(" ");
       if (heading) groups.push({ title: line, steps: [] });
       else if (!line.startsWith(" ") || !groups.length) {
-        // Not about a device: next to lines of the same kind, never below a heading.
+        // Belongs to no section: next to lines of the same kind, never below a heading.
         if (!groups.length || groups.at(-1).title) groups.push({ steps: [] });
         groups.at(-1).steps.push(line);
       } else groups.at(-1).steps.push(line);
     });
-    // The worst step gives a device its colour.
+    // The worst step gives a section its colour.
     const tone = (steps) => {
       const marks = steps.map((line) => splitMark(line)[0]);
       return (MARKS[["✗", "!", "✓"].find((mark) => marks.includes(mark))] || [""])[0];
     };
-    return groups.map(({ title, steps }) => el("div", { className: `group ${tone(steps)}` }, title && this._groupTitle(title),
+    // A section in which nothing happened is only shown while it runs.
+    return groups.filter(({ steps }, index) => steps.length || index === groups.length - 1).map(({ title, steps }) => el("div", { className: `group ${tone(steps)}` }, title && this._groupTitle(title),
       el("ul", {}, ...steps.map((line) => {
         const [mark, text] = splitMark(line);
         const [tone, name] = MARKS[mark] || ["", "mdi:circle-small"];
@@ -1303,6 +1300,9 @@ class OpusBackupPanel extends HTMLElement {
 
   /** "LED colour: green → red": what it is about and the new value stand out. */
   _emphasis(text) {
+    // One of many devices, "[3/35] Lamp (Hall): 3 parts read".
+    const [, number, device, state] = text.match(/^\[(\d+\/\d+)\] (.+): (.+)$/s) || [];
+    if (number) return [el("strong", {}, device), ` ${state}`, el("span", { className: "muted" }, ` · ${number.replace("/", " / ")}`)];
     const [, topic, rest] = text.match(/^([^:→]{1,40}:) (.+)$/s) || [null, "", text];
     const at = rest.lastIndexOf(" → ") + 3;
     return [topic && el("strong", {}, topic), topic && " ", at > 2 ? rest.slice(0, at) : rest,
@@ -1311,6 +1311,7 @@ class OpusBackupPanel extends HTMLElement {
 
   /** "[1/3] Lamp (Hall)": the name, and below it the place and the count. */
   _groupTitle(title) {
+    if (title.startsWith("== ")) return el("h4", {}, title.slice(3));
     const [, number, name, place] = title.match(/^(\[\d+\/\d+\] )?(.+?)( \(.*\))?$/) || [null, "", title];
     const below = [place?.slice(2, -1), number?.slice(1, -2).replace("/", " / ")].filter(Boolean).join(" · ");
     return el("h4", {}, name, below && el("span", { className: "muted" }, below));
@@ -1327,7 +1328,7 @@ class OpusBackupPanel extends HTMLElement {
   _jobState(job, ...actions) {
     if (job.state === "running") {
       const last = this._lines.findLast((line) => line.trim());
-      return [this._jobHead(job, "", "mdi:progress-clock", splitMark(last || "")[1]), el("div", { className: "progress" }), this._log(job)];
+      return [this._jobHead(job, "", "mdi:progress-clock", splitMark(last || "")[1].replace(/^== /, "")), el("div", { className: "progress" }), this._log(job)];
     }
     if (job.state === "failed") return [this._jobHead(job, "bad", "mdi:alert-circle", job.error, ...actions), this._log(job)];
     return null;
