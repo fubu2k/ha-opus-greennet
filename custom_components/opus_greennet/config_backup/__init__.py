@@ -28,7 +28,10 @@ DATA_MANAGER: HassKey[BackupManager] = HassKey(f"{DOMAIN}_config_backup")
 PANEL_URL_PATH = "opus-backup"
 PANEL_ELEMENT = "opus-backup-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
-STATIC_URL = f"/{DOMAIN}_static/{PANEL_ELEMENT}.js"
+# Loaded by the page itself when it is needed, from the same address.
+HISTORY_FILE = PANEL_FILE.with_name("opus-backup-history.js")
+STATIC_PATH = f"/{DOMAIN}_static"
+STATIC_URL = f"{STATIC_PATH}/{PANEL_FILE.name}"
 
 
 @callback
@@ -66,9 +69,15 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
 
     hass.data[DATA_MANAGER] = manager = BackupManager(hass)
     async_register_api(hass, manager)
-    content = await hass.async_add_executor_job(PANEL_FILE.read_bytes)
+    files = (PANEL_FILE, HISTORY_FILE)
+    content = await hass.async_add_executor_job(
+        lambda: b"".join(file.read_bytes() for file in files)
+    )
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(PANEL_FILE), cache_headers=False)]
+        [
+            StaticPathConfig(f"{STATIC_PATH}/{file.name}", str(file), False)
+            for file in files
+        ]
     )
     version = hashlib.sha256(content).hexdigest()[:12]
 

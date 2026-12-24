@@ -19,6 +19,8 @@ administrator.
   An automation belongs to it if it names an OPUS entity or device, or an area, a
   floor or a label with one in it. Helpers on a saved dashboard are included.
 - **Compare**: what changed since a backup. Changes nothing.
+- **What changed**: the differences between two stored backups of the same kind, see
+  below. Asks neither the gateway nor any device.
 - **Date and version**: the list, an opened backup and the question before a restore
   show when a backup was made and with which version of Home Assistant or, for a gateway
   backup, which firmware. The page says so if the present version is another one. The
@@ -63,6 +65,40 @@ administrator.
 The start page shows the state, one card per kind of backup and the list of
 backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
 through the steps. The help button explains the rest in a few sentences.
+
+## What changed between two backups
+
+**What changed** above the list of backups compares two of them, once there are two of
+the same kind. It only reads the two files. The older one always counts as the state
+before, in whichever order you pick them. Gateway backups need their password, or both
+passwords if they differ. The page keeps them in memory until you leave the view.
+
+For gateway backups it shows per device, with name and room, what is new, removed or
+changed: name, room, profile, settings, links, repeater mode and heating calendar, with
+the old and the new value. Of a heating calendar it only says that it changed. Device
+keys, states and measured values are not compared.
+
+- **Changed**: the newer value was read later than the older one. If neither backup
+  asked the device, the gateway's own store has changed in between.
+- **Maybe changed**: one of the values is only what the gateway had stored. Either the
+  newer backup holds a value that can be older than the other one, or the value in the
+  older backup was outdated already. The page gives the reason and, for settings, the
+  time of the stored value. The gateway gives no time for links and the repeater mode,
+  so they are listed here more often.
+- **Not comparable**: one of the backups does not hold the value. That is never shown as
+  removed.
+
+For Home Assistant backups it lists the same differences as **Compare only**, with old
+and new values where they fit in a line. Of fields that can hold a password or a key it
+only says that they changed. What one of the backups was made without is not compared,
+and what only a backup of everything holds is not shown. In a backup of what uses OPUS
+devices, something can also be new or gone because it began or stopped using one. A
+dashboard or the options of a helper that only one of the backups could read do not
+count as changed; what a backup could not read is listed under **Good to know**.
+
+The ID of a gateway is never shown. A link to the gateway of a backup is called
+"this gateway". Of any other linked device that the backups do not know, unless it is a
+button or sensor, only the last four characters are shown, as it may be a gateway too.
 
 ## Restoring the Home Assistant backup
 

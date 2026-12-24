@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
 from .ha_engine import OPTIONAL_PARTS
+from .history import Choice, async_history
 from .manager import BackupManager, JobError
 from .store import MAX_FILE_BYTES, BackupFileError
 from .texts import set_language, tr
@@ -106,6 +107,13 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             msg["backup_id"], msg["password"], msg.get("entry_id")
         )
 
+    async def history(_: Any, msg: dict[str, Any]) -> Any:
+        first, second = (
+            Choice(backup["backup_id"], backup.get("password"))
+            for backup in msg["backups"]
+        )
+        return await async_history(manager, (first, second))
+
     async def gateway_check(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_gateway_check(
             msg["entry_id"], msg["backup_id"], msg["password"], msg["devices"]
@@ -152,6 +160,15 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         "gateway_show",
         {**backup_id, **password, vol.Optional("entry_id"): str},
         gateway_show,
+    )
+    choice: dict[Any, Any] = {
+        **backup_id,
+        vol.Optional("password"): vol.All(str, vol.Length(max=1024)),
+    }
+    command(
+        "history",
+        {vol.Required("backups"): vol.All([choice], vol.Length(min=2, max=2))},
+        history,
     )
     command(
         "gateway_check",
