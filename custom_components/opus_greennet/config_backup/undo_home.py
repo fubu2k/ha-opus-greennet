@@ -21,6 +21,7 @@ from .ha_engine import (
     PLACE_FIELDS,
     PLACE_LISTS,
     SAFETY,
+    TEMPLATES,
     TIMES_BEFORE,
     blueprint_name,
     custom_title,
@@ -51,6 +52,7 @@ ITEMS: dict[str, tuple[Callable[[Item], Any], Callable[[Item], Any]]] = {
         lambda i: i["config"].get("alias") or i["config"].get("name") or i["entity_id"],
     ),
     "blueprints": (blueprint_name, lambda i: f"Blueprint {blueprint_name(i)}"),
+    TEMPLATES: (lambda i: i["id"], lambda i: i["name"]),
     "dashboards": (
         lambda i: i.get("url_path") or OVERVIEW,
         lambda i: i.get("title") or i.get("url_path") or OVERVIEW,
@@ -69,6 +71,7 @@ NARROWED = (
     "storage_helpers",
     "configs",
     "blueprints",
+    TEMPLATES,
     "dashboards",
 )
 
@@ -199,7 +202,13 @@ def leave_out(
     failed = list(failed)
     kept = dict(saved)
     names = []
-    for name in ("storage_helpers", "configs", "dashboards", "blueprints"):
+    for name in (
+        "storage_helpers",
+        "configs",
+        "dashboards",
+        "blueprints",
+        TEMPLATES,
+    ):
         if name not in saved:
             continue
         items = _by_key(saved, name)

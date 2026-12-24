@@ -20,6 +20,7 @@ from .ha_engine import (
     entity_domain,
     referenced_tokens,
 )
+from .saved_device import parameter_name, setting_text
 from .texts import tr
 
 type Item = dict[str, Any]
@@ -271,6 +272,18 @@ class PlainComparison(Comparison):
         )
         self._found = found
         return same
+
+    def _template_values(self, template: dict[str, Any]) -> dict[str, Any]:
+        """Name each setting, with its value in words."""
+        units = template.get("units")
+        return {
+            "Name": template["name"],
+            tr("Type"): template["type"],
+            **{
+                parameter_name(key): setting_text(key, value, units)
+                for key, value in template["parameters"].items()
+            },
+        }
 
     def _same_config(self, old: dict[str, Any], new: dict[str, Any]) -> bool:
         same = super()._same_config(old, new)

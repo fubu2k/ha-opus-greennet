@@ -25,6 +25,7 @@ from yarl import URL
 
 from ..const import DOMAIN
 from .ha_engine import TRAVEL_TIMES, HAError
+from .settings_templates import TemplateError, async_setting_templates
 from .texts import tr
 
 _LOGGER = logging.getLogger(__name__)
@@ -144,6 +145,27 @@ class InternalClient:
             return True
 
         return await self._on_hass_loop(write())
+
+    async def setting_templates(self) -> list[dict[str, Any]]:
+        """Return the templates for settings of actuators."""
+
+        async def read() -> list[dict[str, Any]]:
+            templates = await async_setting_templates(self._hass).async_all()
+            # As in a file, so that both can be compared.
+            shown: list[dict[str, Any]] = json.loads(json.dumps([*templates.values()]))
+            return shown
+
+        return await self._templates(read())
+
+    async def save_setting_template(self, template: dict[str, Any]) -> None:
+        """Add a template, or replace the one with this ID."""
+        await self._templates(async_setting_templates(self._hass).async_save(template))
+
+    async def _templates[T](self, coro: Coroutine[Any, Any, T]) -> T:
+        try:
+            return await self._on_hass_loop(coro)
+        except TemplateError as err:
+            raise HAError(str(err)) from err
 
     async def _async_ws(self, msg_type: str, payload: dict[str, Any]) -> Any:
         answer: asyncio.Future[dict[str, Any]] = self._hass.loop.create_future()

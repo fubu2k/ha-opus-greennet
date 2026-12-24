@@ -1,6 +1,6 @@
 """Copy settings of one actuator to others of the same type.
 
-The template is read by radio once. Each target then gets a plan like a device
+The source is read by radio once. Each target then gets a plan like a device
 that is brought back from a backup, with the chosen settings only: name, room,
 links, IDs and keys are not in it, so they cannot be written. Checking, saving the
 state before, writing one after another and reading back are those of the restore.
@@ -70,14 +70,15 @@ class CopyDevice:
 
 
 @dataclass(frozen=True)
-class Template:
-    """What was read from the template, for the check that follows."""
+class Source:
+    """What was read from the source, for the check that follows."""
 
     read_id: str
     entry_id: str
     time: float
     device: CopyDevice
     parameters: dict[str, Any]
+    units: dict[str, str]
 
 
 def _device_type(present: Mapping[str, Any], eep: str | None) -> str:
@@ -162,7 +163,7 @@ def wanted_device(
 class OpenCopies:
     """Copied settings that have not arrived yet, by config entry and device ID.
 
-    Unlike a backup, the template can be changed or gone by the time a device
+    Unlike a backup, the source can be changed or gone by the time a device
     answers. So the values themselves are kept, which are plain settings.
     """
 
