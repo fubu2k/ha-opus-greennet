@@ -84,6 +84,8 @@ CONFIRMED_OPTIONS = frozenset({"allow_setting_writes"})
 # Seconds of a full run by device and channel, for blinds that report none. The
 # integration keeps them in the options of the entry, but in no form.
 TRAVEL_TIMES = "cover_travel_times"
+# In an undo: only the travel times that a restore has changed, None for none.
+TIMES_BEFORE = "travel_times_before"
 TRAVEL_SECONDS = (0.1, 300.0)
 # Marks the state before a restore: restoring it takes that restore back.
 SAFETY = "safety"
@@ -2824,13 +2826,25 @@ class Restorer:
         self, entry_id: str, saved: dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """Return the present travel times and those to be set, None if equal."""
-        if "travel_times" not in saved:
+        before = saved.get(TIMES_BEFORE)
+        if "travel_times" not in saved and not isinstance(before, dict):
             return None
         current = travel_times(await self.client.gateway_travel_times(entry_id))
-        wanted = travel_times(saved["travel_times"])
-        if SAFETY not in self.backup:
-            # A blind that is not in the backup keeps its times.
-            wanted = current | wanted
+        wanted = travel_times(before or saved.get("travel_times"))
+        safety = self.backup.get(SAFETY)
+        if not isinstance(safety, dict) or "changed" in safety:
+            # A blind or channel that is not in the backup keeps its time.
+            wanted = {
+                blind: current.get(blind, {}) | wanted.get(blind, {})
+                for blind in current.keys() | wanted.keys()
+            }
+        for blind, channels in (before or {}).items():
+            for channel, seconds in (
+                channels.items() if isinstance(channels, dict) else ()
+            ):
+                if seconds is None:
+                    wanted.get(blind, {}).pop(channel, None)
+        wanted = {blind: channels for blind, channels in wanted.items() if channels}
         return None if wanted == current else (current, wanted)
 
     async def set_travel_times(
@@ -4673,14 +4687,17 @@ class Restorer:
             self.report.info(tr("Note from the backup: {line}", line=line))
         await self.refresh()
         await self.restore_structure()
-        await self.restore_integration()
-        await self.refresh()
-        await self.restore_storage_helpers()
-        await self.restore_entry_helpers()
-        await self.refresh()
-        await self.restore_area_sensors()
-        await self.restore_configs()
-        await self.load_gateways()
+        try:
+            await self.restore_integration()
+            await self.refresh()
+            await self.restore_storage_helpers()
+            await self.restore_entry_helpers()
+            await self.refresh()
+            await self.restore_area_sensors()
+            await self.restore_configs()
+        finally:
+            # Also if it stops halfway: the next run finds nothing left to set.
+            await self.load_gateways()
         self.report.summary()
         return 1 if self.report.errors else 0
 
