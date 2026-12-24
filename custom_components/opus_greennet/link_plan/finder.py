@@ -7,13 +7,13 @@ sends nothing, and it ends by itself.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import probatio as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..const import (
@@ -28,9 +28,11 @@ from .plan import async_describe_sender
 
 COMMAND_FIND = f"{DOMAIN}/link_plan/find_button"
 SEARCH_SECONDS = 60
+# How often to check that telegrams still arrive.
+CHECK_INTERVAL = timedelta(seconds=1)
 MULTIPLE_BUTTONS = "multipleButtons"
-# Radio telegram type of wall switches. Without a profile the gateway cannot say
-# which button it was.
+# Radio telegram type of wall switches, also used by window handles. Without a
+# profile the gateway cannot say which button it was.
 ROCKER_RORG = "F6"
 
 
@@ -76,11 +78,14 @@ def async_find_button(
     entry: ConfigEntry[Any],
     send: Callable[[dict[str, Any]], None],
 ) -> CALLBACK_TYPE:
-    """Report every pressed button until the time is up or the result is called."""
+    """Report every pressed button until the time is up or the result is called.
+
+    The search also ends when the connection to the gateway is interrupted.
+    """
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     mark = _connection_mark(entry)
-    # Whose release belongs to a press that was already reported.
-    pressed: set[str] = set()
+    # Buttons that are held: their release was not a press of its own.
+    held: dict[str, set[str | None]] = {}
 
     @callback
     def heard(telegram: JsonObject) -> None:
@@ -95,9 +100,9 @@ def async_find_button(
             return
         button, action = found
         if action == BUTTON_VALUE_PRESSED:
-            pressed.add(address)
-        elif address in pressed:
-            pressed.remove(address)
+            held.setdefault(address, set()).add(button)
+        elif buttons := held.get(address):
+            buttons.discard(button)
             return
         # A release alone still shows the switch: its press was not received.
         if (sender := async_describe_sender(hass, entry, address)) is None:
@@ -119,14 +124,21 @@ def async_find_button(
     def stop() -> None:
         stop_listening()
         cancel_timer()
+        cancel_check()
 
     @callback
-    def time_is_up(_now: datetime) -> None:
-        stop_listening()
+    def end(_now: datetime) -> None:
+        stop()
         send({"event": "end", "interrupted": _connection_mark(entry) != mark})
 
+    @callback
+    def check(now: datetime) -> None:
+        if _connection_mark(entry) != mark:
+            end(now)
+
     stop_listening = coordinator.async_listen_to_telegrams(heard)
-    cancel_timer = async_call_later(hass, SEARCH_SECONDS, time_is_up)
+    cancel_timer = async_call_later(hass, SEARCH_SECONDS, end)
+    cancel_check = async_track_time_interval(hass, check, CHECK_INTERVAL)
     send({"event": "start", "seconds": SEARCH_SECONDS})
     return stop
 

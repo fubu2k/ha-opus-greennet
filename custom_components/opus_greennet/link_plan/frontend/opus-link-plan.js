@@ -156,6 +156,10 @@ const GERMAN = {
   "Rocker {rocker}, button {button}": "Wippe {rocker}, Taste {button}",
   "Several rockers at once": "Mehrere Wippen gleichzeitig",
   "The gateway does not say which rocker it was": "Welche Wippe es war, sagt das Gateway nicht",
+  "It can also be another device that sends in the same way, such as a window handle.":
+    "Es kann auch ein anderes Gerät sein, das genauso sendet, zum Beispiel ein Fenstergriff.",
+  "The search is starting …": "Die Suche startet …",
+  "Links without a stated rocker": "Verknüpfungen ohne Angabe der Wippe",
   "This rocker controls": "Diese Wippe schaltet",
   "The other rockers of this switch": "Die anderen Wippen dieses Tasters",
   "This rocker controls nothing directly.": "Diese Wippe schaltet nichts direkt.",
@@ -258,6 +262,7 @@ const STYLE = `
   .legend span { display: inline-flex; align-items: center; gap: 8px; }
   .legend svg { flex: none; width: 34px; height: 10px; }
 
+  .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .finder { display: grid; gap: 12px; justify-items: start; font-size: 14px; line-height: 1.45; }
   .finder.open { justify-items: stretch; padding: 16px 18px; border-radius: 20px; border: 1px solid var(--strong);
     background: var(--card-background-color); }
@@ -678,7 +683,10 @@ class OpusLinkPlan extends HTMLElement {
       placeholder: t("Search"), title: t("Search for a device or room"), "aria-label": t("Search for a device or room"),
       oninput: () => { this._query = this._search.value; this._selected = null; this._renderContent(); } });
     // Reused as well, so a refresh does not disturb a running search.
-    this._finder = el("section", { "aria-label": t("Find a wall switch") });
+    // Stays while its text changes, so screen readers read it out.
+    this._spoken = el("div", { className: "spoken", role: "status" });
+    this._huntBox = el("div");
+    this._finder = el("section", { "aria-label": t("Find a wall switch") }, this._spoken, this._huntBox);
     this._drawHunt();
     this._main = el("main");
     this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar,
@@ -707,7 +715,10 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   _render() {
+    // Putting an element in its place again takes the focus away from it.
+    const used = this._finder.contains(this.shadowRoot.activeElement) ? this.shadowRoot.activeElement : null;
     if (this._failed) {
+      this._closeHunt();
       this._main.replaceChildren(el("div", { className: "empty" }, el("p", {}, t("The links could not be loaded.")),
         el("button", { className: "btn", type: "button", onclick: () => this._reload() }, t("Try again"))));
       return;
@@ -728,6 +739,8 @@ class OpusLinkPlan extends HTMLElement {
     this._fitView();
     this._renderContent();
     if (focused) this._search.focus();
+    used?.focus({ preventScroll: true });
+    this._refreshPresses();
   }
 
   _controls() {
@@ -861,6 +874,7 @@ class OpusLinkPlan extends HTMLElement {
     this._shown = [];
     this._ages = [];
     this._plan = null;
+    this._cards = [];
     const { links, devices } = this._visible();
     if (!devices.length) {
       const filtered = this._query.trim() || this._room || (this._view !== "signal" && this._problems);
@@ -941,12 +955,13 @@ class OpusLinkPlan extends HTMLElement {
     if (!hunt.listening) return;
     if (message.event === "start") {
       hunt.ends = Date.now() + message.seconds * 1000;
+      this._noteHunt();
       this._countDown();
     } else if (message.event === "end") {
       this._endHunt(message.interrupted);
     } else {
-      // One entry per button, the last one first.
-      const key = `${message.device.key} ${message.button} ${message.rocker}`;
+      // One entry per rocker, the last one first.
+      const key = `${message.device.key} ${message.rocker}`;
       hunt.presses.get(key)?.card?.remove();
       hunt.presses.delete(key);
       hunt.presses.set(key, message);
@@ -983,19 +998,20 @@ class OpusLinkPlan extends HTMLElement {
     const focused = this._finder.contains(this.shadowRoot.activeElement);
     const button = (text, name, onclick) => el("button", { className: "btn", type: "button", onclick }, icon(name), text);
     const start = (text) => button(text, "mdi:gesture-tap-button", () => this._startHunt());
-    this._finder.className = `finder${hunt ? " open" : ""}`;
+    this._huntBox.className = `finder${hunt ? " open" : ""}`;
     if (!hunt) {
-      this._finder.replaceChildren(start(t("Find a wall switch")));
+      this._spoken.textContent = "";
+      this._huntBox.replaceChildren(start(t("Find a wall switch")));
       if (focused) this._finder.querySelector("button").focus();
       return;
     }
     this._left = el("span", { className: "time", role: "timer" });
-    // Read out by screen readers when something is added.
-    this._note = el("div", { className: "notes", role: "status" });
+    this._title = el("h2");
+    this._note = el("div", { className: "notes" });
     this._heardList = el("div", { className: "heard", role: "log" });
-    this._finder.replaceChildren(
+    this._huntBox.replaceChildren(
       el("div", { className: "top" },
-        el("div", {}, el("h2", {}, hunt.listening ? t("Now press the wall switch.") : t("Search ended")),
+        el("div", {}, this._title,
           hunt.listening && el("p", {}, t("It works as usual while you search: whatever it controls will switch, and automations react to it."))),
         this._left,
         hunt.listening ? button(t("Stop"), "mdi:stop", () => this._endHunt()) : start(t("Search again")),
@@ -1008,7 +1024,9 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   _noteHunt() {
-    const { error, missed, listening, presses } = this._hunt;
+    const { error, missed, listening, ends, presses } = this._hunt;
+    this._title.textContent = !listening ? t("Search ended")
+      : ends ? t("Now press the wall switch.") : t("The search is starting …");
     const several = new Set([...presses.values()].map(({ device }) => device.key)).size > 1;
     const texts = [
       error,
@@ -1021,6 +1039,8 @@ class OpusLinkPlan extends HTMLElement {
     if (this._note.dataset.shown !== shown) this._note.replaceChildren(...(texts.length ? [this._warning(texts)] : []));
     this._note.dataset.shown = shown;
     this._note.hidden = !texts.length;
+    const spoken = [this._title.textContent, ...texts].join(" ");
+    if (this._spoken.textContent !== spoken) this._spoken.textContent = spoken;
   }
 
   _addPress(press) {
@@ -1029,12 +1049,35 @@ class OpusLinkPlan extends HTMLElement {
     this._noteHunt();
   }
 
+  /** The links may have changed since the switch was pressed. */
+  _refreshPresses() {
+    if (!this._hunt) return;
+    const active = this.shadowRoot.activeElement;
+    for (const [id, press] of this._hunt.presses) {
+      const old = press.card;
+      // After a restart an unknown switch has another key: its links are lost.
+      if (press.linked && press.device.state !== "known" && !this._devices.has(press.device.key)) {
+        this._hunt.presses.delete(id);
+        old.remove();
+        continue;
+      }
+      press.card = this._pressCard(press);
+      const used = old.contains(active);
+      old.replaceWith(press.card);
+      if (used) press.card.querySelector("button")?.focus({ preventScroll: true });
+    }
+    this._noteHunt();
+  }
+
   /** The switch, the pressed rocker and what the switch controls directly. */
-  _pressCard({ at, device, rocker, button }) {
+  _pressCard(press) {
+    const { at, device, rocker, button } = press;
     const own = this._links.filter((link) => link.source === device.key && link.direction === "listens");
     const exact = rocker && rocker !== "several";
     const here = exact ? own.filter((link) => link.rocker === rocker || link.rocker === "all") : own;
-    const others = own.filter((link) => !here.includes(link));
+    const unstated = own.filter((link) => !here.includes(link) && !link.rocker);
+    const others = own.filter((link) => !here.includes(link) && link.rocker);
+    press.linked = own.length > 0;
     const itself = ["light", "switch", "cover", "climate"].includes(device.kind);
     const pressed = exact ? t("Rocker {rocker}, button {button}", { rocker, button })
       : rocker ? t("Several rockers at once") : t("The gateway does not say which rocker it was");
@@ -1044,12 +1087,15 @@ class OpusLinkPlan extends HTMLElement {
     return el("div", { className: `press${isOdd(device) ? " odd" : ""}` },
       el("div", { className: "head" }, el("h3", {}, nameOf(device)), el("span", { className: "time" }, clock(at))),
       el("p", {}, [device.area || (shortened ? null : t("Without room")), pressed].filter(Boolean).join(" · ")),
+      !rocker && el("p", { className: "muted" },
+        t("It can also be another device that sends in the same way, such as a window handle.")),
       device.state !== "known" && el("p", {}, this._state(device)),
       shortened && el("p", { className: "muted" },
         t("Only the end of the address is shown: it may belong to another gateway, whose address is its password.")),
       itself && el("p", {}, t("This button belongs to the actuator itself. What it does is a setting of the actuator.")),
       group(exact ? t("This rocker controls") : t("Controls"), here),
-      exact && !here.length && others.length > 0 && el("p", {}, t("This rocker controls nothing directly.")),
+      exact && !here.length && !unstated.length && others.length > 0 && el("p", {}, t("This rocker controls nothing directly.")),
+      group(t("Links without a stated rocker"), unstated),
       group(t("The other rockers of this switch"), others),
       !own.length && !itself && el("p", {}, t("No actuator is linked to it directly. Automations can still use it.")),
       this._gateway.devices.some(missesLinks) && el("p", { className: "muted" },

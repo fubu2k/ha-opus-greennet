@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -115,6 +116,26 @@ async def test_a_release_alone_still_shows_the_switch(
         assert search.presses == [(SWITCH, "A", "A0")]
 
 
+async def test_overlapping_buttons_are_no_new_presses(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    async with _search(hass, gateway, device_object(SWITCH, "F6-02-01")) as search:
+        for button, value in (
+            ("buttonA0", "pressed"),
+            ("multipleButtons", "pressed"),
+            ("multipleButtons", "released"),
+            ("buttonA0", "released"),
+            ("buttonBI", "released"),
+        ):
+            await gateway.push(_press(SWITCH, button, value))
+        await wait_until(lambda: len(search.presses) == 3)
+        assert search.presses == [
+            (SWITCH, "A", "A0"),
+            (SWITCH, "several", None),
+            (SWITCH, "B", "BI"),
+        ]
+
+
 async def test_what_is_no_button_is_left_out(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -151,8 +172,9 @@ async def test_a_button_of_an_actuator_is_reported(
 
 
 async def test_an_unknown_switch_shows_only_the_end_of_its_address(
-    hass: HomeAssistant, gateway: FakeGateway
+    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.opus_greennet")
     async with _search(
         hass, gateway, _actuator(_entry(UNKNOWN, rocker="B0BI"))
     ) as search:
@@ -176,6 +198,8 @@ async def test_an_unknown_switch_shows_only_the_end_of_its_address(
         text = json.dumps(search.events).upper()
         for hidden in (UNKNOWN, "FE0077CC", "FE0077DD", EURID):
             assert hidden not in text
+        await wait_until(lambda: "is not known to the gateway" in caplog.text)
+        assert UNKNOWN not in caplog.text.upper()
 
 
 @pytest.mark.parametrize(
@@ -219,7 +243,8 @@ async def test_the_end_says_that_the_connection_was_lost(
     monkeypatch: pytest.MonkeyPatch,
     unload: bool,
 ) -> None:
-    monkeypatch.setattr(finder, "SEARCH_SECONDS", 0.3)
+    """The search ends right away instead of waiting for a press in vain."""
+    monkeypatch.setattr(finder, "CHECK_INTERVAL", timedelta(seconds=0.05))
     async with _search(hass, gateway, device_object(SWITCH, "F6-02-01")) as search:
         if unload:
             (entry,) = hass.config_entries.async_entries(DOMAIN)

@@ -7,6 +7,7 @@ traffic. The page only gets codes and values; its texts are in the frontend.
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Iterable
 from typing import Any
 
@@ -38,9 +39,10 @@ from ..system_check.checks import (
     usable_dbm,
 )
 
-# Numbers standing for unknown addresses. They stay the same while Home Assistant
-# runs, so the page can tell which device of the plan it is about.
-DATA_NUMBERS: HassKey[dict[str, int]] = HassKey(f"{DOMAIN}_link_plan_numbers")
+# Random keys standing for unknown addresses. They stay the same while Home
+# Assistant runs, so the page can tell which device of the plan it is about, and
+# never name another device after a restart.
+DATA_KEYS: HassKey[dict[str, str]] = HassKey(f"{DOMAIN}_link_plan_keys")
 # Heating zones are actuators too, but the gateway may keep no table for them.
 ACTUATOR_TYPES = LINKABLE_ENTITY_TYPES | {"climate"}
 ROCKERS = {"A0AI": "A", "B0BI": "B", "C0CI": "C", "D0DI": "D", "all": "all"}
@@ -149,7 +151,7 @@ class _GatewayPlan:
             and issue.data
             and issue.data.get(ISSUE_DATA_CONFIG_ENTRY_ID) == entry.entry_id
         }
-        self._numbers = hass.data.setdefault(DATA_NUMBERS, {})
+        self._keys = hass.data.setdefault(DATA_KEYS, {})
         self._by_id = {key.casefold(): key for key in coordinator.devices}
 
     def build(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -246,8 +248,8 @@ class _GatewayPlan:
         folded = linked.device_id.casefold()
         if (key := self._by_id.get(folded)) is not None:
             return key
-        # The page never gets the full address, so the key is only a number.
-        key = f"unknown-{self._numbers.setdefault(folded, len(self._numbers))}"
+        # The page never gets the full address, so the key is random.
+        key = self._keys.setdefault(folded, f"unknown-{secrets.token_hex(8)}")
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
         if name:
