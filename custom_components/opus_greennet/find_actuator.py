@@ -62,6 +62,11 @@ REPORT_SECONDS = 3.0
 REQUEST_SECONDS = 15.0
 # Pauses before each attempt to restore the previous state.
 RESTORE_DELAYS: tuple[float, ...] = (0.0, 3.0, 10.0, 30.0)
+# Pauses this long let queries and settings reads of other devices pass.
+LONG_PAUSE_SECONDS = 10.0
+# Longest wait for a command after such a pause: a settings read that started
+# in it can hold the radio for 45 s.
+REQUEST_AFTER_READ_SECONDS = 60.0
 # The dialog gets an answer after this time; the run itself goes on.
 ANSWER_SECONDS = 45.0
 # Longest delay of an unload or of stopping Home Assistant (which allows 20 s).
@@ -429,7 +434,7 @@ class ActuatorFinder:
         def commands() -> int:
             return self._coordinator.accepted_commands(output.device_id, output.channel)
 
-        # Set with the first accepted command of this loop. Earlier ones are
+        # Set by the first attempt, whatever became of it. Earlier commands are
         # overwritten: an automation may have reacted to the switching.
         own: int | None = None
 
@@ -439,19 +444,26 @@ class ActuatorFinder:
         offline = False
 
         def go_on() -> bool:
+            # Without the gateway an attempt would be wasted, also while closing.
             return (
-                self._closing.is_set()
-                or confirmed()
+                confirmed()
                 or superseded()
-                or (offline and self._coordinator.available)
+                or (self._coordinator.available and (offline or self._closing.is_set()))
             )
 
         for delay in RESTORE_DELAYS:
+            long_pause = delay >= LONG_PAUSE_SECONDS
+            if long_pause:
+                self._coordinator.set_radio_commands_only(False)
             await self._async_wait_for(output, go_on, delay)
             if confirmed():
                 return FindResult.FOUND
+            self._coordinator.set_radio_commands_only(True)
+            offline = False
             try:
-                async with asyncio.timeout(REQUEST_SECONDS):
+                async with asyncio.timeout(
+                    REQUEST_AFTER_READ_SECONDS if long_pause else REQUEST_SECONDS
+                ):
                     await self._coordinator.async_send_command(
                         output.device_id,
                         command,
@@ -461,6 +473,8 @@ class ActuatorFinder:
             except HomeAssistantError, TimeoutError:
                 if superseded():
                     return FindResult.SUPERSEDED
+                if own is None:
+                    own = commands()
                 if offline := not self._coordinator.available:
                     continue
             if await self._async_wait_for(output, confirmed, REPORT_SECONDS):

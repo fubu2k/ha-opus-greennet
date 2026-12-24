@@ -748,6 +748,117 @@ async def test_a_later_command_from_home_assistant_ends_the_restoring(
     assert not _issues(hass)
 
 
+async def test_a_command_after_a_failed_first_attempt_ends_the_restoring(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """The first restoring command was refused, then the user switches off."""
+    coordinator = entry.runtime_data.coordinator
+    users: list[asyncio.Task[Any]] = []
+
+    async def switch_off_later() -> None:
+        await asyncio.sleep(0.02)
+        gateway.status[f"/devices/{SWITCH}/state"] = 502
+        await asyncio.sleep(0.3)
+        del gateway.status[f"/devices/{SWITCH}/state"]
+        await coordinator.async_turn_off(SWITCH)
+
+    async def fail(number: int) -> None:
+        if number == 0:
+            users.append(asyncio.create_task(switch_off_later()))
+
+    actuators.on_command = fail
+    actuators.lost = {1}
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 1.0)):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    await users[0]
+    assert result is FindResult.SUPERSEDED
+    assert actuators.commands == ["off", "on", "off"]
+
+
+async def test_the_pauses_stay_after_a_short_outage(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """Only the pause during the outage is cut short, not the later ones."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.lost = {1}
+    times: list[float] = []
+
+    async def outage(number: int) -> None:
+        times.append(hass.loop.time())
+        if number == 0:
+            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.2, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 60.0, 1.0)):
+        result = await asyncio.wait_for(
+            _finder(entry).async_find(Output(SWITCH, 0)), 10
+        )
+    assert result is FindResult.FOUND
+    assert actuators.commands == ["off", "on", "on"]
+    assert times[2] - times[1] >= 1.0
+
+
+async def test_closing_during_a_short_outage_waits_for_the_gateway(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+    finder = _finder(entry)
+    closing: list[asyncio.Task[None]] = []
+
+    async def outage(number: int) -> None:
+        if number == 0:
+            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(
+                0.03,
+                lambda: closing.append(asyncio.create_task(finder.async_shutdown())),
+            )
+            hass.loop.call_later(0.3, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 3.0, 3.0)):
+        result = await asyncio.wait_for(finder.async_find(Output(SWITCH, 0)), 10)
+    await closing[0]
+    assert result is FindResult.FOUND
+    assert actuators.level[SWITCH, 0] is True
+    assert not _issues(hass)
+
+
+async def test_other_requests_pass_during_a_long_pause(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """One silent actuator must not hold up the rest for a minute."""
+    coordinator = entry.runtime_data.coordinator
+    order: list[str] = []
+    reads: list[asyncio.Task[Any]] = []
+    simulate = gateway.on_request
+
+    async def record(method: str, path: str, body: Any) -> None:
+        if path.endswith("/configuration"):
+            order.append("read")
+        elif method == "PUT":
+            order.append(body["state"]["functions"][-1]["value"])
+        await simulate(method, path, body)
+
+    async def read(number: int) -> None:
+        if number == 0:
+            reads.append(
+                asyncio.create_task(coordinator.async_get_device_configuration(DIMMER))
+            )
+
+    gateway.on_request = record
+    actuators.on_command = read
+    actuators.lost = {1, 2}
+    with (
+        patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 0.02, 0.5)),
+        patch.object(find_actuator, "LONG_PAUSE_SECONDS", 0.5),
+    ):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    await asyncio.wait_for(reads[0], 5)
+    assert result is FindResult.FOUND
+    assert order == ["status", "off", "on", "status", "on", "status", "read", "on"]
+
+
 async def test_a_command_while_switched_over_is_overwritten(
     entry: ConfigEntry, actuators: Actuators
 ) -> None:
