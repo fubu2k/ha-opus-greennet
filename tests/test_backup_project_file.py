@@ -229,7 +229,7 @@ async def test_each_kind_of_difference(compare: Compare) -> None:
     assert [tuple(c.values()) for c in _by_name(result, "Lampe")["changes"]] == [
         ("Name", "Lampe alt", "Lampe", None),
         ("Room", None, "Bad", None),
-        ("Operating mode", "timer", "toggle", None),
+        ("Operating mode", "Timer", "Toggle", None),
         ("Timer", "60.0 s", "300.0 s", None),
         ("LED colour", "red", "green", None),
         ("Routing", "0.3", "off", None),

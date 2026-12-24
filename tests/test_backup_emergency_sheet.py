@@ -17,6 +17,7 @@ from custom_components.opus_greennet.config_backup import (
     STATIC_URL,
     gateway_engine,
 )
+from custom_components.opus_greennet.config_backup.device_csv import device_csv
 from custom_components.opus_greennet.config_backup.emergency_sheet import (
     emergency_sheet,
     file_name,
@@ -219,6 +220,40 @@ def test_a_known_device_without_a_name_is_no_unknown_one() -> None:
     sheet = emergency_sheet(_backup(device, nameless), {}, [])
     assert "05000002" in json.dumps(sheet["rooms"])
     assert "unknown device" not in json.dumps(sheet)
+
+
+def test_an_old_gateway_learned_in_like_a_button_is_cut_too() -> None:
+    """Actuators report to it and nobody knows it: it may be a gateway."""
+    old_gateway = "0BADCAFE"
+    lamp = _switch(
+        "05000001",
+        "Licht",
+        "Bad",
+        tables={"inbound": [_link(old_gateway)], "outbound": []},
+    )
+    plug = _switch(
+        "05000002",
+        "Dose",
+        "Bad",
+        tables={"inbound": [_link("FEF00009")], "outbound": [_link(old_gateway)]},
+    )
+    backup = _backup(lamp, plug)
+    sheet = json.dumps(emergency_sheet(backup, {}, []), ensure_ascii=False)
+    assert old_gateway not in sheet
+    assert "unknown device (…CAFE)" in sheet
+    # A button nothing reports to is still printed, it has to be learned in again.
+    assert "FEF00009" in sheet
+    table = device_csv(backup, {}, [], mask=str)["content"]
+    assert old_gateway not in table and "FEF00009" in table
+
+
+def test_a_setting_is_printed_in_the_words_of_the_page() -> None:
+    """A colour reads like on the page, not like the gateway stores it."""
+    configuration = {"parameters": [{"key": "ledColor", "value": "green"}]}
+    device = _switch("05000001", "Licht", "Bad", configuration=configuration)
+    sheet = emergency_sheet(_backup(device), {}, [])
+    ((entry,),) = [room["devices"] for room in sheet["rooms"]]
+    assert ["Green"] == [value for _, value in entry["values"]]
 
 
 def test_the_sheet_says_what_was_not_read() -> None:

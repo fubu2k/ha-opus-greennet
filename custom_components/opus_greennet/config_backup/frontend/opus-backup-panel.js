@@ -707,7 +707,9 @@ class OpusBackupPanel extends HTMLElement {
     if (id === PROJECT) this._loadProject();
     if (this._info) this._loadContents();
     this._render();
-    if (next?.id === id) this._request("_opening", id, next.password);
+    // With the key pair the state before writing opens with the one password, which
+    // an older backup may not have: then the page just asks for it.
+    if (next?.id === id) this._request("_opening", id, next.password, true);
     window.scrollTo(0, 0);
   }
 
@@ -1136,7 +1138,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   /** Open or compare; leaving the backup or asking again drops the answer. */
-  _request(kind, id, password) {
+  _request(kind, id, password, quiet = false) {
     const request = {};
     const current = () => this[kind] === request;
     this[kind] = request;
@@ -1145,7 +1147,7 @@ class OpusBackupPanel extends HTMLElement {
       try {
         await this._load(id, password, current);
       } catch (err) {
-        if (current()) throw err;
+        if (current() && !quiet) throw err;
       } finally {
         if (current()) {
           this[kind] = null;
@@ -1881,8 +1883,8 @@ class OpusBackupPanel extends HTMLElement {
             el("p", { className: "muted" }, t("For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs."))),
           this._button(t("Choose"), () => this._replaceDialog(), { disabled: this._busy || !this._target }))),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
-        this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         el("p", {}, t("Select the devices to bring back, then press “Check”. That only compares, nothing is written yet.")),
+        this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         !this._target && !this._comparing && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
           this._loaded.length > 0 && el("p", {}, t("To compare with another gateway and write back to it, choose it below."))),
