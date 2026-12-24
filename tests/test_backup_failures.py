@@ -632,6 +632,48 @@ async def test_no_text_of_a_backup_shows_the_id_of_a_gateway(
     assert here.upper() not in text and there not in text
 
 
+async def test_a_gateway_that_lists_itself_is_no_device(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Its ID is hidden, and nothing could be done with it on the page."""
+    entry = await setup_bridge(hass, gateway)
+    there = "A1B2C3D4"
+    ids = (there, entry.data["eag_id"], DEVICE)
+    content = {
+        "format": gateway_engine.FORMAT_NAME,
+        "version": gateway_engine.FORMAT_VERSION,
+        "eurid": there,
+        "devices": [{"deviceId": did} for did in ids],
+    }
+    data = store.encrypt(json.dumps(content).encode(), PASSWORD)
+    jobs = BackupManager(hass)
+    shown = await jobs.async_gateway_show(jobs.store.write("gateway", data), PASSWORD)
+    assert [device["id"] for device in shown["devices"]] == [DEVICE]
+
+
+async def test_an_old_gateway_that_is_linked_like_a_button_is_not_shown(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Nobody knows it any more, but the devices still report to it."""
+    await setup_bridge(hass, gateway)
+    old, button = "A1B2C3E5", {"deviceId": "FEF00001", "eep": "F6-02-01"}
+    links = {
+        "inbound": [{"deviceId": old, "eep": "F6-02-01"}, button],
+        "outbound": [{"deviceId": old, "eep": "D2-05-02"}],
+    }
+    content = {
+        "format": gateway_engine.FORMAT_NAME,
+        "version": gateway_engine.FORMAT_VERSION,
+        "devices": [{"deviceId": DEVICE, "linkTables": links}],
+    }
+    data = store.encrypt(json.dumps(content).encode(), PASSWORD)
+    jobs = BackupManager(hass)
+    shown = await jobs.async_gateway_show(jobs.store.write("gateway", data), PASSWORD)
+    values = shown["devices"][0]["values"]
+    assert values["inbound"] == ["<gateway-id> (F6-02-01)", "FEF00001 (F6-02-01)"]
+    assert values["outbound"] == ["…C3E5 (D2-05-02)"]
+
+
 async def test_a_job_does_not_show_the_id_of_another_gateway(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -1247,7 +1289,7 @@ async def test_only_allowed_and_really_different_values_are_written() -> None:
     )
     assert plan.parameters == {"ledColor": "green", "rampingTime": 2.0}
     assert list(plan.changes.values()) == [
-        "LED colour: red → green",
+        "LED colour: Red → Green",
         "Dimming ramp: 1.0 → 2.0",
     ]
     assert [line.split(":")[0] for line in plan.manual.values()] == [

@@ -32,7 +32,7 @@ administrator.
   device keys, read only. An opened backup lists the saved values of each device.
   A linked device that neither the backup nor Home Assistant knows can be another
   gateway, whose ID is its password. The page then shows only the last four characters,
-  unless it is a button or a sensor.
+  unless it is a button or a sensor that no device reports to.
   A thorough one also asks every actuator by radio. What an actuator did not answer
   is asked again at the end, up to two times with half a minute in between, and
   listed as an error if that fails as well. If an actuator stays silent at the first
@@ -77,7 +77,7 @@ through the steps. The help button explains the rest in a few sentences.
 **What changed** above the list of backups compares two of them, once there are two of
 the same kind. It only reads the two files. The older one always counts as the state
 before, in whichever order you pick them. Gateway backups need their password, or both
-passwords if they differ. The page keeps them in memory until you leave the view.
+passwords if they differ. The page clears the fields as soon as you start comparing.
 
 For gateway backups it shows per device, with name and room, what is new, removed or
 changed: name, room, profile, settings, links, repeater mode and heating calendar, with
@@ -105,7 +105,8 @@ through what it could not read. Both are listed under **Good to know**.
 
 The ID of a gateway is never shown. A link to the gateway of a backup is called
 "this gateway". Of any other linked device that the backups do not know, unless it is a
-button or sensor, only the last four characters are shown, as it may be a gateway too.
+button or sensor, only the last four characters are shown, as it may be a gateway too. That
+also holds for a button or sensor that a device reports to.
 
 ## Comparing a project file of the ConfigTool
 
@@ -151,7 +152,9 @@ security check.
 
 Without **Overwrite what exists**, whatever is still there keeps its content, and the
 check names what differs. Entities and devices are the exception: their names,
-entity IDs, areas, labels and aliases are always set back. Their other settings,
+entity IDs, areas, labels and aliases are always set back. If an automation, script,
+scene or dashboard that stays as it is still names an entity ID that moves this way,
+the check lists it, because the ID can stand for another entity then. Their other settings,
 such as icon, device class, category, hidden or disabled, are set back only if the
 entity, device or gateway was added again since the backup. The same goes for the
 title and the options of the gateway, and for the travel times of blinds that were
@@ -172,6 +175,9 @@ Write access to device settings is never switched on or off by a restore.
   created. A helper that did not get all its options and an area that did not get its
   floor are named by the check, and **Overwrite what exists** sets them. After a power
   cut, an automation with `initial_state: true` that was off can be on until then.
+  An interrupted restore can leave `initial_state: false` in an automation that was
+  off. The next one takes it out, also without **Overwrite what exists**, and the
+  check names it: if you set it yourself, set it again afterwards.
 - What only looks like a saved item is not taken for it. If there is a helper with the
   same title and other options, or another area was given the saved name, the check
   leaves it to you.
@@ -298,8 +304,9 @@ Rooms are those of the gateway; where it has none, the area in Home Assistant is
 used. Device keys and passwords are never on it. Of settings and link details only
 known ones are printed, others are counted. A linked device that nothing here knows
 can be another gateway, whose ID is a password: unless its link has the profile of a
-button or sensor, only the last four characters are printed. Heating calendars are
-not on it.
+button or sensor, only the last four characters are printed. The same goes for an
+unknown device that actuators report to, even where it is linked like a button.
+Heating calendars are not on it.
 
 **Device list (CSV)** next to it downloads all devices as a table: name, room, type,
 device ID, last message and signal strength at the time of the backup, settings and
@@ -322,13 +329,18 @@ browser; it was tried in Chromium. The Home Assistant app may not offer it.
 
 Before the page writes to the gateway or restores Home Assistant, it saves the state
 that is about to be overwritten. If that fails, nothing is written. The result then
-offers **Undo**. It opens that backup, checks first and shows what would change. An
-undo is saved beforehand as well, so it can be undone too.
+offers **Undo**, and so does the list of backups. It opens that backup, checks first and
+shows what would change. Right after writing to the gateway the open page still has the
+password and uses it once more; later it asks for it. An undo is saved beforehand as well,
+so it can be undone too.
 
 In the list these backups are tagged **before writing**, and their file name holds
 `-before`. They do not count as the last backup. The page does not delete backups on
 its own today. Anything that tidies up later has to keep these for at least 30 days.
 You can delete them yourself at any time, but then there is no undo.
+One that is uploaded stays an undo backup only if its file name still holds `-before`,
+and the page then warns that it was uploaded: an undo removes links and overwrites what
+exists, which a restore never does. Renamed, it is a normal backup of those devices.
 
 **Gateway.** The backup holds only the devices that were written to, with the values
 the check has read. Like every gateway backup it is encrypted for your keys and
@@ -359,7 +371,8 @@ undone. If something cannot be read right after it, although it could be read be
 whole state is kept as well. If a restore stops halfway, the whole state is kept. An undo then sets back everything
 that is different, and the page warns about that.
 
-Undo was tested with the simulated gateway only, not on real hardware.
+On a real gateway (firmware 1.21.30) one undo was tested: the LED colour of one switch,
+written and set back. Everything else was tested with the simulated gateway only.
 
 ## When something goes wrong
 
