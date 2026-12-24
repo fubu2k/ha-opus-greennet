@@ -458,7 +458,7 @@ class DeviceSetup:
                         name=wanted,
                     )
                 )
-            note = None
+            note = has_now = None
             named = sure = gateway_name is not None
             if wanted is not None and (waiting or wanted != before):
                 self._require_writes(entry_id)
@@ -470,6 +470,10 @@ class DeviceSetup:
                 )
                 sure = arrived is True
                 named = named and arrived is not False
+                if arrived and note is None:
+                    has_now = wanted
+            # Wanted by the user, so the warning about changes must not report it.
+            await self._manager.deviations.async_set_up(entry_id, key, has_now)
             await self._async_begin(entry_id, key, str(device["deviceId"]))
             if entry_id in self._known:
                 # From now on it is no stranger, also once it is finished.
