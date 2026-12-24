@@ -308,6 +308,19 @@ def by_hand(backup: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
                             title=title,
                         )
                     )
+                kept = item.get("find_excluded")
+                added = sorted(
+                    {key for key in current.get("find_excluded") or [] if key}
+                    - {*(kept if isinstance(kept, list) else [])}
+                )
+                if isinstance(kept, list) and added:
+                    lines.append(
+                        tr(
+                            "Kept out of 'Find an actuator' since the restore: "
+                            "{names}. Allow them again by hand if you want that.",
+                            names=", ".join(added),
+                        )
+                    )
                 continue
             label = str(
                 item.get("entity_id") or item.get("name_by_user") or item.get("name")

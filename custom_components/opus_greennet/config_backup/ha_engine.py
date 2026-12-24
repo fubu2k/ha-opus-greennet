@@ -2842,7 +2842,13 @@ class Restorer:
         if not isinstance(wanted, list):
             return []
         present = await self.client.find_excluded(target["entry_id"])
-        return sorted({key for key in wanted if isinstance(key, str)} - {*present})
+        # A backup file can hold anything; only what names an output is kept.
+        named = {
+            key
+            for key in wanted
+            if isinstance(key, str) and FIND_OUTPUT_RE.fullmatch(key)
+        }
+        return sorted(named - {*present})
 
     async def gateway_options(
         self, target: dict[str, Any], saved: dict[str, Any], label: str
@@ -4586,6 +4592,8 @@ ENTITY_COMPARE_FIELDS = (
     "categories",
 )
 DEVICE_COMPARE_FIELDS = ("name_by_user", "area", "labels", "disabled_by")
+# An output as "Find an actuator" names it: device ID and channel.
+FIND_OUTPUT_RE = re.compile(r"[0-9A-Fa-f]{8}_\d{1,3}")
 GATEWAY_COMPARE_FIELDS = (
     "title",
     "host",

@@ -44,6 +44,7 @@ GERMAN: dict[str, str] = {
     "The backup from before writing also holds what was not written in the end.": "Die Sicherung von vor dem Schreiben enthält auch, was am Ende nicht geschrieben wurde.",
     "{name} cannot be read and was left alone.": "{name} lässt sich nicht lesen und blieb unverändert.",
     "The options of '{title}' could not be read before. An undo does not set them back.": "Die Optionen von „{title}“ ließen sich vorher nicht lesen. Rückgängig machen setzt sie nicht zurück.",
+    "Kept out of 'Find an actuator' since the restore: {names}. Allow them again by hand if you want that.": "Seit dem Wiederherstellen von „Aktor finden“ ausgeschlossen: {names}. Bei Bedarf von Hand wieder zulassen.",
     "The gateway was called '{title}' before. Please rename it by hand.": "Das Gateway hieß vorher „{title}“. Bitte von Hand umbenennen.",
     "{name} was switched off before. Please do it by hand.": "{name} war vorher ausgeschaltet. Bitte von Hand ausschalten.",
     "{name} was hidden before. Please do it by hand.": "{name} war vorher versteckt. Bitte von Hand verstecken.",

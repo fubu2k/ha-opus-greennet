@@ -596,6 +596,23 @@ def test_what_home_assistant_cannot_set_back_is_named() -> None:
     assert not undo_home.by_hand(kept, _two_gateways())
 
 
+def test_actuators_excluded_by_the_restore_are_named() -> None:
+    """An undo takes nothing off that list, so it says what was added."""
+    before = _two_gateways()
+    before["gateways"][0]["find_excluded"] = ["019D0001_0"]
+    after = _two_gateways()
+    after["gateways"][0]["find_excluded"] = ["019D0001_0", "019D0002_0"]
+    kept = undo_home.narrow(undo_home.mark(before, "x"), after)
+    lines = undo_home.by_hand(kept, after)
+    assert len(lines) == 1 and "019D0002_0" in lines[0]
+    assert "019D0001_0" not in lines[0]
+    assert not undo_home.by_hand(kept, before)
+    # A backup from before the list was saved says nothing about it.
+    del before["gateways"][0]["find_excluded"]
+    kept = undo_home.narrow(undo_home.mark(before, "x"), after)
+    assert not undo_home.by_hand(kept, after)
+
+
 def test_options_that_were_not_read_are_named() -> None:
     """An undo has nothing to set them back to, whatever ID the entry has now."""
     lost = {"error": "HTTP 500"}

@@ -737,9 +737,9 @@ async def test_gateway_options_behind_the_options_menu_are_read_and_written() ->
 @pytest.mark.parametrize(
     ("entry_id", "overwrite", "expected"),
     [
-        ("old", False, ["A_0", "B_0"]),
-        ("gw", False, ["B_0"]),
-        ("gw", True, ["A_0", "B_0"]),
+        ("old", False, ["019D0001_0", "019D0002_0"]),
+        ("gw", False, ["019D0002_0"]),
+        ("gw", True, ["019D0001_0", "019D0002_0"]),
     ],
 )
 async def test_excluded_actuators_come_back(
@@ -747,17 +747,17 @@ async def test_excluded_actuators_come_back(
 ) -> None:
     """A siren must not become searchable because the gateway was added again."""
     home = _Home()
-    home.excluded = ["B_0"]
+    home.excluded = ["019D0002_0"]
     saved = {
         "entry_id": entry_id,
         "prefix": "GW1",
         "title": "Cellar",
-        "find_excluded": ["A_0", 5],
+        "find_excluded": ["019D0001_0", 5, "anything", "019D0001_0\n"],
     }
     restorer = await _gateway_settings(home, saved, options=False, overwrite=overwrite)
     assert home.excluded == expected
     assert restorer.report.counts == (
-        {"Gateway settings applied": 1} if "A_0" in expected else {}
+        {"Gateway settings applied": 1} if "019D0001_0" in expected else {}
     )
 
 
