@@ -42,7 +42,7 @@ GERMAN: dict[str, str] = {
     "einmal. Bleibt es dabei, lerne es noch einmal an.",
     "Nothing is written to this device. Please check again.": "An dieses Gerät wird nichts geschrieben. Bitte noch einmal prüfen.",
     "{name} = {value}: the device has settings for each channel, please set it by hand.": "{name} = {value}: Das Gerät hat Einstellungen je Kanal, bitte von Hand setzen.",
-    "  missing on the gateway: learn it in first": "  fehlt am Gateway: zuerst anlernen",
+    "Missing on the gateway: learn it in first": "Fehlt am Gateway: zuerst anlernen",
     "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückschreiben.",
     (
         "Write access to devices is off. Turn it on under Settings > Devices & "
@@ -78,7 +78,7 @@ GERMAN: dict[str, str] = {
     "The link {link} is now there more than once.": (
         "Die Verknüpfung {link} ist jetzt mehrfach da."
     ),
-    "  read back and confirmed": "  zurückgelesen und bestätigt",
+    "Read back and confirmed": "Zurückgelesen und bestätigt",
     "Nothing can be deleted while a job is running.": "Während eines Vorgangs lässt sich nichts löschen.",
     "Not a gateway backup.": "Keine Gateway-Sicherung.",
     "Unknown version {version}.": "Unbekannte Version {version}.",
@@ -232,7 +232,8 @@ GERMAN: dict[str, str] = {
     "unexpected answer.": "unerwartete Antwort.",
     "Button/sensor": "Taster/Sensor",
     "Receiver": "Empfänger",
-    "  {title} sent": "  {title} gesendet",
+    "{title} sent": "{title} gesendet",
+    "Nothing to write": "Nichts zu schreiben",
     "Settings": "Einstellungen",
     "Links": "Verknüpfungen",
     "Timer": "Timer",

@@ -13,6 +13,11 @@ from homeassistant.util import dt as dt_util
 
 from .german import GERMAN
 
+# The first sign of a line in the log of a job. The page turns it into a symbol.
+GOOD = "✓ "
+BAD = "✗ "
+WARN = "! "
+
 LANGUAGE: ContextVar[str] = ContextVar("opus_backup_language", default="en")
 
 
