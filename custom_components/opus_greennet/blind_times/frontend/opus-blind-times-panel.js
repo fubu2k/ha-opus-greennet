@@ -103,6 +103,7 @@ const TEXTS = {
     forget_confirm: "Really keep the raised values?",
     errors: {
       busy: "Another blind is being measured.",
+      backup_running: "Something is running on the Backup tab. Wait until it has finished.",
       limit_too_short: "This time is too short. It has to be at least 5 seconds longer than the stored one.",
       too_early: "That was too fast. Tap when the blind has arrived.",
       other_session: "This measuring has ended.",
@@ -203,6 +204,7 @@ const TEXTS = {
     forget_confirm: "Die verlängerten Werte wirklich behalten?",
     errors: {
       busy: "Es wird gerade eine andere Jalousie eingemessen.",
+      backup_running: "Im Reiter „Sicherung“ läuft gerade ein Vorgang. Warte, bis er fertig ist.",
       limit_too_short: "Diese Zeit ist zu kurz. Sie muss mindestens 5 Sekunden länger sein als die gespeicherte.",
       too_early: "Das war zu schnell. Tippe, wenn die Jalousie angekommen ist.",
       other_session: "Diese Messung ist schon beendet.",

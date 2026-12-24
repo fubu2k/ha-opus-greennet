@@ -29,6 +29,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import Input
 
+from .. import blind_times
 from ..api import (
     REQUEST_TIMEOUT,
     OpusApiError,
@@ -575,10 +576,23 @@ class BackupManager:
         return str(job["id"])
 
     def raise_if_busy(self) -> None:
-        """Refuse while a job runs or a password is being changed."""
+        """Refuse while a job runs, a password is changed or a blind is measured."""
         if self.running or self._rekeying:
             raise JobError(
                 tr("Something is already running. Wait until it has finished.")
+            )
+        self._raise_if_measuring()
+
+    def _raise_if_measuring(self) -> None:
+        """Refuse while a blind is measured.
+
+        Its stored times are raised for that. A backup would keep them, a copy of
+        its settings would hand them on.
+        """
+        times = self.hass.data.get(blind_times.DATA_BLIND_TIMES)
+        if times is not None and times.measuring:
+            raise JobError(
+                tr("A blind is being measured. Finish or cancel that first.")
             )
 
     async def _async_run(

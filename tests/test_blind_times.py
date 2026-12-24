@@ -42,6 +42,11 @@ from custom_components.opus_greennet.bridge_page import (
     PANEL_URL_PATH,
     async_tabs_changed,
 )
+from custom_components.opus_greennet.config_backup import DATA_MANAGER
+from custom_components.opus_greennet.config_backup.manager import (
+    BackupManager,
+    JobError,
+)
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
     DOMAIN,
@@ -1139,3 +1144,35 @@ def test_the_page_never_writes_html() -> None:
 
 def test_module_exports() -> None:
     assert blind_times.PANEL_ELEMENT in PANEL_FILE.name
+
+
+# -- together with the backup page ---------------------------------------------
+
+
+async def test_no_backup_keeps_the_raised_times(
+    hass: HomeAssistant, times: BlindTimes, entry: ConfigEntry, session: Session
+) -> None:
+    jobs = BackupManager(hass)
+    with pytest.raises(JobError, match="being measured"):
+        jobs.async_gateway_create(entry.entry_id, "correct horse", radio=False)
+    assert jobs.job is None
+
+    await times.async_cancel(session.number)
+    jobs.async_gateway_create(entry.entry_id, "correct horse", radio=False)
+    await wait_until(lambda: not jobs.running)
+    assert jobs.job is not None
+    assert jobs.job["state"] == "done"
+
+
+async def test_no_measuring_while_a_job_runs(
+    hass: HomeAssistant, times: BlindTimes, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    jobs = hass.data[DATA_MANAGER] = BackupManager(hass)
+    jobs.async_gateway_create(entry.entry_id, "correct horse", radio=False)
+    with pytest.raises(MeasuringError, match="backup_running"):
+        await times.async_start(entry.entry_id, BLIND, 0, 46)
+    assert times.session is None
+    await wait_until(lambda: not jobs.running)
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    await times.async_start(entry.entry_id, BLIND, 0, 46)
+    assert times.measuring

@@ -226,6 +226,11 @@ class BlindTimes:
         """Read what a restart left to be put back."""
         self.pending = await self._store.async_load() or {}
 
+    @property
+    def measuring(self) -> bool:
+        """Whether a blind is being measured: its stored times are raised then."""
+        return self.session is not None and self.session.phase is not Phase.DONE
+
     # -- the page ------------------------------------------------------------
 
     @callback
@@ -373,8 +378,14 @@ class BlindTimes:
         self, entry_id: str, device_id: str, channel_id: int, limit: float
     ) -> None:
         """Begin with a blind and raise the time stored on it."""
-        if self.session is not None and self.session.phase is not Phase.DONE:
+        if self.measuring:
             raise MeasuringError("busy")
+        # Only there once the pages are set up; it imports this package itself.
+        from ..config_backup import DATA_MANAGER
+
+        manager = self.hass.data.get(DATA_MANAGER)
+        if manager is not None and manager.running:
+            raise MeasuringError("backup_running")
         entry, coordinator = self._loaded(entry_id)
         device = coordinator.get_device(device_id)
         if (

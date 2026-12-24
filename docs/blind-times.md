@@ -46,7 +46,9 @@ same distance.
   after five minutes. The page and a notice in Repairs name the values until it
   worked. A value that somebody changed in the meantime is left alone; the blind
   is asked before that is decided.
-- Only one blind is measured at a time.
+- Only one blind is measured at a time, and never while something runs on the
+  Backup tab. The other way round, the Backup tab starts nothing during a
+  measuring: a backup would keep the raised times.
 - A wall switch or an automation can still move the blind. The run is then
   wrong; measure it again.
 
@@ -61,8 +63,10 @@ same distance.
 **The turning time of slats is not measured.** Writing it has never been tried on
 hardware, and the end of the turn is hard to see. It stays as it is.
 
-## Not verified on hardware
+## Tested on hardware
 
-The measuring was only tested with a simulated gateway. Writing the travel time
-and the maximum holding time was verified on one blind each (firmware 1.21.30),
-but as separate writes; here both go in one request.
+On one blind (D2-05-02, firmware 1.21.30): raising both times in one request,
+a full run down and up with the wait after each tap, and putting the earlier
+values back on cancel. The blind reported the end of each run about 6.5 seconds
+after the raised time, as expected. Nobody watched that blind, so no measured
+time was saved: saving a new value is only tested with a simulated gateway.
