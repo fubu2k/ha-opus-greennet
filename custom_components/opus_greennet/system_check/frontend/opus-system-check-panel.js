@@ -230,6 +230,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._gateways = null;
     this._error = false;
     this._running = false;
+    // The latest check; the answer to an older one has no say any more.
+    this._latest = 0;
     this._filter = null;
     this._unfolded = new Set();
   }
@@ -259,6 +261,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._gateways = null;
     this._started = false;
     this._running = false;
+    this._latest += 1;
     clearTimeout(this._retry);
   }
 
@@ -314,12 +317,15 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (this._running && !attempt) return;
     clearTimeout(this._retry);
     this._running = true;
+    const check = ++this._latest;
     this._error = false;
     this._render();
     try {
       const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND });
+      if (check !== this._latest) return;
       this._gateways = gateways;
     } catch (err) {
+      if (check !== this._latest) return;
       // While Home Assistant starts, the command does not exist yet.
       if (err?.code === "unknown_command" && attempt < RETRIES && this.isConnected) {
         this._retry = setTimeout(() => this._check(attempt + 1), RETRY_MS);
@@ -329,8 +335,6 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._gateways = null;
     }
     this._running = false;
-    // Left and opened again while the answer was on its way.
-    if (!this.isConnected) return;
     this._render();
     // After a restart the gateways follow later than the page.
     if (attempt < RETRIES && this._gateways?.some((gateway) => gateway.starting)) {

@@ -133,13 +133,14 @@ async def _async_check_gateway(
         coordinator.devices.keys() | coordinator.deleted_device_ids
     )
     now = gateway_time(document) or dt_util.utcnow()
+    other_gateways = _other_gateways(hass)
     facts = gateway_facts(
         listed,
         now=now,
         own_ids=gateway_addresses(
             coordinator.eag_id, coordinator.gateway_info.get("baseId")
         ),
-        other_gateways=_other_gateways(hass),
+        other_gateways=other_gateways,
         deleted_ids=coordinator.deleted_device_ids | missing,
     )
     devices = [
@@ -160,6 +161,8 @@ async def _async_check_gateway(
         # What was known when the check began was just deleted in Home Assistant.
         if coordinator.get_device(device_id) is None
         and device_id not in expected
+        # The ID of a gateway is its first password and never goes to the page.
+        and device_id.upper() not in facts.own_ids | other_gateways
         and data.get("operable") is not False
     ]
     devices.sort(
