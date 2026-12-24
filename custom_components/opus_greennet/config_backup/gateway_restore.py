@@ -3,7 +3,8 @@
 The gateway cannot create a device from a backup: a deleted device has to be
 learned in again first. After that this module compares it with the backup and
 writes only what differs. Every write is sent once, never repeated, and read
-back afterwards.
+back afterwards. Settings and links are read by radio on their own: one that does
+not answer stays open, the name and the other one are written all the same.
 
 Link tables are merged, never replaced: what the device holds now stays exactly
 as it is, saved links are added. The gateway replaces each list that is sent, so
@@ -14,8 +15,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from homeassistant.exceptions import HomeAssistantError
@@ -23,7 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from ..api import OpusApiError, OpusGatewayClient
 from ..const import SETTING_CONSTRAINTS
 from ..coordinator import OpusGreenNetCoordinator
-from .errors import async_error_text
+from .errors import async_error_text, async_only_device_failed
 from .gateway_engine import DEVICE_ID_RE, as_object, as_objects, device_id, first_eep
 from .saved_device import (
     READ_ONLY_PARAMETERS,
@@ -31,6 +32,7 @@ from .saved_device import (
     Link,
     SavedDevice,
     describe_link,
+    link_name,
     link_parameters,
     name_text,
     parameter_name,
@@ -40,6 +42,7 @@ from .saved_device import (
 from .texts import tr
 
 type Say = Callable[[str], None]
+type Labels = Mapping[str, str]
 
 EEP_RE = re.compile(r"[0-9A-F]{2}-[0-9A-F]{2}-[0-9A-F]{2}", re.IGNORECASE)
 # Fields of a link and of its parameters that are written, and those that only
@@ -61,18 +64,37 @@ class DevicePlan:
 
     device_id: str
     label: str
+    # Names of the linked devices, by ID.
+    labels: Labels = field(default_factory=dict)
     name: str | None = None
     parameters: dict[str, Any] = field(default_factory=dict)
     tables: dict[str, list[Link]] | None = None
     changes: dict[str, str] = field(default_factory=dict)
     manual: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    # "settings" or "links" that could not be read, with the reason. Nothing of
+    # them is known, so nothing of them is written or claimed.
+    open: dict[str, str] = field(default_factory=dict)
     # The links the device had for this plan. ``tables`` holds them as well, so
     # it must not be sent to a device that has other ones by now.
     links: dict[str, list[Any]] | None = None
+    # Read once more right before writing.
+    links_now: dict[str, list[Any]] | None = None
     links_sent: bool = False
     # All else the device has, by the keys of ``changes``: its name and value.
     present: dict[str, tuple[str, Any]] = field(default_factory=dict)
+
+    def without(self, parts: Iterable[str]) -> DevicePlan:
+        """Return this plan with nothing to write in these parts."""
+        left = replace(self, changes=dict(self.changes))
+        if "settings" in parts:
+            left.parameters = {}
+        if "links" in parts:
+            left.tables = None
+        for key in self.changes:
+            if part_of(key) in parts:
+                del left.changes[key]
+        return left
 
     @property
     def writes(self) -> tuple[Any, ...]:
@@ -87,7 +109,16 @@ class DevicePlan:
             "changes": list(self.changes.values()),
             "manual": list(self.manual.values()),
             "errors": self.errors,
+            "open": list(self.open.values()),
         }
+
+
+def part_of(key: str) -> str:
+    """Return the part of a device that a key of ``changes`` belongs to."""
+    kind = key.partition(" ")[0]
+    if kind in SIDES:
+        return "links"
+    return "settings" if kind == "parameter" else kind
 
 
 def _without_notes(tables: dict[str, list[Any]] | None) -> dict[str, Any] | None:
@@ -156,7 +187,7 @@ def _clean_link(link: Link) -> Link | None:
 
 
 def merge_links(
-    current: Iterable[Any], saved: Iterable[Link]
+    current: Iterable[Any], saved: Iterable[Link], labels: Labels | None = None
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Add saved links to the current ones, which stay as they are.
 
@@ -173,18 +204,18 @@ def merge_links(
         if (clean := _clean_link(link)) is None:
             manual[key] = tr(
                 "{deviceid} has unknown details, please link it by hand.",
-                deviceid=link["deviceId"],
+                deviceid=link_name(link, labels),
             )
         elif same:
             manual[key] = tr(
                 "{describe_link} is already linked with other values, "
                 "please check by hand.",
-                describe_link=describe_link(clean),
+                describe_link=describe_link(clean, labels),
             )
         else:
             merged.append(clean)
             changes[key] = tr(
-                "{describe_link}: add", describe_link=describe_link(clean)
+                "{describe_link}: add", describe_link=describe_link(clean, labels)
             )
     return merged, changes, manual
 
@@ -196,7 +227,7 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
     have dropped one that was there before, or stored one twice. A saved link
     that is missing or has other values is reported by the plan ``after``.
     """
-    if not now.links_sent:
+    if not now.links_sent or after.links is None:
         return []
     errors = []
     for side in SIDES:
@@ -206,7 +237,7 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
         text = {
             _link_key(link): str(link)
             if _link_identity(link) is None
-            else describe_link(link)
+            else describe_link(link, now.labels)
             for link in (*before, *read)
         }
         sent_keys, read_keys = (Counter(map(_link_key, t)) for t in (sent, read))
@@ -283,14 +314,20 @@ async def async_plan(
     saved: SavedDevice,
     present: dict[str, Any],
     written: Iterable[str] = (),
+    *,
+    label: str | None = None,
+    labels: Labels | None = None,
+    skip: Mapping[str, str] | None = None,
 ) -> DevicePlan:
     """Compare one device with the backup; reads only.
 
     ``present`` is the device object the gateway lists now. ``written`` names
-    the settings that a restore has just written.
+    the settings that a restore has just written. Parts in ``skip`` are open
+    already: they are not asked again, their reason is kept.
     """
     raw_id = str(present["deviceId"])
-    plan = DevicePlan(raw_id, saved.name or raw_id)
+    plan = DevicePlan(raw_id, label or saved.name or raw_id, labels or {})
+    plan.open.update(skip or {})
     if present.get("operable") is False:
         # Listed, but its own path still answers 404 until it has been read in.
         plan.errors.append(
@@ -324,19 +361,35 @@ async def async_plan(
             location=saved.location,
         )
     if saved.actuator:
-        await _plan_parameters(coordinator, saved, plan, written)
-        await _plan_links(coordinator, saved, plan)
+        if "settings" not in plan.open:
+            await _plan_parameters(coordinator, saved, plan, written)
+        if "links" not in plan.open:
+            await _plan_links(coordinator, saved, plan)
     elif saved.parameters:
         plan.manual["settings"] = tr(
             "Check the settings of this sensor by hand: it sleeps most "
             "of the time and cannot be reached reliably over the radio."
         )
     if plan.errors and plan.changes:
-        # A part of the device is unknown, so nothing of it is offered.
+        # The gateway itself is in trouble, so nothing is offered.
         plan.name, plan.parameters, plan.tables = None, {}, None
         plan.changes = {}
         plan.errors.append(tr("Nothing is written to this device. Please check again."))
     return plan
+
+
+async def _note_unread(
+    coordinator: OpusGreenNetCoordinator,
+    plan: DevicePlan,
+    part: str,
+    text: str,
+    err: Exception,
+) -> None:
+    """Leave a part open if only the device is silent, else it is an error."""
+    if await async_only_device_failed(coordinator, err):
+        plan.open[part] = text
+    else:
+        plan.errors.append(text)
 
 
 async def _plan_parameters(
@@ -367,7 +420,8 @@ async def _plan_parameters(
         document = await coordinator.async_get_device_parameters(plan.device_id)
     except (HomeAssistantError, OpusApiError) as err:
         text = await async_error_text(coordinator.hass, coordinator, err)
-        plan.errors.append(tr("Settings cannot be read: {err}", err=text))
+        text = tr("Settings cannot be read: {err}", err=text)
+        await _note_unread(coordinator, plan, "settings", text, err)
         return
     catalog = {
         entry.get("key"): as_objects(entry.get("values"))
@@ -468,18 +522,22 @@ async def _plan_links(
         read = await _read_links(coordinator, plan.device_id)
     except (HomeAssistantError, OpusApiError) as err:
         text = await async_error_text(coordinator.hass, coordinator, err)
-        plan.errors.append(tr("Links cannot be read: {err}", err=text))
+        text = tr("Links cannot be read: {err}", err=text)
+        await _note_unread(coordinator, plan, "links", text, err)
         return
     if read is None:
         # Not read yet is not the same as empty: never write over it.
-        plan.errors.append(tr("Links cannot be read: unexpected answer."))
+        text = tr("unexpected answer.")
+        plan.open["links"] = tr("Links cannot be read: {err}", err=text)
         return
     plan.links = read
     current = {side: read.get(side, []) for side in SIDES}
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
-        links, changes, manual = merge_links(current[side], saved.links[side])
+        links, changes, manual = merge_links(
+            current[side], saved.links[side], plan.labels
+        )
         if side in read or changes:
             # A side the device did not name is only sent if a link is added.
             tables[side] = links
@@ -518,9 +576,28 @@ async def async_apply(
                 device, {"configuration": {"parameters": parameters}}
             ),
         )
-    if plan.tables is not None:
+    if plan.tables is not None and await _links_readable(coordinator, plan):
         await write(tr("Links"), _write_links(coordinator, plan, plan.tables))
     return errors
+
+
+async def _links_readable(
+    coordinator: OpusGreenNetCoordinator, plan: DevicePlan
+) -> bool:
+    """Read the links once more; if that fails they are open and are not sent."""
+    try:
+        read = await _read_links(coordinator, plan.device_id)
+    except (HomeAssistantError, OpusApiError) as err:
+        text = await async_error_text(coordinator.hass, coordinator, err)
+    else:
+        if read is not None:
+            plan.links_now = read
+            return True
+        text = tr("unexpected answer.")
+    plan.open["links"] = tr("Links cannot be read: {err}", err=text)
+    for key in [key for key in plan.changes if part_of(key) == "links"]:
+        del plan.changes[key]
+    return False
 
 
 async def _write_links(
@@ -533,8 +610,7 @@ async def _write_links(
     The gateway replaces the lists it gets. A button that was linked while the
     name and the settings were written would then be lost.
     """
-    now = await _read_links(coordinator, plan.device_id)
-    if _without_notes(now) != _without_notes(plan.links):
+    if _without_notes(plan.links_now) != _without_notes(plan.links):
         raise HomeAssistantError(tr("Changed in the meantime, so they were not sent."))
     complete: dict[str, Any] = dict(tables)
     # Also without an answer the gateway may have stored them.

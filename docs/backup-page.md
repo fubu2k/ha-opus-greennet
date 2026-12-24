@@ -44,16 +44,19 @@ administrator.
   radio or from settings the gateway had stored within the last 24 hours. **Successful,
   with a note**: stored values are older or of unknown age, which is always so for links
   and the repeater mode of a silent actuator. **Incomplete**: something is missing, or
-  the gateway stopped answering. For a backup without radio reads it only says whether
+  the gateway stopped answering. Only in the second case the list marks the backup as
+  incomplete. For a backup without radio reads it only says whether
   the gateway delivered everything.
-  The log and the opened backup name devices and rooms as in Home Assistant, and as on
-  the gateway where Home Assistant does not know them.
+  The log names devices and rooms as in Home Assistant, and as on the gateway where
+  Home Assistant does not know them. A different name on the gateway is added. In an opened backup the saved name and room come
+  first, other ones in Home Assistant are shown beside them.
   After four failed reads in a row the page waits 10 seconds and checks that the
   gateway still answers. If the gateway leaves a read without any answer for 45
   seconds, the page waits a minute and does not ask that device again in this
   backup; the second time the backup ends.
   If the gateway stops answering meanwhile, the backup ends there and keeps what was
-  read. The page calls it **incomplete** and does not count it as the last backup.
+  read. The page calls such a backup **incomplete** and does not count it as the last
+  one.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 
@@ -159,10 +162,18 @@ Rules for writing back:
 
 - Write access to device settings has to be on, and only what the last check
   (at most 15 minutes old) showed is written. Each device is compared once more
-  right before; if anything moved, nothing is written to it.
+  right before; if anything moved, nothing is written to it. A part that no longer
+  answers then is left out.
 - Settings changed in Home Assistant meanwhile wait until the device is done. Links
   are read again right before they are sent; if a button was linked in between, they
   are not sent.
+- Settings and links are read by radio, each on its own. One that cannot be read stays
+  **open**: nothing of it is written, the name and the other one are. The page
+  remembers what is open for each backup, also after a restart. Once the device
+  answers again, open the backup and press **Check what is open**. Only the device ID,
+  the gateway entry and the open parts are kept in Home Assistant, no saved values.
+  A check alone is enough to note a part as open. If the gateway itself fails or
+  refuses access, that is an error and nothing is written to the device.
 - Every request is sent once and read back. What did not arrive is reported.
   After writing links, the whole list is compared: a link that is missing, new or
   there twice is reported as well. So is a name, a room or a setting that is
@@ -189,8 +200,10 @@ gateways stayed. Other kinds of links and devices were not tried.
 
 ## When something goes wrong
 
-- A damaged or altered file is refused on upload. One already in the folder is
-  listed with its error, the other backups stay usable.
+- A damaged Home Assistant backup is refused on upload. One already in the folder
+  is listed with its error, the other backups stay usable. Of a gateway backup only
+  the format is checked: whether it is intact shows when it is opened with the
+  password.
 - A saved helper is created only if Home Assistant lists its integration as a
   helper. The check already names any other integration, or one that is not
   installed. Its entry is left out, the rest is restored.
@@ -217,8 +230,7 @@ gateways stayed. Other kinds of links and devices were not tried.
 | Situation | Page |
 |---|---|
 | Gateway deleted | gone, the backups stay |
-| Gateway added again | still gone: a new entry starts without write access |
-| Write access enabled again | back at once, with all backups |
+| Gateway added again | back at once, with all backups; writing to devices needs write access |
 
 A restore needs a connected gateway anyway, so the gap only affects looking at
 and downloading backups. The files stay in the configuration folder.
@@ -232,7 +244,8 @@ is back with all backups. A backup larger than 64 MiB is refused instead of stor
 because it could not be opened again.
 
 - `ha-*.json` is not encrypted. It holds automations and dashboards as they
-  are, including anything secret written into them.
+  are, including anything secret written into them. It also holds the gateway ID,
+  which is the factory password of the gateway: keep the file as safe as a password.
 - `gateway-*.ogwp` holds device keys and is encrypted with a password of at
   least 12 characters (scrypt, AES-256-GCM). The password is not stored. Without
   it the content is lost.

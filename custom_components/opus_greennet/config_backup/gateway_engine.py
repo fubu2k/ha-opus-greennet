@@ -32,7 +32,7 @@ from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
 from ..api import RECOM_TIMEOUT, REQUEST_TIMEOUT
-from .texts import tr
+from .texts import tr, when_text
 
 FORMAT_NAME = "opus-gateway-backup"
 FORMAT_VERSION = 1
@@ -230,6 +230,31 @@ def _with_content(document: Any, key: str | None = None) -> Any:
     return content
 
 
+def _radio_answer(document: Any, part: str, device: Mapping[str, Any]) -> Any:
+    """Return what an actuator answered, or fail if the gateway knows more already.
+
+    An empty answer must not pass for a read: the stored values, perhaps years old,
+    would then be shown as current.
+    """
+    content = _with_content(document, part)
+    value = content[part]
+    if part == "configuration":
+        stored = as_object(device.get(part)).get("parameters")
+        empty = bool(stored) and not as_object(value).get("parameters")
+    elif part == "linkTables":
+        # Without any link the gateway knows of, an empty table says the same.
+        known = part not in device or any(as_object(device[part]).values())
+        empty = known and not any(
+            isinstance(as_object(value).get(side), list)
+            for side in ("inbound", "outbound")
+        )
+    else:
+        empty = as_text(value) is None
+    if empty:
+        raise GatewayError(tr("The answer holds no data."))
+    return content
+
+
 Progress = Callable[[str], None]
 # Name and room of a device in Home Assistant, by upper-case device ID.
 type Places = Mapping[str, tuple[str | None, str | None]]
@@ -384,7 +409,7 @@ async def _read_actuators(
             count=len(actuators),
         )
     )
-    failed: dict[str, tuple[str, str, dict[str, Any]]] = {}
+    failed: dict[str, tuple[str, str, dict[str, Any], dict[str, Any]]] = {}
     unread: dict[str, str] = {}
     # A device the gateway did not answer for at all is left alone from then on.
     silent: list[dict[str, Any]] = []
@@ -397,8 +422,8 @@ async def _read_actuators(
             for part in _radio_parts(device):
                 path = f"/devices/{raw_id}/{part}"
                 try:
-                    entry[part] = _with_content(
-                        await client.get(path, timeout=RECOM_TIMEOUT), part
+                    entry[part] = _radio_answer(
+                        await client.get(path, timeout=RECOM_TIMEOUT), part, device
                     )
                 except GatewayNoAnswerError as err:
                     # Neither its other parts nor any of them again.
@@ -407,7 +432,7 @@ async def _read_actuators(
                     await pace.wait(err)
                     break
                 except GatewayError as err:
-                    failed[path] = name, part, entry
+                    failed[path] = name, part, entry, device
                     unread[path] = str(err)
                     await pace.wait(err)
                 else:
@@ -462,7 +487,7 @@ async def _read_actuators(
             answered: list[dict[str, Any]] = []
             missed: list[dict[str, Any]] = []
             queue = list(again.items())
-            for number, (path, (name, part, entry)) in enumerate(queue, start=1):
+            for number, (path, (name, part, entry, device)) in enumerate(queue, 1):
                 if _is_in(entry, silent):
                     continue
                 if _is_in(entry, missed):
@@ -470,8 +495,8 @@ async def _read_actuators(
                     progress(f"  [{number}/{len(queue)}] {name}, {text}")
                     continue
                 try:
-                    entry[part] = _with_content(
-                        await client.get(path, timeout=RECOM_TIMEOUT), part
+                    entry[part] = _radio_answer(
+                        await client.get(path, timeout=RECOM_TIMEOUT), part, device
                     )
                 except GatewayError as err:
                     unread[path] = str(err)
@@ -513,10 +538,10 @@ async def _read_calendars(
     except GatewayError as err:
         heating = []
         errors.append({"path": "/devices?category=Heating", "error": str(err)})
-    for device in heating:
+    paths = [f"/devices/{quote(str(d['deviceId']))}/calendar" for d in heating]
+    for number, (path, device) in enumerate(zip(paths, heating, strict=True), start=1):
         did = device_id(device)
         assert did is not None
-        path = f"/devices/{quote(str(device['deviceId']))}/calendar"
         try:
             calendars[did] = _with_content(
                 await client.get(path, timeout=RECOM_TIMEOUT)
@@ -525,6 +550,7 @@ async def _read_calendars(
             errors.append({"path": path, "error": str(err)})
             if isinstance(err, GatewayNoAnswerError):
                 # Not normal for the gateway: the other zones are not asked.
+                errors += [{"path": p, "error": tr("skipped")} for p in paths[number:]]
                 break
     if heating:
         progress(tr("Calendars of {count} heating zones read.", count=len(calendars)))
@@ -541,11 +567,17 @@ def place_text(name: str | None, room: str | None) -> str | None:
 
 
 def device_label(device: Mapping[str, Any], places: Places | None = None) -> str:
-    """Name a device and its room for the log, first as in Home Assistant."""
+    """Name a device and its room for the log, first as in Home Assistant.
+
+    Another name on the gateway follows: "Light" alone would say little.
+    """
     did = device_id(device) or "?"
     name, room = (places or {}).get(did, (None, None))
-    name = name or str(device.get("friendlyId") or did)
-    return place_text(name, room or as_text(device.get("location"))) or did
+    own = str(device.get("friendlyId") or "").strip()
+    room = room or as_text(device.get("location"))
+    if name and own and own != name.strip():
+        room = f"{room}, Gateway: {own}" if room else f"Gateway: {own}"
+    return place_text(name or own or did, room) or did
 
 
 def _error_text(error: Mapping[str, Any], labels: Mapping[str, str]) -> str:
@@ -553,7 +585,10 @@ def _error_text(error: Mapping[str, Any], labels: Mapping[str, str]) -> str:
     path = str(error.get("path"))
     parts = path.strip("/").split("/")
     if len(parts) == 3 and (label := labels.get(parts[1].upper())):
-        path = f"{label}, {parts[1]}, {_part_name(parts[2])}"
+        # A device without any name is labelled with its ID already.
+        named = label.upper().startswith(parts[1].upper())
+        name = label if named else f"{label}, {parts[1]}"
+        path = f"{name}, {_part_name(parts[2])}"
     return f"{path}: {error.get('error')}"
 
 
@@ -569,7 +604,8 @@ def _signal_text(device: Mapping[str, Any]) -> str | None:
     Not a measurement of now: it is from the device list, read at the beginning.
     """
     dbm = device.get("dbm")
-    if isinstance(dbm, bool) or not isinstance(dbm, (int, float)):
+    # 0 stands for "no value", as everywhere in this protocol.
+    if isinstance(dbm, bool) or not isinstance(dbm, (int, float)) or not dbm:
         return None
     if time := _time_text(device.get("lastSeen")):
         return tr("last signal {dbm} dBm ({time})", dbm=dbm, time=time)
@@ -754,7 +790,7 @@ def summary(backup: dict[str, Any], places: Places | None = None) -> list[str]:
     lines = [
         tr(
             "Backup of {created} ({gateway_header})",
-            created=backup.get("created"),
+            created=when_text(backup.get("created")),
             gateway_header=backup.get("gateway_header") or "Gateway",
         ),
         tr(
@@ -770,8 +806,9 @@ def summary(backup: dict[str, Any], places: Places | None = None) -> list[str]:
     ]
     if backup.get("radio"):
         reads = backup.get("radio_reads") or {}
+        gaps = {did for did, *_ in _gaps(backup)}
         complete = sum(
-            1 for r in reads.values() if "configuration" in r and "linkTables" in r
+            1 for did, r in reads.items() if "configuration" in r and did not in gaps
         )
         lines.append(
             tr(

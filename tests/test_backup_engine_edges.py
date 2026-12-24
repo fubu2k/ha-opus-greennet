@@ -2186,3 +2186,20 @@ async def test_an_unknown_state_in_the_backup_leaves_the_present_one() -> None:
     await restorer.restore_configs()
     calls = [call["service"] for call in home.sent_to("call_service")]
     assert calls == ["reload", "turn_on"] and restorer.report.errors == []
+
+
+def test_a_saved_device_is_named_with_its_room() -> None:
+    """Two lamps of the same name can only be told apart by it."""
+    areas = [{"area_id": "a", "name": "Küche"}, {"area_id": "b", "name": None}]
+    names = ha_engine.area_names({"areas": areas})
+    device = {"id": "x", "name": "Lamp", "area_id": "a"}
+    assert ha_engine.device_title(device, names) == "Lamp (Küche)"
+    assert ha_engine.device_title({**device, "area_id": "b"}, names) == "Lamp"
+    assert ha_engine.device_title({}, names) == "?"
+    assert ha_engine.area_names({}) == {}
+
+
+def test_a_gateway_id_is_never_named_in_full() -> None:
+    """It is the factory password of the gateway."""
+    assert ha_engine._short_id("A1B2C3D4") == "…C3D4"
+    assert ha_engine._short_id(None) == "?"

@@ -86,7 +86,7 @@ async def test_a_button_linked_meanwhile_is_not_overwritten(
     assert result["errors"][0] == (
         "Links: Changed in the meantime, so they were not sent."
     )
-    assert len(result["errors"]) == 2 and len(result["changes"]) == 2
+    assert len(result["errors"]) == 1 and len(result["changes"]) == 2
     assert ("PUT", f"{PATH}/linkTables") not in _writes(gateway)
     assert gateway.devices[0]["linkTables"]["inbound"] == [NEW_LINK, other]
 
@@ -106,17 +106,20 @@ async def test_a_value_changed_after_the_check_is_not_overwritten(
     assert result["changes"] == [] and _writes(gateway) == []
 
 
-async def test_the_reason_for_not_writing_is_the_real_one(
+async def test_a_part_that_falls_silent_after_the_check_is_left_out(
     gateway: FakeGateway, checked: Checked
 ) -> None:
-    """The gateway does answer here, only the device does not."""
+    """The reason is the real one: the gateway answers, only the device does not."""
     manager, _, check_id = checked
     gateway.status[f"{PATH}/configuration"] = 502
     result = await _restore(manager, check_id)
-    assert result["errors"][0].startswith("Settings cannot be read: The gateway ")
-    assert "forced failure" in result["errors"][0]
-    assert result["errors"][-1] == AGAIN and result["errors"].count(AGAIN) == 1
-    assert _writes(gateway) == []
+    assert result["open"][0].startswith("Settings cannot be read: The gateway ")
+    assert "forced failure" in result["open"][0] and not result["errors"]
+    assert [line.partition(":")[0] for line in result["changes"]] == [
+        "Name",
+        "Button/sensor FEF00001 (F6-02-01, rocker A0AI)",
+    ]
+    assert _writes(gateway) == [("POST", PATH), ("PUT", f"{PATH}/linkTables")]
 
 
 async def test_a_gateway_that_goes_away_before_writing_is_named(

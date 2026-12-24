@@ -450,7 +450,7 @@ async def test_an_unchanged_device_is_not_mentioned_after_a_restore(
     check_id = jobs.async_gateway_check(entry.entry_id, backup_id, PASSWORD, [DEVICE])
     await _finish(jobs)
     jobs.async_gateway_restore(check_id)
-    assert (await _finish(jobs))["result"] == {"devices": [], "missing": []}
+    assert (await _finish(jobs))["result"]["devices"] == []
     assert _writes(gateway) == []
 
 
@@ -623,10 +623,10 @@ def test_an_answer_that_turns_a_read_down_is_not_a_silent_device(
     error: Exception, unanswered: bool
 ) -> None:
     """Else an expired login would have the device left alone for the backup."""
-    assert manager._left_unanswered(error) is unanswered
+    assert errors.left_unanswered(error) is unanswered
     wrapped = RuntimeError("odd")
     wrapped.__cause__ = error
-    assert manager._left_unanswered(wrapped) is unanswered
+    assert errors.left_unanswered(wrapped) is unanswered
 
 
 class _Everything(set[str]):
@@ -1241,17 +1241,26 @@ async def test_a_side_the_device_did_not_name_is_not_sent_empty() -> None:
         assert plan.tables is not None and plan.tables.keys() == sides
 
 
-async def test_a_device_that_does_not_answer_is_an_error() -> None:
-    """Settings and links are reported on their own, nothing is planned."""
+async def test_what_a_device_does_not_answer_stays_open() -> None:
+    """Settings and links on their own; the name is known without the radio."""
     down = OpusConnectionError("down")
     coordinator = _coordinator(read_and_show_settings=down, get_device_link_tables=down)
-    saved = _saved(parameters={"timer": 5}, links={"inbound": [LINK], "outbound": []})
+    coordinator.available, coordinator.client = True, AsyncMock()
+    links = {"inbound": [LINK], "outbound": []}
+    saved = _saved(name="Saved", parameters={"timer": 5}, links=links)
     plan = await gateway_restore.async_plan(coordinator, saved, PRESENT)
-    assert plan.writes == (None, {}, None)
-    assert plan.errors == [
-        "Settings cannot be read: The gateway does not answer.",
-        "Links cannot be read: The gateway does not answer.",
-    ]
+    assert plan.writes == ("Saved", {}, None) and not plan.errors
+    assert plan.open == {
+        "settings": "Settings cannot be read: The gateway does not answer.",
+        "links": "Links cannot be read: The gateway does not answer.",
+    }
+    # What is open already is not asked again.
+    coordinator.async_read_and_show_settings.reset_mock()
+    again = await gateway_restore.async_plan(
+        coordinator, saved, PRESENT, skip=plan.open
+    )
+    assert again.open == plan.open
+    coordinator.async_read_and_show_settings.assert_not_called()
 
 
 async def test_only_what_was_planned_is_sent() -> None:

@@ -100,6 +100,15 @@ const GERMAN = {
   "automations and scripts": "Automationen und Skripte",
   "error": "Fehler",
   "errors": "Fehler",
+  "Still open": "Noch offen",
+  "still open": "noch offen",
+  "Still open, because it could not be read:": "Noch offen, weil es sich nicht lesen ließ:",
+  "Not everything can be written back.": "Nicht alles lässt sich zurückschreiben.",
+  "Something is still open.": "Es ist noch etwas offen.",
+  "What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
+    "Was offen ist, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
+  "Check what is open": "Offenes prüfen",
+  "links": "Verknüpfungen",
   "in Home Assistant: {name}": "in Home Assistant: {name}",
   "Saved values": "Gesicherte Werte",
   "Settings": "Einstellungen",
@@ -372,6 +381,7 @@ const STYLE = `
   dialog ol { padding-left: 20px; display: grid; gap: 6px; }
   @media (max-width: 600px) {
     main { padding: 16px 12px 40px; gap: 14px; } .cards { gap: 14px; } .card { padding: 18px; border-radius: 18px; }
+    .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
   }
 `;
 
@@ -436,11 +446,16 @@ const inText = (text) => text.replace(/^(Today|Yesterday|Heute|Gestern|Uploaded|
 /** When a backup was made; for some uploads only the upload is known. */
 const made = (backup) => (backup.uploaded ? t("Uploaded {when}", { when: inText(when(backup.stored_at)) }) : when(backup.stored_at));
 
+/** A device with its room, as on the gateway, else as in Home Assistant. */
+const placed = (device) => {
+  const room = device.location || device.ha_area;
+  return `${device.name || device.ha_name || device.id}${room ? ` (${room})` : ""}`;
+};
 /** The firmware a gateway had when a backup was made; opened, the file tells it. */
 const firmware = (backup, opened) => t("Firmware {version}", { version: opened?.firmware || backup.firmware || t("unknown") });
 
 /** What was running when a backup was made: the gateway's firmware or Home Assistant. */
-const version = (backup) => (backup.kind === "ha" ? `Home Assistant ${backup.ha_version || t("unknown")}` : firmware(backup));
+const version = (backup, opened) => (backup.kind === "ha" ? `Home Assistant ${backup.ha_version || t("unknown")}` : firmware(backup, opened));
 
 /** Names a control by what it does and what it belongs to, to find it again. */
 const FOCUSABLE = "button, input, select, summary, pre";
@@ -915,9 +930,9 @@ class OpusBackupPanel extends HTMLElement {
     const names = job.result.devices.filter((d) => d.changes.length).map((d) => d.name);
     const gateway = this._info.gateways.find((g) => g.entry_id === job.result.entry_id);
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
-    const saved = this._opened?.firmware || backup?.firmware;
+    const saved = job.result.firmware;
     this._confirm(t("Write to the gateway now?"), [
-      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, this._opened)}` }),
+      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, job.result)}` }),
       t("To: {gateway}", { gateway: `${gateway.title}, ${firmware(gateway)}` }),
       saved && gateway.firmware && saved !== gateway.firmware && t("The gateway had another firmware when the backup was made. Look at the checked values closely."),
       names.join(", "),
@@ -937,7 +952,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _delete(backup) {
-    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup)}`,
+    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup, this._selected === backup.id && this._opened)}`,
       t("This cannot be undone.")], t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
       if (this._selected === backup.id) this._go();
@@ -1134,7 +1149,11 @@ class OpusBackupPanel extends HTMLElement {
 
   _summary(backup) {
     if (backup.error) return backup.error;
-    if (backup.kind !== "ha") return `${firmware(backup, this._selected === backup.id && this._opened)} · ${t("Encrypted")}`;
+    if (backup.kind !== "ha") {
+      const job = this._job;
+      const read = job?.result?.firmware && job.backup_id === backup.id && job.result;
+      return `${firmware(backup, (this._selected === backup.id && this._opened) || read)} · ${t("Encrypted")}`;
+    }
     const { devices, helpers, configs } = backup.counts;
     const left = backup.skipped.length ? t(", without {parts}", { parts: backup.skipped.map((key) => t(PARTS[key] || key)).join(t(" and ")) }) : "";
     return `${version(backup)} · ${count(devices, "device", "devices")}, ${count(helpers, "helper", "helpers")}, ` +
@@ -1147,6 +1166,7 @@ class OpusBackupPanel extends HTMLElement {
         badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup))),
+        this._info.open?.[backup.id] && el("span", { className: "tag" }, t("still open")),
         backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
@@ -1199,10 +1219,17 @@ class OpusBackupPanel extends HTMLElement {
         : this._jobHead(job, "good", "mdi:check", t(outcome === "note" ? "Successful, with a note. See the end of the log." : "Successful. Everything is there."), close),
       this._log(job)];
     }
+    if (!parts && job.kind === "gateway_check") {
+      const wrong = this._wrong(job);
+      if (wrong || job.result.devices.some((device) => device.open?.length)) {
+        parts = [this._jobHead(job, "warn", "mdi:alert", t(wrong ? "Not everything can be written back." : "Something is still open."), view, close)];
+      }
+    }
     if (!parts && job.kind === "gateway_restore") {
       const wrong = this._wrong(job);
-      parts = [this._jobHead(job, wrong ? "warn" : "good", wrong ? "mdi:alert" : "mdi:check",
-        wrong ? t("Not everything worked.") : null, close), ...this._gatewayResult(job), this._log(job)];
+      const open = job.result.devices.some((device) => device.open?.length);
+      parts = [this._jobHead(job, wrong || open ? "warn" : "good", wrong || open ? "mdi:alert" : "mdi:check",
+        wrong ? t("Not everything worked.") : open ? t("Something is still open.") : null, close), ...this._gatewayResult(job), this._log(job)];
     }
     if (!parts && ["create", "check", "restore"].includes(job.kind)) {
       const { errors = [], manual = [], warnings = [] } = job.result;
@@ -1348,8 +1375,7 @@ class OpusBackupPanel extends HTMLElement {
     const { devices, summary } = this._opened;
     const missing = this._missing();
     this._chosenText = el("span", {});
-    this._checkButton = this._button(t("Check"), () => this._run(() => this._ws("gateway_check", {
-      backup_id: this._selected, entry_id: this._target, password: this._password, devices: [...this._chosen] })),
+    this._checkButton = this._button(t("Check"), () => this._checkDevices([...this._chosen]),
     { primary: true, name: "mdi:magnify" });
     this._rows = [...missing, ...devices.filter((device) => !missing.includes(device))]
       .map((device) => this._device(device, missing.includes(device)));
@@ -1357,11 +1383,12 @@ class OpusBackupPanel extends HTMLElement {
       missing.length > 0 && el("section", { className: "card stack" },
         el("div", { className: "head" }, badge("mdi:access-point-plus", "warn"),
           el("div", { className: "tight" },
-            el("h2", {}, missing.length === 1 ? t("{name} is missing on the gateway", { name: missing[0].name || missing[0].id })
+            el("h2", {}, missing.length === 1 ? t("{name} is missing on the gateway", { name: placed(missing[0]) })
               : t("{number} devices are missing on the gateway", { number: missing.length })),
             el("p", { className: "muted" }, t("Learn in again first: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.")))),
         el("div", {}, this._button(t("It is learned in"), () => this._compareAgain(),
           { disabled: this._busy, name: "mdi:refresh" }))),
+      this._openDevices(missing),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         !this._target && !this._comparing && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
@@ -1375,6 +1402,32 @@ class OpusBackupPanel extends HTMLElement {
     ];
   }
 
+  _checkDevices(devices) {
+    return this._run(() => this._ws("gateway_check", {
+      backup_id: this._selected, entry_id: this._target, password: this._password, devices }));
+  }
+
+  /** What could not be read when these devices were brought back. */
+  _openDevices(missing) {
+    const has = (list, id) => list.some((gateway) => gateway.entry_id === id);
+    const names = { settings: t("Settings"), links: t("links") };
+    // By gateway. One that is gone stands for the same one, added again.
+    const open = Object.entries(this._info.open?.[this._selected] || {});
+    const devices = this._opened.devices.map((device) => {
+      const own = open.filter(([, parts]) => parts[device.id]);
+      return { device, parts: Object.keys(names).filter((part) => own.some(([, parts]) => parts[device.id].includes(part))),
+        here: this._target && !missing.includes(device) && own.some(([id]) => id === this._target || !has(this._info.gateways, id)) };
+    }).filter(({ parts }) => parts.length);
+    const here = devices.filter((entry) => entry.here).map(({ device }) => device.id);
+    return devices.length > 0 && el("section", { className: "card stack" },
+      el("div", { className: "head" }, badge("mdi:progress-wrench", "warn"),
+        el("div", { className: "tight" }, el("h2", {}, t("Still open")),
+          ...devices.map(({ device, parts }) => el("p", { className: "muted" },
+            `${placed(device)}: ${parts.map((part) => names[part]).join(", ")}`)))),
+      here.length > 0 && el("div", {}, this._button(t("Check what is open"), () => this._checkDevices(here),
+        { disabled: this._busy, name: "mdi:magnify" })));
+  }
+
   _device(device, missing) {
     const mark = el("input", { type: "checkbox", checked: this._chosen.has(device.id),
       disabled: missing || this._busy || !this._target, onchange: () => {
@@ -1382,7 +1435,7 @@ class OpusBackupPanel extends HTMLElement {
         else this._chosen.delete(device.id);
         this._filter();
       } });
-    mark.setAttribute("aria-label", t("Select {name}", { name: device.name || device.id }));
+    mark.setAttribute("aria-label", t("Select {name}", { name: placed(device) }));
     // Links are wireless buttons and sensors. The rocker on the device itself is
     // part of its settings, so "0" would only confuse.
     // Name and room as saved come first: they are what is set again by hand.
@@ -1428,9 +1481,12 @@ class OpusBackupPanel extends HTMLElement {
       ...devices.map((device) => el("div", { className: "tight" }, el("h3", {}, device.name),
         list(check ? t("This would be written:") : t("Written and read back:"), device.changes),
         list(t("You do this yourself:"), device.manual),
+        list(t("Still open, because it could not be read:"), device.open || []),
         device.errors.length > 0 && this._note("bad", device.errors.join(" ")),
-        !device.errors.length && !device.changes.length && !device.manual.length &&
+        !device.errors.length && !device.changes.length && !device.manual.length && !device.open?.length &&
           this._note("good", t("Already matches the backup.")))),
+      devices.some((device) => device.open?.length) &&
+        this._note("info", t("What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")),
     ];
   }
 }

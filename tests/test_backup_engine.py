@@ -346,7 +346,7 @@ def test_compare_ignores_new_registry_ids_after_a_gateway_change() -> None:
     )
     result = Comparison(old, new).run()
     assert list(result.sections) == ["Gateways"]
-    assert "EAG1 -> EAG2" in result.sections["Gateways"][0]
+    assert "…EAG1 -> …EAG2" in result.sections["Gateways"][0]
 
 
 def test_compare_lists_changed_missing_and_new_items() -> None:

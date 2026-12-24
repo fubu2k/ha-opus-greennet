@@ -14,6 +14,7 @@ from ..const import DOMAIN, KEY_CHANNEL
 from ..coordinator import OpusGreenNetCoordinator
 from ..protocol import MASKED_GATEWAY_ID, metadata_text
 from .gateway_engine import (
+    Places,
     as_object,
     as_objects,
     as_text,
@@ -21,6 +22,7 @@ from .gateway_engine import (
     device_list,
     first_eep,
     is_actuator,
+    place_text,
 )
 from .texts import tr
 
@@ -184,10 +186,15 @@ def value_text(value: Any) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
+def link_name(link: Link, labels: Mapping[str, str] | None = None) -> str:
+    """Name the linked device, with its ID."""
+    label = (labels or {}).get(link["deviceId"].upper())
+    return f"{label}, {link['deviceId']}" if label else str(link["deviceId"])
+
+
 def describe_link(link: Link, labels: Mapping[str, str] | None = None) -> str:
     """Name everything that a link consists of, the linked device first."""
-    label = (labels or {}).get(link["deviceId"].upper())
-    name = f"{label}, {link['deviceId']}" if label else link["deviceId"]
+    name = link_name(link, labels)
     parts = [str(link["eep"])] if "eep" in link else []
     if "channel" in link:
         parts.append(tr("channel {channel}", channel=link["channel"]))
@@ -219,13 +226,44 @@ def saved_values(
     }
 
 
+def device_labels(found: Mapping[str, SavedDevice], places: Places) -> dict[str, str]:
+    """Return name and room by ID, first as in Home Assistant.
+
+    A button may only be known there, a deleted device only in the backup.
+    """
+    saved = {key: place_text(d.name, d.location) for key, d in found.items()}
+    here = {key: place_text(*place) for key, place in places.items()}
+    known = {key: label for key, label in saved.items() if label}
+    return known | {key: label for key, label in here.items() if label}
+
+
+def restore_label(device: SavedDevice, places: Places) -> str:
+    """Name a device for writing it back: as saved, then as in Home Assistant."""
+    name = device.name or device.device_id
+    here, area = places.get(device.device_id, (None, None))
+    notes = [device.location] if device.location else []
+    if here and here.strip() == name:
+        here = None
+    if area == device.location:
+        area = None
+    if other := place_text(here, area) if here else area:
+        notes.append(tr("in Home Assistant: {name}", name=other))
+    return f"{name} ({', '.join(notes)})" if notes else name
+
+
 @callback
-def async_places(hass: HomeAssistant) -> dict[str, tuple[str | None, str | None]]:
-    """Return name and area of every device in Home Assistant, by upper-case ID."""
+def async_places(
+    hass: HomeAssistant, entry_id: str | None
+) -> dict[str, tuple[str | None, str | None]]:
+    """Return name and area of every device in Home Assistant, by upper-case ID.
+
+    A device can be known to several gateways; the one of ``entry_id`` counts first.
+    """
     areas, registry = ar.async_get(hass), dr.async_get(hass)
+    entries = hass.config_entries.async_entries(DOMAIN)
     devices = [
         device
-        for entry in hass.config_entries.async_entries(DOMAIN)
+        for entry in sorted(entries, key=lambda entry: entry.entry_id == entry_id)
         for device in dr.async_entries_for_config_entry(registry, entry.entry_id)
     ]
     places: dict[str, tuple[str | None, str | None]] = {}
@@ -236,7 +274,9 @@ def async_places(hass: HomeAssistant) -> dict[str, tuple[str | None, str | None]
             if identifier[0] == DOMAIN and "_" in identifier[1]:
                 key = identifier[1].rpartition("_")[2].upper()
                 name = device.name_by_user or device.name
-                places[key] = (name, area.name if area else None)
+                # Without a name on the gateway the ID stands in for it.
+                named = name if name and name.upper() != key else None
+                places[key] = (named, area.name if area else None)
     return places
 
 
