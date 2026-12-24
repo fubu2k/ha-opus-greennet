@@ -542,6 +542,11 @@ async def test_travel_times_of_blinds_come_back_and_can_be_undone(home: _Home) -
     assert times() is None
 
 
+def test_a_gateway_that_went_away_meanwhile_has_no_changed_travel_times() -> None:
+    """Whoever deleted it: the restore has not changed them."""
+    assert undo_home._changed_times({"travel_times": {DEVICE: {"0": 5}}}, None) == {}
+
+
 async def test_an_undo_keeps_travel_times_that_were_set_later(home: _Home) -> None:  # noqa: F811
     """Also after the gateway was added again, which gives it another entry."""
     manager, key = home.hass.config_entries, "cover_travel_times"

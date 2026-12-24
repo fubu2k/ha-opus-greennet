@@ -647,7 +647,7 @@ async def test_a_gateway_that_lists_itself_is_no_device(
     }
     data = store.encrypt(json.dumps(content).encode(), PASSWORD)
     jobs = BackupManager(hass)
-    shown = await jobs.async_gateway_show(jobs.store.write(data), PASSWORD)
+    shown = await jobs.async_gateway_show(jobs.store.write("gateway", data), PASSWORD)
     assert [device["id"] for device in shown["devices"]] == [DEVICE]
 
 
@@ -668,7 +668,7 @@ async def test_an_old_gateway_that_is_linked_like_a_button_is_not_shown(
     }
     data = store.encrypt(json.dumps(content).encode(), PASSWORD)
     jobs = BackupManager(hass)
-    shown = await jobs.async_gateway_show(jobs.store.write(data), PASSWORD)
+    shown = await jobs.async_gateway_show(jobs.store.write("gateway", data), PASSWORD)
     values = shown["devices"][0]["values"]
     assert values["inbound"] == ["<gateway-id> (F6-02-01)", "FEF00001 (F6-02-01)"]
     assert values["outbound"] == ["…C3E5 (D2-05-02)"]

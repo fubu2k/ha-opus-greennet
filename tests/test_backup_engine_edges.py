@@ -2281,6 +2281,13 @@ async def test_what_uses_a_moved_entity_id_is_named() -> None:
         ),
     ]
 
+    # An overview that is a dashboard of its own is only read once.
+    home.sent.clear()
+    boards.append({"url_path": "lovelace", "title": None})
+    await restorer.name_moved_ids()
+    read = [fields["url_path"] for fields in home.sent_to("lovelace/config")]
+    assert read == ["gone", "lovelace"]
+
     # Nobody can tell which dashboards there are: the rest is still named.
     home.answers["lovelace/dashboards/list"] = DEAD
     restorer.report.manual.clear()
