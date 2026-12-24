@@ -493,7 +493,11 @@ class BackupManager:
     ) -> None:
         """Leave only what the restore has changed in the state before it."""
         try:
-            after = await self._async_home(client)
+            failed: set[str] = set()
+            after = await self._async_home(client, failed)
+            if failed:
+                # What is missing there would count as changed.
+                raise JobError(", ".join(sorted(failed)))
 
             def save() -> None:
                 kept = undo_home.narrow(before, after)
@@ -505,6 +509,23 @@ class BackupManager:
             # The whole state before is still there, and just as good.
             _LOGGER.debug("The state before a restore stays whole: %s", err)
             say(tr("What the restore has changed could not be determined."))
+
+    async def _async_settle(
+        self,
+        undo_id: str,
+        before: dict[str, Any],
+        plans: list[gateway_restore.DevicePlan],
+        seal: Seal,
+        say: Say,
+    ) -> str | None:
+        """Bring the state before writing in line with what was sent."""
+        if any(plan.sent for plan in plans):
+            await self._async_narrow_gateway(undo_id, before, plans, seal, say)
+            return undo_id
+        # Nothing has left, so there is nothing to undo.
+        with suppress(BackupFileError, OSError):
+            await self.async_executor(self.store.delete, undo_id)
+        return None
 
     async def _async_narrow_gateway(
         self,
@@ -632,10 +653,13 @@ class BackupManager:
             mask = self._ha_mask(saved)
 
             async def run(apply: bool, say: Say) -> ha_engine.Report:
+                # Only what is really written can depend on what was saved before:
+                # the check before it has to show the same as the first one.
+                unsaved = failed if apply else ()
                 restorer = ha_engine.Restorer(
                     client,
                     saved,
-                    self._engine_args(apply=apply, overwrite=overwrite),
+                    self._engine_args(apply=apply, overwrite=overwrite, failed=unsaved),
                 )
                 await self._async_engine(say, restorer.run)
                 return restorer.report
@@ -897,30 +921,31 @@ class BackupManager:
                     say, "gateway", before, mark=mark, seal=seal
                 )
             results = []
-            for device, plan in planned:
-                if not plan.changes:
-                    # Nothing to write, but open steps stay on the screen.
-                    if plan.manual or plan.errors or plan.open:
-                        results.append(_masked(plan.as_dict(), mask))
-                    continue
-                say(plan.label)
-                # Settings that are changed in Home Assistant wait until this
-                # device is written and read back.
-                async with coordinator.setting_lock(plan.device_id):
-                    result, left, unsure = await self._async_restore_device(
-                        coordinator, device, plan, lambda line: say(mask(line))
+            try:
+                for device, plan in planned:
+                    if not plan.changes:
+                        # Nothing to write, but open steps stay on the screen.
+                        if plan.manual or plan.errors or plan.open:
+                            results.append(_masked(plan.as_dict(), mask))
+                        continue
+                    say(plan.label)
+                    # Settings that are changed in Home Assistant wait until this
+                    # device is written and read back.
+                    async with coordinator.setting_lock(plan.device_id):
+                        result, left, unsure = await self._async_restore_device(
+                            coordinator, device, plan, lambda line: say(mask(line))
+                        )
+                    await self.open_parts.async_written(
+                        backup_id, entry_id, device.device_id, left, unsure
                     )
-                await self.open_parts.async_written(
-                    backup_id, entry_id, device.device_id, left, unsure
-                )
-                results.append(_masked(result, mask))
-            if undo_id and not any(plan.sent for plan in changed):
-                # Nothing has left, so there is nothing to undo.
-                with suppress(BackupFileError, OSError):
-                    await self.async_executor(self.store.delete, undo_id)
-                undo_id = None
-            elif undo_id:
-                await self._async_narrow_gateway(undo_id, before, changed, seal, say)
+                    results.append(_masked(result, mask))
+            finally:
+                # Also if this is stopped halfway: the backup must not hold what
+                # was never sent.
+                if undo_id:
+                    undo_id = await asyncio.shield(
+                        self._async_settle(undo_id, before, changed, seal, say)
+                    )
             return {"devices": results, "missing": missing, "undo_id": undo_id}
 
         return self._start("gateway_restore", work, backup_id)
