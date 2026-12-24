@@ -64,7 +64,8 @@ function pageLine(text) {
   // The text becomes part of the style: nothing in it may end the string.
   const safe = text.replace(/[^\p{L}\p{N} .,:()/-]/gu, "");
   const font = 'font: 8pt "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-  return `@page { @bottom-left { content: "${safe}"; ${font}; }
+  // An own margin box, even a blank one, keeps out the browser's header.
+  return `@page { @top-left { content: " "; } @bottom-left { content: "${safe}"; ${font}; }
     @bottom-right { content: counter(page) " / " counter(pages); ${font}; } }`;
 }
 
