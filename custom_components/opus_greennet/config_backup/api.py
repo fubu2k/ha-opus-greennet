@@ -106,6 +106,12 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             msg["backup_id"], msg["password"], msg.get("entry_id")
         )
 
+    async def gateway_sheet(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_gateway_sheet(msg["backup_id"], msg["password"])
+
+    async def gateway_csv(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.async_gateway_csv(msg["backup_id"], msg["password"])
+
     async def gateway_check(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_gateway_check(
             msg["entry_id"], msg["backup_id"], msg["password"], msg["devices"]
@@ -153,6 +159,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         {**backup_id, **password, vol.Optional("entry_id"): str},
         gateway_show,
     )
+    command("gateway_sheet", {**backup_id, **password}, gateway_sheet)
+    command("gateway_csv", {**backup_id, **password}, gateway_csv)
     command(
         "gateway_check",
         {

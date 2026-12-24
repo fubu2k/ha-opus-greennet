@@ -239,6 +239,14 @@ const GERMAN = {
   "The gateway is not answering right now. Check its power and network.":
     "Das Gateway antwortet gerade nicht. Schau, ob es Strom und Netzwerk hat.",
   "More about this backup": "Mehr zu dieser Sicherung",
+  "Emergency sheet": "Notfallblatt",
+  "All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords.":
+    "Alle Aktoren nach Raum und was nach einem Totalausfall zu tun ist, zum Drucken oder als PDF. Ohne Schlüssel und Passwörter.",
+  "Show": "Anzeigen",
+  "Device list (CSV)": "Geräteliste (CSV)",
+  "Print or save as PDF": "Drucken oder als PDF speichern",
+  "If printing does nothing, open this page in the browser of a computer.":
+    "Klappt das Drucken nicht, öffne diese Seite im Browser eines Computers.",
   "Select a device": "Gerät auswählen",
   "This would be written:": "Das würde geschrieben:",
   "Written and read back:": "Geschrieben und zurückgelesen:",
@@ -376,6 +384,7 @@ const STYLE = `
   dialog { border: 0; border-radius: 24px; padding: 24px; width: min(480px, calc(100vw - 32px));
     max-height: calc(100vh - 32px); overflow: auto; background: var(--card-background-color);
     color: var(--primary-text-color); }
+  dialog:has(iframe) { width: min(860px, calc(100vw - 32px)); }
   dialog::backdrop { background: rgba(0, 0, 0, .5); }
   dialog .row.end { justify-content: flex-end; }
   dialog ol { padding-left: 20px; display: grid; gap: 6px; }
@@ -526,6 +535,8 @@ class OpusBackupPanel extends HTMLElement {
   set route(route) {
     const id = (route?.path || "").replace(/^\//, "") || null;
     if (id === this._selected) return;
+    // An emergency sheet shows what was in the backup.
+    if (this._dialog?.querySelector("iframe")) this._dialog.close();
     this._closeBackup();
     this._selected = id;
     this._message = null;
@@ -1389,6 +1400,12 @@ class OpusBackupPanel extends HTMLElement {
         el("div", {}, this._button(t("It is learned in"), () => this._compareAgain(),
           { disabled: this._busy, name: "mdi:refresh" }))),
       this._openDevices(missing),
+      el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:printer"),
+        el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Emergency sheet")),
+          el("p", { className: "muted" }, t("All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords."))),
+        el("div", { className: "row" },
+          this._button(t("Device list (CSV)"), (event) => this._deviceList(event.currentTarget), { plain: true, name: "mdi:download" }),
+          this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget))))),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         !this._target && !this._comparing && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
@@ -1400,6 +1417,41 @@ class OpusBackupPanel extends HTMLElement {
         this._fold("summary", t("More about this backup"), el("ul", {}, ...summary.map((line) => el("li", {}, line))))),
       el("div", { className: "foot" }, this._chosenText, this._checkButton),
     ];
+  }
+
+  /** Kept out of Home Assistant's storage: it only exists while the dialog is open. */
+  _emergencySheet(button) {
+    const id = this._selected;
+    button.disabled = true;
+    return this._run(async () => {
+      const file = new URL(`opus-emergency-sheet.js${new URL(import.meta.url).search}`, import.meta.url);
+      const [{ sheetFrame, printSheet }, sheet] = await Promise.all([import(file.href),
+        this._ws("gateway_sheet", { backup_id: id, password: this._password })]).finally(() => { button.disabled = false; });
+      // Closed meanwhile, or another dialog was opened.
+      if (this._selected !== id || !this._opened || this._dialog.open) return;
+      const frame = sheetFrame(sheet);
+      this._show(t("Emergency sheet"), [frame,
+        el("p", { className: "muted" }, t("If printing does nothing, open this page in the browser of a computer."))],
+      this._button(t("Close"), () => this._dialog.close(), { plain: true }),
+      this._button(t("Print or save as PDF"), () => printSheet(frame), { primary: true, name: "mdi:printer" }));
+    });
+  }
+
+  /** The file is made for this download and not stored in Home Assistant. */
+  _deviceList(button) {
+    const id = this._selected;
+    button.disabled = true;
+    return this._run(async () => {
+      const file = await this._ws("gateway_csv", { backup_id: id, password: this._password })
+        .finally(() => { button.disabled = false; });
+      if (this._selected !== id || !this._opened) return;
+      const href = URL.createObjectURL(new Blob([file.content], { type: "text/csv;charset=utf-8" }));
+      const link = el("a", { href, download: file.name });
+      this.shadowRoot.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 60000);
+    });
   }
 
   _checkDevices(devices) {

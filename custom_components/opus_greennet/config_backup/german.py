@@ -211,6 +211,117 @@ GERMAN: dict[str, str] = {
     "links (time unknown)": "Verknüpfungen (Stand unbekannt)",
     "repeater mode": "Repeater",
     "heating calendar": "Heizkalender",
+    "Heating": "Heizung",
+    "Switch": "Schalter",
+    "Switch, {count} channels": "Schalter, {count} Kanäle",
+    "Light or dimmer": "Licht oder Dimmer",
+    "Blind or shutter": "Rollladen oder Jalousie",
+    "Wireless button": "Funktaster",
+    "Sensor": "Sensor",
+    "{count} more only in the backup": "{count} weitere nur in der Sicherung",
+    "another gateway ({ending})": "anderes Gateway ({ending})",
+    "unknown device ({ending})": "unbekanntes Gerät ({ending})",
+    "central on": "Zentral Ein",
+    "central off": "Zentral Aus",
+    "brightness": "Helligkeit",
+    "motion sensor": "Bewegungsmelder",
+    (
+        "Check power, network and gateway. Wall switches and linked wireless "
+        "buttons usually work even without gateway and Home Assistant."
+    ): (
+        "Strom, Netzwerk und Gateway prüfen. Wandschalter und verknüpfte Funktaster "
+        "gehen meist auch ohne Gateway und Home Assistant."
+    ),
+    (
+        "If Home Assistant is gone, install it again and restore its full "
+        "backup. If the gateway is missing there, add it under Settings > "
+        "Devices & services."
+    ): (
+        "Ist Home Assistant weg: neu installieren und das volle Backup einspielen. "
+        "Fehlt dort das Gateway, unter Einstellungen > Geräte & Dienste hinzufügen."
+    ),
+    (
+        "Look which devices the gateway still knows. If all are there, go on "
+        "with the last step."
+    ): (
+        "Nachsehen, welche Geräte das Gateway noch kennt. Sind alle da, weiter mit "
+        "dem letzten Schritt."
+    ),
+    (
+        "Turn on write access: Settings > Devices & services > Opus GreenNet "
+        "Bridge > Configure."
+    ): (
+        "Schreibzugriff einschalten: Einstellungen > Geräte & Dienste > Opus GreenNet "
+        "Bridge > Konfigurieren."
+    ),
+    (
+        "Learn in what is missing, room by room: at the gateway in Home "
+        "Assistant press “Start learn mode”, then press the learn button on the "
+        "device. Tick it off on this sheet."
+    ): (
+        "Was fehlt, Raum für Raum anlernen: beim Gateway in Home Assistant "
+        "„Lernmodus starten“, dann die Lerntaste am Gerät drücken. Hier abhaken."
+    ),
+    (
+        "Open the page “Opus GreenNet Bridge” and there the gateway backup "
+        "(opus-gateway-….ogwp, upload it if it is not listed). Select the "
+        "devices, check, write back. This brings back names, settings and links."
+    ): (
+        "Die Seite „Opus GreenNet Bridge“ öffnen und dort die Gateway-Sicherung "
+        "(opus-gateway-….ogwp, falls sie nicht in der Liste steht, hochladen). Geräte "
+        "auswählen, prüfen, zurückschreiben. Damit kommen Namen, Einstellungen und "
+        "Verknüpfungen zurück."
+    ),
+    (
+        "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
+        "calendars anew, and everything the page names as open. A replacement "
+        "device has another ID: set its values by hand as well."
+    ): (
+        "Von Hand einstellen: Räume, Repeater und Sensoren wie auf diesem Blatt, "
+        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Ein Ersatzgerät "
+        "hat eine andere ID: auch seine Werte von Hand einstellen."
+    ),
+    (
+        "Last, check the Home Assistant backup on the same page and restore it. "
+        "This brings back areas, helpers, automations and dashboards."
+    ): (
+        "Zum Schluss auf derselben Seite die Home-Assistant-Sicherung prüfen und "
+        "wiederherstellen. Damit kommen Bereiche, Helfer, Automationen und Dashboards "
+        "zurück."
+    ),
+    "Switched by": "Geschaltet von",
+    "Last message": "Letzte Meldung",
+    "Signal (dBm)": "Funkstärke (dBm)",
+    "Device-list": "Geräteliste",
+    "Reports to": "Meldet an",
+    "In Home Assistant": "In Home Assistant",
+    "Note": "Hinweis",
+    "This backup is incomplete: the gateway stopped answering meanwhile.": "Diese Sicherung ist unvollständig: Das Gateway hat währenddessen nicht mehr geantwortet.",
+    (
+        "The values are what the gateway had stored. They were not read from "
+        "the actuators by radio."
+    ): (
+        "Die Werte sind der Stand, den das Gateway gespeichert hatte. Sie wurden "
+        "nicht per Funk aus den Aktoren gelesen."
+    ),
+    "Emergency-sheet": "Notfallblatt",
+    "Emergency sheet, backup of {date}": "Notfallblatt, Sicherung vom {date}",
+    "Actuators by room": "Aktoren nach Raum",
+    "Repeater": "Repeater",
+    "Emergency sheet for OPUS actuators": "Notfallblatt für OPUS-Aktoren",
+    "Backup of": "Sicherung vom",
+    "Gateway firmware": "Gateway-Firmware",
+    "Gateway ID": "Gateway-ID",
+    "Actuators": "Aktoren",
+    "After a total failure, in this order": "Nach einem Totalausfall, in dieser Reihenfolge",
+    "The backup file is here:": "Die Sicherungsdatei liegt hier:",
+    "The password of the backup is kept here (do not write it down here):": "Das Passwort der Sicherung liegt hier (nicht das Passwort selbst eintragen):",
+    "Without room": "Ohne Raum",
+    "Buttons, sensors and other devices": "Taster, Sensoren und andere Geräte",
+    "Name": "Name",
+    "Type": "Typ",
+    "Device ID": "Geräte-ID",
+    "This sheet holds no keys and no passwords.": "Dieses Blatt enthält keine Schlüssel und keine Passwörter.",
     "repeater mode (time unknown)": "Repeater (Stand unbekannt)",
     "Not read by radio, the backup holds what the gateway had stored: {parts}": "Per Funk nicht gelesen, gesichert ist der Stand aus dem Speicher des Gateways: {parts}",
     "Result: incomplete. The gateway stopped answering during the backup.": "Ergebnis: Unvollständig. Das Gateway hat während der Sicherung nicht mehr geantwortet.",
