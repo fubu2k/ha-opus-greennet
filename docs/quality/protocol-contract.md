@@ -407,8 +407,9 @@ checked **[Code][Test]**.
   the local device and its entity IDs (§3). **[Code][Test]**
 - Taking over a found device (`POST /devices/{id}` with `operable: true`): taken
   from the REST API documentation for firmware 2.1.002 or newer; whether
-  firmware 1.21.x reports found devices with `operable: false` and accepts the
-  request is open.
+  firmware 1.21.x accepts the request is open. Firmware 1.21.30 lists found
+  devices with `operable: false` and without `friendlyId`; those not taken over
+  were unknown again (404) within four minutes after learn mode **[HW]**.
 - Text writes of `operationMode`, `functionExternalInput`, `functionRockerA/B`
   and `ledChannel`, a text write on other device types, and the answer to an
   invalid text value (only `ledColor` on one D2-01-01 was verified).

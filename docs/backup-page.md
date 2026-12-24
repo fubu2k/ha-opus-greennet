@@ -637,9 +637,11 @@ What is open is in `.storage/opus_greennet.device_setups`.
 
 What is known about firmware 1.21.30 from a real gateway: starting and ending learn mode,
 giving a name (with the device ID in the request), writing settings, status queries with a
-fresh signal strength, and backups. Not tried there: whether devices found in learn mode
-wait to be taken over, whether the request to take one over is accepted, and that learn mode
-ends by itself. The assistant as a whole was tested with the simulated gateway only.
+fresh signal strength, and backups. The steps after learning in were run there with one actuator
+that was already on the gateway. In learn mode two wall switches were found: they waited with
+`operable: false`, and the gateway forgot them within a few minutes after learn mode, as
+nobody took them over. Learn mode was off again after three minutes; whether the gateway or
+Home Assistant ended it was not told apart. Not tried there: taking over a found device.
 
 ## Emergency sheet
 
