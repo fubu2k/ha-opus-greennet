@@ -539,7 +539,7 @@ async def test_devices_get_their_settings_back() -> None:
             "labels": ["night"],
             "disabled_by": "user",
         },
-        {"id": "c" * 32, "keys": ["@GW@_D2"], "name": "Gone"},
+        {"id": "c" * 32, "keys": ["@GW@_D2"], "name": "Gone", "area_id": "bath"},
         {"id": "d" * 32, "keys": ["@GW@"], "name": "Gateway"},
     ]
     entities = [{"entity_id": "light.gone", "key": "light|@GW@_D2_0"}]
@@ -549,6 +549,7 @@ async def test_devices_get_their_settings_back() -> None:
             "gateways": [{"entry_id": "old", "prefix": "GW1"}],
             "devices": saved_devices,
             "entities": entities,
+            "areas": [{"area_id": "bath", "name": "Bath"}],
         },
         entries=[GATEWAY],
         devices=[_device("g", "GW2"), _device(NEW_ID, "GW2_D1", name="Lamp")],
@@ -565,7 +566,7 @@ async def test_devices_get_their_settings_back() -> None:
     ]
     assert restorer.maps.hex_ids[OLD_ID] == NEW_ID
     assert restorer.report.manual == [
-        "Device 'Gone' is missing on the gateway (not learned in?).",
+        "Device 'Gone (Bath)' is missing on the gateway (not learned in?).",
         "1 saved entities do not exist in the target (devices are missing or "
         "have other functions).",
     ]
@@ -2203,3 +2204,20 @@ def test_a_gateway_id_is_never_named_in_full() -> None:
     """It is the factory password of the gateway."""
     assert ha_engine._short_id("A1B2C3D4") == "…C3D4"
     assert ha_engine._short_id(None) == "?"
+
+
+def test_a_generated_title_is_known_without_the_gateway_id() -> None:
+    """A gateway without devices is saved without its ID."""
+    for title in ("Opus GreenNet (A1B2C3D4)", "Opus GreenNet (C3D4)"):
+        assert custom_title({"title": title, "prefix": None}) is None
+    assert custom_title({"title": "Opus GreenNet (Bad)", "prefix": None})
+    gateways = [
+        {"title": "Opus GreenNet (A1B2C3D4)", "prefix": None},
+        {"title": "Opus GreenNet (0011)", "prefix": "AABB0011"},
+    ]
+    ids = ha_engine.gateway_ids({"gateways": gateways})
+    assert ids == {"A1B2C3D4", "AABB0011"} and ha_engine.gateway_ids({}) == set()
+
+
+def test_an_odd_area_is_no_room() -> None:
+    assert ha_engine.device_title({"name": "Lamp", "area_id": ["a"]}, {}) == "Lamp"

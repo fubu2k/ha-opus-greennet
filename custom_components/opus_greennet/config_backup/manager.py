@@ -240,7 +240,7 @@ def _sendable[T](value: T) -> T:
 
 
 def _masked(result: dict[str, Any], mask: Callable[[str], str]) -> dict[str, Any]:
-    """Hide the gateways' IDs in all that the page shows of a device."""
+    """Hide the gateways' IDs in all that the page shows."""
     shown: dict[str, Any] = json.loads(mask(json.dumps(result, ensure_ascii=False)))
     return shown
 
@@ -411,6 +411,17 @@ class BackupManager:
 
         return await self.async_executor(lambda: asyncio.run(run()))
 
+    def _ha_mask(self, backup: dict[str, Any] | None = None) -> Callable[[str], str]:
+        """Return what hides the gateways' IDs in texts about Home Assistant.
+
+        Older versions named entities after the whole ID. It is hidden in what is
+        shown only, never in what is saved, compared or written.
+        """
+        ids = ha_engine.gateway_ids(backup or {})
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            ids.add(entry.data.get(CONF_EAG_ID) or "")
+        return lambda text: mask_gateway_identifiers(text, *ids)
+
     async def _async_load(self, backup_id: str) -> tuple[dict[str, Any], str]:
         def load() -> tuple[dict[str, Any], str]:
             data = self.store.read(backup_id)
@@ -435,8 +446,9 @@ class BackupManager:
         client: Any = InternalClient(self.hass, user)
 
         async def work(say: Say) -> JobResult:
+            mask = self._ha_mask()
             backup = await self._async_engine(
-                say,
+                lambda text: say(mask(text)),
                 lambda: ha_engine.build_backup(
                     client, self._engine_args(everything=everything, skip=skip or [])
                 ),
@@ -453,9 +465,10 @@ class BackupManager:
                 return self.store.write("ha", data)
 
             backup_id = await self.async_executor(save)
-            for line in backup["warnings"]:
+            warnings = [mask(line) for line in backup["warnings"]]
+            for line in warnings:
                 say(tr("Note: {line}", line=line))
-            return {"backup_id": backup_id, "warnings": backup["warnings"]}
+            return {"backup_id": backup_id, "warnings": warnings}
 
         return self._start("create", work)
 
@@ -466,13 +479,14 @@ class BackupManager:
 
         async def work(say: Say) -> JobResult:
             saved, _ = await self._async_load(backup_id)
+            mask = self._ha_mask(saved)
             result = await self._async_engine(
-                say,
+                lambda text: say(mask(text)),
                 lambda: ha_engine.compare_backup(client, saved, self._engine_args()),
             )
             if result is None:
                 raise JobError(tr("No OPUS gateway is set up."))
-            return {"sections": result.sections}
+            return _masked({"sections": result.sections}, mask)
 
         return self._start("compare", work, backup_id)
 
@@ -510,6 +524,7 @@ class BackupManager:
                 # The plans are compared as text: keep the language of the check.
                 LANGUAGE.set(checked.language)
             saved, digest = await self._async_load(backup_id)
+            mask = self._ha_mask(saved)
 
             async def run(apply: bool, say: Say) -> ha_engine.Report:
                 restorer = ha_engine.Restorer(
@@ -535,7 +550,7 @@ class BackupManager:
                             "Nothing was written, please check again."
                         )
                     )
-            report = await run(apply, say)
+            report = await run(apply, lambda text: say(mask(text)))
             if not apply:
                 assert self.job is not None
                 self._checked = RestoreCheck(
@@ -548,7 +563,7 @@ class BackupManager:
                     plan=report.plan,
                     language=LANGUAGE.get(),
                 )
-            return {
+            shown = {
                 "counts": report.counts,
                 "manual": report.manual,
                 "errors": report.errors,
@@ -556,6 +571,7 @@ class BackupManager:
                 "references": report.references,
                 "overwrite": overwrite,
             }
+            return _masked(shown, mask)
 
         return self._start("restore" if apply else "check", work, backup_id)
 
@@ -791,10 +807,10 @@ class BackupManager:
         # Written, but it could not be read back.
         unread = after.open.keys() - now.open.keys()
         unread &= {gateway_restore.part_of(key) for key in now.changes}
-        if "links" in unread and not now.links_sent:
-            unread.remove("links")
-            now.open["links"] = after.open["links"]
-            now.changes = now.without(["links"]).changes
+        for part in sorted(unread - now.sent):
+            unread.remove(part)
+            now.open[part] = after.open[part]
+            now.changes = now.without([part]).changes
         # The links can have fallen silent right before they were sent.
         result["open"] = list(now.open.values())
         left = now.open.keys() | unread
@@ -817,17 +833,16 @@ class BackupManager:
                 key: line for key, line in after.manual.items() if key in now.changes
             }
             unsure = {gateway_restore.part_of(key) for key in wrong}
-            errors.extend(
-                tr("Not accepted: {c}", c=line)
-                for key, line in wrong.items()
+            for key, line in wrong.items():
                 # What was not sent is not refused either: see side_effects.
-                if (key in now.changes or key not in now.present)
-                and (
-                    now.links_sent
-                    or now.tables is None
-                    or gateway_restore.part_of(key) != "links"
-                )
-            )
+                if key not in now.changes and key in now.present:
+                    continue
+                if gateway_restore.part_of(key) in now.sent:
+                    errors.append(tr("Not accepted: {c}", c=line))
+                elif key not in now.changes:
+                    errors.append(
+                        tr("{name}: different now, but not written.", name=line)
+                    )
             errors.extend(gateway_restore.unexpected_links(now, after))
             errors.extend(gateway_restore.side_effects(now, after))
             result["changes"] = [
@@ -912,7 +927,8 @@ class BackupManager:
     async def async_show(self, backup_id: str) -> dict[str, Any]:
         """Return the names of what a Home Assistant backup holds."""
         saved, _ = await self._async_load(backup_id)
-        return {"contents": _contents(saved), "skipped": saved.get("skipped") or []}
+        shown = {"contents": _contents(saved), "skipped": saved.get("skipped") or []}
+        return _masked(shown, self._ha_mask(saved))
 
     async def async_gateway_show(
         self, backup_id: str, password: str, entry_id: str | None = None
@@ -994,6 +1010,8 @@ class BackupManager:
             raise JobError(tr("Nothing can be deleted while a job is running."))
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
+        # A check of it must not be written any more.
+        self._gateway_check = None
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""

@@ -15,11 +15,15 @@ from homeassistant.helpers.storage import Store
 
 from custom_components.opus_greennet.api import (
     OpusApiError,
+    OpusAuthError,
+    OpusCertificateError,
+    OpusPermissionError,
     OpusRateLimitedError,
     OpusResponseError,
     OpusSetupRequiredError,
     OpusTimeoutError,
 )
+from custom_components.opus_greennet.config_backup import gateway_restore
 from custom_components.opus_greennet.config_backup.errors import (
     async_only_device_failed,
 )
@@ -27,7 +31,10 @@ from custom_components.opus_greennet.config_backup.gateway_restore import (
     DevicePlan,
     async_apply,
 )
-from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.config_backup.manager import (
+    BackupManager,
+    JobError,
+)
 from custom_components.opus_greennet.config_backup.open_parts import OpenParts
 from custom_components.opus_greennet.config_backup.saved_device import (
     SavedDevice,
@@ -158,6 +165,173 @@ async def test_links_that_fall_silent_before_they_are_sent_stay_open(
     assert await _open(manager) == {backup_id: {entry_id: {DEVICE: ["links"]}}}
 
 
+@pytest.mark.parametrize("status", [403, 503])
+async def test_trouble_of_the_gateway_before_sending_is_an_error(
+    hass: HomeAssistant, gateway: FakeGateway, status: int
+) -> None:
+    """Not a silent device, and still not sent."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id, plan = await _check(manager, entry_id, backup_id)
+    reads = 0
+
+    async def refuse(method: str, path: str, body: Any) -> None:
+        nonlocal reads
+        if path == LINKS:
+            reads += 1
+            gateway.status.pop(LINKS, None)
+            if reads == 2:
+                gateway.status[LINKS] = status
+
+    gateway.on_request = refuse
+    result = await _restore(manager, check_id)
+    # After a refused login the values cannot be read back either.
+    assert result["changes"] == ([] if status == 403 else plan["changes"][:2])
+    assert not result["open"]
+    assert result["errors"][0].startswith("Links cannot be read")
+    assert not any("Not accepted" in line for line in result["errors"])
+    assert ("PUT", LINKS) not in _writes(gateway)
+
+
+async def test_links_of_a_side_the_answer_leaves_out_are_not_lost(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The gateway replaces a list it gets, so an unnamed side stays alone."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    entry = hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+    outbound = {"linkTables": {"outbound": []}}
+    with patch.object(
+        entry.runtime_data.coordinator,
+        "async_get_device_link_tables",
+        AsyncMock(return_value=outbound),
+    ):
+        check_id, plan = await _check(manager, entry_id, backup_id)
+        assert len(plan["changes"]) == 2 and "leaves out" in plan["open"][0]
+        await _restore(manager, check_id)
+    assert ("PUT", LINKS) not in _writes(gateway)
+
+
+@pytest.mark.parametrize(
+    ("answer", "empty"),
+    [
+        ({"device": {"deviceId": DEVICE, "linkTables": {"outbound": []}}}, True),
+        ({"device": {"deviceId": DEVICE, "linkTables": {"inbound": [LINK]}}}, False),
+        ({"device": {"deviceId": DEVICE}}, False),
+        ({}, False),
+        (OpusTimeoutError("odd"), False),
+    ],
+)
+async def test_an_unnamed_side_is_empty_only_if_the_gateway_agrees(
+    answer: Any, empty: bool
+) -> None:
+    coordinator = MagicMock()
+    coordinator.client.async_get = AsyncMock(side_effect=[answer])
+    plan = DevicePlan(DEVICE, "Lampe")
+    assert await gateway_restore._is_empty(coordinator, plan, "inbound") is empty
+
+
+async def test_nothing_is_called_refused_that_was_not_sent(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Write access went off after the name was written."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id, plan = await _check(manager, entry_id, backup_id)
+    entry = hass.config_entries.async_get_entry(entry_id)
+    assert entry is not None
+    coordinator = entry.runtime_data.coordinator
+
+    async def switch_off(method: str, path: str, body: Any) -> None:
+        if method == "POST":
+            coordinator._write_access_allowed = lambda: False
+
+    gateway.on_request = switch_off
+    result = await _restore(manager, check_id)
+    assert _writes(gateway) == [("POST", PATH)]
+    assert result["changes"] == plan["changes"][:1] and len(result["errors"]) == 2
+    assert not any("Not accepted" in line for line in result["errors"])
+
+
+async def test_a_link_that_goes_missing_meanwhile_was_not_refused(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    device = _learned_again(gateway.eurid)
+    device["linkTables"]["inbound"] = [LINK]
+    gateway.devices.append(device)
+    check_id, plan = await _check(manager, entry_id, backup_id)
+    assert len(plan["changes"]) == 2
+
+    async def unlink(method: str, path: str, body: Any) -> None:
+        if method == "POST":
+            gateway.devices[0]["linkTables"]["inbound"] = []
+
+    gateway.on_request = unlink
+    result = await _restore(manager, check_id)
+    assert result["changes"] == plan["changes"]
+    (error,) = result["errors"]
+    assert "different now, but not written" in error
+
+
+@pytest.mark.parametrize("down", [False, True])
+async def test_reminders_survive_a_restore_that_wrote_nothing(
+    hass: HomeAssistant, gateway: FakeGateway, down: bool
+) -> None:
+    """The device moved since the check, or the gateway is out of reach."""
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    gateway.status[LINKS] = 504
+    await _check(manager, entry_id, backup_id)
+    waiting = await _open(manager)
+    del gateway.status[LINKS]
+    check_id, _ = await _check(manager, entry_id, backup_id)
+    assert await _open(manager) == waiting
+    if down:
+        gateway.status[PATH] = 500
+    else:
+        gateway.devices[0]["friendlyId"] = "Anders"
+        gateway.status[f"{PATH}/configuration"] = 504
+    result = await _restore(manager, check_id)
+    assert not result["changes"] and result["errors"]
+    parts = ["links"] if down else ["links", "settings"]
+    assert await _open(manager) == {backup_id: {entry_id: {DEVICE: parts}}}
+
+
+async def test_reminders_survive_a_failed_reading_back(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    gateway.status[LINKS] = 504
+    await _check(manager, entry_id, backup_id)
+    waiting = await _open(manager)
+    del gateway.status[LINKS]
+    check_id, _ = await _check(manager, entry_id, backup_id)
+
+    async def fail(method: str, path: str, body: Any) -> None:
+        if method == "GET" and ("PUT", LINKS) in _writes(gateway):
+            gateway.status[PATH] = 500
+
+    gateway.on_request = fail
+    result = await _restore(manager, check_id)
+    assert not result["changes"] and result["errors"]
+    assert "Nothing is written" not in " ".join(result["errors"])
+    assert await _open(manager) == waiting
+
+
+async def test_a_check_of_a_deleted_backup_is_void(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    manager, entry_id, backup_id = await _gateway_backup(hass, gateway)
+    gateway.devices.append(_learned_again(gateway.eurid))
+    check_id, _ = await _check(manager, entry_id, backup_id)
+    await manager.async_delete(backup_id)
+    with pytest.raises(JobError):
+        manager.async_gateway_restore(check_id)
+
+
 async def test_links_changed_meanwhile_and_silent_afterwards(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -232,6 +406,12 @@ async def test_a_refusal_is_no_silent_device(
         (OpusTimeoutError("odd"), None, True),
         (OpusTimeoutError("odd"), OpusResponseError("odd", 500), True),
         (OpusTimeoutError("odd"), OpusTimeoutError("odd"), False),
+        (OpusTimeoutError("odd"), OpusPermissionError("odd", None), False),
+        (OpusTimeoutError("odd"), OpusCertificateError("odd"), False),
+        (OpusTimeoutError("odd"), OpusResponseError("odd", 503), False),
+        (OpusResponseError("odd", 504), OpusAuthError("odd"), False),
+        (OpusResponseError("odd", 503), None, False),
+        (OpusResponseError("odd", 429), None, False),
     ],
 )
 async def test_only_a_device_that_fails_alone_is_silent(
@@ -248,8 +428,8 @@ async def test_open_parts_belong_to_one_gateway(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Except for an entry that is gone: it is the same gateway, added again."""
-    known = {"one": MagicMock(), "two": MagicMock()}
-    monkeypatch.setattr(hass.config_entries, "async_get_entry", known.get)
+    known = [MagicMock(entry_id="one"), MagicMock(entry_id="two")]
+    monkeypatch.setattr(hass.config_entries, "async_entries", lambda *_, **__: known)
     parts = OpenParts(hass)
     await parts.async_set("b", "one", DEVICE, ["links"])
     await parts.async_set("b", "two", DEVICE, ())
@@ -257,17 +437,21 @@ async def test_open_parts_belong_to_one_gateway(
     await parts.async_written("b", "two", DEVICE, ["settings"], {"links"})
     both = {"one": {DEVICE: ["links"]}, "two": {DEVICE: ["settings"]}}
     assert await parts.async_all(["b"]) == {"b": both}
-    del known["one"]
+    del known[0]
     await parts.async_written("b", "two", DEVICE, (), {"links"})
     assert await parts.async_all(["b"]) == {"b": {"two": {DEVICE: ["links"]}}}
 
 
 async def test_two_callers_share_one_list(hass: HomeAssistant) -> None:
+    async def slow(_: Any) -> None:
+        await asyncio.sleep(0)
+
     parts = OpenParts(hass)
-    await asyncio.gather(
-        parts.async_set("a", "one", DEVICE, ["links"]),
-        parts.async_set("b", "one", DEVICE, ["links"]),
-    )
+    with patch.object(Store, "async_load", slow):
+        await asyncio.gather(
+            parts.async_set("a", "one", DEVICE, ["links"]),
+            parts.async_set("b", "one", DEVICE, ["links"]),
+        )
     assert (await parts.async_all(["a", "b"])).keys() == {"a", "b"}
 
 
@@ -278,12 +462,19 @@ async def test_an_odd_answer_before_sending_leaves_the_links_open() -> None:
     plan = DevicePlan(DEVICE, "Lampe", changes=changes, tables={"inbound": []})
     assert await async_apply(coordinator, plan, lambda _: None) == []
     assert plan.open == {"links": "Links cannot be read: unexpected answer."}
-    assert plan.changes == {"name": "Name"} and not plan.links_sent
+    assert plan.changes == {"name": "Name"} and not plan.sent
 
 
 @pytest.mark.parametrize(
     ("value", "text"),
-    [("2026-01-31T21:12:00+00:00", "2026-01-31 "), (None, "unknown"), ("x", "unknown")],
+    [
+        ("2026-01-31T21:12:00+00:00", "2026-01-31 "),
+        (None, "unknown"),
+        ("x", "unknown"),
+        ("2026-13-45T10:00:00", "unknown"),
+        ("0001-01-01T00:00:00+14:00", "unknown"),
+        ("9999-12-31T23:59:59-12:00", "unknown"),
+    ],
 )
 def test_a_time_is_shown_as_the_clock_here(value: str | None, text: str) -> None:
     assert when_text(value).startswith(text) and "+" not in when_text(value)

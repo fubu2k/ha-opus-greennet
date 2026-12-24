@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from ..api import OpusApiError, OpusGatewayClient
 from ..const import SETTING_CONSTRAINTS
@@ -80,7 +80,8 @@ class DevicePlan:
     links: dict[str, list[Any]] | None = None
     # Read once more right before writing.
     links_now: dict[str, list[Any]] | None = None
-    links_sent: bool = False
+    # The parts whose request has left; without an answer that is not certain.
+    sent: set[str] = field(default_factory=set)
     # All else the device has, by the keys of ``changes``: its name and value.
     present: dict[str, tuple[str, Any]] = field(default_factory=dict)
 
@@ -227,7 +228,7 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
     have dropped one that was there before, or stored one twice. A saved link
     that is missing or has other values is reported by the plan ``after``.
     """
-    if not now.links_sent or after.links is None:
+    if "links" not in now.sent or after.links is None:
         return []
     errors = []
     for side in SIDES:
@@ -424,8 +425,9 @@ async def _plan_parameters(
         await _note_unread(coordinator, plan, "settings", text, err)
         return
     catalog = {
-        entry.get("key"): as_objects(entry.get("values"))
+        key: as_objects(entry.get("values"))
         for entry in as_objects(document.get("parameters"))
+        if isinstance(key := entry.get("key"), str)
     }
     # Which channel a written value is for cannot be said, so nothing is written
     # to a device that keeps settings for each channel.
@@ -513,6 +515,18 @@ async def _read_links(
     return read
 
 
+async def _is_empty(
+    coordinator: OpusGreenNetCoordinator, plan: DevicePlan, side: str
+) -> bool:
+    """Ask what the gateway has stored for a side the device did not name."""
+    try:
+        present = await async_present_device(coordinator, plan.device_id)
+    except OpusApiError:
+        return False
+    stored = (present or {}).get("linkTables")
+    return isinstance(stored, dict) and stored.get(side, []) == []
+
+
 async def _plan_links(
     coordinator: OpusGreenNetCoordinator, saved: SavedDevice, plan: DevicePlan
 ) -> None:
@@ -538,6 +552,16 @@ async def _plan_links(
         links, changes, manual = merge_links(
             current[side], saved.links[side], plan.labels
         )
+        if (
+            side not in read
+            and changes
+            and not await _is_empty(coordinator, plan, side)
+        ):
+            # The gateway replaces a list it gets, so unknown links would be lost.
+            text = tr("the answer leaves out links the gateway knows.")
+            plan.open["links"] = tr("Links cannot be read: {err}", err=text)
+            _drop_links(plan)
+            return
         if side in read or changes:
             # A side the device did not name is only sent if a link is added.
             tables[side] = links
@@ -548,16 +572,26 @@ async def _plan_links(
         plan.tables = tables
 
 
+def _drop_links(plan: DevicePlan) -> None:
+    """Leave the links of a device alone."""
+    plan.tables = None
+    plan.changes = plan.without(["links"]).changes
+
+
 async def async_apply(
     coordinator: OpusGreenNetCoordinator, plan: DevicePlan, say: Say
 ) -> list[str]:
     """Write one checked plan; return what failed. Nothing is repeated."""
     errors: list[str] = []
 
-    async def write(title: str, request: Any) -> None:
+    async def write(part: str, title: str, request: Any) -> None:
+        plan.sent.add(part)
         try:
             await request
         except (HomeAssistantError, OpusApiError) as err:
+            if isinstance(err, ServiceValidationError):
+                # Refused here, before anything has left.
+                plan.sent.discard(part)
             text = await async_error_text(coordinator.hass, coordinator, err)
             errors.append(f"{title}: {text}")
         else:
@@ -565,38 +599,46 @@ async def async_apply(
 
     device = plan.device_id
     if plan.name is not None:
-        await write("Name", coordinator.async_rename_gateway_device(device, plan.name))
+        rename = coordinator.async_rename_gateway_device(device, plan.name)
+        await write("name", "Name", rename)
     if plan.parameters:
         parameters: list[Any] = [
             {"key": key, "value": value} for key, value in plan.parameters.items()
         ]
         await write(
+            "settings",
             tr("Settings"),
             coordinator.async_set_device_configuration(
                 device, {"configuration": {"parameters": parameters}}
             ),
         )
-    if plan.tables is not None and await _links_readable(coordinator, plan):
-        await write(tr("Links"), _write_links(coordinator, plan, plan.tables))
+    if plan.tables is not None and await _links_readable(coordinator, plan, errors):
+        links = _write_links(coordinator, plan, plan.tables)
+        await write("links", tr("Links"), links)
     return errors
 
 
 async def _links_readable(
-    coordinator: OpusGreenNetCoordinator, plan: DevicePlan
+    coordinator: OpusGreenNetCoordinator, plan: DevicePlan, errors: list[str]
 ) -> bool:
-    """Read the links once more; if that fails they are open and are not sent."""
+    """Read the links once more; if that fails they are not sent."""
+    trouble = False
     try:
         read = await _read_links(coordinator, plan.device_id)
     except (HomeAssistantError, OpusApiError) as err:
         text = await async_error_text(coordinator.hass, coordinator, err)
+        trouble = not await async_only_device_failed(coordinator, err)
     else:
         if read is not None:
             plan.links_now = read
             return True
         text = tr("unexpected answer.")
-    plan.open["links"] = tr("Links cannot be read: {err}", err=text)
-    for key in [key for key in plan.changes if part_of(key) == "links"]:
-        del plan.changes[key]
+    text = tr("Links cannot be read: {err}", err=text)
+    if trouble:
+        errors.append(text)
+    else:
+        plan.open["links"] = text
+    _drop_links(plan)
     return False
 
 
@@ -611,10 +653,10 @@ async def _write_links(
     name and the settings were written would then be lost.
     """
     if _without_notes(plan.links_now) != _without_notes(plan.links):
-        raise HomeAssistantError(tr("Changed in the meantime, so they were not sent."))
+        raise ServiceValidationError(
+            tr("Changed in the meantime, so they were not sent.")
+        )
     complete: dict[str, Any] = dict(tables)
-    # Also without an answer the gateway may have stored them.
-    plan.links_sent = True
     await coordinator.async_set_device_link_tables(plan.device_id, complete)
 
 

@@ -307,6 +307,8 @@ GERMAN: dict[str, str] = {
     "in Home Assistant: {name}": "in Home Assistant: {name}",
     "Links cannot be read: {err}": "Verknüpfungen nicht lesbar: {err}",
     "unknown": "unbekannt",
+    "the answer leaves out links the gateway knows.": "In der Antwort fehlen Verknüpfungen, die das Gateway kennt.",
+    "{name}: different now, but not written.": "{name}: jetzt anders, aber nicht geschrieben.",
     "unexpected answer.": "unerwartete Antwort.",
     "Button/sensor": "Taster/Sensor",
     "Receiver": "Empfänger",
@@ -540,13 +542,13 @@ GERMAN: dict[str, str] = {
     ),
     "Blueprints overwritten": "Blueprints überschrieben",
     "overwrite {label} (comments in the YAML get lost)": "{label} überschreiben (Kommentare im YAML gehen verloren)",
-    "Backup of {created_at} (HA {ha_version}), target HA {ha_version_2}": "Sicherung vom {created_at} (HA {ha_version}), Ziel HA {ha_version_2}",
+    "Backup of {created_at} (HA {ha_version}), target HA {ha_version_2}": "Sicherung, Stand {created_at} (HA {ha_version}), Ziel HA {ha_version_2}",
     "Note from the backup: {line}": "Hinweis aus der Sicherung: {line}",
     "Helpers (input_*)": "Helfer (input_*)",
     "Automations, scripts, scenes": "Automationen, Skripte, Szenen",
     "~ Gateway replaced: {prefix} -> {prefix_2}": "~ Gateway getauscht: {prefix} -> {prefix_2}",
     "Backup of {created_at} (HA {ha_version}) against now (HA {ha_version_2})": (
-        "Sicherung vom {created_at} (HA {ha_version}) gegen jetzt (HA {ha_version_2})"
+        "Sicherung, Stand {created_at} (HA {ha_version}) gegen jetzt (HA {ha_version_2})"
     ),
     "\n   This was a dry run. Nothing was changed.": "\n   Das war ein Trockenlauf. Geändert wurde nichts.",
     "Overview": "Übersicht",

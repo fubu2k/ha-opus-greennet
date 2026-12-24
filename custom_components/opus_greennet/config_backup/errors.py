@@ -26,8 +26,8 @@ from .texts import LANGUAGE, tr
 
 _LOGGER = logging.getLogger(__name__)
 
-# The gateway user, not the device.
-REFUSED = (401, 403)
+# The gateway user or a gateway that is busy, not the device.
+REFUSED = (401, 403, 429, 503)
 
 
 async def async_error_text(
@@ -105,14 +105,20 @@ async def async_only_device_failed(
     if not coordinator.available:
         return False
     cause = err if isinstance(err, OpusApiError) else err.__cause__
-    if isinstance(cause, OpusResponseError):
-        refused = isinstance(cause, OpusSetupRequiredError) or cause.status in REFUSED
-        return not refused
-    if not left_unanswered(err):
+    if not (left_unanswered(err) or _is_plain_failure(cause)):
         return False
-    # No answer in time can be both: ask the gateway itself.
+    # It can still be both: ask the gateway itself.
     try:
         await coordinator.client.async_get("/system/info")
     except OpusApiError as answer:
-        return not isinstance(answer, OpusConnectionError)
+        return _is_plain_failure(answer)
     return True
+
+
+def _is_plain_failure(err: BaseException | None) -> bool:
+    """Tell an error status for one request from a gateway that lets nobody in."""
+    return (
+        isinstance(err, OpusResponseError)
+        and not isinstance(err, OpusSetupRequiredError)
+        and err.status not in REFUSED
+    )

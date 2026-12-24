@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from homeassistant.util import dt as dt_util
 
+from ..coordinator import mask_gateway_identifiers
 from . import gateway_engine, ha_engine
 from .texts import LANGUAGE, tr
 
@@ -350,7 +351,12 @@ class BackupStore:
             **info,
             "created_at": backup.get("created_at"),
             "ha_version": gateway_engine.as_text(backup.get("ha_version")),
-            "gateways": [g.get("title") for g in backup["gateways"]],
+            "gateways": [
+                mask_gateway_identifiers(
+                    str(g.get("title")), *ha_engine.gateway_ids(backup)
+                )
+                for g in backup["gateways"]
+            ],
             "skipped": [str(part) for part in backup.get("skipped") or []],
             "counts": {
                 "devices": len(backup["devices"]),
