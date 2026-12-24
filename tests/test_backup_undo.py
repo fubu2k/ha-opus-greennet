@@ -257,6 +257,8 @@ async def test_what_was_changed_since_is_named(
     device["linkTables"]["inbound"] = [NEW_LINK, changed, own]
     plan = await _check_undo(manager, undo_id)
     drift = " (not the value that was written back)"
+    # In the table of the page it stands behind the value.
+    assert {value["note"] for value in plan["values"]} == {drift.strip()}
     assert plan["changes"] == [
         f"Name: Mine → Neues Gerät{drift}",
         f"Travel time: 30.0 → 12.0{drift}",
