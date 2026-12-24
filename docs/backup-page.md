@@ -146,7 +146,9 @@ switch it on. It needs the automatic backup, because it uses what that reads at 
 no further request to the gateway, no radio query and no password.
 
 After each nightly look, also if no backup was needed, the page compares the gateway with
-the state you confirmed last. At first that is what the last backup held. It reports, in
+the state you confirmed last. At first that is what the gateway has stored when you switch
+the warning on, for which it is read once more (without radio); if it does not answer
+then, it is the last backup, and between 4 and 5 o'clock what the next look finds. So switching off and on again confirms everything. It reports, in
 one notification for all devices:
 
 - a device that is not on the gateway any more, and a new one
@@ -167,8 +169,9 @@ Assistant, so that an automation that sets something by mistake is noticed too.
 the moment, or only with an older time, is compared once it does. If the gateway lists no
 devices at all, that is a failed look and not a change.
 
-Home Assistant keeps names and short hashes only, in `.storage/opus_greennet.deviations`:
-no device key, no password, no gateway ID and no value in plain text. So the warning can name a setting,
+Like every notification of Home Assistant, this one is shown to all its users, not only to
+administrators. Home Assistant keeps names and short hashes only, in `.storage/opus_greennet.deviations`:
+no device key, no password, no ID of a gateway that is set up here and no value in plain text. So the warning can name a setting,
 but not its old and new value. **What changed** shows them, with your password, if there
 is a backup from before and one from after. Switching the warning or the automatic backup
 off deletes the content of this file.

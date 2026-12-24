@@ -119,9 +119,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             # Nothing is compared any more.
             await manager.deviations.async_set(False)
         elif "warn" in msg:
-            await manager.deviations.async_set(
-                msg["warn"], await manager.automatic.async_states()
-            )
+            await manager.deviations.async_set(msg["warn"])
 
     async def confirm_changes(_: Any, msg: dict[str, Any]) -> Any:
         await manager.deviations.async_confirm(msg["entry_id"], msg["marks"])

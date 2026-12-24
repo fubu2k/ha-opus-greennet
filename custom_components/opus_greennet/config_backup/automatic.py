@@ -465,13 +465,34 @@ class AutomaticBackup:
             _LOGGER.exception("The state of the gateway cannot be compared")
 
     async def async_states(self) -> dict[str, Fingerprint]:
-        """Return what the last backup of each gateway held."""
-        gateways = (await self._async_load())["gateways"]
-        return {
-            entry_id: known["fingerprint"]
-            for entry_id, known in gateways.items()
-            if "fingerprint" in known
-        }
+        """Return what each gateway has stored now, else what its last backup held.
+
+        Without any radio request, and nothing is remembered here. While the gateway
+        restarts, its list may not be complete: then the next look has to do.
+        """
+        if dt_util.now().hour == BUSY_HOUR:
+            return {}
+        known = (await self._async_load())["gateways"]
+        states = {}
+        for entry_id in self._entries():
+            before = known.get(entry_id, {}).get("fingerprint")
+            try:
+                backup, places, time = await self._manager.async_read_stored(entry_id)
+                if backup["interrupted"] is None and backup["devices"]:
+                    now = await self._manager.async_executor(
+                        fingerprint, backup, places, time
+                    )
+                    # What it does not list at the moment is known from before.
+                    merge(before, now)
+                    states[entry_id] = now
+                    continue
+            except (GatewayError, GatewayOfflineError, JobError) as err:
+                _LOGGER.debug(
+                    "The gateway was not read: %s", self._manager.masked(str(err))
+                )
+            if before is not None:
+                states[entry_id] = before
+        return states
 
     async def _async_gateway(self, entry_id: str, *, final: bool) -> dict[str, Any]:
         """Back up one gateway if it was changed; the page shows the answer."""

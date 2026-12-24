@@ -61,7 +61,7 @@ const GERMAN = {
   "Enter whole numbers: 1 to 50 backups and 0 to 24 months.": "Bitte ganze Zahlen: 1 bis 50 Sicherungen und 0 bis 24 Monate.",
   "Enter a time.": "Gib eine Uhrzeit ein.",
   "Warn about unexpected changes": "Bei unerwarteten Änderungen warnen",
-  "Tells you if a device is new or missing, or if its name, room, settings or links are not as you confirmed them. What you change on this page counts as wanted. At first, the last backup counts as confirmed.": "Meldet, wenn ein Gerät neu ist oder fehlt oder wenn Name, Raum, Einstellungen oder Verknüpfungen nicht mehr so sind, wie du sie bestätigt hast. Was du auf dieser Seite änderst, gilt als gewollt. Als erster bestätigter Stand gilt die letzte Sicherung.",
+  "Tells you if a device is new or missing, or if its name, room, settings or links are not as you confirmed them. What you change on this page counts as wanted. When you switch it on, the present state counts as confirmed.": "Meldet, wenn ein Gerät neu ist oder fehlt oder wenn Name, Raum, Einstellungen oder Verknüpfungen nicht mehr so sind, wie du sie bestätigt hast. Was du auf dieser Seite änderst, gilt als gewollt. Beim Einschalten gilt der jetzige Stand als bestätigt.",
   "Unexpected changes": "Unerwartete Änderungen",
   "This differs from the state you confirmed last. “What changed” shows old and new values if there is a backup from before and after.": "Das weicht von dem Stand ab, den du zuletzt bestätigt hast. Alte und neue Werte zeigt „Was sich geändert hat“, wenn es eine Sicherung von vorher und nachher gibt.",
   "This is wanted": "Ist gewollt",
@@ -958,7 +958,7 @@ class OpusBackupPanel extends HTMLElement {
       ].map((text) => el("li", {}, t(text)))),
       el("p", { className: "muted" }, t("If nothing was changed, nothing is backed up.")));
     const warn = this._switch(t("Warn about unexpected changes"),
-      t("Tells you if a device is new or missing, or if its name, room, settings or links are not as you confirmed them. What you change on this page counts as wanted. At first, the last backup counts as confirmed."),
+      t("Tells you if a device is new or missing, or if its name, room, settings or links are not as you confirmed them. What you change on this page counts as wanted. When you switch it on, the present state counts as confirmed."),
       this._info.deviations.enabled, null, !automatic.enabled);
     const [enabled, warned] = [on, warn].map((row) => row.querySelector("input"));
     // It compares what the nightly look reads, so it needs that one.
