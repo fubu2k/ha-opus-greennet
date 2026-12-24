@@ -168,6 +168,7 @@ def undo_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
                 parameters=parameters,
                 before=device.parameters,
                 remove=_links(did, "added"),
+                links=device.links,
             ),
         )
     return found

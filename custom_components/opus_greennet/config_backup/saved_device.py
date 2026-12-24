@@ -67,8 +67,9 @@ class Undo:
     name: str | None
     parameters: dict[str, Any]
     before: dict[str, Any]
-    # The links that were added.
+    # The links that were added, and those from before.
     remove: dict[str, list[Link]]
+    links: dict[str, list[Link]]
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet.config_backup import (
     gateway_restore,
@@ -20,10 +21,12 @@ from custom_components.opus_greennet.config_backup import (
     undo,
     undo_home,
 )
+from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
 )
+from custom_components.opus_greennet.config_backup.saved_device import Undo
 from custom_components.opus_greennet.config_backup.store import (
     SAFETY,
     SAFETY_DAYS,
@@ -345,8 +348,27 @@ def test_a_damaged_undo_block_does_nothing() -> None:
 
 def test_one_of_two_equal_links_is_removed() -> None:
     """The other one was there before."""
-    left, changes, manual = gateway_restore.remove_links([LINK, LINK], [LINK])
+    remove = gateway_restore.remove_links
+    left, changes, manual = remove([LINK, LINK], [LINK], [LINK])
     assert left == [LINK] and len(changes) == 1 and not manual
+    # Done, so checking again offers nothing.
+    assert remove([LINK], [LINK], [LINK]) == ([LINK], {}, {})
+    # Linked once more by hand: which one the page has added cannot be told.
+    left, changes, manual = remove([LINK, LINK], [LINK])
+    assert left == [LINK, LINK] and not changes and len(manual) == 1
+
+
+def test_a_value_rounded_by_the_device_counts_as_set_back() -> None:
+    """The device keeps 12.0 when 12.04 is sent and its step is 0.1."""
+    plan = gateway_restore.DevicePlan(DEVICE, "Lamp")
+    plan.present = {"name": ("Name", "Lamp"), "parameter time": ("Time", 12.0)}
+    plan.steps["time"] = 0.1
+    took = Undo("Lamp", None, {"time": 25.5}, {"time": 12.04}, {}, {})
+    gateway_restore._note_undo(plan, took)
+    assert not plan.manual
+    plan.present["parameter time"] = ("Time", 12.2)
+    gateway_restore._note_undo(plan, took)
+    assert plan.manual.keys() == {"parameter time"}
 
 
 # -- files ---------------------------------------------------------------------
@@ -369,7 +391,9 @@ def test_the_mark_survives_downloading_and_uploading(tmp_path: Path) -> None:
     data = sealer(PASSWORD)(b"{}")
     name = "opus-gateway-20260101-120000-abcd-v1.21.30-before.ogwp"
     assert "-v1.21.30-before" in files.import_file(data, name)
-    assert SAFETY not in files.import_file(data, name.replace("-before", ""))
+    for other in ("", "-before-update", "-old-before"):
+        assert SAFETY not in files.import_file(data, name.replace("-before", other))
+    assert SAFETY in files.import_file(data, name.replace(".ogwp", " (1).ogwp"))
 
 
 def test_a_sealer_uses_no_nonce_twice() -> None:
@@ -481,6 +505,149 @@ async def test_a_restore_after_a_new_gateway_can_be_undone(home: _Home) -> None:
     assert await home.rest("GET", "automation/config/1701") == broken
     now = home.switch
     assert (now.entity_id, now.name) == (fresh.entity_id, fresh.name)
+
+
+async def test_an_undo_sets_back_only_what_the_restore_changed(home: _Home) -> None:  # noqa: F811
+    """Not what was edited or deleted later, but also names of automations."""
+    areas, entities = ar.async_get(home.hass), er.async_get(home.hass)
+    office, hall = areas.async_create("Office"), areas.async_create("Hall")
+    await _automation(home, "1", "Evening")
+    backup_id = await home.backup()
+    entity_id = entities.async_get_entity_id("automation", "automation", "1")
+    assert entity_id is not None
+    entities.async_update_entity(entity_id, name="Mine", icon="mdi:sofa")
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    entry = entities.async_get(entity_id)
+    assert entry is not None and entry.name is None
+
+    areas.async_update(office.id, name="Studio")
+    areas.async_delete(hall.id)
+    entities.async_update_entity(home.switch.entity_id, name="Later")
+    (gateway_entry,) = home.hass.config_entries.async_entries("opus_greennet")
+    home.hass.config_entries.async_update_entry(gateway_entry, title="Cellar")
+    undone = await home.restore(undo_id, overwrite=True)
+    assert undone["counts"] == {"Entities adjusted": 1} and not undone["manual"]
+    entry = entities.async_get(entity_id)
+    assert entry is not None and (entry.name, entry.icon) == ("Mine", "mdi:sofa")
+    assert {area.name for area in areas.async_list_areas()} == {"Studio"}
+    assert home.switch.name == "Later" and gateway_entry.title == "Cellar"
+
+
+async def test_an_area_that_is_needed_comes_back(home: _Home) -> None:  # noqa: F811
+    """The area from before was deleted since, so an undo creates it again."""
+    areas, entities = ar.async_get(home.hass), er.async_get(home.hass)
+    backup_id = await home.backup()
+    hall = areas.async_create("Hall")
+    entities.async_update_entity(home.switch.entity_id, name="Newer", area_id=hall.id)
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    assert home.switch.area_id is None
+    areas.async_delete(hall.id)
+    await home.restore(undo_id, overwrite=True)
+    assert home.switch.area_id is not None
+    (area,) = areas.async_list_areas()
+    assert (area.id, area.name) == (home.switch.area_id, "Hall")
+
+
+def _two_gateways() -> dict[str, Any]:
+    names = {"a": "Cellar", "b": "Attic"}
+    return {
+        "gateways": [
+            {"entry_id": key, "title": f"Opus GreenNet ({key * 4})", "prefix": key * 8}
+            for key in names
+        ],
+        "areas": [],
+        "devices": [
+            {"id": f"d{key}", "keys": ["<gateway>"], "name": name, "disabled_by": None}
+            for key, name in names.items()
+        ],
+        "entities": [
+            {
+                "id": f"{key}{number}",
+                "entity_id": f"sensor.{key}{number}",
+                "key": f"sensor|{number}",
+                "device_id": f"d{key}",
+                "config_entry_id": key,
+                "disabled_by": "integration",
+                "hidden_by": "integration",
+            }
+            for key in names
+            for number in (1, 2)
+        ],
+    }
+
+
+def test_devices_of_two_gateways_are_told_apart() -> None:
+    """Which one they belong to stays known, though nothing of them was changed."""
+    state = undo_home.mark(_two_gateways(), "x")
+    kept = undo_home.narrow(state, _two_gateways())
+    assert ha_engine.device_owners(kept) == {"da": "a", "db": "b"}
+    assert len(kept["entities"]) == 2 and not kept["safety"]["changed"]
+
+
+def test_what_home_assistant_cannot_set_back_is_named() -> None:
+    """What the integration had switched off, and the title it had generated."""
+    after = _two_gateways()
+    after["gateways"][0]["title"] = "Cellar"
+    after["entities"][0] |= {"disabled_by": None, "hidden_by": None}
+    kept = undo_home.narrow(undo_home.mark(_two_gateways(), "x"), after)
+    lines = undo_home.by_hand(kept, after)
+    assert len(lines) == 3 and "(aaaa)" in lines[0] and "sensor.a1" in lines[1]
+    assert not undo_home.by_hand(kept, _two_gateways())
+
+
+def test_options_that_were_not_read_are_named() -> None:
+    """An undo has nothing to set them back to."""
+    before = _two_gateways()
+    before["gateways"][0]["options"] = {"error": "HTTP 500"}
+    (line,) = undo_home.options_lost(before, _two_gateways())
+    assert "(aaaa)" in line
+
+
+@pytest.mark.parametrize("always", [True, False])
+async def test_what_cannot_be_saved_is_not_overwritten(
+    home: _Home,  # noqa: F811
+    always: bool,
+) -> None:
+    """If only the state before lacks it, the check no longer holds either."""
+    assert await async_setup_component(home.hass, "input_number", {})
+    await home.ws("input_number/create", name="Level", min=0, max=10)
+    await _automation(home, "1", "Saved")
+    manager = home.manager
+    manager.async_create(home.user, everything=True)
+    backup_id = (await _finish(manager))["result"]["backup_id"]
+    await home.ws(
+        "input_number/update", input_number_id="level", name="New", max=20, min=0
+    )
+    await _automation(home, "1", "Newer")
+    real = InternalClient.ws
+    broken = always
+
+    async def ws(self: InternalClient, command: str, **fields: Any) -> Any:
+        if broken and command == "input_number/list":
+            raise ha_engine.HAError("timeout")
+        return await real(self, command, **fields)
+
+    with patch.object(InternalClient, "ws", ws):
+        check_id = manager.async_restore(
+            home.user, backup_id, apply=False, overwrite=True
+        )
+        await _finish(manager)
+        broken = True
+        manager.async_restore(
+            home.user, backup_id, apply=True, overwrite=True, check_id=check_id
+        )
+        job = await _finish(manager)
+    (level,) = await home.ws("input_number/list")
+    assert level["name"] == "New"
+    if not always:
+        assert "has changed since the check" in job["error"]
+        assert await _alias(home, "1") == "Newer"
+        return
+    assert job["result"]["errors"] == ["Level cannot be read and was left alone."]
+    assert await _alias(home, "1") == "Saved"
+    # It was there before, so it is not taken for something new.
+    undone = await home.restore(job["result"]["undo_id"], overwrite=True)
+    assert undone["stays"] == [] and await _alias(home, "1") == "Newer"
 
 
 async def test_an_interrupted_restore_can_be_undone(home: _Home) -> None:  # noqa: F811
