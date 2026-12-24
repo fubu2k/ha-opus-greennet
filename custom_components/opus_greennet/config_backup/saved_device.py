@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -143,7 +143,7 @@ def _has_links(document: Any) -> bool:
     return any(isinstance(block.get(side), list) for side in SIDES)
 
 
-def _links(document: Any) -> dict[str, list[Link]]:
+def links_of(document: Any) -> dict[str, list[Link]]:
     """Return both sides of a ``linkTables`` block."""
     block = as_object(as_object(document).get("linkTables"))
     return {
@@ -170,7 +170,7 @@ def saved_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
             continue
         read = as_object(radio.get(key))
         tables = read.get("linkTables")
-        links = _links(tables if _has_links(tables) else device)
+        links = links_of(tables if _has_links(tables) else device)
         repeater = as_object(read.get("repeaterState")).get("repeaterState")
         found[key] = SavedDevice(
             device_id=key,
@@ -223,6 +223,22 @@ def link_name(
     # Also inside a longer text: whatever it is, it is not a device ID then.
     known = linked.upper() in (labels or {}) or not DEVICE_ID_RE.fullmatch(linked)
     return linked if known else f"…{linked[-4:]}"
+
+
+def unknown_receivers(
+    tables: Iterable[Mapping[str, Iterable[Link]]], labels: Mapping[str, str]
+) -> set[str]:
+    """Return the IDs of devices nobody knows that others report to.
+
+    One of them can be a gateway that is no longer in use. It can also be linked
+    like a button, and ``link_name`` shows a button in full.
+    """
+    linked = {str(link["deviceId"]) for t in tables for link in t["outbound"]}
+    return {
+        key
+        for key in linked
+        if DEVICE_ID_RE.fullmatch(key) and key.upper() not in labels
+    }
 
 
 def describe_link(
