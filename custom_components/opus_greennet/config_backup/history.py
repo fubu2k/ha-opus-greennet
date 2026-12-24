@@ -12,8 +12,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from homeassistant.util import dt as dt_util
-
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import mask_gateway_identifiers
 from . import gateway_engine, ha_engine
@@ -32,7 +30,13 @@ from .gateway_history import (
 from .ha_history import compare_ha_backups
 from .manager import BackupManager, _load_blueprint, _masked
 from .saved_device import async_places, device_labels, saved_devices, source_eurid
-from .store import STAMP, BackupFileError, parse_gateway_backup, parse_ha_backup
+from .store import (
+    STAMP,
+    BackupFileError,
+    created_time,
+    parse_gateway_backup,
+    parse_ha_backup,
+)
 from .texts import tr
 
 # A placeholder such as "0" for the serial number is also in dates and IDs.
@@ -195,19 +199,14 @@ async def _async_home_assistant(
     entries = manager.hass.config_entries.async_entries(DOMAIN)
     hidden = {str(entry.data.get(CONF_EAG_ID) or "") for entry in entries}
 
-    def created(backup: Mapping[str, Any]) -> datetime | None:
-        try:
-            time = dt_util.parse_datetime(str(backup.get("created_at")))
-        except ValueError:
-            return None
-        return time if time and time.tzinfo else None
-
     def compare() -> dict[str, Any]:
         backups = [
-            _opened(manager, choice, lambda data, _: parse_ha_backup(data))
+            _opened(manager, choice, lambda data, c: parse_ha_backup(data, c.password))
             for choice in choices
         ]
-        (older, old), (newer, new) = _in_order(choices, backups, map(created, backups))
+        (older, old), (newer, new) = _in_order(
+            choices, backups, map(created_time, backups)
+        )
         ids = hidden | ha_engine.gateway_ids(old) | ha_engine.gateway_ids(new)
 
         def mask(text: str) -> str:

@@ -1,0 +1,445 @@
+"""Copies every encrypted backup to a network storage of Home Assistant.
+
+The backup in Home Assistant is made first and counts on its own: a storage that is
+off never makes a backup fail. What is missing there is copied later, and until then
+a notification says so. ``storage.py`` reaches the files.
+
+Backups that are not encrypted are never copied. Those are the ones of Home Assistant
+from before a password was set.
+
+Which files on the storage are ours is noted here with their checksum. Nothing else
+there is ever replaced or removed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from ..const import DOMAIN
+from . import storage
+from .automatic import expendable
+from .errors import JobError
+from .storage import StorageConflictError, StorageError
+from .store import (
+    AUTOMATIC,
+    UPLOADED,
+    BackupFileError,
+    is_encrypted_name,
+    kind_of,
+    made_at,
+)
+from .texts import set_language, tr
+
+if TYPE_CHECKING:
+    from .manager import BackupManager
+
+_LOGGER = logging.getLogger(__name__)
+
+NOTIFICATION = f"{DOMAIN}_backup_copy"
+# Until the next attempt; the last one is repeated until it works.
+RETRY_SECONDS = (300, 1800, 3600)
+# A storage that is off is given up by the system after about half a minute.
+PATIENCE = 120
+
+
+class StorageCopies:
+    """The chosen storage, what was copied to it, and what is still missing."""
+
+    def __init__(self, manager: BackupManager) -> None:
+        """Prepare the file; nothing runs before ``async_start``."""
+        self._manager = manager
+        self._hass: HomeAssistant = manager.hass
+        self._store: Store[dict[str, Any]] = Store(
+            manager.hass, 1, f"{DOMAIN}.backup_copies", private=True
+        )
+        self._data: dict[str, Any] = {"storage": None, "copies": {}}
+        self._loaded = False
+        self._error: str | None = None
+        self._lock = asyncio.Lock()
+        self._again = False
+        self._task: asyncio.Task[None] | None = None
+        self._thread: asyncio.Future[Any] | None = None
+        self._failures = 0
+        self._told: str | None = None
+        self._stop_retry: CALLBACK_TYPE | None = None
+        # Right after a start the network may follow later: that is no news yet.
+        self._starting = True
+
+    # -- state -----------------------------------------------------------------
+
+    async def async_start(self) -> None:
+        """Copy what is missing once Home Assistant has started."""
+        await self._async_load()
+
+        @callback
+        def started(_: HomeAssistant) -> None:
+            self.async_soon()
+
+        async_at_started(self._hass, started)
+
+    async def _async_load(self) -> None:
+        if self._loaded:
+            return
+        try:
+            loaded = await self._store.async_load()
+        except HomeAssistantError as err:
+            _LOGGER.warning(
+                "The settings of the backup copies cannot be read, so nothing is "
+                "copied: %s",
+                err,
+            )
+            loaded = None
+        if not self._loaded and isinstance(loaded, dict):
+            chosen, copies = loaded.get("storage"), loaded.get("copies")
+            self._data = {
+                "storage": chosen if isinstance(chosen, str) else None,
+                "copies": copies if isinstance(copies, dict) else {},
+            }
+        self._loaded = True
+
+    @property
+    def _chosen(self) -> str | None:
+        name: str | None = self._data["storage"]
+        return name
+
+    def _copies(self, name: str) -> dict[str, dict[str, Any]]:
+        copies: dict[str, dict[str, Any]] = self._data["copies"].setdefault(name, {})
+        return copies
+
+    async def async_info(self) -> dict[str, Any]:
+        """Return what the page shows; this never waits for the storage."""
+        await self._async_load()
+        name = self._chosen
+        missing = 0
+        if name is not None:
+            copies = self._copies(name)
+            local = await self._manager.async_executor(
+                self._manager.store.encrypted_files
+            )
+            missing = sum(
+                not self._is_copied(copies.get(backup_id), found)
+                for backup_id, found in local.items()
+            )
+        return {
+            "supported": storage.supported(self._hass),
+            "storage": name,
+            "missing": missing,
+            "error": self._error,
+            "running": self._task is not None and not self._task.done(),
+        }
+
+    @staticmethod
+    def _is_copied(copy: dict[str, Any] | None, found: tuple[int, int]) -> bool:
+        return copy is not None and copy["file"] == list(found)
+
+    async def _async_work[T](self, work: Callable[[], T]) -> T:
+        """Reach the storage in a thread, but do not wait for it forever.
+
+        A thread that hangs cannot be stopped. No second one is started then.
+        """
+        if self._thread is not None and not self._thread.done():
+            raise StorageError(tr("The network storage does not answer."))
+        self._thread = thread = asyncio.ensure_future(
+            self._manager.async_executor(work)
+        )
+        # Its error is of no interest any more once nobody waits for it.
+        thread.add_done_callback(lambda done: done.cancelled() or done.exception())
+        try:
+            async with asyncio.timeout(PATIENCE):
+                return await asyncio.shield(thread)
+        except TimeoutError as err:
+            raise StorageError(tr("The network storage does not answer.")) from err
+
+    async def _async_usable(self, name: str) -> None:
+        """Refuse a storage that is gone, or that is not for writing any more."""
+        storages = await storage.async_storages(self._hass)
+        if not any(found.name == name and found.usable for found in storages):
+            raise StorageError(
+                tr(
+                    "The network storage {name} is not set up any more, or not "
+                    "as a writable share.",
+                    name=name,
+                )
+            )
+
+    # -- commands --------------------------------------------------------------
+
+    async def async_options(self) -> list[dict[str, Any]]:
+        """Return the network storages to choose from."""
+        try:
+            return [s.as_dict() for s in await storage.async_storages(self._hass)]
+        except StorageError as err:
+            raise JobError(str(err)) from err
+
+    async def async_set(self, name: str | None) -> None:
+        """Choose a storage, or none. What was copied stays where it is."""
+        await self._async_load()
+        if name is not None:
+            try:
+                await self._async_usable(name)
+                async with self._lock:
+                    await self._async_work(lambda: storage.probe(name))
+            except StorageError as err:
+                raise JobError(str(err)) from err
+        async with self._lock:
+            self._data["storage"] = name
+            await self._store.async_save(self._data)
+        self._async_settled()
+        self.async_soon()
+
+    async def async_list(self) -> list[dict[str, Any]]:
+        """Return the backups on the storage that are not here any more."""
+        try:
+            async with self._lock:
+                name = await self._async_ready()
+                there = await self._async_work(lambda: storage.listing(name))
+        except StorageError as err:
+            raise JobError(str(err)) from err
+        local = await self._manager.async_executor(self._manager.store.encrypted_files)
+        found = []
+        for file, size in there.items():
+            backup_id = file.rpartition(".")[0]
+            if backup_id in local:
+                continue
+            try:
+                made = made_at(backup_id)
+            except ValueError:
+                # A day that does not exist: not one of ours.
+                continue
+            found.append(
+                {
+                    "id": backup_id,
+                    "kind": backup_id.partition("-")[0],
+                    "size": size,
+                    "stored_at": made.isoformat(),
+                    "uploaded": backup_id.endswith(UPLOADED),
+                }
+            )
+        return sorted(found, key=lambda b: str(b["stored_at"]), reverse=True)
+
+    async def async_fetch(self, backup_id: str) -> None:
+        """Bring one backup back from the storage, under its own name."""
+        store = self._manager.store
+        file = store.path(backup_id).name
+        if not is_encrypted_name(file):
+            raise JobError(tr("Unknown backup."))
+        try:
+            async with self._lock:
+                name = await self._async_ready()
+                data = await self._async_work(lambda: storage.read(name, file))
+                copy = self._copies(name).get(backup_id)
+                if copy and copy["sha256"] != storage.digest_of(data):
+                    # An older backup of ours would open under this name as well.
+                    raise StorageError(
+                        tr("The copy was changed on the network storage.")
+                    )
+        except StorageError as err:
+            raise JobError(str(err)) from err
+        await self._manager.async_adopt(backup_id, data)
+        # It is a new file here: compare it with the copy, then both are in step again.
+        self.async_soon()
+
+    async def _async_ready(self) -> str:
+        await self._async_load()
+        if (name := self._chosen) is None:
+            raise StorageError(tr("No network storage is chosen."))
+        await self._async_usable(name)
+        return name
+
+    # -- copying ---------------------------------------------------------------
+
+    @callback
+    def async_soon(self) -> None:
+        """Copy what is missing, in the background."""
+        if self._chosen is None:
+            return
+        self._again = True
+        if self._task is None or self._task.done():
+            self._task = self._hass.async_create_background_task(
+                self._async_run(), f"{DOMAIN} backup copies"
+            )
+
+    @callback
+    def async_stop(self) -> None:
+        """Stop waiting for the next attempt."""
+        if self._stop_retry is not None:
+            self._stop_retry()
+            self._stop_retry = None
+
+    async def _async_run(self) -> None:
+        # Nobody asked, so there is no language of a page.
+        set_language(self._hass.config.language)
+        while self._again:
+            self._again = False
+            self.async_stop()
+            error: str | None
+            try:
+                async with self._lock:
+                    if self._chosen is None:
+                        return
+                    error = await self._async_sync(self._chosen)
+            except StorageError as err:
+                error = str(err)
+            except Exception:
+                _LOGGER.exception("The backups could not be copied")
+                error = tr("Unexpected error, see the Home Assistant log for details.")
+            if self._chosen is None:
+                # Switched off meanwhile.
+                return
+            if error is None:
+                self._async_settled()
+            else:
+                self._async_failed(error)
+            self._starting = False
+
+    @callback
+    def _async_settled(self) -> None:
+        self.async_stop()
+        self._error = self._told = None
+        self._failures = 0
+        persistent_notification.async_dismiss(self._hass, NOTIFICATION)
+
+    @callback
+    def _async_failed(self, error: str) -> None:
+        """Say so, and try again later."""
+        if error != self._error:
+            # Not every hour for as long as the storage is off.
+            _LOGGER.warning("The backups could not be copied: %s", error)
+        self._error = error
+        delay = RETRY_SECONDS[min(self._failures, len(RETRY_SECONDS) - 1)]
+        self._failures += 1
+        # Once per reason: one that was read and closed must not come back every hour.
+        if not self._starting and error != self._told:
+            self._told = error
+            persistent_notification.async_create(
+                self._hass,
+                tr(
+                    "The copy on the network storage {name} is not complete: "
+                    "{error}\n\nYour backups in Home Assistant are not affected. The "
+                    "copy is made up for on its own once the storage works again.",
+                    name=self._chosen,
+                    error=error,
+                ),
+                tr("OPUS backups not copied"),
+                NOTIFICATION,
+            )
+
+        @callback
+        def again(_: datetime) -> None:
+            self._stop_retry = None
+            self.async_soon()
+
+        self._stop_retry = async_call_later(self._hass, delay, again)
+
+    async def _async_sync(self, name: str) -> str | None:
+        """Copy what is missing and tidy up; return what did not work."""
+        await self._async_usable(name)
+        there = await self._async_work(lambda: storage.listing(name))
+        store = self._manager.store
+        copies = self._copies(name)
+        made = await self._manager.automatic.async_made_here()
+        local = await self._manager.async_executor(store.encrypted_files)
+        problems: list[str] = []
+        # The latest first: it is the one that is needed most.
+        for backup_id in sorted(local, key=lambda b: b.split("-", 1)[1], reverse=True):
+            copy = copies.get(backup_id)
+            file = store.path(backup_id).name
+            if (
+                self._is_copied(copy, local[backup_id])
+                and there.get(file) == local[backup_id][1]
+            ):
+                continue
+            try:
+                data = await self._manager.async_executor(store.read, backup_id)
+            except BackupFileError:
+                # Deleted just now.
+                continue
+            except OSError as err:
+                problems.append(f"{file}: {storage.reason(err)}")
+                continue
+            if kind_of(data) is None:
+                # Its name says otherwise, but this is what counts.
+                problems.append(
+                    tr("{file} is not encrypted and is not copied.", file=file)
+                )
+                continue
+            known = copy["sha256"] if copy else None
+
+            def work(
+                file: str = file, data: bytes = data, known: str | None = known
+            ) -> str:
+                return storage.write(name, file, data, known)
+
+            try:
+                digest = await self._async_work(work)
+            except StorageConflictError as err:
+                problems.append(str(err))
+                continue
+            # The gateway it belongs to, for tidying up. None if it is not automatic.
+            # One that was brought back is only known from the copy.
+            known_made = copy["made"] if copy else None
+            copies[backup_id] = {
+                "sha256": digest,
+                "file": list(local[backup_id]),
+                "made": list(made[backup_id]) if backup_id in made else known_made,
+            }
+            there[file] = len(data)
+            await self._store.async_save(self._data)
+        await self._async_tidy_up(name, there, problems)
+        return "\n".join(problems) or None
+
+    async def _async_tidy_up(
+        self, name: str, there: dict[str, int], problems: list[str]
+    ) -> None:
+        """Remove old automatic backups from the storage, by the same rules as here.
+
+        Only what was copied from here, and what is not here any more: the backups
+        here were tidied up already, with all exceptions.
+        """
+        store = self._manager.store
+        copies = self._copies(name)
+        # Not the list from before copying: one may have been brought back since.
+        local = await self._manager.async_executor(store.encrypted_files)
+        groups: dict[tuple[str, bool], dict[str, datetime]] = {}
+        for backup_id, copy in list(copies.items()):
+            if store.path(backup_id).name not in there:
+                if backup_id not in local:
+                    # Somebody removed it there.
+                    del copies[backup_id]
+            elif copy["made"] and AUTOMATIC in backup_id:
+                entry_id, partial = copy["made"]
+                groups.setdefault((entry_id, partial), {})[backup_id] = made_at(
+                    backup_id
+                )
+        now = dt_util.now().replace(tzinfo=None)
+        last, months = await self._manager.automatic.async_keep()
+        for group in groups.values():
+            for backup_id in expendable(group, now, last, months):
+                if backup_id in local:
+                    continue
+                file, digest = store.path(backup_id).name, copies[backup_id]["sha256"]
+
+                def work(file: str = file, digest: str = digest) -> None:
+                    storage.remove(name, file, digest)
+
+                try:
+                    await self._async_work(work)
+                except StorageConflictError as err:
+                    # Not ours any more: do not touch it again.
+                    problems.append(str(err))
+                else:
+                    _LOGGER.info("Old copy on the network storage removed: %s", file)
+                del copies[backup_id]
+        await self._store.async_save(self._data)

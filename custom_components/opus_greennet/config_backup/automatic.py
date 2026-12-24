@@ -349,6 +349,26 @@ class AutomaticBackup:
                 known["backup_id"] = None
             await self._store.async_save(data)
 
+    async def async_made_here(self) -> dict[str, tuple[str, bool]]:
+        """Return the gateway of each automatic backup, and whether it lacks something.
+
+        For the copies: they are tidied up apart, see ``copies``.
+        """
+        gateways = (await self._async_load())["gateways"]
+        return {
+            backup_id: (
+                entry_id,
+                backup_id in {*known.get("incomplete", []), *known.get("gaps", [])},
+            )
+            for entry_id, known in gateways.items()
+            for backup_id in known["made"]
+        }
+
+    async def async_keep(self) -> tuple[int, int]:
+        """Return how many automatic backups stay, and for how many months."""
+        data = await self._async_load()
+        return data["keep_last"], data["keep_months"]
+
     # -- the night -------------------------------------------------------------
 
     def _entries(self) -> list[str]:

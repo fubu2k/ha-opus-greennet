@@ -183,11 +183,70 @@ it looks the same.
 
 It was tested with the simulated gateway only, not on real hardware.
 
+## Copy on a network storage
+
+The page can copy every encrypted backup to a network storage that is set up in Home
+Assistant. It is off until you choose a storage.
+
+1. In Home Assistant, open **Settings > System > Storage**, add the network storage and
+   choose **Share** as its usage.
+2. On the backup page, press **Choose storage** and pick it from the list.
+
+The page only gets the names of the storages. Address, user and password stay with Home
+Assistant. A storage with the usage **Backup** cannot be reached by an integration, and
+one with the usage **Media** can be browsed by every user, so neither can be chosen. This
+needs Home Assistant OS; without its Supervisor the card says that it is not available.
+
+**What is copied.** Encrypted backups only, those already there included. Backups of Home
+Assistant are encrypted once a password for backups is set, see
+[below](#the-password-for-gateway-backups). Older plain ones stay readable here and are
+never copied. The copies are in the folder `opus_greennet_backups` on the storage.
+
+**Every copy is checked.** It is written under another name, read back and compared by its
+SHA-256 checksum. Only then does it get its real name.
+
+**If the storage is off,** the backup in Home Assistant is made and counts all the same.
+The copy is made up for after 5 minutes, then after 30, then every hour. A notification
+gives the reason, once per reason. Home Assistant keeps an empty local folder for a
+storage that is not connected. The page notices that and writes nothing there.
+
+**Tidying up.** Old automatic backups go from the storage by the same numbers as here.
+Only files the page has copied itself and that still have the same checksum are ever
+replaced or removed. Backups made by hand and those from before writing stay there until
+you delete them there. Deleting a backup on the page leaves its copy.
+
+**Bring back from there** lists the backups that are only on the storage and copies one
+back under its old name. It works on a fresh installation as well: set up the storage,
+choose it, bring the backup back and open it with the password it was made with. A copy
+that was changed on the storage since is refused, as long as Home Assistant still has its
+note of the checksum.
+
+Known limits:
+
+- A copy that is only on the storage keeps its old password when you change the password.
+- Whoever can write to the storage can delete the copies, or give an old backup the name
+  of a newer one. If the date in the name is off by more than a day, the page says so when
+  you open the backup. They cannot read a backup or make one that passes as yours.
+- The file names show when a backup was made and the firmware of the gateway.
+- Copying was tested with a made-up storage only, not with a real NAS.
+
+**Network.** The connection goes from Home Assistant to the NAS, never the other way. If
+both are in the same network, no rule is needed. Else allow exactly one:
+
+| Storage | From | To | Port |
+|---|---|---|---|
+| Samba/Windows (SMB, recommended) | Home Assistant only | NAS only | TCP 445 |
+| NFS version 4 | Home Assistant only | NAS only | TCP 2049 |
+
+Replies need the usual rule for established and related connections. Give the NAS a user
+of its own that can write to this one share and to nothing else. NFS has no password
+here; allow only the address of Home Assistant in the export.
+
 ## What changed between two backups
 
 **What changed** above the list of backups compares two of them, once there are two of
 the same kind. It only reads the two files. The older one always counts as the state
-before, in whichever order you pick them. Gateway backups need their password, or both
+before, in whichever order you pick them. Encrypted backups need their password, or both
 passwords if they differ. The page clears the fields as soon as you start comparing.
 
 For gateway backups it shows per device, with name and room, what is new, removed or
@@ -254,6 +313,9 @@ Only files up to 10 MiB with up to 2000 devices are read. A file with a document
 entities is refused before it is parsed, as the ConfigTool writes none.
 
 ## Restoring the Home Assistant backup
+
+An encrypted backup asks for its password when you open it; writing after the check does
+not ask again.
 
 **Check** counts what would change and lists what the automations,
 scripts, scenes and dashboards to be written will run, including embedded web
@@ -323,7 +385,8 @@ restored in test installations with the simulated gateway only. The largest one 
 devices, 60 automations and 29 helpers, also with Home Assistant killed at several
 steps and the restore repeated. Neither has been tested with a real gateway.
 
-An uploaded backup keeps the date in its file name (`opus-gateway-<date>-…`). If you
+An encrypted backup that you upload keeps the date in its file name
+(`opus-gateway-<date>-…` or `opus-ha-<date>-…`). If you
 renamed the file, the page shows it as uploaded and does not count it as the last
 backup.
 
@@ -640,10 +703,12 @@ Assistant backup includes them. After a deleted gateway was added again, the pag
 is back with all backups. A backup larger than 64 MiB is refused instead of stored,
 because it could not be opened again.
 
-- `ha-*.json` is not encrypted. It holds automations and dashboards as they
+- `ha-*-sealed.ohap` is a Home Assistant backup made after a password was set. It is
+  encrypted and signed like a gateway backup, also the state saved before a restore.
+- `ha-*.json` is a Home Assistant backup from before that and is not encrypted. It holds automations and dashboards as they
   are, including anything secret written into them. It also holds the gateway ID,
   which is the factory password of the gateway: keep the file as safe as a password.
-  The state saved before a restore is such a file too. If the restore is interrupted,
+  Without a password the state saved before a restore is such a file too. If the restore is interrupted,
   it holds all automations, helpers and dashboards, not only those of OPUS devices.
 - `gateway-*.ogwp` holds device keys and is encrypted, see below.
 
@@ -651,6 +716,7 @@ because it could not be opened again.
 
 You set one password, once, with at least 12 characters. After that a gateway
 backup needs no password; you type it to open a backup or to write one back.
+From then on new backups of Home Assistant are encrypted the same way.
 
 - Home Assistant makes a key pair. The public key, which can only encrypt, is
   stored as it is. The private key is stored locked with your password. The
@@ -690,6 +756,6 @@ HKDF-SHA256 and AES-256-GCM for the backup; Ed25519 for the signature; scrypt
 (64 MiB) and AES-256-GCM for the lock of the private key. Any change to a file is noticed when it is opened.
 
 Without HTTPS the password crosses the network unencrypted between browser and
-Home Assistant; the page says so. No additional ports or firewall rules are
-needed: the browser talks to Home Assistant, and Home Assistant uses its existing
+Home Assistant; the page says so. Without a copy on a network storage no additional
+ports or firewall rules are needed: the browser talks to Home Assistant, and Home Assistant uses its existing
 connection to the gateway.

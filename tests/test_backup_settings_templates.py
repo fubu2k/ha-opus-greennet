@@ -53,7 +53,7 @@ from tests.test_backup_settings_copy import (
     _write,
     setup,
 )
-from tests.test_config_backup import MINIMAL, _finish, _writes, admin
+from tests.test_config_backup import MINIMAL, PASSWORD, _finish, _writes, admin
 
 __all__ = ["admin", "login", "manager", "setup"]
 
@@ -336,11 +336,26 @@ def test_only_real_templates_come_from_a_backup(change: dict[str, Any]) -> None:
 
 
 async def _restore(
-    jobs: BackupManager, user: User, backup_id: str, *, overwrite: bool = False
+    jobs: BackupManager,
+    user: User,
+    backup_id: str,
+    *,
+    overwrite: bool = False,
+    password: str | None = PASSWORD,
 ) -> dict[str, Any]:
-    check = jobs.async_restore(user, backup_id, apply=False, overwrite=overwrite)
+    """Restore a backup. One of Home Assistant is encrypted once a password is set."""
+    check = jobs.async_restore(
+        user, backup_id, apply=False, overwrite=overwrite, password=password
+    )
     await _result(jobs)
-    jobs.async_restore(user, backup_id, apply=True, overwrite=overwrite, check_id=check)
+    jobs.async_restore(
+        user,
+        backup_id,
+        apply=True,
+        overwrite=overwrite,
+        check_id=check,
+        password=password,
+    )
     return await _result(jobs)
 
 
@@ -355,15 +370,15 @@ async def test_templates_are_in_the_home_assistant_backup(
     key = await _saved(setup, "timer", "ledColor")
     jobs.async_create(admin, everything=False)
     backup_id = (await _result(jobs))["backup_id"]
-    contents = (await jobs.async_show(backup_id))["contents"]
+    contents = (await jobs.async_show(backup_id, PASSWORD))["contents"]
     assert contents["Templates for settings"] == ["Steckdose Standard"]
     gateway.requests.clear()
 
-    jobs.async_compare(admin, backup_id)
+    jobs.async_compare(admin, backup_id, PASSWORD)
     assert (await _result(jobs))["sections"] == {}
     original = await jobs.templates.async_get(key)
     await jobs.async_template_delete(key)
-    jobs.async_compare(admin, backup_id)
+    jobs.async_compare(admin, backup_id, PASSWORD)
     assert (await _result(jobs))["sections"] == {
         "Templates for settings": ["- Steckdose Standard"]
     }
@@ -374,7 +389,9 @@ async def test_templates_are_in_the_home_assistant_backup(
     assert (await _shown(jobs))[0]["id"] == key
 
     # An undo deletes nothing and says so.
-    check = jobs.async_restore(admin, result["undo_id"], apply=False, overwrite=True)
+    check = jobs.async_restore(
+        admin, result["undo_id"], apply=False, overwrite=True, password=PASSWORD
+    )
     undo = await _result(jobs)
     assert check and undo["stays"] == ["Steckdose Standard"] and not undo["counts"]
 
@@ -383,7 +400,9 @@ async def test_templates_are_in_the_home_assistant_backup(
     assert (await jobs.templates.async_get(key))["name"] == "Neu"
     jobs.async_create(admin, everything=False)
     later = (await _result(jobs))["backup_id"]
-    history = await async_history(jobs, (Choice(backup_id, None), Choice(later, None)))
+    history = await async_history(
+        jobs, (Choice(backup_id, PASSWORD), Choice(later, PASSWORD))
+    )
     text = json.dumps(history, ensure_ascii=False)
     assert "Templates for settings" in text and '"600.0 s"' in text
     assert '"900 s"' in text and '"LED colour"' in text
@@ -404,13 +423,17 @@ async def test_a_backup_from_before_there_were_templates(
     """It says nothing about them, so nothing counts as new or gone."""
     jobs, _ = setup
     jobs.async_create(admin, everything=False)
-    backup = json.loads(jobs.store.read((await _result(jobs))["backup_id"]))
+    backup = parse_ha_backup(
+        jobs.store.read((await _result(jobs))["backup_id"]), PASSWORD
+    )
     del backup["setting_templates"]
     backup_id = await jobs.async_import(json.dumps(backup).encode())
     await _saved(setup, "timer")
     jobs.async_compare(admin, backup_id)
     assert (await _result(jobs))["sections"] == {}
-    assert (await _restore(jobs, admin, backup_id, overwrite=True))["counts"] == {}
+    assert (await _restore(jobs, admin, backup_id, overwrite=True, password=None))[
+        "counts"
+    ] == {}
     assert len(await _shown(jobs)) == 1
 
 
@@ -432,13 +455,22 @@ async def test_unread_templates_are_no_deleted_ones(
         return await load(store)
 
     with patch.object(Store, "async_load", fail):
-        jobs.async_compare(admin, backup_id)
+        jobs.async_compare(admin, backup_id, PASSWORD)
         assert (await _result(jobs))["sections"] == {}
         jobs.async_create(admin, everything=False)
         assert "cannot be read" in (await _result(jobs))["warnings"][0]
-        check = jobs.async_restore(admin, backup_id, apply=False, overwrite=True)
+        check = jobs.async_restore(
+            admin, backup_id, apply=False, overwrite=True, password=PASSWORD
+        )
         assert "cannot be read" in (await _result(jobs))["errors"][0]
-        jobs.async_restore(admin, backup_id, apply=True, overwrite=True, check_id=check)
+        jobs.async_restore(
+            admin,
+            backup_id,
+            apply=True,
+            overwrite=True,
+            check_id=check,
+            password=PASSWORD,
+        )
         # Without the state before there would be no way back.
         errors = (await _result(jobs))["errors"]
     assert any("Steckdose Standard" in line for line in errors)

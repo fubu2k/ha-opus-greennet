@@ -58,6 +58,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Copy settings** from one actuator to others of the same type, or keep them as a
   template such as "Socket standard" and use it later. Old and new values are shown
   first.
+- **A copy on your NAS.** Every encrypted backup can also go to a
+  [network storage of Home Assistant](docs/backup-page.md#copy-on-a-network-storage).
 - **Undo for all of this.** The page saves the present state before it writes anything.
 - **Rooms as areas.** The rooms stored on the gateway can be
   [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
