@@ -102,7 +102,8 @@ are refused. What you change during the day is backed up the night after.
 reach is not removed: the gateway still lists it with its older values. If the last
 backup holds newer ones, the older ones do not count either. A change on such an actuator
 is noticed once the gateway has read it again. The gateway gives no time for links and
-the repeater mode, so the time of the settings is used for them. If it is not known
+the repeater mode, so the time of the settings is used for them. Devices the gateway only
+found, but nobody has taken over, do not count either. If it is not known
 which value is newer, the page rather makes one backup too many.
 
 An automatic backup holds what the gateway had stored, and no heating calendars. So also
@@ -119,7 +120,9 @@ gateway card shows the last look with its result and when the next one is due.
 **Tidying up.** The last 10 automatic backups stay, and the latest one of each month back
 to six months ago. Both numbers are adjustable, and the page names what would be deleted
 before you save them. Old ones are deleted only after a new backup was stored
-completely. Incomplete backups are counted apart, so they never replace a complete one.
+completely. Incomplete backups are counted apart, so they never replace a complete one. The same goes
+for a backup made while the gateway did not list some values it had before. Another one
+follows once it lists them again.
 Each deletion is in the log of the backup and in the log of Home Assistant. Backups
 you made or uploaded, those from before writing and those with something still open are
 never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After

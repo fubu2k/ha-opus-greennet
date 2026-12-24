@@ -170,7 +170,8 @@ def test_what_changes_by_itself_is_none(
     first = fingerprint(_backup(now), {})
     assert not merge(before, first)
     # A gap is no change either once it is filled again.
-    assert not merge(first, fingerprint(_backup(_actuator(time=NEXT_NIGHT)), {}))
+    again = merge(first, fingerprint(_backup(_actuator(time=NEXT_NIGHT)), {}))
+    assert not any(again.as_dict().values())
 
 
 def test_new_and_removed_devices_and_another_firmware() -> None:
@@ -201,7 +202,9 @@ def test_an_entry_without_a_valid_id_can_be_the_missing_device() -> None:
         _backup(one, errors=[{"path": "/devices", "error": "1 entry"}]), {}
     )
     assert not merge(before, odd)
-    assert not merge(odd, fingerprint(_backup(one, two), {}))
+    # But a backup made meanwhile lacks it.
+    again = merge(odd, fingerprint(_backup(one, two), {}))
+    assert again.filled and not again.new
     assert merge(odd, fingerprint(_backup(one), {})).removed == ["Light 2"]
 
 
@@ -226,11 +229,85 @@ def test_a_silent_device_with_older_values_is_no_change() -> None:
     silent = fingerprint(_backup(old), {})
     assert not merge(before, silent)
     # Read again the night after: the same as in the backup, so still nothing.
-    assert not merge(silent, fingerprint(_backup(_actuator(time=NEXT_NIGHT)), {}))
+    assert not merge(before, fingerprint(_backup(_actuator(time=NEXT_NIGHT)), {}))
     # But what was changed since then counts, also links, which have no time.
     changed = _actuator(time=NEXT_NIGHT)
     _links(changed, [])
     assert merge(silent, fingerprint(_backup(changed), {})).changed == ["Light 1"]
+
+
+def test_links_after_a_thorough_backup_are_compared_by_the_same_clock() -> None:
+    """They come with a time by radio, but without one from the gateway."""
+    device = _actuator(time=LAST_NIGHT)
+    link_time = {"lastUpdateTime": "2026-12-23T04:20:00.000+0100"}
+    thorough = _backup(
+        device,
+        created="2026-12-23T03:30:00+00:00",
+        radio_reads={
+            FIRST: {
+                "configuration": {"configuration": device["configuration"]},
+                "linkTables": {"linkTables": device["linkTables"] | link_time},
+                "repeaterState": {"repeaterState": "off"},
+            }
+        },
+    )
+    before = fingerprint(thorough, {})
+    assert not merge(before, fingerprint(_backup(device), {}))
+    for change in ({"linkTables": {"inbound": []}}, {"repeaterState": "level_1"}):
+        now = fingerprint(_backup(device | change), {})
+        assert merge(before, now).changed == ["Light 1"], change
+
+
+def test_links_read_without_the_settings_keep_their_own_time() -> None:
+    """The settings are old then, but the links are not."""
+    stored = _actuator(time=LAST_NIGHT)
+    links = {"inbound": [], "outbound": []}
+    before = fingerprint(
+        _backup(stored, radio_reads={FIRST: {"linkTables": {"linkTables": links}}}), {}
+    )
+    assert not merge(before, fingerprint(_backup(stored), {}))
+    now = _actuator(time="2026-12-25T04:10:00.000+0100") | {"repeaterState": "off"}
+    later_on = fingerprint(_backup(now, created="2026-12-25T04:30:00+00:00"), {})
+    assert merge(before, later_on).changed == ["Light 1"]
+
+
+def test_the_same_values_with_an_older_time_are_no_gap() -> None:
+    """A backup made now holds everything."""
+    before = fingerprint(_backup(_actuator()), {})
+    now = fingerprint(_backup(_actuator(time=LAST_NIGHT)), {})
+    assert not merge(before, now)
+    assert now["devices"][FIRST]["carried"] == []
+    different = _actuator(time=LAST_NIGHT)
+    _set(different, "timer", 1)
+    now = fingerprint(_backup(different), {})
+    assert not merge(before, now)
+    assert now["devices"][FIRST]["carried"] == ["settings"]
+
+
+def test_what_an_earlier_version_saved_can_be_compared() -> None:
+    """Without the notes on what was carried over and what was only found."""
+    one, two = _actuator(), _actuator(SECOND)
+    before = fingerprint(_backup(one, two), {})
+    for device in before["devices"].values():
+        del device["carried"], device["found"]
+    now = fingerprint(
+        _backup(one, errors=[{"path": "/devices", "error": "1 entry"}]), {}
+    )
+    for _ in range(2):
+        assert not merge(before, now)
+
+
+def test_a_device_that_was_only_found_does_not_count() -> None:
+    """Not when it comes, not when it goes, but once it is taken over."""
+    one, found = _actuator(), _actuator(SECOND, operable=False)
+    assert _found(_backup(one), _backup(one, found)) == {}
+    first = fingerprint(_backup(one, found), {})
+    merge(None, first)
+    assert not merge(first, fingerprint(_backup(one), {}))
+    taken = fingerprint(_backup(one, _actuator(SECOND)), {})
+    assert merge(first, taken).new == ["Light 2"]
+    # One that is in use does not leave because of this mark.
+    assert not merge(taken, fingerprint(_backup(one, found), {}))
 
 
 def test_a_gateway_clock_that_was_wrong_once() -> None:
@@ -605,6 +682,47 @@ async def test_what_only_a_lost_backup_held_is_saved_again(
     assert (await _night(ready))["outcome"] == "saved"
     gateway.devices[0]["configuration"] = settings
     assert (await _night(ready))["changed"] == ["Light 1"]
+
+
+@pytest.mark.parametrize("only_one_value", [False, True])
+async def test_a_backup_with_a_gap_is_followed_by_one_without(
+    gateway: FakeGateway, ready: BackupManager, only_one_value: bool
+) -> None:
+    """And the earlier one, which holds the missing settings, stays until then."""
+    await ready.automatic.async_set(True, at="05:30", keep_last=1, keep_months=0)
+    info = await ready.automatic.async_info()
+    first = info["last"]["results"][0]["backup_id"]
+    whole = copy.deepcopy(gateway.devices[0])
+    if only_one_value:
+        _set(gateway.devices[0], "timer", None)
+    else:
+        del gateway.devices[0]["configuration"]
+    assert (await _night(ready))["outcome"] == "unchanged"
+    gateway.devices[1]["location"] = "Bath"
+    assert (await _night(ready))["changed"] == ["Light 2"]
+    assert ready.store.exists(first)
+    assert (await _night(ready))["outcome"] == "unchanged"
+
+    gateway.devices[0] = whole
+    result = await _night(ready)
+    assert (result["outcome"], result["changed"]) == ("saved", [])
+    assert "the last one was incomplete" in ready.job["lines"][0]
+    assert not ready.store.exists(first)
+    assert (await _night(ready))["outcome"] == "unchanged"
+
+
+async def test_no_notice_for_a_gateway_that_is_gone(
+    hass: HomeAssistant, gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """Without it there is no page to switch this off."""
+    gateway.status["/devices/states"] = 500
+    await ready.automatic.async_set(True, **KEEP)
+    await ready.automatic._async_night(None, 1)
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, automatic.ISSUE_FAILED)
+    await hass.config_entries.async_remove(ready.gateways()[0]["entry_id"])
+    await ready.automatic._async_night(None, 1)
+    assert not issues.async_get_issue(DOMAIN, automatic.ISSUE_FAILED)
 
 
 async def test_half_an_emoji_in_a_name_harms_nothing(

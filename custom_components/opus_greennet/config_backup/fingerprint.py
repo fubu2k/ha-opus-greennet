@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Any
 
 from .errors import sendable
-from .gateway_engine import Places, as_object, as_objects, firmware
+from .gateway_engine import Places, as_object, as_objects, device_id, firmware
 from .gateway_history import DeviceState, created_at, device_states, link_identity
 from .saved_device import READ_ONLY_PARAMETERS, SIDES, link_parameters
 
@@ -39,10 +39,12 @@ class Changes:
     changed: list[str] = field(default_factory=list)
     # The firmware before and now, if it is another one.
     firmware: list[str] = field(default_factory=list)
+    # The gateway has something again that the last backup lacks.
+    filled: bool = False
 
     def __bool__(self) -> bool:
-        """Return whether anything is different."""
-        return bool(self.new or self.removed or self.changed or self.firmware)
+        """Return whether there is anything to back up."""
+        return self.filled or any(self.as_dict().values())
 
     def as_dict(self) -> dict[str, list[str]]:
         """Return what the page shows."""
@@ -86,22 +88,26 @@ def _links(links: list[dict[str, Any]]) -> str:
 def _times(state: DeviceState, created: datetime | None) -> dict[str, str]:
     """Return how old each part is, as far as the gateway tells.
 
-    For links and the repeater mode it often does not. It reads them together with
-    the settings, so their time is the best hint. Nothing is newer than the backup:
+    For links and the repeater mode it only does so when asked by radio. It reads them
+    together with the settings, so their time is used for all, to compare the times of
+    two backups by the same clock. Nothing is newer than the backup:
     with a gateway clock that was wrong once, all later values would look old.
     """
     settings = state.origin.get("settings")
     hint = settings.time if settings else None
     times = {}
     for part, origin in state.origin.items():
-        time = origin.time or (created if origin.read else hint)
+        time = origin.time or (created if origin.read else None)
+        if hint and not (origin.read and settings and not settings.read):
+            # Else the device answered this, but not for its settings.
+            time = hint
         if time is not None:
             times[part] = (min(time, created) if created else time).isoformat()
     return times
 
 
 def _device(
-    state: DeviceState, places: Places, created: datetime | None
+    state: DeviceState, places: Places, created: datetime | None, found: bool
 ) -> dict[str, Any]:
     parts: dict[str, dict[str, str]] = {
         OWN: {
@@ -128,12 +134,21 @@ def _device(
         "times": _times(state, created),
         # Listed without a usable value, which is not the same as gone.
         "unread": sorted(state.unread),
+        # What the backup itself lacks and is only known from before, see ``merge``.
+        "carried": [],
+        # The gateway only received it, nobody has taken it over.
+        "found": found,
     }
 
 
 def fingerprint(backup: Mapping[str, Any], places: Places) -> Fingerprint:
     """Return what tells this state of a gateway from another one."""
     created = created_at(backup)
+    found = {
+        device_id(device)
+        for device in as_objects(backup.get("devices"))
+        if device.get("operable") is False
+    }
     return {
         "firmware": firmware(backup),
         # Entries without a valid ID: a device that is missing can be one of them.
@@ -142,7 +157,7 @@ def fingerprint(backup: Mapping[str, Any], places: Places) -> Fingerprint:
             for error in as_objects(backup.get("errors"))
         ),
         "devices": {
-            key: _device(state, places, created)
+            key: _device(state, places, created, key in found)
             for key, state in device_states(backup).items()
         },
     }
@@ -156,23 +171,37 @@ def _is_older(before: Mapping[str, Any], now: Mapping[str, Any], part: str) -> b
     return datetime.fromisoformat(other) < datetime.fromisoformat(one)
 
 
-def _merge_device(before: dict[str, Any], now: dict[str, Any]) -> bool:
-    """Fill ``now`` with what is only known from before; return whether it differs."""
+def _merge_device(before: dict[str, Any], now: dict[str, Any]) -> tuple[bool, bool]:
+    """Fill ``now`` with what is only known from before.
+
+    Return whether it differs, and whether it has what the last backup lacks.
+    """
     differs = False
     parts = now["parts"]
+    carried = set(now["carried"])
     for part, old in before["parts"].items():
         if part not in parts or (part != OWN and _is_older(before, now, part)):
             # Not readable at the moment, or an older state than the saved one.
+            if parts.get(part) != old:
+                carried.add(part)
             parts[part] = old
             if time := before["times"].get(part):
                 now["times"][part] = time
         elif part == "settings":
             for key in now["unread"]:
-                if key in old:
-                    parts[part].setdefault(key, old[key])
+                if key in old and key not in parts[part]:
+                    parts[part][key] = old[key]
+                    carried.add(f"{part} {key}")
     for part, values in parts.items():
         differs = differs or values != before["parts"].get(part)
-    return differs
+    now["carried"] = sorted(carried)
+    # With all settings missing, so is each of them.
+    whole = {name for name in carried if " " not in name}
+    filled = any(
+        name not in carried and name.partition(" ")[0] not in whole
+        for name in before.get("carried", [])
+    )
+    return differs, filled
 
 
 def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
@@ -180,16 +209,28 @@ def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
 
     What the gateway does not deliver at the moment, or only an older state of, is
     taken over from ``before`` into ``now``. It then counts as a change once the
-    gateway has read it again, and not twice.
+    gateway has read it again, and not twice. As a backup made now lacks it, it is
+    noted as ``carried``.
+
+    Devices the gateway only found come and go. They are left out until they are taken
+    over.
     """
     changes = Changes()
+    saved = before["devices"] if before else {}
+    for key in [
+        k for k, d in now["devices"].items() if d.get("found") and k not in saved
+    ]:
+        del now["devices"][key]
     if before is None:
         return changes
-    devices, saved = now["devices"], before["devices"]
+    devices = now["devices"]
     for key, device in devices.items():
         if (old := saved.get(key)) is None:
             changes.new.append(device["name"])
-        elif _merge_device(old, device):
+            continue
+        differs, filled = _merge_device(old, device)
+        changes.filled |= filled
+        if differs:
             changes.changed.append(device["name"])
     for key, old in saved.items():
         if key in devices:
@@ -197,7 +238,7 @@ def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
         if now["complete"]:
             changes.removed.append(old["name"])
         else:
-            devices[key] = old
+            devices[key] = {**old, "carried": sorted(old["parts"])}
     if now["firmware"] is None:
         now["firmware"] = before["firmware"]
     elif before["firmware"] not in (None, now["firmware"]):
