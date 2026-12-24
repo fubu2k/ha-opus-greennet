@@ -930,6 +930,128 @@ async def test_a_dimmer_set_by_hand_during_an_outage_is_left_alone(
     assert not _issues(hass)
 
 
+async def test_a_dimmer_set_by_hand_in_a_short_outage_is_left_alone(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The outage begins and ends within the pause before the next attempt."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.lost = {1}
+
+    def by_hand() -> None:
+        actuators.level[DIMMER, 0] = 80
+
+    async def outage(number: int) -> None:
+        if number == 1:
+            hass.loop.call_later(0.3, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.35, by_hand)
+            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 5.0)):
+        result = await _finder(entry).async_find(Output(DIMMER, 0))
+    assert result is FindResult.CHANGED
+    assert actuators.commands == ["0", "37"]
+    assert actuators.level[DIMMER, 0] == 80
+
+
+async def test_a_dimmer_that_still_fades_is_not_taken_for_a_change(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """After an outage it reports a brightness on its way: ask once more."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.reports_commands = False
+    actuators.lost = {1}
+
+    def fade(level: int) -> None:
+        actuators.level[DIMMER, 0] = level
+
+    async def outage(number: int) -> None:
+        if number == 1:
+            hass.loop.call_later(0.3, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.35, fade, 20)
+            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.45, fade, 30)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 5.0)):
+        result = await _finder(entry).async_find(Output(DIMMER, 0))
+    assert result is not FindResult.CHANGED
+    assert actuators.level[DIMMER, 0] == 37
+    assert not _issues(hass)
+
+
+async def test_a_command_that_never_got_the_radio_is_no_attempt(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """Another device's request hangs in the radio slot for a while."""
+    coordinator = entry.runtime_data.coordinator
+    queue = coordinator._radio_queue
+    tasks: list[asyncio.Task[None]] = []
+
+    async def occupy() -> None:
+        await queue.acquire()
+        await asyncio.sleep(0.5)
+        queue.release()
+
+    async def busy(number: int) -> None:
+        if number == 0:
+            tasks.append(asyncio.create_task(occupy()))
+
+    actuators.on_command = busy
+    with (
+        patch.object(find_actuator, "REQUEST_SECONDS", 0.1),
+        patch.object(find_actuator, "RESTORE_DELAYS", (0.0,)),
+        patch.object(find_actuator, "OUTAGE_SECONDS", 5.0),
+    ):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    await tasks[0]
+    assert result is not FindResult.NOT_RESTORED
+    assert actuators.level[SWITCH, 0] is True
+
+
+async def test_a_retry_pause_lets_no_settings_read_start(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """One connection failed, the gateway is there: the read keeps waiting."""
+    coordinator = entry.runtime_data.coordinator
+    put = coordinator.client.async_put
+    order: list[str] = []
+    tasks: list[asyncio.Task[Any]] = []
+    failed = False
+
+    async def flaky(path: str, body: Any, **kwargs: Any) -> Any:
+        nonlocal failed
+        if actuators.commands and not failed:
+            failed = True
+            tasks.append(
+                asyncio.create_task(coordinator.async_get_device_configuration(DIMMER))
+            )
+            await asyncio.sleep(0)
+            error = OpusConnectionError("reset")
+            error.not_sent = True
+            raise error
+        return await put(path, body, **kwargs)
+
+    simulate = gateway.on_request
+
+    async def record(method: str, path: str, body: Any) -> None:
+        if path.endswith("/configuration"):
+            order.append("read")
+        elif method == "PUT" and "query" not in str(body):
+            order.append(body["state"]["functions"][-1]["value"])
+        await simulate(method, path, body)
+
+    gateway.on_request = record
+    with (
+        patch.object(coordinator.client, "async_put", flaky),
+        patch.object(find_actuator, "OUTAGE_SECONDS", 5.0),
+        patch.object(find_actuator, "OUTAGE_RETRY_SECONDS", 0.2),
+    ):
+        await _finder(entry).async_find(Output(SWITCH, 0))
+    await asyncio.wait_for(asyncio.gather(*tasks), 5)
+    assert order == ["off", "on", "read"]
+
+
 async def test_a_dimmer_still_off_after_an_outage_is_restored(
     hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
 ) -> None:

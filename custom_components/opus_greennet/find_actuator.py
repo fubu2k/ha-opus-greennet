@@ -497,6 +497,8 @@ class ActuatorFinder:
         offline = False
         # Stays set: what happens after the confirmation is not ours to undo.
         reported = False
+        # Nobody saw the actuator during an outage: a dimmer is asked after it.
+        unseen = False
 
         def confirmed() -> bool:
             nonlocal reported
@@ -526,8 +528,9 @@ class ActuatorFinder:
 
         @callback
         def _on_change() -> None:
-            nonlocal offline
-            offline = offline or not self._coordinator.available
+            nonlocal offline, unseen
+            if not self._coordinator.available:
+                offline = unseen = True
             confirmed()
 
         def gateway_or_closing() -> bool:
@@ -539,20 +542,35 @@ class ActuatorFinder:
             return max(0.0, outage_ends_at - monotonic())
 
         async def attempt() -> bool:
-            """Send the command once; False if the gateway was not reached."""
+            """Send the command once; False if that was no attempt.
+
+            It is none if the command did not reach the gateway or never got
+            the radio.
+            """
             nonlocal offline
             self._coordinator.set_radio_hold(RadioHold.ALL_BUT_COMMANDS)
             offline = not self._coordinator.available
+            started = False
+
+            def needed() -> bool:
+                nonlocal started
+                if not still_needed():
+                    return False
+                # The wait for the radio is over; the request has its own limit.
+                started = True
+                scope.reschedule(self._hass.loop.time() + REQUEST_SECONDS)
+                return True
+
             try:
-                async with asyncio.timeout(REQUEST_SECONDS):
+                async with asyncio.timeout(REQUEST_SECONDS) as scope:
                     await self._coordinator.async_send_command(
-                        output.device_id, command, still_needed=still_needed
+                        output.device_id, command, still_needed=needed
                     )
             except HomeAssistantError as err:
                 # Otherwise the actuator may have received it.
                 return not _gateway_lost(err)
             except TimeoutError:
-                pass
+                return started
             return True
 
         disconnect = self._listen(output, _on_change)
@@ -571,16 +589,22 @@ class ActuatorFinder:
                         # Nothing can be sent: whoever waits for the radio
                         # learns it now.
                         self._coordinator.set_radio_hold(RadioHold.NONE)
+                        unseen = True
                         await self._async_wait_for(
                             output, gateway_or_closing, outage_time()
                         )
+                    if unseen and self._coordinator.available:
+                        unseen = False
                         if await self._async_changed_by_hand(output, before):
                             return FindResult.CHANGED
                         if confirmed():
                             return FindResult.FOUND
                     if await attempt() or self._closing.is_set() or not outage_time():
                         break
-                    self._coordinator.set_radio_hold(RadioHold.NONE)
+                    unseen = True
+                    # The outage may not be known yet. Short requests pass and
+                    # fail; a settings read would hold the radio if it is none.
+                    self._coordinator.set_radio_hold(RadioHold.LONG_REQUESTS)
                     await self._async_wait_for(
                         output,
                         self._closing.is_set,
@@ -613,11 +637,19 @@ class ActuatorFinder:
         ):
             return False
         self._coordinator.set_radio_hold(RadioHold.ALL_BUT_COMMANDS)
-        level = await self._async_read(output, urgent=True)
+        first = await self._async_read(output, urgent=True)
+        if isinstance(first, FindResult) or not first or _same_level(first, before):
+            return False
+        # A dimmer on its way to the restored brightness reports values in
+        # between: only a brightness that stays counts.
+        await self._async_wait_for(output, self._closing.is_set, REPORT_SECONDS)
+        if self._closing.is_set():
+            return False
+        second = await self._async_read(output, urgent=True)
         return (
-            not isinstance(level, FindResult)
-            and bool(level)
-            and not _same_level(level, before)
+            not isinstance(second, FindResult)
+            and _same_level(second, first)
+            and not _same_level(second, before)
         )
 
     async def _async_read(
