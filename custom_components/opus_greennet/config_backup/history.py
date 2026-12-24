@@ -207,7 +207,12 @@ async def _async_home_assistant(
             for choice in choices
         ]
         (older, old), (newer, new) = _in_order(choices, backups, map(created, backups))
-        items, notes = compare_ha_backups(old, new, _load_blueprint)
+        ids = hidden | ha_engine.gateway_ids(old) | ha_engine.gateway_ids(new)
+
+        def mask(text: str) -> str:
+            return mask_gateway_identifiers(text, *ids)
+
+        items, notes = compare_ha_backups(old, new, _load_blueprint, mask)
         result = {
             "kind": "ha",
             "older": older.backup_id,
@@ -215,8 +220,7 @@ async def _async_home_assistant(
             "notes": notes,
             "groups": [{"title": title, "items": i} for title, i in items.items()],
         }
-        ids = hidden | ha_engine.gateway_ids(old) | ha_engine.gateway_ids(new)
-        return _masked(result, lambda text: mask_gateway_identifiers(text, *ids))
+        return _masked(result, mask)
 
     return await manager.async_executor(compare)
 

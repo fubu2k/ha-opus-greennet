@@ -94,7 +94,8 @@ only says that they changed. What one of the backups was made without is not com
 and what only a backup of everything holds is not shown. In a backup of what uses OPUS
 devices, something can also be new or gone because it began or stopped using one. A
 dashboard or the options of a helper that only one of the backups could read do not
-count as changed; what a backup could not read is listed under **Good to know**.
+count as changed, nor do helpers, scripts and blueprints that a backup only finds
+through what it could not read. That is listed under **Good to know**.
 
 The ID of a gateway is never shown. A link to the gateway of a backup is called
 "this gateway". Of any other linked device that the backups do not know, unless it is a

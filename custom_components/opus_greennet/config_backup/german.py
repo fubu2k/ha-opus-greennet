@@ -104,6 +104,12 @@ GERMAN: dict[str, str] = {
     "this gateway": "dieses Gateway",
     "unknown device ({ending})": "unbekanntes Gerät ({ending})",
     "Older backup: {line}": "Ältere Sicherung: {line}",
+    "Address or options of {title} are only known to one of the backups.": (
+        "Adresse oder Optionen von {title} kennt nur eine der Sicherungen."
+    ),
+    "The list of {kind} blueprints cannot be read: {err}": (
+        "Die Liste der Blueprints für {kind} kann nicht gelesen werden: {err}"
+    ),
     "Newer backup: {line}": "Neuere Sicherung: {line}",
     "Heating calendar": "Heizkalender",
     "Repeater": "Repeater",
