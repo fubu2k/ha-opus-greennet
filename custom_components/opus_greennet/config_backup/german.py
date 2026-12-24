@@ -381,7 +381,6 @@ GERMAN: dict[str, str] = {
     "Emergency-sheet": "Notfallblatt",
     "Emergency sheet, backup of {date}": "Notfallblatt, Sicherung vom {date}",
     "Actuators by room": "Aktoren nach Raum",
-    "Repeater": "Repeater",
     "Emergency sheet for OPUS actuators": "Notfallblatt für OPUS-Aktoren",
     "Backup of": "Sicherung vom",
     "Gateway firmware": "Gateway-Firmware",
