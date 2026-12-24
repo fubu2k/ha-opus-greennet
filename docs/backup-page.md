@@ -31,6 +31,9 @@ administrator.
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
+  A linked device that neither the backup nor Home Assistant knows can be another
+  gateway, whose ID is its password. The page then shows only the last four characters,
+  unless it is a button or a sensor.
   A thorough one also asks every actuator by radio. What an actuator did not answer
   is asked again at the end, up to two times with half a minute in between, and
   listed as an error if that fails as well. If an actuator stays silent at the first
@@ -176,7 +179,9 @@ check names what differs. Entities and devices are the exception: their names,
 entity IDs, areas, labels and aliases are always set back. Their other settings,
 such as icon, device class, category, hidden or disabled, are set back only if the
 entity, device or gateway was added again since the backup. The same goes for the
-title and the options of the gateway.
+title and the options of the gateway, and for the travel times of blinds that were
+entered in Home Assistant. If the restore sets such times, it loads the gateway entry
+again at the end: its entities are unavailable for a moment.
 With it, these are set back as well: all settings of entities, devices and the
 gateway, helpers with their titles and options, blueprints, dashboards, floors,
 areas with their sensors, labels, categories and whether an automation is on or

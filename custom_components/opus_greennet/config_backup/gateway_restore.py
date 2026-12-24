@@ -201,7 +201,10 @@ def _clean_link(link: Link) -> Link | None:
 
 
 def merge_links(
-    current: Iterable[Any], saved: Iterable[Link], labels: Labels | None = None
+    current: Iterable[Any],
+    saved: Iterable[Link],
+    labels: Labels | None = None,
+    side: str = "inbound",
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Add saved links to the current ones, which stay as they are.
 
@@ -218,18 +221,18 @@ def merge_links(
         if (clean := _clean_link(link)) is None:
             manual[key] = tr(
                 "{deviceid} has unknown details, please link it by hand.",
-                deviceid=link_name(link, labels),
+                deviceid=link_name(link, labels, side),
             )
         elif same:
             manual[key] = tr(
                 "{describe_link} is already linked with other values, "
                 "please check by hand.",
-                describe_link=describe_link(clean, labels),
+                describe_link=describe_link(clean, labels, side),
             )
         else:
             merged.append(clean)
             changes[key] = tr(
-                "{describe_link}: add", describe_link=describe_link(clean, labels)
+                "{describe_link}: add", describe_link=describe_link(clean, labels, side)
             )
     return merged, changes, manual
 
@@ -239,6 +242,7 @@ def remove_links(
     added: Iterable[Link],
     before: Iterable[Link] = (),
     labels: Labels | None = None,
+    side: str = "inbound",
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Take links away that a restore has added; all others stay as they are.
 
@@ -255,7 +259,7 @@ def remove_links(
     manual: dict[str, str] = {}
     for link in added:
         key = link_key(link)
-        name = describe_link(link, labels)
+        name = describe_link(link, labels, side)
         if count[key] > 0 and key not in more:
             left.remove(next(m for m in left if link_key(m) == key))
             count[key] -= 1
@@ -289,7 +293,7 @@ def unexpected_links(now: DevicePlan, after: DevicePlan) -> list[str]:
         text = {
             link_key(link): str(link)
             if _link_identity(link) is None
-            else describe_link(link, now.labels)
+            else describe_link(link, now.labels, side)
             for link in (*before, *read)
         }
         sent_keys, read_keys = (Counter(map(link_key, t)) for t in (sent, read))
@@ -642,9 +646,9 @@ async def _plan_links(
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
         left, changes, manual = remove_links(
-            current[side], remove.get(side, []), before.get(side, []), plan.labels
+            current[side], remove.get(side, []), before.get(side, []), plan.labels, side
         )
-        links, added, unclear = merge_links(left, saved.links[side], plan.labels)
+        links, added, unclear = merge_links(left, saved.links[side], plan.labels, side)
         changes |= added
         manual |= unclear
         if (

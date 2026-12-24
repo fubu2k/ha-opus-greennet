@@ -24,7 +24,7 @@ from homeassistant.util.aiohttp import MockRequest
 from yarl import URL
 
 from ..const import CONF_FIND_EXCLUDED, DOMAIN
-from .ha_engine import HAError
+from .ha_engine import TRAVEL_TIMES, HAError
 from .texts import tr
 
 _LOGGER = logging.getLogger(__name__)
@@ -146,6 +146,34 @@ class InternalClient:
                 entry, options={**entry.options, CONF_FIND_EXCLUDED: sorted(known)}
             )
         return sorted(known)
+
+    async def gateway_travel_times(self, entry_id: str) -> Any:
+        """Return the travel times of blinds that were entered in Home Assistant."""
+
+        async def read() -> Any:
+            entry = self._hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry.domain != DOMAIN:
+                return None
+            return entry.options.get(TRAVEL_TIMES)
+
+        return await self._on_hass_loop(read())
+
+    async def set_gateway_travel_times(
+        self, entry_id: str, times: dict[str, dict[str, float]]
+    ) -> bool:
+        """Store them; no form does that for all blinds at once."""
+
+        async def write() -> bool:
+            entry = self._hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry.domain != DOMAIN:
+                return False
+            options = {k: v for k, v in entry.options.items() if k != TRAVEL_TIMES}
+            if times:
+                options[TRAVEL_TIMES] = times
+            self._hass.config_entries.async_update_entry(entry, options=options)
+            return True
+
+        return await self._on_hass_loop(write())
 
     async def _async_ws(self, msg_type: str, payload: dict[str, Any]) -> Any:
         answer: asyncio.Future[dict[str, Any]] = self._hass.loop.create_future()
