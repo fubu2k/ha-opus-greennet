@@ -80,7 +80,8 @@ export class HistoryView {
   }
 
   static usable(backups, kind) {
-    return backups.filter((backup) => backup.kind === kind && !backup.error);
+    // A backup from before writing holds only what was written to, not the whole state.
+    return backups.filter((backup) => backup.kind === kind && !backup.error && !backup.safety);
   }
 
   /** Choose the two latest ones, and again if one of the chosen is deleted. */

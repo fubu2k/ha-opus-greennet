@@ -1272,7 +1272,7 @@ class OpusBackupPanel extends HTMLElement {
   _list() {
     const { backups } = this._info;
     const shown = this._showAll ? backups : backups.slice(0, LIST_LENGTH);
-    const comparable = ["ha", "gateway"].some((kind) => backups.filter((b) => b.kind === kind && !b.error).length > 1);
+    const comparable = ["ha", "gateway"].some((kind) => backups.filter((b) => b.kind === kind && !b.error && !b.safety).length > 1);
     return el("section", { className: "card stack" },
       el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Backups")),
         comparable && this._button(t("What changed"), () => this._go(HISTORY), { name: "mdi:history" }),

@@ -528,6 +528,33 @@ class BackupManager:
             _LOGGER.debug("The state before a restore stays whole: %s", err)
             say(tr("What the restore has changed could not be determined."))
 
+    async def _async_narrow_gateway(
+        self,
+        undo_id: str,
+        before: dict[str, Any],
+        plans: list[gateway_restore.DevicePlan],
+        seal: Seal,
+        say: Say,
+    ) -> None:
+        """Leave only what was sent to the gateway in the state before it."""
+
+        def save() -> None:
+            kept = undo.narrow(before, plans)
+            data = json.dumps(kept, ensure_ascii=False).encode(errors="replace")
+            self.store.replace(undo_id, seal(data))
+
+        try:
+            await self.async_executor(save)
+        except (BackupFileError, OSError) as err:
+            # The whole state before is still there: rather too much than nothing.
+            _LOGGER.debug("The state before writing back stays whole: %s", err)
+            say(
+                tr(
+                    "The backup from before writing also holds what was not written "
+                    "in the end."
+                )
+            )
+
     def _engine_args(self, **values: Any) -> Namespace:
         return Namespace(
             integration=DOMAIN,
@@ -962,11 +989,14 @@ class BackupManager:
             self._gateway_check = None
             changed = [plan for _, plan in planned if plan.changes]
             undo_id = None
+            before: dict[str, Any] = {}
+            # Used twice: before the first write, and for what was really sent.
+            seal_state = await self._async_seal(seal) if changed else bytes
             if changed:
                 before = undo.document(coordinator, changed, backup_id)
                 mark = firmware_mark(gateway_engine.firmware(before))
                 undo_id = await self._async_keep(
-                    say, "gateway", before, mark=mark, seal=await self._async_seal(seal)
+                    say, "gateway", before, mark=mark, seal=seal_state
                 )
             results = []
             for device, plan in planned:
@@ -991,6 +1021,10 @@ class BackupManager:
                 with suppress(BackupFileError, OSError):
                     await self.async_executor(self.store.delete, undo_id)
                 undo_id = None
+            elif undo_id:
+                await self._async_narrow_gateway(
+                    undo_id, before, changed, seal_state, say
+                )
             return {"devices": results, "missing": missing, "undo_id": undo_id}
 
         return self._start("gateway_restore", work, backup_id)

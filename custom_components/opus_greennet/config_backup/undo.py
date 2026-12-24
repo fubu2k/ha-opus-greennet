@@ -6,8 +6,8 @@ the check are therefore exactly those that get lost, and saving them takes no
 further radio read.
 
 The result is a gateway backup like any other, with the devices to be written
-only. Its block ``undo`` names what was to be written. An undo touches nothing
-else.
+only. Its block ``undo`` names what was to be written. Afterwards ``narrow`` leaves
+only what was sent, and an undo touches nothing else.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Any
 
 from ..coordinator import OpusGreenNetCoordinator
 from . import gateway_engine
-from .gateway_engine import as_object, as_objects, as_text
+from .gateway_engine import as_object, as_objects, as_text, device_id
 from .gateway_restore import DevicePlan, link_key
 from .saved_device import SIDES, Link, SavedDevice, Undo, name_text, saved_devices
 
@@ -83,6 +83,36 @@ def document(
             "labels": dict(plans[0].labels) if plans else {},
             "devices": {
                 key: _written(plan) for key, plan in zip(ids, plans, strict=True)
+            },
+        },
+    }
+
+
+def narrow(before: dict[str, Any], plans: Iterable[DevicePlan]) -> dict[str, Any]:
+    """Keep only what was sent of a ``document``, now that ``plans`` are written.
+
+    A device or a part that was left alone in the end had changed meanwhile, or was
+    out of reach: an undo would set it to a state that nobody has overwritten.
+    """
+    sent = {plan.device_id.upper(): plan.sent for plan in plans if plan.sent}
+    block = before[KEY]
+    empty: dict[str, Any] = {"name": None, "parameters": {}, "links": {}}
+    parts = {"name": "name", "parameters": "settings", "links": "links"}
+    return {
+        **before,
+        "devices": [d for d in before["devices"] if device_id(d) in sent],
+        "radio_reads": {
+            key: read for key, read in before["radio_reads"].items() if key in sent
+        },
+        KEY: {
+            **block,
+            "devices": {
+                key: {
+                    field: written[field] if part in sent[key] else empty[field]
+                    for field, part in parts.items()
+                }
+                for key, written in block["devices"].items()
+                if key in sent
             },
         },
     }

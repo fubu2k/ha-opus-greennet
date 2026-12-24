@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.opus_greennet.config_backup import keys, store
+from custom_components.opus_greennet.config_backup import keys, store, undo
 from custom_components.opus_greennet.config_backup.history import (
     Choice,
     async_history,
@@ -84,9 +85,15 @@ async def test_the_state_before_writing_is_made_for_the_keys(
 ) -> None:
     """It opens with the one password, whatever backup was written back."""
     jobs, entry_id, own_id, _ = await _own_and_sealed(hass, gateway)
-    undo_id = await _undo_id(jobs, await _check(jobs, entry_id, own_id, PASSWORD))
+    check_id = await _check(jobs, entry_id, own_id, PASSWORD)
+    with patch.object(jobs.store, "replace", wraps=jobs.store.replace) as replace:
+        undo_id = await _undo_id(jobs, check_id)
+    assert replace.call_count == 1
     data = jobs.store.read(undo_id)
+    assert replace.call_args.args == (undo_id, data)
+    # Written twice, before and after the writing; the second one is signed too.
     assert keys.is_sealed(data)
+    assert undo.KEY in parse_gateway_backup(data, KEY_PASSWORD)
     assert parse_gateway_backup(data, KEY_PASSWORD)["devices"]
     with pytest.raises(BackupFileError, match="Wrong password"):
         parse_gateway_backup(data, PASSWORD)
