@@ -321,7 +321,8 @@ yet**, also after a restart, until you do what is open or press **Finish**.
    Devices the gateway finds are listed with ID, type and signal strength. Nothing is sent
    for a device you do not choose, so one of your neighbours stays out. If the gateway takes
    over a device by itself, Home Assistant adds it too; the page then says so and how to
-   delete it. Actuators that were learned in with the OPUS ConfigTool are under **Already on
+   delete it. What you do not choose stays on the gateway's list of
+   new devices and in this one. Actuators that were learned in with the OPUS ConfigTool are under **Already on
    the gateway**.
 2. **Name and room.** The name you type is the one in Home Assistant. The page derives the
    name for the gateway from it, without accents and spaces, and you can change it. A name
@@ -347,7 +348,7 @@ What is known about firmware 1.21.30 from a real gateway: starting and ending le
 giving a name (with the device ID in the request), writing settings, status queries with a
 fresh signal strength, and backups. The steps after learning in were run there with one actuator
 that was already on the gateway. In learn mode two wall switches were found: they waited with
-`operable: false`, and the gateway forgot them within a few minutes after learn mode, as
+`operable: false`, and stayed on the gateway's list of new devices after learn mode, as
 nobody took them over. Learn mode was off again after three minutes; whether the gateway or
 Home Assistant ended it was not told apart. Not tried there: taking over a found device.
 

@@ -34,6 +34,9 @@ export const GERMAN = {
   "This gateway has no learn mode that can be started from here. Learn the device in at the gateway or with the OPUS ConfigTool, then choose it below.":
     "Bei diesem Gateway lässt sich der Lernmodus nicht von hier starten. Lerne das Gerät am Gateway oder mit dem OPUS ConfigTool an und wähle es dann unten aus.",
   "New devices": "Neue Geräte",
+  "What you do not choose stays on the list of the gateway. It does nothing there.":
+    "Was du nicht auswählst, bleibt in der Liste des Gateways stehen. Es macht dort nichts.",
+  "found {time}": "gefunden {time}",
   "Only choose a device that is yours. Compare the ID with the label on it. A device of your neighbours stays out if you do not choose it.":
     "Wähle nur ein Gerät, das dir gehört. Vergleiche die ID mit dem Aufdruck. Ein Gerät vom Nachbarn bleibt draußen, wenn du es nicht auswählst.",
   "Nothing found yet.": "Noch nichts gefunden.",
@@ -434,8 +437,11 @@ export class DeviceSetupView {
       (on || found.length > 0) && el("h3", {}, t("New devices")),
       on && !found.length && el("p", { className: "muted" }, t("Nothing found yet.")),
       found.length > 0 && page._note("info", t("Only choose a device that is yours. Compare the ID with the label on it. A device of your neighbours stays out if you do not choose it.")),
+      found.some((device) => device.waiting) && el("p", { className: "muted" }, t("What you do not choose stays on the list of the gateway. It does nothing there.")),
       found.length > 0 && el("div", { className: "list" }, ...found.map((device) => this._choice(device, [
-        [this._kind(device), this._id(device), device.manufacturer, device.dbm && `${device.dbm} dBm`].filter(Boolean).join(" · "),
+        [this._kind(device), this._id(device), device.manufacturer, device.dbm && `${device.dbm} dBm`,
+          // Safari does not read the offset of the gateway without a colon.
+          device.first_seen && t("found {time}", { time: this._kit.when(device.first_seen.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) })].filter(Boolean).join(" · "),
         !device.eep && t("The gateway has not recognised this device yet. Wait a moment or press the learn button again."),
         !device.waiting && t("The gateway has already taken over this device by itself."),
         !device.waiting && t("If it is not yours, delete it: open the device in Home Assistant, choose “Delete” and confirm it under Repairs for the gateway as well."),
