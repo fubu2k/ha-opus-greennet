@@ -297,7 +297,9 @@ async def test_a_silent_target_stays_open_and_is_written_later(
     assert [len(d["changes"]) for d in result["devices"]] == [0, 1]
     assert await _waiting(jobs, entry) == {FIRST: {"timer": 600.0}}
     (shown,) = (await jobs.async_info())["copies"][entry.entry_id]
-    assert shown["name"].startswith("Eins (") and shown["settings"] == ["Timer: 600.0"]
+    assert shown["name"].startswith("Eins (") and shown["settings"] == [
+        "Timer: 600.0 s"
+    ]
 
     # The template may be changed by then: the chosen values count.
     del gateway.status[_configuration(FIRST)]
@@ -547,7 +549,7 @@ async def test_a_damaged_list_or_a_deleted_gateway(
     }
     await copies.async_add(entry.entry_id, {FIRST: other})
     assert await copies.async_get("gone") == {}
-    assert await copies.async_get(entry.entry_id) == {FIRST: other}
+    assert await copies.async_get(entry.entry_id) == {FIRST: {**other, "units": {}}}
     with patch.object(Store, "async_load", side_effect=HomeAssistantError("x")):
         assert await settings_copy.OpenCopies(hass).async_shown() == {}
 

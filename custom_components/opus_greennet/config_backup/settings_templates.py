@@ -7,6 +7,7 @@ Writing one works like copying settings, see ``settings_copy.py``.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterable, Mapping
 from typing import Any, NotRequired, TypedDict, cast
@@ -21,6 +22,8 @@ from ..const import DOMAIN
 from .gateway_engine import as_object, as_objects, as_text
 from .settings_copy import copyable, shown_settings
 from .texts import tr
+
+_LOGGER = logging.getLogger(__name__)
 
 MAX_NAME = 60
 MAX_TEXT = 200
@@ -149,6 +152,11 @@ class SettingTemplates:
                 raise TemplateError(
                     tr("The templates cannot be read. See the Home Assistant log.")
                 ) from err
+            if not isinstance(loaded, dict):
+                # Not written by this page; the next change must not replace it.
+                raise TemplateError(
+                    tr("The templates cannot be read. See the Home Assistant log.")
+                )
             # Two callers can have waited for the file.
             if self._data is None:
                 self._data = {
@@ -156,6 +164,12 @@ class SettingTemplates:
                     for key, record in loaded.items()
                     if valid_template(record) and record["id"] == key
                 }
+                if len(self._data) < len(loaded):
+                    _LOGGER.warning(
+                        "%s of %s templates for settings are damaged and left out",
+                        len(loaded) - len(self._data),
+                        len(loaded),
+                    )
         return dict(self._data)
 
     async def async_get(self, template_id: str) -> SettingTemplate:

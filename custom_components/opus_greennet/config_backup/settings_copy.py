@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -53,6 +53,8 @@ class OpenCopy(TypedDict):
     type: str
     eep: str | None
     parameters: dict[str, Any]
+    # Only to show the values; missing in a file from before.
+    units: NotRequired[dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -210,7 +212,8 @@ class OpenCopies:
                     "id": key,
                     "name": copy["label"],
                     "settings": [
-                        f"{parameter_name(name)}: {setting_text(name, value)}"
+                        f"{parameter_name(name)}: "
+                        f"{setting_text(name, value, copy.get('units'))}"
                         for name, value in copy["parameters"].items()
                     ],
                 }
@@ -227,12 +230,14 @@ class OpenCopies:
         devices = (await self._async_load()).setdefault(entry_id, {})
         for key, copy in copies.items():
             before = devices.get(key)
-            kept = (
-                before["parameters"]
-                if before and before["type"] == copy["type"]
-                else {}
-            )
-            devices[key] = {**copy, "parameters": kept | copy["parameters"]}
+            same = before is not None and before["type"] == copy["type"]
+            kept = before["parameters"] if before and same else {}
+            units = before.get("units", {}) if before and same else {}
+            devices[key] = {
+                **copy,
+                "parameters": kept | copy["parameters"],
+                "units": units | copy.get("units", {}),
+            }
         await self._async_save()
 
     async def async_done(
