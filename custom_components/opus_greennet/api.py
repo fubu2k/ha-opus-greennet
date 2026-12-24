@@ -919,7 +919,11 @@ class OpusGatewayClient:
                 # The gateway never redirects. Following one could send the
                 # Authorization header to another host.
                 allow_redirects=False,
-                timeout=aiohttp.ClientTimeout(total=timeout, connect=CONNECT_TIMEOUT),
+                # The connection gets less time than the request: only then
+                # does a failed connection show that nothing was sent.
+                timeout=aiohttp.ClientTimeout(
+                    total=timeout, connect=min(CONNECT_TIMEOUT, timeout / 2)
+                ),
                 ssl=tls,
             ) as response:
                 self._check_auth(response)

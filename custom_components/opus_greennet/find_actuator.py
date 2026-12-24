@@ -65,6 +65,9 @@ REPORT_SECONDS = 3.0
 REQUEST_SECONDS = 15.0
 # Pauses before each attempt to restore the previous state.
 RESTORE_DELAYS: tuple[float, ...] = (0.0, 3.0, 10.0, 30.0)
+# Without the gateway no attempt is made: the run waits this long for it, in
+# total. A restart of the gateway takes a minute or two.
+OUTAGE_SECONDS = 300.0
 # Pauses this long let status queries of other devices pass, but no settings
 # reads: one that started could delay the next attempt by 45 s.
 LONG_PAUSE_SECONDS = 10.0
@@ -516,6 +519,10 @@ class ActuatorFinder:
             offline = offline or not self._coordinator.available
             confirmed()
 
+        def gateway_or_closing() -> bool:
+            return self._coordinator.available or self._closing.is_set()
+
+        outage_ends_at = monotonic() + OUTAGE_SECONDS
         disconnect = self._listen(output, _on_change)
         try:
             for delay in RESTORE_DELAYS:
@@ -526,6 +533,10 @@ class ActuatorFinder:
                     return FindResult.FOUND
                 if superseded():
                     return FindResult.SUPERSEDED
+                # An attempt without the gateway would be wasted.
+                await self._async_wait_for(
+                    output, gateway_or_closing, max(0.0, outage_ends_at - monotonic())
+                )
                 self._coordinator.set_radio_hold(RadioHold.ALL_BUT_COMMANDS)
                 offline = not self._coordinator.available
                 try:

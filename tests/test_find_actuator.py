@@ -116,6 +116,7 @@ def fast() -> Iterator[None]:
     with patch.multiple(
         find_actuator,
         BLINK_SECONDS=0.05,
+        OUTAGE_SECONDS=0.0,
         PAUSE_SECONDS=0.0,
         REPORT_SECONDS=0.15,
         RESTORE_DELAYS=(0.0, 0.02, 0.02),
@@ -823,6 +824,63 @@ async def test_an_unanswered_later_command_ends_the_restoring(
     await users[0]
     assert result is FindResult.SUPERSEDED
     assert actuators.commands == ["off", "on", "off"]
+
+
+async def test_a_long_outage_uses_up_no_attempts(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The gateway restarts: all pauses pass, then it is back."""
+    coordinator = entry.runtime_data.coordinator
+
+    async def outage(number: int) -> None:
+        if number == 0:
+            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.5, coordinator._set_gateway_available, True)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    assert result is not FindResult.NOT_RESTORED
+    assert actuators.level[SWITCH, 0] is True
+    assert actuators.commands == ["off", "on"]
+    assert not _issues(hass)
+
+
+async def test_an_outage_without_end_is_reported(
+    hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+
+    async def outage(number: int) -> None:
+        if number == 0:
+            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+
+    actuators.on_command = outage
+    with patch.object(find_actuator, "OUTAGE_SECONDS", 0.2):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    assert result is FindResult.NOT_RESTORED
+    assert actuators.commands == ["off"]
+    assert len(_issues(hass)) == 1
+
+
+async def test_a_radio_failure_is_no_refusal(
+    entry: ConfigEntry, gateway: FakeGateway, actuators: Actuators
+) -> None:
+    """The gateway sent the telegram and missed the answer: restore anyway."""
+    path = f"/devices/{SWITCH}/state"
+
+    async def answer_lost(number: int) -> None:
+        if number == 0:
+            gateway.status[path] = 400
+            gateway.error_codes[path] = 4001
+        else:
+            gateway.status.pop(path, None)
+
+    actuators.on_command = answer_lost
+    result = await _finder(entry).async_find(Output(SWITCH, 0))
+    assert result is not FindResult.REFUSED
+    assert actuators.commands == ["off", "on"]
+    assert actuators.level[SWITCH, 0] is True
 
 
 async def test_an_outage_noticed_late_still_shortens_the_pause(

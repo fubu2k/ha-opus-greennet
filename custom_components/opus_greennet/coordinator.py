@@ -591,6 +591,10 @@ class CoverRun:
         } == {0, 100}
 
 
+# Gateway codes for a device that answered wrongly, not at all or too weakly.
+RADIO_FAILURE_CODES: Final = frozenset({4000, 4001, 4002})
+
+
 def certainly_refused(err: HomeAssistantError) -> bool:
     """Return whether the request certainly did not reach the device.
 
@@ -605,6 +609,8 @@ def certainly_refused(err: HomeAssistantError) -> bool:
         isinstance(cause, OpusResponseError)
         and cause.status is not None
         and 400 <= cause.status < 500
+        # The telegram went out; only the device's answer is missing or wrong.
+        and cause.gateway_code not in RADIO_FAILURE_CODES
     )
 
 

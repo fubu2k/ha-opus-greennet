@@ -900,7 +900,9 @@ actuator was switched over.
   up to three times within about a minute, until the actuator confirms the state. If it
   does not, a notice under *Settings → System → Repairs* names the actuator and
   the state it had.
-  Until you dismiss it, this actuator cannot be searched again. Settings
+  Until you dismiss it, this actuator cannot be searched again. While the
+  gateway is not reachable, no attempt is used up: the search waits up to five
+  minutes for it. Settings
   reads and writes wait until the search is over and status queries during its
   first seconds, so they do not delay the way back.
 - **Limits.** A power failure or crash of Home Assistant within these two seconds
