@@ -25,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.opus_greennet import find_actuator
+from custom_components.opus_greennet.api import OpusConnectionError
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
     CONF_FIND_EXCLUDED,
@@ -1217,6 +1218,97 @@ async def test_an_unload_does_not_wait_forever(
     assert len(_issues(hass)) == 1
 
 
+async def test_a_command_that_was_never_sent_does_not_end_the_restoring(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """A lost connection stops an automation's command, not the way back."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.lost = {1}
+    put = coordinator.client.async_put
+    users: list[asyncio.Task[Any]] = []
+
+    async def refused() -> None:
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_turn_on(DIMMER, brightness=80)
+
+    async def broken(path: str, body: Any, **kwargs: Any) -> Any:
+        if body["state"]["functions"][0]["value"] == "80":
+            error = OpusConnectionError("refused")
+            error.not_sent = True
+            raise error
+        return await put(path, body, **kwargs)
+
+    async def user(number: int) -> None:
+        if number == 1:
+            users.append(asyncio.create_task(refused()))
+
+    actuators.on_command = user
+    with patch.object(coordinator.client, "async_put", broken):
+        result = await _finder(entry).async_find(Output(DIMMER, 0))
+    await users[0]
+    assert result is FindResult.FOUND
+    assert actuators.level[DIMMER, 0] == 37
+
+
+async def test_a_switching_over_that_was_never_sent_is_not_restored(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+    put = coordinator.client.async_put
+
+    async def broken(path: str, body: Any, **kwargs: Any) -> Any:
+        if body["state"]["functions"][0]["key"] == "switch":
+            error = OpusConnectionError("refused")
+            error.not_sent = True
+            raise error
+        return await put(path, body, **kwargs)
+
+    with patch.object(coordinator.client, "async_put", broken):
+        result = await _finder(entry).async_find(Output(SWITCH, 0))
+    assert result is FindResult.UNAVAILABLE
+    assert actuators.commands == []
+
+
+def test_only_a_report_counts_as_the_reported_level() -> None:
+    revision, held = 3, True
+    reports = find_actuator._Reported(lambda: revision, lambda: held)
+    assert reports.update() is None
+    # A report of the other state, then the estimate after a command.
+    revision, held = 4, False
+    assert reports.update() is False
+    held = True
+    assert reports.update() is False
+    # The device was deleted: its counter ends, the held level stays.
+    revision = 0
+    assert reports.update() is False
+    revision = 1
+    assert reports.update() is True
+
+
+async def test_an_estimate_does_not_confirm_the_previous_state(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The late report says "off", the entity then shows an assumed "on"."""
+    coordinator = entry.runtime_data.coordinator
+    actuators.reports_commands = False
+    actuators.lost = {1, 2, 3}
+
+    async def late(number: int) -> None:
+        if number == 1:
+            await actuators._report(SWITCH, 0)
+            await wait_until(
+                lambda: coordinator.devices[SWITCH].channels[0].is_on is False
+            )
+            device = coordinator.devices[SWITCH]
+            device.channels[0].is_on = True
+            coordinator._dispatch_state(device)
+
+    actuators.on_command = late
+    result = await _finder(entry).async_find(Output(SWITCH, 0))
+    assert result is FindResult.NOT_RESTORED
+    assert actuators.level[SWITCH, 0] is False
+
+
 # ── names ──────────────────────────────────────────────────────────────────
 
 
@@ -1238,8 +1330,18 @@ async def test_names_show_room_and_channel(
 
     assert finder.name(Output(DOUBLE, 1)) == "Worktop, Left (Kitchen)"
     assert finder.name(Output(SWITCH, 0)) == "Socket"
+    # The other output of the device can be somewhere else.
+    cellar = ar.async_get(hass).async_create("Cellar")
+    entities.async_update_entity(entity_id, area_id=cellar.id)
+    assert finder.name(Output(DOUBLE, 1)) == "Worktop, Left (Cellar)"
+    assert finder.name(Output(DOUBLE, 0)).endswith("(Kitchen)")
     entities.async_remove(entity_id)
     assert finder.name(Output(DOUBLE, 1)) == "Worktop, 1 (Kitchen)"
+    # A name and an area the user gave the entity of a single output count.
+    entity_id = entities.async_get_entity_id("switch", DOMAIN, f"{EURID}_{SWITCH}")
+    assert entity_id is not None
+    entities.async_update_entity(entity_id, name="Freezer", area_id=cellar.id)
+    assert finder.name(Output(SWITCH, 0)) == "Socket, Freezer (Cellar)"
     assert finder.name(Output("019DFFFF", 0)) == "019DFFFF"
 
 
