@@ -255,8 +255,10 @@ gateways stayed. Other kinds of links and devices were not tried.
 
 Before the page writes to the gateway or restores Home Assistant, it saves the state
 that is about to be overwritten. If that fails, nothing is written. The result then
-offers **Undo**. It opens that backup, checks first and shows what would change. An
-undo is saved beforehand as well, so it can be undone too.
+offers **Undo**, and so does the list of backups. It opens that backup, checks first and
+shows what would change. Right after writing to the gateway the open page still has the
+password and uses it once more; later it asks for it. An undo is saved beforehand as well,
+so it can be undone too.
 
 In the list these backups are tagged **before writing**, and their file name holds
 `-before`. They do not count as the last backup. The page does not delete backups on
@@ -295,7 +297,8 @@ undone. If something cannot be read right after it, although it could be read be
 whole state is kept as well. If a restore stops halfway, the whole state is kept. An undo then sets back everything
 that is different, and the page warns about that.
 
-Undo was tested with the simulated gateway only, not on real hardware.
+On a real gateway (firmware 1.21.30) one undo was tested: the LED colour of one switch,
+written and set back. Everything else was tested with the simulated gateway only.
 
 ## When something goes wrong
 
