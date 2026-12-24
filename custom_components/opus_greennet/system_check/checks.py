@@ -231,7 +231,10 @@ def check_device(
             continue
         checked += 1
         findings += result
-    findings += _reported_faults(device)
+    # Most devices never report a fault or its absence, so that is no gap.
+    if (reported := _reported_faults(device)) is not None:
+        checked += 1
+        findings += reported
 
     if findings:
         status = min((f.status for f in findings), key=list(Status).index)
@@ -328,37 +331,47 @@ def _check_times(device: EnOceanDevice) -> list[Finding] | None:
     return findings
 
 
-def _reported_faults(device: EnOceanDevice) -> list[Finding]:
-    """Return what the device itself reports; no report means nothing to say.
+def _reported_faults(device: EnOceanDevice) -> list[Finding] | None:
+    """Return what the device itself reports; None if it reported nothing.
 
     The warnings of heating units about a battery are left out: units without a
     battery send them too.
     """
-    findings = []
     channels = device.channels.values()
-    if any(channel.battery_low for channel in channels) or (
-        not is_actuator(device)
-        and not device.is_climate
-        and any(
-            channel.battery_level is not None
-            and channel.battery_level <= LOW_BATTERY_PERCENT
+    batteries = [c.battery_low for c in channels if c.battery_low is not None]
+    if not is_actuator(device) and not device.is_climate:
+        batteries += [
+            channel.battery_level <= LOW_BATTERY_PERCENT
             for channel in channels
-        )
-    ):
-        findings.append(Finding("battery_low", Status.ATTENTION))
-    faults = {
-        sensor.key
+            if channel.battery_level is not None
+        ]
+    mechanics = [c.mechanics_fault for c in channels if c.mechanics_fault is not None]
+    sensors = {
+        sensor.key: value
         for sensor in BINARY_SENSOR_DESCRIPTIONS
         if sensor.device_class is BinarySensorDeviceClass.PROBLEM
         and sensor.key != RECEPTION_SENSOR
         and sensor.applies_to(device)
-        and sensor.value_fn(device)
+        and (value := sensor.value_fn(device)) is not None
     }
-    if faults - NOTICE_SENSORS or any(channel.mechanics_fault for channel in channels):
+    if not (batteries or mechanics or sensors):
+        return None
+    findings = []
+    if any(batteries):
+        findings.append(Finding("battery_low", Status.ATTENTION))
+    faults = {key for key, value in sensors.items() if value}
+    if faults - NOTICE_SENSORS or any(mechanics):
         findings.append(Finding("device_fault", Status.PROBLEM))
     elif faults:
         findings.append(Finding("device_notice", Status.ATTENTION))
     return findings
+
+
+def new_device() -> DeviceCheck:
+    """Return the result for a listed device Home Assistant has not added yet."""
+    return DeviceCheck(
+        Status.UNKNOWN, (Finding("not_added", Status.UNKNOWN),), unknown=()
+    )
 
 
 def missing_device() -> DeviceCheck:

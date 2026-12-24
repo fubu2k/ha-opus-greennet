@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import partial
 
 import probatio as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -86,6 +87,7 @@ from .link_plan import async_setup_link_plan
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
 from .system_check import async_setup_system_check
+from .travel_time import async_store_travel_times, local_travel_times
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
@@ -388,6 +390,7 @@ async def async_setup_entry(
         ),
         write_access_allowed=lambda: setting_writes_allowed(entry),
         config_entry_id=entry.entry_id,
+        local_travel_times=partial(local_travel_times, entry),
     )
 
     try:
@@ -574,6 +577,8 @@ async def async_remove_config_entry_device(
     ]
     if len(child_ids) != 1:
         return False
+    if local_travel_times(entry, child_ids[0]):
+        async_store_travel_times(hass, entry, child_ids[0], {})
     # Registry-only stale devices can also be removed when this entry is unloaded.
     if entry.state is ConfigEntryState.LOADED:
         coordinator = entry.runtime_data.coordinator

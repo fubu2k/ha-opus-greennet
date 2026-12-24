@@ -44,6 +44,8 @@ const TEXTS = {
     findings: {
       not_listed: ["The gateway no longer knows this device.",
         "Learn it in again at the gateway. If you no longer need it, delete it in Home Assistant."],
+      not_added: ["Home Assistant has not added this device yet.",
+        "That happens by itself within about 30 minutes."],
       reception_unusable: ["The reception is too weak ({dbm} dBm).",
         "Move the gateway closer or put a repeater in between."],
       reception_weak: ["The reception is weak ({dbm} dBm).",
@@ -110,6 +112,8 @@ const TEXTS = {
     findings: {
       not_listed: ["Das Gateway kennt dieses Gerät nicht mehr.",
         "Lerne es am Gateway neu an. Brauchst du es nicht mehr, lösche es in Home Assistant."],
+      not_added: ["Home Assistant hat dieses Gerät noch nicht übernommen.",
+        "Das passiert von selbst innerhalb von etwa 30 Minuten."],
       reception_unusable: ["Der Empfang ist zu schwach ({dbm} dBm).",
         "Stelle das Gateway näher auf oder setze einen Repeater dazwischen."],
       reception_weak: ["Der Empfang ist schwach ({dbm} dBm).",
@@ -443,7 +447,8 @@ class OpusSystemCheckPanel extends HTMLElement {
       const names = device.unknown.map((name) => texts.unknown[name]).join(", ");
       details.append(el("p", { className: "muted" }, this._fill(texts.unknown.label, { list: names })));
     }
-    if (!device.actuator && device.status !== "problem") {
+    const listedOnly = device.findings.some((finding) => finding.code === "not_added");
+    if (!device.actuator && device.status !== "problem" && !listedOnly) {
       details.append(el("p", { className: "muted" }, texts.rare));
     }
     if (device.registry_id) {
