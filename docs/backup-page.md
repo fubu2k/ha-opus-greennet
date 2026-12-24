@@ -82,7 +82,9 @@ check names what differs. Entities and devices are the exception: their names,
 entity IDs, areas, labels and aliases are always set back. Their other settings,
 such as icon, device class, category, hidden or disabled, are set back only if the
 entity, device or gateway was added again since the backup. The same goes for the
-title and the options of the gateway.
+title and the options of the gateway, and for the travel times of blinds that were
+entered in Home Assistant. If the restore sets such times, it loads the gateway entry
+again at the end: its entities are unavailable for a moment.
 With it, these are set back as well: all settings of entities, devices and the
 gateway, helpers with their titles and options, blueprints, dashboards, floors,
 areas with their sensors, labels, categories and whether an automation is on or
