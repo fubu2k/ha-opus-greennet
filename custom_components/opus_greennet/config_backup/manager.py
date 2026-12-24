@@ -359,10 +359,7 @@ class BackupManager:
             "backups": (backups := await self.async_executor(self.store.describe_all)),
             "open": await self.open_parts.async_all(backup["id"] for backup in backups),
             "folder": str(self.store.folder),
-            # Whether the password for gateway backups was set; never the key.
-            "key": {"created_at": self.keys.created_at}
-            if await self.keys.async_get()
-            else None,
+            "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
             "ha_version": __version__,
         }
@@ -761,7 +758,7 @@ class BackupManager:
         opens with the password for gateway backups. Only while none is set, it
         gets the password of the backup that is written back.
         """
-        if (sealing := await self.keys.async_get()) is not None:
+        if (sealing := await self._async_key()) is not None:
             return partial(keys.seal, sealing=sealing)
         if own is None:
             raise JobError(tr("Please check again first."))
@@ -769,9 +766,29 @@ class BackupManager:
 
     # -- the password for gateway backups --------------------------------------
 
+    async def _async_key(self) -> SealingKey | None:
+        """Return the stored key, or nothing if no password was set yet."""
+        try:
+            return await self.keys.async_get()
+        except keys.KeyUnreadableError as err:
+            raise JobError(
+                tr(
+                    "The key for gateway backups cannot be read. Set a new "
+                    "password. Backups made before keep the old one."
+                )
+            ) from err
+
+    async def _async_key_info(self) -> dict[str, Any] | None:
+        """Tell whether a password was set; never the key."""
+        try:
+            key = await self.keys.async_get()
+        except keys.KeyUnreadableError:
+            return {"created_at": None, "unreadable": True}
+        return {"created_at": self.keys.created_at} if key else None
+
     async def async_backup_key(self) -> SealingKey:
         """Return what new gateway backups are encrypted for and signed with."""
-        if (key := await self.keys.async_get()) is None:
+        if (key := await self._async_key()) is None:
             raise JobError(tr("Set a password for your gateway backups first."))
         return key
 
@@ -786,7 +803,8 @@ class BackupManager:
         self._raise_if_busy()
         self._rekeying = True
         try:
-            if await self.keys.async_get() is not None and not replace:
+            # A key that cannot be read is only replaced when that is asked for.
+            if not replace and await self._async_key() is not None:
                 raise JobError(tr("A password is already set. Change it instead."))
             await self.keys.async_set(
                 await self.async_executor(keys.create_key, password)
@@ -935,7 +953,7 @@ class BackupManager:
 
         async def work(say: Say) -> JobResult:
             self._gateway_check = None
-            own = await self.keys.async_get() is None
+            own = await self._async_key() is None
             backup, saved, seal = await self.async_executor(load, own)
             source = source_eurid(backup)
             mask = self._mask(coordinator, source)
