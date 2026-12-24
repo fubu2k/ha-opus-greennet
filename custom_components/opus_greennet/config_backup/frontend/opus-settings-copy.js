@@ -110,7 +110,10 @@ export function settingEditor({ el, t }, setting, optional = true) {
   };
   keep.addEventListener("change", show);
   show();
+  const before = [list && list.value, number && number.value];
   const read = () => {
+    // A present value outside the range is not the user's doing.
+    if (before[0] === (list && list.value) && before[1] === (number && number.value)) return raw;
     if (list && list.value !== "") return values[Number(list.value)].value;
     if (!number) return raw;
     const value = number.valueAsNumber;

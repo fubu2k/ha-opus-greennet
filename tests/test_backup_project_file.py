@@ -200,7 +200,7 @@ async def test_a_file_that_fits_shows_no_difference(
     """One stored answer of the gateway is enough: no radio, nothing written."""
     before = len(gateway.request_queries)
     result = await compare(_project())
-    assert result["items"] == result["unknown"] == []
+    assert result["items"] == result["unknown"] == result["warnings"] == []
     assert result["compared"] == 4
     assert result["modified"].startswith("2026-10-30 ")
     # A number instead of a word for rocker A, and nothing measured.
@@ -226,7 +226,10 @@ async def test_each_kind_of_difference(compare: Compare) -> None:
     result = await compare(project)
     assert [item["name"] for item in result["items"]] == ["Lampe", "Rollo"]
     unknown_time = "The gateway does not say when it got this."
-    assert [tuple(c.values()) for c in _by_name(result, "Lampe")["changes"]] == [
+    changes = _by_name(result, "Lampe")["changes"]
+    assert [c["name"] for c in changes if c["label"]] == ["Name", "Room"]
+    keys = ("name", "file", "gateway", "reason")
+    assert [tuple(c[k] for k in keys) for c in changes] == [
         ("Name", "Lampe alt", "Lampe", None),
         ("Room", None, "Bad", None),
         ("Operating mode", "Timer", "Toggle", None),
@@ -395,10 +398,17 @@ async def test_notes_about_the_file(compare: Compare) -> None:
     project["devices"].append({**project["devices"][0], "name": "Doppelt"})
     result = await compare(project)
     assert result["items"] == []
-    assert result["notes"][:4] == [
-        "The file does not name this gateway. It may belong to another one.",
-        "The file was written in a format that is not known yet. Something may be "
-        "missing here.",
+    assert result["warnings"] == [
+        (
+            "This gateway is not in the project file. The file probably belongs to "
+            "another gateway. Check that you chose the right file."
+        ),
+        (
+            "The file comes from a ConfigTool version whose format this page does not "
+            "know yet. The comparison may be incomplete."
+        ),
+    ]
+    assert result["notes"][:2] == [
         "Planned in the file, but without a device ID and so not compared: ?, Später",
         "More than once in the file, only the first one was compared: Lampe",
     ]
@@ -548,6 +558,13 @@ async def test_a_placeholder_as_serial_number_garbles_nothing(
     project["devices"][0]["name"] = f"Lampe {serial}"
     result = await async_compare_project(BackupManager(hass), entry.entry_id, project)
     assert result["modified"].startswith("2026-10-30")
-    assert set(result) == {"modified", "compared", "items", "unknown", "notes"}
+    assert set(result) == {
+        "modified",
+        "compared",
+        "items",
+        "unknown",
+        "warnings",
+        "notes",
+    }
     (change,) = _by_name(result, "Lampe")["changes"]
     assert (serial in change["file"]) == (serial != "SN-2026-0042")

@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet.config_backup import device_setup
 from custom_components.opus_greennet.config_backup.deviations import (
     MAX_NAMED,
     NOTIFICATION,
@@ -24,6 +25,7 @@ from custom_components.opus_greennet.config_backup.deviations import (
 from custom_components.opus_greennet.config_backup.errors import JobError
 from custom_components.opus_greennet.config_backup.fingerprint import fingerprint
 from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_backup_api import Login, login, manager
@@ -999,3 +1001,166 @@ def _state(data: dict[str, Any]) -> dict[str, Any]:
 def _changed(data: dict[str, Any], key: str, value: Any) -> dict[str, Any]:
     next(iter(data["gateways"].values()))[key] = value
     return data
+
+
+async def _set_up(manager: BackupManager, device: str, name: str | None) -> None:  # noqa: F811
+    entry_id = manager.gateways()[0]["entry_id"]
+    await manager.deviations.async_set_up(entry_id, device, name)
+
+
+async def test_a_device_set_up_on_the_page_is_wanted(
+    hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """With all the gateway has read in until the next look, but nothing later."""
+    await _night(watched)
+    device = _actuator("0511A003")
+    await _set_up(watched, "0511a003", "Light 3")
+    gateway.devices.append({**device, "operable": False})
+    await _night(watched)
+    assert await _found(watched) == {}
+    # Still being read in then. Now it is complete.
+    gateway.devices[-1] = device
+    await _night(watched)
+    assert await _found(watched) == {} and _told(hass) is None
+    _set(device, "ledColor", "red")
+    gateway.devices.append(_actuator("0511A004"))
+    await _night(watched)
+    assert await _found(watched) == {
+        "Light 3": ["changed: LED colour"],
+        "Light 4": ["new on the gateway"],
+    }
+
+
+async def test_a_reported_device_that_is_set_up_is_settled_at_once(
+    hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """Somebody took it over elsewhere, the user goes on with it on the page."""
+    device = _actuator("0511A003")
+    gateway.devices.append(device)
+    await _night(watched)
+    assert _told(hass)
+    device["friendlyId"] = "Lamp"
+    await _set_up(watched, "0511A003", "Lamp")
+    assert await _found(watched) == {} and _told(hass) is None
+    await _night(watched)
+    assert await _found(watched) == {}
+
+
+async def test_naming_a_known_device_confirms_nothing_else(
+    gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """Its other changes stay open, and so does a name the page did not give."""
+    await _night(watched)
+    device = gateway.devices[0]
+    _set(device, "ledColor", "red")
+    device["friendlyId"] = "Lamp"
+    await _night(watched)
+    await _set_up(watched, device["deviceId"], None)
+    assert await _found(watched) == {
+        "Light 1": ["now called “Lamp”", "changed: LED colour"]
+    }
+    await _set_up(watched, device["deviceId"], "Lamp")
+    for _ in range(2):
+        assert await _found(watched) == {"Lamp": ["changed: LED colour"]}
+        await _night(watched)
+    device["friendlyId"] = "Other"
+    await _night(watched)
+    assert await _found(watched) == {
+        "Lamp": ["now called “Other”", "changed: LED colour"]
+    }
+
+
+async def test_a_device_set_up_during_a_look_waits_for_the_next_one(
+    gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """What was read before the last step is neither reported nor confirmed."""
+    entry_id = watched.gateways()[0]["entry_id"]
+    device = _actuator("0511A003")
+    gateway.devices.append(device)
+    started = dt_util.utcnow()
+    old = {"devices": copy.deepcopy(gateway.devices)}
+    _set(device, "ledColor", "red")
+    await _set_up(watched, "0511A003", "Light 3")
+    await watched.deviations.async_look(entry_id, fingerprint(old, {}), started)
+    assert await _found(watched) == {}
+    await _night(watched)
+    assert await _found(watched) == {}
+
+
+async def test_a_device_that_was_set_up_and_is_gone_is_forgotten(
+    gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """If it comes back later, the page had no part in it."""
+    await _set_up(watched, "0511A003", "Light 3")
+    await _night(watched)
+    gateway.devices.append(_actuator("0511A003"))
+    await _night(watched)
+    assert await _found(watched) == {"Light 3": ["new on the gateway"]}
+
+
+async def test_the_id_of_a_gateway_is_not_kept_as_a_device(
+    hass: HomeAssistant, watched: BackupManager
+) -> None:
+    """Neither is anything else while the warning is off."""
+    known = (await watched.deviations._async_load())["gateways"]
+    entry = hass.config_entries.async_entries("opus_greennet")[0]
+    await _set_up(watched, entry.runtime_data.coordinator.eag_id, "Gateway")
+    assert [notes["adopted"] for notes in known.values()] == [{}]
+    await watched.deviations.async_set(False)
+    await _set_up(watched, "0511A003", "Light 3")
+    assert (await watched.deviations._async_load())["gateways"] == {}
+
+
+async def test_a_file_from_before_the_guide_stays_usable(
+    watched: BackupManager,
+) -> None:
+    """The confirmed state must not be lost with the update."""
+    data = copy.deepcopy(await watched.deviations._async_load())
+    for known in data["gateways"].values():
+        del known["adopted"]
+    repaired = watched.deviations._repaired(data)
+    assert len(repaired["gateways"]) == 1
+
+
+async def test_a_failing_note_does_not_stop_the_guide(
+    watched: BackupManager, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The step itself was done."""
+    with patch.object(
+        watched.deviations._store, "async_save", side_effect=HomeAssistantError
+    ):
+        await _set_up(watched, "0511A003", "Light 3")
+    assert "can be reported as a change" in caplog.text
+
+
+async def test_the_assistant_for_new_actuators_tells_the_warning(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    watched: BackupManager,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither a device it takes over nor a name it gives is reported."""
+    monkeypatch.setattr(device_setup, "LOOK_AGAIN_SECONDS", 0)
+    entry = hass.config_entries.async_entries("opus_greennet")[0]
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: True}
+    )
+    await hass.async_block_till_done()
+    await _night(watched)
+    helper = device_setup.DeviceSetup(hass, watched)
+    device = _actuator("0511A003")
+    gateway.devices.append({**device, "operable": False})
+    # Left without a name for now, then named.
+    await helper.async_take(entry.entry_id, "0511A003")
+    await _night(watched)
+    assert await _found(watched) == {}
+    await helper.async_take(entry.entry_id, "0511A003", gateway_name="Lamp")
+    known = str(gateway.devices[0]["deviceId"])
+    await helper.async_take(entry.entry_id, known, gateway_name="Socket")
+    assert {"Lamp", "Socket"} <= {d["friendlyId"] for d in gateway.devices}
+    await _night(watched)
+    assert await _found(watched) == {} and _told(hass) is None
+    # Somebody else's device is still reported.
+    gateway.devices.append(_actuator("0511A004"))
+    await _night(watched)
+    assert await _found(watched) == {"Light 4": ["new on the gateway"]}

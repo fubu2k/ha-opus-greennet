@@ -232,6 +232,8 @@ def _is_usable(known: Any) -> bool:
         and isinstance(known.get("told"), list)
         and isinstance(known.get("written"), dict)
         and all(_is_time(time) for time in known["written"].values())
+        and isinstance(known.get("adopted"), dict)
+        and all(_is_time(time) for time in known["adopted"].values())
         and isinstance(known.get("pending"), dict)
         and all(
             isinstance(sent, dict)
@@ -279,6 +281,9 @@ class DeviationWarning:
         gateways = data.get("gateways")
         usable = {}
         for entry_id, known in gateways.items() if isinstance(gateways, dict) else ():
+            if isinstance(known, dict):
+                # Files from before there was a guide for new devices lack it.
+                known.setdefault("adopted", {})
             if _is_usable(known):
                 usable[entry_id] = known
             else:
@@ -367,6 +372,8 @@ class DeviationWarning:
             "pending": {},
             # When the page wrote to a device since the last look.
             "written": {},
+            # When the page set up a device that was not confirmed so far.
+            "adopted": {},
             # The marks of what the user was told about.
             "told": [],
         }
@@ -390,13 +397,14 @@ class DeviationWarning:
             # Another gateway can have been set up since.
             for state in ("confirmed", "seen"):
                 self._without_ids(known[state])
-            for notes in ("pending", "written"):
+            for notes in ("pending", "written", "adopted"):
                 for key in [k for k in known[notes] if self._manager.masked(k) != k]:
                     del known[notes][key]
             for key, time in known["written"].items():
                 if _time(time) >= started and key in known["seen"]["devices"]:
                     device = copy.deepcopy(known["seen"]["devices"][key])
                     now["devices"][key] = device
+            settled = self._set_up(known, now, started)
             known["written"] = {}
             # What the gateway does not deliver right now stays as it was seen.
             merge(known["seen"], now)
@@ -405,7 +413,73 @@ class DeviationWarning:
                     # Taken over as a whole, so with its gaps.
                     device["unread"] = known["seen"]["devices"][key]["unread"]
             known["seen"] = now
+            for key in settled:
+                known["confirmed"]["devices"][key] = copy.deepcopy(now["devices"][key])
             _settle(known)
+        await self._store.async_save(data)
+
+    @staticmethod
+    def _set_up(
+        known: dict[str, Any], now: Fingerprint, started: datetime
+    ) -> list[str]:
+        """Return the devices set up on the page that can be confirmed as a whole.
+
+        The gateway reads in a new device for a while, so it is not complete before
+        a look that began after everything the page has sent to it.
+        """
+        settled = []
+        for key, time in list(known["adopted"].items()):
+            times = (time, known["written"].get(key, time))
+            device = now["devices"].get(key)
+            if any(_time(sent) >= started for sent in times):
+                if device and key not in known["seen"]["devices"]:
+                    # Half set up: nothing to report and nothing to confirm.
+                    del now["devices"][key]
+            elif device is None:
+                # Gone again. If it comes back, it was somebody else.
+                if now["complete"]:
+                    del known["adopted"][key]
+            elif not device["found"]:
+                del known["adopted"][key]
+                settled.append(key)
+        return settled
+
+    async def async_set_up(
+        self, entry_id: str, device_id: str, name: str | None
+    ) -> None:
+        """Note that the user has taken over or named a device on the page.
+
+        ``name`` is the one the gateway has now, None if it did not take it. A device
+        that is not confirmed yet is with all the next look finds. Of any other one
+        it is only the name. A failure must not hide what became of the step itself.
+        """
+        try:
+            await self._async_note_set_up(entry_id, device_id.upper(), name)
+            await self.async_tell()
+        except Exception:
+            _LOGGER.exception("A device that was set up can be reported as a change")
+
+    async def _async_note_set_up(
+        self, entry_id: str, key: str, name: str | None
+    ) -> None:
+        data = await self._async_load()
+        known = data["gateways"].get(entry_id)
+        if known is None or self._manager.masked(key) != key:
+            return
+        confirmed = known["confirmed"]["devices"]
+        seen = known["seen"]["devices"].get(key)
+        time = dt_util.utcnow().isoformat()
+        if key not in confirmed:
+            known["adopted"][key] = time
+            if seen is not None:
+                confirmed[key] = copy.deepcopy(seen)
+        if name is not None:
+            known["written"][key] = time
+            for state in (confirmed.get(key), seen):
+                if state is not None:
+                    state["parts"][OWN]["name"] = hashed(name)
+                    state["name"] = self._manager.masked(name)
+            known["pending"].get(key, {}).get(OWN, {}).pop("name", None)
         await self._store.async_save(data)
 
     async def async_written(

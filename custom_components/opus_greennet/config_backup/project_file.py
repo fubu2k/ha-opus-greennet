@@ -341,12 +341,14 @@ def _reason(change: Change) -> str | None:
     )
 
 
-def _shown(change: Change, name: str, reason: str | None) -> dict[str, str | None]:
+def _shown(change: Change, name: str, reason: str | None) -> dict[str, Any]:
     return {
         "name": name,
         "file": change.old,
         "gateway": change.new,
         "reason": reason,
+        # Only says what the device is called, not what it does.
+        "label": change.part in ("name", "location"),
     }
 
 
@@ -450,18 +452,23 @@ def compare_project(
         for name in file[key].unread | gateway[key].unread
         if name.partition("#")[0] not in READ_ONLY_PARAMETERS
     }
-    notes = []
+    # What puts the whole result in question; the page shows it first.
+    warnings = []
     if own[-4:] not in project["gateways"]:
-        notes.append(
-            tr("The file does not name this gateway. It may belong to another one.")
-        )
-    if not project["version"].startswith(KNOWN_VERSION):
-        notes.append(
+        warnings.append(
             tr(
-                "The file was written in a format that is not known yet. Something may "
-                "be missing here."
+                "This gateway is not in the project file. The file probably belongs to "
+                "another gateway. Check that you chose the right file."
             )
         )
+    if not project["version"].startswith(KNOWN_VERSION):
+        warnings.append(
+            tr(
+                "The file comes from a ConfigTool version whose format this page does "
+                "not know yet. The comparison may be incomplete."
+            )
+        )
+    notes = []
     if project["unassigned"]:
         notes.append(
             tr(
@@ -491,6 +498,7 @@ def compare_project(
         "compared": len(shared),
         "items": items,
         "unknown": unknown,
+        "warnings": warnings,
         "notes": notes,
     }
 

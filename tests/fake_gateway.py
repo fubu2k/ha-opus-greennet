@@ -334,8 +334,10 @@ class FakeGateway:
                     sent = (body or {}).get("device", {})
                     # Seen on firmware 1.21.30 for a new name; not tried there
                     # for taking over a device, so the strict reading.
-                    if "deviceId" not in sent and not (
-                        str(self.system_info.get("version", "")).startswith("2.")
+                    version = str(self.system_info.get("version", ""))
+                    if "deviceId" not in sent and (
+                        "1.21" in version
+                        or not (version.startswith("2.") or "operable" in sent)
                     ):
                         return {
                             "header": {

@@ -697,7 +697,7 @@ class BackupManager:
     def _async_stop(self, _: Event) -> None:
         self._async_hold()
         self._async_hold_restore()
-        self.copies.async_stop()
+        self.copies.async_shutdown()
 
     async def _async_keep(
         self,
@@ -929,6 +929,8 @@ class BackupManager:
             loaded = saved
             mask = self._ha_mask(saved)
             seal = await self._async_ha_seal() if apply else bytes
+            # By its content: the name of an encrypted backup can say anything.
+            undoing = undo_home.KEY in saved
 
             async def run(apply: bool, say: Say) -> ha_engine.Report:
                 # Only what is really written can depend on what was saved before:
@@ -937,7 +939,9 @@ class BackupManager:
                 restorer = ha_engine.Restorer(
                     client,
                     saved,
-                    self._engine_args(apply=apply, overwrite=overwrite, failed=unsaved),
+                    self._engine_args(
+                        apply=apply, overwrite=overwrite or undoing, failed=unsaved
+                    ),
                 )
                 await self._async_engine(say, restorer.run)
                 return restorer.report
@@ -947,7 +951,6 @@ class BackupManager:
             failed: set[str] = set()
             unsaved: list[str] = []
             by_hand: list[str] = []
-            undoing = undo_home.KEY in saved
             if undoing:
                 original, now = saved, await self._async_home(client)
                 saved = undo_home.prepare(original, now)
@@ -1006,6 +1009,7 @@ class BackupManager:
                 "actions": sorted(report.actions),
                 "references": report.references,
                 "overwrite": overwrite,
+                "undo": undoing,
                 "undo_id": undo_id,
                 # The list cannot tell it of an encrypted backup.
                 "ha_version": gateway_engine.as_text(loaded.get("ha_version")),
@@ -2099,6 +2103,7 @@ class BackupManager:
             "details": {
                 **describe_ha(saved),
                 "other_time": other_time(backup_id, created_time(saved)),
+                "undo": undo_home.KEY in saved,
             },
         }
         return _masked(shown, self._ha_mask(saved))

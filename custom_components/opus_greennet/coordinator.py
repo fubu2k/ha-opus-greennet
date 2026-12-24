@@ -1744,7 +1744,10 @@ class OpusGreenNetCoordinator:
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id)
         body: JsonObject = {
-            "device": {"operable": True, **self._named_device(device_id, friendly_id)}
+            "device": {
+                "operable": True,
+                **self._named_device(device_id, friendly_id, if_unknown=False),
+            }
         }
         answer = await self._async_radio_request(
             device_id,
@@ -1758,16 +1761,18 @@ class OpusGreenNetCoordinator:
         if adopted is not None and adopted.get("deviceId") == device_id:
             self._apply_device_object(adopted, authoritative=False)
 
-    def _named_device(self, device_id: str, friendly_id: str) -> JsonObject:
+    def _named_device(
+        self, device_id: str, friendly_id: str, *, if_unknown: bool = True
+    ) -> JsonObject:
         """Return the body fields that give a device its name.
 
         Firmware 1.21 refuses the request without the device ID in the body
         ("missing device ID", status 400). From 2.x on it is left out, as in the
-        documented request.
+        documented request. ``if_unknown`` says what to do without a version.
         """
         device: JsonObject = {"friendlyId": friendly_id}
         major = protocol.firmware_major_version(self.gateway_info.get("version"))
-        if major is None or major < 2:
+        if if_unknown if major is None else major < 2:
             device["deviceId"] = device_id
         return device
 

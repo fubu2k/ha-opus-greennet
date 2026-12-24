@@ -217,6 +217,8 @@ const GERMAN = {
   "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.": "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues Passwort fest. Frühere Sicherungen behalten das alte.",
   "Set a new password": "Neues Passwort festlegen",
   "{storage} (not available)": "{storage} (nicht verfügbar)",
+  "This backup was made at another time than it was uploaded: {when}.": "Diese Sicherung wurde zu einem anderen Zeitpunkt gemacht als hochgeladen: {when}.",
+  "Check again": "Erneut prüfen",
   "This backup was really made at another time: {when}. The file was renamed.": "Diese Sicherung ist in Wirklichkeit von einem anderen Zeitpunkt: {when}. Die Datei wurde umbenannt.",
   "Genuine: signed by your Home Assistant and unchanged.": "Echt: von deinem Home Assistant unterschrieben und unverändert.",
   "This backup has a password of its own: the one you typed when you made it.":
@@ -336,7 +338,7 @@ const GERMAN = {
     "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
   "What changed": "Was sich geändert hat",
-  "Compare project file": "Projektdatei vergleichen",
+  "Compare with ConfigTool project": "Mit ConfigTool-Projekt vergleichen",
   "Loading …": "Wird geladen …",
   "Upload": "Hochladen",
   "Uploaded {when}": "Hochgeladen {when}",
@@ -1225,7 +1227,7 @@ class OpusBackupPanel extends HTMLElement {
   _restore(job) {
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
     const now = this._info.ha_version;
-    const undo = backup?.safety;
+    const undo = job.result.undo ?? backup?.safety;
     const then = backup?.ha_version || job.result.ha_version;
     this._confirm(t(undo ? "Undo now?" : "Restore now?"), [
       backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${version(backup, job.result)}` }),
@@ -1395,7 +1397,7 @@ class OpusBackupPanel extends HTMLElement {
     this._run(async () => {
       const { GERMAN: texts, ProjectView } = await import(PROJECT_URL);
       Object.assign(GERMAN, texts);
-      this._project ??= new ProjectView(this, { el, t });
+      this._project ??= new ProjectView(this, { el, icon, t });
       this._render();
     });
   }
@@ -1556,7 +1558,7 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
-    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare project file")
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare with ConfigTool project")
       : this._selected === SETUP ? t("Set up a new actuator") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
@@ -1725,7 +1727,7 @@ class OpusBackupPanel extends HTMLElement {
         : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
           { plain: true, disabled: this._busy }),
         this._button(t("Automatic backup"), () => this._automaticDialog(), { plain: true, disabled: this._busy }),
-        this._button(t("Compare project file"), () => this._go(PROJECT), { plain: true }),
+        this._button(t("Compare with ConfigTool project"), () => this._go(PROJECT), { plain: true }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
@@ -1770,10 +1772,10 @@ class OpusBackupPanel extends HTMLElement {
           { plain: Boolean(storage), name: !storage && "mdi:nas" }),
         storage && !key && this._button(t("Set password"), () => this._passwordDialog("set"), { plain: true }),
         storage && this._button(t("Bring back from there"), (event) => this._copiesDialog(event.currentTarget), { plain: true }),
-        storage && (error || missing > 0) && !running && this._button(t("Copy now"), () => this._run(async () => {
+        storage && !running && this._button(t(error || missing > 0 ? "Copy now" : "Check again"), () => this._run(async () => {
           await this._ws("storage_copy");
           await this._refresh();
-        }), { name: "mdi:refresh" })));
+        }), { name: "mdi:refresh", plain: !(error || missing > 0) })));
   }
 
   /** Only what Home Assistant lists can be chosen: no path and no credentials here. */
@@ -2057,7 +2059,9 @@ class OpusBackupPanel extends HTMLElement {
     const partial = (backup.partial || this._opened?.partial)
       && this._note("warn", t("This backup is incomplete: the gateway stopped answering while it was made. Values that could not be read by radio are the ones the gateway had stored."));
     const otherTime = (this._opened || this._details)?.other_time;
-    const renamed = otherTime && this._note("warn", t("This backup was really made at another time: {when}. The file was renamed.", { when: when(otherTime) }));
+    const renamed = otherTime && (backup.uploaded
+      ? this._note("info", t("This backup was made at another time than it was uploaded: {when}.", { when: when(otherTime) }))
+      : this._note("warn", t("This backup was really made at another time: {when}. The file was renamed.", { when: when(otherTime) })));
     const other = this._busy && !own && this._note("info", t("Another job is running right now."));
     const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again, backup.safety || this._opened?.undo);
     // An undo does more than a restore, so say where this one comes from.
@@ -2069,7 +2073,8 @@ class OpusBackupPanel extends HTMLElement {
   _haDetail(backup, job, again) {
     const connected = this._loaded.length > 0;
     const step = !job || job.kind === "compare" ? 0 : job.kind === "check" ? (job.state === "done" ? 1 : 0) : 2;
-    const undo = backup.safety;
+    // An encrypted one only tells when it is open: its name can say anything.
+    const undo = this._details ? Boolean(this._details.undo) : job?.result?.undo ?? backup.safety;
     const parts = [this._steps([t("Check"), t("View"), t(undo ? "Undo" : "Restore")], step)];
     if (job) {
       parts.push(...(this._jobState(job) || this._haResult(job, undo)), this._undoHint(job));

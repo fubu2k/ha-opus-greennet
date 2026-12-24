@@ -934,20 +934,18 @@ GERMAN: dict[str, str] = {
         "Diese Einstellungen lassen sich nicht oder nicht bei allen Geräten "
         "vergleichen: {names}"
     ),
-    "The file does not name this gateway. It may belong to another one.": (
-        "Dieses Gateway kommt in der Datei nicht vor. Vielleicht gehört sie zu einem "
-        "anderen."
+    "This gateway is not in the project file. The file probably belongs to another gateway. Check that you chose the right file.": (
+        "Dieses Gateway steht nicht in der Projektdatei. Die Datei gehört wahrscheinlich zu einem anderen Gateway. Prüfe, ob du die richtige Datei ausgewählt hast."
     ),
     "The file holds only a number for the rocker. Check this one in the ConfigTool.": (
         "In der Datei steht für die Wippe nur eine Nummer. Schau hier zur Sicherheit "
         "im ConfigTool nach."
     ),
-    "The file was written in a format that is not known yet. Something may be missing "
-    "here.": (
-        "Die Datei hat ein Format, das noch nicht bekannt ist. Hier kann etwas fehlen."
+    "The file comes from a ConfigTool version whose format this page does not know yet. The comparison may be incomplete.": (
+        "Die Datei stammt aus einer ConfigTool-Version, deren Format diese Seite noch nicht kennt. Der Vergleich kann deshalb unvollständig sein."
     ),
     "The gateway does not say when it got this.": (
-        "Das Gateway sagt nicht, von wann sein Wert ist."
+        "Das Gateway gibt nicht an, von wann dieser Wert ist."
     ),
     "The gateway got this on {when}, before the date of the file. The device may have "
     "another value by now.": (
@@ -1027,5 +1025,8 @@ GERMAN: dict[str, str] = {
     ),
     "The gateway is still reading in the device. That takes about a minute, then it appears in Home Assistant.": (
         "Das Gateway liest das Gerät noch ein. Das dauert etwa eine Minute, dann erscheint es in Home Assistant."
+    ),
+    "The gateway stopped answering after the request. Whether it took it over is unknown. Wait a moment, then look at this step again.": (
+        "Das Gateway hat nach der Anfrage nicht mehr geantwortet. Ob es sie übernommen hat, ist unklar. Warte einen Moment und sieh dir diesen Schritt dann noch einmal an."
     ),
 }
