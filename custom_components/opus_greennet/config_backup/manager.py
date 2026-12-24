@@ -7,7 +7,7 @@ import hashlib
 import json
 import logging
 from argparse import Namespace
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -41,10 +41,13 @@ from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine
 from .client import InternalClient
 from .errors import async_error_text
+from .open_parts import OpenParts
 from .saved_device import (
     SavedDevice,
     async_places,
     async_present_devices,
+    device_labels,
+    restore_label,
     saved_devices,
     saved_values,
     source_eurid,
@@ -263,6 +266,11 @@ def _masked(result: dict[str, Any], mask: Callable[[str], str]) -> dict[str, Any
     return shown
 
 
+def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
+    """Name for the log what stays open because it could not be read."""
+    return [tr("Still open: {reason}", reason=text) for text in plan.open.values()]
+
+
 class BackupManager:
     """Everything the page can do."""
 
@@ -270,6 +278,7 @@ class BackupManager:
         """Prepare the store; nothing is written before the first backup."""
         self.hass = hass
         self.store = BackupStore(Path(hass.config.path(FOLDER)))
+        self.open_parts = OpenParts(hass)
         self.job: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
         self._listeners: set[Callable[[], None]] = set()
@@ -337,7 +346,8 @@ class BackupManager:
         """Return everything the page shows besides the job."""
         return {
             "gateways": self.gateways(),
-            "backups": await self.async_executor(self.store.describe_all),
+            "backups": (backups := await self.async_executor(self.store.describe_all)),
+            "open": await self.open_parts.async_all(backup["id"] for backup in backups),
             "folder": str(self.store.folder),
             "min_password_length": MIN_PASSWORD_LENGTH,
             "ha_version": __version__,
@@ -664,22 +674,30 @@ class BackupManager:
             present = await self._async_gateway_call(
                 coordinator, async_present_devices(coordinator)
             )
+            # Kept for the restore: writing a name can change one of them.
+            places = async_places(self.hass, self._entry_of(source) or entry_id)
+            labels = device_labels(saved, places)
             planned = []
             missing = []
             for number, key in enumerate(dict.fromkeys(devices), start=1):
                 if (device := saved.get(key.upper())) is None:
                     raise JobError(tr("A selected device is not in the backup."))
-                label = device.name or device.device_id
+                label = restore_label(device, places)
                 say(f"[{number}/{len(devices)}] {label}")
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
                     say(tr("  missing on the gateway: learn it in first"))
+                    await self.open_parts.async_clear(backup_id, device.device_id)
                     continue
-                plan = await gateway_restore.async_plan(coordinator, device, now)
+                plan = await gateway_restore.async_plan(
+                    coordinator, device, now, label=label, labels=labels
+                )
+                await self.open_parts.async_checked(backup_id, entry_id, plan)
                 planned.append((device, plan))
                 for line in (
                     *plan.changes.values(),
                     *plan.manual.values(),
+                    *_open_lines(plan),
                     *plan.errors,
                 ):
                     say(mask(f"  {line}"))
@@ -738,15 +756,19 @@ class BackupManager:
             for device, plan in planned:
                 if not plan.changes:
                     # Nothing to write, but open steps stay on the screen.
-                    if plan.manual or plan.errors:
+                    if plan.manual or plan.errors or plan.open:
                         results.append(_masked(plan.as_dict(), mask))
                     continue
                 say(plan.label)
                 # Settings that are changed in Home Assistant wait until this
                 # device is written and read back.
                 async with coordinator.setting_lock(plan.device_id):
-                    result = await self._async_restore_device(
+                    result, left = await self._async_restore_device(
                         coordinator, device, plan, lambda line: say(mask(line))
+                    )
+                if left or not result["errors"]:
+                    await self.open_parts.async_set(
+                        backup_id, entry_id, device.device_id, left
                     )
                 results.append(_masked(result, mask))
             return {"devices": results, "missing": missing}
@@ -759,20 +781,37 @@ class BackupManager:
         device: SavedDevice,
         plan: gateway_restore.DevicePlan,
         say: Say,
-    ) -> dict[str, Any]:
-        """Compare one device again, write it and read it back."""
+    ) -> tuple[dict[str, Any], list[str]]:
+        """Compare one device again, write it and read it back.
+
+        Returns what the page shows and the parts that are still open.
+        """
         result = plan.as_dict()
-        now = await self._async_replan(coordinator, device, plan)
-        if now.errors or (now.writes, now.changes) != (plan.writes, plan.changes):
+        now = await self._async_replan(coordinator, device, plan, skip=plan.open)
+        # A part that has fallen silent since the check is left out.
+        shown = plan.without(now.open)
+        if now.errors or (now.writes, now.changes) != (shown.writes, shown.changes):
             nothing = tr("Nothing is written to this device. Please check again.")
             errors = now.errors or [tr("Changed since the check.")]
             result["changes"] = []
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
                 say(f"  {line}")
-            return result
+            return result, []
+        result["open"] = list(now.open.values())
+        if not shown.changes:
+            result["changes"] = []
+            for line in _open_lines(now):
+                say(f"  {line}")
+            return result, list(now.open)
         errors = await gateway_restore.async_apply(coordinator, now, say)
-        after = await self._async_replan(coordinator, device, plan, plan.parameters)
+        after = await self._async_replan(
+            coordinator, device, plan, now.parameters, skip=now.open
+        )
+        # Written, but it could not be read back.
+        unread = after.open.keys() - now.open.keys()
+        unread &= {gateway_restore.part_of(key) for key in now.changes}
+        left = [*now.open, *sorted(unread)]
         if after.errors:
             # Sent is not the same as arrived: claim nothing.
             result["changes"] = []
@@ -787,7 +826,7 @@ class BackupManager:
             # By key, not by text: the text names the value before. What is now
             # up to the user was stored differently.
             wrong = after.changes | {
-                key: line for key, line in after.manual.items() if key in plan.changes
+                key: line for key, line in after.manual.items() if key in now.changes
             }
             errors.extend(
                 tr("Not accepted: {c}", c=line)
@@ -798,14 +837,22 @@ class BackupManager:
             errors.extend(gateway_restore.unexpected_links(now, after))
             errors.extend(gateway_restore.side_effects(now, after))
             result["changes"] = [
-                line for key, line in plan.changes.items() if key not in wrong
+                line
+                for key, line in now.changes.items()
+                if key not in wrong and gateway_restore.part_of(key) not in unread
             ]
+            errors.extend(
+                tr("{reason} Sent, but not confirmed.", reason=after.open[part])
+                for part in sorted(unread)
+            )
         result["errors"] = errors
         for line in errors:
             say(f"  {line}")
+        for line in _open_lines(now):
+            say(f"  {line}")
         if not errors:
             say(tr("  read back and confirmed"))
-        return result
+        return result, left
 
     async def _async_gateway_call[T](
         self, coordinator: OpusGreenNetCoordinator, call: Awaitable[T]
@@ -822,6 +869,8 @@ class BackupManager:
         device: SavedDevice,
         plan: gateway_restore.DevicePlan,
         written: Iterable[str] = (),
+        *,
+        skip: Mapping[str, str],
     ) -> gateway_restore.DevicePlan:
         """Read a device again and compare it; a failure is an error of the plan."""
         raw_id = plan.device_id
@@ -832,7 +881,13 @@ class BackupManager:
         else:
             if now is not None:
                 return await gateway_restore.async_plan(
-                    coordinator, device, now, written
+                    coordinator,
+                    device,
+                    now,
+                    written,
+                    label=plan.label,
+                    labels=plan.labels,
+                    skip=skip,
                 )
             error = tr("The gateway does not know the device any more.")
         return gateway_restore.DevicePlan(raw_id, plan.label, errors=[error])
@@ -900,17 +955,7 @@ class BackupManager:
 
         def show() -> dict[str, Any]:
             found = saved_devices(backup)
-            # A button may only be known here, a deleted device only in the backup.
-            labels = {
-                key: label
-                for key, place in places.items()
-                if (label := gateway_engine.place_text(*place))
-            }
-            labels = {
-                key: label
-                for key, device in found.items()
-                if (label := gateway_engine.place_text(device.name, device.location))
-            } | labels
+            labels = device_labels(found, places)
             saved = {key: (d, shown(d, labels)) for key, d in found.items()}
             notes = gateway_engine.stored_notes(backup)
             devices = [
@@ -954,6 +999,7 @@ class BackupManager:
         if self.running:
             raise JobError(tr("Nothing can be deleted while a job is running."))
         await self.async_executor(self.store.delete, backup_id)
+        await self.open_parts.async_clear(backup_id)
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""

@@ -100,6 +100,14 @@ const GERMAN = {
   "automations and scripts": "Automationen und Skripte",
   "error": "Fehler",
   "errors": "Fehler",
+  "Still open": "Noch offen",
+  "still open": "noch offen",
+  "Still open, because it could not be read:": "Noch offen, weil es sich nicht lesen ließ:",
+  "Something is still open.": "Es ist noch etwas offen.",
+  "What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
+    "Was offen ist, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
+  "Check what is open": "Offenes prüfen",
+  "links": "Verknüpfungen",
   "in Home Assistant: {name}": "in Home Assistant: {name}",
   "Saved values": "Gesicherte Werte",
   "Settings": "Einstellungen",
@@ -1148,6 +1156,7 @@ class OpusBackupPanel extends HTMLElement {
         badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup))),
+        this._info.open[backup.id] && el("span", { className: "tag" }, t("still open")),
         backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
@@ -1202,8 +1211,9 @@ class OpusBackupPanel extends HTMLElement {
     }
     if (!parts && job.kind === "gateway_restore") {
       const wrong = this._wrong(job);
-      parts = [this._jobHead(job, wrong ? "warn" : "good", wrong ? "mdi:alert" : "mdi:check",
-        wrong ? t("Not everything worked.") : null, close), ...this._gatewayResult(job), this._log(job)];
+      const open = job.result.devices.some((device) => device.open.length);
+      parts = [this._jobHead(job, wrong || open ? "warn" : "good", wrong || open ? "mdi:alert" : "mdi:check",
+        wrong ? t("Not everything worked.") : open ? t("Something is still open.") : null, close), ...this._gatewayResult(job), this._log(job)];
     }
     if (!parts && ["create", "check", "restore"].includes(job.kind)) {
       const { errors = [], manual = [], warnings = [] } = job.result;
@@ -1349,8 +1359,7 @@ class OpusBackupPanel extends HTMLElement {
     const { devices, summary } = this._opened;
     const missing = this._missing();
     this._chosenText = el("span", {});
-    this._checkButton = this._button(t("Check"), () => this._run(() => this._ws("gateway_check", {
-      backup_id: this._selected, entry_id: this._target, password: this._password, devices: [...this._chosen] })),
+    this._checkButton = this._button(t("Check"), () => this._checkDevices([...this._chosen]),
     { primary: true, name: "mdi:magnify" });
     this._rows = [...missing, ...devices.filter((device) => !missing.includes(device))]
       .map((device) => this._device(device, missing.includes(device)));
@@ -1363,6 +1372,7 @@ class OpusBackupPanel extends HTMLElement {
             el("p", { className: "muted" }, t("Learn in again first: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.")))),
         el("div", {}, this._button(t("It is learned in"), () => this._compareAgain(),
           { disabled: this._busy, name: "mdi:refresh" }))),
+      this._openDevices(missing),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         !this._target && !this._comparing && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
@@ -1374,6 +1384,25 @@ class OpusBackupPanel extends HTMLElement {
         this._fold("summary", t("More about this backup"), el("ul", {}, ...summary.map((line) => el("li", {}, line))))),
       el("div", { className: "foot" }, this._chosenText, this._checkButton),
     ];
+  }
+
+  _checkDevices(devices) {
+    return this._run(() => this._ws("gateway_check", {
+      backup_id: this._selected, entry_id: this._target, password: this._password, devices }));
+  }
+
+  /** What could not be read when these devices were brought back. */
+  _openDevices(missing) {
+    const open = this._info.open[this._selected] || {};
+    const devices = this._opened.devices.filter((device) => open[device.id]?.entry_id === this._target && !missing.includes(device));
+    const names = { settings: t("Settings"), links: t("links") };
+    return devices.length > 0 && el("section", { className: "card stack" },
+      el("div", { className: "head" }, badge("mdi:progress-wrench", "warn"),
+        el("div", { className: "tight" }, el("h2", {}, t("Still open")),
+          ...devices.map((device) => el("p", { className: "muted" },
+            `${device.name || device.id}: ${open[device.id].parts.map((part) => names[part]).join(", ")}`)))),
+      el("div", {}, this._button(t("Check what is open"), () => this._checkDevices(devices.map((device) => device.id)),
+        { disabled: this._busy, name: "mdi:magnify" })));
   }
 
   _device(device, missing) {
@@ -1429,9 +1458,12 @@ class OpusBackupPanel extends HTMLElement {
       ...devices.map((device) => el("div", { className: "tight" }, el("h3", {}, device.name),
         list(check ? t("This would be written:") : t("Written and read back:"), device.changes),
         list(t("You do this yourself:"), device.manual),
+        list(t("Still open, because it could not be read:"), device.open),
         device.errors.length > 0 && this._note("bad", device.errors.join(" ")),
-        !device.errors.length && !device.changes.length && !device.manual.length &&
+        !device.errors.length && !device.changes.length && !device.manual.length && !device.open.length &&
           this._note("good", t("Already matches the backup.")))),
+      devices.some((device) => device.open.length) &&
+        this._note("info", t("What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")),
     ];
   }
 }

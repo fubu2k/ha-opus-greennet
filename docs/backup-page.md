@@ -166,6 +166,11 @@ Rules for writing back:
 - Settings changed in Home Assistant meanwhile wait until the device is done. Links
   are read again right before they are sent; if a button was linked in between, they
   are not sent.
+- Settings and links are read by radio, each on its own. One that cannot be read stays
+  **open**: nothing of it is written, the name and the other one are. The page
+  remembers what is open for each backup, also after a restart. Once the device
+  answers again, open the backup and press **Check what is open**. Only the device ID,
+  the gateway entry and the open parts are kept in Home Assistant, no saved values.
 - Every request is sent once and read back. What did not arrive is reported.
   After writing links, the whole list is compared: a link that is missing, new or
   there twice is reported as well. So is a name, a room or a setting that is
