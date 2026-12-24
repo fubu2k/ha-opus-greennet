@@ -98,7 +98,7 @@ and what only a backup of everything holds is not shown. In a backup of what use
 devices, something can also be new or gone because it began or stopped using one. A
 dashboard or the options of a helper that only one of the backups could read do not
 count as changed, nor do helpers, scripts and blueprints that a backup only finds
-through what it could not read. That is listed under **Good to know**.
+through what it could not read. Both are listed under **Good to know**.
 
 The ID of a gateway is never shown. A link to the gateway of a backup is called
 "this gateway". Of any other linked device that the backups do not know, unless it is a
@@ -316,7 +316,7 @@ lists what was added since, and you delete it by hand if you do not need it. Two
 things Home Assistant or the page cannot set back are named by the check: an entity
 that the integration itself had switched off or hidden, and a generated gateway title.
 What cannot be read right before a restore is left alone, because it could not be
-undone. If a restore stops halfway, the whole state is kept. An undo then sets back everything
+undone. If something cannot be read right after it, the whole state is kept as well. If a restore stops halfway, the whole state is kept. An undo then sets back everything
 that is different, and the page warns about that.
 
 Undo was tested with the simulated gateway only, not on real hardware.

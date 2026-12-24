@@ -12,12 +12,17 @@ An undo never deletes: what the restore has created is named instead.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from .gateway_engine import as_object
-from .ha_engine import OVERVIEW, blueprint_name, custom_title, device_owners
+from .ha_engine import (
+    OVERVIEW,
+    blueprint_name,
+    custom_title,
+    device_owners,
+    unread_before,
+)
 from .texts import tr
 
 KEY = "safety"
@@ -29,7 +34,10 @@ ITEMS: dict[str, tuple[Callable[[Item], Any], Callable[[Item], Any]]] = {
     "floors": (lambda i: i["floor_id"], lambda i: i["name"]),
     "areas": (lambda i: i["area_id"], lambda i: i["name"]),
     "labels": (lambda i: i["label_id"], lambda i: i["name"]),
-    "entry_helpers": (lambda i: i["entry_id"], lambda i: i["title"]),
+    "entry_helpers": (
+        lambda i: i.get("entry_id") or f"{i['domain']}|{i['title']}",
+        lambda i: i["title"],
+    ),
     "storage_helpers": (
         lambda i: f"{i['domain']}|{i['item']['id']}",
         lambda i: i["item"].get("name") or i["entity_id"],
@@ -99,11 +107,36 @@ def _entity_ids(item: Item) -> set[str]:
     return {*item.get("entity_ids", ()), *filter(None, [item.get("entity_id")])}
 
 
-def _unread(key: str, failed: Iterable[str]) -> bool:
-    """Whether an item belongs to what could not be read."""
-    return any(
-        key == what or key.startswith((f"{what}|", f"{what} ")) for what in failed
-    )
+_unread = unread_before
+# The fields that name an area, a floor or a label.
+PLACES = {
+    "area_id": "areas",
+    "area": "areas",
+    "floor_id": "floors",
+    "label_id": "labels",
+    "labels": "labels",
+}
+
+
+def _references(
+    node: Any, found: dict[str, set[str]] | None = None
+) -> dict[str, set[str]]:
+    """Return the areas, floors, labels and categories that items name."""
+    found = {} if found is None else found
+    if isinstance(node, list):
+        for value in node:
+            _references(value, found)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            named = value if isinstance(value, list) else [value]
+            if key == "categories" and isinstance(value, dict):
+                named, key = list(value.values()), "categories"
+            if (kind := PLACES.get(key, key)) in (*PLACES.values(), "categories"):
+                found.setdefault(kind, set()).update(
+                    name for name in named if isinstance(name, str)
+                )
+            _references(value, found)
+    return found
 
 
 def _strings(safety: Mapping[str, Any], key: str) -> list[str]:
@@ -133,7 +166,7 @@ def leave_out(
     failed = list(failed)
     kept = dict(saved)
     names = []
-    for name in ("storage_helpers", "configs", "dashboards"):
+    for name in ("storage_helpers", "configs", "dashboards", "blueprints"):
         if name not in saved:
             continue
         items = _by_key(saved, name)
@@ -234,9 +267,9 @@ def prepare(backup: dict[str, Any], now: Mapping[str, Any]) -> dict[str, Any]:
         _by_key(backup, "devices"), lambda i: not device_keys.isdisjoint(i["keys"])
     )
 
-    def named(field: str) -> Callable[[Item], bool]:
-        text = json.dumps(written)
-        return lambda item: json.dumps(item[field]) in text
+    def named(name: str, field: str) -> Callable[[Item], bool]:
+        used = _references(written).get(name, set())
+        return lambda item: item[field] in used
 
     # Areas first: one that comes back can need a floor.
     for name, field in (
@@ -244,9 +277,9 @@ def prepare(backup: dict[str, Any], now: Mapping[str, Any]) -> dict[str, Any]:
         ("floors", "floor_id"),
         ("labels", "label_id"),
     ):
-        ready[name] = fill(_by_key(backup, name), named(field))
+        ready[name] = fill(_by_key(backup, name), named(name, field))
     ready["categories"] = {
-        scope: fill(items, named("category_id"))
+        scope: fill(items, named("categories", "category_id"))
         for scope, items in _categories(backup).items()
     }
     ready["gateways"] = fill(_by_key(backup, "gateways"), lambda _: True)
@@ -276,16 +309,20 @@ def by_hand(backup: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
                         )
                     )
                 continue
-            label = item.get("entity_id") or item.get("name_by_user") or item["name"]
+            label = str(
+                item.get("entity_id") or item.get("name_by_user") or item.get("name")
+            )
             # Home Assistant only lets the user switch off or hide as "user".
-            if item.get("disabled_by") == "integration" and not current["disabled_by"]:
+            if item.get("disabled_by") == "integration" and not current.get(
+                "disabled_by"
+            ):
                 lines.append(
                     tr(
                         "{name} was switched off before. Please do it by hand.",
                         name=label,
                     )
                 )
-            if item.get("hidden_by") == "integration" and not current["hidden_by"]:
+            if item.get("hidden_by") == "integration" and not current.get("hidden_by"):
                 lines.append(
                     tr("{name} was hidden before. Please do it by hand.", name=label)
                 )
@@ -293,18 +330,28 @@ def by_hand(backup: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
 
 
 def options_lost(before: Mapping[str, Any], saved: Mapping[str, Any]) -> list[str]:
-    """Name helpers and gateways of ``saved`` whose options could not be read."""
+    """Name helpers and gateways of ``saved`` whose options could not be read.
+
+    A gateway that was added again has another ID and often another title than in
+    the backup, so every gateway counts; a helper also by its title.
+    """
+    helpers = saved.get("entry_helpers") or []
+    ids = {helper.get("entry_id") for helper in helpers}
+    titles = {(helper["domain"], helper["title"]) for helper in helpers}
     lines = []
-    for name in ("entry_helpers", "gateways"):
-        then = _by_key(before, name)
-        for key in _by_key(saved, name):
-            options = as_object(then.get(key, {}).get("options"))
+    for name in ("gateways", "entry_helpers"):
+        for item in before.get(name) or []:
+            if name == "entry_helpers" and not (
+                item["entry_id"] in ids or (item["domain"], item["title"]) in titles
+            ):
+                continue
+            options = as_object(item.get("options"))
             if str(options.get("error", "")).startswith("HTTP"):
                 lines.append(
                     tr(
                         "The options of '{title}' could not be read before. An undo "
                         "does not set them back.",
-                        title=then[key]["title"],
+                        title=item["title"],
                     )
                 )
     return lines
