@@ -60,7 +60,7 @@ async def test_one_page_with_all_tabs(
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 3
+    assert len(hass.data[DATA_TABS]) == 4
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
