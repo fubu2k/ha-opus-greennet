@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import aiohttp
@@ -18,6 +19,7 @@ from custom_components.opus_greennet.config_backup import (
 )
 from custom_components.opus_greennet.config_backup.emergency_sheet import (
     emergency_sheet,
+    file_name,
     gateway_secrets,
 )
 from custom_components.opus_greennet.config_backup.manager import BackupManager
@@ -163,10 +165,13 @@ def test_only_known_settings_are_printed() -> None:
         repeaterState="off",
     )
     sheet = emergency_sheet(_backup(device), {}, [])
-    assert _lines(sheet)["Settings"] == (
-        "Timer: 300.0 s · rampingTimeRocker1: 4.0 s · Repeater: off · "
-        "1 more only in the backup"
-    )
+    ((entry,),) = [room["devices"] for room in sheet["rooms"]]
+    assert entry["values"] == [
+        ["Timer", "300 s"],
+        ["rampingTimeRocker1", "4 s"],
+        ["Repeater", "off"],
+    ]
+    assert entry["more"] == "1 more only in the backup"
     assert DEVICE_KEY not in json.dumps(sheet)
 
 
@@ -260,7 +265,9 @@ async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(
     ((room, (device,)),) = [(r["name"], r["devices"]) for r in sheet["rooms"]]
     assert (room, device["name"], device["id"]) == ("Bad", "Rollo Süd", DEVICE)
     lines = dict(device["lines"])
-    assert "Laufzeit: 25.5" in lines["Einstellungen"]
+    values = dict(device["values"])
+    assert values["Laufzeit"].startswith("25.5")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d_[\w-]+_Notfallblatt", sheet["name"])
     assert lines["Geschaltet von"] == "FEF00001 (Wippe A0AI)"
     text = json.dumps(sheet)
     assert gateway.eurid.casefold() not in text.casefold()
@@ -354,3 +361,20 @@ async def test_the_layout_is_served_next_to_the_page(
             assert await answer.read() == SHEET_FILE.read_bytes()
     finally:
         await hass.http.stop()
+
+
+@pytest.mark.parametrize(
+    ("created", "gateway", "name"),
+    [
+        ("2026-12-24T07:12:07+00:00", "Haus Süd", "2026-12-24_Haus-Süd_List"),
+        (None, 'A/B\\C:"*?<>|\n. ', "A-B-C_List"),
+        ("gestern", "../..", "Gateway_List"),
+        (None, "Opus GreenNet (a1b2c3d4)", "Opus-GreenNet-c3d4_List"),
+        (None, "x" * 200, f"{'x' * 60}_List"),
+    ],
+)
+def test_file_names_fit_every_system(
+    created: str | None, gateway: str, name: str
+) -> None:
+    """The day of the backup comes first; the ID of the gateway is cut."""
+    assert file_name(created, gateway, "List", ["", "A1B2C3D4"]) == name

@@ -128,7 +128,7 @@ def device_csv(
     gateways: Collection[str],
     mask: Callable[[str], str],
 ) -> dict[str, str]:
-    """Return name and content of the file, in the language of the request.
+    """Return the content of the file, in the language of the request.
 
     ``mask`` hides whole gateway IDs in texts such as names.
     """
@@ -180,6 +180,4 @@ def device_csv(
         ]
     )
     writer.writerows(cells for _, cells in rows)
-    made = STORED_TIME_RE.match(as_text(backup.get("created")) or "")
-    name = tr("opus-device-list") + (f"-{made[1]}" if made else "")
-    return {"name": f"{name}.csv", "content": BOM + output.getvalue()}
+    return {"content": BOM + output.getvalue()}

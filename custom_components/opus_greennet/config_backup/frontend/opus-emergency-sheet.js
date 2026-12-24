@@ -6,36 +6,67 @@
  */
 
 const STYLE = `
-  @page { size: A4; margin: 14mm 14mm 16mm;
-    @bottom-right { content: counter(page) " / " counter(pages); font: 8pt sans-serif; } }
+  @page { size: A4; margin: 14mm 14mm 17mm; }
   * { box-sizing: border-box; }
   html { background: #fff; color: #000; color-scheme: light; }
-  body { margin: 0; font: 10pt/1.35 Arial, Helvetica, sans-serif; overflow-wrap: anywhere; }
-  h1 { font-size: 17pt; margin: 0 0 3mm; }
-  h2 { font-size: 12.5pt; margin: 6mm 0 1mm; padding-bottom: 1mm; border-bottom: 1.5pt solid #000; break-after: avoid; }
-  p { margin: 0 0 1.5mm; }
-  .facts { display: flex; flex-wrap: wrap; gap: 1mm 8mm; margin: 0 0 3mm; }
-  .facts dt, .facts dd { display: inline; margin: 0; }
-  .facts dd { font-weight: bold; }
-  .warning { border: 1pt solid #000; padding: 1.5mm 2.5mm; font-weight: bold; }
-  ol { margin: 1mm 0 3mm; padding-left: 6mm; }
-  li { margin-bottom: 1.2mm; break-inside: avoid; }
-  .blank { border-bottom: .5pt solid #000; padding-top: 4mm; min-height: 11mm; break-inside: avoid; }
-  .device { display: flex; gap: 3mm; padding: 1.8mm 0; border-bottom: .5pt solid #888; break-inside: avoid; }
+  body { margin: 0; font: 9.5pt/1.4 "Segoe UI", Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    overflow-wrap: anywhere; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  h1 { font-size: 22pt; line-height: 1.15; letter-spacing: -.3pt; margin: 0 0 4mm; padding-bottom: 3mm; border-bottom: 3pt solid #000; }
+  h2 { font-size: 13pt; line-height: 1.25; margin: 6mm 0 2.5mm; break-after: avoid; }
+  p { margin: 0; }
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 0 0 4mm; }
+  .facts div { border: .75pt solid #000; border-radius: 1.5mm; padding: 1.8mm 2.5mm; }
+  dt { font-size: 7.5pt; line-height: 1.25; color: #444; }
+  dd { margin: 0; font-weight: 600; }
+  .facts dd { font-size: 11pt; }
+  .warning { border-left: 3pt solid #000; padding: .5mm 0 .5mm 3mm; margin: 0 0 3mm; font-weight: 600; }
+  ol { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+  li { counter-increment: step; position: relative; min-height: 6.5mm; margin-bottom: 2.4mm; padding: .5mm 0 0 10mm; break-inside: avoid; }
+  li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 6.5mm; height: 6.5mm;
+    border: 1.25pt solid #000; border-radius: 50%; font-weight: 700; line-height: 5.6mm; text-align: center; }
+  .blanks { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 5mm; }
+  .blanks p { min-height: 20mm; border: .75pt solid #000; border-radius: 1.5mm; padding: 1.8mm 2.5mm; font-size: 8.5pt; break-inside: avoid; }
+  .overview { columns: 3; column-gap: 6mm; }
+  .overview p { display: flex; justify-content: space-between; gap: 3mm; padding: .8mm 0; border-bottom: .5pt solid #999; break-inside: avoid; }
+  .overview b { flex: none; }
+  .rooms { break-before: page; }
+  .room { display: flex; justify-content: space-between; gap: 4mm; background: #e8e8e8; border-left: 4pt solid #000; padding: 1.4mm 3mm; }
+  .rooms > .room:first-child { margin-top: 0; }
+  .device { display: flex; gap: 3mm; margin-bottom: 2mm; padding: 1.8mm 3mm; border: .75pt solid #777; border-radius: 1.5mm; break-inside: avoid; }
   .device > div { flex: 1; min-width: 0; }
-  .box { flex: none; width: 4mm; height: 4mm; margin-top: .4mm; border: 1pt solid #000; }
+  .box { flex: none; width: 4.5mm; height: 4.5mm; margin-top: .4mm; border: 1.25pt solid #000; border-radius: .6mm; }
   .top { display: flex; flex-wrap: wrap; gap: 0 5mm; align-items: baseline; }
-  .top strong { flex: 1; font-size: 11pt; min-width: 40mm; }
-  .id { font-family: "Courier New", monospace; font-weight: bold; white-space: nowrap; }
-  .line { font-size: 9pt; margin: .5mm 0 0; }
-  table { width: 100%; border-collapse: collapse; font-size: 9pt; }
-  th, td { text-align: left; vertical-align: top; padding: 1mm 2mm 1mm 0; border-bottom: .5pt solid #888; }
-  th { border-bottom-color: #000; }
+  .top strong { flex: 1; font-size: 11.5pt; line-height: 1.3; min-width: 40mm; }
+  .type { font-size: 8.5pt; color: #333; }
+  .id { font-family: Consolas, "Roboto Mono", Menlo, "Courier New", monospace; font-weight: 700; white-space: nowrap; }
+  .values { display: grid; grid-template-columns: repeat(5, 1fr); align-items: end; gap: 1mm 3mm; margin: 1.2mm 0 0; padding-top: 1.2mm; border-top: .5pt solid #999; }
+  .values dt { font-size: 7pt; }
+  .values dd { font-size: 9pt; line-height: 1.3; }
+  .line { font-size: 8.5pt; margin-top: 1mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+  th, td { text-align: left; vertical-align: top; padding: 1.4mm 2mm; border-bottom: .5pt solid #999; }
+  th { background: #e8e8e8; border-bottom: 1pt solid #000; }
+  td:first-child { font-weight: 600; }
+  td .line { font-weight: 400; margin-top: .4mm; }
   tr { break-inside: avoid; }
   thead { display: table-header-group; }
-  footer { margin-top: 4mm; font-size: 9pt; }
+  footer { margin-top: 5mm; font-size: 8.5pt; }
   @media screen { body { padding: 6mm; } }
+  @media screen and (max-width: 600px) {
+    .facts, .values { grid-template-columns: 1fr 1fr; }
+    .blanks { grid-template-columns: 1fr; }
+    .overview { columns: 1; }
+  }
 `;
+
+/** Return the line at the bottom of each printed page. */
+function pageLine(text) {
+  // The text becomes part of the style: nothing in it may end the string.
+  const safe = text.replace(/[^\p{L}\p{N} .,:()/-]/gu, "");
+  const font = 'font: 8pt "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  return `@page { @bottom-left { content: "${safe}"; ${font}; }
+    @bottom-right { content: counter(page) " / " counter(pages); ${font}; } }`;
+}
 
 /** Fill the document of the frame. */
 function fill(doc, sheet) {
@@ -45,22 +76,34 @@ function fill(doc, sheet) {
     node.append(...children);
     return node;
   };
+  const list = (className, pairs) => el("dl", className,
+    ...pairs.map(([title, text]) => el("div", "", el("dt", "", title), el("dd", "", text))));
   const device = (entry) => el("div", "device", el("span", "box"), el("div", "",
-    el("div", "top", el("strong", "", entry.name), el("span", "", entry.type), el("span", "id", entry.id)),
+    el("div", "top", el("strong", "", entry.name), el("span", "type", entry.type), el("span", "id", entry.id)),
+    ...(entry.values.length ? [list("values", entry.values)] : []),
+    ...(entry.more ? [el("p", "line", entry.more)] : []),
     ...entry.lines.map(([title, text]) => el("p", "line", el("b", "", `${title}: `), text))));
+  const count = (room) => String(room.devices.length);
   doc.documentElement.lang = sheet.language;
-  // Browsers suggest the title as the name of the PDF.
-  doc.title = `${sheet.title} ${sheet.facts[0][1]}`;
-  doc.head.append(el("style", "", STYLE));
+  // Browsers suggest a title as the name of the PDF, see printSheet.
+  doc.title = sheet.name;
+  doc.head.append(el("style", "", STYLE + pageLine(sheet.page_line)));
   doc.body.append(
     el("h1", "", sheet.title),
-    el("dl", "facts", ...sheet.facts.map(([title, text]) => el("div", "", el("dt", "", `${title}: `), el("dd", "", text)))),
+    list("facts", sheet.facts),
     ...sheet.warnings.map((text) => el("p", "warning", text)),
     el("h2", "", sheet.steps_title),
     el("ol", "", ...sheet.steps.map((text) => el("li", "", text))),
-    ...sheet.blanks.map((text) => el("p", "blank", text)),
-    ...sheet.rooms.flatMap((room) => [el("h2", "", room.name), ...room.devices.map(device)]),
+    el("div", "blanks", ...sheet.blanks.map((text) => el("p", "", text))),
   );
+  if (sheet.rooms.length) {
+    doc.body.append(
+      el("h2", "", sheet.rooms_title),
+      el("div", "overview", ...sheet.rooms.map((room) => el("p", "", el("span", "", room.name), el("b", "", count(room))))),
+      el("div", "rooms", ...sheet.rooms.flatMap((room) => [
+        el("h2", "room", el("span", "", room.name), el("span", "", count(room))), ...room.devices.map(device)])),
+    );
+  }
   if (sheet.others.length) {
     doc.body.append(el("h2", "", sheet.others_title), el("table", "",
       el("thead", "", el("tr", "", ...sheet.others_columns.map((title) => el("th", "", title)))),
@@ -80,4 +123,20 @@ export function sheetFrame(sheet) {
   frame.addEventListener("load", () => fill(frame.contentDocument, sheet), { once: true });
   frame.srcdoc = "<!DOCTYPE html><title></title>";
   return frame;
+}
+
+/** Print the frame. Some browsers name the PDF after the page around it. */
+export function printSheet(frame) {
+  const name = frame.contentDocument.title;
+  const before = document.title;
+  const restore = () => {
+    if (document.title === name) document.title = before;
+  };
+  if (before !== name) {
+    frame.contentWindow.addEventListener("afterprint", restore, { once: true });
+    // In case the browser does not print at all.
+    frame.closest("dialog")?.addEventListener("close", restore, { once: true });
+    document.title = name;
+  }
+  frame.contentWindow.print();
 }

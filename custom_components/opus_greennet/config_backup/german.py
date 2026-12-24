@@ -292,7 +292,7 @@ GERMAN: dict[str, str] = {
     "Switched by": "Geschaltet von",
     "Last message": "Letzte Meldung",
     "Signal (dBm)": "Funkstärke (dBm)",
-    "opus-device-list": "opus-geraeteliste",
+    "Device-list": "Geräteliste",
     "Reports to": "Meldet an",
     "In Home Assistant": "In Home Assistant",
     "Note": "Hinweis",
@@ -304,6 +304,10 @@ GERMAN: dict[str, str] = {
         "Die Werte sind der Stand, den das Gateway gespeichert hatte. Sie wurden "
         "nicht per Funk aus den Aktoren gelesen."
     ),
+    "Emergency-sheet": "Notfallblatt",
+    "Emergency sheet, backup of {date}": "Notfallblatt, Sicherung vom {date}",
+    "Actuators by room": "Aktoren nach Raum",
+    "Repeater": "Repeater",
     "Emergency sheet for OPUS actuators": "Notfallblatt für OPUS-Aktoren",
     "Backup of": "Sicherung vom",
     "Gateway firmware": "Gateway-Firmware",

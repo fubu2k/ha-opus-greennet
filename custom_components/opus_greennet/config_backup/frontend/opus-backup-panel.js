@@ -1425,7 +1425,7 @@ class OpusBackupPanel extends HTMLElement {
     button.disabled = true;
     return this._run(async () => {
       const file = new URL(`opus-emergency-sheet.js${new URL(import.meta.url).search}`, import.meta.url);
-      const [{ sheetFrame }, sheet] = await Promise.all([import(file.href),
+      const [{ sheetFrame, printSheet }, sheet] = await Promise.all([import(file.href),
         this._ws("gateway_sheet", { backup_id: id, password: this._password })]).finally(() => { button.disabled = false; });
       // Closed meanwhile, or another dialog was opened.
       if (this._selected !== id || !this._opened || this._dialog.open) return;
@@ -1433,7 +1433,7 @@ class OpusBackupPanel extends HTMLElement {
       this._show(t("Emergency sheet"), [frame,
         el("p", { className: "muted" }, t("If printing does nothing, open this page in the browser of a computer."))],
       this._button(t("Close"), () => this._dialog.close(), { plain: true }),
-      this._button(t("Print or save as PDF"), () => frame.contentWindow.print(), { primary: true, name: "mdi:printer" }));
+      this._button(t("Print or save as PDF"), () => printSheet(frame), { primary: true, name: "mdi:printer" }));
     });
   }
 

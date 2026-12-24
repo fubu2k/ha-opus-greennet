@@ -36,6 +36,7 @@ SENDER_EEPS = ("A5-04-", "A5-07-", "A5-08-", "A5-20-", "A5-30-", "D5-", "F6-")
 ID_LENGTH = 8
 # A short serial number would also be found in the middle of other texts.
 MIN_SECRET = 6
+DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
 
 
 def gateway_secrets(backup: Mapping[str, Any]) -> list[str]:
@@ -54,6 +55,22 @@ def masked_texts(value: Any, mask: Callable[[str], str]) -> Any:
     if isinstance(value, list):
         return [masked_texts(item, mask) for item in value]
     return mask(value)
+
+
+def file_name(created: object, gateway: str, kind: str, secrets: list[str]) -> str:
+    """Return the name for a file, without its ending: date, gateway and kind.
+
+    The day is that of the backup. The title of a gateway can hold its whole ID, of
+    which only the last four characters stay.
+    """
+    for secret in filter(None, secrets):
+        gateway = re.sub(
+            re.escape(secret), lambda found: found[0][-4:], gateway, flags=re.IGNORECASE
+        )
+    # Letters, digits and "_" are allowed on every system.
+    gateway = re.sub(r"[\W_]+", "-", gateway).strip("-")[:60].strip("-")
+    day = DAY_RE.match(when_text(created))
+    return "_".join(filter(None, (day and day[0], gateway or "Gateway", kind)))
 
 
 def id_ending(identifier: str | None) -> str:
@@ -87,21 +104,28 @@ def type_text(eep: str | None) -> str:
     return f"{name} ({eep})"
 
 
-def settings_text(device: SavedDevice) -> str:
-    """Return the settings in one text, and how many are not on the sheet."""
+def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
+    """Return names and values of the settings, and how many are not on the sheet."""
     shown, left = [], 0
     for key, value in device.parameters.items():
         base = key.partition("#")[0]
         if base in PARAMETER_NAMES or base.startswith(RAMP):
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
             unit = f" {device.units[key]}" if key in device.units else ""
-            shown.append(f"{parameter_name(key)}: {value_text(value)}{unit}")
+            shown.append([parameter_name(key), f"{value_text(value)}{unit}"])
         elif base != "lastVerticalMovementTime":
             left += 1
     if device.repeater:
-        shown.append(tr("Repeater: {state}", state=device.repeater))
-    if left:
-        shown.append(tr("{count} more only in the backup", count=left))
-    return " · ".join(shown)
+        shown.append([tr("Repeater"), str(device.repeater)])
+    return shown, tr("{count} more only in the backup", count=left) if left else ""
+
+
+def settings_text(device: SavedDevice) -> str:
+    """Return the settings in one text."""
+    shown, more = settings_parts(device)
+    texts = [f"{name}: {value}" for name, value in shown]
+    return " · ".join([*texts, more] if more else texts)
 
 
 def link_text(
@@ -226,7 +250,8 @@ def emergency_sheet(
         if not device.actuator:
             others.append({**entry, "room": room, "settings": settings_text(device)})
             continue
-        lines = [(tr("Settings"), settings_text(device))]
+        entry["values"], entry["more"] = settings_parts(device)
+        lines = []
         for side, title in (
             ("inbound", tr("Switched by")),
             ("outbound", tr("Reports to")),
@@ -261,6 +286,7 @@ def emergency_sheet(
     return {
         "language": LANGUAGE.get(),
         "title": tr("Emergency sheet for OPUS actuators"),
+        "page_line": tr("Emergency sheet, backup of {date}", date=created),
         "facts": [
             [tr("Backup of"), created],
             [tr("Gateway firmware"), firmware(backup) or tr("unknown")],
@@ -274,6 +300,7 @@ def emergency_sheet(
             tr("The backup file is here:"),
             tr("The password of the backup is kept here (do not write it down here):"),
         ],
+        "rooms_title": tr("Actuators by room"),
         "rooms": [
             {"name": room or tr("Without room"), "devices": rooms[room]}
             # Those without a room come last.

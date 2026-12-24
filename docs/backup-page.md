@@ -209,6 +209,7 @@ as PDF**. It is laid out for A4 in black and white and holds:
 - date of the backup, firmware of the gateway and the last four characters of its ID
 - what to do after a total failure, in order, and two lines to note where the backup
   file and its password are kept
+- the rooms with the number of their actuators
 - every actuator by room with a box to tick off, name, type, device ID, settings and
   links; what was not read by radio is marked
 - buttons, sensors and other devices with name, room, type, device ID and settings,
@@ -227,6 +228,12 @@ links. The same rules apply to what is left out. The file is made for Excel: a G
 page writes semicolons, an English one commas. Device IDs, and names that Excel would take
 for a number or a date, are written as `="05…"`; another program may show that as it is. A name that begins
 like a formula gets an apostrophe in front.
+
+Both files are named after the day of the backup and the gateway as it is called in
+Home Assistant, for example `2026-12-24_Opus-GreenNet-C3D4_Emergency-sheet.pdf` and
+`2026-12-24_Opus-GreenNet-C3D4_Device-list.csv`. Other characters than letters, digits
+and `_` become `-`, and of a gateway ID in the title only the last four characters stay.
+The browser suggests the name of the PDF when it is saved.
 
 Home Assistant builds the sheet and the list for the open page and stores nothing. PDF and
 CSV are not encrypted: they hold names, rooms and device IDs of your home. Printing needs a
