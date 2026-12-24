@@ -1808,8 +1808,11 @@ class OpusGreenNetCoordinator:
                 OpusGatewayClient.device_path(device_id)
             )
         except OpusApiError as err:
+            # It can be another gateway, whose address is its factory password.
             _LOGGER.debug(
-                "OPUS device %s is not known to the gateway: %s", device_id, err
+                "OPUS device …%s is not known to the gateway (%s)",
+                device_id[-4:],
+                type(err).__name__,
             )
             return
         if (data := as_object(document.get("device"))) is not None:
