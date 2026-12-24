@@ -26,6 +26,7 @@ administrator.
   show when a backup was made and with which version of Home Assistant or, for a gateway
   backup, which firmware. The page says so if the present version is another one. The
   file name of a gateway backup holds the firmware, because the content is encrypted.
+- **Copy settings**: from one actuator to others of the same type, see below.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
@@ -359,6 +360,36 @@ later and only the rest is written. If nothing can be written to the new actuato
 others and Home Assistant are left alone.
 
 Replacing was tested with the simulated gateway only, not on real hardware.
+
+## Copying settings to other actuators
+
+**Copy settings** on the start page takes settings from one actuator to others on the
+same gateway. A target must have the same profile, product ID and manufacturer.
+
+1. Choose the actuator that is set up the way you want it. The page reads its settings
+   by radio.
+2. Choose the settings and the targets. Name, room, links, IDs and keys are not
+   offered and are never copied. Travel time, slat rotation time and maximum
+   holding time belong to one blind and its motor: they come with a warning and are not preselected.
+3. **Check** reads every target and shows the old and the new value for each. Nothing
+   is written yet.
+4. **Write** saves the present state of the devices that change, writes one after
+   another and reads each one back. **Undo** works as described below.
+
+The rules for writing are those of a restore: write access has to be on, the write has
+to follow within 15 minutes after the check, and only values the device accepts are
+sent. The first check asks for a password for gateway backups if there is none,
+because the state before writing is stored encrypted.
+
+What did not arrive, for example because a device was out of reach, is listed as
+**Still open** with its values, also after a restart of Home Assistant. **Check what is
+open** starts with a check again. The cross takes a device off the list; nothing
+is written to it.
+
+Settings that a device keeps for each channel separately cannot be copied, because a
+write cannot name the channel. Settings the page does not know are not offered.
+
+Copying was tested with the simulated gateway only, not on real hardware.
 
 ## Emergency sheet
 

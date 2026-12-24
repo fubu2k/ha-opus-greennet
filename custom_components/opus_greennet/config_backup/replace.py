@@ -312,6 +312,7 @@ def async_replace_check(
             mask,
             seal,
             replacement,
+            None,
         )
         return _masked(
             {

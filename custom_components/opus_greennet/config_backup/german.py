@@ -855,4 +855,20 @@ GERMAN: dict[str, str] = {
     "{describe_link} has unknown details. Please link the replacement by hand.": "{describe_link} enthält unbekannte Angaben. Bitte verknüpfe den Ersatz von Hand.",
     "{describe_link}: now {name}": "{describe_link}: jetzt {name}",
     "{name} already uses the replacement under its present ID. Please adjust it afterwards.": "{name} nutzt den Ersatz schon unter seiner jetzigen ID. Bitte passe das danach an.",
+    "This device has no settings that can be copied to another one.": (
+        "Dieses Gerät hat keine Einstellungen, die sich auf ein anderes kopieren lassen."
+    ),
+    "Please read the template again first.": "Bitte lies die Vorlage zuerst neu ein.",
+    "Select at least one setting.": "Wähle mindestens eine Einstellung aus.",
+    "A selected setting is not one of the template.": (
+        "Eine ausgewählte Einstellung gehört nicht zur Vorlage."
+    ),
+    "The template cannot be a target as well.": (
+        "Die Vorlage kann nicht zugleich ein Ziel sein."
+    ),
+    "This is not a device of the same type that can be written to. "
+    "Nothing is written.": (
+        "Das ist kein Gerät vom gleichen Typ, das sich beschreiben lässt. "
+        "Es wird nichts geschrieben."
+    ),
 }
