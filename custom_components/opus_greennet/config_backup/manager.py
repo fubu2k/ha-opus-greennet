@@ -375,6 +375,28 @@ def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
         say(f"  {GOOD}{tr('Nothing to write')}")
 
 
+def _say_home(say: Say, home: replace_home.HomePlan | None) -> None:
+    """Write to the log what a check has found about the entities."""
+    if home is None or not (home.kept or home.blocked or home.done):
+        return
+    say("Home Assistant")
+    if home.ready:
+        say(f"  {_kept(home)}")
+        for line in home.manual:
+            say(f"  {WARN}{line}")
+    for line in home.blocked:
+        say(f"  {BAD}{line}")
+    if home.done:
+        say(f"  {GOOD}{tr('The entities were already taken over.')}")
+
+
+def _kept(home: replace_home.HomePlan) -> str:
+    return tr(
+        "{count} entity IDs stay as they are, with name, area, history and automations",
+        count=len(home.kept),
+    )
+
+
 def _shown(
     replacement: Replacement | None, mask: Callable[[str], str]
 ) -> dict[str, Any]:
@@ -1315,12 +1337,13 @@ class BackupManager:
                 planned.append((device, plan))
                 _say_plan(lambda line: say(mask(line)), plan)
             replacement = None
-            if (pair := undo.home(backup, backup_id)) and self._entry_of(
-                source
-            ) == entry_id:
+            # Only an undo moves entities, and an uploaded file is not trusted as one.
+            pair = undo.home(backup) if undo.is_undo(backup, backup_id) else None
+            if pair and self._entry_of(source) == entry_id:
                 old, new = pair
                 home = self._home_plan(entry_id, new, old, back=True)
                 replacement = Replacement(home, {}, undo=True)
+                _say_home(lambda line: say(mask(line)), home)
             assert self.job is not None
             self._async_hold(
                 self.job["id"],
@@ -1416,6 +1439,8 @@ class BackupManager:
                         left_alone = [_replacement_failed()]
                         result = {**plan.as_dict(), "changes": [], "errors": left_alone}
                         results.append(_masked(result, mask))
+                        say(plan.label)
+                        say(f"  {BAD}{left_alone[0]}")
                         continue
                     say(plan.label)
                     # Settings that are changed in Home Assistant wait until this
@@ -1441,9 +1466,9 @@ class BackupManager:
                 if home is not None and moving:
                     # Stopped right then, the entities are moved all the same.
                     moved = not stopped
-                    moved, error = await self._async_take_over(
-                        entry_id, home, stopped, lambda line: say(mask(line))
-                    )
+                    say(tr("The entities in Home Assistant are taken over."))
+                    moved, error = await self._async_take_over(entry_id, home, stopped)
+                    say(mask(f"  {BAD}{error}" if error else f"  {GOOD}{_kept(home)}"))
                     shown_home = home.as_dict() | {"error": error, "moved": moved}
             finally:
                 # Also if this is stopped halfway: the backup must not hold what
@@ -1476,7 +1501,7 @@ class BackupManager:
         return replace_home.async_plan(self.hass, entry, old, new, undo=back)
 
     async def _async_take_over(
-        self, entry_id: str, home: replace_home.HomePlan, stopped: bool, say: Say
+        self, entry_id: str, home: replace_home.HomePlan, stopped: bool
     ) -> tuple[bool, str | None]:
         """Let the replacement take over the entities; say what went wrong."""
         if stopped:
@@ -1500,14 +1525,10 @@ class BackupManager:
             or self._home_plan(entry_id, home.old, home.new, back=home.undo) != home
         ):
             return False, tr("Changed since the check.")
-        say(tr("The entities in Home Assistant are taken over."))
         # Stopped in between, the gateway would stay unloaded.
-        moved, error = await asyncio.shield(
+        return await asyncio.shield(
             replace_home.async_take_over(self.hass, entry, home)
         )
-        if error:
-            say(f"  {BAD}{error}")
-        return moved, error
 
     # -- copying settings ------------------------------------------------------
 
@@ -2158,7 +2179,8 @@ class BackupManager:
                 "signed": signed,
                 "other_time": other_time(backup_id, created_at(backup)),
                 "undo": undo.is_undo(backup, backup_id),
-                "home": undo.home(backup, backup_id) is not None,
+                "home": undo.is_undo(backup, backup_id)
+                and undo.home(backup) is not None,
             }
             return _masked(result, mask)
 

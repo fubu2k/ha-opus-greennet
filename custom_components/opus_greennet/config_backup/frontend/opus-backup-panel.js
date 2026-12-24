@@ -403,10 +403,10 @@ const GERMAN = {
   "Not what you wanted?": "Doch nicht so gewollt?",
   "The state before is saved. The page first shows you what an undo would set back.":
     "Der Stand davor ist gesichert. Die Seite zeigt dir zuerst, was zurückgesetzt würde.",
-  "Nothing is written yet. Look at the values below, then press “Write back”.":
-    "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Zurückschreiben“.",
   "Nothing is written yet. Look at the values below, then press “Replace”.":
     "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Ersetzen“.",
+  "Nothing is written yet. Look at the values below, then press “Write back”.":
+    "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Zurückschreiben“.",
   "Everything has arrived and was read back.": "Alles ist angekommen und wurde zurückgelesen.",
   "This would be written:": "Das würde geschrieben:",
   "Written and read back:": "Geschrieben und zurückgelesen:",

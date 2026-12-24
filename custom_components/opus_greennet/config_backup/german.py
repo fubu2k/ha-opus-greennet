@@ -884,6 +884,8 @@ GERMAN: dict[str, str] = {
     "Only actuators can be replaced here.": "Hier lassen sich nur Aktoren ersetzen.",
     "Set the repeater mode by hand: {value}.": "Repeater-Modus von Hand einstellen: {value}.",
     "The devices have different firmware (old: {old}, new: {new}). Settings can have another meaning. Look at the values closely.": "Die Geräte haben unterschiedliche Firmware (alt: {old}, neu: {new}). Einstellungen können etwas anderes bedeuten. Sieh dir die Werte genau an.",
+    "The entities were already taken over.": "Die Entitäten wurden schon übernommen.",
+    "{count} entity IDs stay as they are, with name, area, history and automations": "{count} Entity-IDs bleiben, mit Name, Bereich, Verlauf und Automationen",
     "The entities in Home Assistant are taken over.": "Die Entitäten in Home Assistant werden übernommen.",
     "The gateway could not be loaded again right away. Home Assistant keeps trying; if it stays like this, reload the integration.": "Das Gateway ließ sich nicht sofort wieder laden. Home Assistant versucht es weiter. Bleibt es so, lade die Integration neu.",
     "The gateway could not be unloaded in Home Assistant.": "Das Gateway ließ sich in Home Assistant nicht entladen.",

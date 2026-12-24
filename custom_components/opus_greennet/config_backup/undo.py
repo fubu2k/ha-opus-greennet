@@ -121,10 +121,8 @@ def narrow(before: dict[str, Any], plans: Iterable[DevicePlan]) -> dict[str, Any
     }
 
 
-def home(backup: Mapping[str, Any], backup_id: str = SAFETY) -> tuple[str, str] | None:
+def home(backup: Mapping[str, Any]) -> tuple[str, str] | None:
     """Return the replaced device and its replacement, if entities were taken over."""
-    if not is_undo(backup, backup_id):
-        return None
     pair = as_object(as_object(backup.get(KEY)).get(HOME))
     old, new = pair.get("old"), pair.get("new")
     if not all(isinstance(i, str) and DEVICE_ID_RE.fullmatch(i) for i in (old, new)):

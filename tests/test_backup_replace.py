@@ -434,6 +434,9 @@ async def test_nothing_goes_on_without_the_replacement(setup: Setup) -> None:
     assert done["devices"][1]["errors"] == [FAILED]
     assert done["home"]["error"] == FAILED and not done["home"]["moved"]
     assert _writes(setup.gateway) == [] and done["undo_id"] is None
+    # Each of them says so in the log, below its own name.
+    assert setup.manager.job is not None
+    assert setup.manager.job["lines"].count(f"  ✗ {FAILED}") == 2
     entity = setup.registry.entities["cover.bad"]
     assert entity.unique_id == f"{setup.gateway.eurid}_{OLD}"
 
@@ -971,3 +974,52 @@ async def test_a_name_that_another_device_has(setup: Setup) -> None:
     first = (await setup.check())["result"]["devices"][0]
     assert not any(line.startswith("Name") for line in first["changes"])
     assert f"belongs to Rollo Süd, {LAMP}" in first["manual"][0]
+
+
+async def test_the_log_marks_the_takeover(setup: Setup) -> None:
+    """The page makes a section of it, green only once it has worked."""
+    kept = "entity IDs stay as they are"
+    lines = (await setup.check())["lines"]
+    start = lines.index("Home Assistant")
+    assert kept in lines[start + 1] and "✓" not in lines[start + 1]
+    done = await setup.write()
+    assert setup.manager.job is not None
+    assert setup.manager.job["lines"][-2] == (
+        "The entities in Home Assistant are taken over."
+    )
+    last = setup.manager.job["lines"][-1]
+    assert last.startswith("  ✓ ") and kept in last
+    lines = (await setup.check())["lines"]
+    assert lines[-2:] == ["Home Assistant", "  ✓ The entities were already taken over."]
+    # An undo has the same section, and says what went wrong.
+    await setup.undo(done["undo_id"])
+    assert setup.manager.job["lines"][-2] == "Home Assistant"
+    with patch.object(
+        replace_home, "async_take_over", AsyncMock(return_value=(True, "Half."))
+    ):
+        await setup.write()
+    assert setup.manager.job["lines"][-1] == "  ✗ Half."
+    assert not any(kept in line for line in setup.manager.job["lines"])
+
+
+async def test_the_log_says_why_entities_stay(setup: Setup) -> None:
+    """What stops the takeover is marked as well."""
+    home = replace_home.HomePlan(OLD, NEW, kept=["cover.bad"], blocked=["A helper."])
+    with patch.object(replace_home, "async_plan", return_value=home):
+        lines = (await setup.check())["lines"]
+    assert lines[-2:] == ["Home Assistant", "  ✗ A helper."]
+
+
+async def test_an_uploaded_undo_moves_no_entities(setup: Setup) -> None:
+    """Only the name of a file that was made here tells an undo."""
+    await setup.check()
+    done = await setup.write()
+    data = setup.manager.store.read(done["undo_id"])
+    with patch.object(setup.manager.store, "read", return_value=data):
+        setup.manager.async_gateway_check(
+            setup.entry.entry_id, "gateway-20261224-120000", PASSWORD, [NEW]
+        )
+        assert setup.manager.job is not None
+        await wait_until(lambda: setup.manager.job["state"] != "running")
+    assert setup.manager.job["state"] == "done", setup.manager.job["error"]
+    assert setup.manager.job["result"]["home"] is None
