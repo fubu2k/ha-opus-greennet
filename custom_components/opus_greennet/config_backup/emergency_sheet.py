@@ -56,14 +56,14 @@ def masked_texts(value: Any, mask: Callable[[str], str]) -> Any:
     return mask(value)
 
 
-def _ending(identifier: str | None) -> str:
+def id_ending(identifier: str | None) -> str:
     """Return the last four characters of an ID, nothing of a shorter one."""
     if identifier is None or len(identifier) < ID_LENGTH:
         return tr("unknown")
     return f"…{identifier[-4:]}"
 
 
-def _type_text(eep: str | None) -> str:
+def type_text(eep: str | None) -> str:
     """Name the kind of a device, with its profile."""
     if eep is None:
         return tr("unknown")
@@ -87,7 +87,7 @@ def _type_text(eep: str | None) -> str:
     return f"{name} ({eep})"
 
 
-def _settings(device: SavedDevice) -> str:
+def settings_text(device: SavedDevice) -> str:
     """Return the settings in one text, and how many are not on the sheet."""
     shown, left = [], 0
     for key, value in device.parameters.items():
@@ -104,7 +104,7 @@ def _settings(device: SavedDevice) -> str:
     return " · ".join(shown)
 
 
-def _link_text(
+def link_text(
     link: Link,
     side: str,
     labels: Mapping[str, str],
@@ -114,11 +114,11 @@ def _link_text(
     linked = link["deviceId"].upper()
     label = labels.get(linked)
     if linked in gateways:
-        name = tr("another gateway ({ending})", ending=_ending(linked))
+        name = tr("another gateway ({ending})", ending=id_ending(linked))
     elif label:
         name = f"{label}, {linked}"
     elif side == "outbound" or not str(link.get("eep")).startswith(SENDER_EEPS):
-        name = tr("unknown device ({ending})", ending=_ending(linked))
+        name = tr("unknown device ({ending})", ending=id_ending(linked))
     else:
         name = linked
     parameters = link_parameters(link)
@@ -146,7 +146,13 @@ def _link_text(
     return f"{name} ({', '.join(details)})" if details else name
 
 
-def _natural(text: str) -> list[tuple[int, int, str]]:
+def name_and_room(device: SavedDevice, places: Places) -> tuple[str, str]:
+    """Return name and room as on the gateway, else as in Home Assistant."""
+    here, area = places.get(device.device_id, (None, None))
+    return device.name or here or device.device_id, device.location or area or ""
+
+
+def natural_key(text: str) -> list[tuple[int, int, str]]:
     """Return a key that sorts "Blind 2" before "Blind 10"."""
     return [
         (0, int(part), "") if part.isdecimal() else (1, 0, part)
@@ -210,24 +216,23 @@ def emergency_sheet(
     rooms: dict[str, list[dict[str, Any]]] = {}
     others = []
     for key, device in found.items():
-        here, area = places.get(key, (None, None))
-        room = device.location or area or ""
-        name = device.name or here or key
+        here = places.get(key, (None, None))[0]
+        name, room = name_and_room(device, places)
         entry: dict[str, Any] = {
             "name": name,
-            "type": _type_text(device.eep),
+            "type": type_text(device.eep),
             "id": key,
         }
         if not device.actuator:
-            others.append({**entry, "room": room, "settings": _settings(device)})
+            others.append({**entry, "room": room, "settings": settings_text(device)})
             continue
-        lines = [(tr("Settings"), _settings(device))]
+        lines = [(tr("Settings"), settings_text(device))]
         for side, title in (
             ("inbound", tr("Switched by")),
             ("outbound", tr("Reports to")),
         ):
             texts = [
-                _link_text(link, side, labels, gateways) for link in device.links[side]
+                link_text(link, side, labels, gateways) for link in device.links[side]
             ]
             lines.append((title, "; ".join(texts)))
         if here and here.strip() != name:
@@ -236,8 +241,10 @@ def emergency_sheet(
         entry["lines"] = [[title, text] for title, text in lines if text]
         rooms.setdefault(room, []).append(entry)
     for devices in rooms.values():
-        devices.sort(key=lambda entry: _natural(entry["name"]))
-    others.sort(key=lambda entry: (_natural(entry["room"]), _natural(entry["name"])))
+        devices.sort(key=lambda entry: natural_key(entry["name"]))
+    others.sort(
+        key=lambda entry: (natural_key(entry["room"]), natural_key(entry["name"]))
+    )
     created = when_text(backup.get("created"))
     warnings = []
     if backup.get("interrupted"):
@@ -257,7 +264,7 @@ def emergency_sheet(
         "facts": [
             [tr("Backup of"), created],
             [tr("Gateway firmware"), firmware(backup) or tr("unknown")],
-            [tr("Gateway ID"), _ending(source_eurid(backup))],
+            [tr("Gateway ID"), id_ending(source_eurid(backup))],
             [tr("Actuators"), str(sum(map(len, rooms.values())))],
         ],
         "warnings": warnings,
@@ -270,7 +277,7 @@ def emergency_sheet(
         "rooms": [
             {"name": room or tr("Without room"), "devices": rooms[room]}
             # Those without a room come last.
-            for room in sorted(rooms, key=lambda room: (not room, _natural(room)))
+            for room in sorted(rooms, key=lambda room: (not room, natural_key(room)))
         ],
         "others_title": tr("Buttons, sensors and other devices"),
         "others_columns": [tr("Name"), tr("Room"), tr("Type"), tr("Device ID")],

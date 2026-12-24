@@ -290,6 +290,9 @@ GERMAN: dict[str, str] = {
         "zurück."
     ),
     "Switched by": "Geschaltet von",
+    "Last message": "Letzte Meldung",
+    "Signal (dBm)": "Funkstärke (dBm)",
+    "opus-device-list": "opus-geraeteliste",
     "Reports to": "Meldet an",
     "In Home Assistant": "In Home Assistant",
     "Note": "Hinweis",

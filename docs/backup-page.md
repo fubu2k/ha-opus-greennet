@@ -221,8 +221,15 @@ can be another gateway, whose ID is a password: unless its link has the profile 
 button or sensor, only the last four characters are printed. Heating calendars are
 not on it.
 
-Home Assistant builds the sheet for the open page and stores nothing. A PDF is not
-encrypted: it holds names, rooms and device IDs of your home. Printing needs a
+**Device list (CSV)** next to it downloads all devices as a table: name, room, type,
+device ID, last message and signal strength at the time of the backup, settings and
+links. The same rules apply to what is left out. The file is made for Excel: a German
+page writes semicolons, an English one commas. Device IDs, and names that Excel would take
+for a number or a date, are written as `="05…"`; another program may show that as it is. A name that begins
+like a formula gets an apostrophe in front.
+
+Home Assistant builds the sheet and the list for the open page and stores nothing. PDF and
+CSV are not encrypted: they hold names, rooms and device IDs of your home. Printing needs a
 browser; it was tried in Chromium. The Home Assistant app may not offer it.
 
 ## When something goes wrong

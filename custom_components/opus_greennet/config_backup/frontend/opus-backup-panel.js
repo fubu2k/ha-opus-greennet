@@ -243,6 +243,7 @@ const GERMAN = {
   "All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords.":
     "Alle Aktoren nach Raum und was nach einem Totalausfall zu tun ist, zum Drucken oder als PDF. Ohne Schlüssel und Passwörter.",
   "Show": "Anzeigen",
+  "Device list (CSV)": "Geräteliste (CSV)",
   "Print or save as PDF": "Drucken oder als PDF speichern",
   "If printing does nothing, open this page in the browser of a computer.":
     "Klappt das Drucken nicht, öffne diese Seite im Browser eines Computers.",
@@ -1402,7 +1403,9 @@ class OpusBackupPanel extends HTMLElement {
       el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:printer"),
         el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Emergency sheet")),
           el("p", { className: "muted" }, t("All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords."))),
-        this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget)))),
+        el("div", { className: "row" },
+          this._button(t("Device list (CSV)"), (event) => this._deviceList(event.currentTarget), { plain: true, name: "mdi:download" }),
+          this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget))))),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         !this._target && !this._comparing && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
@@ -1431,6 +1434,23 @@ class OpusBackupPanel extends HTMLElement {
         el("p", { className: "muted" }, t("If printing does nothing, open this page in the browser of a computer."))],
       this._button(t("Close"), () => this._dialog.close(), { plain: true }),
       this._button(t("Print or save as PDF"), () => frame.contentWindow.print(), { primary: true, name: "mdi:printer" }));
+    });
+  }
+
+  /** The file is made for this download and not stored in Home Assistant. */
+  _deviceList(button) {
+    const id = this._selected;
+    button.disabled = true;
+    return this._run(async () => {
+      const file = await this._ws("gateway_csv", { backup_id: id, password: this._password })
+        .finally(() => { button.disabled = false; });
+      if (this._selected !== id || !this._opened) return;
+      const href = URL.createObjectURL(new Blob([file.content], { type: "text/csv;charset=utf-8" }));
+      const link = el("a", { href, download: file.name });
+      this.shadowRoot.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 60000);
     });
   }
 
