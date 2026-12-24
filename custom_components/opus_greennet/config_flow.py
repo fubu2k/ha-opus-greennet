@@ -817,7 +817,7 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
         )
 
     def _show_room_question(self, question: RoomQuestion) -> ConfigFlowResult:
-        """Ask which area a room with a similar name belongs to."""
+        """Ask which area is meant by a room that has no area of its name."""
         options = [
             SelectOptionDict(value=f"{_CANDIDATE}{index}", label=candidate.label)
             for index, candidate in enumerate(question.candidates)
@@ -827,11 +827,16 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
             SelectOptionDict(value=choice, label=choice)
             for choice in (_ROOM_NEW_AREA, _ROOM_LEAVE_OUT)
         ]
+        default = (
+            vol.UNDEFINED
+            if question.preselected is None
+            else f"{_CANDIDATE}{question.preselected}"
+        )
         return self.async_show_form(
             step_id="room",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_ROOM_AREA): SelectSelector(
+                    vol.Required(CONF_ROOM_AREA, default=default): SelectSelector(
                         SelectSelectorConfig(
                             options=options,
                             mode=SelectSelectorMode.LIST,
@@ -840,7 +845,10 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
                     )
                 }
             ),
-            description_placeholders={"room": escape_markdown(question.room)},
+            description_placeholders={
+                "room": escape_markdown(question.room),
+                "areas": question.areas_today,
+            },
             last_step=False,
         )
 

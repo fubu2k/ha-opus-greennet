@@ -84,11 +84,15 @@ class RoomTarget:
 
 @dataclass(frozen=True, slots=True)
 class RoomQuestion:
-    """A room whose name only resembles existing or planned areas."""
+    """A room without an area of its name, but with areas that may be meant."""
 
     key: str
     room: str
     candidates: tuple[RoomTarget, ...]
+    # The area with more than half of the devices of the room, if there is one.
+    preselected: int | None
+    # Where the devices are today: "Kitchen: 3, Hall: 1".
+    areas_today: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +189,13 @@ def _differs_by_marker_only(left: str, right: str) -> bool:
     )
 
 
+def _other_marker(left: str, right: str) -> bool:
+    """Return whether names have the same words, but another floor or number."""
+    return sorted(_words(left)[0]) == sorted(_words(right)[0]) and not similar_names(
+        left, right
+    )
+
+
 @callback
 def async_room_devices(
     hass: HomeAssistant, entry: ConfigEntry, coordinator: OpusGreenNetCoordinator
@@ -226,10 +237,21 @@ def _exact_area(key: str, areas: Collection[ar.AreaEntry]) -> ar.AreaEntry | Non
 
 
 def _candidates(
-    room: str, areas: Iterable[ar.AreaEntry], planned: Iterable[RoomTarget | None]
+    room: str,
+    areas: Collection[ar.AreaEntry],
+    planned: Iterable[RoomTarget | None],
+    today: Counter[str | None],
 ) -> tuple[RoomTarget, ...]:
-    """Return the existing and the planned areas whose name resembles a room."""
-    found = [
+    """Return the areas that may be meant by a room.
+
+    First the ones its devices are in (``today``), the fullest first, then the
+    existing and the planned areas whose name resembles the room.
+    """
+    found = sorted(
+        (RoomTarget(area.id, area.name) for area in areas if today[area.id]),
+        key=lambda target: -today[target.area_id],
+    )
+    found += [
         RoomTarget(area.id, area.name)
         for area in areas
         if any(similar_names(room, name) for name in (area.name, *area.aliases))
@@ -242,6 +264,31 @@ def _candidates(
         and similar_names(room, target.name)
     ]
     return tuple(dict.fromkeys(found))
+
+
+def _question(
+    key: str,
+    room: str,
+    candidates: tuple[RoomTarget, ...],
+    today: Counter[str | None],
+) -> RoomQuestion:
+    """Return the question which of the candidates a room is."""
+    counts = [
+        today[candidate.area_id] if candidate.area_id else 0 for candidate in candidates
+    ]
+    # The fullest area comes first. It is only preselected when more than half of
+    # the devices are there and its name does not contradict ("Bad 1", "Bad 2").
+    clear = counts[0] * 2 > today.total() and not _other_marker(
+        room, candidates[0].name
+    )
+    places = [
+        f"{escape_markdown(candidate.name)}: {count}"
+        for candidate, count in zip(candidates, counts, strict=True)
+        if count
+    ]
+    if today[None]:
+        places.append(f"{_NONE}: {today[None]}")
+    return RoomQuestion(key, room, candidates, 0 if clear else None, ", ".join(places))
 
 
 @callback
@@ -272,9 +319,16 @@ def async_plan_rooms(
             targets[key] = answers[key]
         elif area := _exact_area(key, areas):
             targets[key] = RoomTarget(area.id, area.name)
-        elif not (candidates := _candidates(room, areas, targets.values())):
+        elif not (
+            candidates := _candidates(
+                room,
+                areas,
+                targets.values(),
+                today := Counter(member.area_id for member in members),
+            )
+        ):
             targets[key] = RoomTarget(None, room)
-        elif {member.area_id for member in members} <= {
+        elif set(today) <= {
             candidate.area_id
             for candidate in candidates
             if candidate.area_id and _differs_by_marker_only(room, candidate.name)
@@ -282,7 +336,7 @@ def async_plan_rooms(
             targets[key] = None
             settled.add(key)
         else:
-            return RoomPlan(RoomQuestion(key, room, candidates))
+            return RoomPlan(_question(key, room, candidates, today))
 
     rows: list[str] = []
     changes: list[RoomChange] = []

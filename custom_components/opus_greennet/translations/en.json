@@ -149,7 +149,7 @@
       },
       "room": {
         "title": "Which area is this room?",
-        "description": "The gateway has a room named **{room}**. No area clearly matches this name, but there are similar ones. Which one is meant?\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
+        "description": "The gateway has a room named **{room}**. No area has exactly this name. Which one is meant? The choices are the areas its devices are already in, and areas with a similar name. If most of its devices are in one area, that one is preselected.\n\nDevices of this room per area today (– = no area): {areas}\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
         "data": {
           "area": "Area for this room"
         },
