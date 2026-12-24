@@ -127,6 +127,13 @@ GERMAN: dict[str, str] = {
     "Address or options of {title} are only known to one of the backups.": (
         "Adresse oder Optionen von {title} kennt nur eine der Sicherungen."
     ),
+    (
+        "Only in one of the backups, but the other one could not read everything. So "
+        "this need not be a change: {names}"
+    ): (
+        "Nur in einer der Sicherungen enthalten, die andere konnte aber nicht alles "
+        "lesen. Das muss also keine Änderung sein: {names}"
+    ),
     "The list of {kind} blueprints cannot be read: {err}": (
         "Die Liste der Blueprints für {kind} kann nicht gelesen werden: {err}"
     ),

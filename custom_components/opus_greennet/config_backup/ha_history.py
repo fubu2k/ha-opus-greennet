@@ -23,6 +23,7 @@ from .ha_engine import (
 from .texts import tr
 
 type Item = dict[str, Any]
+type Node = tuple[str, int]
 
 # The lists of a backup that belong to a part that can be left out.
 PART_LISTS = {
@@ -35,10 +36,13 @@ MAX_TEXT = 120
 # So much of what is the same stays in front of a difference far back in a text.
 CONTEXT = 40
 # An automation or a helper can hold one; that it changed is enough to know.
-SECRET_RE = re.compile(r"passw|passcode|secret|token|credential|key|code|pin$", re.I)
+SECRET_RE = re.compile(
+    r"passw|passcode|pwd|psw|secret|token|credential|key|code|pin$", re.I
+)
 # An address with a login or a token in it, in whatever field it is.
 SECRET_URL_RE = re.compile(
-    r"://[^/\s@]+@|[?&#][^=&\s]*(passw|secret|token|key|auth|sig)[^=&\s]*=", re.I
+    r"://[^/\s@]+@|[?&#][^=&\s]*(pas|pw|psw|psk|pin|code|secret|token|credential|key|auth|sig)[^=&\s]*=",
+    re.I,
 )
 
 
@@ -344,84 +348,127 @@ def _blueprint(config: dict[str, Any]) -> tuple[str, str]:
     return config["kind"], str(used.get("path") if isinstance(used, dict) else None)
 
 
-def _readable(backup: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
-    """Leave out what the other backup lacks because it could not read something.
+def _behind(backup: dict[str, Any], gaps: set[Node]) -> set[Node]:
+    """Return what a backup may only hold because of these items of it.
 
-    A backup of what uses OPUS devices finds helpers, scripts and blueprints only
-    through the dashboards, automations and scripts that it could read.
+    A backup of what uses OPUS devices finds the rest through references: what an
+    item uses, and what uses the item. A script or the like that uses a device
+    itself is found in any case. For a helper that makes no difference: whether it is
+    still there is known even if it is not saved.
     """
-    unread = set(other.get("unread") or [])
-    if not unread:
-        return backup
-    result = dict(backup)
+    entities = backup.get("entities") or []
+    own = [e for e in entities if "key" in e]
+    devices = {str(d.get("id")) for d in backup.get("devices") or []}
+    devices |= {str(e.get(name)) for e in own for name in ("entity_id", "id")}
+    ids = {e["entity_id"]: str(e.get("id")) for e in entities}
+    names: dict[Node, set[str]] = {}
+    refs: dict[Node, set[str]] = {}
+    for key in ("entry_helpers", "storage_helpers", "configs", "dashboards"):
+        for number, item in enumerate(backup.get(key) or []):
+            node = key, number
+            names[node] = {*(item.get("entity_ids") or []), item.get("entity_id")}
+            names[node] |= {ids[name] for name in names[node] if name in ids}
+            if item.get("kind") == "script":
+                # It is called by its key, whatever its entity is named.
+                names[node].add(f"script.{item['key']}")
+            used = [
+                item.get(name) for name in ("options", "source_entity_id", "config")
+            ]
+            refs[node] = set().union(*referenced_tokens(used))
 
-    def keep(key: str, wanted: Callable[[dict[str, Any]], bool]) -> None:
-        if key in result:
-            result[key] = [item for item in result[key] if wanted(item)]
-
-    def is_unread(kind: str, name: str) -> bool:
-        return kind in unread or f"{kind}|{name}" in unread
-
-    keep(
-        "dashboards",
-        lambda d: not is_unread("dashboard", d.get("url_path") or OVERVIEW),
-    )
-    if other.get("everything"):
-        return result
-
-    # A helper that is not saved there, but was there.
-    present = set(other.get("present_helpers") or [])
-    held = {
-        key: {i for item in other.get(key) or [] for i in _identities(key, item)}
-        for names in PART_LISTS.values()
-        for key in names
-    }
-    gone: set[str] = set()
-
-    def stays(key: str, item: dict[str, Any], *, there: bool) -> bool:
-        if not there or _identities(key, item) & held[key]:
-            return True
-        gone.update(item.get("entity_ids") or [item["entity_id"]])
-        return False
-
-    keep(
-        "entry_helpers",
-        lambda h: stays("entry_helpers", h, there=h.get("entry_id") in present),
-    )
-    keep(
-        "storage_helpers",
-        lambda h: stays(
-            "storage_helpers",
-            h,
-            there=f"{h['domain']}|{h['item'].get('id')}" in present,
-        ),
-    )
-
-    # Scripts and blueprints behind an automation or script that was not read.
-    configs = backup.get("configs") or []
-    queue = [c for c in configs if is_unread(c["kind"], c["key"])]
-    behind: list[dict[str, Any]] = []
+    found: set[Node] = set()
+    queue = list(gaps)
     while queue:
-        behind.append(config := queue.pop())
-        called, _ = referenced_tokens(config["config"])
-        queue += [
-            c
-            for c in configs
-            if c not in behind
-            and c not in queue
-            and {c["entity_id"], f"{c['kind']}.{c['key']}"} & called
+        node = queue.pop()
+        more = {
+            other
+            for other in names.keys() - found - gaps
+            if (names[other] & refs[node] or refs[other] & names[node])
+            # Of what a dashboard shows only the helpers.
+            and not (node[0] == "dashboards" and other[0] == "configs")
+            and (other[0].endswith("helpers") or not refs[other] & devices)
+        }
+        found |= more
+        queue += more
+    return found
+
+
+def _readable(
+    backup: dict[str, Any], other: dict[str, Any]
+) -> tuple[dict[str, Any], set[str]]:
+    """Leave out what the other backup may lack because it could not read something.
+
+    That is the dashboards it could not read and, if it is one of what uses OPUS
+    devices, all that it may only have found through something it could not read.
+    The names of the latter are returned too: nobody can tell whether they changed.
+    """
+    unread = set(other.get("unread") or []) - set(backup.get("unread") or [])
+    dashboards = {
+        ("dashboards", number)
+        for number, item in enumerate(backup.get("dashboards") or [])
+        if {"dashboard", f"dashboard|{item.get('url_path') or OVERVIEW}"} & unread
+    }
+    configs = {
+        ("configs", number)
+        for number, item in enumerate(backup.get("configs") or [])
+        if {item["kind"], f"{item['kind']}|{item['key']}"} & unread
+    }
+    behind: set[Node] = set()
+    if not other.get("everything"):
+        behind = _behind(backup, dashboards | configs)
+        kinds = {name.partition("|")[0] for name in unread}
+        skipped = backup.get("skipped") or []
+        if ("dashboards" in skipped and "dashboard" in kinds) or (
+            "configs" in skipped and kinds & set(CONFIG_KIND_PLATFORM)
+        ):
+            # Made without what could tell where its helpers are used.
+            behind |= {
+                (key, number)
+                for key in PART_LISTS["helpers"]
+                for number in range(len(backup.get(key) or []))
+            }
+
+    present = set(other.get("present_helpers") or [])
+
+    def lacks(key: str, item: dict[str, Any]) -> bool:
+        """Whether the other backup does not hold it, though it may be there."""
+        if key == "entry_helpers" and item.get("entry_id") not in present:
+            return False
+        if key == "storage_helpers":
+            name = f"{item['domain']}|{item['item'].get('id')}"
+            if name not in present:
+                return False
+        known = (i for o in other.get(key) or [] for i in _identities(key, o))
+        return _identities(key, item).isdisjoint(known)
+
+    behind = {(key, n) for key, n in behind if lacks(key, backup[key][n])}
+    hidden = dashboards | behind
+    result = dict(backup)
+    for key in {node[0] for node in hidden}:
+        result[key] = [
+            item for n, item in enumerate(backup[key]) if (key, n) not in hidden
         ]
-    keep("configs", lambda c: stays("configs", c, there=c in behind))
-    blueprints = {_blueprint(config) for config in behind}
-    keep(
-        "blueprints",
-        lambda b: (
-            (b["domain"], b["path"]) not in blueprints
-            or bool(_identities("blueprints", b) & held["blueprints"])
-        ),
-    )
-    keep("entities", lambda e: "key" in e or e["entity_id"] not in gone)
-    return result
+    items = [(key, backup[key][n]) for key, n in sorted(behind)]
+    gone = {
+        name
+        for _, item in items
+        for name in (*(item.get("entity_ids") or []), item.get("entity_id"))
+    }
+    result["entities"] = [
+        e for e in backup["entities"] if "key" in e or e["entity_id"] not in gone
+    ]
+    labels = {str(i.get("title") or i.get("entity_id")) for _, i in items}
+    if "blueprints" in backup and not other.get("everything"):
+        held = {(b["domain"], b["path"]) for b in other.get("blueprints") or []}
+        used = {_blueprint(backup[k][n]) for k, n in configs | behind if k == "configs"}
+        result["blueprints"] = []
+        for item in backup["blueprints"]:
+            name = item["domain"], item["path"]
+            if name in used - held:
+                labels.add("/".join(name))
+            else:
+                result["blueprints"].append(item)
+    return result, labels
 
 
 def compare_ha_backups(
@@ -453,7 +500,6 @@ def compare_ha_backups(
                 parts=", ".join(names[part] for part in sorted(skipped)),
             )
         )
-        old, new = (_without_parts(backup, skipped) for backup in (old, new))
     if bool(old.get("everything")) != bool(new.get("everything")):
         notes.append(
             tr(
@@ -491,7 +537,17 @@ def compare_ha_backups(
         for line in known[1]
         if line not in known[0]
     ]
-    old, new = _readable(old, new), _readable(new, old)
+    (old, lost), (new, more) = _readable(old, new), _readable(new, old)
+    if skipped:
+        old, new = (_without_parts(backup, skipped) for backup in (old, new))
+    if lost | more:
+        notes.append(
+            tr(
+                "Only in one of the backups, but the other one could not read "
+                "everything. So this need not be a change: {names}",
+                names=", ".join(sorted(lost | more, key=str.casefold)),
+            )
+        )
     comparison = PlainComparison(old, new, load_blueprint, mask)
     comparison.run()
     return comparison.items, notes + comparison.notes
