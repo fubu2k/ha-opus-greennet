@@ -227,6 +227,8 @@ GERMAN: dict[str, str] = {
     "in Home Assistant: {name}": "in Home Assistant: {name}",
     "Links cannot be read: {err}": "Verknüpfungen nicht lesbar: {err}",
     "unknown": "unbekannt",
+    "the answer leaves out links the gateway knows.": "In der Antwort fehlen Verknüpfungen, die das Gateway kennt.",
+    "{name}: different now, but not written.": "{name}: jetzt anders, aber nicht geschrieben.",
     "unexpected answer.": "unerwartete Antwort.",
     "Button/sensor": "Taster/Sensor",
     "Receiver": "Empfänger",

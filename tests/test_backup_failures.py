@@ -1141,6 +1141,8 @@ async def test_a_side_the_device_did_not_name_is_not_sent_empty() -> None:
     coordinator = _coordinator(
         get_device_link_tables={"linkTables": {"outbound": [LINK]}}
     )
+    present = {"device": {**PRESENT, "linkTables": {}}}
+    coordinator.client = AsyncMock(async_get=AsyncMock(return_value=present))
     for inbound, sides in (([LINK], {"inbound", "outbound"}), ([], {"outbound"})):
         links = {"inbound": inbound, "outbound": [{**LINK, "deviceId": "FEF00002"}]}
         saved = _saved(links=links)

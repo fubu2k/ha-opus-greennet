@@ -31,5 +31,9 @@ def tr(text: str, /, **values: object) -> str:
 
 def when_text(value: object) -> str:
     """Return a saved time as the clock shows it here, like the list of backups."""
-    time = dt_util.parse_datetime(value) if isinstance(value, str) else None
-    return f"{dt_util.as_local(time):%Y-%m-%d %H:%M}" if time else tr("unknown")
+    try:
+        time = dt_util.parse_datetime(value) if isinstance(value, str) else None
+        return f"{dt_util.as_local(time):%Y-%m-%d %H:%M}" if time else tr("unknown")
+    except ValueError, OverflowError:
+        # A file from elsewhere can name a day that does not exist.
+        return tr("unknown")
