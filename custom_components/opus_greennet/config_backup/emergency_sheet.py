@@ -23,6 +23,7 @@ from .saved_device import (
     link_parameters,
     parameter_name,
     saved_devices,
+    setting_text,
     source_eurid,
     unknown_receivers,
     value_text,
@@ -112,7 +113,7 @@ def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
             if isinstance(value, float) and value.is_integer():
                 value = int(value)
             unit = f" {device.units[key]}" if key in device.units else ""
-            shown.append([parameter_name(key), f"{value_text(value)}{unit}"])
+            shown.append([parameter_name(key), f"{setting_text(key, value)}{unit}"])
         elif base != "lastVerticalMovementTime":
             left += 1
     if device.repeater:

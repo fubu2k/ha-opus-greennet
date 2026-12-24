@@ -247,6 +247,15 @@ def test_an_old_gateway_learned_in_like_a_button_is_cut_too() -> None:
     assert old_gateway not in table and "FEF00009" in table
 
 
+def test_a_setting_is_printed_in_the_words_of_the_page() -> None:
+    """A colour reads like on the page, not like the gateway stores it."""
+    configuration = {"parameters": [{"key": "ledColor", "value": "green"}]}
+    device = _switch("05000001", "Licht", "Bad", configuration=configuration)
+    sheet = emergency_sheet(_backup(device), {}, [])
+    ((entry,),) = [room["devices"] for room in sheet["rooms"]]
+    assert ["Green"] == [value for _, value in entry["values"]]
+
+
 def test_the_sheet_says_what_was_not_read() -> None:
     """Stored values and a backup that ended early are named as such."""
     device = _switch("05000001", "Licht", "Bad")
