@@ -555,6 +555,8 @@ class BackupManager:
                 # What is missing there would count as changed. What could not be
                 # read before either is not part of the state from before.
                 raise JobError(", ".join(sorted(failed)))
+            if silent := undo_home.unanswered(before, after):
+                raise JobError(", ".join(silent))
 
             def save() -> None:
                 kept = undo_home.narrow(before, after)
