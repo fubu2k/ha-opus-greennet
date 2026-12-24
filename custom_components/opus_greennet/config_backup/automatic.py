@@ -480,6 +480,7 @@ class AutomaticBackup:
         # writing right now would be read half done.
         await manager.async_backup_key()
         manager.raise_if_busy()
+        started = dt_util.utcnow()
         backup, places, gateway_time = await manager.async_read_stored(entry_id)
         if backup["interrupted"] is not None:
             raise JobError(backup["interrupted"])
@@ -498,7 +499,7 @@ class AutomaticBackup:
             return read, now, merge(before, now)
 
         read, now, changes = await manager.async_executor(compare)
-        await self._async_warn(manager.deviations.async_look(entry_id, read))
+        await self._async_warn(manager.deviations.async_look(entry_id, read, started))
         # Another one follows an incomplete backup until there is a complete one.
         due = known.get("backup_id") in known.get("incomplete", [])
         unchanged = changes is not None and not changes

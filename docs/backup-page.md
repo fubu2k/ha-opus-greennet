@@ -154,10 +154,12 @@ one notification for all devices:
 
 The gateway card lists the same and has a button for each device and one for all to
 confirm that a change is wanted. After that it is not reported again. The notification
-comes once per change, and again after a restart as long as something is open. If
-everything is set back, it goes by itself.
+comes when something else is open than the night before, and after a restart as long as
+something is open. If everything is set back, it goes by itself.
 
-**What the page writes** is wanted: writing back to the gateway and undoing it. Changes
+**What the page writes** is wanted: writing back to the gateway and undoing it. The
+exception are links: if somebody else had linked something to the device before, this is
+still reported, although the page sends the whole table. Changes
 from anywhere else are reported, also those made with the entities and actions of Home
 Assistant, so that an automation that sets something by mistake is noticed too.
 
@@ -166,13 +168,15 @@ the moment, or only with an older time, is compared once it does. If the gateway
 devices at all, that is a failed look and not a change.
 
 Home Assistant keeps names and short hashes only, in `.storage/opus_greennet.deviations`:
-no device key, no password and no value in plain text. So the warning can name a setting,
+no device key, no password, no gateway ID and no value in plain text. So the warning can name a setting,
 but not its old and new value. **What changed** shows them, with your password, if there
 is a backup from before and one from after. Switching the warning or the automatic backup
 off deletes the content of this file.
 
 Known limit: if a value the gateway had stored was already outdated when you confirmed it,
-the right one is reported as a change once the gateway has read it.
+the right one is reported as a change once the gateway has read it. A device the gateway
+lists as found but not taken over is not reported as missing: while it reads in a device
+it looks the same.
 
 It was tested with the simulated gateway only, not on real hardware.
 

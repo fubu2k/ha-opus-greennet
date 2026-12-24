@@ -14,11 +14,13 @@ import copy
 import logging
 import re
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from .errors import JobError
@@ -38,19 +40,21 @@ PAGE = "/opus-backup"
 MAX_NAMED = 20
 
 type Device = dict[str, Any]
-type Allowed = dict[str, dict[str, list[str]]]
 
 
 def _different(confirmed: Device, seen: Device) -> list[tuple[str, str]]:
     """Return part and key of each value that is another one now.
 
     What one of the two does not know says nothing: a part the gateway did not
-    list, or a setting it listed without a value.
+    list, or a setting it listed without a value. Neither do name, room and profile
+    of a device the gateway only hears, for example while it is reading it in.
     """
     unknown = {*confirmed["unread"], *seen["unread"]}
     found = []
     for part, values in seen["parts"].items():
         if (old := confirmed["parts"].get(part)) is None:
+            continue
+        if part == OWN and seen.get("found"):
             continue
         for key in sorted({*old, *values}):
             if old.get(key) == values.get(key):
@@ -65,16 +69,23 @@ def _different(confirmed: Device, seen: Device) -> list[tuple[str, str]]:
     return found
 
 
-def _accept(allowed: Allowed, part: str, key: str, value: str | None) -> bool:
-    """Return whether the page wrote this value, and forget the ones before it.
+def _arrived(pending: dict[str, Any], part: str, key: str, now: Device) -> bool:
+    """Return whether a value the page sent, but could not read back, is there now.
 
-    Later ones stay: the gateway can still show an older state of the device.
+    It is waited for until the gateway shows a state from after the writing.
     """
-    values = allowed.get(part, {}).get(key, [])
-    if value not in values:
+    waiting = pending.get(part, {})
+    if (sent := waiting.get(key)) is None:
         return False
-    del values[: values.index(value) + 1]
-    return True
+    arrived: bool = now["parts"][part].get(key) == sent["value"]
+    time = now["times"].get(part)
+    if arrived or not time or _time(time) > _time(sent["time"]):
+        del waiting[key]
+    return arrived
+
+
+def _time(value: str) -> datetime:
+    return datetime.fromisoformat(value)
 
 
 def _settle(known: dict[str, Any]) -> None:
@@ -83,15 +94,27 @@ def _settle(known: dict[str, Any]) -> None:
     for key, confirmed in known["confirmed"]["devices"].items():
         if (now := seen.get(key)) is None:
             continue
-        allowed: Allowed = known["allowed"].get(key, {})
-        for part, values in now["parts"].items():
-            for name, value in values.items():
-                if confirmed["parts"].get(part, {}).get(name) == value:
-                    _accept(allowed, part, name, value)
+        pending = known["pending"].get(key, {})
+        arrived = {
+            (part, name)
+            for part in now["parts"]
+            for name in list(pending.get(part, {}))
+            if _arrived(pending, part, name, now)
+        }
         settled = copy.deepcopy(now)
-        settled["parts"] = {**confirmed["parts"], **settled["parts"]}
+        settled["parts"] = {**copy.deepcopy(confirmed["parts"]), **settled["parts"]}
+        if now.get("found"):
+            settled["parts"][OWN] = confirmed["parts"][OWN]
+            settled["name"] = confirmed["name"]
+        before = confirmed["parts"].get("settings", {})
+        for name in now["unread"]:
+            # Compared again once the gateway lists a value.
+            if name in before:
+                settled["parts"].setdefault("settings", {}).setdefault(
+                    name, before[name]
+                )
         for part, name in _different(confirmed, now):
-            if _accept(allowed, part, name, now["parts"][part].get(name)):
+            if (part, name) in arrived:
                 continue
             if (old := confirmed["parts"][part].get(name)) is None:
                 del settled["parts"][part][name]
@@ -213,7 +236,7 @@ class DeviationWarning:
             return
         data["enabled"] = enabled
         data["gateways"] = {
-            entry_id: self._known(copy.deepcopy(state))
+            entry_id: self._known(self._without_ids(copy.deepcopy(state)))
             for entry_id, state in (states or {}).items()
             if enabled
         }
@@ -221,29 +244,57 @@ class DeviationWarning:
             persistent_notification.async_dismiss(self._hass, NOTIFICATION)
         await self._store.async_save(data)
 
+    def _without_ids(self, state: Fingerprint) -> Fingerprint:
+        """Leave out a gateway that lists itself: its ID is a password."""
+        masked = self._manager.masked
+        state["devices"] = {
+            key: {**device, "name": masked(device["name"])}
+            for key, device in state["devices"].items()
+            if masked(key) == key
+        }
+        return state
+
     @staticmethod
     def _known(state: Fingerprint) -> dict[str, Any]:
         """Return the notes on a gateway whose present state is confirmed."""
         return {
             "confirmed": state,
             "seen": copy.deepcopy(state),
-            # What the page wrote since, by device, part and key.
-            "allowed": {},
+            # What the page sent without an answer, by device, part and key.
+            "pending": {},
+            # When the page wrote to a device since the last look.
+            "written": {},
             # The marks of what the user was told about.
             "told": [],
         }
 
-    async def async_look(self, entry_id: str, now: Fingerprint) -> None:
-        """Compare what was read from a gateway; the user is told separately."""
+    async def async_look(
+        self, entry_id: str, now: Fingerprint, started: datetime
+    ) -> None:
+        """Compare what was read from a gateway; the user is told separately.
+
+        ``started`` is when the reading began. A device the page has written to since
+        may have been read before that, so it waits for the next look.
+        """
         data = await self._async_load()
         if not data["enabled"]:
             return
+        now = self._without_ids(now)
         if (known := data["gateways"].get(entry_id)) is None:
             merge(None, now)
             data["gateways"][entry_id] = self._known(now)
         else:
+            for key, time in known["written"].items():
+                if _time(time) >= started and key in known["seen"]["devices"]:
+                    device = copy.deepcopy(known["seen"]["devices"][key])
+                    now["devices"][key] = device
+            known["written"] = {}
             # What the gateway does not deliver right now stays as it was seen.
             merge(known["seen"], now)
+            for key, device in now["devices"].items():
+                if "settings" in device["carried"]:
+                    # Taken over as a whole, so with its gaps.
+                    device["unread"] = known["seen"]["devices"][key]["unread"]
             known["seen"] = now
             _settle(known)
         await self._store.async_save(data)
@@ -263,61 +314,88 @@ class DeviationWarning:
     async def _async_note(
         self, entry_id: str | None, eurid: str, plan: DevicePlan, after: DevicePlan
     ) -> None:
-        """Remember what was sent, and accept it if it was seen already.
+        """Take what was written into both states, as far as it was read back.
 
-        Both what was sent and what was read back count, as a device can round a
-        value. A value that was refused or a link from elsewhere does not.
+        What was sent without an answer is waited for. A value that was refused is
+        not confirmed, and neither is a link that somebody else has added.
         """
         data = await self._async_load()
         known = data["gateways"].get(entry_id or "")
         present = plan.read.get("device")
         if known is None or present is None or not plan.sent:
             return
-        keys = {
-            OWN: ["name"] if plan.name is not None and "name" in plan.sent else [],
-            "settings": list(plan.parameters) if "settings" in plan.sent else [],
-        }
-        tables = (plan.tables or {}) if "links" in plan.sent else {}
-        keys |= {side: [""] for side in SIDES if side in tables}
-        sent = {
-            **present,
-            "friendlyId": plan.name,
-            "configuration": {
-                "parameters": [
-                    {"key": key, "value": value}
-                    for key, value in plan.parameters.items()
-                ]
-            },
-            "linkTables": tables,
-        }
-        states: list[tuple[dict[str, Any], dict[str, Any], set[tuple[str, str]]]] = [
-            (sent, {}, set())
-        ]
-        if read := after.read.get("device"):
-            radio = {k: v for k, v in after.read.items() if k != "device"}
-            other = {
-                ("settings", name)
-                for name in plan.parameters
-                if f"parameter {name}" in after.changes | after.manual
-            }
-            if unexpected_links(plan, after):
-                other |= {(side, "") for side in SIDES}
-            states.append((read, radio, other))
         key = plan.device_id.upper()
-        allowed: Allowed = known["allowed"].setdefault(key, {})
-        for device, radio, other in states:
+        time = dt_util.utcnow().isoformat()
+        known["written"][key] = time
+
+        def parts_of(device: Any, radio: Mapping[str, Any]) -> dict[str, Any]:
             backup = {"devices": [device], "radio_reads": {key: radio}, "eurid": eurid}
-            parts = fingerprint(backup, {})["devices"][key]["parts"]
-            for part, names in keys.items():
-                for name in names:
-                    if (part, name) in other:
-                        continue
-                    if (value := parts.get(part, {}).get(name)) is not None:
-                        values = allowed.setdefault(part, {}).setdefault(name, [])
-                        if value in values:
-                            values.remove(value)
-                        values.append(value)
-        _settle(known)
+            parts: dict[str, Any] = fingerprint(backup, {})["devices"][key]["parts"]
+            return parts
+
+        parameters = [{"key": k, "value": v} for k, v in plan.parameters.items()]
+        sent = parts_of(
+            {
+                **present,
+                "friendlyId": plan.name,
+                "configuration": {"parameters": parameters},
+                "linkTables": plan.tables or {},
+            },
+            {},
+        )
+        before = parts_of({**present, "linkTables": plan.links or {}}, {})
+        read = dict(after.read)
+        after_parts = (
+            parts_of(device, read) if (device := read.pop("device", 0)) else {}
+        )
+        confirmed = known["confirmed"]["devices"].get(key)
+        states = (confirmed, known["seen"]["devices"].get(key))
+
+        def note(part: str, name: str, *, answered: bool, refused: bool) -> None:
+            value = sent.get(part, {}).get(name)
+            old = confirmed["parts"].get(part, {}).get(name) if confirmed else None
+            waiting = known["pending"].get(key, {}).get(part, {}).get(name, {})
+            there = before.get(part, {}).get(name)
+            wanted = (old, waiting.get("value"))
+            if part in SIDES and old is not None and there not in wanted:
+                # Sent with links nobody has confirmed: they are still to be.
+                refused = True
+            if not answered:
+                if value is not None and not refused:
+                    pending = known["pending"].setdefault(key, {})
+                    pending.setdefault(part, {})[name] = {"value": value, "time": time}
+                return
+            now = after_parts.get(part, {}).get(name)
+            foreign = part in SIDES and unexpected_links(plan, after)
+            for state in states:
+                if state is None or now is None:
+                    continue
+                if state is confirmed and (refused or now == old):
+                    continue
+                state["parts"].setdefault(part, {})[name] = (
+                    value if state is confirmed and foreign else now
+                )
+                if part != OWN:
+                    # What the gateway still has from before is older than this.
+                    state["times"][part] = time
+                elif name == "name":
+                    state["name"] = self._manager.masked(plan.name)
+            known["pending"].get(key, {}).get(part, {}).pop(name, None)
+
+        wrong = after.changes | after.manual
+        if "name" in plan.sent and plan.name is not None:
+            note(OWN, "name", answered=bool(after_parts), refused="name" in wrong)
+        if "settings" in plan.sent:
+            for name in plan.parameters:
+                note(
+                    "settings",
+                    name,
+                    answered="configuration" in read,
+                    refused=f"parameter {name}" in wrong,
+                )
+        if "links" in plan.sent:
+            for side in plan.tables or {}:
+                note(side, "", answered="linkTables" in read, refused=False)
         await self._store.async_save(data)
 
     def _present(self, data: Mapping[str, Any]) -> Iterable[tuple[dict[str, Any], Any]]:
@@ -354,30 +432,49 @@ class DeviationWarning:
                 tr("Something else was changed meanwhile. Please look again.")
             )
         for key in {by_mark[mark] for mark in marks}:
-            for part, name in found[key]["different"]:
+            different = found[key]["different"]
+            for part, name in different:
                 # The user has decided on another value than the page wrote.
-                known["allowed"].get(key, {}).get(part, {}).pop(name, None)
-            if (now := known["seen"]["devices"].get(key)) is None:
+                known["pending"].get(key, {}).get(part, {}).pop(name, None)
+            now = known["seen"]["devices"].get(key)
+            confirmed = known["confirmed"]["devices"].get(key)
+            if now is None:
                 del known["confirmed"]["devices"][key]
-                known["allowed"].pop(key, None)
-            else:
+                known["pending"].pop(key, None)
+            elif confirmed is None:
                 known["confirmed"]["devices"][key] = copy.deepcopy(now)
+            else:
+                # Only what was shown: the rest can be missing at the moment.
+                for part, name in different:
+                    if (value := now["parts"][part].get(name)) is None:
+                        del confirmed["parts"][part][name]
+                    else:
+                        confirmed["parts"][part][name] = value
+                if (OWN, "name") in different:
+                    confirmed["name"] = now["name"]
         # The page shows what is left. A notification would name too much now.
+        known["told"] = sorted(d["mark"] for d in _deviations(known).values())
         persistent_notification.async_dismiss(self._hass, NOTIFICATION)
         await self._store.async_save(data)
 
     async def async_tell(self) -> None:
-        """Send one notification if there is a deviation that was not in the last."""
+        """Send one notification if the deviations are not the same as in the last."""
         data = await self._async_load()
         if not data["enabled"]:
             return
         for entry_id in list(data["gateways"]):
             if self._hass.config_entries.async_get_entry(entry_id) is None:
                 del data["gateways"][entry_id]
+        present = {gateway["entry_id"] for gateway, _ in self._present(data)}
         fresh = False
-        for _, known in self._present(data):
-            marks = [found["mark"] for found in _deviations(known).values()]
-            fresh |= any(mark not in known["told"] for mark in marks)
+        for entry_id, known in data["gateways"].items():
+            # One that is switched off is not shown, and told again afterwards.
+            marks = (
+                sorted(found["mark"] for found in _deviations(known).values())
+                if entry_id in present
+                else []
+            )
+            fresh |= marks != known["told"]
             known["told"] = marks
         await self._store.async_save(data)
         # Nobody asked, so there is no language of a page.

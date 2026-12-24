@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -41,7 +42,8 @@ from tests.test_backup_automatic import (
 )
 from tests.test_backup_restore_races import Checked, _restore, checked
 from tests.test_backup_undo import _check_undo, _undo, _written
-from tests.test_config_backup import admin
+from tests.test_config_backup import DEVICE, _finish, admin
+from tests.test_config_backup import PASSWORD as PASSWORD_OF_CHECK
 
 __all__ = [
     "_english",
@@ -161,6 +163,42 @@ async def test_what_is_confirmed_is_not_reported_again(
     assert set(await _found(watched)) == {"Light 1", "Light 3"}
 
 
+async def test_confirming_covers_only_what_was_shown(
+    hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """What the gateway did not list then is still compared with the old value."""
+    device = gateway.devices.pop()
+    await _night(watched)
+    back = copy.deepcopy(device)
+    _set(back, "timer", None)
+    _set(back, "ledColor", "red")
+    gateway.devices.append(back)
+    await _night(watched)
+    assert await _found(watched) == {"Light 2": ["changed: LED colour"]}
+    gateway.devices[1] = {"deviceId": SECOND, "eeps": back["eeps"], "operable": False}
+    await _night(watched)
+    assert await _found(watched) == {"Light 2": ["changed: LED colour"]}
+    await _confirm(watched, "Light 2")
+    gateway.devices[1] = back
+    await _night(watched)
+    assert await _found(watched) == {}
+    _set(back, "timer", 99)
+    await _night(watched)
+    assert await _found(watched) == {"Light 2": ["changed: Timer"]}
+
+
+async def test_another_order_is_no_news(
+    hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """A dismissed notification stays away."""
+    gateway.devices += [_actuator("0511A003"), _actuator("0511A004")]
+    await _night(watched)
+    persistent_notification.async_dismiss(hass, NOTIFICATION)
+    gateway.devices.reverse()
+    await _night(watched)
+    assert len(await _found(watched)) == 2 and _told(hass) is None
+
+
 async def test_a_value_that_is_set_back_is_no_deviation(
     hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
 ) -> None:
@@ -218,6 +256,53 @@ async def test_a_missing_device_that_comes_back_with_gaps(
     assert await _found(watched) == {"Light 2": ["changed: Timer"]}
 
 
+async def test_a_device_that_comes_back_without_a_value(
+    gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """The confirmed value is still known when it lists another one."""
+    device = gateway.devices.pop()
+    await _night(watched)
+    gateway.devices.append(copy.deepcopy(device))
+    _set(gateway.devices[1], "timer", None)
+    await _night(watched)
+    assert await _found(watched) == {}
+    _set(gateway.devices[1], "timer", 99)
+    await _night(watched)
+    assert await _found(watched) == {"Light 2": ["changed: Timer"]}
+
+
+async def test_a_device_the_gateway_only_hears_is_not_renamed(
+    gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """While it is reading it in, it knows neither name nor settings."""
+    device = gateway.devices[1]
+    gateway.devices[1] = {"deviceId": SECOND, "eeps": device["eeps"], "operable": False}
+    for _ in range(2):
+        await _night(watched)
+        assert await _found(watched) == {}
+    gateway.devices[1] = device | {"friendlyId": "Lamp"}
+    await _night(watched)
+    assert await _found(watched) == {"Light 2": ["now called “Lamp”"]}
+
+
+async def test_the_notification_names_what_is_still_open(
+    hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """One of two is set back; and a gateway that was switched off for a while."""
+    _set(gateway.devices[0], "timer", 9)
+    _set(gateway.devices[1], "timer", 9)
+    await _night(watched)
+    assert "Light 1" in str(_told(hass))
+    _set(gateway.devices[0], "timer", 5)
+    await _night(watched)
+    assert "Light 1" not in str(_told(hass)) and "Light 2" in str(_told(hass))
+    with patch.object(watched, "gateways", return_value=[]):
+        await watched.deviations.async_tell()
+    assert _told(hass) is None
+    await watched.deviations.async_tell()
+    assert "Light 2" in str(_told(hass))
+
+
 async def test_an_added_and_a_removed_setting_are_changes(
     gateway: FakeGateway, watched: BackupManager
 ) -> None:
@@ -247,116 +332,243 @@ async def test_no_list_at_all_reports_nothing(
     assert await _found(watched) == {} and _told(hass) is None
 
 
+class _Watch:
+    """Looks at the gateway of ``checked`` without the rest of the night."""
+
+    def __init__(self, gateway: FakeGateway, checked: Checked) -> None:  # noqa: F811
+        self.gateway = gateway
+        self.manager, self.coordinator, self.check_id = checked
+        self.entry_id = self.manager.gateways()[0]["entry_id"]
+        self.device = gateway.devices[0]
+
+    async def look(
+        self, device: dict[str, Any] | None = None, *, days: float = 1
+    ) -> list[str]:
+        """Show a state the gateway got so many days from now."""
+        shown = copy.deepcopy(device or self.gateway.devices[0])
+        time = dt_util.utcnow() + timedelta(days=days)
+        shown["configuration"]["lastUpdateTime"] = time.isoformat()
+        backup = {"devices": [shown], "eurid": self.coordinator.eag_id}
+        now = fingerprint(backup, {})
+        await self.manager.deviations.async_look(self.entry_id, now, dt_util.utcnow())
+        await self.manager.deviations.async_tell()
+        return [
+            text for texts in (await _found(self.manager)).values() for text in texts
+        ]
+
+
+@pytest.fixture
+async def watch(gateway: FakeGateway, checked: Checked) -> _Watch:  # noqa: F811
+    """Confirm the state before anything is written."""
+    watch = _Watch(gateway, checked)
+    await watch.manager.deviations.async_set(True)
+    assert await watch.look(days=-1) == []
+    return watch
+
+
+def _foreign_link(device: dict[str, Any]) -> None:
+    device["linkTables"]["inbound"].append({"deviceId": "FEF00077", "eep": "F6-02-01"})
+
+
+TIME = "changed: Travel time"
+LINKS = "links to buttons and sensors"
+
+
 async def test_what_the_page_writes_is_wanted(
-    hass: HomeAssistant, gateway: FakeGateway, checked: Checked
+    hass: HomeAssistant, gateway: FakeGateway, watch: _Watch
 ) -> None:
     """Writing back and undoing it; any other change is still reported."""
-    manager, coordinator, check_id = checked  # noqa: F811
-    deviations = manager.deviations
-    entry_id = manager.gateways()[0]["entry_id"]
-
-    async def look(device: dict[str, Any] | None = None) -> dict[str, list[str]]:
-        backup = {
-            "created": dt_util.utcnow().isoformat(),
-            "devices": [device or copy.deepcopy(gateway.devices[0])],
-            "eurid": coordinator.eag_id,
-        }
-        await deviations.async_look(entry_id, fingerprint(backup, {}))
-        await deviations.async_tell()
-        return await _found(manager)
-
-    await deviations.async_set(True)
     before = copy.deepcopy(gateway.devices[0])
-    assert await look() == {}
-    undo_id = await _written(manager, check_id)
+    undo_id = await _written(watch.manager, watch.check_id)
     after = copy.deepcopy(gateway.devices[0])
-    # The gateway can show the state of before for a while.
-    assert await look(before) == {}
-    assert await look() == {}
-
-    await _check_undo(manager, undo_id)
-    assert not (await _undo(manager))["errors"]
-    assert await look(after) == {}
-    assert await look() == {} and _told(hass) is None
+    # The gateway can show older settings and links for a while.
+    assert (
+        await watch.look({**before, "friendlyId": after["friendlyId"]}, days=-1) == []
+    )
+    assert await watch.look() == []
+    await _check_undo(watch.manager, undo_id)
+    assert not (await _undo(watch.manager))["errors"]
+    assert await watch.look(days=2) == [] and _told(hass) is None
 
     # Now it is not the page any more, although it is the same value.
-    assert await look(after) != {}
+    assert await watch.look(after, days=3) == [
+        "now called “Rollo Süd”",
+        f"{TIME}, {LINKS}",
+    ]
     assert _told(hass)
-    assert await look(before) == {}
+    assert await watch.look(before, days=4) == []
 
 
-async def test_a_look_during_the_writing_is_put_right(
-    gateway: FakeGateway, checked: Checked
+async def test_writing_the_wanted_state_back_ends_the_report(
+    gateway: FakeGateway, watch: _Watch
 ) -> None:
-    """The new value was seen before it was noted as written."""
-    manager, coordinator, check_id = checked  # noqa: F811
-    deviations = manager.deviations
-    entry_id = manager.gateways()[0]["entry_id"]
-    note = deviations.async_written
+    """At once, so that nobody confirms what is not there any more."""
+    values = watch.device["configuration"]["parameters"]
+    values[0]["value"] = 77.0
+    assert await watch.look() == [TIME]
+    manager = watch.manager
+    assert manager.job is not None
+    check_id = manager.async_gateway_check(
+        watch.entry_id, manager.job["backup_id"], PASSWORD_OF_CHECK, [DEVICE]
+    )
+    await _finish(manager)
+    await _written(manager, check_id)
+    assert await _found(manager) == {}
+    assert await watch.look(days=2) == []
 
-    async def look() -> None:
-        backup = {
-            "devices": copy.deepcopy(gateway.devices),
-            "eurid": coordinator.eag_id,
-        }
-        await deviations.async_look(entry_id, fingerprint(backup, {}))
+
+async def test_foreign_links_are_not_confirmed_by_adding_one(
+    gateway: FakeGateway, watch: _Watch
+) -> None:
+    """The page sends the whole table, with what somebody else has linked."""
+    _foreign_link(watch.device)
+    manager = watch.manager
+    assert manager.job is not None
+    check_id = manager.async_gateway_check(
+        watch.entry_id, manager.job["backup_id"], PASSWORD_OF_CHECK, [DEVICE]
+    )
+    await _finish(manager)
+    await _written(manager, check_id)
+    assert await watch.look() == [f"changed: {LINKS}"]
+
+
+@pytest.mark.parametrize("arrived", [True, False])
+async def test_what_was_sent_without_an_answer(
+    gateway: FakeGateway, watch: _Watch, arrived: bool
+) -> None:
+    """It is wanted if it has arrived; after that look it is not waited for."""
+    old = copy.deepcopy(watch.device["configuration"])
+
+    async def silence(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path.endswith("/configuration"):
+            gateway.status[path] = 504
+
+    gateway.on_request = silence
+    result = await _restore(watch.manager, watch.check_id)
+    assert result["errors"]
+    gateway.on_request = None
+    gateway.status.clear()
+    values = watch.device["configuration"]["parameters"]
+    values[0]["value"] = old["parameters"][0]["value"]
+    # An older state of the gateway decides nothing.
+    assert await watch.look(days=-0.5) == []
+    if arrived:
+        values[0]["value"] = 25.5
+        assert await watch.look() == []
+    else:
+        assert await watch.look() == []
+        values[0]["value"] = 25.5
+        assert await watch.look(days=2) == [TIME]
+
+
+async def test_a_value_changed_after_writing_is_reported(watch: _Watch) -> None:
+    """Also if it is the one from before."""
+    before = copy.deepcopy(watch.device["configuration"])
+    await _written(watch.manager, watch.check_id)
+    watch.device["configuration"] = before
+    assert await watch.look() == [TIME]
+
+
+async def test_a_look_during_the_writing_is_put_right(watch: _Watch) -> None:
+    """The new value was seen before it was noted as written."""
+    note = watch.manager.deviations.async_written
 
     async def late(*args: Any) -> None:
-        await look()
-        assert await _found(manager)
+        assert await watch.look(days=0)
         await note(*args)
 
-    await deviations.async_set(True)
-    await look()
-    with patch.object(deviations, "async_written", late):
-        await _written(manager, check_id)
-    assert await _found(manager) == {}
+    with patch.object(watch.manager.deviations, "async_written", late):
+        await _written(watch.manager, watch.check_id)
+    assert await _found(watch.manager) == {}
+
+
+async def test_a_look_that_read_before_the_writing_decides_nothing(
+    watch: _Watch,
+) -> None:
+    """It ends after it, with the name and the values of before."""
+    started = dt_util.utcnow()
+    old = {
+        "devices": copy.deepcopy(watch.gateway.devices),
+        "eurid": watch.coordinator.eag_id,
+    }
+    await _written(watch.manager, watch.check_id)
+    deviations = watch.manager.deviations
+    await deviations.async_look(watch.entry_id, fingerprint(old, {}), started)
+    assert await _found(watch.manager) == {}
+    assert await watch.look() == []
+
+
+async def test_links_written_twice_while_the_device_was_silent(
+    gateway: FakeGateway, watch: _Watch
+) -> None:
+    """The second table starts from the first one, which was the page as well."""
+    path = f"/devices/{DEVICE}/linkTables"
+
+    async def silence(method: str, asked: str, body: Any) -> None:
+        if method == "GET" and any(
+            (m, p) == ("PUT", path) for m, p, _ in gateway.requests
+        ):
+            gateway.status[path] = 504
+
+    gateway.on_request = silence
+    undo_id = (await _restore(watch.manager, watch.check_id)) and (
+        watch.manager.job or {}
+    )["result"]["undo_id"]
+    gateway.on_request = None
+    gateway.status.clear()
+    await _check_undo(watch.manager, undo_id)
+    assert not (await _undo(watch.manager))["errors"]
+    assert await _found(watch.manager) == {}
+    assert await watch.look() == []
 
 
 async def test_only_what_was_sent_is_wanted(
-    gateway: FakeGateway, checked: Checked
+    gateway: FakeGateway, watch: _Watch
 ) -> None:
     """Not a link that came from elsewhere, not a value the device refused."""
-    manager, coordinator, check_id = checked  # noqa: F811
-    deviations = manager.deviations
-    entry_id = manager.gateways()[0]["entry_id"]
-
-    async def look() -> dict[str, list[str]]:
-        backup = {
-            "devices": copy.deepcopy(gateway.devices),
-            "eurid": coordinator.eag_id,
-        }
-        await deviations.async_look(entry_id, fingerprint(backup, {}))
-        return await _found(manager)
-
-    await deviations.async_set(True)
-    await look()
-    device = gateway.devices[0]
-    path = f"/devices/{device['deviceId']}/linkTables"
+    path = f"/devices/{DEVICE}/linkTables"
 
     async def meddle(method: str, asked: str, body: Any) -> None:
         if method == "GET" and any(
             (m, p) == ("PUT", path) for m, p, _ in gateway.requests
         ):
             gateway.on_request = None
-            device["linkTables"]["inbound"].append(
-                {"deviceId": "FEF00077", "eep": "F6-02-01"}
-            )
-            device["configuration"]["parameters"][0]["value"] = 99.0
+            _foreign_link(watch.device)
+            watch.device["configuration"]["parameters"][0]["value"] = 99.0
 
     gateway.on_request = meddle
-    assert (await _restore(manager, check_id))["errors"]
-    (changes,) = (await look()).values()
-    assert changes == ["changed: Travel time, links to buttons and sensors"]
-    # Confirmed, this is the wanted value, and no longer the one the page sent.
-    await _confirm(manager, *await _found(manager))
-    assert await look() == {}
-    device["configuration"]["parameters"][0]["value"] = 25.5
-    assert list((await look()).values()) == [["changed: Travel time"]]
+    assert (await _restore(watch.manager, watch.check_id))["errors"]
+    both = [f"{TIME}, {LINKS}"]
+    assert [*(await _found(watch.manager)).values()] == [both]
+    assert await watch.look() == both
+    await _confirm(watch.manager, *await _found(watch.manager))
+    assert await watch.look(days=2) == []
+
+
+async def test_writing_to_a_device_that_was_reported_missing(watch: _Watch) -> None:
+    """Learned in again and written back, it is as it was."""
+    nothing = {"devices": [], "eurid": watch.coordinator.eag_id}
+    await watch.manager.deviations.async_look(
+        watch.entry_id, fingerprint(nothing, {}), dt_util.utcnow()
+    )
+    assert len(await _found(watch.manager)) == 1
+    await _written(watch.manager, watch.check_id)
+    assert await watch.look() == []
+
+
+async def test_writing_to_a_device_nobody_has_confirmed(
+    watch: _Watch,
+) -> None:
+    """It stays new until the user confirms it."""
+    data = await watch.manager.deviations._async_load()
+    data["gateways"][watch.entry_id]["confirmed"]["devices"].clear()
+    await _written(watch.manager, watch.check_id)
+    assert await watch.look() == ["new on the gateway"]
 
 
 async def test_writing_works_without_the_warning(
-    checked: Checked, caplog: pytest.LogCaptureFixture
+    checked: Checked,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A failure here does not hide what was written."""
     manager, _, check_id = checked  # noqa: F811
@@ -431,7 +643,8 @@ async def test_names_are_shown_as_they_are(
     await _night(watched)
     text = str(_told(hass))
     assert "\\[x\\]\\(https\\:\\/\\/example\\.com\\) \\<img src\\=y\\>" in text
-    assert "gateway\\-id" in text
+    data = await watched.deviations._async_load()
+    assert gateway.eurid.casefold() not in str(data).casefold()
     shown = str(await watched.async_info())
     assert gateway.eurid.casefold() not in (text + shown).casefold()
     gateway.devices += [
@@ -440,7 +653,7 @@ async def test_names_are_shown_as_they_are(
     await _night(watched)
     text = str(_told(hass))
     assert text.count("- **") == MAX_NAMED
-    assert "and 7 more devices" in text
+    assert "and 6 more devices" in text
 
 
 async def test_the_notification_is_in_the_language_of_home_assistant(
