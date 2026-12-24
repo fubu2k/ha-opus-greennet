@@ -504,7 +504,8 @@ says so. These stay with you, and the check names them:
 - a setting the device no longer accepts
 
 After [replacing an actuator](#replacing-an-actuator), an undo also changes the links of
-the other actuators back and gives the old one its entities in Home Assistant back.
+the other actuators back and gives the old one its entities in Home Assistant back. The
+replacement gets new ones, with the names, area and labels it had before.
 
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is
