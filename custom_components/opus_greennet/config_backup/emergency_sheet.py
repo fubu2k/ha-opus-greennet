@@ -24,6 +24,7 @@ from .saved_device import (
     parameter_name,
     saved_devices,
     source_eurid,
+    unknown_receivers,
     value_text,
 )
 from .texts import LANGUAGE, tr, when_text
@@ -126,11 +127,22 @@ def settings_text(device: SavedDevice) -> str:
     return " · ".join([*texts, more] if more else texts)
 
 
+def strangers(found: Mapping[str, SavedDevice], labels: Mapping[str, str]) -> set[str]:
+    """Return the IDs, in upper case, of unknown devices that actuators report to.
+
+    One of them can be a gateway that is no longer in use. It can be linked like a
+    button as well, so its ID is cut there too.
+    """
+    tables = (device.links for device in found.values())
+    return {key.upper() for key in unknown_receivers(tables, labels)}
+
+
 def link_text(
     link: Link,
     side: str,
     labels: Mapping[str, str],
     gateways: Collection[str],
+    unknown: Collection[str] = (),
 ) -> str:
     """Name the linked device and what the link does."""
     linked = link["deviceId"].upper()
@@ -142,7 +154,11 @@ def link_text(
     elif linked in labels:
         # Known here, but without a name: it is no gateway.
         name = linked
-    elif side == "outbound" or not str(link.get("eep")).startswith(SENDER_EEPS):
+    elif (
+        side == "outbound"
+        or linked in unknown
+        or not str(link.get("eep")).startswith(SENDER_EEPS)
+    ):
         name = tr("unknown device ({ending})", ending=id_ending(linked))
     else:
         name = linked
@@ -237,6 +253,7 @@ def emergency_sheet(
     """
     found = saved_devices(backup)
     labels = device_labels(found, places)
+    unknown = strangers(found, labels)
     notes = stored_notes(backup)
     rooms: dict[str, list[dict[str, Any]]] = {}
     others = []
@@ -258,7 +275,8 @@ def emergency_sheet(
             ("outbound", tr("Reports to")),
         ):
             texts = [
-                link_text(link, side, labels, gateways) for link in device.links[side]
+                link_text(link, side, labels, gateways, unknown)
+                for link in device.links[side]
             ]
             lines.append((title, "; ".join(texts)))
         if here and here.strip() != name:
