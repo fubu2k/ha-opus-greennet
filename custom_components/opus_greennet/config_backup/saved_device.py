@@ -88,6 +88,10 @@ class SavedDevice:
     undo: Undo | None = None
 
 
+# Profiles of buttons and sensors: a link with one of them leads to no gateway.
+SENDER_EEPS = ("A5-04-", "A5-07-", "A5-08-", "A5-20-", "A5-30-", "D5-", "F6-")
+
+
 def name_text(value: Any) -> str | None:
     """Return a name or room; a number counts as well, like in the integration."""
     return metadata_text(value).strip() or None

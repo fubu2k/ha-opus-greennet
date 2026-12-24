@@ -16,6 +16,7 @@ from ..const import D2_01_CHANNEL_COUNTS, EEP_MAPPINGS
 from .gateway_engine import Places, as_object, firmware, stored_notes
 from .saved_device import (
     PARAMETER_NAMES,
+    SENDER_EEPS,
     Link,
     SavedDevice,
     device_labels,
@@ -30,9 +31,6 @@ from .texts import LANGUAGE, tr, when_text
 # Beside PARAMETER_NAMES; a dimmer has one ramp for each rocker.
 RAMP = "rampingTime"
 HEATING_EEPS = ("A5-20-", "D1-4B-0", "D2-34-", "D2-35-")
-# Buttons and sensors. An unknown device with any other profile, or without one, may
-# be a gateway that is not set up here.
-SENDER_EEPS = ("A5-04-", "A5-07-", "A5-08-", "A5-20-", "A5-30-", "D5-", "F6-")
 ID_LENGTH = 8
 # A short serial number would also be found in the middle of other texts.
 MIN_SECRET = 6

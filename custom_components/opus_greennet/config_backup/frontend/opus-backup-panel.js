@@ -1525,6 +1525,7 @@ class OpusBackupPanel extends HTMLElement {
     return [
       this._openDevices(missing),
       el("section", { className: "card stack" }, el("h2", {}, title), steps,
+        this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         el("p", {}, t("Name, settings and links are set back, but only what the page wrote. Links it added are removed again. The check first shows you what would change and what you have to do yourself.")),
         el("ul", { style: "padding-left: 20px" }, ...devices.map((device) => el("li", {}, placed(device)))),
         ...missing.map((device) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name: placed(device) }))),

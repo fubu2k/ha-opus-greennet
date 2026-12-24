@@ -1301,6 +1301,11 @@ class BackupManager:
             str(entry.data.get(CONF_EAG_ID) or "").upper()
             for entry in self.hass.config_entries.async_entries(DOMAIN)
         }
+        if undo.is_undo(backup):
+            # It would pass for a list of all devices.
+            raise BackupFileError(
+                tr("This backup holds only the devices that were written to.")
+            )
         eurid = source_eurid(backup)
         entry_id = self._entry_of(eurid)
         places = async_places(self.hass, entry_id)
@@ -1323,7 +1328,8 @@ class BackupManager:
 
     async def async_delete(self, backup_id: str) -> None:
         """Delete one backup file."""
-        if self.running:
+        # While the password changes as well: the file would be written again.
+        if self.running or self._rekeying:
             raise JobError(tr("Nothing can be deleted while a job is running."))
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
@@ -1332,6 +1338,11 @@ class BackupManager:
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""
+        if self._rekeying:
+            # It would keep the old password without being counted.
+            raise BackupFileError(
+                tr("Something is already running. Wait until it has finished.")
+            )
         return await self.async_executor(self.store.import_file, data, name)
 
 

@@ -14,7 +14,10 @@ from custom_components.opus_greennet.config_backup.history import (
     Choice,
     async_history,
 )
-from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.config_backup.manager import (
+    BackupManager,
+    JobError,
+)
 from custom_components.opus_greennet.config_backup.store import (
     SAFETY,
     BackupFileError,
@@ -165,3 +168,30 @@ async def test_history_sheet_and_list_open_both_kinds(
     for method in (jobs.async_gateway_sheet, jobs.async_gateway_csv):
         with pytest.raises(BackupFileError, match="Wrong password"):
             await method(sealed_id, PASSWORD)
+
+
+async def test_the_state_before_writing_gives_no_sheet_or_list(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """It holds only what was written to and must not pass for all devices."""
+    jobs, entry_id, own_id, _ = await _own_and_sealed(hass, gateway)
+    undo_id = await _undo_id(jobs, await _check(jobs, entry_id, own_id, PASSWORD))
+    for method in (jobs.async_gateway_sheet, jobs.async_gateway_csv):
+        with pytest.raises(BackupFileError, match="only the devices"):
+            await method(undo_id, KEY_PASSWORD)
+
+
+async def test_nothing_is_deleted_or_uploaded_while_the_password_changes(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A file that goes or comes in between would miss the new password."""
+    jobs, _, own_id, sealed_id = await _own_and_sealed(hass, gateway)
+    data = jobs.store.read(own_id)
+    jobs._rekeying = True
+    with pytest.raises(JobError, match="Nothing can be deleted"):
+        await jobs.async_delete(sealed_id)
+    with pytest.raises(BackupFileError, match="already running"):
+        await jobs.async_import(data, "gateway.opusgw")
+    jobs._rekeying = False
+    await jobs.async_delete(sealed_id)
+    assert sealed_id not in {b["id"] for b in jobs.store.describe_all()}
