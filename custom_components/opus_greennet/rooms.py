@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -117,8 +118,12 @@ class RoomResult:
     skipped: int
 
 
-def _words(name: str) -> tuple[list[str], set[str]]:
-    """Split a name into its long words and its markers (numbers, floors)."""
+def _words(name: str) -> tuple[list[str], list[str]]:
+    """Split a name into its long words and its markers (numbers, floors).
+
+    Both in the order of the name, with repetitions: "1. OG Zimmer 1" has two
+    numbers.
+    """
     # Compose first, so that a decomposed umlaut is written out as well.
     text = unicodedata.normalize("NFC", name.casefold()).translate(_UMLAUTS)
     text = "".join(
@@ -128,13 +133,13 @@ def _words(name: str) -> tuple[list[str], set[str]]:
     )
     words = re.findall(r"[^\W\d_]+|\d+", text)
     names: list[str] = []
-    markers: set[str] = set()
+    markers: list[str] = []
     for word in words:
         if word.isdigit():
             # "Zimmer 01" is "Zimmer 1".
-            markers.add(word.lstrip("0") or "0")
+            markers.append(word.lstrip("0") or "0")
         elif word in _FLOORS:
-            markers.add(_FLOORS[word])
+            markers.append(_FLOORS[word])
         else:
             names.append(word)
     return names, markers
@@ -146,8 +151,9 @@ def similar_names(left: str, right: str) -> bool:
     True for "Wohnzimmer" and "Wohnzimmer EG", "Kueche" and "Küche" or a typo;
     false when both name a different floor or number ("Flur EG", "Flur OG").
     """
-    left_words, left_markers = _words(left)
-    right_words, right_markers = _words(right)
+    left_words, left_list = _words(left)
+    right_words, right_list = _words(right)
+    left_markers, right_markers = Counter(left_list), Counter(right_list)
     if not (left_markers <= right_markers or right_markers <= left_markers):
         return False
     if not left_words or not right_words:
@@ -165,9 +171,17 @@ def similar_names(left: str, right: str) -> bool:
 
 
 def _differs_by_marker_only(left: str, right: str) -> bool:
-    """Return whether two similar names have the same words ("Bad", "Bad EG")."""
-    return similar_names(left, right) and sorted(_words(left)[0]) == sorted(
-        _words(right)[0]
+    """Return whether two similar names have the same words ("Bad", "Bad EG").
+
+    With numbers in both names, the numbers and floors must be the same in the
+    same order: the "1" of "Zimmer 1" may be the floor in "1. OG Zimmer".
+    """
+    left_words, left_markers = _words(left)
+    right_words, right_markers = _words(right)
+    if sorted(left_words) != sorted(right_words) or not similar_names(left, right):
+        return False
+    return left_markers == right_markers or not (
+        any(map(str.isdigit, left_markers)) and any(map(str.isdigit, right_markers))
     )
 
 
