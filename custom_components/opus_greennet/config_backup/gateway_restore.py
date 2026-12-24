@@ -51,7 +51,7 @@ from .saved_device import (
     setting_text,
     value_text,
 )
-from .texts import tr
+from .texts import GOOD, tr
 
 type Say = Callable[[str], None]
 type Labels = Mapping[str, str]
@@ -791,7 +791,7 @@ async def async_apply(
             text = await async_error_text(coordinator.hass, coordinator, err)
             errors.append(f"{title}: {text}")
         else:
-            say(tr("  {title} sent", title=title))
+            say(f"  {GOOD}{tr('{title} sent', title=title)}")
 
     device = plan.device_id
     if plan.name is not None:

@@ -1134,6 +1134,7 @@ async def test_gateway_restore_after_learning_in_again(
     assert (
         job["result"]["missing"] == ["Rollo Süd (Bad)"] and not job["result"]["devices"]
     )
+    assert job["lines"][-1] == "  ✗ Fehlt am Gateway: zuerst anlernen"
 
     gateway.devices.append(_learned_again(gateway.eurid))
     with pytest.raises(JobError, match="mindestens ein"):

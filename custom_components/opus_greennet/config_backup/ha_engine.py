@@ -34,7 +34,7 @@ from urllib.parse import quote
 
 from homeassistant.util import slugify
 
-from .texts import tr, when_text
+from .texts import BAD, GOOD, WARN, tr, when_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -548,8 +548,8 @@ class Report:
 
     def action(self, kind: str, text: str) -> None:
         """Record a change."""
-        prefix = tr("[dry run] would") if self.dry_run else "  ->"
-        say(f"{prefix} {text}")
+        # No mark yet: it is said before it is tried.
+        say(f"  {text}")
         self.counts[kind] = self.counts.get(kind, 0) + 1
         self.steps.append(f"{kind}: {text}")
 
@@ -561,52 +561,53 @@ class Report:
 
     def info(self, text: str) -> None:
         """Print a note."""
-        say(f"   {text}")
+        say(f"  {text}")
 
     def todo(self, text: str) -> None:
         """Record something the user has to do by hand."""
-        say(f"   !! {text}")
+        say(f"  {WARN}{text}")
         self.manual.append(text)
 
     def error(self, text: str) -> None:
         """Record a failure."""
-        say(tr("   ERROR: {text}", text=text))
+        say(f"  {BAD}{text}")
         self.errors.append(text)
 
     def summary(self) -> None:
         """Print the final summary."""
-        say(tr("\n== Summary"))
+        self.step(tr("Summary"))
         if not self.counts and (self.manual or self.errors):
             # A write without an answer may have arrived, so claim no more than this.
-            say(
-                tr("   Nothing is changed automatically.")
+            self.info(
+                tr("Nothing is changed automatically.")
                 if self.dry_run
-                else tr("   No change confirmed.")
+                else tr("No change confirmed.")
             )
         elif not self.counts and self.keeps_existing:
-            say(tr("   Nothing is missing. Existing items stay, even if they differ."))
+            text = tr("Nothing is missing. Existing items stay, even if they differ.")
+            self.info(f"{GOOD}{text}")
         elif not self.counts:
-            say(tr("   Nothing to do."))
+            self.info(f"{GOOD}{tr('Nothing to do.')}")
         for kind, count in sorted(self.counts.items()):
-            say(f"   {kind}: {count}")
+            self.info(f"{kind}: {count}")
         if self.actions:
-            say(tr("\n   The content of the backup runs:"))
+            self.step(tr("The content of the backup runs"))
             for line in sorted(self.actions):
-                say(f"   - {line}")
+                self.info(f"{WARN}{line}")
         if self.references:
-            say(tr("\n   Existing items will then point to other devices or entities:"))
+            self.step(tr("Existing items will then point to other devices or entities"))
             for line in self.references:
-                say(f"   - {line}")
+                self.info(f"{WARN}{line}")
         if self.manual:
-            say(tr("\n   To be done by hand ({count}):", count=len(self.manual)))
+            self.step(tr("To be done by hand ({count})", count=len(self.manual)))
             for line in self.manual:
-                say(f"   - {line}")
+                self.info(f"{WARN}{line}")
         if self.errors:
-            say(tr("\n   Errors ({count}):", count=len(self.errors)))
+            self.step(tr("Errors ({count})", count=len(self.errors)))
             for line in self.errors:
-                say(f"   - {line}")
+                self.info(f"{BAD}{line}")
         if self.dry_run:
-            say(tr("\n   This was a dry run. Nothing was changed."))
+            say(tr("This was a dry run. Nothing was changed."))
 
 
 # --------------------------------------------------------------------------
@@ -4809,6 +4810,8 @@ class Restorer:
 
     async def run(self) -> int:
         """Run all restore steps."""
+        if self.report.dry_run:
+            say(tr("Dry run: nothing is changed."))
         say(
             tr(
                 "Backup of {created_at} (HA {ha_version}), target HA {ha_version_2}",
@@ -5448,13 +5451,12 @@ async def compare_backup(
     if current is None:
         return None
     if "unread" not in saved:
-        say(
-            tr(
-                "Note: this backup was made by an older version, which saved less. "
-                "What is shown as new can have been there before."
-            )
+        text = tr(
+            "Note: this backup was made by an older version, which saved less. "
+            "What is shown as new can have been there before."
         )
+        say(f"{WARN}{text}")
     for line in current["warnings"]:
         if line not in saved.get("warnings", []):
-            say(tr("Note: {line}", line=line))
+            say(WARN + tr("Note: {line}", line=line))
     return Comparison(saved, current, getattr(args, "load_blueprint", None)).run()

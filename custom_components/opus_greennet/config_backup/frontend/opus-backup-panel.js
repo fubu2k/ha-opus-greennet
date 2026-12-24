@@ -574,8 +574,29 @@ const STYLE = `
   summary { cursor: pointer; padding: 10px 0; font-size: 14px; color: var(--secondary-text-color); }
   details ul { padding: 0 0 8px 20px; font-size: 14px; }
   details > .lines { padding-left: 4px; }
-  pre { margin: 0; padding: 14px; max-height: 320px; overflow: auto; font-size: 12.5px; background: var(--soft);
-    border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .group { --tone: var(--divider-color); padding: 16px 16px 16px 20px; border-left: 4px solid var(--tone);
+    border-radius: 4px 14px 14px 4px; background: color-mix(in srgb, var(--tone) 7%, transparent); }
+  .group.good { --tone: var(--good); }
+  .group.warn { --tone: var(--warn); }
+  .group.bad { --tone: var(--bad); }
+  .group + .group { margin-top: 16px; }
+  .group h4 { display: grid; gap: 4px; margin: 0 0 16px; font-size: 16px; font-weight: 600; line-height: 1.4;
+    overflow-wrap: anywhere; }
+  .group strong { font-weight: 600; }
+  /* Mixed with the text colour, so that it stays readable in both themes. */
+  .group .good strong { color: color-mix(in srgb, var(--good) 65%, var(--primary-text-color)); }
+  .group .warn strong { color: color-mix(in srgb, var(--warn) 50%, var(--primary-text-color)); }
+  .group .bad strong { color: color-mix(in srgb, var(--bad) 75%, var(--primary-text-color)); }
+  .group strong.new { color: color-mix(in srgb, var(--primary-color) 60%, var(--primary-text-color)); }
+  .group h4 .muted { font-size: 14px; font-weight: 400; }
+  .group ul { display: grid; gap: 14px; list-style: none; padding: 0; font-size: 15px; }
+  .group li { display: flex; gap: 12px; line-height: 1.6; --mdc-icon-size: 20px; }
+  .group li > span { min-width: 0; overflow-wrap: anywhere; }
+  .group li > ha-icon { flex: none; width: 20px; height: 20px; margin-top: 2px; color: var(--secondary-text-color); }
+  .group li.good > ha-icon { color: var(--good); }
+  .group li.warn > ha-icon { color: var(--warn); }
+  .group li.bad > ha-icon { color: var(--bad); }
+  .log { padding: 16px; max-height: 70vh; overflow: auto; border: 1px solid var(--divider-color); border-radius: 14px; }
   .foot { position: sticky; bottom: 12px; display: flex; gap: 12px; align-items: center;
     justify-content: space-between; padding: 12px 12px 12px 20px; border-radius: 28px;
     background: var(--card-background-color); border: 1px solid var(--divider-color);
@@ -671,11 +692,18 @@ const version = (backup, opened) => {
   const number = backup.ha_version || opened?.ha_version;
   return number || !backup.encryption ? `Home Assistant ${number || t("unknown")}` : t("Encrypted");
 };
+/** First sign of a log line, see texts.py: [tone, icon]. */
+const MARKS = { "✓": ["good", "mdi:check"], "✗": ["bad", "mdi:close"], "!": ["warn", "mdi:alert-circle-outline"] };
+/** Returns the mark of a log line, or "", and its text. */
+const splitMark = (line) => {
+  const text = line.trim();
+  return MARKS[text[0]] && text[1] === " " ? [text[0], text.slice(2)] : ["", text];
+};
 
 /** Names a control by what it does and what it belongs to, to find it again. */
-const FOCUSABLE = "button, input, select, summary, pre";
+const FOCUSABLE = "button, input, select, summary, .log";
 const focusKey = (node) => [node.closest("[data-key]")?.dataset.key, node.tagName,
-  node.getAttribute("aria-label") || (node.tagName === "PRE" ? "" : node.textContent)].join("|");
+  node.getAttribute("aria-label") || (node.classList.contains("log") ? "" : node.textContent)].join("|");
 
 const count = (number, one, many) => `${number} ${t(number === 1 ? one : many)}`;
 
@@ -1513,7 +1541,7 @@ class OpusBackupPanel extends HTMLElement {
     this._main.replaceChildren(...parts.filter(Boolean));
     this._filter();
     this._copy?.filter();
-    const log = this.shadowRoot.querySelector("pre");
+    const log = this.shadowRoot.querySelector(".log");
     if (log && this._busy) log.scrollTop = log.scrollHeight;
     if (!focused || focused === this.shadowRoot.activeElement) return;
     // Everything else is new: go on with what does the same.
@@ -1832,7 +1860,56 @@ class OpusBackupPanel extends HTMLElement {
 
   _log(job) {
     if (!this._lines.length) return null;
-    return this._fold(`log-${job.id}`, t("Log"), el("pre", { tabIndex: 0 }, this._lines.join("\n").trim()));
+    return this._fold(`log-${job.id}`, t("Log"), el("div", { className: "log", tabIndex: 0 }, ...this._groups()));
+  }
+
+  /**
+   * The log in sections, e.g. by device. A line at the margin is a heading if
+   * indented ones follow, and always if it begins with "== ".
+   */
+  _groups() {
+    const lines = this._lines.filter((line) => line.trim());
+    const groups = [];
+    lines.forEach((line, index) => {
+      const heading = line.startsWith("== ") || !line.startsWith(" ") && lines[index + 1]?.startsWith(" ");
+      if (heading) groups.push({ title: line, steps: [] });
+      else if (!line.startsWith(" ") || !groups.length) {
+        // Belongs to no section: next to lines of the same kind, never below a heading.
+        if (!groups.length || groups.at(-1).title) groups.push({ steps: [] });
+        groups.at(-1).steps.push(line);
+      } else groups.at(-1).steps.push(line);
+    });
+    // The worst step gives a section its colour.
+    const tone = (steps) => {
+      const marks = steps.map((line) => splitMark(line)[0]);
+      return (MARKS[["✗", "!", "✓"].find((mark) => marks.includes(mark))] || [""])[0];
+    };
+    // A section in which nothing happened is only shown while it runs.
+    return groups.filter(({ steps }, index) => steps.length || index === groups.length - 1).map(({ title, steps }) => el("div", { className: `group ${tone(steps)}` }, title && this._groupTitle(title),
+      el("ul", {}, ...steps.map((line) => {
+        const [mark, text] = splitMark(line);
+        const [tone, name] = MARKS[mark] || ["", "mdi:circle-small"];
+        return el("li", { className: tone }, icon(name), el("span", {}, ...this._emphasis(text)));
+      }))));
+  }
+
+  /** "LED colour: green → red": what it is about and the new value stand out. */
+  _emphasis(text) {
+    // One of many devices, "[3/35] Lamp (Hall): 3 parts read".
+    const [, number, device, state] = text.match(/^\[(\d+\/\d+)\] (.+): (.+)$/s) || [];
+    if (number) return [el("strong", {}, device), ` ${state}`, el("span", { className: "muted" }, ` · ${number.replace("/", " / ")}`)];
+    const [, topic, rest] = text.match(/^([^:→]{1,40}:) (.+)$/s) || [null, "", text];
+    const at = rest.lastIndexOf(" → ") + 3;
+    return [topic && el("strong", {}, topic), topic && " ", at > 2 ? rest.slice(0, at) : rest,
+      at > 2 && el("strong", { className: "new" }, rest.slice(at))].filter(Boolean);
+  }
+
+  /** "[1/3] Lamp (Hall)": the name, and below it the place and the count. */
+  _groupTitle(title) {
+    if (title.startsWith("== ")) return el("h4", {}, title.slice(3));
+    const [, number, name, place] = title.match(/^(\[\d+\/\d+\] )?(.+?)( \(.*\))?$/) || [null, "", title];
+    const below = [place?.slice(2, -1), number?.slice(1, -2).replace("/", " / ")].filter(Boolean).join(" · ");
+    return el("h4", {}, name, below && el("span", { className: "muted" }, below));
   }
 
   _jobHead(job, tone, name, text, ...actions) {
@@ -1846,7 +1923,7 @@ class OpusBackupPanel extends HTMLElement {
   _jobState(job, ...actions) {
     if (job.state === "running") {
       const last = this._lines.findLast((line) => line.trim());
-      return [this._jobHead(job, "", "mdi:progress-clock", (last || "").trim()), el("div", { className: "progress" }), this._log(job)];
+      return [this._jobHead(job, "", "mdi:progress-clock", splitMark(last || "")[1].replace(/^== /, "")), el("div", { className: "progress" }), this._log(job)];
     }
     if (job.state === "failed") return [this._jobHead(job, "bad", "mdi:alert-circle", job.error, ...actions), this._log(job)];
     return null;
@@ -2316,7 +2393,7 @@ class OpusBackupPanel extends HTMLElement {
       list(check ? t("This would be written:") : t("Written and read back:"), changes),
       list(t("Still open, because it could not be read:"), open),
       list(t("You do this yourself:"), manual),
-      errors.length > 0 && this._note("bad", errors.join(" ")),
+      errors.length > 0 && this._note("bad", ...errors.map((line) => el("p", {}, line))),
       !errors.length && !changes.length && !manual.length && !open.length &&
         el("p", { className: "muted" }, same));
   }

@@ -122,12 +122,13 @@ from .store import (
     sealer,
     too_short,
 )
-from .texts import LANGUAGE, tr
+from .texts import BAD, GOOD, LANGUAGE, WARN, tr
 
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LINES = 10_000
 MAX_BLUEPRINT_PARTS = 10_000
+OUTCOME_MARKS = {"successful": GOOD, "note": WARN, "incomplete": BAD}
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
@@ -364,13 +365,14 @@ def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
 
 def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
     """Write what a check has found about one device to the log."""
-    for line in (
-        *plan.changes.values(),
-        *plan.manual.values(),
-        *_open_lines(plan),
-        *plan.errors,
-    ):
+    for line in plan.changes.values():
         say(f"  {line}")
+    for line in (*plan.manual.values(), *_open_lines(plan)):
+        say(f"  {WARN}{line}")
+    for line in plan.errors:
+        say(f"  {BAD}{line}")
+    if not (plan.changes or plan.manual or plan.open or plan.errors):
+        say(f"  {GOOD}{tr('Nothing to write')}")
 
 
 def _shown(
@@ -697,7 +699,8 @@ class BackupManager:
             backup_id = await self.async_executor(save)
         except (BackupFileError, OSError) as err:
             raise _not_saved(err) from err
-        say(tr("The present state is saved, so this can be undone."))
+        text = tr("The present state is saved, so this can be undone.")
+        say(f"{GOOD}{text}")
         return backup_id
 
     async def _async_home(
@@ -739,7 +742,8 @@ class BackupManager:
         except (JobError, BackupFileError, ha_engine.HAError, OSError) as err:
             # The whole state before is still there, and just as good.
             _LOGGER.debug("The state before a restore stays whole: %s", err)
-            say(tr("What the restore has changed could not be determined."))
+            text = tr("What the restore has changed could not be determined.")
+            say(f"{WARN}{text}")
 
     async def _async_settle(
         self,
@@ -785,12 +789,11 @@ class BackupManager:
         except (BackupFileError, OSError) as err:
             # The whole state before is still there: rather too much than nothing.
             _LOGGER.debug("The state before writing back stays whole: %s", err)
-            say(
-                tr(
-                    "The backup from before writing also holds what was not written "
-                    "in the end."
-                )
+            text = tr(
+                "The backup from before writing also holds what was not written "
+                "in the end."
             )
+            say(f"{WARN}{text}")
 
     def _engine_args(self, **values: Any) -> Namespace:
         return Namespace(
@@ -831,7 +834,7 @@ class BackupManager:
             backup_id = await self.async_executor(save)
             warnings = [mask(line) for line in backup["warnings"]]
             for line in warnings:
-                say(tr("Note: {line}", line=line))
+                say(WARN + tr("Note: {line}", line=line))
             return {"backup_id": backup_id, "warnings": warnings}
 
         return self._start("create", work)
@@ -1161,13 +1164,17 @@ class BackupManager:
             )
 
         backup_id = await self.async_executor(save)
-        for line in gateway_engine.summary(backup, places):
-            say(line)
+        outcome = gateway_engine.report(backup)[0]
+        *summary, result = gateway_engine.summary(backup, places)
+        for line in summary:
+            # Indented is what one device lacks.
+            say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
+        say(f"{OUTCOME_MARKS[outcome]}{result}")
         return {
             "backup_id": backup_id,
             "errors": len(backup["errors"]),
             "partial": partial,
-            "outcome": gateway_engine.report(backup)[0],
+            "outcome": outcome,
         }
 
     # -- the backup at night, see ``automatic`` --------------------------------
@@ -1294,7 +1301,8 @@ class BackupManager:
                 say(f"[{number}/{len(devices)}] {label}")
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
-                    say(tr("  missing on the gateway: learn it in first"))
+                    text = tr("Missing on the gateway: learn it in first")
+                    say(f"  {BAD}{text}")
                     await self.open_parts.async_set(
                         backup_id, entry_id, device.device_id, ()
                     )
@@ -1498,7 +1506,7 @@ class BackupManager:
             replace_home.async_take_over(self.hass, entry, home)
         )
         if error:
-            say(f"  {error}")
+            say(f"  {BAD}{error}")
         return moved, error
 
     # -- copying settings ------------------------------------------------------
@@ -1850,14 +1858,15 @@ class BackupManager:
                 say(f"[{number}/{len(copies)}] {label}")
                 if (now := present.get(key)) is None:
                     missing.append(label)
-                    say(tr("  missing on the gateway: learn it in first"))
+                    text = tr("Missing on the gateway: learn it in first")
+                    say(f"  {BAD}{text}")
                     continue
                 if target is None or target.type != copy["type"] or not target.writable:
                     error = tr(
                         "This is not a device of the same type that can be written to. "
                         "Nothing is written."
                     )
-                    say(f"  {error}")
+                    say(f"  {BAD}{error}")
                     refused = gateway_restore.DevicePlan(key, label, errors=[error])
                     planned.append(
                         (
@@ -1878,13 +1887,7 @@ class BackupManager:
                 await self.open_copies.async_done(
                     entry_id, key, _confirmed(copy["parameters"], plan, written=False)
                 )
-                for line in (
-                    *plan.changes.values(),
-                    *plan.manual.values(),
-                    *_open_lines(plan),
-                    *plan.errors,
-                ):
-                    say(mask(f"  {line}"))
+                _say_plan(lambda line: say(mask(line)), plan)
             assert self.job is not None
             self._async_hold(
                 self.job["id"],
@@ -1929,12 +1932,12 @@ class BackupManager:
             result["changes"] = []
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
-                say(f"  {line}")
+                say(f"  {BAD}{line}")
             return result, set(now.open), {"settings", "links"}
         if not shown.changes:
             result["changes"], result["open"] = [], list(now.open.values())
             for line in _open_lines(now):
-                say(f"  {line}")
+                say(f"  {WARN}{line}")
             return result, set(now.open), set()
         # Shared, so that it is also known if this ends in an error.
         now.sent = plan.sent
@@ -1997,11 +2000,11 @@ class BackupManager:
             )
         result["errors"] = errors
         for line in errors:
-            say(f"  {line}")
+            say(f"  {BAD}{line}")
         for line in _open_lines(now):
-            say(f"  {line}")
+            say(f"  {WARN}{line}")
         if result["changes"] and not errors:
-            say(tr("  read back and confirmed"))
+            say(f"  {GOOD}{tr('Read back and confirmed')}")
         return result, left, unsure
 
     async def _async_gateway_call[T](
