@@ -828,7 +828,8 @@ device ID `30S` and the product ID `1P`) and a name of 1 to 60 characters
 
 The gateway can store a room for each device (`location` in its device list).
 Open **Settings → Devices & services → Opus GreenNet Bridge → Configure** and
-choose **Gateway rooms as areas**. The dialog lists every device with its
+choose **Gateway rooms as areas**. The dialog lists every device of
+this gateway in Home Assistant with its
 room on the gateway, its area today and the suggested area. No device is
 selected in advance, and only the ones you select are changed.
 
@@ -849,9 +850,10 @@ selected in advance, and only the ones you select are changed.
 - If a device was given another area while the dialog was open, it is skipped,
   and the result says so.
 - Nothing is written to the gateway. The dialog reads the gateway's stored
-  device list once and sends no radio telegram. If the gateway lists a
-  device without the field, its last known room is kept until the integration is
-  loaded again; an empty room counts as none.
+  device list once and sends no radio telegram. Without an
+  answer it ends and offers nothing.
+- A device you have just paired appears in the dialog once Home Assistant has
+  added it.
 - Automations, dashboards and voice commands that use an area include its
   devices, so check them after a change. An entity with an area of its own keeps
   it.

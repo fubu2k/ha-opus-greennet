@@ -26,6 +26,7 @@ from homeassistant.helpers.normalized_name_base_registry import normalize_name
 
 from .const import DOMAIN
 from .coordinator import OpusGreenNetCoordinator
+from .protocol import clean_text
 
 # Two words count as the same with a typo from this ratio on ("Wohnzimer" and
 # "Wohnzimmer"), but not "Esszimmer" and "Lesezimmer" (0.84).
@@ -39,12 +40,13 @@ _FLOORS: Final = {
     "erdgeschoss": "eg",
     "og": "og",
     "obergeschoss": "og",
-    "ug": "ug",
-    "untergeschoss": "ug",
     "dg": "dg",
     "dachgeschoss": "dg",
-    "kg": "kg",
-    "kellergeschoss": "kg",
+    # Both name the basement.
+    "ug": "ug",
+    "untergeschoss": "ug",
+    "kg": "ug",
+    "kellergeschoss": "ug",
 }
 _UMLAUTS: Final = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
 _MARKDOWN: Final = re.compile(r"([!-/:-@\[-`{-~])")
@@ -113,13 +115,6 @@ class RoomResult:
     assigned: int
     created: int
     skipped: int
-
-
-def _clean(text: str) -> str:
-    """Return a gateway text on one line without control characters."""
-    return " ".join(
-        "".join(char if char.isprintable() else " " for char in text).split()
-    )
 
 
 def _words(name: str) -> tuple[list[str], set[str]]:
@@ -194,9 +189,9 @@ def async_room_devices(
         devices.append(
             RoomDevice(
                 registry_id=registered.id,
-                name=_clean(registered.name_by_user or registered.name or "")
+                name=clean_text(registered.name_by_user or registered.name or "")
                 or device.device_id,
-                room=_clean(device.location or ""),
+                room=device.location or "",
                 area_id=registered.area_id,
             )
         )
