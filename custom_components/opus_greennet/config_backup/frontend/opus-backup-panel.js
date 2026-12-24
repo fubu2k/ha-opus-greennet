@@ -779,10 +779,10 @@ class OpusBackupPanel extends HTMLElement {
     if (!this.isConnected) return;
     this._watching = setTimeout(async () => {
       const info = await this._ws("info").catch(() => null);
-      const seen = ({ gateways, automatic, copies }) => JSON.stringify([gateways, automatic, copies]);
+      const seen = ({ gateways, automatic, storage_copies: copies }) => JSON.stringify([gateways, automatic, copies]);
       if (info && seen(info) !== seen(this._info)) await this._refresh();
       else this._watch();
-    }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess && !this._info.copies.running ? WATCH_MS : RETRY_MS);
+    }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess && !this._info.storage_copies.running ? WATCH_MS : RETRY_MS);
   }
 
   /** A check is ready to be written, but write access has to be turned on first. */
@@ -931,7 +931,7 @@ class OpusBackupPanel extends HTMLElement {
     this._show(title, [
       mode === "set" && el("p", {}, t("You set this password once. After that backups run without it. You need it to open a backup or to write one back.")),
       mode === "change" && el("p", {}, t("The backups stored here get the new password. Files you downloaded keep the old one.")),
-      mode === "change" && this._info.copies.storage && el("p", {}, t("Copies on the network storage are renewed. Those that are only there keep the old password.")),
+      mode === "change" && this._info.storage_copies.storage && el("p", {}, t("Copies on the network storage are renewed. Those that are only there keep the old password.")),
       mode === "reset" && this._note("bad", t("The backups made so far keep the old password. Without it they cannot be opened again.")),
       current, first, second,
       mode !== "change" && this._note("warn", t("Without this password no backup can be opened again. Nobody can reset it, and it is not stored anywhere. Write it down or keep it in a password manager.")),
@@ -1257,7 +1257,7 @@ class OpusBackupPanel extends HTMLElement {
 
   _delete(backup) {
     this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup, this._selected === backup.id && (this._opened || this._details))}`,
-      this._info.copies.storage && backup.encryption && t("A copy on the network storage stays there."),
+      this._info.storage_copies.storage && backup.encryption && t("A copy on the network storage stays there."),
       backup.safety && t("Without it, what was written can no longer be undone."),
       t("This cannot be undone.")].filter(Boolean), t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
@@ -1384,7 +1384,7 @@ class OpusBackupPanel extends HTMLElement {
     const gateway = latest("gateway");
     return [this._status(ha, gateway), this._homeJob(),
       gateways.length > 0 && el("div", { className: "cards" }, this._haCard(ha), this._gatewayCard(gateway)),
-      this._copyCard(), this._list()];
+      this._storageCard(), this._list()];
   }
 
   _status(ha, gateway) {
@@ -1483,8 +1483,8 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   /** The copies on a network storage of Home Assistant. */
-  _copyCard() {
-    const { copies, key, backups } = this._info;
+  _storageCard() {
+    const { storage_copies: copies, key, backups } = this._info;
     const plain = backups.some((backup) => backup.kind === "ha" && !backup.encryption && !backup.error);
     const { storage, missing, error, running } = copies;
     const [tone, name, text] = !copies.supported
@@ -1518,7 +1518,7 @@ class OpusBackupPanel extends HTMLElement {
     return this._run(async () => {
       const storages = await this._ws("storages").finally(() => { button.disabled = false; });
       if (this._dialog.open) return;
-      const { storage } = this._info.copies;
+      const { storage } = this._info.storage_copies;
       const usable = storages.filter((entry) => entry.usable);
       const others = storages.filter((entry) => !entry.usable);
       const kinds = { cifs: "Samba", nfs: "NFS" };

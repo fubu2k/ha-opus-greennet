@@ -654,7 +654,7 @@ async def test_a_thread_that_hangs_is_not_joined_by_others(
             with pytest.raises(JobError, match="does not answer"):
                 await ready.copies.async_list()
         assert calls == 1
-        assert (await ready.async_info())["copies"]["storage"] == NAS
+        assert (await ready.async_info())["storage_copies"]["storage"] == NAS
     finally:
         release.set()
     assert ready.copies._thread is not None

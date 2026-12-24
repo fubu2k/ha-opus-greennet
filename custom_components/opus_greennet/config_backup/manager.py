@@ -401,7 +401,7 @@ class BackupManager:
             "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
             "automatic": await self.automatic.async_info(),
-            "copies": await self.copies.async_info(),
+            "storage_copies": await self.copies.async_info(),
             "ha_version": __version__,
         }
 
