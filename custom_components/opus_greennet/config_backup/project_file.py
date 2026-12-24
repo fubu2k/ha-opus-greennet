@@ -341,12 +341,14 @@ def _reason(change: Change) -> str | None:
     )
 
 
-def _shown(change: Change, name: str, reason: str | None) -> dict[str, str | None]:
+def _shown(change: Change, name: str, reason: str | None) -> dict[str, Any]:
     return {
         "name": name,
         "file": change.old,
         "gateway": change.new,
         "reason": reason,
+        # Only says what the device is called, not what it does.
+        "label": change.part in ("name", "location"),
     }
 
 

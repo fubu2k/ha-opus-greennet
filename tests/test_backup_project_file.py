@@ -226,7 +226,10 @@ async def test_each_kind_of_difference(compare: Compare) -> None:
     result = await compare(project)
     assert [item["name"] for item in result["items"]] == ["Lampe", "Rollo"]
     unknown_time = "The gateway does not say when it got this."
-    assert [tuple(c.values()) for c in _by_name(result, "Lampe")["changes"]] == [
+    changes = _by_name(result, "Lampe")["changes"]
+    assert [c["name"] for c in changes if c["label"]] == ["Name", "Room"]
+    keys = ("name", "file", "gateway", "reason")
+    assert [tuple(c[k] for k in keys) for c in changes] == [
         ("Name", "Lampe alt", "Lampe", None),
         ("Room", None, "Bad", None),
         ("Operating mode", "Timer", "Toggle", None),

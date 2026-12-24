@@ -286,12 +286,17 @@ also holds for a button or sensor that a device reports to.
 
 ## Comparing a project file of the ConfigTool
 
-**Compare project file** on the gateway card shows where a project file of the OPUS
-ConfigTool (`.viactp`) and a gateway differ. It only compares: nothing is written, and
-the gateway answers from what it has stored, without radio.
+The project file (`.viactp`) is the export of your installation from the OPUS ConfigTool,
+the PC program for the USB radio stick. **Compare with ConfigTool project** on the gateway
+card shows where it and a gateway differ. It only compares: nothing is written, and the
+gateway answers from what it has stored, without radio.
 
-Per device it lists name, room, settings, repeater mode and links with both values, and
-which devices are only in the file or only on the gateway. The page names the date of
+The result starts with the number of devices per group; a click on a number opens the
+group. Devices that are set up differently come first, with settings, repeater mode and
+links of the file and the gateway side by side. Devices where only the name or room
+differs follow, then those that are only in the file or only on the gateway. A device can
+be only in the file on purpose, for example because it was hidden on the gateway or taken
+out. The page names the date of
 the file. The file itself holds none, so this is when it was last saved; copying or
 downloading it can make that later. If the gateway got a value before that date, or does
 not say when, the page adds that to the difference.
