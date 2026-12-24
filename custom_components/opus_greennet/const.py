@@ -47,8 +47,6 @@ CONF_GENERATION: Final = "generation"
 # starts with False (opt-in, confirmed in the options dialog). An entry set up
 # before the option existed has none and keeps writing.
 CONF_ALLOW_SETTING_WRITES: Final = "allow_setting_writes"
-# Outputs that "Find actuator" never switches: "<device ID>_<channel>".
-CONF_FIND_EXCLUDED: Final = "find_actuator_excluded"
 ISSUE_WRITE_ACCESS_OFF: Final = "write_access_off"
 # Repair issue for a device the gateway found but has not taken over yet
 # (``operable: false``, REST API 5.3); its fix flow takes it over (5.4).
@@ -56,6 +54,8 @@ ISSUE_NEW_DEVICE: Final = "new_device"
 # Keys of a repair issue's data.
 ISSUE_DATA_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ISSUE_DATA_DEVICE_ID: Final = "device_id"
+# Outputs that "Find actuator" never switches: "<device ID>_<channel>".
+CONF_FIND_EXCLUDED: Final = "find_actuator_excluded"
 CONF_CERTIFICATE_FINGERPRINT: Final = "certificate_fingerprint"
 WEBUI_2026_PORT: Final = 443
 
