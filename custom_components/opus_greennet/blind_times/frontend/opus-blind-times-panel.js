@@ -78,6 +78,7 @@ const TEXTS = {
       stop_failed: "The blind did not confirm the stop. Use its wall switch if it is still moving.",
       sent_late: "The command was sent late, so this run was not counted. Measure this direction again.",
       save_failed: "The new value was not saved. Try again, or cancel to put the earlier values back.",
+      changed: "Somebody changed a time of the blind in the meantime. That value stays.",
     },
     outcomes: {
       saved: ["The new travel time is saved", "good"],
@@ -87,6 +88,7 @@ const TEXTS = {
       extend_failed: ["The travel time could not be raised", "bad"],
       not_read: ["The blind did not tell its stored times", "bad"],
       limit_too_short: ["The blind has a longer time stored than was shown. Start again with a longer time", "warn"],
+      disk: ["Home Assistant could not write to its disk, so the blind was left as it is", "bad"],
     },
     put_back: "The earlier values are stored on the blind again.",
     unchanged: "Nothing was changed.",
@@ -103,6 +105,7 @@ const TEXTS = {
       too_early: "That was too fast. Tap when the blind has arrived.",
       other_session: "This measuring has ended.",
       not_now: "That is not possible right now.",
+      disk: "Home Assistant cannot write to its disk.",
       restore_failed: "The blind did not take the earlier values. Try again later.",
       other: "That did not work. Please try again.",
     },
@@ -173,6 +176,7 @@ const TEXTS = {
       stop_failed: "Die Jalousie hat den Stopp nicht bestätigt. Nimm den Taster an der Wand, falls sie noch fährt.",
       sent_late: "Der Befehl ging verspätet raus, deshalb zählt diese Fahrt nicht. Miss diese Richtung noch einmal.",
       save_failed: "Der neue Wert wurde nicht gespeichert. Versuch es noch einmal, oder brich ab, dann kommen die früheren Werte zurück.",
+      changed: "Jemand hat zwischendurch eine Zeit der Jalousie geändert. Dieser Wert bleibt.",
     },
     outcomes: {
       saved: ["Die neue Fahrzeit ist gespeichert", "good"],
@@ -182,6 +186,7 @@ const TEXTS = {
       extend_failed: ["Die Fahrzeit ließ sich nicht verlängern", "bad"],
       not_read: ["Die Jalousie hat ihre gespeicherten Zeiten nicht genannt", "bad"],
       limit_too_short: ["In der Jalousie ist eine längere Zeit gespeichert als angezeigt. Starte noch einmal mit einer längeren Höchstdauer", "warn"],
+      disk: ["Home Assistant konnte nicht auf seinen Speicher schreiben, deshalb blieb die Jalousie unverändert", "bad"],
     },
     put_back: "In der Jalousie stehen wieder die früheren Werte.",
     unchanged: "Es wurde nichts geändert.",
@@ -198,6 +203,7 @@ const TEXTS = {
       too_early: "Das war zu schnell. Tippe, wenn die Jalousie angekommen ist.",
       other_session: "Diese Messung ist schon beendet.",
       not_now: "Das geht gerade nicht.",
+      disk: "Home Assistant kann nicht auf seinen Speicher schreiben.",
       restore_failed: "Die Jalousie hat die früheren Werte nicht angenommen. Versuch es später noch einmal.",
       other: "Das hat nicht geklappt. Bitte versuch es noch einmal.",
     },
@@ -288,6 +294,13 @@ class OpusBlindTimesPanel extends HTMLElement {
     this._sending = false;
     this._forget = null;
     this._connecting = 0;
+    this._onReady = () => this._subscribe();
+    this._onLost = () => {
+      this._connecting += 1;
+      this._unsubscribe = null;
+      this._lost = true;
+      this._render();
+    };
   }
 
   set hass(hass) {
@@ -316,33 +329,49 @@ class OpusBlindTimesPanel extends HTMLElement {
     clearInterval(this._ticker);
     clearTimeout(this._retry);
     this._connecting += 1;
-    this._connected = false;
+    this._connection?.removeEventListener("ready", this._onReady);
+    this._connection?.removeEventListener("disconnected", this._onLost);
+    this._connection = null;
     this._unsubscribe?.();
     this._unsubscribe = null;
   }
 
-  /** Home Assistant subscribes again by itself after a lost connection. */
-  async _connect() {
-    if (this._connected || !this._hass || !this.isConnected) return;
-    this._connected = true;
+  _connect() {
+    if (!this._hass || !this.isConnected || this._connection === this._hass.connection) return;
+    this._connection?.removeEventListener("ready", this._onReady);
+    this._connection?.removeEventListener("disconnected", this._onLost);
+    this._connection = this._hass.connection;
+    this._connection.addEventListener("ready", this._onReady);
+    this._connection.addEventListener("disconnected", this._onLost);
+    this._subscribe();
+  }
+
+  /**
+   * Follow the measuring. Home Assistant would subscribe again only once after a
+   * restart, and at that moment the command does not exist yet: do it here.
+   */
+  async _subscribe() {
+    clearTimeout(this._retry);
     const attempt = ++this._connecting;
     try {
-      const unsubscribe = await this._hass.connection.subscribeMessage((state) => {
+      const unsubscribe = await this._connection.subscribeMessage((state) => {
         if (attempt !== this._connecting) return;
+        this._lost = false;
         this._take(state);
-      }, { type: `${COMMAND}/subscribe` });
+      }, { type: `${COMMAND}/subscribe` }, { resubscribe: false });
       if (attempt !== this._connecting) {
-        unsubscribe();
+        Promise.resolve(unsubscribe()).catch(() => {});
         return;
       }
       this._unsubscribe = unsubscribe;
       this._lost = false;
     } catch (err) {
       if (attempt !== this._connecting) return;
-      // While Home Assistant starts, the command does not exist yet.
+      // While Home Assistant starts, the command does not exist yet. What was
+      // shown before is no longer true then.
+      this._state = null;
       this._lost = err?.code !== "unknown_command";
-      this._connected = false;
-      this._retry = setTimeout(() => this._connect(), RETRY_MS);
+      this._retry = setTimeout(() => this._subscribe(), RETRY_MS);
     }
     this._render();
   }
@@ -527,7 +556,7 @@ class OpusBlindTimesPanel extends HTMLElement {
     if (session.notice) {
       const tone = session.notice === "stop_failed" ? "bad" : "warn";
       parts.push(note(tone, el("p", { role: "alert" }, texts.notices[session.notice]),
-        session.detail ? el("p", { className: "muted" }, session.detail) : null));
+        session.detail ? el("p", { className: "muted" }, this._detail(session)) : null));
     }
     parts.push(el("div", { className: "card stack" }, ...this._now(session)));
     parts.push(el("div", { className: "card stack" }, el("h2", {}, session.name), this._progress(session)));
@@ -605,6 +634,11 @@ class OpusBlindTimesPanel extends HTMLElement {
     return el("ul", { className: "steps" }, ...lines);
   }
 
+  /** The reason: a code of the measuring, or a message of the integration. */
+  _detail({ detail }) {
+    return this._texts.errors[detail] || this._texts.problems[detail] || detail;
+  }
+
   _done(session) {
     const texts = this._texts;
     const [title, tone] = texts.outcomes[session.outcome];
@@ -615,14 +649,14 @@ class OpusBlindTimesPanel extends HTMLElement {
       body.push(el("p", {}, session.on_blind ? texts.saved_blind : texts.saved_ha),
         el("ul", { className: "steps" }, this._change(texts.travel, session.old[TRAVEL], session.new[TRAVEL]),
           HOLDING in session.new ? this._change(texts.holding, session.old[HOLDING], session.new[HOLDING]) : null));
-    } else if (!open) {
-      const read = ["not_read", "limit_too_short"].includes(session.outcome);
+    } else if (!open && session.notice !== "changed") {
+      const read = ["not_read", "limit_too_short", "disk"].includes(session.outcome);
       body.push(el("p", {}, session.on_blind && !read ? texts.put_back : texts.unchanged));
     }
     return el("div", { className: "card stack" }, el("h2", {}, session.name),
-      session.notice ? note("bad", el("p", { role: "alert" }, texts.notices[session.notice])) : null,
+      session.notice ? note(session.notice === "changed" ? "warn" : "bad", el("p", { role: "alert" }, texts.notices[session.notice])) : null,
       note(tone, el("strong", { role: "status" }, title), session.detail && session.outcome !== "saved"
-        ? el("p", { className: "muted" }, session.detail) : null),
+        ? el("p", { className: "muted" }, this._detail(session)) : null),
       ...body, el("div", { className: "row" }, this._button(texts.done, () => this._step("cancel"), "primary", "done")));
   }
 

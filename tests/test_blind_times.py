@@ -14,7 +14,7 @@ import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
@@ -310,6 +310,137 @@ async def test_a_value_somebody_else_set_stays(
         "maxHoldingTime": 29,
         "rotationTime": 0,
     }
+    assert (session.outcome, session.notice) == ("cancelled", "changed")
+
+
+async def test_an_old_value_of_the_device_list_is_not_believed(
+    times: BlindTimes, session: Session, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    """Only the blind itself can say that somebody changed its time."""
+    device = entry.runtime_data.coordinator.devices[BLIND]
+    device.channels[0].vertical_movement_time = 20.0
+    gateway.status[f"GET {CONFIGURATION}"] = 502
+    await times.async_cancel(session.number)
+    assert len(times.pending) == 1
+    assert _stored(gateway)["verticalMovementTime"] == 46
+
+    gateway.status.clear()
+    await times.async_restore(entry.entry_id, BLIND)
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert times.pending == {}
+
+
+async def test_a_dropped_reading_decides_nothing(
+    times: BlindTimes, session: Session, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    coordinator = entry.runtime_data.coordinator
+    coordinator.devices[BLIND].channels[0].vertical_movement_time = 20.0
+    coordinator._settings_reading.add(BLIND)
+    await times.async_cancel(session.number)
+    assert len(times.pending) == 1
+
+
+async def test_a_rounded_value_is_recognised(
+    times: BlindTimes, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    async def round_down(method: str, path: str, _body: Any) -> None:
+        for item in gateway.devices[0]["configuration"]["parameters"]:
+            if method == "GET" and path == CONFIGURATION and item["value"] == 46.004:
+                item["value"] = 46
+
+    gateway.on_request = round_down
+    await times.async_start(entry.entry_id, BLIND, 0, 46.004)
+    assert times.session is not None
+    await times.async_cancel(times.session.number)
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+
+
+@pytest.mark.parametrize("step", ["start", "save"])
+async def test_an_interrupted_write_is_not_sent_after_the_values_are_back(
+    times: BlindTimes,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    async def begin() -> None:
+        await times.async_start(entry.entry_id, BLIND, 0, 46)
+
+    act = begin
+    if step == "save":
+        await begin()
+        session = times.session
+        assert session is not None
+        session.measured = {"up": 20.0, "down": 21.0}
+
+        async def save() -> None:
+            await times.async_save(session.number)
+
+        act = save
+    real = times._store.async_save
+    saving, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slow(data: Any) -> None:
+        await real(data)
+        if not saving.is_set():
+            saving.set()
+            await go_on.wait()
+
+    monkeypatch.setattr(times._store, "async_save", slow)
+    task = asyncio.ensure_future(act())
+    await saving.wait()
+    ending = asyncio.ensure_future(times.async_end_session(entry.entry_id))
+    await asyncio.sleep(0)
+    go_on.set()
+    await asyncio.gather(task, ending)
+    assert times.session is not None
+    assert times.session.outcome == "interrupted"
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert times.pending == {}
+
+
+async def test_unloading_while_the_new_value_is_written(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    session: Session,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+) -> None:
+    """The earlier values come back, and no notice stays without a record."""
+    session.measured = {"up": 20.0, "down": 21.0}
+    gateway.delays[CONFIGURATION] = 0.05
+    gateway.requests.clear()
+    save = asyncio.ensure_future(times.async_save(session.number))
+    await wait_until(lambda: gateway.requests)
+    ending = asyncio.ensure_future(times.async_end_session())
+    await asyncio.sleep(0)
+    # A second end waits for the first one instead of going on.
+    await times.async_end_session()
+    assert session.phase is Phase.DONE
+    await asyncio.gather(save, ending)
+    assert session.outcome == "interrupted"
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert times.pending == {}
+    assert not [key for key in ir.async_get(hass).issues if "blind_times" in key[1]]
+
+
+async def test_nothing_is_written_without_a_record_on_disk(
+    times: BlindTimes,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Home Assistant only logs a failed save."""
+
+    async def lost(_data: Any) -> None:
+        pass
+
+    monkeypatch.setattr(times._store, "async_save", lost)
+    gateway.requests.clear()
+    await times.async_start(entry.entry_id, BLIND, 0, 46)
+    assert times.session is not None
+    assert (times.session.outcome, times.pending) == ("disk", {})
+    assert not [r for r in gateway.requests if r[0] == "PUT"]
 
 
 async def test_the_user_can_keep_the_raised_values(
@@ -504,6 +635,33 @@ async def test_an_unconfirmed_stop_is_repeated_and_named(
     assert (session.outcome, session.notice) == ("cancelled", "stop_failed")
 
 
+async def test_ending_after_an_unconfirmed_stop_sends_another_one(
+    times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    gateway.status[STATE] = 504
+    await times.async_stop(session.number)
+    times.async_again(session.number)
+    assert session.notice == "stop_failed"
+    gateway.status.clear()
+    gateway.requests.clear()
+    await times.async_cancel(session.number)
+    assert _commands(gateway) == [{"stop": "true"}]
+    assert session.notice is None
+
+
+async def test_a_stop_is_not_repeated_into_the_next_run(
+    times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    session.phase = Phase.STOPPING
+    await times.async_stop(session.number)
+    assert _commands(gateway) == []
+    session.phase = Phase.READY
+    await times.async_run(session.number, "up")
+    gateway.requests.clear()
+    assert not await times._async_send_stop(session)
+    assert _commands(gateway) == []
+
+
 async def test_a_queued_stop_counts_as_not_confirmed(
     times: BlindTimes, session: Session, gateway: FakeGateway
 ) -> None:
@@ -553,6 +711,16 @@ async def test_a_command_that_was_sent_late_is_not_measured(
     await _measure(times, session, "down")
     assert (session.measured, session.position) == ({}, "bottom")
     assert session.notice == "sent_late"
+
+
+async def test_the_wait_counts_from_the_confirmed_command(
+    times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    gateway.delays[STATE] = 0.2
+    await times.async_run(session.number, "up")
+    run = session.run
+    assert run is not None
+    assert times._settled_at(session, run) >= run.started + 0.2 + 46 + 5
 
 
 async def test_a_second_click_is_no_tap(
@@ -835,10 +1003,16 @@ async def test_a_second_setup_changes_nothing(
 ) -> None:
     await async_setup_blind_times(hass)
     assert async_blind_times(hass) is times
-    # Home Assistant stops: the values go back while the gateway still answers.
-    hass.bus.async_fire("homeassistant_stop")
-    await wait_until(lambda: session.phase is Phase.DONE)
-    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    # Home Assistant stops: the values are back before anybody hears of it, as
+    # the integration then logs out of the gateway.
+    seen: list[dict[str, float]] = []
+    hass.bus.async_listen_once(
+        "homeassistant_stop", callback(lambda _event: seen.append(_stored(gateway)))
+    )
+    gateway.delays[CONFIGURATION] = 0.05
+    await hass.async_stop(force=True)
+    assert seen == [{**OLD, "rotationTime": 0}]
+    assert session.outcome == "interrupted"
 
 
 def test_the_page_has_both_languages_for_every_code() -> None:
@@ -851,9 +1025,9 @@ def test_the_page_has_both_languages_for_every_code() -> None:
     codes |= set(re.findall(r'return "(\w+)"$', source, re.MULTILINE))
     codes -= {"blind", "home_assistant"}
     notices = set(re.findall(r'_async_stop\(session, "(\w+)"\)', source))
-    notices |= {"stop_failed", "sent_late", "save_failed"}
+    notices |= {"stop_failed", "sent_late", "save_failed", "changed"}
     outcomes = {"saved", "cancelled", "idle", "interrupted", "extend_failed"}
-    outcomes |= {"not_read", "limit_too_short"}
+    outcomes |= {"not_read", "limit_too_short", "disk"}
     assert {"busy", "write_access"} <= codes
     english, german = PANEL_FILE.read_text(encoding="utf-8").split("\n  de: {\n")
     german = german.split("\n};\n")[0]

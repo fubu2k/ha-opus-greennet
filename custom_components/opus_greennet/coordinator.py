@@ -3625,7 +3625,11 @@ class OpusGreenNetCoordinator:
                 raise request_error("parameter_differs", device_id, key)
 
     async def async_set_blind_times(
-        self, device_id: str, times: Mapping[str, float]
+        self,
+        device_id: str,
+        times: Mapping[str, float],
+        *,
+        before_write: Callable[[], None] | None = None,
     ) -> None:
         """Write times that belong together in one request and read them back.
 
@@ -3635,6 +3639,8 @@ class OpusGreenNetCoordinator:
         be allowed to return. Everything else is as in
         ``async_set_device_parameter``: what the device reports is adopted, and
         a value that differs from the requested one is an error.
+        ``before_write`` runs once no other write to the device is going on and
+        raises an error if this one is no longer wanted.
         """
         self._require_write_access(device_id)
         device = self.get_device(device_id)
@@ -3642,6 +3648,8 @@ class OpusGreenNetCoordinator:
             raise request_error("device_not_found", device_id)
         names = ", ".join(times)
         async with self._setting_locks.setdefault(device_id, asyncio.Lock()):
+            if before_write is not None:
+                before_write()
             document = await self._async_write_and_read_back(device_id, times)
             stored = {
                 key: value
