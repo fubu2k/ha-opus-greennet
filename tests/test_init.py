@@ -321,11 +321,13 @@ async def test_unload_stops_coordinator_after_platforms() -> None:
     coordinator = MagicMock()
     coordinator.async_unload = AsyncMock()
     entry = SimpleNamespace(
+        entry_id="entry",
         runtime_data=SimpleNamespace(
             coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
         ),
     )
     hass = MagicMock()
+    hass.data = {}
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
 
     assert await async_unload_entry(hass, entry) is True
@@ -416,11 +418,13 @@ async def test_failed_platform_unload_keeps_coordinator_running() -> None:
     coordinator = MagicMock()
     coordinator.async_unload = AsyncMock()
     entry = SimpleNamespace(
+        entry_id="entry",
         runtime_data=SimpleNamespace(
             coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
-        )
+        ),
     )
     hass = MagicMock()
+    hass.data = {}
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=False)
 
     assert await async_unload_entry(hass, entry) is False

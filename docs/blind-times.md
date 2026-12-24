@@ -1,0 +1,68 @@
+# Measuring the travel time of a blind
+
+The tab **Travel times** of the **Opus GreenNet Bridge** page in the sidebar
+(administrators only) measures how long a blind really travels and stores the
+result. Positions in between are only right when this time is right. The tab is
+only there while a gateway has a blind; it appears when the first one is paired.
+
+A blind cannot tell when it has arrived: it reports by its own timer, which
+follows the stored time. So you watch it. You start each run and tap as soon as
+the blind stands still at the end.
+
+## What happens
+
+1. Choose a blind. The page shows what will be raised: the stored travel time,
+   and the maximum holding time with it. A time that is too short would end the
+   run early. Nothing is written before you say yes.
+2. Open the blind fully, or confirm that it is.
+3. Close it and tap when it is fully closed. Then open it and tap when it is
+   fully open. After each tap the blind ends the run by its own clock; the page
+   counts down. That way the blind knows its position for the next run.
+4. The page shows the old and the new value: the longer of both times plus
+   0.5 seconds, rounded up to a tenth. It is written after your yes and read
+   back from the blind.
+
+The maximum holding time is kept if it is at least 3 seconds longer than the new
+travel time, otherwise it is raised to that. The OPUS app is reported to use the
+same distance.
+
+## Safety
+
+- **Stop** is on the page during the whole measuring. It is sent up to three
+  times if the blind does not confirm it. While a blind moves for the measuring,
+  the integration holds back slow requests, such as reading settings, so that a
+  stop does not wait for them. That applies to all devices and can take a few
+  minutes. A request that is already on its way is finished first.
+- A blind that stores its travel time ends every run by itself at the longest time
+  you set at the start. If nobody has tapped 10 seconds later, a stop follows. For
+  motors without a stored time only that stop ends a run that takes too long; most
+  of them switch off at their own end stops.
+- **The earlier values come back** when you cancel, when a step fails, when
+  nothing is pressed for 10 minutes and when the gateway entry is reloaded or
+  Home Assistant stops. They are saved on disk before anything is written, so a
+  crash does not lose them: they are written back at the next start. If they
+  cannot be saved, the measuring does not start.
+- If the blind does not take them, Home Assistant tries again after one and
+  after five minutes. The page and a notice in Repairs name the values until it
+  worked. A value that somebody changed in the meantime is left alone; the blind
+  is asked before that is decided.
+- Only one blind is measured at a time.
+- A wall switch or an automation can still move the blind. The run is then
+  wrong; measure it again.
+
+## Which blinds
+
+| Blind | Result |
+|-------|--------|
+| D2-05-02 with a stored travel time | Written to the blind. Needs [write access](devices.md#settings-entities-by-device-type) |
+| Motors without a stored travel time, for example Becker | Kept in Home Assistant only, like the [time entered by hand](devices.md#travel-time-entered-in-home-assistant). Nothing is written to the blind |
+| Other types that report a travel time | Shown, but cannot be changed |
+
+**The turning time of slats is not measured.** Writing it has never been tried on
+hardware, and the end of the turn is hard to see. It stays as it is.
+
+## Not verified on hardware
+
+The measuring was only tested with a simulated gateway. Writing the travel time
+and the maximum holding time was verified on one blind each (firmware 1.21.30),
+but as separate writes; here both go in one request.
