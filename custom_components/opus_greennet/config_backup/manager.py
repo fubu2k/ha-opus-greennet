@@ -45,10 +45,12 @@ from .saved_device import (
     async_places,
     async_present_devices,
     device_labels,
+    links_of,
     restore_label,
     saved_devices,
     saved_values,
     source_eurid,
+    unknown_receivers,
 )
 from .store import (
     FOLDER,
@@ -828,14 +830,14 @@ class BackupManager:
         return coordinator
 
     def _mask(
-        self, coordinator: OpusGreenNetCoordinator, source: str | None
+        self, coordinator: OpusGreenNetCoordinator, *others: str | None
     ) -> Callable[[str], str]:
         """Return what hides the gateways' IDs, which are their passwords.
 
         A device can still be linked to the gateway of the backup or to another
         one that is set up here.
         """
-        mask = self._gateway_mask(source)
+        mask = self._gateway_mask(*others)
         return lambda text: mask(coordinator.mask_gateway_identifiers(text))
 
     @callback
@@ -858,13 +860,15 @@ class BackupManager:
             self._async_hold()
             backup, saved, seal = await self.async_executor(load)
             source = source_eurid(backup)
-            mask = self._mask(coordinator, source)
             present = await self._async_gateway_call(
                 coordinator, async_present_devices(coordinator)
             )
             # Kept for the restore: writing a name can change one of them.
             places = async_places(self.hass, self._entry_of(source) or entry_id)
             labels = undo.known_labels(backup, device_labels(saved, places), present)
+            tables = [links_of(device) for device in present.values()]
+            tables += [device.links for device in saved.values()]
+            mask = self._mask(coordinator, source, *unknown_receivers(tables, labels))
             planned = []
             missing = []
             for number, key in enumerate(dict.fromkeys(devices), start=1):
@@ -1117,13 +1121,14 @@ class BackupManager:
         return gateway_restore.DevicePlan(raw_id, plan.label, errors=[error])
 
     @callback
-    def _gateway_mask(self, source: str | None = None) -> Callable[[str], str]:
+    def _gateway_mask(self, *others: str | None) -> Callable[[str], str]:
         """Return what hides the gateways' IDs, which are their passwords.
 
-        That is ``source``, where a backup came from, and all that are set up here.
+        That is all that are set up here, and ``others``: where a backup came from,
+        and what could be a gateway.
         """
         entries = self.hass.config_entries.async_entries(DOMAIN)
-        hidden = [source, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
+        hidden = [*others, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
         return lambda text: mask_gateway_identifiers(text, *hidden)
 
     def _entry_of(self, eurid: str | None) -> str | None:
@@ -1173,12 +1178,16 @@ class BackupManager:
         source = self._entry_of(eurid)
         asked = entry_id or source
         present = {asked: await self._async_present(asked)} if asked else {}
-        mask = self._gateway_mask(eurid)
         places = async_places(self.hass, source)
 
         def show() -> dict[str, Any]:
-            found = saved_devices(backup)
+            # A gateway that lists itself: its ID is not shown, so it could not be
+            # chosen either.
+            own = self._gateway_mask(eurid)
+            found = {k: d for k, d in saved_devices(backup).items() if own(k) == k}
             labels = undo.known_labels(backup, device_labels(found, places))
+            strangers = unknown_receivers((d.links for d in found.values()), labels)
+            mask = self._gateway_mask(eurid, *strangers)
             saved = {key: (d, saved_values(d, labels)) for key, d in found.items()}
             notes = gateway_engine.stored_notes(backup)
             devices = [

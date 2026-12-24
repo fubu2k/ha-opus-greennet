@@ -30,7 +30,7 @@ administrator.
   device keys, read only. An opened backup lists the saved values of each device.
   A linked device that neither the backup nor Home Assistant knows can be another
   gateway, whose ID is its password. The page then shows only the last four characters,
-  unless it is a button or a sensor.
+  unless it is a button or a sensor that no device reports to.
   A thorough one also asks every actuator by radio. What an actuator did not answer
   is asked again at the end, up to two times with half a minute in between, and
   listed as an error if that fails as well. If an actuator stays silent at the first
