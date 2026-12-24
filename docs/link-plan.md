@@ -92,6 +92,12 @@ the plan instead of a line from every actuator; tap it to see which devices
 report to it. A device the gateway has found
 but nobody has added yet is named as such; add it under **Settings > Repairs**.
 
+If you know an unknown wall switch, tap it and give it a name. It then no longer
+needs a look, here and in the [system check](system-check.md). The name is only
+saved in Home Assistant, per gateway: nothing is sent and the link stays as it
+is. An empty name removes it, and so does deleting the integration entry of the
+gateway. Battery free wall switches are typically not known to the gateway.
+
 Unknown addresses are shortened to their last four characters, because one may be
 that of another gateway, whose address is its factory password.
 

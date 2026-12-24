@@ -7,6 +7,8 @@
  * comes from the gateway or from Home Assistant is set as text, never as HTML.
  */
 
+const COMMAND_NAME = "opus_greennet/link_plan/name_switch";
+const NAME_LENGTH = 60;
 const COMMAND = "opus_greennet/link_plan/get";
 const COMMAND_FIND = "opus_greennet/link_plan/find_button";
 // How long to wait for the end of a search that Home Assistant announces.
@@ -175,6 +177,15 @@ const GERMAN = {
     "Von der Adresse siehst du nur das Ende: Sie kann zu einem anderen Gateway gehören, und dort ist sie das Passwort.",
   "Show in the plan": "Im Plan zeigen",
   "Unknown or deleted device": "Unbekanntes oder gelöschtes Gerät",
+  "Named by you, not known to this gateway": "Von dir benannt, diesem Gateway nicht bekannt",
+  "Name of this wall switch": "Name dieses Tasters",
+  "Save": "Speichern",
+  "The name is only saved in Home Assistant. An empty name removes it.":
+    "Der Name wird nur in Home Assistant gespeichert. Ein leerer Name entfernt ihn.",
+  "The name could not be saved. Refresh the page and try again.":
+    "Der Name ließ sich nicht speichern. Aktualisiere die Seite und versuche es noch einmal.",
+  "Do you know this switch? Give it a name, then it no longer needs a look.":
+    "Kennst du den Taster? Gib ihm einen Namen, dann gilt er nicht mehr als auffällig.",
 };
 
 const KINDS = {
@@ -395,6 +406,11 @@ const STYLE = `
     box-shadow: 0 4px 18px rgba(0, 0, 0, .3); display: grid; gap: 8px; font-size: 14px; line-height: 1.45; }
   .details .top { display: flex; gap: 8px; align-items: flex-start; }
   .details .top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .naming { display: grid; gap: 6px; }
+  .naming .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .naming input { flex: 1 1 180px; min-width: 0; font: inherit; min-height: 44px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; }
+  .naming .failed:empty { display: none; }
   .details h2 { font-size: 17px; font-weight: 600; }
   .details h3 { font-size: 14px; font-weight: 600; }
   .details ul, .list ul { list-style: none; padding: 0; display: grid; gap: 4px; }
@@ -501,6 +517,8 @@ const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.
 const isListed = (device) => device.state === "known";
 /** A link to such a device needs a look; others may have a good reason. */
 const isOdd = (device) => device.state === "unknown" || device.state === "deleted";
+/** A wall switch without a name of its own, so people can give it one. */
+const canBeNamed = (device) => device.state === "unknown" || device.state === "named";
 const lacksLinks = (device) => device.actuator && device.state === "known" && !device.tables_known;
 /** Heating zones often have no table, so a missing one is no problem there. */
 const missesLinks = (device) => device.tables_expected && lacksLinks(device);
@@ -737,6 +755,7 @@ class OpusLinkPlan extends HTMLElement {
       return;
     }
     const focused = this.shadowRoot.activeElement === this._search;
+    const naming = this.shadowRoot.activeElement?.closest(".naming");
     this._read();
     if (this._hunt && this._hunt.entry !== this._entry) this._closeHunt();
     this._content = el("div", { style: "display: contents" });
@@ -748,6 +767,8 @@ class OpusLinkPlan extends HTMLElement {
     this._renderContent();
     if (focused) this._search.focus();
     used?.focus({ preventScroll: true });
+    // Saving draws a new field; somebody who names a switch stays there.
+    if (naming) this._details?.querySelector("#switch-name")?.focus({ preventScroll: true });
     this._refreshPresses();
   }
 
@@ -1084,7 +1105,9 @@ class OpusLinkPlan extends HTMLElement {
 
   /** The switch, the pressed rocker and what the switch controls directly. */
   _pressCard(press) {
-    const { at, device, rocker, button } = press;
+    const { at, rocker, button } = press;
+    // Its name may have been changed since then.
+    const device = this._devices.get(press.device.key) || press.device;
     const own = this._links.filter((link) => link.source === device.key && link.direction === "listens");
     const exact = rocker && rocker !== "several";
     // A rocker the page has no letter for cannot be compared with the pressed one.
@@ -1103,7 +1126,7 @@ class OpusLinkPlan extends HTMLElement {
       && this._devices.get(link.source).kind === "button") : [];
     const fitting = exact ? inbound.filter((link) => link.rocker === rocker || link.rocker === "all" || !named(link)) : inbound;
     const senders = fitting.length ? fitting : inbound;
-    const shortened = device.state === "unknown" || device.state === "receiver";
+    const shortened = canBeNamed(device) || device.state === "receiver";
     return el("div", { className: `press${isOdd(device) ? " odd" : ""}` },
       el("div", { className: "head" }, el("h3", {}, nameOf(device)), el("span", { className: "time" }, clock(at))),
       el("p", {}, [device.area || (shortened ? null : t("Without room")), pressed].filter(Boolean).join(" · ")),
@@ -1306,6 +1329,7 @@ class OpusLinkPlan extends HTMLElement {
   _state(device) {
     if (device.state === "waiting") return t("Found by the gateway, not added yet");
     if (device.state === "unknown" || device.state === "receiver") return t("Not known to this gateway");
+    if (device.state === "named") return t("Named by you, not known to this gateway");
     if (device.state === "deleted") return t("Deleted on the gateway");
     if (lacksLinks(device)) return t("Links unknown");
     return this._linked.has(device.key) ? null : t("No direct link");
@@ -1448,8 +1472,40 @@ class OpusLinkPlan extends HTMLElement {
       device.state === "receiver" && el("p", {}, t("This can be a second or former gateway or a service tool.")),
       device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),
+      canBeNamed(device) && this._nameForm(device),
       ...parts,
     ].filter(Boolean);
+  }
+
+  /** Kept while the same device is selected, so a refresh does not lose what is typed. */
+  _nameForm(device) {
+    const name = device.name || "";
+    if (this._naming?.key === device.key && this._naming.name === name) return this._naming.form;
+    const input = el("input", { type: "text", id: "switch-name", value: name, maxLength: NAME_LENGTH, autocomplete: "off" });
+    const save = el("button", { className: "btn", type: "submit" }, t("Save"));
+    const error = el("p", { className: "failed", role: "alert" });
+    const form = el("form", { className: "naming" },
+      device.state === "unknown" && el("p", {}, t("Do you know this switch? Give it a name, then it no longer needs a look.")),
+      el("label", { htmlFor: "switch-name" }, t("Name of this wall switch")),
+      el("div", { className: "row" }, input, save), error,
+      el("p", { className: "muted" }, t("The name is only saved in Home Assistant. An empty name removes it.")));
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      error.textContent = "";
+      try {
+        await this._hass.callWS({ type: COMMAND_NAME, entry_id: this._entry, key: device.key, name: input.value });
+        this._naming = null;
+        await this._load();
+      } catch {
+        error.textContent = t("The name could not be saved. Refresh the page and try again.");
+      } finally {
+        save.disabled = false;
+      }
+    });
+    this._naming = { key: device.key, name, form };
+    return form;
   }
 
   /**

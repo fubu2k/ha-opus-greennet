@@ -170,6 +170,7 @@ def gateway_facts(
     now: datetime,
     own_ids: frozenset[str],
     other_gateways: Collection[str] = (),
+    named_ids: Collection[str] = (),
     deleted_ids: Collection[str] = (),
 ) -> GatewayFacts:
     """Collect what the check of a single device needs from all of them."""
@@ -179,7 +180,13 @@ def gateway_facts(
         base_id_known=len(own_ids) > 1,
         known_ids=frozenset(
             address.upper()
-            for address in (*own_ids, *other_gateways, *devices, BROADCAST_ID)
+            for address in (
+                *own_ids,
+                *other_gateways,
+                *named_ids,
+                *devices,
+                BROADCAST_ID,
+            )
         ),
         deleted_ids=frozenset(device_id.upper() for device_id in deleted_ids),
         reporting_types=frozenset(
