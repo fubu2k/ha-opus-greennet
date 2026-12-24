@@ -120,10 +120,13 @@ group. Devices that are set up differently come first, with settings, repeater m
 links of the file and the gateway side by side. Devices where only the name or room
 differs follow, then those that are only in the file or only on the gateway. A device can
 be only in the file on purpose, for example because it was hidden on the gateway or taken
-out. The page names the date of
-the file. The file itself holds none, so this is when it was last saved; copying or
-downloading it can make that later. If the gateway got a value before that date, or does
-not say when, the page adds that to the difference.
+out. A device of which the gateway has not stored everything the file holds counts as
+"not fully comparable". If the file does not name this gateway or has an unknown format,
+the page says so at the top.
+
+The page names the date of the file. The file itself holds none, so this is when it was
+last saved; copying or downloading it can make that later. If the gateway got a value
+before that date, or does not say when, the page adds that to the difference.
 
 What to know about the values:
 
