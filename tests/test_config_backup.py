@@ -729,6 +729,7 @@ async def test_gateway_backup_is_encrypted_and_only_reads(
             "eep": "D2-01-0E",
             "parameters": 0,
             "links": 0,
+            "actuator": True,
             "present_on": [entry.entry_id],
             "values": {"settings": [], "inbound": [], "outbound": []},
             "notes": [],

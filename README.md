@@ -47,12 +47,13 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   device was learned in again; see [Backup page](docs/backup-page.md). An opened
   backup can be printed as an emergency sheet with all actuators by room, or
   downloaded as a device list (CSV). A project file of the OPUS ConfigTool can be
-  compared with the gateway.
+  compared with the gateway. A new actuator can take the place
+  of a broken one, with its settings, links and entity IDs.
   If you like, it runs [at night, but only after a change](docs/backup-page.md#automatic-backup).
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.
-- **Undo for both.** The page saves the present state before it writes anything.
+- **Undo for all of this.** The page saves the present state before it writes anything.
 - **Rooms as areas.** The rooms stored on the gateway can be
   [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
   devices, nothing is assigned on its own.

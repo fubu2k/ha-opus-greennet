@@ -20,15 +20,17 @@ from typing import Any
 
 from ..coordinator import OpusGreenNetCoordinator
 from . import gateway_engine
-from .gateway_engine import as_object, as_objects, as_text, device_id
+from .gateway_engine import DEVICE_ID_RE, as_object, as_objects, as_text, device_id
 from .gateway_restore import DevicePlan, link_key
 from .saved_device import SIDES, Link, SavedDevice, Undo, name_text, saved_devices
 from .store import SAFETY
 
 KEY = "undo"
+# In it: which device has taken over the entities of which one in Home Assistant.
+HOME = "home"
 
 
-def _only_in(links: Iterable[Any], others: Iterable[Any]) -> list[Any]:
+def only_in(links: Iterable[Any], others: Iterable[Any]) -> list[Any]:
     """Return the links that the other list does not hold as often."""
     left = Counter(map(link_key, others))
     found = []
@@ -48,8 +50,8 @@ def _written(plan: DevicePlan) -> dict[str, Any]:
         "parameters": plan.parameters,
         "links": {
             side: {
-                "added": _only_in(links, before.get(side, [])),
-                "removed": _only_in(before.get(side, []), links),
+                "added": only_in(links, before.get(side, [])),
+                "removed": only_in(before.get(side, []), links),
             }
             for side, links in after.items()
         },
@@ -117,6 +119,17 @@ def narrow(before: dict[str, Any], plans: Iterable[DevicePlan]) -> dict[str, Any
             },
         },
     }
+
+
+def home(backup: Mapping[str, Any], backup_id: str = SAFETY) -> tuple[str, str] | None:
+    """Return the replaced device and its replacement, if entities were taken over."""
+    if not is_undo(backup, backup_id):
+        return None
+    pair = as_object(as_object(backup.get(KEY)).get(HOME))
+    old, new = pair.get("old"), pair.get("new")
+    if not all(isinstance(i, str) and DEVICE_ID_RE.fullmatch(i) for i in (old, new)):
+        return None
+    return str(old), str(new)
 
 
 def is_undo(backup: Mapping[str, Any], backup_id: str = SAFETY) -> bool:

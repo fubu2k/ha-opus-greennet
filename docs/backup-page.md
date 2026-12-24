@@ -346,8 +346,8 @@ Rules for writing back:
   in) is left alone, with a notice to check again.
 - An actuator can keep its settings and links while it is deleted on the gateway.
   The check then shows nothing to write for them.
-- Another profile under the same device ID stops the device. A replacement
-  device has another ID and is not covered.
+- Another profile under the same device ID stops the device. For a new device in
+  place of a broken one, see [Replacing an actuator](#replacing-an-actuator).
 
 On real hardware (firmware 1.21.30), the name and one setting (LED colour) were
 written back to one switch, also with the connection cut in the middle and
@@ -355,6 +355,51 @@ finished afterwards. Room, other settings and links stayed as they were. A wall
 switch entry was added to the link table of another switch in the same way, also
 with the connection cut before and after the write. The entries for the two
 gateways stayed. Other kinds of links and devices were not tried.
+
+## Replacing an actuator
+
+For a broken actuator with a new one in its place:
+
+1. Install the new actuator and learn it in at the gateway.
+2. Open a gateway backup that still holds the old one, press **Choose** at **Replace
+   an actuator**, and select the old and the new actuator.
+3. **Check** (only reads) and look at what would change.
+4. **Replace**. The state before is saved first, and everything is read back.
+5. Make a new gateway backup. The opened one still holds the old actuator.
+
+Only an actuator of the same type is offered: all profiles have to be the same, and
+the product as far as both devices name it. Another firmware, a replacement that was
+already in use when the backup was made, and an old actuator that is still at the
+gateway each give a warning.
+
+**What is transferred.** Name, settings and links go to the new actuator by the rules
+[above](#a-device-was-deleted-on-the-gateway). Room and repeater mode are named for
+you to set by hand. The device ID, keys and the learn-in code stay with the old one.
+
+**Links of other actuators.** The check looks for actuators that may be linked to the
+old one: as the gateway has stored it, as the backup has it, and those the old one was
+linked to. It reads their links by radio and changes only the ones to the old device.
+A link with unknown details, or one the new actuator already has with other values, is
+left to you.
+
+**Home Assistant.** The registry entries of the old actuator go on with the new one.
+Entity IDs, names, areas, history, automations and helpers stay as they are, and so do
+values set for it in the options, such as blind travel times. The entries made for the
+new actuator in the meantime are removed. The gateway is loaded again for this, so its
+entities are unavailable for a moment. You can switch this part off in the dialog.
+
+- If a helper is built on an entity that would go, nothing is taken over: Home
+  Assistant would delete the helper as well. Change it first, then check again.
+- Automations and scripts that already use the new actuator are named; adjust them
+  afterwards.
+- Delete the old actuator at the gateway in the end. As long as it is there, it gets
+  new entities.
+
+What cannot be read is **open** and not written. Choose the same two actuators again
+later and only the rest is written. If nothing can be written to the new actuator, the
+others and Home Assistant are left alone.
+
+Replacing was tested with the simulated gateway only, not on real hardware.
 
 ## Copying settings to other actuators
 
@@ -451,6 +496,9 @@ says so. These stay with you, and the check names them:
 - an added link that was changed since, or that was linked once more by hand
 - a setting that is different now although the page did not write it
 - a setting the device no longer accepts
+
+After [replacing an actuator](#replacing-an-actuator), an undo also changes the links of
+the other actuators back and gives the old one its entities in Home Assistant back.
 
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is

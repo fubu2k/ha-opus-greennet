@@ -388,12 +388,12 @@ GERMAN: dict[str, str] = {
     ),
     (
         "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
-        "calendars anew, and everything the page names as open. A replacement "
-        "device has another ID: set its values by hand as well."
+        "calendars anew, and everything the page names as open. For a new "
+        "actuator in place of a broken one, use “Replace an actuator” on that page."
     ): (
         "Von Hand einstellen: Räume, Repeater und Sensoren wie auf diesem Blatt, "
-        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Ein Ersatzgerät "
-        "hat eine andere ID: auch seine Werte von Hand einstellen."
+        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Für einen neuen "
+        "Aktor anstelle eines defekten dort „Aktor ersetzen“ nehmen."
     ),
     (
         "Last, check the Home Assistant backup on the same page and restore it. "
@@ -838,6 +838,23 @@ GERMAN: dict[str, str] = {
     "{entity_id} is not created: there is another helper named '{name}' with other values, please check.": "{entity_id} wird nicht angelegt: Es gibt einen anderen Helfer namens '{name}' mit anderen Werten, bitte prüfen.",
     "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
     "{label}: set {names}": "{label}: {names} setzen",
+    "Choose another device as the replacement.": "Wähle ein anderes Gerät als Ersatz.",
+    "Left alone, because nothing could be written to the replacement.": "Nicht angefasst, weil auf den Ersatz nichts geschrieben werden konnte.",
+    "Only actuators can be replaced here.": "Hier lassen sich nur Aktoren ersetzen.",
+    "Set the repeater mode by hand: {value}.": "Repeater-Modus von Hand einstellen: {value}.",
+    "The devices have different firmware (old: {old}, new: {new}). Settings can have another meaning. Look at the values closely.": "Die Geräte haben unterschiedliche Firmware (alt: {old}, neu: {new}). Einstellungen können etwas anderes bedeuten. Sieh dir die Werte genau an.",
+    "The entities in Home Assistant are taken over.": "Die Entitäten in Home Assistant werden übernommen.",
+    "The gateway could not be loaded again right away. Home Assistant keeps trying; if it stays like this, reload the integration.": "Das Gateway ließ sich nicht sofort wieder laden. Home Assistant versucht es weiter. Bleibt es so, lade die Integration neu.",
+    "The gateway could not be unloaded in Home Assistant.": "Das Gateway ließ sich in Home Assistant nicht entladen.",
+    "The helper “{name}” is built on an entity of the replacement that would go. Change or delete it first, then check again.": "Der Helfer „{name}“ baut auf einer Entität des Ersatzes auf, die wegfallen würde. Ändere oder lösche ihn zuerst und prüfe dann neu.",
+    "The old device is not in Home Assistant, so there are no entity IDs to take over.": "Das alte Gerät ist nicht in Home Assistant, deshalb gibt es keine Entity-IDs zu übernehmen.",
+    "The old device is still at the gateway. Delete it there once everything works, else it gets new entities in Home Assistant.": "Das alte Gerät ist noch im Gateway. Lösche es dort, sobald alles läuft, sonst bekommt es in Home Assistant neue Entitäten.",
+    "The replacement is not at the gateway. Learn it in first.": "Der Ersatz ist nicht im Gateway. Lerne ihn zuerst an.",
+    "The replacement is of another type. Nothing can be transferred.": "Der Ersatz ist ein anderer Gerätetyp. Es lässt sich nichts übertragen.",
+    "The replacement was already there when the backup was made. Its name and settings are overwritten, its links stay.": "Der Ersatz war beim Sichern schon da. Sein Name und seine Einstellungen werden überschrieben, seine Verknüpfungen bleiben.",
+    "{describe_link} has unknown details. Please link the replacement by hand.": "{describe_link} enthält unbekannte Angaben. Bitte verknüpfe den Ersatz von Hand.",
+    "{describe_link}: now {name}": "{describe_link}: jetzt {name}",
+    "{name} already uses the replacement under its present ID. Please adjust it afterwards.": "{name} nutzt den Ersatz schon unter seiner jetzigen ID. Bitte passe das danach an.",
     "This device has no settings that can be copied to another one.": (
         "Dieses Gerät hat keine Einstellungen, die sich auf ein anderes kopieren lassen."
     ),

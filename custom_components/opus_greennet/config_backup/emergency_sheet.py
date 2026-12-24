@@ -218,8 +218,8 @@ def _steps() -> list[str]:
         ),
         tr(
             "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
-            "calendars anew, and everything the page names as open. A replacement "
-            "device has another ID: set its values by hand as well."
+            "calendars anew, and everything the page names as open. For a new "
+            "actuator in place of a broken one, use “Replace an actuator” on that page."
         ),
         tr(
             "Last, check the Home Assistant backup on the same page and restore it. "
