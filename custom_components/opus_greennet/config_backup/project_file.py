@@ -452,18 +452,20 @@ def compare_project(
         for name in file[key].unread | gateway[key].unread
         if name.partition("#")[0] not in READ_ONLY_PARAMETERS
     }
-    notes = []
+    # What puts the whole result in question; the page shows it first.
+    warnings = []
     if own[-4:] not in project["gateways"]:
-        notes.append(
+        warnings.append(
             tr("The file does not name this gateway. It may belong to another one.")
         )
     if not project["version"].startswith(KNOWN_VERSION):
-        notes.append(
+        warnings.append(
             tr(
                 "The file was written in a format that is not known yet. Something may "
                 "be missing here."
             )
         )
+    notes = []
     if project["unassigned"]:
         notes.append(
             tr(
@@ -493,6 +495,7 @@ def compare_project(
         "compared": len(shared),
         "items": items,
         "unknown": unknown,
+        "warnings": warnings,
         "notes": notes,
     }
 

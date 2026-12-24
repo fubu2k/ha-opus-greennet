@@ -29,7 +29,8 @@ export const GERMAN = {
   "This is not a project file of the ConfigTool, or its format is not known.": "Das ist keine Projektdatei aus dem ConfigTool, oder ihr Aufbau ist unbekannt.",
   "The project file holds no devices.": "In der Projektdatei sind keine Geräte.",
   "The project file holds too many devices.": "In der Projektdatei sind zu viele Geräte.",
-  "Everything matches": "Alles stimmt überein",
+  "No differences found": "Keine Unterschiede gefunden",
+  "No device is in both": "Kein Gerät kommt in beiden vor",
   "No different settings or links found": "Keine Unterschiede bei Einstellungen und Verknüpfungen gefunden",
   "One device is set up differently": "Ein Gerät ist anders eingestellt",
   "{number} devices are set up differently": "{number} Geräte sind anders eingestellt",
@@ -37,6 +38,7 @@ export const GERMAN = {
   "This is when the file was last saved. After copying or downloading it can be a later time. The gateway may have been changed since.":
     "Das ist der Zeitpunkt, an dem die Datei zuletzt gespeichert wurde. Nach dem Kopieren oder Herunterladen kann er später liegen. Am Gateway kann sich seitdem etwas geändert haben.",
   "no difference": "ohne Unterschied",
+  "not fully comparable": "nicht ganz vergleichbar",
   "set up differently": "anders eingestellt",
   "only name or room": "nur Name oder Raum",
   "only in the file": "nur in der Datei",
@@ -44,7 +46,7 @@ export const GERMAN = {
   "Set up differently": "Anders eingestellt",
   "Settings, links or the repeater differ. Look at these first.": "Einstellungen, Verknüpfungen oder der Repeater weichen ab. Schau dir diese zuerst an.",
   "Only name or room": "Nur Name oder Raum",
-  "Only the labels differ. These devices work the same.": "Nur die Beschriftung ist anders. Auf die Funktion hat das keinen Einfluss.",
+  "Only the labels differ. That has no effect on how the devices work.": "Nur die Beschriftung ist anders. Auf die Funktion hat das keinen Einfluss.",
   "Only in the file": "Nur in der Datei",
   "The gateway does not list these devices. That can be on purpose: for devices that were hidden or taken out, or wall switches that are linked with an actuator directly.":
     "Diese Geräte führt das Gateway nicht. Das kann gewollt sein: bei ausgeblendeten oder ausgebauten Geräten und bei Wandsendern, die direkt mit einem Aktor verknüpft sind.",
@@ -321,27 +323,34 @@ export class ProjectView {
     return el("label", { className: "pick" }, t("Gateway"), box);
   }
 
-  _shown({ modified, compared, items, unknown, notes }, choose) {
+  _shown({ modified, compared, items, unknown, warnings, notes }, choose) {
     const { el, t } = this._kit;
     const [both, file, gateway] = ["both", "file", "gateway"].map((where) => items.filter((item) => item.where === where));
     const labels = both.filter((item) => item.changes.every((change) => change.label));
     const set = both.filter((item) => !labels.includes(item));
-    const good = !items.length && !unknown.length;
-    const headline = good ? t("Everything matches") : !set.length ? t("No different settings or links found")
+    // A device can differ and still have parts that only the file holds.
+    const same = compared - new Set([...both, ...unknown].map((item) => item.id)).size;
+    const headline = !compared ? t("No device is in both") : !items.length && !unknown.length ? t("No differences found") : !set.length ? t("No different settings or links found")
       : set.length === 1 ? t("One device is set up differently") : t("{number} devices are set up differently", { number: set.length });
     const part = {
       set: this._part("set", t("Set up differently"), t("Settings, links or the repeater differ. Look at these first."), set, true,
         () => this._table(set)),
-      labels: this._part("labels", t("Only name or room"), t("Only the labels differ. These devices work the same."), labels, false,
+      labels: this._part("labels", t("Only name or room"), t("Only the labels differ. That has no effect on how the devices work."), labels, false,
         () => this._table(labels)),
       file: this._part("file", t("Only in the file"), t("The gateway does not list these devices. That can be on purpose: for devices that were hidden or taken out, or wall switches that are linked with an actuator directly."),
         file, false, () => this._rooms(file)),
       gateway: this._part("gateway", t("Only on the gateway"), t("These devices are missing in the file, for example because they were learned in without the ConfigTool."),
         gateway, false, () => this._rooms(gateway)),
+      notes: (unknown.length > 0 || notes.length > 0) && this._part("notes", t("Notes on the comparison"), null, null, false,
+        () => el("div", { className: "stack" },
+          unknown.length > 0 && el("div", { className: "tight" }, el("h3", {}, t("Not comparable")),
+            el("ul", { className: "lines" }, ...unknown.map((item) => el("li", {}, el("span", {},
+              `${this._title(item)}: ${item.texts.join("; ")}`))))),
+          ...notes.map((note) => el("p", {}, note)))),
     };
     const tile = (number, text, tone, target) => {
       const content = [el("strong", {}, String(number)), el("span", {}, text)];
-      if (!target) return (number > 0 || tone) && el("div", { className: `tile ${tone}` }, ...content);
+      if (!target) return el("div", { className: `tile ${tone}` }, ...content);
       return el("button", { type: "button", className: `tile ${tone}`, onclick: () => {
         target.open = true;
         target.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -352,20 +361,16 @@ export class ProjectView {
       el("section", { className: "card stack" },
         el("div", { className: "tight" }, el("h1", {}, headline), el("p", {}, t("Project file of {when}", { when: modified })),
           el("p", { className: "muted" }, t("This is when the file was last saved. After copying or downloading it can be a later time. The gateway may have been changed since."))),
+        warnings.length > 0 && this._page._note("warn", ...warnings.map((text) => el("p", {}, text))),
         el("div", { className: "tiles" },
-          tile(compared - both.length, t("no difference"), "good"),
+          tile(same, t("no difference"), same ? "good" : ""),
           part.set && tile(set.length, t("set up differently"), "warn", part.set),
           part.labels && tile(labels.length, t("only name or room"), "", part.labels),
           part.file && tile(file.length, t("only in the file"), "", part.file),
-          part.gateway && tile(gateway.length, t("only on the gateway"), "", part.gateway)),
+          part.gateway && tile(gateway.length, t("only on the gateway"), "", part.gateway),
+          unknown.length > 0 && tile(unknown.length, t("not fully comparable"), "", part.notes)),
         ...choose),
       ...Object.values(part).map((box) => box && el("section", { className: "card" }, box)),
-      (unknown.length > 0 || notes.length > 0) && el("section", { className: "card" },
-        this._part("notes", t("Notes on the comparison"), null, null, false, () => el("div", { className: "stack" },
-          unknown.length > 0 && el("div", { className: "tight" }, el("h3", {}, t("Not comparable")),
-            el("ul", { className: "lines" }, ...unknown.map((item) => el("li", {}, el("span", {},
-              `${this._title(item)}: ${item.texts.join("; ")}`))))),
-          ...notes.map((note) => el("p", {}, note))))),
     ];
   }
 
@@ -392,20 +397,25 @@ export class ProjectView {
     return el("table", { className: "compare" },
       el("thead", {}, el("tr", {}, el("td", {}), head(t("Project file"), "col"), head(t("Gateway"), "col"))),
       ...items.map((item) => {
-        // Values with the same reason stand together, the reason below.
+        // Values with the same reason stand together. Below them it says which ones it is about.
         const reasons = [...new Set(item.changes.map((change) => change.reason))];
         return el("tbody", {}, el("tr", { className: "device-name" }, head(this._title(item), "rowgroup", 3)),
-          ...reasons.flatMap((reason) => [
-            ...item.changes.filter((change) => change.reason === reason).map((change) =>
+          ...reasons.flatMap((reason) => {
+            const changes = item.changes.filter((change) => change.reason === reason);
+            const names = item.changes.length > 1 ? `${[...new Set(changes.map((change) => change.name))].join(", ")}: ` : "";
+            return [...changes.map((change) =>
               el("tr", {}, head(change.name, "row"), value(change.file), value(change.gateway))),
-            reason && el("tr", { className: "why" }, el("td", { colSpan: 3 }, reason))]));
+            reason && el("tr", { className: "why" }, el("td", { colSpan: 3 }, `${names}${reason}`))];
+          }));
       }));
   }
 
   /** Devices that only one side has, by room. */
   _rooms(items) {
     const { el, t } = this._kit;
-    const rooms = Map.groupBy(items, (item) => item.room || "");
+    // Map.groupBy is missing in the web view of older phones.
+    const rooms = new Map();
+    for (const item of items) rooms.set(item.room || "", [...(rooms.get(item.room || "") || []), item]);
     return el("dl", { className: "rooms" }, ...[...rooms].sort(([a], [b]) => !a - !b || a.localeCompare(b)).map(([room, list]) =>
       el("div", {}, el("dt", {}, room || t("Without a room")),
         ...list.map((item) => el("dd", {}, `${item.name}, ${item.id}`)))));
