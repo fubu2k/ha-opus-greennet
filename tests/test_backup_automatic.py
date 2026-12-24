@@ -718,6 +718,8 @@ async def test_the_id_of_a_gateway_is_not_shown(
     gateway.devices.append({"deviceId": gateway.eurid, "eeps": []})
     result = await _night(ready)
     assert result["new"] == ["<gateway-id>"]
+    assert ready.store.exists(result["backup_id"])
+    assert result["entry_id"] == ready.gateways()[0]["entry_id"]
     assert "  New: <gateway-id>" in ready.job["lines"]
     gateway.status["/devices"] = 500
     with patch.object(
@@ -725,6 +727,40 @@ async def test_the_id_of_a_gateway_is_not_shown(
     ):
         assert (await _night(ready))["error"] == "no <gateway-id>"
     assert gateway.eurid.casefold() not in caplog.text.casefold()
+
+
+async def test_the_time_of_the_gateway_is_read_with_the_device_list(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """With a clock that fell back, a changed value is still backed up."""
+    await ready.automatic.async_set(True, **KEEP)
+    entry_id = ready.gateways()[0]["entry_id"]
+    _set(gateway.devices[0], "timer", 9)
+    gateway.devices[0]["configuration"]["lastUpdateTime"] = "2025-07-31T00:05:00+0100"
+    assert (await _night(ready))["outcome"] == "unchanged"
+    document = gateway.devices_document
+
+    def with_time(time: str) -> Callable[[], dict[str, Any]]:
+        return lambda: {
+            **document(),
+            "header": {"httpStatus": 200, "content": "devices", "timestamp": time},
+        }
+
+    right = dt_util.now().isoformat(timespec="milliseconds").replace("+01:00", "+0100")
+    with patch.object(gateway, "devices_document", with_time(right)):
+        assert (await ready.async_read_stored(entry_id))[2] == right
+        assert (await _night(ready))["outcome"] == "unchanged"
+    with patch.object(
+        gateway, "devices_document", with_time("2025-07-31T00:10:00.000+0100")
+    ):
+        # By hand as well: this backup holds the new value, so none follows.
+        ready.async_gateway_create(
+            entry_id, await ready.async_backup_key(), radio=False
+        )
+        await _finish(ready)
+        assert (await _night(ready))["outcome"] == "unchanged"
+        _set(gateway.devices[0], "timer", 10)
+        assert (await _night(ready))["changed"] == ["Light 1"]
 
 
 async def test_nothing_is_read_while_a_job_runs(
@@ -747,14 +783,20 @@ async def test_nothing_is_read_while_a_job_runs(
 
 
 async def test_switching_on_in_the_busy_hour_waits_for_the_night(
-    ready: BackupManager,
+    ready: BackupManager, later: Any
 ) -> None:
-    """The gateway restarts then."""
-    busy = dt_util.now().replace(hour=4, minute=20)
+    """The gateway restarts then; the first look follows at 5 o'clock."""
+    busy = dt_util.now().replace(hour=4, minute=20, second=0, microsecond=0)
     with patch.object(dt_util, "now", return_value=busy):
         await ready.automatic.async_set(True, **KEEP)
     assert (await ready.automatic.async_info())["last"] is None
-    assert (await _night(ready))["outcome"] == "saved"
+    assert later.call_args.args[1] == 40 * 60
+    later.call_args.args[2](dt_util.now())
+    async with asyncio.timeout(10):
+        while (await ready.automatic.async_info())["last"] is None:
+            await asyncio.sleep(0.02)
+    info = await ready.automatic.async_info()
+    assert info["last"]["results"][0]["outcome"] == "saved"
 
 
 async def test_settings_that_cannot_be_used_are_replaced(hass: HomeAssistant) -> None:

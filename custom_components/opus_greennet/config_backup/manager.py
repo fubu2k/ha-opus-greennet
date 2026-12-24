@@ -142,6 +142,8 @@ class _GatewayReader:
         self, hass: HomeAssistant, coordinator: OpusGreenNetCoordinator
     ) -> None:
         self._hass = hass
+        # What the gateway takes for the present time, from the device list.
+        self.gateway_time: str | None = None
         self._coordinator = coordinator
         self._outages = coordinator.outages
 
@@ -154,8 +156,11 @@ class _GatewayReader:
         try:
             if len(parts) == 3 and (read := RADIO_PATHS.get(parts[2])) is not None:
                 return await read(self._coordinator, parts[1])
-            return await self._coordinator.client.async_get(
-                path + (f"?{query}" if query else ""), timeout=timeout
+            return self._noted(
+                path + (f"?{query}" if query else ""),
+                await self._coordinator.client.async_get(
+                    path + (f"?{query}" if query else ""), timeout=timeout
+                ),
             )
         except Exception as err:
             self._raise_if_unloaded()
@@ -165,6 +170,14 @@ class _GatewayReader:
             if left_unanswered(err):
                 raise gateway_engine.GatewayNoAnswerError(text) from err
             raise gateway_engine.GatewayError(text) from err
+
+    def _noted(self, path: str, document: Any) -> Any:
+        """Keep the gateway's time from the header of the device list."""
+        if path == "/devices":
+            header = gateway_engine.as_object(document).get("header")
+            time = gateway_engine.as_object(header).get("timestamp")
+            self.gateway_time = time if isinstance(time, str) else None
+        return document
 
     async def _offline(self, err: Exception) -> bool:
         """Tell a gateway that is gone from a device that did not answer."""
@@ -875,6 +888,7 @@ class BackupManager:
                     result["backup_id"],
                     backup,
                     places,
+                    reader.gateway_time,
                     incomplete=lacks_common_parts(backup),
                 )
             return result
@@ -924,25 +938,13 @@ class BackupManager:
         The last value is what the gateway takes for the present time.
         """
         coordinator = self._coordinator(entry_id)
-        inner = _GatewayReader(self.hass, coordinator)
-        times: list[Any] = []
-
-        class Reader:
-            async def get(self, path: str, **kwargs: Any) -> Any:
-                document = await inner.get(path, **kwargs)
-                if path == "/devices":
-                    header = gateway_engine.as_object(document).get("header")
-                    times.append(gateway_engine.as_object(header).get("timestamp"))
-                return document
-
-        reader: Any = Reader()
+        reader: Any = _GatewayReader(self.hass, coordinator)
         places = async_places(self.hass, entry_id)
         backup = await gateway_engine.read_gateway(
             reader, radio=False, progress=lambda _: None, places=places
         )
         backup["eurid"] = coordinator.eag_id
-        time = times[0] if times and isinstance(times[0], str) else None
-        return backup, places, time
+        return backup, places, reader.gateway_time
 
     def masked[T](self, value: T) -> T:
         """Hide the IDs of all gateways that are set up in what is shown or logged."""

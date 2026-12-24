@@ -262,9 +262,25 @@ class AutomaticBackup:
         data |= {"enabled": True, **kept}
         await self._store.async_save(data)
         self._schedule(at)
-        # In the busy hour the first look is left to the night.
-        if first and dt_util.now().hour != BUSY_HOUR:
+        if not first:
+            return
+        now = dt_util.now()
+        if now.hour != BUSY_HOUR:
             await self._async_run(self._entries(), final=True)
+            return
+
+        @callback
+        def after(_: datetime) -> None:
+            self._stop_retry = None
+            self._run_soon(None, 1)
+
+        # Not while the gateway restarts: the first look follows right after.
+        then = now.replace(hour=BUSY_HOUR + 1, minute=0, second=0, microsecond=0)
+        if self._stop_retry is not None:
+            self._stop_retry()
+        self._stop_retry = async_call_later(
+            self._hass, (then - now).total_seconds(), after
+        )
 
     def _usable(self, known: Mapping[str, Any]) -> bool:
         """Return whether the last backup is still there and can be opened."""
@@ -306,6 +322,7 @@ class AutomaticBackup:
         backup_id: str,
         backup: dict[str, Any],
         places: Places,
+        gateway_time: str | None,
         *,
         incomplete: bool,
     ) -> None:
@@ -313,7 +330,9 @@ class AutomaticBackup:
         if not (await self._async_load())["enabled"]:
             return
         try:
-            now = await self._manager.async_executor(fingerprint, backup, places)
+            now = await self._manager.async_executor(
+                fingerprint, backup, places, gateway_time
+            )
             await self.async_made(
                 entry_id, backup_id, now, automatic=False, incomplete=incomplete
             )
@@ -414,7 +433,9 @@ class AutomaticBackup:
                     result |= {"outcome": "failed", "error": text}
                     _LOGGER.exception("The automatic gateway backup failed")
                 # A gateway without a name is listed by its ID, also in another one.
-                result = self._manager.masked(result)
+                for key in ("error", *Changes().as_dict()):
+                    if key in result:
+                        result[key] = self._manager.masked(result[key])
                 results.append({**result, "title": titles[entry_id]})
             data = await self._async_load()
             before = data["last"] or {"time": None, "results": []}

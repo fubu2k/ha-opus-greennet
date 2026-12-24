@@ -129,6 +129,11 @@ Home Assistant cannot open its own backups. For the comparison it therefore keep
 `.storage/opus_greennet.automatic_backup`, the names of the devices and short hashes of
 the other values. No device key and no gateway ID is in it.
 
+Known limits: if Home Assistant stops in the moment between writing an automatic backup
+and noting it, that one file is not tidied up later; delete it by hand. Whether the clock
+of a gateway is already right when it reads its actuators after the nightly restart was
+not measured; if it is not, a change can go unnoticed until the next one.
+
 It was tested with the simulated gateway only, not on real hardware.
 
 ## What changed between two backups
