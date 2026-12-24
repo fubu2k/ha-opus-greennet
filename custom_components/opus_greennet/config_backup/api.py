@@ -19,6 +19,7 @@ from ..const import DOMAIN
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
 from .manager import BackupManager, JobError
+from .project_file import async_compare_project
 from .store import MAX_FILE_BYTES, BackupFileError
 from .texts import set_language, tr
 
@@ -126,6 +127,9 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         )
         return await async_history(manager, (first, second))
 
+    async def project_compare(_: Any, msg: dict[str, Any]) -> Any:
+        return await async_compare_project(manager, msg["entry_id"], msg["project"])
+
     async def gateway_sheet(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_gateway_sheet(msg["backup_id"], msg["password"])
 
@@ -200,6 +204,12 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         "history",
         {vol.Required("backups"): vol.All([choice], vol.Length(min=2, max=2))},
         history,
+    )
+    command(
+        "project_compare",
+        # Checked by the handler: an error here would be logged with what was sent.
+        {vol.Required("entry_id"): str, vol.Required("project"): object},
+        project_compare,
     )
     command("gateway_sheet", {**backup_id, **password}, gateway_sheet)
     command("gateway_csv", {**backup_id, **password}, gateway_csv)
