@@ -220,7 +220,7 @@
       },
       "room": {
         "title": "Welcher Bereich ist dieser Raum?",
-        "description": "Im Gateway gibt es den Raum **{room}**. Kein Bereich heißt genau so. Welcher ist gemeint? Zur Wahl stehen die Bereiche, in denen seine Geräte schon sind, und Bereiche mit ähnlichem Namen. Sind die meisten seiner Geräte in einem Bereich, ist dieser vorausgewählt.\n\nGeräte dieses Raums je Bereich heute (– = ohne Bereich): {areas}\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
+        "description": "Im Gateway gibt es den Raum **{room}**. Kein Bereich heißt genau so. Welcher ist gemeint? Zur Wahl stehen die Bereiche, in denen seine Geräte schon sind, und Bereiche mit ähnlichem Namen. Vorausgewählt ist ein Bereich nur, wenn die meisten Geräte des Raums schon darin sind.\n\nGeräte dieses Raums je Bereich heute (– = ohne Bereich): {areas}\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
         "data": {
           "area": "Bereich für diesen Raum"
         },
@@ -242,6 +242,9 @@
           "devices_with_area": "Diese Geräte sind heute in einem anderen Bereich. Wähle nur die aus, die du verschieben möchtest."
         }
       }
+    },
+    "error": {
+      "room_area_required": "Wähle einen Bereich, einen neuen Bereich oder lass den Raum aus."
     },
     "abort": {
       "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es noch einmal, wenn die Integration läuft.",

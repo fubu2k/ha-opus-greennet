@@ -873,8 +873,10 @@ selected in advance, and only the ones you select are changed.
 - **Other name, devices already sorted:** if no area has the name of the room, but
   its devices are already in areas (room "HWR", area "Hauswirtschaftsraum"), the
   dialog asks which area is meant instead of creating a new one. It shows how
-  many devices are in which area and preselects the one that
-  holds more than half of them, unless its name has another floor or number.
+  many devices are in which area and preselects one only when
+  it holds at least two and more than half of them, its name does not speak
+  against it (another floor or number, "Kinderzimmer Max" and "Kinderzimmer
+  Mia") and no other area resembles the room. Otherwise you have to choose.
 - **Similar name:** for a room such as "Wohnzimmer" and an area "Wohnzimmer EG",
   "Kueche" and "Küche" or a typo, the dialog asks which area is meant instead of
   creating a second one. The same applies to two similar rooms of the gateway.

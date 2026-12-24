@@ -220,7 +220,7 @@
       },
       "room": {
         "title": "Which area is this room?",
-        "description": "The gateway has a room named **{room}**. No area has exactly this name. Which one is meant? The choices are the areas its devices are already in, and areas with a similar name. If most of its devices are in one area, that one is preselected.\n\nDevices of this room per area today (– = no area): {areas}\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
+        "description": "The gateway has a room named **{room}**. No area has exactly this name. Which one is meant? The choices are the areas its devices are already in, and areas with a similar name. An area is only preselected when most devices of the room are already in it.\n\nDevices of this room per area today (– = no area): {areas}\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
         "data": {
           "area": "Area for this room"
         },
@@ -242,6 +242,9 @@
           "devices_with_area": "These devices are in a different area today. Select only the ones you want to move."
         }
       }
+    },
+    "error": {
+      "room_area_required": "Choose an area, a new area or leave the room out."
     },
     "abort": {
       "entry_not_loaded": "The gateway is not connected. Try again when the integration is running.",

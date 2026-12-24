@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Final
@@ -49,6 +49,8 @@ _FLOORS: Final = {
     "kg": "ug",
     "kellergeschoss": "ug",
 }
+# One device in an area may be there by mistake.
+_MIN_PRESELECT_DEVICES: Final = 2
 _UMLAUTS: Final = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
 _MARKDOWN: Final = re.compile(r"([!-/:-@\[-`{-~])")
 
@@ -189,11 +191,19 @@ def _differs_by_marker_only(left: str, right: str) -> bool:
     )
 
 
-def _other_marker(left: str, right: str) -> bool:
-    """Return whether names have the same words, but another floor or number."""
-    return sorted(_words(left)[0]) == sorted(_words(right)[0]) and not similar_names(
-        left, right
-    )
+def _names_contradict(left: str, right: str) -> bool:
+    """Return whether two names speak against being the same room.
+
+    True for another floor or number ("Bad OG", "Badezimmer EG"), and for names
+    that share a word without being similar ("Kinderzimmer Max", "Kinderzimmer
+    Mia"). False for unrelated names such as "HWR" and "Hauswirtschaftsraum".
+    """
+    left_words, left_list = _words(left)
+    right_words, right_list = _words(right)
+    left_markers, right_markers = Counter(left_list), Counter(right_list)
+    if not (left_markers <= right_markers or right_markers <= left_markers):
+        return True
+    return bool(set(left_words) & set(right_words)) and not similar_names(left, right)
 
 
 @callback
@@ -266,20 +276,36 @@ def _candidates(
     return tuple(dict.fromkeys(found))
 
 
+def _other_names(
+    targets: Iterable[RoomTarget], areas: Collection[ar.AreaEntry]
+) -> Iterator[str]:
+    """Yield the names and aliases of some candidates."""
+    aliases = {area.id: area.aliases for area in areas}
+    for target in targets:
+        yield target.name
+        yield from aliases.get(target.area_id or "", ())
+
+
 def _question(
     key: str,
     room: str,
     candidates: tuple[RoomTarget, ...],
     today: Counter[str | None],
+    areas: Collection[ar.AreaEntry],
 ) -> RoomQuestion:
     """Return the question which of the candidates a room is."""
     counts = [
         today[candidate.area_id] if candidate.area_id else 0 for candidate in candidates
     ]
-    # The fullest area comes first. It is only preselected when more than half of
-    # the devices are there and its name does not contradict ("Bad 1", "Bad 2").
-    clear = counts[0] * 2 > today.total() and not _other_marker(
-        room, candidates[0].name
+    # The fullest area comes first. It is only preselected when several devices
+    # and more than half of the room's are there, when its name does not speak
+    # against it, and when no other area or planned area resembles the room.
+    first, *others = candidates
+    clear = (
+        counts[0] >= _MIN_PRESELECT_DEVICES
+        and counts[0] * 2 > today.total()
+        and not _names_contradict(room, first.name)
+        and not any(similar_names(room, name) for name in _other_names(others, areas))
     )
     places = [
         f"{escape_markdown(candidate.name)}: {count}"
@@ -336,7 +362,7 @@ def async_plan_rooms(
             targets[key] = None
             settled.add(key)
         else:
-            return RoomPlan(_question(key, room, candidates, today))
+            return RoomPlan(_question(key, room, candidates, today, areas))
 
     rows: list[str] = []
     changes: list[RoomChange] = []

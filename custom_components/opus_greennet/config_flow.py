@@ -826,7 +826,9 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
             last_step=True,
         )
 
-    def _show_room_question(self, question: RoomQuestion) -> ConfigFlowResult:
+    def _show_room_question(
+        self, question: RoomQuestion, errors: dict[str, str] | None = None
+    ) -> ConfigFlowResult:
         """Ask which area is meant by a room that has no area of its name."""
         options = [
             SelectOptionDict(value=f"{_CANDIDATE}{index}", label=candidate.label)
@@ -837,16 +839,21 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
             SelectOptionDict(value=choice, label=choice)
             for choice in (_ROOM_NEW_AREA, _ROOM_LEAVE_OUT)
         ]
-        default = (
-            vol.UNDEFINED
+        # The frontend ticks the first option of a required list that has no
+        # default. Without a preselection the field is optional instead, and an
+        # empty answer is asked about again.
+        field: vol.Marker = (
+            vol.Optional(CONF_ROOM_AREA)
             if question.preselected is None
-            else f"{_CANDIDATE}{question.preselected}"
+            else vol.Required(
+                CONF_ROOM_AREA, default=f"{_CANDIDATE}{question.preselected}"
+            )
         )
         return self.async_show_form(
             step_id="room",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_ROOM_AREA, default=default): SelectSelector(
+                    field: SelectSelector(
                         SelectSelectorConfig(
                             options=options,
                             mode=SelectSelectorMode.LIST,
@@ -859,6 +866,7 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
                 "room": escape_markdown(question.room),
                 "areas": question.areas_today,
             },
+            errors=errors,
             last_step=False,
         )
 
@@ -868,6 +876,10 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
         """Take the answer for one room."""
         question = self._question
         if user_input is not None and question is not None:
+            if CONF_ROOM_AREA not in user_input:
+                return self._show_room_question(
+                    question, {CONF_ROOM_AREA: "room_area_required"}
+                )
             choice = str(user_input[CONF_ROOM_AREA])
             answer: RoomTarget | None = None
             if choice == _ROOM_NEW_AREA:
