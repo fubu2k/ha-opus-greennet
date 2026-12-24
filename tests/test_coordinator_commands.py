@@ -410,6 +410,6 @@ async def test_priority_lock_skips_already_cancelled_waiters() -> None:
     await lock.acquire()
     stale: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     stale.cancel()
-    lock._waiters.append((0, -1, stale))
+    lock._waiters.append((0, -1, False, stale))
     lock.release()
     assert lock.locked() is False

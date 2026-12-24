@@ -21,6 +21,7 @@ from custom_components.opus_greennet.api import (
     OpusResponseError,
     OpusTimeoutError,
     PriorityLock,
+    RadioHold,
     decode_response,
     gateway_uptime_value,
     response_status,
@@ -298,11 +299,11 @@ async def test_priority_lock_cancel_before_a_release_hands_over_to_the_next() ->
 async def test_priority_lock_is_held_by_a_waiter_released_from_a_hold() -> None:
     """Ending the hold while the lock is free must not let two through."""
     lock = PriorityLock()
-    lock.set_commands_only(True)
+    lock.set_hold(RadioHold.ALL_BUT_COMMANDS)
     held_back = asyncio.create_task(lock.acquire(PRIORITY_QUERY))
     await asyncio.sleep(0)
     assert not held_back.done()
-    lock.set_commands_only(False)
+    lock.set_hold(RadioHold.NONE)
     await held_back
     assert lock.locked()
     second = asyncio.create_task(lock.acquire())
@@ -312,6 +313,21 @@ async def test_priority_lock_is_held_by_a_waiter_released_from_a_hold() -> None:
     await second
     lock.release()
     assert not lock.locked()
+
+
+async def test_priority_lock_holds_long_requests_back() -> None:
+    """Short queries pass, a settings read or write waits for the end."""
+    lock = PriorityLock()
+    lock.set_hold(RadioHold.LONG_REQUESTS)
+    write = asyncio.create_task(lock.acquire(PRIORITY_COMMAND, long=True))
+    await asyncio.sleep(0)
+    await asyncio.wait_for(lock.acquire(PRIORITY_BACKGROUND), 1)
+    lock.release()
+    assert not lock.locked()
+    assert not write.done()
+    lock.set_hold(RadioHold.NONE)
+    await write
+    assert lock.locked()
 
 
 # ── HTTP ───────────────────────────────────────────────────────────────────
