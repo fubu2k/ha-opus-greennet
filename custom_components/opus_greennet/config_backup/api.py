@@ -115,6 +115,16 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             keep_last=msg["keep_last"],
             keep_months=msg["keep_months"],
         )
+        if not msg["enabled"]:
+            # Nothing is compared any more.
+            await manager.deviations.async_set(False)
+        elif "warn" in msg:
+            await manager.deviations.async_set(
+                msg["warn"], await manager.automatic.async_states()
+            )
+
+    async def confirm_changes(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.deviations.async_confirm(msg["entry_id"], msg["marks"])
 
     async def automatic_preview(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.automatic.async_preview(
@@ -205,8 +215,17 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
                 str, vol.Match(r"^([01][0-9]|2[0-3]):[0-5][0-9]\Z")
             ),
             **keep,
+            vol.Optional("warn"): bool,
         },
         automatic,
+    )
+    command(
+        "confirm_changes",
+        {
+            vol.Required("entry_id"): str,
+            vol.Required("marks"): vol.All([str], vol.Length(min=1)),
+        },
+        confirm_changes,
     )
     command("automatic_preview", keep, automatic_preview)
     command(

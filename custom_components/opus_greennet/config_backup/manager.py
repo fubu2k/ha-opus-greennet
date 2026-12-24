@@ -39,6 +39,7 @@ from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
 from .automatic import AutomaticBackup, lacks_common_parts
 from .client import InternalClient
+from .deviations import DeviationWarning
 from .device_csv import device_csv
 from .emergency_sheet import (
     emergency_sheet,
@@ -313,6 +314,7 @@ class BackupManager:
         self.open_parts = OpenParts(hass)
         self.keys = KeyStore(hass)
         self.automatic = AutomaticBackup(self)
+        self.deviations = DeviationWarning(self)
         # A new password is being given to the backups: nothing else may write.
         self._rekeying = False
         self.job: dict[str, Any] | None = None
@@ -390,6 +392,7 @@ class BackupManager:
             "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
             "automatic": await self.automatic.async_info(),
+            "deviations": await self.deviations.async_info(),
             "ha_version": __version__,
         }
 
@@ -1249,6 +1252,9 @@ class BackupManager:
         errors = await gateway_restore.async_apply(coordinator, now, say)
         after = await self._async_replan(
             coordinator, device, plan, now.parameters, skip=now.open
+        )
+        await self.deviations.async_written(
+            self._entry_of(coordinator.eag_id), coordinator.eag_id, now, after
         )
         # Written, but it could not be read back.
         unread = after.open.keys() - now.open.keys()

@@ -70,14 +70,15 @@ def _plain(value: Any) -> Any:
     return round(float(value), 6)
 
 
-def _hash(value: Any) -> str:
+def hashed(value: Any) -> str:
+    """Return a short hash of a value, the same one after every restart."""
     text = json.dumps(value, sort_keys=True, ensure_ascii=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _links(links: list[dict[str, Any]]) -> str:
     """Return a hash of a link table, whatever its order."""
-    return _hash(
+    return hashed(
         sorted(
             json.dumps(
                 [
@@ -118,14 +119,14 @@ def _device(
 ) -> dict[str, Any]:
     parts: dict[str, dict[str, str]] = {
         OWN: {
-            "name": _hash(state.name),
-            "room": _hash(state.location),
-            "eeps": _hash(state.eeps),
+            "name": hashed(state.name),
+            "room": hashed(state.location),
+            "eeps": hashed(state.eeps),
         }
     }
     if "settings" in state.origin:
         parts["settings"] = {
-            key: _hash(_plain(value))
+            key: hashed(_plain(value))
             for key, value in state.settings.items()
             if key.partition("#")[0] not in READ_ONLY_PARAMETERS
         }
@@ -133,7 +134,7 @@ def _device(
         if side in state.origin:
             parts[side] = {"": _links(state.links[side])}
     if "repeater" in state.origin:
-        parts["repeater"] = {"": _hash(state.repeater)}
+        parts["repeater"] = {"": hashed(state.repeater)}
     name, _ = places.get(state.device_id, (None, None))
     return {
         "name": sendable(state.name or name or state.device_id),

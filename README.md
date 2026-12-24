@@ -48,6 +48,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   backup can be printed as an emergency sheet with all actuators by room, or
   downloaded as a device list (CSV).
   If you like, it runs [at night, but only after a change](docs/backup-page.md#automatic-backup).
+  It can also [warn you](docs/backup-page.md#warning-about-unexpected-changes) if something
+  was changed on the gateway that you have not confirmed.
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.

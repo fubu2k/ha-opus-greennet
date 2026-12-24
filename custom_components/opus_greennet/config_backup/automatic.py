@@ -12,8 +12,9 @@ after a new one is stored. Those the user made or uploaded are never touched.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -452,7 +453,25 @@ class AutomaticBackup:
                     "results": others + results,
                 }
                 await self._store.async_save(data)
+            await self._async_warn(self._manager.deviations.async_tell())
             return failed
+
+    @staticmethod
+    async def _async_warn(step: Awaitable[None]) -> None:
+        """Run a step of the warning about changes; no backup fails because of it."""
+        try:
+            await step
+        except Exception:
+            _LOGGER.exception("The state of the gateway cannot be compared")
+
+    async def async_states(self) -> dict[str, Fingerprint]:
+        """Return what the last backup of each gateway held."""
+        gateways = (await self._async_load())["gateways"]
+        return {
+            entry_id: known["fingerprint"]
+            for entry_id, known in gateways.items()
+            if "fingerprint" in known
+        }
 
     async def _async_gateway(self, entry_id: str, *, final: bool) -> dict[str, Any]:
         """Back up one gateway if it was changed; the page shows the answer."""
@@ -471,13 +490,15 @@ class AutomaticBackup:
             # Reset, or not ready yet. Either way there is nothing worth saving.
             raise JobError(tr("The gateway lists no devices."))
 
-        def compare() -> tuple[Fingerprint, Changes | None]:
+        def compare() -> tuple[Fingerprint, Fingerprint, Changes | None]:
             now = fingerprint(backup, places, gateway_time)
+            read = copy.deepcopy(now)
             if before is None or not self._usable(known):
-                return now, None
-            return now, merge(before, now)
+                return read, now, None
+            return read, now, merge(before, now)
 
-        now, changes = await manager.async_executor(compare)
+        read, now, changes = await manager.async_executor(compare)
+        await self._async_warn(manager.deviations.async_look(entry_id, read))
         # Another one follows an incomplete backup until there is a complete one.
         due = known.get("backup_id") in known.get("incomplete", [])
         unchanged = changes is not None and not changes

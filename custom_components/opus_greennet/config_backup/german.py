@@ -5,6 +5,15 @@ from __future__ import annotations
 
 GERMAN: dict[str, str] = {
     "Between 4 and 5 o'clock the gateway restarts and reads its actuators. Choose another time, best after 5 o'clock.": "Zwischen 4 und 5 Uhr startet das Gateway neu und liest seine Aktoren ein. Nimm eine andere Zeit, am besten nach 5 Uhr.",
+    "new on the gateway": "neu am Gateway",
+    "not on the gateway any more": "nicht mehr am Gateway",
+    "now called “{name}”": "heißt jetzt „{name}“",
+    "changed: {names}": "geändert: {names}",
+    "Something else was changed meanwhile. Please look again.": "Inzwischen hat sich noch etwas geändert. Bitte sieh noch einmal nach.",
+    "OPUS: unexpected changes on the gateway": "OPUS: unerwartete Änderungen am Gateway",
+    "and {number} more devices": "und {number} weitere Geräte",
+    "This differs from the state you confirmed last:": "Das weicht von dem Stand ab, den du zuletzt bestätigt hast:",
+    "Confirm it if you wanted it: [Opus GreenNet Bridge]({page})": "Wenn das so gewollt ist, bestätige es: [Opus GreenNet Bridge]({page})",
     "The gateway lists no devices.": "Das Gateway nennt keine Geräte.",
     "Automatic backup: there is none yet to compare with.": "Automatische Sicherung: Es gibt noch keine zum Vergleichen.",
     "Automatic backup, because something was changed:": "Automatische Sicherung, weil sich etwas geändert hat:",
