@@ -4,6 +4,15 @@
 from __future__ import annotations
 
 GERMAN: dict[str, str] = {
+    "Between 4 and 5 o'clock the gateway restarts and reads its actuators. Choose another time, best after 5 o'clock.": "Zwischen 4 und 5 Uhr startet das Gateway neu und liest seine Aktoren ein. Nimm eine andere Zeit, am besten nach 5 Uhr.",
+    "The gateway lists no devices.": "Das Gateway nennt keine Geräte.",
+    "Automatic backup: there is none yet to compare with.": "Automatische Sicherung: Es gibt noch keine zum Vergleichen.",
+    "Automatic backup, because something was changed:": "Automatische Sicherung, weil sich etwas geändert hat:",
+    "  Firmware of the gateway: {old}, now {new}": "  Firmware des Gateways: {old}, jetzt {new}",
+    "  New: {names}": "  Neu: {names}",
+    "  Removed: {names}": "  Entfernt: {names}",
+    "  Changed: {names}": "  Geändert: {names}",
+    "Old automatic backup removed: {name}": "Alte automatische Sicherung gelöscht: {name}",
     "The file is too large.": "Die Datei ist zu groß.",
     "The password needs at least {min_password_length} characters.": "Das Passwort braucht mindestens {min_password_length} Zeichen.",
     "This is not an encrypted gateway backup.": "Das ist keine verschlüsselte Gateway-Sicherung.",

@@ -30,6 +30,10 @@ _LOGGER = logging.getLogger(__name__)
 REFUSED = (401, 403, 429, 503)
 
 
+class JobError(Exception):
+    """A job cannot start or finish; the text is meant for the user."""
+
+
 async def async_error_text(
     hass: HomeAssistant, coordinator: OpusGreenNetCoordinator, err: Exception
 ) -> str:

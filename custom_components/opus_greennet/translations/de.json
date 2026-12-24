@@ -1263,6 +1263,10 @@
           "confirmation_required": "Bestätige die Löschung oder schließe den Dialog."
         }
       }
+    },
+    "automatic_backup_failed": {
+      "title": "Die automatische Gateway-Sicherung hat nicht geklappt",
+      "description": "Der nächtliche Blick ins Gateway oder die Sicherung nach einer Änderung ist mehrmals fehlgeschlagen oder unvollständig geblieben. Deine bisherigen Sicherungen sind noch da.\n\nÖffne Opus GreenNet Bridge in der Seitenleiste: Bei der Gateway-Karte steht der Grund. Der nächste Versuch folgt in der nächsten Nacht. Der Hinweis verschwindet, sobald es klappt oder wenn du die automatische Sicherung ausschaltest."
     }
   },
   "selector": {

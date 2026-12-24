@@ -39,6 +39,34 @@ const PARTS = {
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "Automatic backup": "Automatische Sicherung",
+  "Back up after changes": "Nach Änderungen sichern",
+  "At night the page looks at what the gateway has stored, without any radio query. It only backs up if a device is new, removed or changed, or if the gateway has another firmware.": "Nachts schaut die Seite nach, was im Gateway gespeichert ist, ganz ohne Funkabfrage. Gesichert wird nur, wenn ein Gerät neu, entfernt oder geändert ist oder das Gateway eine andere Firmware hat.",
+  "Time": "Uhrzeit",
+  "Best after 5 o'clock: around 4 the gateway reads all actuators itself.": "Am besten nach 5 Uhr: Gegen 4 Uhr liest das Gateway selbst alle Aktoren ein.",
+  "Keep the last automatic backups": "So viele automatische Sicherungen behalten",
+  "Also keep one per month, for so many months": "Dazu eine pro Monat, so viele Monate lang",
+  "Only automatic backups are tidied up. Those you made or uploaded are never deleted.": "Aufgeräumt werden nur automatische Sicherungen. Was du selbst gesichert oder hochgeladen hast, wird nie gelöscht.",
+  "The next automatic backup would delete: {backups}": "Die nächste automatische Sicherung würde löschen: {backups}",
+  "The next automatic backup would delete nothing.": "Die nächste automatische Sicherung würde nichts löschen.",
+  "Back up by hand as well: before an update of the gateway or of Home Assistant, and before you delete a device or learn one in. Best with “Thorough backup”, which also reads heating calendars.": "Sichere zusätzlich von Hand: vor einem Update von Gateway oder Home Assistant und bevor du ein Gerät löschst oder anlernst. Am besten mit „Gründlich sichern“, das liest auch Heizkalender.",
+  "Save": "Speichern",
+  "Enter whole numbers: 1 to 50 backups and 0 to 24 months.": "Bitte ganze Zahlen: 1 bis 50 Sicherungen und 0 bis 24 Monate.",
+  "Enter a time.": "Gib eine Uhrzeit ein.",
+  "Automatic backup is off": "Automatische Sicherung ist aus",
+  "Automatic backup after changes, next look {when}": "Automatische Sicherung nach Änderungen, nächster Blick {when}",
+  "Tomorrow, {time}": "Morgen, {time}",
+  "Last look {when}: {result}": "Letzter Blick {when}: {result}",
+  "nothing changed": "nichts geändert",
+  "backed up": "gesichert",
+  "backed up, incomplete": "gesichert, aber unvollständig",
+  "failed: {error}": "fehlgeschlagen: {error}",
+  "new: {names}": "neu: {names}",
+  "removed: {names}": "entfernt: {names}",
+  "changed: {names}": "geändert: {names}",
+  "firmware {old}, now {new}": "Firmware {old}, jetzt {new}",
+  "{number} more": "{number} weitere",
+  "automatic": "automatisch",
   "Backing up Home Assistant": "Home Assistant wird gesichert",
   "Home Assistant is backed up": "Home Assistant ist gesichert",
   "Refresh": "Aktualisieren",
@@ -381,7 +409,7 @@ const STYLE = `
   .switch input:checked { background: var(--primary-color); }
   .switch input:checked::after { transform: translateX(18px); }
   .switch input:disabled { opacity: .5; }
-  input[type=password], input[type=search], select { font: inherit; min-height: 48px; width: 100%; padding: 0 16px;
+  input[type=password], input[type=search], input[type=time], input[type=number], select { font: inherit; min-height: 48px; width: 100%; padding: 0 16px;
     border-radius: 12px; border: 1px solid var(--divider-color); background: var(--primary-background-color);
     color: inherit; }
   .field { flex: 1; min-width: min(220px, 100%); }
@@ -496,11 +524,13 @@ function when(value) {
   if (date.toDateString() === day.toDateString()) return t("Today, {time}", { time: full });
   day.setDate(day.getDate() - 1);
   if (date.toDateString() === day.toDateString()) return t("Yesterday, {time}", { time: full });
+  day.setDate(day.getDate() + 2);
+  if (date.toDateString() === day.toDateString()) return t("Tomorrow, {time}", { time: full });
   return full;
 }
 
-/** "today" and "yesterday" are lower case inside a sentence. */
-const inText = (text) => text.replace(/^(Today|Yesterday|Heute|Gestern|Uploaded|Hochgeladen)/, (word) => word.toLowerCase());
+/** "today", "tomorrow" and "yesterday" are lower case inside a sentence. */
+const inText = (text) => text.replace(/^(Today|Tomorrow|Yesterday|Heute|Morgen|Gestern|Uploaded|Hochgeladen)/, (word) => word.toLowerCase());
 
 /** When a backup was made; for some uploads only the upload is known. */
 const made = (backup) => (backup.uploaded ? t("Uploaded {when}", { when: inText(when(backup.stored_at)) }) : when(backup.stored_at));
@@ -701,7 +731,8 @@ class OpusBackupPanel extends HTMLElement {
     if (!this.isConnected) return;
     this._watching = setTimeout(async () => {
       const info = await this._ws("info").catch(() => null);
-      if (info && JSON.stringify(info.gateways) !== JSON.stringify(this._info.gateways)) await this._refresh();
+      const seen = ({ gateways, automatic }) => JSON.stringify([gateways, automatic]);
+      if (info && seen(info) !== seen(this._info)) await this._refresh();
       else this._watch();
     }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess ? WATCH_MS : RETRY_MS);
   }
@@ -892,6 +923,70 @@ class OpusBackupPanel extends HTMLElement {
       el("p", { className: "muted" }, t("The backup is encrypted. You only need your password to open it.")),
       radio, error,
     ], this._button(t("Cancel"), () => this._dialog.close(), { plain: true }), save);
+    return undefined;
+  }
+
+  _automaticDialog() {
+    if (!this._info.key) return this._passwordDialog("set", () => this._automaticDialog());
+    const { automatic } = this._info;
+    const on = this._switch(t("Back up after changes"),
+      t("At night the page looks at what the gateway has stored, without any radio query. It only backs up if a device is new, removed or changed, or if the gateway has another firmware."),
+      automatic.enabled);
+    const at = el("input", { type: "time", value: automatic.at, required: true });
+    const number = (value, min, max) => el("input", { type: "number", value, min, max, step: 1, required: true,
+      onchange: () => preview() });
+    const last = number(automatic.keep_last, 1, 50);
+    const months = number(automatic.keep_months, 0, 24);
+    const field = (label, input, hint) => el("label", { className: "tight" }, el("span", {}, label), input,
+      hint && el("span", { className: "muted" }, hint));
+    const error = el("div", { className: "note bad", role: "alert", hidden: true }, icon(ICONS.bad), el("div"));
+    const complain = (text) => { error.lastChild.textContent = text; error.hidden = false; };
+    const gone = el("p", { className: "muted", role: "status" });
+    const keep = () => ({ keep_last: last.valueAsNumber, keep_months: months.valueAsNumber });
+    const valid = () => last.checkValidity() && months.checkValidity();
+    let asked = 0;
+    const preview = async () => {
+      const number = ++asked;
+      gone.textContent = "";
+      if (!valid()) return;
+      try {
+        const ids = await this._ws("automatic_preview", keep());
+        if (number !== asked) return;
+        const names = ids.map((id) => this._info.backups.find((backup) => backup.id === id)).filter(Boolean).map(made);
+        gone.textContent = names.length ? t("The next automatic backup would delete: {backups}", { backups: names.join("; ") })
+          : t("The next automatic backup would delete nothing.");
+      } catch (err) {
+        if (number === asked) complain(err.message || t("Unknown error"));
+      }
+    };
+    const save = this._button(t("Save"), async () => {
+      if (!at.value) return complain(t("Enter a time."));
+      if (!valid()) return complain(t("Enter whole numbers: 1 to 50 backups and 0 to 24 months."));
+      save.disabled = true;
+      try {
+        // Answers after the first look, which can end in a backup.
+        await this._ws("automatic", { enabled: on.querySelector("input").checked, at: at.value.slice(0, 5), ...keep() });
+        this._message = null;
+        if (save.isConnected) this._dialog.close();
+        await this._refresh();
+      } catch (err) {
+        if (!save.isConnected) return this._fail(err);
+        save.disabled = false;
+        complain(err.message || t("Unknown error"));
+      }
+      return undefined;
+    }, { primary: true });
+    this._show(t("Automatic backup"), [
+      on,
+      field(t("Time"), at, t("Best after 5 o'clock: around 4 the gateway reads all actuators itself.")),
+      field(t("Keep the last automatic backups"), last),
+      field(t("Also keep one per month, for so many months"), months),
+      el("div", { className: "tight" },
+        el("p", { className: "muted" }, t("Only automatic backups are tidied up. Those you made or uploaded are never deleted.")), gone),
+      this._note("info", t("Back up by hand as well: before an update of the gateway or of Home Assistant, and before you delete a device or learn one in. Best with “Thorough backup”, which also reads heating calendars.")),
+      error,
+    ], this._button(t("Cancel"), () => this._dialog.close(), { plain: true }), save);
+    preview();
     return undefined;
   }
 
@@ -1254,6 +1349,32 @@ class OpusBackupPanel extends HTMLElement {
         { primary: true, disabled: this._busy, name: "mdi:content-save" })));
   }
 
+  /** What the last look at a gateway found, in a few words. */
+  _looked(result) {
+    if (result.outcome === "unchanged") return t("nothing changed");
+    if (result.outcome === "failed") return t("failed: {error}", { error: result.error });
+    const names = (list) => [...list.slice(0, 3), list.length > 3 && t("{number} more", { number: list.length - 3 })]
+      .filter(Boolean).join(", ");
+    const [old, now] = result.firmware;
+    return [t(result.incomplete ? "backed up, incomplete" : "backed up"),
+      now && t("firmware {old}, now {new}", { old, new: now }),
+      result.new.length && t("new: {names}", { names: names(result.new) }),
+      result.removed.length && t("removed: {names}", { names: names(result.removed) }),
+      result.changed.length && t("changed: {names}", { names: names(result.changed) }),
+    ].filter(Boolean).join(", ");
+  }
+
+  _automatic() {
+    const { automatic, gateways } = this._info;
+    if (!automatic.enabled) return el("p", { className: "muted" }, t("Automatic backup is off"));
+    const { last } = automatic;
+    return el("div", { className: "tight" },
+      el("p", {}, t("Automatic backup after changes, next look {when}", { when: inText(when(automatic.next)) })),
+      ...(last?.results || []).map((result) => el("p", { className: "muted" },
+        gateways.length > 1 && `${result.title}: `,
+        t("Last look {when}: {result}", { when: inText(when(last.time)), result: this._looked(result) }))));
+  }
+
   _gatewayCard(last) {
     return el("section", { className: "card" },
       el("div", { className: "head" }, badge("mdi:router-wireless"),
@@ -1262,9 +1383,11 @@ class OpusBackupPanel extends HTMLElement {
       el("p", { className: "muted" }, t(this._info.key
         ? "Encrypted. You only need your password to open a backup. Nothing is changed on the gateway."
         : "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.")),
+      this._automatic(),
       el("div", { className: "push row" },
         this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
           { plain: true, disabled: this._busy }),
+        this._button(t("Automatic backup"), () => this._automaticDialog(), { plain: true, disabled: this._busy }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
@@ -1303,6 +1426,7 @@ class OpusBackupPanel extends HTMLElement {
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup))),
         backup.safety && el("span", { className: "tag" }, t("before writing")),
+        backup.automatic && el("span", { className: "tag" }, t("automatic")),
         this._info.open?.[backup.id] && el("span", { className: "tag" }, t("still open")),
         backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
