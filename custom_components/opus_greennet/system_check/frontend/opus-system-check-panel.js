@@ -71,7 +71,7 @@ const TEXTS = {
       sent: "Sent by the gateway", received: "Received",
       output: "Output {channel}: {text}",
       pressed: "Button {button} pressed", released: "Button {button} released", several: "Several buttons",
-      moving: "Blind is moving", stop: "Stop", query: "Status queried", no_text: "No readable content",
+      moving: "Blind is moving", dimming: "Is dimming", slats: "Slats not known", stop: "Stop", query: "Status queried", no_text: "No readable content",
       functions: { "switch:on": "On", "switch:off": "Off", dimValue: "Brightness {value} %",
         position: "Blind {value} % closed", angle: "Slats {value} %", temperature: "Temperature {value} {unit}",
         humidity: "Humidity {value} {unit}" },
@@ -177,7 +177,7 @@ const TEXTS = {
       sent: "Vom Gateway gesendet", received: "Empfangen",
       output: "Ausgang {channel}: {text}",
       pressed: "Taste {button} gedrückt", released: "Taste {button} losgelassen", several: "Mehrere Tasten",
-      moving: "Jalousie fährt", stop: "Stopp", query: "Status abgefragt", no_text: "Kein lesbarer Inhalt",
+      moving: "Jalousie fährt", dimming: "Dimmt gerade", slats: "Lamellen nicht bekannt", stop: "Stopp", query: "Status abgefragt", no_text: "Kein lesbarer Inhalt",
       functions: { "switch:on": "An", "switch:off": "Aus", dimValue: "Helligkeit {value} %",
         position: "Jalousie {value} % geschlossen", angle: "Lamellen {value} %", temperature: "Temperatur {value} {unit}",
         humidity: "Luftfeuchte {value} {unit}" },
@@ -734,13 +734,17 @@ class OpusSystemCheckPanel extends HTMLElement {
   _function({ key, value, unit, channel }, outputs) {
     const texts = this._texts.log;
     const button = /^button(\w+)$/.exec(key);
-    const words = texts.functions[`${key}:${value}`] || (value !== null && texts.functions[key]);
+    // Until it is done, a device reports words such as "invalid" or "unknown".
+    const number = value !== null && value !== "" && Number.isFinite(Number(value));
+    const words = texts.functions[`${key}:${value}`] || (number && texts.functions[key]);
     let text;
     if (key === "query") text = texts.query;
     else if (key === "stop") text = texts.stop;
     else if (key === "multipleButtons") text = texts.several;
     else if (button) text = this._fill(value === "released" ? texts.released : texts.pressed, { button: button[1] });
     else if (key === "position" && value === "unknown") text = texts.moving;
+    else if (key === "dimValue" && value === "invalid") text = texts.dimming;
+    else if (key === "angle" && value === "unknown") text = texts.slats;
     else if (words) text = this._fill(words, { value, unit });
     else text = value === null ? key : `${key}: ${this._fill("{value}", { value })}${unit ? ` ${unit}` : ""}`;
     return outputs && channel ? this._fill(texts.output, { channel, text }) : text;
