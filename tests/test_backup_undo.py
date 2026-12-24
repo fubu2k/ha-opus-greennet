@@ -7,10 +7,12 @@ import json
 from argparse import Namespace
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
@@ -411,6 +413,11 @@ def test_replacing_needs_an_existing_backup(tmp_path: Path) -> None:
     backup_id = files.write("ha", b"1", mark=SAFETY)
     files.replace(backup_id, b"2")
     assert files.read(backup_id) == b"2"
+    # What a power cut has left of an earlier attempt is not in the way.
+    files.path(backup_id).with_suffix(".part").write_bytes(b"half")
+    files.replace(backup_id, b"3")
+    assert files.read(backup_id) == b"3"
+    assert [path.name for path in tmp_path.iterdir()] == [files.path(backup_id).name]
     files.delete(backup_id)
     with pytest.raises(BackupFileError):
         files.replace(backup_id, b"3")
@@ -506,6 +513,52 @@ async def test_a_restore_after_a_new_gateway_can_be_undone(home: _Home) -> None:
     assert await home.rest("GET", "automation/config/1701") == broken
     now = home.switch
     assert (now.entity_id, now.name) == (fresh.entity_id, fresh.name)
+
+
+async def test_travel_times_of_blinds_come_back_and_can_be_undone(home: _Home) -> None:  # noqa: F811
+    """Home Assistant keeps them in the entry, which is new after a new gateway."""
+    manager, key = home.hass.config_entries, "cover_travel_times"
+
+    def times() -> Any:
+        (entry,) = manager.async_entries("opus_greennet")
+        assert entry.state is ConfigEntryState.LOADED
+        return entry.options.get(key)
+
+    (entry,) = manager.async_entries("opus_greennet")
+    saved = {DEVICE: {"0": 21.5}}
+    manager.async_update_entry(entry, options={**entry.options, key: saved})
+    backup_id = await home.backup()
+    await home.swap_gateway()
+    assert times() is None
+    assert await home.differences(backup_id)
+    undo_id = (await home.restore(backup_id, overwrite=False))["undo_id"]
+    assert times() == saved
+    assert not await home.differences(backup_id)
+    await home.restore(undo_id, overwrite=True)
+    assert times() is None
+
+
+async def test_travel_times_are_only_kept_for_a_gateway(home: _Home) -> None:  # noqa: F811
+    """Not for an entry that is gone or that belongs to something else."""
+    other = ConfigEntry(
+        version=1,
+        minor_version=1,
+        domain="demo",
+        title="Other",
+        data={},
+        options={},
+        source=SOURCE_IGNORE,
+        unique_id="other",
+        discovery_keys=MappingProxyType({}),
+        subentries_data=None,
+    )
+    await home.hass.config_entries.async_add(other)
+    for entry_id in ("gone", other.entry_id):
+        read = await home._call(lambda e=entry_id: home.client.gateway_travel_times(e))
+        write = await home._call(
+            lambda e=entry_id: home.client.set_gateway_travel_times(e, {})
+        )
+        assert (read, write) == (None, False)
 
 
 async def test_an_undo_sets_back_only_what_the_restore_changed(home: _Home) -> None:  # noqa: F811
@@ -644,6 +697,73 @@ def test_only_what_is_named_comes_back() -> None:
     assert ready["categories"] == before["categories"]
 
 
+def test_places_are_found_where_the_engine_looks_for_them() -> None:
+    """Also in the inputs of a blueprint and in the settings of a dashboard."""
+    items = [
+        {"config": {"use_blueprint": {"path": "x", "input": {"room": ["kitchen"]}}}},
+        {"config": {"actions": [{"data": {"cleaning_area_id": "bath"}}]}},
+        {
+            "config": {
+                "areas_display": {"hidden": ["attic"]},
+                "areas_options": {"hall": {}},
+            }
+        },
+        {"config": {"floors_display": {"order": ["up"]}, "label_id": ["mine"]}},
+        {"original_device_class": "battery", "name": "cellar"},
+    ]
+    found = undo_home._references(items)
+    assert found["areas"] == {"x", "kitchen", "bath", "attic", "hall"}
+    assert found["floors"] == {"x", "kitchen", "up"}
+    assert found["labels"] == {"x", "kitchen", "mine"}
+
+
+def test_an_answer_that_failed_once_is_no_change() -> None:
+    """Options and address of an entry are asked from it, which can fail."""
+    before = _two_gateways()
+    before["gateways"][0] |= {"host": "gateway.example", "port": 8080, "options": {}}
+    helper = {"entry_id": "h", "domain": "group", "title": "All", "entity_ids": []}
+    before["entry_helpers"] = [{**helper, "options": {"values": {"all": True}}}]
+    after = _two_gateways()
+    after["gateways"][0]["options"] = {"error": "HTTP 500"}
+    after["entry_helpers"] = [{**helper, "options": {"error": "HTTP 500"}}]
+    state = undo_home.mark(before, "x")
+    assert not undo_home.narrow(state, after)["safety"]["changed"]
+    after["entry_helpers"][0]["options"] = {"values": {"all": False}}
+    after["gateways"][0] |= {"host": "other.example", "port": 8080}
+    changed = undo_home.narrow(state, after)["safety"]["changed"]
+    assert changed == ["entry_helpers h", "gateways a"]
+    # One that is gone is a change in any case.
+    assert undo_home.narrow(state, _two_gateways())["safety"]["changed"] == [
+        "entry_helpers h",
+        "gateways a",
+    ]
+
+
+async def test_the_engine_leaves_alone_what_was_not_saved() -> None:
+    """Neither a dashboard nor an automation is repaired then."""
+    failed = {"dashboards", "configs automation|1"}
+    args = Namespace(apply=True, overwrite=False, failed=failed)
+    backup = _two_gateways() | {"integration": "x"}
+    restorer = ha_engine.Restorer(cast(Any, None), backup, args)
+    restorer.maps.hex_ids["old"] = "new"
+    entity = {"platform": "automation", "entity_id": "automation.a", "unique_id": "1"}
+    restorer.snap = cast(Any, SimpleNamespace(entities=[entity]))
+    # No client: nothing is even read.
+    await restorer.repair_dashboards({"mine": {"title": "Mine"}}, set())
+    await restorer.repair_references(set())
+    assert len(restorer.report.errors) == 3 and not restorer.report.counts
+
+
+async def test_the_state_before_needs_a_gateway(home: _Home) -> None:  # noqa: F811
+    """Without one there is nothing that could be saved."""
+    client = InternalClient(home.hass, home.user)
+    with (
+        patch.object(ha_engine, "build_backup", AsyncMock(return_value=None)),
+        pytest.raises(JobError),
+    ):
+        await home.manager._async_home(client)
+
+
 def test_what_was_not_saved_is_not_repaired() -> None:
     """Neither a blueprint of a kind whose list could not be read."""
     failed = {"dashboards", "blueprints automation", "configs script|1"}
@@ -672,13 +792,26 @@ async def test_an_incomplete_look_afterwards_keeps_the_whole_state(home: _Home) 
     async def read(client: Any, failed: set[str] | None = None) -> dict[str, Any]:
         nonlocal calls
         calls += 1
-        if calls == 2 and failed is not None:
-            failed.add("storage_helpers input_number")
+        if failed is not None:
+            failed.add("dashboards broken")
+            if calls == 2:
+                failed.add("storage_helpers input_number")
         return await real(client, failed)
 
     with patch.object(manager, "_async_home", read):
         undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
     assert undo_home.is_whole(json.loads(manager.store.read(undo_id)))
+
+    # What could not be read before either does not count: it is always so.
+    async def always(client: Any, failed: set[str] | None = None) -> dict[str, Any]:
+        if failed is not None:
+            failed.add("dashboards broken")
+        return await real(client, failed)
+
+    await _automation(home, "1", "Newer again")
+    with patch.object(manager, "_async_home", always):
+        undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    assert not undo_home.is_whole(json.loads(manager.store.read(undo_id)))
 
 
 async def test_a_writing_back_that_breaks_off_leaves_only_what_was_sent(
@@ -713,7 +846,8 @@ async def test_what_cannot_be_saved_is_not_overwritten(
     broken = always
 
     async def ws(self: InternalClient, command: str, **fields: Any) -> Any:
-        if broken and command == "input_number/list":
+        lists = ("input_number/list", "blueprint/list" if always else "")
+        if broken and command in lists:
             raise ha_engine.HAError("timeout")
         return await real(self, command, **fields)
 
@@ -734,7 +868,15 @@ async def test_what_cannot_be_saved_is_not_overwritten(
         assert await _alias(home, "1") == "Newer"
         return
     assert job["state"] == "done", (job["error"], job["lines"][-6:])
-    assert job["result"]["errors"] == ["Level cannot be read and was left alone."]
+    # The check took the blueprints for missing, as it could not list them.
+    assert job["result"]["errors"] == [
+        f"{name} cannot be read and was left alone."
+        for name in (
+            "Level",
+            "Blueprint automation/demo/off.yaml",
+            "Blueprint script/homeassistant/confirmable_notification.yaml",
+        )
+    ]
     assert await _alias(home, "1") == "Saved"
     # It was there before, so it is not taken for something new.
     undone = await home.restore(job["result"]["undo_id"], overwrite=True)
@@ -789,6 +931,20 @@ async def test_a_stale_check_leaves_no_backup(home: _Home) -> None:  # noqa: F81
     )
     assert "has changed since the check" in (await _finish(manager))["error"]
     assert _ids(manager) == [backup_id]
+
+
+async def test_a_check_and_its_key_are_forgotten_in_time(
+    hass: HomeAssistant, checked: Checked
+) -> None:
+    """The key from the password does not stay until the next check or restart."""
+    manager, _, check_id = checked
+    timer = manager._forget_check
+    assert manager._gateway_check is not None and timer is not None
+    assert 890 < timer.when() - hass.loop.time() <= 900
+    timer._run()
+    assert manager._gateway_check is None and manager._forget_check is None
+    with pytest.raises(JobError):
+        manager.async_gateway_restore(check_id)
 
 
 async def test_an_undo_needs_its_own_check(

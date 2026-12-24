@@ -121,6 +121,8 @@ const GERMAN = {
   "Without this password no backup can be opened again. Nobody can reset it, and it is not stored anywhere. Write it down or keep it in a password manager.":
     "Ohne dieses Passwort lässt sich keine Sicherung mehr öffnen. Niemand kann es zurücksetzen, und es wird nirgends gespeichert. Schreib es auf oder leg es in einen Passwortmanager.",
   "Forgot the password?": "Passwort vergessen?",
+  "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.": "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues Passwort fest. Frühere Sicherungen behalten das alte.",
+  "Set a new password": "Neues Passwort festlegen",
   "Genuine: signed by your Home Assistant and unchanged.": "Echt: von deinem Home Assistant unterschrieben und unverändert.",
   "This backup has a password of its own: the one you typed when you made it.":
     "Diese Sicherung hat ein eigenes Passwort: das, das du beim Sichern eingegeben hast.",
@@ -1384,9 +1386,12 @@ class OpusBackupPanel extends HTMLElement {
       el("p", { className: "muted" }, t(this._info.key
         ? "Encrypted. You only need your password to open a backup. Nothing is changed on the gateway."
         : "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.")),
+      this._info.key?.unreadable && this._note("warn", t("The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.")),
       this._automatic(),
       el("div", { className: "push row" },
-        this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
+        this._info.key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"),
+          { plain: true, disabled: this._busy })
+        : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
           { plain: true, disabled: this._busy }),
         this._button(t("Automatic backup"), () => this._automaticDialog(), { plain: true, disabled: this._busy }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),

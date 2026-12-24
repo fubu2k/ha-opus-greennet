@@ -211,6 +211,16 @@ def test_links_name_what_is_known_and_never_a_whole_gateway_id() -> None:
         assert secret not in text
 
 
+def test_a_known_device_without_a_name_is_no_unknown_one() -> None:
+    """It is in the backup, so it is no gateway: its ID is printed."""
+    tables = {"outbound": [_link("05000002", "D2-01-01")]}
+    device = _switch("05000001", "Licht", "Bad", tables=tables)
+    nameless = device_object("05000002", "D2-01-01", friendly_id="")
+    sheet = emergency_sheet(_backup(device, nameless), {}, [])
+    assert "05000002" in json.dumps(sheet["rooms"])
+    assert "unknown device" not in json.dumps(sheet)
+
+
 def test_the_sheet_says_what_was_not_read() -> None:
     """Stored values and a backup that ended early are named as such."""
     device = _switch("05000001", "Licht", "Bad")

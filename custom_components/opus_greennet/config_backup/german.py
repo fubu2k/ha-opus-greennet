@@ -21,6 +21,13 @@ GERMAN: dict[str, str] = {
     "Set a password for your gateway backups first.": "Leg zuerst ein Passwort für deine Gateway-Sicherungen fest.",
     "A password is already set. Change it instead.": "Es ist schon ein Passwort festgelegt. Ändere es stattdessen.",
     "The current password is wrong.": "Das aktuelle Passwort ist falsch.",
+    (
+        "The key for gateway backups cannot be read. Set a new password. "
+        "Backups made before keep the old one."
+    ): (
+        "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues "
+        "Passwort fest. Frühere Sicherungen behalten das alte."
+    ),
     "This backup holds only the devices that were written to.": "Diese Sicherung enthält nur die Geräte, an die geschrieben wurde.",
     "Please check again first.": "Bitte prüf zuerst noch einmal.",
     "The password could not be stored completely. Nothing is lost: try again with the same passwords.": "Das Passwort ließ sich nicht vollständig speichern. Verloren ist nichts: Versuch es mit denselben Passwörtern noch einmal.",
@@ -664,6 +671,9 @@ GERMAN: dict[str, str] = {
         "bitte selbst in den Optionen des Eintrags."
     ),
     "{label}: options {names}": "{label}: Optionen {names}",
+    "{label}: travel times of blinds: {n}": "{label}: Fahrzeiten von Jalousien: {n}",
+    "{label}: the travel times cannot be stored.": "{label}: Die Fahrzeiten lassen sich nicht speichern.",
+    "{label}: please reload the entry, the travel times of the blinds only count then.": "{label}: Bitte den Eintrag neu laden, erst dann gelten die Fahrzeiten der Jalousien.",
     "{label}: options cannot be changed (HTTP {status})": "{label}: Optionen nicht änderbar (HTTP {status})",
     "{label}: options: HTTP {status}: {result}": "{label}: Optionen: HTTP {status}: {result}",
     "{label}: the options have several steps, please set them yourself.": "{label}: Die Optionen haben mehrere Schritte, bitte selbst setzen.",

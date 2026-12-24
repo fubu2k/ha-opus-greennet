@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import probatio as vol
@@ -23,8 +23,8 @@ import yaml  # type: ignore[import-untyped]
 from homeassistant.auth.models import User
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_HOST, __version__
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP, __version__
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import Input
 
@@ -263,9 +263,19 @@ def _load_blueprint(text: str) -> Any:
         return data
 
 
-def _masked(result: dict[str, Any], mask: Callable[[str], str]) -> dict[str, Any]:
-    """Hide the gateways' IDs in all that the page shows."""
-    shown: dict[str, Any] = json.loads(mask(json.dumps(result, ensure_ascii=False)))
+def _masked[T](value: T, mask: Callable[[str], str]) -> T:
+    """Hide the gateways' IDs in every text of what the page shows."""
+
+    def masked(part: Any) -> Any:
+        if isinstance(part, str):
+            return mask(part)
+        if isinstance(part, dict):
+            return {masked(key): masked(item) for key, item in part.items()}
+        if isinstance(part, (list, tuple)):
+            return [masked(item) for item in part]
+        return part
+
+    shown: T = masked(value)
     return shown
 
 
@@ -312,6 +322,8 @@ class BackupManager:
         self._checked: RestoreCheck | None = None
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
+        self._forget_check: asyncio.TimerHandle | None = None
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._async_stop)
 
     async def async_executor[**P, T](
         self, target: Callable[P, T], *args: P.args, **kwargs: P.kwargs
@@ -375,10 +387,7 @@ class BackupManager:
             "backups": (backups := await self.async_executor(self.store.describe_all)),
             "open": await self.open_parts.async_all(backup["id"] for backup in backups),
             "folder": str(self.store.folder),
-            # Whether the password for gateway backups was set; never the key.
-            "key": {"created_at": self.keys.created_at}
-            if await self.keys.async_get()
-            else None,
+            "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
             "automatic": await self.automatic.async_info(),
             "ha_version": __version__,
@@ -423,10 +432,14 @@ class BackupManager:
     async def _async_run(
         self, job: dict[str, Any], work: Callable[[Say], Awaitable[JobResult]]
     ) -> None:
+        # Named by a device, by the gateway or by an error: on the page it is
+        # copied and shared.
+        mask = self._gateway_mask()
+
         def say(text: str) -> None:
             lines: list[str] = job["lines"]
             if len(lines) < MAX_LINES:
-                lines.extend(sendable(text).split("\n"))
+                lines.extend(mask(sendable(text)).split("\n"))
             self._notify_soon()
 
         try:
@@ -439,7 +452,7 @@ class BackupManager:
             gateway_engine.GatewayError,
             gateway_engine.GatewayOfflineError,
         ) as err:
-            job["error"] = sendable(str(err))
+            job["error"] = mask(sendable(str(err)))
             job["state"] = "failed"
         except Exception:
             _LOGGER.exception("Backup job %s failed", job["kind"])
@@ -484,6 +497,26 @@ class BackupManager:
             return parse_ha_backup(data), hashlib.sha256(data).hexdigest()
 
         return await self.async_executor(load)
+
+    @callback
+    def _async_hold(self, *check: Any) -> None:
+        """Keep a check of the gateway only as long as it can be written.
+
+        It holds the key that encrypts the state before writing, which was derived
+        from the password. Without a check, the last one is forgotten.
+        """
+        if self._forget_check is not None:
+            self._forget_check.cancel()
+            self._forget_check = None
+        self._gateway_check = cast(GatewayCheck, check) if check else None
+        if check:
+            self._forget_check = self.hass.loop.call_later(
+                CHECK_SECONDS, self._async_hold
+            )
+
+    @callback
+    def _async_stop(self, _: Event) -> None:
+        self._async_hold()
 
     async def _async_keep(
         self,
@@ -534,8 +567,9 @@ class BackupManager:
         try:
             failed: set[str] = set()
             after = await self._async_home(client, failed)
-            if failed:
-                # What is missing there would count as changed.
+            if failed - set(before[undo_home.KEY]["unread"]):
+                # What is missing there would count as changed. What could not be
+                # read before either is not part of the state from before.
                 raise JobError(", ".join(sorted(failed)))
 
             def save() -> None:
@@ -727,8 +761,6 @@ class BackupManager:
                     raise _not_saved(err) from err
                 before = undo_home.mark(state, backup_id, failed)
                 by_hand += undo_home.options_lost(before, saved)
-                # Could they be read at the check, this no longer is its plan.
-                saved, unsaved = undo_home.leave_out(saved, failed)
                 if (await run(False, lambda _: None)).plan != checked.plan:
                     raise JobError(
                         tr(
@@ -736,6 +768,9 @@ class BackupManager:
                             "Nothing was written, please check again."
                         )
                     )
+                # Only now: the check had to show the same with all of it. What
+                # could not be saved is then not written, and that is said.
+                saved, unsaved = undo_home.leave_out(saved, failed)
                 undo_id = await self._async_keep(say, "ha", before)
             report = await run(apply, lambda text: say(mask(text)))
             if undo_id is not None:
@@ -779,7 +814,7 @@ class BackupManager:
         opens with the password for gateway backups. Only while none is set, it
         gets the password of the backup that is written back.
         """
-        if (sealing := await self.keys.async_get()) is not None:
+        if (sealing := await self._async_key()) is not None:
             return partial(keys.seal, sealing=sealing)
         if own is None:
             raise JobError(tr("Please check again first."))
@@ -787,9 +822,29 @@ class BackupManager:
 
     # -- the password for gateway backups --------------------------------------
 
+    async def _async_key(self) -> SealingKey | None:
+        """Return the stored key, or nothing if no password was set yet."""
+        try:
+            return await self.keys.async_get()
+        except keys.KeyUnreadableError as err:
+            raise JobError(
+                tr(
+                    "The key for gateway backups cannot be read. Set a new "
+                    "password. Backups made before keep the old one."
+                )
+            ) from err
+
+    async def _async_key_info(self) -> dict[str, Any] | None:
+        """Tell whether a password was set; never the key."""
+        try:
+            key = await self.keys.async_get()
+        except keys.KeyUnreadableError:
+            return {"created_at": None, "unreadable": True}
+        return {"created_at": self.keys.created_at} if key else None
+
     async def async_backup_key(self) -> SealingKey:
         """Return what new gateway backups are encrypted for and signed with."""
-        if (key := await self.keys.async_get()) is None:
+        if (key := await self._async_key()) is None:
             raise JobError(tr("Set a password for your gateway backups first."))
         return key
 
@@ -804,7 +859,8 @@ class BackupManager:
         self.raise_if_busy()
         self._rekeying = True
         try:
-            if await self.keys.async_get() is not None and not replace:
+            # A key that cannot be read is only replaced when that is asked for.
+            if not replace and await self._async_key() is not None:
                 raise JobError(tr("A password is already set. Change it instead."))
             await self.keys.async_set(
                 await self.async_executor(keys.create_key, password)
@@ -948,20 +1004,7 @@ class BackupManager:
 
     def masked[T](self, value: T) -> T:
         """Hide the IDs of all gateways that are set up in what is shown or logged."""
-        ids: list[object] = []
-        for entry in self.hass.config_entries.async_entries(DOMAIN):
-            ids.append(entry.data.get(CONF_EAG_ID))
-            coordinator = getattr(
-                getattr(entry, "runtime_data", None), "coordinator", None
-            )
-            if isinstance(coordinator, OpusGreenNetCoordinator):
-                ids += [
-                    coordinator.eag_id,
-                    coordinator.gateway_info.get("serialNumber"),
-                ]
-        text = mask_gateway_identifiers(json.dumps(value, ensure_ascii=False), *ids)
-        shown: T = json.loads(text)
-        return shown
+        return _masked(value, self._gateway_mask())
 
     async def async_store_automatic(
         self,
@@ -1020,14 +1063,8 @@ class BackupManager:
         A device can still be linked to the gateway of the backup or to another
         one that is set up here.
         """
-        entries = self.hass.config_entries.async_entries(DOMAIN)
-        others = [source, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
-
-        def mask(text: str) -> str:
-            text = coordinator.mask_gateway_identifiers(text)
-            return mask_gateway_identifiers(text, *others)
-
-        return mask
+        mask = self._gateway_mask(source)
+        return lambda text: mask(coordinator.mask_gateway_identifiers(text))
 
     @callback
     def async_gateway_check(
@@ -1046,8 +1083,8 @@ class BackupManager:
             return backup, read(backup), sealer(password) if own else None
 
         async def work(say: Say) -> JobResult:
-            self._gateway_check = None
-            own = await self.keys.async_get() is None
+            self._async_hold()
+            own = await self._async_key() is None
             backup, saved, seal = await self.async_executor(load, own)
             source = source_eurid(backup)
             mask = self._mask(coordinator, source)
@@ -1056,13 +1093,13 @@ class BackupManager:
             )
             # Kept for the restore: writing a name can change one of them.
             places = async_places(self.hass, self._entry_of(source) or entry_id)
-            labels = undo.labels(backup) | device_labels(saved, places)
+            labels = undo.known_labels(backup, device_labels(saved, places), present)
             planned = []
             missing = []
             for number, key in enumerate(dict.fromkeys(devices), start=1):
                 if (device := saved.get(key.upper())) is None:
                     raise JobError(tr("A selected device is not in the backup."))
-                label = restore_label(device, places)
+                label = mask(restore_label(device, places))
                 say(f"[{number}/{len(devices)}] {label}")
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
@@ -1084,7 +1121,7 @@ class BackupManager:
                 ):
                     say(mask(f"  {line}"))
             assert self.job is not None
-            self._gateway_check = (
+            self._async_hold(
                 self.job["id"],
                 entry_id,
                 monotonic(),
@@ -1136,7 +1173,7 @@ class BackupManager:
         async def work(say: Say) -> JobResult:
             # The result repeats texts of the check, so stay in its language.
             LANGUAGE.set(language)
-            self._gateway_check = None
+            self._async_hold()
             changed = [plan for _, plan in planned if plan.changes]
             undo_id = None
             before: dict[str, Any] = {}
@@ -1311,6 +1348,15 @@ class BackupManager:
         return gateway_restore.DevicePlan(raw_id, plan.label, errors=[error])
 
     @callback
+    def _gateway_mask(self, source: str | None = None) -> Callable[[str], str]:
+        """Return what hides the gateways' IDs, which are their passwords.
+
+        That is ``source``, where a backup came from, and all that are set up here.
+        """
+        entries = self.hass.config_entries.async_entries(DOMAIN)
+        hidden = [source, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
+        return lambda text: mask_gateway_identifiers(text, *hidden)
+
     def _entry_of(self, eurid: str | None) -> str | None:
         """Return the entry of the gateway a backup came from; never its ID."""
         for entry in self.hass.config_entries.async_entries(
@@ -1359,24 +1405,13 @@ class BackupManager:
         source = self._entry_of(eurid)
         asked = entry_id or source
         present = {asked: await self._async_present(asked)} if asked else {}
-        # A device can also be linked to another gateway, whose ID is a password.
-        gateways = [
-            entry.data.get(CONF_EAG_ID)
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-        ]
-
+        mask = self._gateway_mask(eurid)
         places = async_places(self.hass, source)
-
-        def shown(device: SavedDevice, labels: dict[str, str]) -> dict[str, list[str]]:
-            return {
-                kind: [mask_gateway_identifiers(line, *gateways) for line in lines]
-                for kind, lines in saved_values(device, labels).items()
-            }
 
         def show() -> dict[str, Any]:
             found = saved_devices(backup)
-            labels = device_labels(found, places)
-            saved = {key: (d, shown(d, labels)) for key, d in found.items()}
+            labels = undo.known_labels(backup, device_labels(found, places))
+            saved = {key: (d, saved_values(d, labels)) for key, d in found.items()}
             notes = gateway_engine.stored_notes(backup)
             devices = [
                 {
@@ -1398,7 +1433,7 @@ class BackupManager:
                 }
                 for key, (device, values) in saved.items()
             ]
-            return {
+            result = {
                 "summary": gateway_engine.summary(backup, places),
                 "devices": devices,
                 "compared": [e for e, ids in present.items() if ids is not None],
@@ -1410,6 +1445,7 @@ class BackupManager:
                 "signed": signed,
                 "undo": undo.is_undo(backup),
             }
+            return _masked(result, mask)
 
         try:
             return await self.async_executor(show)
@@ -1483,7 +1519,7 @@ class BackupManager:
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
         # A check of it must not be written any more.
-        self._gateway_check = None
+        self._async_hold()
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""

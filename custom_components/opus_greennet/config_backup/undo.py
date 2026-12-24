@@ -129,6 +129,17 @@ def labels(backup: Mapping[str, Any]) -> dict[str, str]:
     return {key: name for key, name in saved.items() if isinstance(name, str)}
 
 
+def known_labels(
+    backup: Mapping[str, Any], names: Mapping[str, str], present: Iterable[str] = ()
+) -> dict[str, str]:
+    """Return the names of all known devices, also of those in ``labels`` only.
+
+    ``present`` are the devices of the gateway. The text is empty without a name.
+    """
+    named = {key: name for key, name in names.items() if name}
+    return dict.fromkeys((*present, *names), "") | labels(backup) | named
+
+
 def _links(written: Mapping[str, Any], what: str) -> dict[str, list[Link]]:
     sides = as_object(written.get("links"))
     return {

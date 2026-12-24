@@ -30,6 +30,9 @@ administrator.
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
+  A linked device that neither the backup nor Home Assistant knows can be another
+  gateway, whose ID is its password. The page then shows only the last four characters,
+  unless it is a button or a sensor.
   A thorough one also asks every actuator by radio. What an actuator did not answer
   is asked again at the end, up to two times with half a minute in between, and
   listed as an error if that fails as well. If an actuator stays silent at the first
@@ -184,7 +187,9 @@ check names what differs. Entities and devices are the exception: their names,
 entity IDs, areas, labels and aliases are always set back. Their other settings,
 such as icon, device class, category, hidden or disabled, are set back only if the
 entity, device or gateway was added again since the backup. The same goes for the
-title and the options of the gateway.
+title and the options of the gateway, and for the travel times of blinds that were
+entered in Home Assistant. If the restore sets such times, it loads the gateway entry
+again at the end: its entities are unavailable for a moment.
 With it, these are set back as well: all settings of entities, devices and the
 gateway, helpers with their titles and options, blueprints, dashboards, floors,
 areas with their sensors, labels, categories and whether an automation is on or
@@ -382,7 +387,8 @@ lists what was added since, and you delete it by hand if you do not need it. Two
 things Home Assistant or the page cannot set back are named by the check: an entity
 that the integration itself had switched off or hidden, and a generated gateway title.
 What cannot be read right before a restore is left alone, because it could not be
-undone. If something cannot be read right after it, the whole state is kept as well. If a restore stops halfway, the whole state is kept. An undo then sets back everything
+undone. If something cannot be read right after it, although it could be read before, the
+whole state is kept as well. If a restore stops halfway, the whole state is kept. An undo then sets back everything
 that is different, and the page warns about that.
 
 Undo was tested with the simulated gateway only, not on real hardware.
@@ -466,6 +472,9 @@ backup needs no password; you type it to open a backup or to write one back.
   keep the old password. If the change stops halfway, repeat it with the same passwords.
 - **Forgot the password:** you can start over with a new one. Backups made before
   keep the old password and stay closed without it.
+- **If the stored key cannot be read** (the file is damaged), the page says so and
+  makes no backup until you set a new password. It does not take that for "no
+  password yet". Backups made before keep the old password and still open with it.
 - Backups made before this, each with a password of its own, stay readable with
   that password. The page says so when you open one.
 - The key for signing is not protected by the password, because backups are

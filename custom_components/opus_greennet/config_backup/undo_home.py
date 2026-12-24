@@ -18,6 +18,9 @@ from typing import Any
 from .gateway_engine import as_object
 from .ha_engine import (
     OVERVIEW,
+    PLACE_FIELDS,
+    PLACE_LISTS,
+    SAFETY,
     blueprint_name,
     custom_title,
     device_owners,
@@ -25,7 +28,7 @@ from .ha_engine import (
 )
 from .texts import tr
 
-KEY = "safety"
+KEY = SAFETY
 
 type Item = dict[str, Any]
 
@@ -108,14 +111,24 @@ def _entity_ids(item: Item) -> set[str]:
 
 
 _unread = unread_before
-# The fields that name an area, a floor or a label.
-PLACES = {
-    "area_id": "areas",
-    "area": "areas",
-    "floor_id": "floors",
-    "label_id": "labels",
-    "labels": "labels",
-}
+# The fields that name an area, a floor or a label: those the engine maps to new
+# IDs, and those of the registries.
+KINDS = {"area_id": "areas", "floor_id": "floors", "label_id": "labels"}
+PLACES = (
+    {key: (KINDS[kind],) for key, kind in (PLACE_FIELDS | PLACE_LISTS).items()}
+    | {"area": ("areas",), "labels": ("labels",), "categories": ("categories",)}
+    # What an input of a blueprint takes is only known from the blueprint.
+    | {"use_blueprint": tuple(KINDS.values())}
+)
+
+
+def _texts(node: Any) -> Iterator[str]:
+    """Yield all texts that a value holds."""
+    if isinstance(node, str):
+        yield node
+    for value in node.values() if isinstance(node, dict) else node or ():
+        if not isinstance(node, str):
+            yield from _texts(value)
 
 
 def _references(
@@ -128,15 +141,29 @@ def _references(
             _references(value, found)
     elif isinstance(node, dict):
         for key, value in node.items():
-            named = value if isinstance(value, list) else [value]
-            if key == "categories" and isinstance(value, dict):
-                named, key = list(value.values()), "categories"
-            if (kind := PLACES.get(key, key)) in (*PLACES.values(), "categories"):
-                found.setdefault(kind, set()).update(
-                    name for name in named if isinstance(name, str)
-                )
+            for kind in PLACES.get(key, ()):
+                found.setdefault(kind, set()).update(_texts(value))
+            if key == "areas_options" and isinstance(value, dict):
+                found.setdefault("areas", set()).update(value)
             _references(value, found)
     return found
+
+
+def _seen(then: Item, now: Item | None) -> Item | None:
+    """Return a present helper or gateway, with what it did not answer from before.
+
+    Options and the address are asked from the entry itself. If that fails once, it
+    says nothing about a change.
+    """
+    if now is None:
+        return None
+    seen = dict(now)
+    if "error" in as_object(now.get("options")) and "options" in then:
+        seen["options"] = then["options"]
+    for field in ("host", "port"):
+        if field not in now and field in then:
+            seen[field] = then[field]
+    return seen
 
 
 def _strings(safety: Mapping[str, Any], key: str) -> list[str]:
@@ -179,7 +206,13 @@ def leave_out(
 def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
     """Keep only what the restore has changed, and note what it has created."""
     then, now = _all(before), _all(after)
-    changed = {key for key, item in then.items() if now.get(key) != item}
+    asked = ("gateways ", "entry_helpers ")
+    changed = {
+        key
+        for key, item in then.items()
+        if (_seen(item, now.get(key)) if key.startswith(asked) else now.get(key))
+        != item
+    }
     kept = {**before, "everything": False}
     entities = _by_key(before, "entities")
     moved = {item["entity_id"] for key, item in entities.items() if key in changed}
