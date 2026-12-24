@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -2229,6 +2230,136 @@ async def test_an_unknown_state_in_the_backup_leaves_the_present_one() -> None:
     assert calls == ["reload", "turn_on"] and restorer.report.errors == []
 
 
+async def test_what_uses_a_moved_entity_id_is_named() -> None:
+    """The ID stands for something else then, and nobody would notice."""
+    listed = [
+        _entity(f"{kind}.{name}", id=f"{kind}{name}", platform=platform, unique_id=name)
+        for kind, name, platform in (
+            ("automation", "same", "automation"),
+            ("automation", "mine", "automation"),
+            ("automation", "other", "automation"),
+            ("script", "yaml", "script"),
+            ("scene", "yaml", "homeassistant"),
+            ("switch", "a", "opus_greennet"),
+            ("switch", "b", "opus_greennet"),
+            ("switch", "c", "opus_greennet"),
+        )
+    ]
+
+    def uses(*names: str) -> dict[str, Any]:
+        return {"alias": "X", "actions": [{"entity_id": list(names)}]}
+
+    def script(fields: dict[str, Any]) -> Any:
+        if fields["entity_id"] != "script.yaml":
+            raise DEAD
+        return {"config": uses("switch.a", "switch.c")}
+
+    def dashboard(fields: dict[str, Any]) -> Any:
+        if fields["url_path"] == "gone":
+            raise DEAD
+        return {"views": [{"entity": "switch.b"}]}
+
+    boards = [{"url_path": url, "title": url} for url in ("saved", "gone")]
+    path = "/api/config/automation/config/"
+    home = _Home(
+        {
+            "script/config": script,
+            "scene/config": DEAD,
+            "lovelace/dashboards/list": boards,
+            "lovelace/config": dashboard,
+        },
+        {
+            ("GET", f"{path}same"): (200, uses("switch.a")),
+            ("GET", f"{path}mine"): (200, uses("switch.a", "light.x")),
+            ("GET", f"{path}other"): (200, uses("light.x")),
+        },
+    )
+    saved = {
+        "configs": [
+            {
+                "entity_id": "automation.same",
+                "kind": "automation",
+                "key": "same",
+                "config": uses("switch.a"),
+            }
+        ],
+        "dashboards": [
+            {"url_path": "saved", "config": {"views": [{"entity": "switch.b"}]}}
+        ],
+    }
+    restorer = _restorer(home, saved, apply=False, entities=listed)
+    by_id = restorer.snap.by_entity_id
+    pairs = [
+        (by_id["switch.a"], {"entity_id": "switch.b"}),
+        (by_id["switch.b"], {"entity_id": "switch.a"}),
+        (by_id["switch.c"], {"entity_id": "switch.d"}),
+    ]
+    await restorer.rename_in_order(pairs)
+    await restorer.restore_configs()
+    text = (
+        "{} names entities whose ID changes with the restore. Please check it: {}"
+    ).format
+    first = "switch.a → switch.b, switch.a is another entity then"
+    assert restorer.report.manual == [
+        text("script.yaml", f"{first}; switch.c → switch.d"),
+        text("automation.mine", first),
+        text(
+            "Dashboard 'Overview'",
+            "switch.b → switch.a, switch.b is another entity then",
+        ),
+    ]
+
+    # An overview that is a dashboard of its own is only read once.
+    home.sent.clear()
+    boards.append({"url_path": "lovelace", "title": None})
+    await restorer.name_moved_ids()
+    read = [fields["url_path"] for fields in home.sent_to("lovelace/config")]
+    assert read == ["gone", "lovelace"]
+
+    # Nobody can tell which dashboards there are: the rest is still named.
+    home.answers["lovelace/dashboards/list"] = DEAD
+    restorer.report.manual.clear()
+    await restorer.name_moved_ids()
+    assert len(restorer.report.manual) == 2
+
+
+async def test_a_renamed_entity_that_got_its_id_back_is_not_named() -> None:
+    """One that only stepped aside for a moment has not moved."""
+    home = _Home()
+    restorer = _restorer(home, entities=[_entity("switch.a", id="a")])
+    entity = restorer.snap.by_entity_id["switch.a"]
+    for wanted in ("switch.a_moving", "switch.a"):
+        await restorer.rename(entity, wanted)
+    home.sent.clear()
+    await restorer.name_moved_ids()
+    assert not home.sent
+
+
+async def test_finishing_an_interrupted_automation_is_not_called_overwriting() -> None:
+    """The user may have set ``initial_state`` too, so the check says what it does."""
+    path = "/api/config/automation/config/1"
+    listed = [_entity("automation.a", platform="automation", unique_id="1")]
+    record = {
+        "entity_id": "automation.a",
+        "kind": "automation",
+        "key": "1",
+        "config": {"alias": "A"},
+        "enabled": False,
+    }
+    now = {"alias": "A", "initial_state": False}
+    for overwrite, word in ((False, "take out 'initial_state"), (True, "overwrite")):
+        home = _Home(rest={("GET", path): (200, now)})
+        restorer = _restorer(
+            home,
+            {"configs": [record]},
+            apply=False,
+            overwrite=overwrite,
+            entities=listed,
+        )
+        await restorer.restore_configs()
+        assert word in str(restorer.report.plan)
+
+
 def test_a_saved_device_is_named_with_its_room() -> None:
     """Two lamps of the same name can only be told apart by it."""
     areas = [{"area_id": "a", "name": "Küche"}, {"area_id": "b", "name": None}]
@@ -2299,6 +2430,36 @@ async def test_a_blind_that_is_not_in_the_backup_keeps_its_travel_time() -> None
         home.sent.clear()
         await _set_times(home, saved)
         assert not home.sent_to(f"POST {path}") and len(home.times) == 2
+
+
+async def test_an_undo_only_touches_the_times_that_were_changed() -> None:
+    """Also at a gateway with another ID; a file can hold anything."""
+    home = _Home()
+    home.times = {"0000AA01": {"0": 3, "1": 4}, "0000AA02": {"0": 9}}
+    before = {"0000AA01": {"0": None, "1": 5}, "0000AA02": 1, "0000AA03": {"0": None}}
+    await _set_times(home, {"travel_times_before": before})
+    assert home.times == {"0000AA01": {"1": 5}, "0000AA02": {"0": 9}}
+    for nothing in ({}, None):
+        await _set_times(home, {"travel_times_before": nothing})
+        assert home.times == {"0000AA01": {"1": 5}, "0000AA02": {"0": 9}}
+
+
+async def test_gateways_are_loaded_again_if_the_restore_stops_halfway() -> None:
+    """The next run finds the times in place and would not do it any more."""
+    restorer = _restorer(_Home(), {})
+    loaded = AsyncMock()
+    with (
+        patch.multiple(
+            restorer,
+            refresh=AsyncMock(side_effect=[None, HAError("timeout")]),
+            restore_structure=AsyncMock(),
+            restore_integration=AsyncMock(),
+            load_gateways=loaded,
+        ),
+        pytest.raises(HAError),
+    ):
+        await restorer.run()
+    loaded.assert_awaited_once()
 
 
 async def test_travel_times_that_cannot_be_set_are_named() -> None:

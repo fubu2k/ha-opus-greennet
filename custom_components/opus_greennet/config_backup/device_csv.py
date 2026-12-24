@@ -19,6 +19,7 @@ from .emergency_sheet import (
     name_and_room,
     natural_key,
     settings_text,
+    strangers,
     type_text,
 )
 from .gateway_engine import (
@@ -135,12 +136,13 @@ def device_csv(
     german = LANGUAGE.get() == "de"
     found = saved_devices(backup)
     labels = device_labels(found, places)
+    unknown = strangers(found, labels)
     raw = {device_id(d): d for d in as_objects(backup.get("devices"))}
     rows = []
     for key, device in found.items():
         name, room = name_and_room(device, places)
         links = [
-            f"{title}: {link_text(link, side, labels, gateways)}"
+            f"{title}: {link_text(link, side, labels, gateways, unknown)}"
             for side, title in (
                 ("inbound", tr("Switched by")),
                 ("outbound", tr("Reports to")),
