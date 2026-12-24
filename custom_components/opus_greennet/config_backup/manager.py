@@ -37,6 +37,7 @@ from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine
 from .client import InternalClient
+from .emergency_sheet import emergency_sheet, gateway_secrets, masked_texts
 from .errors import async_error_text, left_unanswered, no_answer
 from .open_parts import OpenParts
 from .saved_device import (
@@ -1000,6 +1001,33 @@ class BackupManager:
 
         try:
             return await self.async_executor(show)
+        except (AttributeError, LookupError, TypeError, ValueError) as err:
+            # Encrypted properly, but not written by this page.
+            raise BackupFileError(tr("The gateway backup is damaged.")) from err
+
+    async def async_gateway_sheet(
+        self, backup_id: str, password: str
+    ) -> dict[str, Any]:
+        """Return the emergency sheet of a gateway backup, only for this answer."""
+        backup = await self.async_executor(
+            lambda: parse_gateway_backup(self.store.read(backup_id), password)
+        )
+        gateways = {
+            str(entry.data.get(CONF_EAG_ID) or "").upper()
+            for entry in self.hass.config_entries.async_entries(DOMAIN)
+        }
+        places = async_places(self.hass, self._entry_of(source_eurid(backup)))
+        ids = [*gateways, *gateway_secrets(backup)]
+
+        def build() -> dict[str, Any]:
+            shown: dict[str, Any] = masked_texts(
+                emergency_sheet(backup, places, gateways),
+                lambda text: mask_gateway_identifiers(text, *ids),
+            )
+            return shown
+
+        try:
+            return await self.async_executor(build)
         except (AttributeError, LookupError, TypeError, ValueError) as err:
             # Encrypted properly, but not written by this page.
             raise BackupFileError(tr("The gateway backup is damaged.")) from err
