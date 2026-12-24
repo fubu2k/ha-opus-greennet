@@ -68,7 +68,7 @@ class OpusBridgePanel extends HTMLElement {
     const [first] = this._panel.config.tabs;
     const name = path.split("/")[1];
     const tab = this._panel.config.tabs.find((item) => item.path === name);
-    if (!tab || tab === first) return [first, this._route];
+    if (!tab) return [first, this._route];
     return [tab, { prefix: `${prefix}/${name}`, path: path.slice(name.length + 1) }];
   }
 

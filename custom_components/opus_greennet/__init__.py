@@ -182,9 +182,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up integration-wide service actions and the page in the sidebar."""
     _register_services(hass)
     # The tabs appear in this order.
-    await async_setup_backup_page(hass)
-    await async_setup_system_check(hass)
-    await async_setup_bridge_page(hass)
+    for set_up in (
+        async_setup_backup_page,
+        async_setup_system_check,
+        async_setup_bridge_page,
+    ):
+        try:
+            await set_up(hass)
+        except Exception:
+            # The gateways matter more than the page.
+            _LOGGER.exception("A part of the page in the sidebar could not be set up")
     return True
 
 
