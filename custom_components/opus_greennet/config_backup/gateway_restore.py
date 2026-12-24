@@ -142,11 +142,13 @@ def _link_identity(link: Any) -> tuple[Any, ...] | None:
     """Tell links apart: a wall switch may be linked once per rocker."""
     if not isinstance(link, dict) or not isinstance(link.get("deviceId"), str):
         return None
+    channel, rocker = link.get("channel"), link_parameters(link).get("rocker")
+    # Written in another way it is still the same link, not a second one.
     return (
         link["deviceId"].casefold(),
-        link.get("eep"),
-        link.get("channel"),
-        link_parameters(link).get("rocker"),
+        str(link.get("eep")).casefold(),
+        "0" if channel is None else str(channel).casefold(),
+        rocker.casefold() if isinstance(rocker, str) else rocker,
     )
 
 
