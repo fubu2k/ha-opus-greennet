@@ -389,6 +389,66 @@ async def test_no_area_is_preselected_without_a_majority(
     assert _default(flow) is None
 
 
+@pytest.mark.parametrize(
+    ("room", "areas", "others"),
+    [
+        # One device may be there by mistake.
+        ("Kochen", {"Küche": 1}, ()),
+        # Another floor or number, whatever the words are.
+        ("Bad OG", {"Badezimmer EG": 2}, ()),
+        ("HWR 1", {"Hauswirtschaftsraum 2": 2}, ()),
+        ("Flur OG", {"Flure EG": 2}, ()),
+        # A shared word, but another room.
+        ("Kinderzimmer Max", {"Kinderzimmer Mia": 2}, ()),
+        # Another area has the name of the room.
+        ("Wohnzimmer", {"Flur": 2}, ("Wohnzimmer EG",)),
+        # Half of the devices is no majority.
+        ("Kochen", {"Flur": 2, "Küche": 2}, ()),
+    ],
+)
+async def test_no_area_is_preselected_when_something_speaks_against_it(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    room: str,
+    areas: dict[str, int],
+    others: tuple[str, ...],
+) -> None:
+    count = sum(areas.values()) + 1
+    ids = [f"0100000{number}" for number in range(1, count + 1)]
+    entry = await _setup(hass, gateway, dict.fromkeys(ids, room))
+    registry = ar.async_get(hass)
+    for name in others:
+        registry.async_create(name)
+    remaining = iter(ids)
+    for name, devices in areas.items():
+        area = registry.async_create(name)
+        for _ in range(devices):
+            _assign(hass, next(remaining), area)
+
+    flow = await _open_rooms(hass, entry)
+
+    assert flow["step_id"] == "room"
+    assert _labels(flow, "area")[0] == next(iter(areas))
+    assert _default(flow) is None
+
+
+async def test_an_alias_of_another_area_prevents_the_preselection(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    ids = ("01000001", "01000002")
+    entry = await _setup(hass, gateway, dict.fromkeys(ids, "Wohnzimmer"))
+    registry = ar.async_get(hass)
+    hall = registry.async_create("Flur")
+    registry.async_create("Stube", aliases={"Wohnzimmer EG"})
+    for device_id in ids:
+        _assign(hass, device_id, hall)
+
+    flow = await _open_rooms(hass, entry)
+
+    assert _labels(flow, "area") == ["Flur", "Stube", "new_area", "leave_out"]
+    assert _default(flow) is None
+
+
 async def test_the_area_with_the_name_of_the_room_comes_first(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -419,9 +479,13 @@ async def test_a_similar_area_is_asked_about_and_used(
     # Opening the step again without an answer asks again.
     again = await hass.config_entries.options.async_configure(flow["flow_id"])
     assert again["step_id"] == "room"
-    # There is no default: the user has to decide.
-    with pytest.raises(InvalidData):
-        await _submit(hass, flow, {})
+    # Nothing is preselected, and an empty answer is asked about again. The
+    # field is optional: the frontend would tick the first area of a required one.
+    (marker,) = flow["data_schema"].schema
+    assert isinstance(marker, vol.Optional)
+    empty = await _submit(hass, flow, {})
+    assert empty["step_id"] == "room"
+    assert empty["errors"] == {"area": "room_area_required"}
     flow = await _submit(hass, flow, {"area": "candidate_0"})
     assert flow["step_id"] == "room_devices"
     await _submit(hass, flow, {"all_without_area": True})
