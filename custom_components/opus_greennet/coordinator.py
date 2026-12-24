@@ -689,6 +689,8 @@ class OpusGreenNetCoordinator:
         # before an outage are never sent after the gateway returns.
         self._outage_generation = 0
         self._unknown_devices: dict[str, float] = {}
+        # Whoever wants every received telegram, in the order they came.
+        self._telegram_listeners: dict[Callable[[JsonObject], None], None] = {}
         # Devices the gateway reported as deleted, with the monotonic time of
         # that report. They stay in ``devices`` and in the registries but are
         # unavailable until the gateway lists them again.
@@ -758,6 +760,11 @@ class OpusGreenNetCoordinator:
     def unloaded(self) -> bool:
         """Return whether the entry was unloaded; a reload makes a new coordinator."""
         return self._unloaded
+
+    @property
+    def listening(self) -> bool:
+        """Return whether telegrams arrive: the event stream is open."""
+        return self.available and self._stream_connected
 
     async def async_setup(self) -> None:
         """Read identity and uptime, then take the devices from the stream.
@@ -1833,6 +1840,32 @@ class OpusGreenNetCoordinator:
     # ──────────────────────────────────────────────────────────────────────
 
     @callback
+    def async_listen_to_telegrams(
+        self, listener: Callable[[JsonObject], None]
+    ) -> Callable[[], None]:
+        """Call ``listener`` with every telegram received from now on.
+
+        That includes senders nobody knows, whose address must not be passed on
+        or logged. The result ends it; it may be called more than once.
+        """
+        self._telegram_listeners[listener] = None
+
+        @callback
+        def stop() -> None:
+            self._telegram_listeners.pop(listener, None)
+
+        return stop
+
+    @callback
+    def _report_telegram(self, telegram: JsonObject) -> None:
+        for listener in list(self._telegram_listeners):
+            try:
+                listener(telegram)
+            except Exception:
+                # The stream and the state of the devices matter more.
+                _LOGGER.exception("A listener to OPUS telegrams failed")
+
+    @callback
     def _handle_telegram(self, telegram: JsonObject) -> None:
         """Apply one radio telegram.
 
@@ -1852,6 +1885,8 @@ class OpusGreenNetCoordinator:
             self._apply_reman_session_end(device_id, session_end)
             return
         is_outbound = direction == "to"
+        if not is_outbound:
+            self._report_telegram(telegram)
         if is_outbound and self._command_waiters.get(device_id):
             return
 

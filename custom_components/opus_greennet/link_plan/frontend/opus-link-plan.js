@@ -1,12 +1,16 @@
 /**
  * Link plan of the Opus GreenNet integration: which wall switch or sensor
- * directly controls which actuator. It only shows, it never changes anything.
+ * directly controls which actuator, and which button was just pressed. It only
+ * shows, it never changes anything.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway or from Home Assistant is set as text, never as HTML.
  */
 
 const COMMAND = "opus_greennet/link_plan/get";
+const COMMAND_FIND = "opus_greennet/link_plan/find_button";
+// How long to wait for the end of a search that Home Assistant announces.
+const END_GRACE_MS = 3000;
 const SVG = "http://www.w3.org/2000/svg";
 // After a restart Home Assistant answers before this integration is ready.
 const RETRY_MS = 3000;
@@ -131,6 +135,39 @@ const GERMAN = {
   "Tap a device or a line to see only what belongs to it.":
     "Tippe auf ein Gerät oder eine Linie, um nur das Zugehörige zu sehen.",
   "Direct link": "Direkte Verknüpfung",
+  "Find a wall switch": "Taster finden",
+  "Stop": "Beenden",
+  "Search again": "Noch einmal suchen",
+  "Close": "Schließen",
+  "Now press the wall switch.": "Drücke jetzt den Taster.",
+  "It works as usual while you search: whatever it controls will switch, and automations react to it.":
+    "Er schaltet dabei ganz normal: Alles, was an ihm hängt, reagiert, auch Automationen.",
+  "{seconds} s left": "Noch {seconds} s",
+  "Search ended": "Suche beendet",
+  "No wall switch was heard. It may be out of the gateway's range, or the gateway does not pass on switches it does not know.":
+    "Es war kein Taster zu hören. Vielleicht ist er zu weit vom Gateway entfernt, oder das Gateway meldet Taster nicht, die es nicht kennt.",
+  "Several wall switches were heard. Compare the times to tell which one is yours.":
+    "Es haben sich mehrere Taster gemeldet. An der Uhrzeit erkennst du, welcher deiner ist.",
+  "The connection was interrupted during the search, so a press may be missing.":
+    "Die Verbindung war während der Suche unterbrochen. Ein Tastendruck kann fehlen.",
+  "The gateway is not connected right now, so no wall switch can be heard.":
+    "Das Gateway ist gerade nicht verbunden, darum ist kein Taster zu hören.",
+  "The search could not be started.": "Die Suche ließ sich nicht starten.",
+  "Rocker {rocker}, button {button}": "Wippe {rocker}, Taste {button}",
+  "Several rockers at once": "Mehrere Wippen gleichzeitig",
+  "The gateway does not say which rocker it was": "Welche Wippe es war, sagt das Gateway nicht",
+  "This rocker controls": "Diese Wippe schaltet",
+  "The other rockers of this switch": "Die anderen Wippen dieses Tasters",
+  "This rocker controls nothing directly.": "Diese Wippe schaltet nichts direkt.",
+  "No actuator is linked to it directly. Automations can still use it.":
+    "Mit ihm ist kein Aktor direkt verknüpft. Automationen können ihn trotzdem nutzen.",
+  "The gateway has no links stored for some actuators, so there may be more.":
+    "Bei manchen Aktoren hat das Gateway keine Verknüpfungen gespeichert, es können also mehr sein.",
+  "This button belongs to the actuator itself. What it does is a setting of the actuator.":
+    "Diese Taste gehört zum Aktor selbst. Was sie tut, ist eine Einstellung des Aktors.",
+  "Only the end of the address is shown: it may belong to another gateway, whose address is its password.":
+    "Von der Adresse siehst du nur das Ende: Sie kann zu einem anderen Gateway gehören, und dort ist sie das Passwort.",
+  "Show in the plan": "Im Plan zeigen",
   "Unknown or deleted device": "Unbekanntes oder gelöschtes Gerät",
 };
 
@@ -220,6 +257,25 @@ const STYLE = `
   .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--secondary-text-color); }
   .legend span { display: inline-flex; align-items: center; gap: 8px; }
   .legend svg { flex: none; width: 34px; height: 10px; }
+
+  .finder { display: grid; gap: 12px; justify-items: start; font-size: 14px; line-height: 1.45; }
+  .finder.open { justify-items: stretch; padding: 16px 18px; border-radius: 20px; border: 1px solid var(--strong);
+    background: var(--card-background-color); }
+  .finder .btn { display: inline-flex; align-items: center; gap: 8px; --mdc-icon-size: 20px; }
+  .finder .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .finder .top > div:first-child { flex: 1 1 240px; }
+  .finder h2 { font-size: 17px; font-weight: 600; }
+  .finder h3 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .finder h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .finder .time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .finder .heard { display: grid; gap: 10px; }
+  .finder .press { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; overflow-wrap: anywhere;
+    border: 1px solid var(--divider-color); }
+  .finder .press.odd { border: 2px dashed var(--warn); }
+  .finder .press .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+  .finder ul { list-style: none; padding: 0; display: grid; gap: 4px; }
+  .finder li { padding-left: 12px; border-left: 3px solid var(--strong); }
+  .finder .press .btn { justify-self: start; }
 
   .canvas { display: grid; gap: 14px; }
   .canvas .hint { font-size: 14px; }
@@ -415,6 +471,10 @@ const t = (text, values = {}) => ((german && GERMAN[text]) || text)
 const when = (value) => new Date(value).toLocaleString(german || /^en\b/i.test(language) ? language : "en",
   { dateStyle: "medium", timeStyle: "short" });
 
+/** The time of day with seconds, to tell presses apart. */
+const clock = (value) => new Date(value).toLocaleTimeString(german || /^en\b/i.test(language) ? language : "en",
+  { timeStyle: "medium" });
+
 /** "3 hours ago"; the full time is in the details. */
 function ago(value) {
   const format = new Intl.RelativeTimeFormat(german || /^en\b/i.test(language) ? language : "en", { numeric: "auto" });
@@ -497,7 +557,9 @@ class OpusLinkPlan extends HTMLElement {
     this._shown = [];
     this._connection = null;
     // After a reconnect, for example a restart of Home Assistant.
-    this._onReady = () => this._reload();
+    this._onReady = () => { this._endHunt(true); this._reload(); };
+    // The search for a wall switch, null before the first one.
+    this._hunt = null;
     // Elements that say how long ago a device was heard.
     this._ages = [];
     this._resize = new ResizeObserver(() => this._draw());
@@ -533,6 +595,7 @@ class OpusLinkPlan extends HTMLElement {
   disconnectedCallback() {
     clearTimeout(this._waiting);
     clearInterval(this._clock);
+    this._endHunt();
     // An answer that is still on its way has no say any more.
     this._request++;
     this.removeEventListener("keydown", this._onKey);
@@ -614,6 +677,9 @@ class OpusLinkPlan extends HTMLElement {
     this._search = el("input", { type: "search", value: this._query,
       placeholder: t("Search"), title: t("Search for a device or room"), "aria-label": t("Search for a device or room"),
       oninput: () => { this._query = this._search.value; this._selected = null; this._renderContent(); } });
+    // Reused as well, so a refresh does not disturb a running search.
+    this._finder = el("section", { "aria-label": t("Find a wall switch") });
+    this._drawHunt();
     this._main = el("main");
     this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar,
       // The frame of the page puts its tabs here.
@@ -653,11 +719,12 @@ class OpusLinkPlan extends HTMLElement {
     }
     const focused = this.shadowRoot.activeElement === this._search;
     this._read();
+    if (this._hunt && this._hunt.entry !== this._entry) this._closeHunt();
     this._content = el("div", { style: "display: contents" });
     const controls = this._controls();
     this._linkNotes = this._notes();
     this._signalNotes = this._notesOnSignals();
-    this._main.replaceChildren(controls, this._linkNotes, this._signalNotes, this._content);
+    this._main.replaceChildren(controls, this._finder, this._linkNotes, this._signalNotes, this._content);
     this._fitView();
     this._renderContent();
     if (focused) this._search.focus();
@@ -843,6 +910,158 @@ class OpusLinkPlan extends HTMLElement {
         links.some((link) => link.direction === "listens" && !this._odd(link)) && this._sample("", t("Direct link")),
         links.some((link) => this._odd(link)) && this._sample("odd", t("Unknown or deleted device")),
         links.some((link) => link.direction === "reports") && this._sample("reports", t("Status report"))));
+  }
+
+  // -- find a wall switch -------------------------------------------------------
+
+  /** Listen for a minute to what the gateway hears; nothing is sent to it. */
+  async _startHunt() {
+    this._endHunt();
+    const hunt = { entry: this._entry, listening: true, ends: null, missed: false, error: null, presses: new Map() };
+    this._hunt = hunt;
+    this._drawHunt();
+    hunt.tick = setInterval(() => this._countDown(), 500);
+    // The links may have changed since the page was opened.
+    await this._load();
+    if (!hunt.listening) return;
+    try {
+      const unsubscribe = await this._hass.connection.subscribeMessage((message) => this._onHunt(hunt, message),
+        { type: COMMAND_FIND, entry_id: hunt.entry }, { resubscribe: false });
+      hunt.unsubscribe = () => unsubscribe().catch(() => {});
+      if (!hunt.listening) hunt.unsubscribe();
+    } catch (error) {
+      if (!hunt.listening) return;
+      hunt.error = error?.code === "not_connected"
+        ? t("The gateway is not connected right now, so no wall switch can be heard.") : t("The search could not be started.");
+      this._endHunt();
+    }
+  }
+
+  _onHunt(hunt, message) {
+    if (!hunt.listening) return;
+    if (message.event === "start") {
+      hunt.ends = Date.now() + message.seconds * 1000;
+      this._countDown();
+    } else if (message.event === "end") {
+      this._endHunt(message.interrupted);
+    } else {
+      // One entry per button, the last one first.
+      const key = `${message.device.key} ${message.button} ${message.rocker}`;
+      hunt.presses.get(key)?.card?.remove();
+      hunt.presses.delete(key);
+      hunt.presses.set(key, message);
+      this._addPress(message);
+    }
+  }
+
+  _endHunt(missed = false) {
+    const hunt = this._hunt;
+    if (!hunt?.listening) return;
+    hunt.listening = false;
+    hunt.missed = missed;
+    clearInterval(hunt.tick);
+    hunt.unsubscribe?.();
+    this._drawHunt();
+  }
+
+  _closeHunt() {
+    this._endHunt();
+    this._hunt = null;
+    this._drawHunt();
+  }
+
+  _countDown() {
+    const hunt = this._hunt;
+    if (!hunt?.listening || !hunt.ends) return;
+    const left = hunt.ends - Date.now();
+    if (left < -END_GRACE_MS) this._endHunt(true);
+    else this._left.textContent = t("{seconds} s left", { seconds: Math.max(0, Math.ceil(left / 1000)) });
+  }
+
+  _drawHunt() {
+    const hunt = this._hunt;
+    const focused = this._finder.contains(this.shadowRoot.activeElement);
+    const button = (text, name, onclick) => el("button", { className: "btn", type: "button", onclick }, icon(name), text);
+    const start = (text) => button(text, "mdi:gesture-tap-button", () => this._startHunt());
+    this._finder.className = `finder${hunt ? " open" : ""}`;
+    if (!hunt) {
+      this._finder.replaceChildren(start(t("Find a wall switch")));
+      if (focused) this._finder.querySelector("button").focus();
+      return;
+    }
+    this._left = el("span", { className: "time", role: "timer" });
+    // Read out by screen readers when something is added.
+    this._note = el("div", { className: "notes", role: "status" });
+    this._heardList = el("div", { className: "heard", role: "log" });
+    this._finder.replaceChildren(
+      el("div", { className: "top" },
+        el("div", {}, el("h2", {}, hunt.listening ? t("Now press the wall switch.") : t("Search ended")),
+          hunt.listening && el("p", {}, t("It works as usual while you search: whatever it controls will switch, and automations react to it."))),
+        this._left,
+        hunt.listening ? button(t("Stop"), "mdi:stop", () => this._endHunt()) : start(t("Search again")),
+        !hunt.listening && button(t("Close"), "mdi:close", () => this._closeHunt())),
+      this._note, this._heardList);
+    for (const press of hunt.presses.values()) this._addPress(press);
+    this._noteHunt();
+    this._countDown();
+    if (focused) this._finder.querySelector("button").focus();
+  }
+
+  _noteHunt() {
+    const { error, missed, listening, presses } = this._hunt;
+    const several = new Set([...presses.values()].map(({ device }) => device.key)).size > 1;
+    const texts = [
+      error,
+      missed && t("The connection was interrupted during the search, so a press may be missing."),
+      !listening && !error && !presses.size
+        && t("No wall switch was heard. It may be out of the gateway's range, or the gateway does not pass on switches it does not know."),
+      several && t("Several wall switches were heard. Compare the times to tell which one is yours."),
+    ].filter(Boolean);
+    const shown = texts.join("\n");
+    if (this._note.dataset.shown !== shown) this._note.replaceChildren(...(texts.length ? [this._warning(texts)] : []));
+    this._note.dataset.shown = shown;
+    this._note.hidden = !texts.length;
+  }
+
+  _addPress(press) {
+    press.card = this._pressCard(press);
+    this._heardList.prepend(press.card);
+    this._noteHunt();
+  }
+
+  /** The switch, the pressed rocker and what the switch controls directly. */
+  _pressCard({ at, device, rocker, button }) {
+    const own = this._links.filter((link) => link.source === device.key && link.direction === "listens");
+    const exact = rocker && rocker !== "several";
+    const here = exact ? own.filter((link) => link.rocker === rocker || link.rocker === "all") : own;
+    const others = own.filter((link) => !here.includes(link));
+    const itself = ["light", "switch", "cover", "climate"].includes(device.kind);
+    const pressed = exact ? t("Rocker {rocker}, button {button}", { rocker, button })
+      : rocker ? t("Several rockers at once") : t("The gateway does not say which rocker it was");
+    const group = (title, links) => links.length > 0 && el("div", {}, el("h4", {}, title),
+      el("ul", {}, ...links.map((link) => el("li", {}, this._sentence(link, device.key)))));
+    const shortened = device.state === "unknown" || device.state === "receiver";
+    return el("div", { className: `press${isOdd(device) ? " odd" : ""}` },
+      el("div", { className: "head" }, el("h3", {}, nameOf(device)), el("span", { className: "time" }, clock(at))),
+      el("p", {}, [device.area || (shortened ? null : t("Without room")), pressed].filter(Boolean).join(" · ")),
+      device.state !== "known" && el("p", {}, this._state(device)),
+      shortened && el("p", { className: "muted" },
+        t("Only the end of the address is shown: it may belong to another gateway, whose address is its password.")),
+      itself && el("p", {}, t("This button belongs to the actuator itself. What it does is a setting of the actuator.")),
+      group(exact ? t("This rocker controls") : t("Controls"), here),
+      exact && !here.length && others.length > 0 && el("p", {}, t("This rocker controls nothing directly.")),
+      group(t("The other rockers of this switch"), others),
+      !own.length && !itself && el("p", {}, t("No actuator is linked to it directly. Automations can still use it.")),
+      this._gateway.devices.some(missesLinks) && el("p", { className: "muted" },
+        t("The gateway has no links stored for some actuators, so there may be more.")),
+      own.length > 0 && el("button", { className: "btn", type: "button", onclick: () => this._showInPlan(device.key) },
+        icon("mdi:file-tree"), t("Show in the plan")));
+  }
+
+  _showInPlan(key) {
+    if (!this._devices.has(key)) return;
+    if (this._view !== "plan") { this._view = "plan"; this._render(); }
+    this._select(key, true);
   }
 
   // -- plan ---------------------------------------------------------------------

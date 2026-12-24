@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util.hass_dict import HassKey
 
 from ..const import (
     CONF_EAG_ID,
@@ -37,6 +38,9 @@ from ..system_check.checks import (
     usable_dbm,
 )
 
+# Numbers standing for unknown addresses. They stay the same while Home Assistant
+# runs, so the page can tell which device of the plan it is about.
+DATA_NUMBERS: HassKey[dict[str, int]] = HassKey(f"{DOMAIN}_link_plan_numbers")
 # Heating zones are actuators too, but the gateway may keep no table for them.
 ACTUATOR_TYPES = LINKABLE_ENTITY_TYPES | {"climate"}
 ROCKERS = {"A0AI": "A", "B0BI": "B", "C0CI": "C", "D0DI": "D", "all": "all"}
@@ -145,6 +149,7 @@ class _GatewayPlan:
             and issue.data
             and issue.data.get(ISSUE_DATA_CONFIG_ENTRY_ID) == entry.entry_id
         }
+        self._numbers = hass.data.setdefault(DATA_NUMBERS, {})
         self._by_id = {key.casefold(): key for key in coordinator.devices}
 
     def build(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -170,6 +175,17 @@ class _GatewayPlan:
                 if (device.device_id, target) not in inbound:
                     self._add_link(device.device_id, target, linked, "reports")
         return list(self._nodes.values()), self._links
+
+    def sender(self, address: str) -> dict[str, Any]:
+        """Return the device that sent a button telegram, as in the plan.
+
+        One that is in no link table and not listed is described the same way.
+        """
+        self.build()
+        node = self._nodes[
+            self._node_key(LinkedDevice(address, eep=""), reported_to=False)
+        ]
+        return {**node, "kind": "button"} if node["kind"] == "unknown" else node
 
     def _linked(self, device: EnOceanDevice, side: str) -> Iterable[LinkedDevice]:
         """Return the entries of one table that name a single other device.
@@ -231,7 +247,7 @@ class _GatewayPlan:
         if (key := self._by_id.get(folded)) is not None:
             return key
         # The page never gets the full address, so the key is only a number.
-        key = f"unknown-{len(self._nodes)}"
+        key = f"unknown-{self._numbers.setdefault(folded, len(self._numbers))}"
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
         if name:
@@ -278,13 +294,12 @@ class _GatewayPlan:
 
 
 @callback
-def async_build_plan(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Return the link plan of every gateway that is set up."""
-    known = hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+def _async_gateway_ids(hass: HomeAssistant) -> frozenset[str]:
+    """Return the addresses of all gateways, which are never passed on."""
     # A disabled gateway is not shown, but its address stays a secret.
-    gateway_ids = frozenset(
+    return frozenset(
         address
-        for entry in known
+        for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
         for address in gateway_addresses(
             entry.data[CONF_EAG_ID],
             entry.runtime_data.coordinator.gateway_info.get("baseId")
@@ -292,7 +307,28 @@ def async_build_plan(hass: HomeAssistant) -> list[dict[str, Any]]:
             else None,
         )
     )
-    entries = [entry for entry in known if entry.disabled_by is None]
+
+
+@callback
+def async_describe_sender(
+    hass: HomeAssistant, entry: ConfigEntry[Any], address: str
+) -> dict[str, Any] | None:
+    """Return the device with this address, None for a gateway itself."""
+    gateway_ids = _async_gateway_ids(hass)
+    if address.upper() in gateway_ids | NO_DEVICE:
+        return None
+    return _GatewayPlan(
+        hass, entry, gateway_ids, entry.runtime_data.coordinator
+    ).sender(address)
+
+
+@callback
+def async_build_plan(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Return the link plan of every gateway that is set up."""
+    gateway_ids = _async_gateway_ids(hass)
+    entries = hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    )
     plans: list[dict[str, Any]] = []
     for entry in entries:
         plan: dict[str, Any] = {
