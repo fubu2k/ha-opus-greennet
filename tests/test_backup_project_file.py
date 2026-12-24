@@ -231,7 +231,7 @@ async def test_each_kind_of_difference(compare: Compare) -> None:
         ("Room", None, "Bad", None),
         ("Operating mode", "Timer", "Toggle", None),
         ("Timer", "60.0 s", "300.0 s", None),
-        ("LED colour", "red", "green", None),
+        ("LED colour", "Red", "Green", None),
         ("Routing", "0.3", "off", None),
         (
             "Button/sensor",
