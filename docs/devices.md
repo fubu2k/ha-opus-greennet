@@ -845,7 +845,8 @@ selected in advance, and only the ones you select are changed.
   Names with a different floor or number ("Flur EG" and "Flur OG") count as
   different rooms. If all devices of a room are already in an area that differs
   only by a floor or number ("Wohnzimmer" in "Wohnzimmer EG"), it is left as it
-  is.
+  is. If both names contain numbers and it is unclear what they stand for
+  ("Zimmer 1" and "1. OG Zimmer"), the dialog asks.
 - A **new area** is marked with `+` and is created only when a selected device
   needs it.
 - If a device was given another area while the dialog was open, it is skipped,

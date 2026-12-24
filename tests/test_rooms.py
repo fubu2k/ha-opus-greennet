@@ -122,6 +122,7 @@ def _labels(flow: Any, field: str) -> list[str]:
         ("EG", "Erdgeschoss"),
         ("Flur KG", "Flur UG"),
         ("Flur-EG", "flur eg"),
+        ("Zimmer 1, 2. OG", "2. OG Zimmer 1"),
     ],
 )
 def test_similar_names(left: str, right: str) -> None:
@@ -136,6 +137,8 @@ def test_similar_names(left: str, right: str) -> None:
         ("Flur Erdgeschoss", "Flur Obergeschoss"),
         ("Flur Erdgeschoss", "Flur OG"),
         ("Kinderzimmer 1", "Kinderzimmer 2"),
+        ("1. OG Zimmer 1", "1. OG Zimmer 2"),
+        ("Raum 1.1", "Raum 1.2"),
         ("Kinderzimmer Max", "Kinderzimmer Mia"),
         ("Schlafzimmer", "Wohnzimmer"),
         ("Esszimmer", "Lesezimmer"),
@@ -390,6 +393,37 @@ async def test_a_room_already_in_a_similar_area_is_not_asked_about(
     assert flow["description_placeholders"]["devices"].endswith(
         r"| Wohnzimmer | Wohnzimmer EG | ✓ |"
     )
+
+
+async def test_a_room_with_another_number_on_the_same_floor_is_another_room(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": "1. OG Zimmer 1"})
+    _assign(hass, "01000001", ar.async_get(hass).async_create("1. OG Zimmer 2"))
+
+    flow = await _open_rooms(hass, entry)
+
+    assert flow["step_id"] == "room_devices"
+    assert len(_labels(flow, "devices_with_area")) == 1
+
+
+@pytest.mark.parametrize(
+    ("room", "area"),
+    [
+        ("Zimmer 1, 2. OG", "Zimmer 2, 1. OG"),
+        ("Zimmer 1", "1. OG Zimmer"),
+        ("Zimmer 1", "1. OG Zimmer 2"),
+    ],
+)
+async def test_numbers_that_may_mean_something_else_are_asked_about(
+    hass: HomeAssistant, gateway: FakeGateway, room: str, area: str
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": room})
+    _assign(hass, "01000001", ar.async_get(hass).async_create(area))
+
+    flow = await _open_rooms(hass, entry)
+
+    assert flow["step_id"] == "room"
 
 
 async def test_a_device_in_a_merely_similar_area_can_be_moved(
