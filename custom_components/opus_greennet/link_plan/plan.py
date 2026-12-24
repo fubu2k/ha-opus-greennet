@@ -40,6 +40,11 @@ SENDER_EEP_PREFIXES = ("F6-", "D5-", "A5-")
 GATEWAY_EEP_PREFIX = "A5-38-"
 SHOWN_ID_CHARS = 4
 # Values of parameters the page has no words for that mean "not used".
+# On one installation every failed radio read came from the actuators received
+# with -82 dBm or weaker on average. Other devices only send; they are weak where
+# the signal quality sensor says "poor".
+WEAK_ACTUATOR_DBM = -82
+MAINS_ACTUATOR_EEP_PREFIXES = ("D2-01-", "D2-05-")
 UNUSED_VALUES = frozenset({"", "0", "false"})
 
 
@@ -48,6 +53,19 @@ def _is_sender(eep: str) -> bool:
     return eep.startswith(SENDER_EEP_PREFIXES) and not eep.startswith(
         GATEWAY_EEP_PREFIX
     )
+
+
+def _reception(device: EnOceanDevice) -> tuple[int | None, str | None]:
+    """Return the signal strength and how to rate it."""
+    dbm = device.dbm
+    # Zero stands for no measurement, never for a strong signal.
+    if dbm is None or dbm >= 0:
+        return None, None
+    if dbm > SIGNAL_GOOD_DBM:
+        return dbm, "good"
+    actuator = (device.primary_eep or "").startswith(MAINS_ACTUATOR_EEP_PREFIXES)
+    weak = dbm <= WEAK_ACTUATOR_DBM if actuator else dbm < SIGNAL_POOR_DBM
+    return dbm, "weak" if weak else "close"
 
 
 def _kind(device: EnOceanDevice) -> str:
@@ -179,8 +197,7 @@ class _GatewayPlan:
         tables = device.link_tables
         kind = _kind(device)
         last_seen = parse_last_seen(device.last_seen)
-        # Zero stands for no measurement, never for a strong signal.
-        measured = device.dbm is not None and device.dbm < 0
+        dbm, signal = _reception(device)
         self._nodes[device.device_id] = {
             "key": device.device_id,
             "id": device.device_id,
@@ -201,8 +218,8 @@ class _GatewayPlan:
                 if tables is not None and tables.read_at is not None
                 else None
             ),
-            "dbm": device.dbm if measured else None,
-            "signal": device.signal_quality if measured else None,
+            "dbm": dbm,
+            "signal": signal,
             "last_seen": None if last_seen is None else last_seen.isoformat(),
         }
 
@@ -268,7 +285,11 @@ def async_build_plan(hass: HomeAssistant) -> list[dict[str, Any]]:
             "title": entry.title,
             "loaded": entry.state is ConfigEntryState.LOADED,
             "available": False,
-            "signal_limits": {"good": SIGNAL_GOOD_DBM, "poor": SIGNAL_POOR_DBM},
+            "signal_limits": {
+                "good": SIGNAL_GOOD_DBM,
+                "actuator": WEAK_ACTUATOR_DBM,
+                "other": SIGNAL_POOR_DBM,
+            },
             "devices": [],
             "links": [],
         }

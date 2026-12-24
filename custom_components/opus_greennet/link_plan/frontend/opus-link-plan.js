@@ -24,17 +24,18 @@ const GERMAN = {
   "Gateway": "Gateway",
   "Reception": "Empfang",
   "Good": "Gut",
-  "Sufficient": "Ausreichend",
-  "Poor": "Schwach",
+  "Close to the limit": "Knapp",
+  "Weak": "Schwach",
   "No value": "Kein Wert",
   "Good: stronger than {limit} dBm": "Gut: stärker als {limit} dBm",
-  "Sufficient: down to {limit} dBm": "Ausreichend: bis {limit} dBm",
-  "Poor: weaker than {limit} dBm": "Schwach: schwächer als {limit} dBm",
+  "Close to the limit: from {limit} dBm": "Knapp: ab {limit} dBm",
+  "Weak: actuators from {actuator} dBm, other devices below {other} dBm. Messages can get lost.":
+    "Schwach: Aktoren ab {actuator} dBm, andere Geräte unter {other} dBm. Nachrichten können verloren gehen.",
   "{dbm} dBm": "{dbm} dBm",
   "received {when}": "empfangen {when}",
   "time unknown": "Zeitpunkt unbekannt",
-  "How strongly the last message of each device arrived at the gateway. The value can be old. Even a sufficient one can mean that an answer is missing now and then.":
-    "So stark kam die letzte Nachricht jedes Geräts am Gateway an. Der Wert kann alt sein. Auch bei „Ausreichend“ kann ab und zu eine Antwort fehlen.",
+  "How strongly the last message of each device arrived at the gateway. The value can be old.":
+    "So stark kam die letzte Nachricht jedes Geräts am Gateway an. Der Wert kann alt sein.",
   "The lines are no radio paths: the gateway does not say whether a repeater is in between.":
     "Die Linien sind keine Funkwege: Ob ein Repeater dazwischen liegt, sagt das Gateway nicht.",
   "Room": "Raum",
@@ -141,11 +142,11 @@ const ROLES = {
 // Icon and text next to the colour, so it never stands alone.
 const SIGNALS = {
   good: ["Good", "mdi:signal-cellular-3"],
-  sufficient: ["Sufficient", "mdi:signal-cellular-2"],
-  poor: ["Poor", "mdi:signal-cellular-1"],
+  close: ["Close to the limit", "mdi:signal-cellular-2"],
+  weak: ["Weak", "mdi:signal-cellular-1"],
   none: ["No value", "mdi:signal-cellular-outline"],
 };
-const SIGNAL_ORDER = ["poor", "sufficient", "good", "none"];
+const SIGNAL_ORDER = ["weak", "close", "good", "none"];
 
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
@@ -194,7 +195,7 @@ const STYLE = `
   .empty { padding: 32px 16px; text-align: center; display: grid; gap: 14px; justify-items: center; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--secondary-text-color); }
   .legend span { display: inline-flex; align-items: center; gap: 8px; }
-  .legend svg { width: 34px; height: 10px; }
+  .legend svg { flex: none; width: 34px; height: 10px; }
 
   .canvas { border: 1px solid var(--divider-color); border-radius: 20px; padding: 20px 24px 28px; display: grid;
     gap: 22px; background: radial-gradient(circle, color-mix(in srgb, var(--line) 26%, transparent) 1px, transparent 1.2px)
@@ -224,8 +225,8 @@ const STYLE = `
   .link.reports .line { stroke-dasharray: 2 5; stroke-linecap: round; stroke: var(--report); }
   .link.reports .dot { fill: var(--report); }
   .link.good .line { stroke: var(--report); }
-  .link.sufficient .line { stroke: var(--warn); stroke-dasharray: 9 5; }
-  .link.poor .line { stroke: var(--bad); stroke-dasharray: 3 5; stroke-width: 3; }
+  .link.close .line { stroke: var(--warn); stroke-dasharray: 9 5; }
+  .link.weak .line { stroke: var(--bad); stroke-dasharray: 3 5; stroke-width: 3; }
   .link.none .line { stroke: var(--line); stroke-dasharray: 1 6; stroke-linecap: round; }
   .link { transition: opacity .15s; }
   .selecting .link { opacity: .14; }
@@ -240,8 +241,8 @@ const STYLE = `
   .signal { display: inline-flex; align-items: center; gap: 5px; justify-self: start; font-weight: 600;
     --mdc-icon-size: 17px; }
   .signal.good ha-icon { color: var(--report); }
-  .signal.sufficient ha-icon { color: var(--warn); }
-  .signal.poor ha-icon { color: var(--bad); }
+  .signal.close ha-icon { color: var(--warn); }
+  .signal.weak ha-icon { color: var(--bad); }
   .signal.none { font-weight: 400; }
   .place, .node { position: relative; min-width: 0; border: 0; background: transparent; padding: 4px; border-radius: 16px;
     transition: opacity .15s; }
@@ -615,7 +616,7 @@ class OpusLinkPlan extends HTMLElement {
     return el("div", { className: "notes" },
       offline && this._warning([t("The gateway is not answering right now. You see the last known state.")]),
       el("p", { className: "fine" }, [
-        t("How strongly the last message of each device arrived at the gateway. The value can be old. Even a sufficient one can mean that an answer is missing now and then."),
+        t("How strongly the last message of each device arrived at the gateway. The value can be old."),
         t("The lines are no radio paths: the gateway does not say whether a repeater is in between."),
       ].join(" ")));
   }
@@ -855,10 +856,11 @@ class OpusLinkPlan extends HTMLElement {
       });
       return el("section", { className: "room" }, place, el("div", { className: "leaves" }, ...leaves));
     });
-    const { good, poor } = this._gateway.signal_limits;
+    const { good, actuator, other } = this._gateway.signal_limits;
     const legend = { good: t("Good: stronger than {limit} dBm", { limit: good }),
-      sufficient: t("Sufficient: down to {limit} dBm", { limit: poor }),
-      poor: t("Poor: weaker than {limit} dBm", { limit: poor }), none: t("No value") };
+      close: t("Close to the limit: from {limit} dBm", { limit: good }),
+      weak: t("Weak: actuators from {actuator} dBm, other devices below {other} dBm. Messages can get lost.", { actuator, other }),
+      none: t("No value") };
     const present = new Set(rooms.flatMap(([, devices]) => devices.map(level)));
     this._plan = el("div", { className: "plan" }, this._lines, el("div", { className: "radio" }, gateway,
       el("div", { className: "plan inner" }, ...branches)));

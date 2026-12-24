@@ -38,6 +38,8 @@ from .const import (
     DOMAIN,
     LINKABLE_ENTITY_TYPES,
     REMAN_STATES,
+    SIGNAL_GOOD_DBM,
+    SIGNAL_POOR_DBM,
 )
 from .coordinator import (
     SIGNAL_AVAILABILITY_UPDATE,
@@ -733,7 +735,12 @@ class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
     @property
     def native_value(self) -> str | None:
         """Return good, sufficient or poor, or None without a signal strength."""
-        return self._device.signal_quality
+        dbm = self._device.dbm
+        if dbm is None:
+            return None
+        if dbm > SIGNAL_GOOD_DBM:
+            return "good"
+        return "sufficient" if dbm >= SIGNAL_POOR_DBM else "poor"
 
 
 class OpusGreenNetDeviceIdSensor(OpusGreenNetBaseSensor):

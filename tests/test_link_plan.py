@@ -302,7 +302,7 @@ async def test_missing_tables_and_their_age_are_told_apart(
 async def test_signal_strength_comes_with_its_rating_and_time(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    """The limits are those of the signal quality sensor."""
+    """An actuator has to answer and is weak earlier than one that only sends."""
     heard = "2026-12-01T09:49:13.870+0100"
     devices, _ = await _plan(
         hass,
@@ -313,21 +313,25 @@ async def test_signal_strength_comes_with_its_rating_and_time(
         ),
         device_object("0181AA05", "A5-04-01", dbm=-60, lastSeen="earlier"),
         device_object("0181AA06", "A5-04-01"),
+        device_object("0181AA07", "D2-01-01", dbm=-81),
+        device_object("0181AA08", "D2-05-02", dbm=-82),
     )
     assert [(d["dbm"], d["signal"]) for d in devices.values()] == [
         (-74, "good"),
-        (-75, "sufficient"),
-        (-85, "sufficient"),
-        (-86, "poor"),
+        (-75, "close"),
+        (-85, "close"),
+        (-86, "weak"),
         # Zero is no measurement.
         (None, None),
         (-60, "good"),
         (None, None),
+        (-81, "close"),
+        (-82, "weak"),
     ]
     assert devices["0181AA00"]["last_seen"] == "2026-12-01T09:49:13.870000+01:00"
     assert devices["0181AA05"]["last_seen"] is None
     (plan,) = async_build_plan(hass)
-    assert plan["signal_limits"] == {"good": -75, "poor": -85}
+    assert plan["signal_limits"] == {"good": -75, "actuator": -82, "other": -85}
 
 
 async def test_deleted_devices_are_marked(
@@ -376,7 +380,7 @@ async def test_a_gateway_that_is_not_loaded_or_not_reachable(
         "title": entry.title,
         "loaded": False,
         "available": False,
-        "signal_limits": {"good": -75, "poor": -85},
+        "signal_limits": {"good": -75, "actuator": -82, "other": -85},
         "devices": [],
         "links": [],
     }
