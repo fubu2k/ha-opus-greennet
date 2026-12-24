@@ -257,13 +257,19 @@ backup needs no password; you type it to open a backup or to write one back.
 
 - Home Assistant makes a key pair. The public key, which can only encrypt, is
   stored as it is. The private key is stored locked with your password. The
-  password itself is stored nowhere and is never logged. Both keys are in
+  password itself is stored nowhere and is never logged. The keys are in
   `.storage/opus_greennet.backup_key`, readable by the owner only.
+- **Every backup is signed.** Home Assistant also makes a key for signing and
+  signs each backup with it, without the password. When you set the password, it
+  confirms which signature is yours, and that confirmation is in every file. A
+  backup that is not signed with it, or that was changed, does not open and so
+  cannot be written back. An opened backup says that it is genuine.
 - Whoever gets the folder, or a full Home Assistant backup, has encrypted
   backups and a locked key, and still has to guess the password. So choose one
   that cannot be guessed and that you use nowhere else.
-- Every backup file carries both keys as well. The file and the password are
-  enough to open it, also on a fresh installation or after the gateway was deleted.
+- Every backup file carries what is needed to read and to check it, but not the
+  key for signing. The file and the password are enough to open it and to tell
+  that it is genuine, also on a fresh installation or after the gateway was deleted.
 - **Without the password nothing can be opened again.** Nobody can reset it. The
   page says so when you set it and asks you to write it down first.
 - **Change the password:** the backups in the folder that the old password opens
@@ -273,13 +279,15 @@ backup needs no password; you type it to open a backup or to write one back.
   keep the old password and stay closed without it.
 - Backups made before this, each with a password of its own, stay readable with
   that password. The page says so when you open one.
-- The password proves who may read a backup, not who made it: the public key is
-  enough to make one. Open only files that come from your own Home Assistant, and
-  read the check before you write anything back to the gateway.
+- The key for signing is not protected by the password, because backups are
+  signed without it. It is in Home Assistant's `.storage` folder and therefore in
+  a full Home Assistant backup. Whoever gets that can make backups that pass as
+  yours, but still cannot read one. The signature protects files that left Home
+  Assistant: on a NAS, in a download, in a mail.
 
 Methods, all from the Python library `cryptography`: HPKE (RFC 9180) with X25519,
-HKDF-SHA256 and AES-256-GCM for the backup; scrypt (64 MiB) and AES-256-GCM for
-the lock of the private key. Any change to a file is noticed when it is opened.
+HKDF-SHA256 and AES-256-GCM for the backup; Ed25519 for the signature; scrypt
+(64 MiB) and AES-256-GCM for the lock of the private key. Any change to a file is noticed when it is opened.
 
 Without HTTPS the password crosses the network unencrypted between browser and
 Home Assistant; the page says so. No additional ports or firewall rules are

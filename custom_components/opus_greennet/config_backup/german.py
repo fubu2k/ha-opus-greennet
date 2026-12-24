@@ -7,7 +7,7 @@ GERMAN: dict[str, str] = {
     "The file is too large.": "Die Datei ist zu groß.",
     "The password needs at least {min_password_length} characters.": "Das Passwort braucht mindestens {min_password_length} Zeichen.",
     "This is not an encrypted gateway backup.": "Das ist keine verschlüsselte Gateway-Sicherung.",
-    "Wrong password, or the file is damaged.": "Falsches Passwort, oder die Datei ist beschädigt.",
+    "Wrong password, or the backup is damaged or not genuine.": "Falsches Passwort, oder die Sicherung ist beschädigt oder nicht echt.",
     "Set a password for your gateway backups first.": "Leg zuerst ein Passwort für deine Gateway-Sicherungen fest.",
     "A password is already set. Change it instead.": "Es ist schon ein Passwort festgelegt. Ändere es stattdessen.",
     "The current password is wrong.": "Das aktuelle Passwort ist falsch.",

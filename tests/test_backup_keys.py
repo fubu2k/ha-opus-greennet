@@ -12,7 +12,11 @@ from unittest.mock import patch
 
 import pytest
 from cryptography.hazmat.primitives import hpke
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import (
+    X25519PrivateKey,
+    X25519PublicKey,
+)
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
@@ -40,6 +44,7 @@ SECRET = b'{"devices": [], "geheim": "DEADBEEF"}'
 KEY_FILE = ".storage/opus_greennet.backup_key"
 
 real_password_key = keys.password_key
+SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
 
 
 @pytest.fixture(autouse=True)
@@ -76,11 +81,11 @@ def test_the_password_is_stretched_with_the_full_cost() -> None:
 
 def test_a_backup_is_made_without_the_password_and_opened_only_with_it() -> None:
     """The file and the password are enough; nothing else is needed."""
-    key = keys.create_key(PASSWORD)
-    data = keys.seal(SECRET, key)
+    sealing = keys.create_key(PASSWORD)
+    data = keys.seal(SECRET, sealing)
     assert data.startswith(keys.MAGIC)
     assert b"DEADBEEF" not in data
-    assert keys.seal(SECRET, key) != data
+    assert keys.seal(SECRET, sealing) != data
     assert keys.unseal(data, PASSWORD) == SECRET
     assert store.decrypt(data, PASSWORD) == SECRET
     with pytest.raises(keys.WrongPasswordError):
@@ -90,35 +95,46 @@ def test_a_backup_is_made_without_the_password_and_opened_only_with_it() -> None
 
 
 def test_what_is_stored_does_not_open_a_backup() -> None:
-    """The public key only encrypts, and the private one is locked."""
-    key = keys.create_key(PASSWORD)
-    data = keys.seal(SECRET, key)
-    body = data[keys.HEADER_BYTES :]
-    suite = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
-    # The locked key is no key: neither as it is nor in any 32 bytes of it.
-    for start in range(len(key.locked) - 31):
-        guess = X25519PrivateKey.from_private_bytes(key.locked[start : start + 32])
+    """The public key only encrypts, the private one is locked, one only signs."""
+    sealing = keys.create_key(PASSWORD)
+    key = sealing.key
+    body = keys.seal(SECRET, sealing)[keys.HEADER_BYTES :]
+    # Neither the signing key nor any 32 bytes of the locked key read a backup.
+    guesses = [sealing.signing] + [
+        key.locked[start : start + 32] for start in range(len(key.locked) - 31)
+    ]
+    for guess in guesses:
+        private = X25519PrivateKey.from_private_bytes(guess)
         with pytest.raises(Exception):  # noqa: B017, PT011
-            suite.decrypt(body, guess, info=keys.MAGIC + key.public)
-    assert PASSWORD not in repr(key)
-    assert key.locked.hex() not in repr(key)
+            SUITE.decrypt(body, private, info=key.bound)
+    for text in (repr(key), repr(sealing)):
+        assert PASSWORD not in text
+        assert key.locked.hex() not in text
+        assert sealing.signing.hex() not in text
+    # The signing key is in no backup file.
+    assert sealing.signing not in keys.seal(SECRET, sealing)
 
 
 def test_the_file_is_what_the_description_says() -> None:
-    """HPKE as in RFC 9180, bound to the format and to the key pair."""
-    key = keys.create_key(PASSWORD)
-    data = keys.seal(SECRET, key)
+    """HPKE as in RFC 9180 and Ed25519, bound to the format and to the keys."""
+    sealing = keys.create_key(PASSWORD)
+    key = sealing.key
+    data = keys.seal(SECRET, sealing)
     private = keys._unlock(key, PASSWORD)
     public = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    assert data[: keys.HEADER_BYTES] == keys.MAGIC + public + key.locked
-    suite = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
+    signer = Ed25519PrivateKey.from_private_bytes(sealing.signing).public_key()
+    bound = keys.MAGIC + public + signer.public_bytes(Encoding.Raw, PublicFormat.Raw)
+    assert key.bound == bound
+    signature = data[keys.HEADER_BYTES - 64 : keys.HEADER_BYTES]
     body = data[keys.HEADER_BYTES :]
-    assert suite.decrypt(body, private, info=keys.MAGIC + public) == SECRET
+    assert data == bound + key.locked + signature + body
+    signer.verify(signature, bound + body)
+    assert SUITE.decrypt(body, private, info=bound) == SECRET
     assert len(data) == keys.MIN_BYTES + len(SECRET)
 
 
 def test_any_change_to_the_file_is_noticed() -> None:
-    """Every part is authenticated: format, both keys and the backup."""
+    """Every part is authenticated: format, keys, signature and the backup."""
     data = keys.seal(SECRET, keys.create_key(PASSWORD))
     assert keys.is_sealed(data)
     for position in range(len(keys.MAGIC), len(data)):
@@ -135,31 +151,56 @@ def test_any_change_to_the_file_is_noticed() -> None:
         store.decrypt(data[: keys.MIN_BYTES - 1], PASSWORD)
 
 
-def test_a_key_of_someone_else_does_not_fit() -> None:
-    """Neither a foreign locked key nor a foreign backup passes."""
-    mine, theirs = keys.create_key(PASSWORD), keys.create_key(PASSWORD)
-    data = keys.seal(SECRET, mine)
-    start = len(keys.MAGIC) + keys.KEY_BYTES
-    swapped = data[:start] + theirs.locked + data[keys.HEADER_BYTES :]
-    with pytest.raises(keys.WrongPasswordError):
-        keys.unseal(swapped, PASSWORD)
-    # Both keys replaced: the backup was not made for this pair.
-    foreign = keys.MAGIC + theirs.public + theirs.locked + data[keys.HEADER_BYTES :]
-    with pytest.raises(keys.WrongPasswordError):
-        keys.unseal(foreign, PASSWORD)
-    with pytest.raises(ValueError, match="another key pair"):
-        keys.with_key(data, theirs)
+def test_a_backup_made_by_someone_else_does_not_open() -> None:
+    """One file gives away the public key, but not the right to make backups."""
+    mine = keys.create_key(PASSWORD)
+    key = mine.key
+    genuine = keys.seal(SECRET, mine)
+    forged = SUITE.encrypt(
+        b'{"devices": "forged"}',
+        X25519PublicKey.from_public_bytes(key.public),
+        info=key.bound,
+    )
+    # Without a valid signature.
+    unsigned = key.bound + key.locked + bytes(64) + forged
+    # With the signature of a genuine backup.
+    borrowed = genuine[: keys.HEADER_BYTES] + forged
+    # Signed by the forger, who has to name themselves as the signer.
+    forger = Ed25519PrivateKey.generate()
+    name = forger.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    bound = keys.MAGIC + key.public + name
+    body = SUITE.encrypt(
+        b"{}", X25519PublicKey.from_public_bytes(key.public), info=bound
+    )
+    own = bound + key.locked + forger.sign(bound + body) + body
+    # With keys of the forger and a password they chose: not this password.
+    theirs = keys.create_key(OTHER_PASSWORD)
+    foreign = keys.seal(b"{}", theirs)
+    for fake in (unsigned, borrowed, own, foreign):
+        assert keys.is_sealed(fake)
+        with pytest.raises(keys.WrongPasswordError):
+            keys.unseal(fake, PASSWORD)
+    # A lock that names another signer is refused as well.
+    with pytest.raises(ValueError, match="other keys"):
+        keys.with_key(genuine, theirs.key)
+    with pytest.raises(ValueError, match="other keys"):
+        keys.with_key(
+            genuine, keys.BackupKey(key.public, theirs.key.signer, key.locked)
+        )
+    assert keys.unseal(genuine, PASSWORD) == SECRET
 
 
-def test_a_new_password_keeps_the_backup_as_it_is() -> None:
+def test_a_new_password_keeps_the_backup_and_its_signature() -> None:
     """Only the lock of the private key is replaced."""
-    key = keys.create_key(PASSWORD)
-    data = keys.seal(SECRET, key)
+    sealing = keys.create_key(PASSWORD)
+    key = sealing.key
+    data = keys.seal(SECRET, sealing)
     fresh = keys.relock(key, PASSWORD, NEW_PASSWORD)
-    assert fresh.public == key.public
+    assert (fresh.public, fresh.signer) == (key.public, key.signer)
     assert fresh.locked != key.locked
     again = keys.with_key(data, fresh)
-    assert again[keys.HEADER_BYTES :] == data[keys.HEADER_BYTES :]
+    rest = len(keys.MAGIC) + 64 + keys.LOCKED_BYTES
+    assert again[rest:] == data[rest:]
     assert keys.unseal(again, NEW_PASSWORD) == SECRET
     with pytest.raises(keys.WrongPasswordError):
         keys.unseal(again, PASSWORD)
@@ -172,13 +213,21 @@ def test_short_passwords_and_odd_keys_are_refused() -> None:
     """A password that can be guessed protects nothing."""
     with pytest.raises(keys.PasswordTooShortError):
         keys.create_key("elf-zeichen")
-    key = keys.create_key("zwoelf-zeich")
+    sealing = keys.create_key("zwoelf-zeich")
+    key = sealing.key
     with pytest.raises(keys.PasswordTooShortError):
         keys.relock(key, "zwoelf-zeich", "kurz")
-    with pytest.raises(ValueError, match="not a backup key"):
-        keys.BackupKey(key.public[:-1], key.locked)
-    with pytest.raises(ValueError, match="not a backup key"):
-        keys.BackupKey(key.public, key.locked + b"x")
+    for parts in (
+        (key.public[:-1], key.signer, key.locked),
+        (key.public, key.signer + b"x", key.locked),
+        (key.public, key.signer, key.locked + b"x"),
+    ):
+        with pytest.raises(ValueError, match="not a backup key"):
+            keys.BackupKey(*parts)
+    # A signing key that belongs to other keys would make backups nobody opens.
+    for signing in (keys.create_key(PASSWORD).signing, sealing.signing[:-1]):
+        with pytest.raises(ValueError, match="not a signing key"):
+            keys.SealingKey(key, signing)
 
 
 def _files(tmp_path: Path) -> tuple[store.BackupStore, dict[str, str]]:
@@ -216,7 +265,7 @@ def test_all_stored_backups_get_the_new_password(tmp_path: Path) -> None:
         )
         with pytest.raises(store.BackupFileError):
             store.decrypt(data, PASSWORD)
-        assert data[keys.HEADER_BYTES :] == before[name][keys.HEADER_BYTES :]
+        assert data[keys.HEADER_BYTES - 64 :] == before[name][keys.HEADER_BYTES - 64 :]
         assert files.path(ids[name]).stat().st_mode & 0o777 == 0o600
     assert files.read(ids["foreign"]) == before["foreign"]
     assert files.read(ids["own"]) == before["own"]
@@ -348,13 +397,16 @@ async def test_gateway_backups_run_without_the_password(
     # What a thief of the files or of a full Home Assistant backup gets.
     stored = _stored(hass)
     saved = json.loads(Path(hass.config.path(KEY_FILE)).read_text())["data"]
-    assert set(saved) == {"public", "locked", "created_at"}
+    assert set(saved) == {"public", "signer", "locked", "signing", "created_at"}
     assert Path(hass.config.path(KEY_FILE)).stat().st_mode & 0o777 == 0o600
     for password in (PASSWORD, NEW_PASSWORD):
         assert password not in stored
         assert password not in caplog.text
         assert password.encode() not in data
     assert saved["locked"] not in caplog.text
+    assert saved["signing"] not in caplog.text
+    assert bytes.fromhex(saved["signing"]) not in data
+    assert shown["signed"] is True
 
     # After a restart the same key is used, still without the password.
     again = BackupManager(hass)
@@ -376,6 +428,7 @@ async def test_a_password_of_its_own_still_works(
     }
     shown = await jobs.async_gateway_show(old_id, OTHER_PASSWORD)
     assert [device["name"] for device in shown["devices"]] == ["Licht"]
+    assert shown["signed"] is False
     (described,) = (await jobs.async_info())["backups"]
     assert described["encryption"] == "password"
 
@@ -407,10 +460,11 @@ async def test_the_password_can_be_changed_without_losing_a_backup(
     }
     new_key = await jobs.async_backup_key()
     # Whoever knew the old password cannot read what is backed up from now on.
-    assert new_key.public != old_key.public
-    keys.check_key(new_key, NEW_PASSWORD)
+    assert new_key.key.public != old_key.key.public
+    assert new_key.key.signer != old_key.key.signer
+    keys.check_key(new_key.key, NEW_PASSWORD)
     with pytest.raises(keys.WrongPasswordError):
-        keys.check_key(new_key, PASSWORD)
+        keys.check_key(new_key.key, PASSWORD)
 
     new_id = await _backup(jobs, entry_id)
     for backup_id in (old_id, new_id):
@@ -418,8 +472,8 @@ async def test_the_password_can_be_changed_without_losing_a_backup(
         assert [device["name"] for device in shown["devices"]] == ["Licht"]
         with pytest.raises(store.BackupFileError, match="Wrong password"):
             await jobs.async_gateway_show(backup_id, PASSWORD)
-    assert keys.key_of(jobs.store.read(old_id)).public == old_key.public
-    assert keys.key_of(jobs.store.read(new_id)).public == new_key.public
+    assert keys.key_of(jobs.store.read(old_id)).bound == old_key.key.bound
+    assert keys.key_of(jobs.store.read(new_id)).bound == new_key.key.bound
     # A copy taken before the change keeps the old password.
     assert DEVICE_KEY.encode() in store.decrypt(before, PASSWORD)
     for password in (PASSWORD, NEW_PASSWORD, OTHER_PASSWORD):
@@ -627,7 +681,33 @@ async def test_a_key_that_did_not_reach_the_disk_is_not_used(
         "changed": 1,
         "kept": 0,
     }
-    keys.check_key(await jobs.async_backup_key(), NEW_PASSWORD)
+    keys.check_key((await jobs.async_backup_key()).key, NEW_PASSWORD)
     assert await BackupManager(hass).async_backup_key() == (
         await jobs.async_backup_key()
     )
+
+
+async def test_the_page_refuses_a_backup_that_someone_else_made(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A forged file can be uploaded, but neither opened nor written back."""
+    entry_id = await _bridge(hass, gateway)
+    jobs = BackupManager(hass)
+    await jobs.async_key_set(PASSWORD)
+    genuine = jobs.store.read(await _backup(jobs, entry_id))
+    key = keys.key_of(genuine)
+    content = json.dumps({"devices": [{"deviceId": DEVICE, "friendlyId": "Fake"}]})
+    body = SUITE.encrypt(
+        content.encode(), X25519PublicKey.from_public_bytes(key.public), info=key.bound
+    )
+    forged = genuine[: keys.HEADER_BYTES] + body
+    backup_id = await jobs.async_import(
+        forged, "opus-gateway-20261224-090000-abcd.ogwp"
+    )
+    with pytest.raises(store.BackupFileError, match="not genuine"):
+        await jobs.async_gateway_show(backup_id, PASSWORD)
+    jobs.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])
+    job = await _finish(jobs)
+    assert (job["state"], job["result"]) == ("failed", None)
+    assert "not genuine" in job["error"]
+    assert not [r for r in gateway.requests if r[0] != "GET"]

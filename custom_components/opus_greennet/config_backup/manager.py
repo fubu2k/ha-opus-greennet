@@ -38,7 +38,7 @@ from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine, keys
 from .client import InternalClient
 from .errors import async_error_text, left_unanswered, no_answer
-from .keys import MIN_PASSWORD_LENGTH, BackupKey, KeyStore
+from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
 from .saved_device import (
     SavedDevice,
@@ -596,8 +596,8 @@ class BackupManager:
 
     # -- the password for gateway backups --------------------------------------
 
-    async def async_backup_key(self) -> BackupKey:
-        """Return the key that new gateway backups are encrypted for."""
+    async def async_backup_key(self) -> SealingKey:
+        """Return what new gateway backups are encrypted for and signed with."""
         if (key := await self.keys.async_get()) is None:
             raise JobError(tr("Set a password for your gateway backups first."))
         return key
@@ -637,9 +637,9 @@ class BackupManager:
         self._raise_if_busy()
         self._rekeying = True
         try:
-            key = await self.async_backup_key()
+            key = (await self.async_backup_key()).key
 
-            def work() -> tuple[BackupKey, int, int]:
+            def work() -> tuple[SealingKey, int, int]:
                 try:
                     keys.check_key(key, current)
                 except keys.WrongPasswordError as err:
@@ -668,7 +668,7 @@ class BackupManager:
     def async_gateway_create(
         self,
         entry_id: str,
-        password: str | BackupKey,
+        password: str | SealingKey,
         *,
         radio: bool,
     ) -> str:
@@ -1036,12 +1036,13 @@ class BackupManager:
         Device keys stay out: only a fixed set of fields leaves this method.
         """
 
-        def read() -> tuple[dict[str, Any], str | None]:
-            backup = parse_gateway_backup(self.store.read(backup_id), password)
-            return backup, source_eurid(backup)
+        def read() -> tuple[dict[str, Any], str | None, bool]:
+            data = self.store.read(backup_id)
+            backup = parse_gateway_backup(data, password)
+            return backup, source_eurid(backup), keys.is_sealed(data)
 
         # First the password: a gateway that is off takes a while to find out.
-        backup, eurid = await self.async_executor(read)
+        backup, eurid, signed = await self.async_executor(read)
         source = self._entry_of(eurid)
         asked = entry_id or source
         present = {asked: await self._async_present(asked)} if asked else {}
@@ -1092,6 +1093,8 @@ class BackupManager:
                 "source": source,
                 "firmware": gateway_engine.firmware(backup),
                 "partial": bool(backup.get("interrupted")),
+                # It opened, so its signature is the one the password confirmed.
+                "signed": signed,
             }
 
         try:

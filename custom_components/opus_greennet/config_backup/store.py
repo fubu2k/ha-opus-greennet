@@ -140,7 +140,9 @@ def decrypt(data: bytes, password: str) -> bytes:
         key = password_key(password, header[len(MAGIC) :])
         return AESGCM(key).decrypt(nonce, data[body:], header)
     except (InvalidTag, keys.WrongPasswordError) as err:
-        raise BackupFileError(tr("Wrong password, or the file is damaged.")) from err
+        raise BackupFileError(
+            tr("Wrong password, or the backup is damaged or not genuine.")
+        ) from err
 
 
 def parse_ha_backup(data: bytes) -> dict[str, Any]:

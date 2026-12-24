@@ -89,6 +89,7 @@ const GERMAN = {
   "Without this password no backup can be opened again. Nobody can reset it, and it is not stored anywhere. Write it down or keep it in a password manager.":
     "Ohne dieses Passwort lässt sich keine Sicherung mehr öffnen. Niemand kann es zurücksetzen, und es wird nirgends gespeichert. Schreib es auf oder leg es in einen Passwortmanager.",
   "Forgot the password?": "Passwort vergessen?",
+  "Genuine: signed by your Home Assistant and unchanged.": "Echt: von deinem Home Assistant unterschrieben und unverändert.",
   "This backup has a password of its own: the one you typed when you made it.":
     "Diese Sicherung hat ein eigenes Passwort: das, das du beim Sichern eingegeben hast.",
   "Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.":
@@ -1470,6 +1471,7 @@ class OpusBackupPanel extends HTMLElement {
           { disabled: this._busy, name: "mdi:refresh" }))),
       this._openDevices(missing),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
+        this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         !this._target && !this._comparing && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
           this._loaded.length > 0 && el("p", {}, t("To compare with another gateway and write back to it, choose it below."))),
