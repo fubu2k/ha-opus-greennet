@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -2499,6 +2500,36 @@ async def test_a_blind_that_is_not_in_the_backup_keeps_its_travel_time() -> None
         home.sent.clear()
         await _set_times(home, saved)
         assert not home.sent_to(f"POST {path}") and len(home.times) == 2
+
+
+async def test_an_undo_only_touches_the_times_that_were_changed() -> None:
+    """Also at a gateway with another ID; a file can hold anything."""
+    home = _Home()
+    home.times = {"0000AA01": {"0": 3, "1": 4}, "0000AA02": {"0": 9}}
+    before = {"0000AA01": {"0": None, "1": 5}, "0000AA02": 1, "0000AA03": {"0": None}}
+    await _set_times(home, {"travel_times_before": before})
+    assert home.times == {"0000AA01": {"1": 5}, "0000AA02": {"0": 9}}
+    for nothing in ({}, None):
+        await _set_times(home, {"travel_times_before": nothing})
+        assert home.times == {"0000AA01": {"1": 5}, "0000AA02": {"0": 9}}
+
+
+async def test_gateways_are_loaded_again_if_the_restore_stops_halfway() -> None:
+    """The next run finds the times in place and would not do it any more."""
+    restorer = _restorer(_Home(), {})
+    loaded = AsyncMock()
+    with (
+        patch.multiple(
+            restorer,
+            refresh=AsyncMock(side_effect=[None, HAError("timeout")]),
+            restore_structure=AsyncMock(),
+            restore_integration=AsyncMock(),
+            load_gateways=loaded,
+        ),
+        pytest.raises(HAError),
+    ):
+        await restorer.run()
+    loaded.assert_awaited_once()
 
 
 async def test_travel_times_that_cannot_be_set_are_named() -> None:

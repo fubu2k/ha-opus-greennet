@@ -562,12 +562,14 @@ async def test_an_undo_keeps_travel_times_that_were_set_later(home: _Home) -> No
     new, later = "0000AA07", "0000AA08"
     store({DEVICE: {"0": 21.5}, new: {"0": 5}})
     backup_id = await home.backup()
-    store({DEVICE: {"0": 30}})
+    # The second channel is not in the backup, so it stays as it is.
+    store({DEVICE: {"0": 30, "1": 40}})
     undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
-    assert times() == {DEVICE: {"0": 21.5}, new: {"0": 5}}
-    store({**times(), later: {"0": 7}})
+    assert times() == {DEVICE: {"0": 21.5, "1": 40}, new: {"0": 5}}
+    store({DEVICE: {"0": 21.5, "1": 41}, new: {"0": 5, "1": 6}, later: {"0": 7}})
     await home.restore(undo_id, overwrite=True)
-    assert times() == {DEVICE: {"0": 30}, later: {"0": 7}}
+    assert times() == {DEVICE: {"0": 30, "1": 41}, new: {"1": 6}, later: {"0": 7}}
+    store({DEVICE: {"0": 30}})
 
     undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
     await home.swap_gateway()
@@ -755,7 +757,15 @@ def test_only_what_is_named_comes_back() -> None:
 def test_places_are_found_where_the_engine_looks_for_them() -> None:
     """Also in the inputs of a blueprint and in the settings of a dashboard."""
     items = [
-        {"config": {"use_blueprint": {"path": "x", "input": {"room": ["kitchen"]}}}},
+        {
+            "config": {
+                "use_blueprint": {
+                    "path": "x",
+                    "input": {"room": ["kitchen"], "wait": 120, "on": True, "no": None},
+                }
+            }
+        },
+        {"labels": True, "area_id": 1.5},
         {"config": {"actions": [{"data": {"cleaning_area_id": "bath"}}]}},
         {
             "config": {
@@ -772,7 +782,7 @@ def test_places_are_found_where_the_engine_looks_for_them() -> None:
     assert found["labels"] == {"x", "kitchen", "mine"}
 
 
-def test_an_answer_that_failed_once_is_no_change() -> None:
+def test_an_answer_that_failed_once_is_told_from_a_change() -> None:
     """Options and address of an entry are asked from it, which can fail."""
     before = _two_gateways()
     before["gateways"][0] |= {"host": "gateway.example", "port": 8080, "options": {}}
@@ -782,7 +792,17 @@ def test_an_answer_that_failed_once_is_no_change() -> None:
     after["gateways"][0]["options"] = {"error": "HTTP 500"}
     after["entry_helpers"] = [{**helper, "options": {"error": "HTTP 500"}}]
     state = undo_home.mark(before, "x")
-    assert not undo_home.narrow(state, after)["safety"]["changed"]
+    assert undo_home.unanswered(state, after) == ["Opus GreenNet (aaaa)", "All"]
+    # What is stored was read without the form, so it tells.
+    before["entry_helpers"][0]["options"]["stored"] = {"all": True}
+    after["gateways"][0]["options"] = {}
+    for stored, changed in ((True, []), (False, ["entry_helpers h"])):
+        after["entry_helpers"][0]["options"] = {
+            "error": "HTTP 500",
+            "stored": {"all": stored},
+        }
+        assert not undo_home.unanswered(state, after)
+        assert undo_home.narrow(state, after)["safety"]["changed"] == changed
     after["entry_helpers"][0]["options"] = {"values": {"all": False}}
     after["gateways"][0] |= {"host": "other.example", "port": 8080}
     changed = undo_home.narrow(state, after)["safety"]["changed"]
@@ -790,7 +810,6 @@ def test_an_answer_that_failed_once_is_no_change() -> None:
     # One that is gone is a change in any case.
     assert undo_home.narrow(state, _two_gateways())["safety"]["changed"] == [
         "entry_helpers h",
-        "gateways a",
     ]
 
 
@@ -854,6 +873,12 @@ async def test_an_incomplete_look_afterwards_keeps_the_whole_state(home: _Home) 
         return await real(client, failed)
 
     with patch.object(manager, "_async_home", read):
+        undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    assert undo_home.is_whole(json.loads(manager.store.read(undo_id)))
+
+    # The same if an entry does not tell its options any more.
+    await _automation(home, "1", "Newer")
+    with patch.object(undo_home, "unanswered", return_value=["All"]):
         undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
     assert undo_home.is_whole(json.loads(manager.store.read(undo_id)))
 
