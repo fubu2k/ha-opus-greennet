@@ -44,6 +44,8 @@ from .api import (
     OpusGatewayClient,
     OpusPermissionError,
 )
+from .bridge_page import async_setup_bridge_page
+from .config_backup import async_setup_backup_page
 from .config_flow import entry_title, former_entry_title
 from .const import (
     CONF_CERTIFICATE_FINGERPRINT,
@@ -83,6 +85,7 @@ from .entity import (
 from .link_plan import async_setup_link_plan
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
+from .system_check import async_setup_system_check
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
@@ -175,13 +178,17 @@ type OpusGreenNetConfigEntry = ConfigEntry[OpusGreenNetRuntimeData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up integration-wide service actions and the link plan page."""
+    """Set up integration-wide service actions and the page in the sidebar."""
     _register_services(hass)
+    # The tabs appear in this order.
+    await async_setup_backup_page(hass)
+    await async_setup_system_check(hass)
     try:
         await async_setup_link_plan(hass)
     except Exception:
-        # The gateways matter more than a page that only shows something.
-        _LOGGER.exception("The link plan page could not be set up")
+        # The gateways matter more than a tab that only shows something.
+        _LOGGER.exception("The link plan could not be set up")
+    await async_setup_bridge_page(hass)
     return True
 
 

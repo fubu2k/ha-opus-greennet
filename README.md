@@ -42,9 +42,15 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
-- **[Link plan](docs/link-plan.md)**: a page that shows which wall switch or
-  sensor directly controls which actuator, and how well the gateway receives
-  each device. Read only, without radio traffic.
+- **Backup of the gateway.** An encrypted copy of names, rooms, settings and
+  links of every device, to look them up after a deleted device was learned in
+  again; see [Backup page](docs/backup-page.md).
+- **System check.** A tab of the page in the sidebar shows for every device whether all is
+  right, something stands out or there is a problem, and what to do about it;
+  see [System check](docs/system-check.md).
+- **Link plan.** Another tab shows which wall switch or sensor directly controls
+  which actuator, and how well the gateway receives each device. Read only,
+  without radio traffic; see [Link plan](docs/link-plan.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -363,7 +369,8 @@ Removing a device in Home Assistant is local. With write access enabled,
 a separate [Repair](docs/devices.md#removing-or-replacing-a-device) offers
 permanent deletion on the gateway. **Deleting a host also deletes its
 associated devices without a further warning from the gateway.** Leave
-the checkbox unchecked and close the dialog to keep them.
+the checkbox unchecked and close the dialog to keep them. Save the gateway with
+the [backup page](docs/backup-page.md) before you delete anything there.
 
 ## Documentation
 
@@ -373,9 +380,11 @@ Looking for an automation you can import? Browse the
 | Page | Contents |
 |------|----------|
 | [Devices](docs/devices.md) | Behaviour per device type, removing devices, actions |
-| [Link plan](docs/link-plan.md) | Page with the direct links between wall switches, sensors and actuators |
 | [Examples and use cases](docs/examples.md) | Automations, actions and typical uses |
 | [How it works](docs/how-it-works.md) | Updates, availability, commands, all known limitations, REST API |
+| [Backup page](docs/backup-page.md) | Saving the gateway, what has to be learned in or set by hand |
+| [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
+| [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |

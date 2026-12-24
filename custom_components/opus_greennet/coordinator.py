@@ -744,6 +744,16 @@ class OpusGreenNetCoordinator:
         """Return whether the gateway answers and its event stream is open."""
         return not self._unloaded and self._gateway_available
 
+    @property
+    def outages(self) -> int:
+        """Return how often the gateway has become unavailable."""
+        return self._outage_generation
+
+    @property
+    def unloaded(self) -> bool:
+        """Return whether the entry was unloaded; a reload makes a new coordinator."""
+        return self._unloaded
+
     async def async_setup(self) -> None:
         """Read identity and uptime, then take the devices from the stream.
 
@@ -1311,15 +1321,27 @@ class OpusGreenNetCoordinator:
         """Refresh metadata and discover newly paired devices."""
         if not self.available:
             return
-        requested_at = monotonic()
         try:
-            document = await self.client.async_get("/devices")
+            await self.async_read_device_list()
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS device list: %s", err)
-            return
-        self._apply_device_list(
-            document, authoritative=False, requested_at=requested_at
-        )
+
+    async def async_read_device_list(self, *, discover: bool = True) -> JsonObject:
+        """Read the gateway's device list, apply its metadata and return it.
+
+        The gateway answers from its own memory, without radio traffic. Without
+        ``discover`` only devices that are already known are updated.
+        """
+        requested_at = monotonic()
+        document = await self.client.async_get("/devices")
+        if not self._unloaded:
+            self._apply_device_list(
+                document,
+                authoritative=False,
+                requested_at=requested_at,
+                discover=discover,
+            )
+        return document
 
     # ──────────────────────────────────────────────────────────────────────
     # Devices
@@ -1332,18 +1354,20 @@ class OpusGreenNetCoordinator:
         *,
         authoritative: bool,
         requested_at: float | None = None,
+        discover: bool = True,
     ) -> None:
         """Apply a complete device list.
 
         ``authoritative`` lists (the start of every stream) carry the current
         state. A periodic refresh only updates metadata, because the stream
         may already have delivered newer state; ``requested_at`` is when that
-        refresh was requested (finding B-5).
+        refresh was requested (finding B-5). Without ``discover`` devices that are
+        not known yet are left out.
         """
         devices = object_items(document.get("devices"))
         for entry in devices:
             data = as_object(entry.get("device", entry))
-            if data is not None:
+            if data is not None and (discover or data.get("deviceId") in self.devices):
                 self._apply_device_object(
                     data, authoritative=authoritative, requested_at=requested_at
                 )
@@ -1472,6 +1496,11 @@ class OpusGreenNetCoordinator:
             )
         else:
             self._dispatch_state(device)
+
+    @property
+    def deleted_device_ids(self) -> frozenset[str]:
+        """Return the devices the gateway deleted or did not list at the start."""
+        return frozenset(self._deleted_devices)
 
     def device_deleted_on_gateway(self, device_id: str) -> bool:
         """Return whether the gateway reported this device as deleted."""
@@ -3621,6 +3650,20 @@ class OpusGreenNetCoordinator:
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=priority,
             kind="repeater_state_read",
+        )
+
+    async def async_get_device_calendar(self, device_id: str) -> JsonObject:
+        """Read the calendar of a heating zone (``GET .../calendar``).
+
+        Whether the gateway asks the device for it is not documented, so it
+        waits for its turn like a radio request.
+        """
+        path = OpusGatewayClient.device_path(device_id, "calendar")
+        return await self._async_radio_request(
+            device_id,
+            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
+            priority=PRIORITY_QUERY,
+            kind="calendar_read",
         )
 
     async def _async_set_repeater_state(

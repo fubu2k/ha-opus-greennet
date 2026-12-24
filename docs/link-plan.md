@@ -1,8 +1,8 @@
 # Link plan
 
 Wall switches and sensors can control an actuator directly, without the gateway
-and without Home Assistant. The page **OPUS links** in the sidebar shows these
-links. It is for administrators and appears as long as a gateway is set up.
+and without Home Assistant. The tab **Links** of the **Opus GreenNet Bridge** page
+in the sidebar shows these links. It is for administrators.
 
 - **Plan:** a tree from left to right: room, wall switch or sensor, rocker and
   the actuators it controls. An actuator with several wall switches appears at
@@ -46,8 +46,8 @@ and *Weak*, where messages can get lost. A switch, dimmer or blind is weak from
 
 Switches, dimmers and blinds have the stricter limit because they also have to
 answer the gateway. On one installation every failed radio read came from those
-with an average of -82 dBm or weaker. The *Signal quality* sensor uses -85 dBm for all devices, so it
-can still say *Sufficient* where this page says *Weak*.
+with an average of -82 dBm or weaker. The *Signal quality* sensor uses -85 dBm for
+all devices, so it can still say *Sufficient* where this page says *Weak*.
 
 The value belongs to the last message the gateway received from the device; next
 to it stands how long ago that was. The lines are no radio paths: the gateway does
@@ -59,9 +59,10 @@ A dashed frame and line mark a link to a device the gateway does not list. It ma
 have been deleted, or it was never added to this gateway. If Home Assistant still
 knows the device, its name is shown and it is marked as deleted.
 
-The address of an unknown wall switch or sensor is shown in full. Any other
-unknown address is shortened to its last four characters, because it may be
-another gateway, whose address is its factory password.
+Unknown addresses are shortened to their last four characters, because one may be
+that of another gateway, whose address is its factory password. Tap an unknown wall
+switch or sensor to see its full address in the details. Any other unknown address
+stays shortened there too.
 
 The page only shows links. Change them with the OPUS app or the configuration
 tool.

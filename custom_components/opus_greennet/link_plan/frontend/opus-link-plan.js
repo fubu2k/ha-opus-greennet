@@ -11,12 +11,13 @@ const SVG = "http://www.w3.org/2000/svg";
 // After a restart Home Assistant answers before this integration is ready.
 const RETRY_MS = 3000;
 const RETRIES = 40;
+const TITLE = "Opus GreenNet Bridge";
 const NO_ROOM = "none";
 const UNKNOWN_ROOM = "unknown";
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
-  "OPUS links": "OPUS Verknüpfungen",
+  "Menu": "Menü",
   "Refresh": "Aktualisieren",
   "Loading …": "Wird geladen …",
   "The links could not be loaded.": "Die Verknüpfungen ließen sich nicht laden.",
@@ -177,6 +178,8 @@ const STYLE = `
     outline: 3px solid var(--strong); outline-offset: 2px; }
   .icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0;
     border-radius: 50%; background: transparent; --mdc-icon-size: 24px; }
+  /* Next to the sidebar there is no need for a menu button. */
+  @media (min-width: 871px) { .spare { display: none; } }
   .btn { min-height: 44px; padding: 0 18px; border-radius: 22px; font-weight: 500;
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
   .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -420,7 +423,11 @@ function ago(value) {
 const compare = (a, b) => a.localeCompare(b, language, { numeric: true, sensitivity: "base" });
 const fold = (text) => text.toLocaleLowerCase(language);
 
-const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.id}`;
+/**
+ * An unknown address could be that of a gateway, which is its password. So only
+ * the details show it in full, not the plan and pictures of it.
+ */
+const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.state === "unknown" ? `…${device.id.slice(-4)}` : device.id}`;
 const isOdd = (device) => device.state !== "known";
 const lacksLinks = (device) => device.actuator && device.state === "known" && !device.tables_known;
 /** Heating zones often have no table, so a missing one is no problem there. */
@@ -514,6 +521,7 @@ class OpusLinkPlan extends HTMLElement {
     this.addEventListener("keydown", this._onKey);
     this._clock = setInterval(() => this._age(), 60000);
     this._age();
+    if (this._plan) this._resize.observe(this._plan);
     this._connect();
   }
 
@@ -544,7 +552,7 @@ class OpusLinkPlan extends HTMLElement {
   _retry() {
     if (this._tries >= RETRIES) return false;
     this._tries++;
-    this._waiting = setTimeout(() => this._load(), RETRY_MS);
+    this._waiting = setTimeout(() => this._load(true), RETRY_MS);
     return true;
   }
 
@@ -554,24 +562,31 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   /** Ask Home Assistant for what it already knows; the gateway is not asked. */
-  async _load() {
+  async _load(waiting = false) {
     clearTimeout(this._waiting);
     const request = ++this._request;
     try {
       const { gateways } = await this._hass.callWS({ type: COMMAND });
       if (request !== this._request) return;
-      const same = !this._failed && JSON.stringify(gateways) === JSON.stringify(this._gateways);
-      this._gateways = gateways;
-      this._failed = false;
+      // While waiting for a gateway the others stay as they are: something is
+      // heard all the time, and drawing again would close what is open.
+      const state = (list) => JSON.stringify(waiting ? list?.map(({ entry_id, loaded }) => [entry_id, loaded]) : list);
+      const same = !this._failed && state(gateways) === state(this._gateways);
       if (gateways.some((gateway) => !gateway.loaded)) this._retry();
       if (same) { this._age(); return; }
+      const link = this._selected && typeof this._selected === "object" && JSON.stringify(this._selected);
+      if (link) {
+        this._selected = gateways.flatMap((gateway) => (gateway.entry_id === this._entry ? gateway.links : []))
+          .find((item) => JSON.stringify(item) === link) || null;
+      }
+      this._gateways = gateways;
+      this._failed = false;
     } catch (error) {
       if (request !== this._request) return;
       // Meanwhile a plan that is already shown stays.
       if (error?.code === "unknown_command" && this._retry()) return;
       this._failed = true;
     }
-    if (this._selected && typeof this._selected === "object") this._selected = null;
     this._render();
   }
 
@@ -579,8 +594,13 @@ class OpusLinkPlan extends HTMLElement {
     this._menu = el("ha-menu-button");
     this._menu.hass = this._hass;
     this._menu.narrow = this._narrow;
-    this._bar = el("div", { className: "bar" }, this._menu,
-      el("div", { className: "title" }, t("OPUS links")),
+    // Home Assistant loads its button only with some of its own pages.
+    const spare = el("button", { className: "icon spare", type: "button", title: t("Menu"), "aria-label": t("Menu"),
+      onclick: () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })) }, icon("mdi:menu"));
+    spare.hidden = Boolean(customElements.get("ha-menu-button"));
+    customElements.whenDefined("ha-menu-button").then(() => { spare.hidden = true; });
+    this._bar = el("div", { className: "bar" }, this._menu, spare,
+      el("div", { className: "title" }, TITLE),
       el("button", { className: "icon", type: "button", title: t("Refresh"), "aria-label": t("Refresh"),
         onclick: () => this._reload() }, icon("mdi:refresh")));
     // Reused, so rendering does not lose what is being typed.
@@ -588,7 +608,9 @@ class OpusLinkPlan extends HTMLElement {
       placeholder: t("Search"), title: t("Search for a device or room"), "aria-label": t("Search for a device or room"),
       oninput: () => { this._query = this._search.value; this._selected = null; this._renderContent(); } });
     this._main = el("main");
-    this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar, this._main);
+    this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar,
+      // The frame of the page puts its tabs here.
+      el("slot", { name: "tabs" }), this._main);
   }
 
   /** Index the data of the chosen gateway. */

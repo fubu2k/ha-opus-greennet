@@ -16,9 +16,7 @@ import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
 from homeassistant.components.frontend import (
-    DATA_PANELS,
     async_panel_exists,
-    async_register_built_in_panel,
 )
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -31,13 +29,12 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet import link_plan
+from custom_components.opus_greennet.bridge_page import DATA_TABS, PANEL_URL_PATH
 from custom_components.opus_greennet.const import CONF_EAG_ID, DOMAIN
 from custom_components.opus_greennet.link_plan import (
     COMMAND,
     DATA_READY,
     PANEL_FILE,
-    PANEL_URL_PATH,
-    STATIC_URL,
     async_setup_link_plan,
 )
 from custom_components.opus_greennet.link_plan.plan import ROLES, async_build_plan
@@ -454,30 +451,13 @@ async def test_only_administrators_see_the_plan_and_nothing_is_sent(
     assert {path for _, path, _ in gateway.requests} <= {"/system/uptime"}
 
 
-@pytest.mark.parametrize(
-    ("language", "title"), [("de", "OPUS Verknüpfungen"), ("en", "OPUS links")]
-)
-async def test_the_page_comes_and_goes_with_the_gateway(
-    hass: HomeAssistant,
-    gateway: FakeGateway,
-    admin: User,
-    language: str,
-    title: str,
+async def test_a_second_setup_adds_nothing(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
 ) -> None:
-    hass.config.language = language
-    entry = await setup_bridge(hass, gateway)
-    panel = hass.data[DATA_PANELS][PANEL_URL_PATH]
-    assert panel.require_admin
-    assert panel.sidebar_title == title
-    module = panel.config["_panel_custom"]["module_url"]
-    assert re.fullmatch(re.escape(STATIC_URL) + r"\?v=[0-9a-f]{12}", module)
-    # A second setup and a reload add nothing.
+    await setup_bridge(hass, gateway)
+    tabs = list(hass.data[DATA_TABS])
     await async_setup_link_plan(hass)
-    await hass.config_entries.async_reload(entry.entry_id)
-    assert async_panel_exists(hass, PANEL_URL_PATH)
-    await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
-    assert not async_panel_exists(hass, PANEL_URL_PATH)
+    assert hass.data[DATA_TABS] == tabs
 
 
 async def test_a_broken_page_does_not_stop_the_gateways(
@@ -491,23 +471,9 @@ async def test_a_broken_page_does_not_stop_the_gateways(
     monkeypatch.setattr(link_plan, "PANEL_FILE", tmp_path / "missing.js")
     entry = await setup_bridge(hass, gateway)
     assert entry.state is ConfigEntryState.LOADED
-    assert "The link plan page could not be set up" in caplog.text
-
-
-async def test_a_dashboard_at_the_same_address_is_left_alone(
-    hass: HomeAssistant,
-    gateway: FakeGateway,
-    admin: User,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    async_register_built_in_panel(
-        hass, "lovelace", sidebar_title="Mine", frontend_url_path=PANEL_URL_PATH
-    )
-    entry = await setup_bridge(hass, gateway)
-    assert hass.data[DATA_PANELS][PANEL_URL_PATH].sidebar_title == "Mine"
-    assert "The link plan page is not shown" in caplog.text
-    await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
+    assert "The link plan could not be set up" in caplog.text
+    # The other tabs are there.
+    assert [tab.path for tab in hass.data[DATA_TABS]] == ["backup", "system-check"]
     assert async_panel_exists(hass, PANEL_URL_PATH)
 
 
