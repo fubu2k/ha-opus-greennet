@@ -15,6 +15,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet.config_backup import replace, replace_home, undo
@@ -863,3 +864,68 @@ async def test_old_and_new_were_linked_with_each_other(setup: Setup) -> None:
     await setup.write()
     inbound = setup.device(LAMP)["linkTables"]["inbound"]
     assert not any(link["deviceId"] == LAMP for link in inbound)
+
+
+async def test_an_undo_with_the_old_device_still_there(setup: Setup) -> None:
+    """Trying it out with two working actuators ends where it began."""
+    setup.gateway.devices.append(_blind(OLD, "Rollo Süd", 25.5, [LINK]))
+    await setup.hass.config_entries.async_reload(setup.entry.entry_id)
+    await setup.hass.async_block_till_done()
+    before = json.loads(json.dumps(setup.gateway.devices))
+    entry = setup.registry.entities["cover.bad"]
+    fresh = setup.registry.async_get_entity_id(
+        "cover", DOMAIN, f"{setup.gateway.eurid}_{NEW}"
+    )
+    assert fresh is not None
+    # What the user has set for the replacement itself comes back as well.
+    area = ar.async_get(setup.hass).async_create("Keller")
+    await lr.async_load(setup.hass)
+    label = lr.async_get(setup.hass).async_create("Test")
+    setup.registry.async_update_entity(fresh, name="Meins", area_id=area.id)
+    own = setup.registry.entities[fresh].device_id
+    assert own is not None
+    dr.async_get(setup.hass).async_update_device(
+        own, area_id=area.id, name_by_user="Mein Gerät", labels={label.label_id}
+    )
+    await setup.check()
+    undo_id = (await setup.write())["undo_id"]
+    # The old one is found again and gets entities of its own.
+    second = await wait_for_entity(setup.hass, "cover", f"{setup.gateway.eurid}_{OLD}")
+    assert second != "cover.bad"
+    plan = await setup.undo(undo_id)
+    assert second in plan["home"]["dropped"]
+    back = await setup.write()
+    assert back["home"]["moved"] and not any(d["errors"] for d in back["devices"])
+    await wait_for_entity(setup.hass, "cover", f"{setup.gateway.eurid}_{NEW}")
+    now = setup.registry.entities["cover.bad"]
+    assert (now.id, now.unique_id, now.device_id) == (
+        entry.id,
+        entry.unique_id,
+        entry.device_id,
+    )
+    assert fresh in setup.registry.entities and second not in setup.registry.entities
+    after = json.loads(json.dumps(setup.gateway.devices))
+    for device in (*before, *after):
+        device["linkTables"]["inbound"].sort(key=str)
+    assert after == before
+    again = setup.registry.entities[fresh]
+    assert (again.name, again.area_id) == ("Meins", area.id)
+    device = dr.async_get(setup.hass).async_get(again.device_id or "")
+    assert device is not None
+    assert (device.area_id, device.name_by_user) == (area.id, "Mein Gerät")
+    assert device.labels == {label.label_id}
+
+
+async def test_a_damaged_place_is_left_out(setup: Setup) -> None:
+    """Only an area and labels that still exist are set again."""
+    await lr.async_load(setup.hass)
+    before = len(dr.async_get(setup.hass).devices)
+    for place in (None, {"area": "gone", "name": 5, "labels": ["gone"]}):
+        setup.registry.async_update_entity_options(
+            "cover.bad", DOMAIN, {replace_home.MARK: {"place": place}}
+        )
+        entity = setup.registry.entities["cover.bad"]
+        replace_home._place_again(
+            setup.hass, setup.entry, "0511A0FF", {("cover", ""): entity}
+        )
+    assert len(dr.async_get(setup.hass).devices) == before

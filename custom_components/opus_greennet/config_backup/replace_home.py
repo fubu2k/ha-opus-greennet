@@ -25,9 +25,11 @@ from homeassistant.components.script import scripts_with_device, scripts_with_en
 from homeassistant.config_entries import ConfigEntry, OperationNotAllowed
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import label_registry as lr
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import ISSUE_DEVICE_DELETED
@@ -312,6 +314,42 @@ def _renamed(value: Any, old: str, new: str) -> Any:
 
 
 @callback
+def _place_again(
+    hass: HomeAssistant, entry: ConfigEntry, device_id: str, theirs: _Entries
+) -> None:
+    """Give a former replacement its area, name and labels back.
+
+    ``theirs`` are the entities it had taken over, as they were before the undo.
+    """
+    place: Mapping[str, Any] = {}
+    for item in theirs.values():
+        options: Mapping[str, Any] = item.options.get(DOMAIN) or {}
+        mark = options.get(MARK)
+        if isinstance(mark, Mapping) and isinstance(mark.get("place"), Mapping):
+            place = mark["place"]
+    area, name, labels = (place.get(key) for key in ("area", "name", "labels"))
+    if not isinstance(area, str) or ar.async_get(hass).async_get_area(area) is None:
+        area = None
+    if not isinstance(name, str):
+        name = None
+    known = lr.async_get(hass)
+    kept = (
+        {i for i in labels if known.async_get_label(str(i))}
+        if isinstance(labels, list)
+        else set()
+    )
+    if not (area or name or kept):
+        return
+    devices = dr.async_get(hass)
+    # The integration finds it by its identifier once the gateway is loaded.
+    device = devices.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{entry.data[CONF_EAG_ID]}_{device_id}")},
+    )
+    devices.async_update_device(device.id, area_id=area, name_by_user=name, labels=kept)
+
+
+@callback
 def _check(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
     """Raise ValueError if an ID the entities are to get belongs to another one."""
     entities = er.async_get(hass)
@@ -356,7 +394,15 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
         else:
             # Only the replacement has it: it stays, at the device that stays.
             entities.async_update_entity(item.entity_id, device_id=device.id)
+    # Area, name and labels the user gave the device that goes. Home Assistant
+    # forgets them as soon as its identifier belongs to the other one.
+    place: dict[str, Any] = {}
     if target := _device(hass, entry, plan.new):
+        place = {
+            "area": target[0].area_id,
+            "name": target[0].name_by_user,
+            "labels": sorted(target[0].labels),
+        }
         devices.async_remove_device(target[0].id)
     devices.async_update_device(
         device.id,
@@ -372,8 +418,10 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
         # replacement; undone once more, it is one again.
         was = _mark(item)
         back = plan.undo and not (was and was[2])
-        mark = {"device": plan.old, "suffix": before, "back": back}
+        mark = {"device": plan.old, "suffix": before, "back": back, "place": place}
         entities.async_update_entity_options(item.entity_id, DOMAIN, {MARK: mark})
+    if plan.undo:
+        _place_again(hass, entry, plan.old, theirs)
     options = _renamed(dict(entry.options), plan.old, plan.new)
     if options != dict(entry.options):
         hass.config_entries.async_update_entry(entry, options=options)
