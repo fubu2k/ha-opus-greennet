@@ -1,0 +1,335 @@
+"""Who switched an output last, worked out from the order of telegrams."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import pytest
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import restore_state
+
+from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.last_change import (
+    ChangeSource,
+    ChangeTracker,
+    LastChange,
+    restored_change,
+    stored_change,
+)
+from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
+from tests.ha_helpers import (
+    seed_restored_states,
+    setup_bridge,
+    wait_for_entity,
+    wait_until,
+)
+
+NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
+DEVICE = "0581AA01"
+BUTTON = ChangeSource.DEVICE_BUTTON
+HOME = ChangeSource.HOME_ASSISTANT
+OTHER = ChangeSource.OTHER_CONTROLLER
+WALL = ChangeSource.WIRELESS_OR_TIMER
+UNKNOWN = ChangeSource.UNKNOWN
+
+
+def _state(value: object, key: str = "switch", channel: int = 0) -> list[dict]:
+    return [{"key": key, "value": value, "channel": str(channel)}]
+
+
+class Actuator:
+    """One actuator and a clock."""
+
+    def __init__(self, listed: list[dict]) -> None:
+        self.tracker = ChangeTracker()
+        self.tracker.connected(0.0)
+        self.tracker.listed(DEVICE, listed)
+
+    def report(self, now: float, functions: list[dict], **options: bool) -> None:
+        self.tracker.reported(DEVICE, functions, now, NOW, **options)
+
+    def press(self, now: float, action: str = "pressed") -> None:
+        self.report(now, [{"key": "buttonA0", "value": action}])
+
+    def command(self, now: float, functions: list[dict], source=HOME) -> None:
+        self.tracker.commanded(DEVICE, functions, source, now)
+
+    def source(self, channel: int = 0) -> ChangeSource | None:
+        change = self.tracker.changes.get((DEVICE, channel))
+        return None if change is None else change.source
+
+
+@pytest.fixture
+def lamp() -> Actuator:
+    return Actuator(_state("off"))
+
+
+@pytest.fixture
+def blind() -> Actuator:
+    return Actuator(_state(0, "position") + _state(0, "angle"))
+
+
+@pytest.mark.parametrize(
+    ("before", "source"),
+    [
+        (lambda lamp: lamp.press(999.8), BUTTON),
+        (lambda lamp: lamp.command(999.8, _state("on")), HOME),
+        (lambda lamp: lamp.command(999.8, _state("on"), OTHER), OTHER),
+        (lambda lamp: None, WALL),
+        (lambda lamp: lamp.tracker.queried(DEVICE, 999.0), UNKNOWN),
+        # Neither can be behind it any more.
+        (lambda lamp: lamp.press(990.0, "released"), WALL),
+        (lambda lamp: lamp.command(980.0, _state("on")), WALL),
+        # The opposite was asked for.
+        (lambda lamp: lamp.command(999.8, _state("off")), WALL),
+        # The gateway refused it.
+        (
+            lambda lamp: (
+                lamp.command(999.8, _state("on")),
+                lamp.tracker.refused(DEVICE, _state("on")),
+            ),
+            WALL,
+        ),
+        (lambda lamp: lamp.tracker.connected(995.0), UNKNOWN),
+    ],
+)
+def test_a_switch(
+    lamp: Actuator, before: Callable[[Actuator], object], source: ChangeSource
+) -> None:
+    before(lamp)
+    lamp.report(1000.0, _state("on"))
+    assert lamp.tracker.changes[DEVICE, 0] == LastChange(source, NOW)
+
+
+def test_the_newest_cause_counts(lamp: Actuator) -> None:
+    lamp.press(999.0)
+    lamp.command(999.5, _state("on"))
+    lamp.report(1000.0, _state("on"))
+    assert lamp.source() is HOME
+
+
+def test_the_same_state_again_is_no_change(lamp: Actuator) -> None:
+    lamp.command(1000.0, _state("on"))
+    lamp.report(1000.2, _state("on"))
+    lamp.report(1001.0, _state("on"))
+    assert lamp.source() is HOME
+    # The command is answered, so it does not explain what follows.
+    lamp.report(1002.0, _state("off"))
+    assert lamp.source() is WALL
+
+
+def test_a_first_report_is_no_change() -> None:
+    lamp = Actuator([])
+    lamp.report(1000.0, _state("on"))
+    assert lamp.source() is None
+
+
+def test_a_button_counts_only_for_the_output_it_switched() -> None:
+    pair = Actuator(_state("off") + _state("off", channel=1))
+    pair.press(1000.0)
+    pair.report(1000.1, _state("off"))
+    pair.report(1000.2, _state("on", channel=1))
+    assert (pair.source(0), pair.source(1)) == (None, BUTTON)
+
+
+def test_a_state_the_gateway_passed_on_names_no_wall_switch(lamp: Actuator) -> None:
+    lamp.report(1000.0, _state("on"), telegram=False)
+    assert lamp.source() is UNKNOWN
+
+
+def test_a_dimmer_keeps_the_cause_while_it_dims() -> None:
+    dimmer = Actuator(_state(0, "dimValue"))
+    dimmer.command(1000.0, _state(80, "dimValue"))
+    dimmer.report(1001.0, _state(40, "dimValue"))
+    dimmer.report(1030.0, _state(80, "dimValue"))
+    assert dimmer.source() is HOME
+    # Held for longer than a short press.
+    dimmer.press(1100.0)
+    dimmer.report(1104.0, _state(30, "dimValue"))
+    assert dimmer.source() is BUTTON
+
+
+def test_a_wall_switch_right_after_a_command_counts() -> None:
+    dimmer = Actuator(_state(0, "dimValue"))
+    dimmer.command(1000.0, _state(80, "dimValue"))
+    dimmer.report(1001.0, _state(40, "dimValue"))
+    dimmer.report(1002.0, _state(0, "dimValue"))
+    assert dimmer.source() is WALL
+
+
+def test_a_refused_command_leaves_the_one_before(lamp: Actuator) -> None:
+    lamp.command(1000.0, _state("on"), OTHER)
+    lamp.command(1000.5, _state("on"))
+    lamp.tracker.refused(DEVICE, _state("on"))
+    lamp.report(1001.0, _state("on"))
+    assert lamp.source() is OTHER
+
+
+@pytest.mark.parametrize(
+    ("start", "source"),
+    [
+        (lambda blind: blind.press(1000.0), BUTTON),
+        (lambda blind: blind.command(1000.0, _state(100, "position")), HOME),
+        (lambda blind: None, WALL),
+        (lambda blind: blind.tracker.queried(DEVICE, 999.0), UNKNOWN),
+    ],
+)
+def test_a_blind_keeps_the_cause_for_the_whole_run(
+    blind: Actuator, start: Callable[[Actuator], object], source: ChangeSource
+) -> None:
+    start(blind)
+    blind.report(1000.5, _state("unknown", "position"))
+    # A status query on the way does not hide who started it.
+    blind.tracker.queried(DEVICE, 1031.0)
+    blind.report(1031.5, _state("unknown", "position"))
+    blind.report(1032.0, _state(100, "position"))
+    blind.report(1034.0, _state(100, "angle"))
+    assert blind.source() is source
+
+
+def test_a_button_that_stops_a_blind_counts(blind: Actuator) -> None:
+    blind.command(1000.0, _state(100, "position"))
+    blind.report(1000.5, _state("unknown", "position"))
+    blind.press(1010.0)
+    blind.report(1010.5, _state(40, "position"))
+    assert blind.source() is BUTTON
+    # The press is used up.
+    blind.report(1100.0, _state("unknown", "position"))
+    blind.report(1130.0, _state(100, "position"))
+    assert blind.source() is WALL
+
+
+def test_a_blind_that_did_not_move_forgets_the_cause(blind: Actuator) -> None:
+    blind.press(1000.0, "released")
+    blind.report(1000.5, _state("unknown", "position"))
+    blind.report(1001.0, _state(0, "position"))
+    blind.report(1100.0, _state(50, "position"))
+    assert blind.source() is WALL
+
+
+def test_a_run_from_before_the_connection_is_unknown(blind: Actuator) -> None:
+    blind.tracker.connected(1000.0)
+    blind.report(1030.0, _state(100, "position"))
+    assert blind.source() is UNKNOWN
+
+
+def test_a_change_during_an_interruption_is_unknown(lamp: Actuator) -> None:
+    lamp.press(1000.0)
+    lamp.report(1000.1, _state("on"))
+    lamp.tracker.listed(DEVICE, _state("on"))
+    assert lamp.source() is BUTTON
+    lamp.tracker.listed(DEVICE, _state("off"))
+    assert lamp.tracker.changes[DEVICE, 0] == LastChange(UNKNOWN, None)
+
+
+def test_a_stop_and_malformed_functions_are_accepted(blind: Actuator) -> None:
+    blind.command(1000.0, [{"key": "stop", "value": "true"}])
+    blind.report(1000.5, [{"key": "position", "value": 40, "channel": "x"}])
+    assert blind.source() is None
+    blind.report(1000.6, _state(40, "position"))
+    assert blind.source() is HOME
+
+
+def test_a_deleted_device_is_forgotten(lamp: Actuator) -> None:
+    lamp.command(1000.0, _state("on"))
+    lamp.report(1000.1, _state("on"))
+    lamp.tracker.forget(DEVICE)
+    assert lamp.source() is None
+    assert lamp.tracker.values((DEVICE, 0)) == {}
+
+
+def test_a_stored_change_can_be_read_back() -> None:
+    change = LastChange(HOME, NOW)
+    assert restored_change(stored_change(change, {"switch": "on"})) == (
+        change,
+        {"switch": "on"},
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"source": "me", "at": None, "values": {}},
+        {"source": "home_assistant", "at": "soon", "values": {}},
+        {"source": "home_assistant", "at": 5, "values": {}},
+        {"source": "home_assistant", "at": None, "values": None},
+    ],
+)
+def test_an_unusable_stored_change_is_ignored(data: dict) -> None:
+    assert restored_change(data) is None
+
+
+def test_what_happened_since_the_start_wins_over_the_stored(lamp: Actuator) -> None:
+    lamp.report(1000.0, _state("on"))
+    lamp.tracker.restore((DEVICE, 0), LastChange(HOME, NOW), {"switch": "off"})
+    assert lamp.source() is WALL
+
+
+async def test_sensor_follows_the_stream(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [device_object(DEVICE, "D2-01-01", states=_state("off"))]
+    entry = await setup_bridge(hass, gateway)
+    sensor = await wait_for_entity(hass, "sensor", f"{EURID}_{DEVICE}_last_changed_by")
+    switch = await wait_for_entity(hass, "switch", f"{EURID}_{DEVICE}")
+    assert hass.states.get(sensor).state == "unknown"
+
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    await gateway.push(telegram(DEVICE, _state("on")))
+    await wait_until(lambda: hass.states.get(sensor).state == "home_assistant")
+    assert hass.states.get(sensor).attributes["changed_at"] is not None
+
+    await gateway.push(telegram(DEVICE, _state("off"), direction="to"))
+    await gateway.push(telegram(DEVICE, _state("off")))
+    await wait_until(lambda: hass.states.get(sensor).state == "other_controller")
+
+    # A status query of ours that is still waiting does not hide it.
+    coordinator = entry.runtime_data.coordinator
+    coordinator._sent_commands.clear()  # noqa: SLF001
+    coordinator._command_waiters[DEVICE] = 1  # noqa: SLF001
+    await gateway.push(telegram(DEVICE, _state("on"), direction="to"))
+    del coordinator._command_waiters[DEVICE]  # noqa: SLF001
+    coordinator.last_changes.changes.clear()
+    await gateway.push(telegram(DEVICE, _state("on")))
+    await wait_until(lambda: hass.states.get(sensor).state == "other_controller")
+    await gateway.push(telegram(DEVICE, _state("off")))
+    await wait_until(lambda: hass.states.get(sensor).state != "other_controller")
+
+    await gateway.push(telegram(DEVICE, [{"key": "buttonA0", "value": "pressed"}]))
+    await gateway.push(telegram(DEVICE, _state("on")))
+    await wait_until(lambda: hass.states.get(sensor).state == "device_button")
+
+
+@pytest.mark.parametrize(
+    ("listed", "state"), [("on", "home_assistant"), ("off", "unknown")]
+)
+async def test_sensor_survives_a_restart(
+    hass: HomeAssistant, gateway: FakeGateway, listed: str, state: str
+) -> None:
+    """Unless the output was switched while Home Assistant was not running."""
+    sensor = (
+        er.async_get(hass)
+        .async_get_or_create("sensor", DOMAIN, f"{EURID}_{DEVICE}_last_changed_by")
+        .entity_id
+    )
+    seed_restored_states(
+        hass,
+        {
+            sensor: restore_state.StoredState(
+                State(sensor, "home_assistant"),
+                restore_state.RestoredExtraData(
+                    stored_change(LastChange(HOME, NOW), {"switch": "on"})
+                ),
+                NOW,
+            )
+        },
+    )
+    gateway.devices = [device_object(DEVICE, "D2-01-01", states=_state(listed))]
+    await setup_bridge(hass, gateway)
+    await wait_until(lambda: hass.states.get(sensor) is not None)
+    assert hass.states.get(sensor).state == state
