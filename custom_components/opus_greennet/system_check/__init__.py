@@ -94,12 +94,18 @@ async def _handle_check(
 async def _async_check_gateway(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> dict[str, object]:
-    """Check one gateway; ``devices`` is None when it could not be asked."""
+    """Check one gateway; ``devices`` is None when it could not be asked.
+
+    ``starting`` tells the page to ask again soon: after a restart of Home
+    Assistant the gateways follow later than the page.
+    """
     result: dict[str, object] = {
         "entry_id": entry.entry_id,
         "title": entry.title,
         "checked_at": None,
         "devices": None,
+        "starting": entry.state
+        in (ConfigEntryState.NOT_LOADED, ConfigEntryState.SETUP_IN_PROGRESS),
     }
     if entry.state is not ConfigEntryState.LOADED:
         return result
@@ -118,6 +124,9 @@ async def _async_check_gateway(
         # A gateway that is just starting is no proof that all devices are gone.
         return result
 
+    # The answer can be older than a deletion that was reported in the meantime.
+    for device_id in coordinator.deleted_device_ids & coordinator.devices.keys():
+        listed.pop(device_id, None)
     # Whatever was deleted in Home Assistant in the meantime is not missing.
     missing = (expected - listed.keys()) & (
         coordinator.devices.keys() | coordinator.deleted_device_ids
@@ -129,11 +138,7 @@ async def _async_check_gateway(
         own_ids=gateway_addresses(
             coordinator.eag_id, coordinator.gateway_info.get("baseId")
         ),
-        other_gateways=[
-            other.data[CONF_EAG_ID]
-            for other in hass.config_entries.async_entries(DOMAIN)
-            if CONF_EAG_ID in other.data
-        ],
+        other_gateways=_other_gateways(hass),
         deleted_ids=coordinator.deleted_device_ids | missing,
     )
     devices = [
@@ -157,6 +162,19 @@ async def _async_check_gateway(
     result["checked_at"] = now.isoformat()
     result["devices"] = devices
     return result
+
+
+def _other_gateways(hass: HomeAssistant) -> set[str]:
+    """Return the addresses of all gateways, as far as they are known."""
+    addresses: set[str] = set()
+    entries: list[OpusGreenNetConfigEntry] = hass.config_entries.async_entries(DOMAIN)
+    for entry in entries:
+        base_id = None
+        if entry.state is ConfigEntryState.LOADED:
+            base_id = entry.runtime_data.coordinator.gateway_info.get("baseId")
+        if CONF_EAG_ID in entry.data:
+            addresses |= gateway_addresses(entry.data[CONF_EAG_ID], base_id)
+    return addresses
 
 
 def _device_result(

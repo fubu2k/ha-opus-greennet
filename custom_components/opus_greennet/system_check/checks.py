@@ -47,6 +47,8 @@ ACTUATOR_EEP_PREFIXES: Final = ("D2-01-", "D2-05-")
 SENDER_ADDRESSES: Final = 128
 BROADCAST_ID: Final = "FFFFFFFF"
 OPERATION_MODE_TIMER: Final = "timer"
+# Some devices report a level instead of a low battery.
+LOW_BATTERY_PERCENT: Final = 10
 # Problem sensors that tell of a condition or a past event, not of a defect.
 NOTICE_SENSORS: Final = frozenset(
     {"actuator_deactivated", "missing_temperature", "power_failure"}
@@ -300,7 +302,8 @@ def _check_links(data: JsonObject, facts: GatewayFacts) -> list[Finding] | None:
 
 def _check_times(device: EnOceanDevice) -> list[Finding] | None:
     """Compare stored settings; None while an actuator's are not known."""
-    if device.reported_settings is None or (
+    # An empty list is a configuration the gateway has not read yet.
+    if not device.reported_settings or (
         device.is_cover and not device.setting_reading(KEY_VERTICAL_MOVEMENT_TIME)
     ):
         return None
@@ -333,7 +336,15 @@ def _reported_faults(device: EnOceanDevice) -> list[Finding]:
     """
     findings = []
     channels = device.channels.values()
-    if any(channel.battery_low for channel in channels):
+    if any(channel.battery_low for channel in channels) or (
+        not is_actuator(device)
+        and not device.is_climate
+        and any(
+            channel.battery_level is not None
+            and channel.battery_level <= LOW_BATTERY_PERCENT
+            for channel in channels
+        )
+    ):
         findings.append(Finding("battery_low", Status.ATTENTION))
     faults = {
         sensor.key

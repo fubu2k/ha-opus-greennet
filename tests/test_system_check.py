@@ -7,18 +7,25 @@ import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from time import monotonic
+from types import SimpleNamespace
 from typing import Any
 
 import aiohttp
 import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
-from custom_components.opus_greennet.const import DOMAIN, SETTING_CONSTRAINTS
+from custom_components.opus_greennet.const import (
+    CONF_EAG_ID,
+    DOMAIN,
+    SETTING_CONSTRAINTS,
+)
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
 from custom_components.opus_greennet.protocol import (
     configuration_functions,
@@ -59,7 +66,7 @@ def _time(**ago: float) -> str:
 
 def _raw(eep: str = SWITCH, device_id: str = "0511A001", **fields: Any) -> dict:
     """Return a healthy actuator as the gateway lists it."""
-    settings = fields.pop("settings", {})
+    settings = fields.pop("settings", {"operationMode": "toggle"})
     data = {
         "dbm": -60,
         "lastSeen": _time(hours=1),
@@ -97,8 +104,14 @@ def _codes(check: DeviceCheck) -> list[str]:
 
 
 def test_a_healthy_actuator_is_all_right() -> None:
-    check = _check(_raw(settings={"operationMode": "toggle"}))
+    check = _check(_raw())
     assert (check.status, check.findings, check.unknown) == (Status.OK, (), ())
+
+
+def test_settings_the_gateway_has_not_read_yet_are_unknown() -> None:
+    check = _check(_raw(settings={}, dbm=..., lastSeen=..., linkTables=...))
+    assert check.unknown == ("reception", "gateway_link", "links", "times")
+    assert not check.findings
 
 
 @pytest.mark.parametrize(
@@ -305,6 +318,8 @@ def test_a_blind_without_a_travel_time_is_not_rated(settings: dict) -> None:
     ("eep", "state", "codes"),
     [
         ("F6-05-02", {"key": "batteryLow", "value": "low"}, ["battery_low"]),
+        ("F6-10-00", {"key": "batteryLevel", "value": "3%"}, ["battery_low"]),
+        ("F6-10-00", {"key": "batteryLevel", "value": "11%"}, []),
         ("F6-05-02", {"key": "batteryLow", "value": "ok"}, []),
         # Sent by units without a battery as well.
         ("D1-4B-05", {"key": "actuatorLowBattery", "value": "warning"}, []),
@@ -503,6 +518,60 @@ async def test_a_gateway_that_cannot_be_asked_rates_no_device(
     async with page() as call:
         [result] = (await call())["result"]["gateways"]
     assert result["devices"] is None
+    assert result["starting"] is (how == "not_loaded")
+
+
+async def test_a_device_deleted_during_the_check_is_not_rated_as_fine(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    """The answer was asked for before the deletion and still lists the device."""
+    gateway.devices = [device_object("0511A001", SWITCH, dbm=-60)]
+    coordinator = (await setup_bridge(hass, gateway)).runtime_data.coordinator
+
+    async def delete(method: str, path: str, body: Any) -> None:
+        if path == "/devices":
+            coordinator._deleted_devices["0511A001"] = monotonic()
+
+    gateway.on_request = delete
+    async with page() as call:
+        [result] = (await call())["result"]["gateways"]
+    [device] = result["devices"]
+    assert [finding["code"] for finding in device["findings"]] == ["not_listed"]
+
+
+async def test_a_link_to_a_second_gateway_is_known(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any, monkeypatch: Any
+) -> None:
+    """A gateway also sends from the addresses of its base ID."""
+    gateway.devices = [
+        device_object(
+            "0511A001",
+            SWITCH,
+            linkTables={"inbound": [{"deviceId": "FF9B0001"}], "outbound": []},
+        )
+    ]
+    entry = await setup_bridge(hass, gateway)
+    other = SimpleNamespace(
+        data={CONF_EAG_ID: "050B0002"},
+        state=ConfigEntryState.NOT_LOADED,
+        runtime_data=SimpleNamespace(
+            coordinator=SimpleNamespace(gateway_info={"baseId": "FF9B0000"})
+        ),
+    )
+    entries = hass.config_entries.async_entries
+
+    def with_other(domain: str | None = None, *args: Any, **kwargs: Any) -> list[Any]:
+        found = entries(domain, *args, **kwargs)
+        return found if kwargs or domain != DOMAIN else [*found, other]
+
+    monkeypatch.setattr(hass.config_entries, "async_entries", with_other)
+    codes = []
+    async with page() as call:
+        for other.state in (ConfigEntryState.NOT_LOADED, ConfigEntryState.LOADED):
+            [result] = (await call())["result"]["gateways"]
+            assert result["entry_id"] == entry.entry_id
+            codes.append([f["code"] for f in result["devices"][0]["findings"]])
+    assert codes == [["link_unknown"], []]
 
 
 async def test_a_reload_during_the_check(

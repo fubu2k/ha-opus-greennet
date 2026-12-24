@@ -17,6 +17,9 @@ const STYLE = `
   a:hover { opacity: 1; }
   a[aria-current] { opacity: 1; border-bottom-color: currentColor; }
   a:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+  .bar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px;
+    background: var(--app-header-background-color, var(--primary-color));
+    color: var(--app-header-text-color, #fff); font-size: 20px; }
   .failed { padding: 24px 16px; line-height: 1.5; }
 `;
 
@@ -122,7 +125,7 @@ class OpusBridgePanel extends HTMLElement {
       if (item.path === tab.path) this._nav.children[index].setAttribute("aria-current", "page");
       else this._nav.children[index].removeAttribute("aria-current");
     });
-    content.append(this._nav);
+    (content.querySelector(".tabs") || content).append(this._nav);
     this.shadowRoot.append(content);
     window.scrollTo(0, 0);
     if (focused && this._nav.contains(focused)) focused.focus();
@@ -131,11 +134,21 @@ class OpusBridgePanel extends HTMLElement {
   /** Stands in for a tab, so the others stay within reach. */
   _failed() {
     const box = document.createElement("div");
+    const bar = document.createElement("div");
+    const menu = document.createElement("ha-menu-button");
+    const title = document.createElement("span");
+    const tabs = document.createElement("div");
     const text = document.createElement("p");
+    menu.hass = this._hass;
+    menu.narrow = this._narrow;
+    title.textContent = this._panel.title;
+    bar.className = "bar";
+    bar.append(menu, title);
+    tabs.className = "tabs";
     text.className = "failed";
     text.setAttribute("role", "alert");
     text.textContent = this._texts.failed;
-    box.append(text);
+    box.append(bar, tabs, text);
     return box;
   }
 }

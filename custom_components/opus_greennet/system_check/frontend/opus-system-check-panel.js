@@ -19,6 +19,7 @@ const TEXTS = {
     checked: "Checked {when}",
     failed: "The check did not work. Please try again.",
     no_gateway: "No gateway is set up.",
+    starting: "Home Assistant is still connecting to this gateway …",
     unavailable: "This gateway does not answer at the moment. Check its power and network, then check again.",
     no_devices: "The gateway has no devices yet.",
     search: "Search for a device or room",
@@ -84,6 +85,7 @@ const TEXTS = {
     checked: "Geprüft {when}",
     failed: "Die Prüfung hat nicht geklappt. Bitte versuche es noch einmal.",
     no_gateway: "Es ist kein Gateway eingerichtet.",
+    starting: "Home Assistant verbindet sich noch mit diesem Gateway …",
     unavailable: "Dieses Gateway antwortet gerade nicht. Prüfe Strom und Netzwerk und starte die Prüfung dann erneut.",
     no_devices: "Das Gateway hat noch keine Geräte.",
     search: "Gerät oder Raum suchen",
@@ -252,6 +254,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     // Coming back shows a fresh check, never an old one.
     this._gateways = null;
     this._started = false;
+    this._running = false;
+    clearTimeout(this._retry);
   }
 
   /** Check once when the page is opened; after that only on request. */
@@ -304,6 +308,7 @@ class OpusSystemCheckPanel extends HTMLElement {
 
   async _check(attempt = 0) {
     if (this._running && !attempt) return;
+    clearTimeout(this._retry);
     this._running = true;
     this._error = false;
     this._render();
@@ -313,7 +318,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     } catch (err) {
       // While Home Assistant starts, the command does not exist yet.
       if (err?.code === "unknown_command" && attempt < RETRIES && this.isConnected) {
-        setTimeout(() => this._check(attempt + 1), RETRY_MS);
+        this._retry = setTimeout(() => this._check(attempt + 1), RETRY_MS);
         return;
       }
       this._error = true;
@@ -321,7 +326,12 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     this._running = false;
     // Left and opened again while the answer was on its way.
-    if (this.isConnected) this._render();
+    if (!this.isConnected) return;
+    this._render();
+    // After a restart the gateways follow later than the page.
+    if (attempt < RETRIES && this._gateways?.some((gateway) => gateway.starting)) {
+      this._retry = setTimeout(() => this._check(attempt + 1), RETRY_MS);
+    }
   }
 
   get _devices() {
@@ -371,7 +381,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const texts = this._texts;
     const section = el("section", { className: "gateway" }, el("h2", {}, gateway.title));
     if (!gateway.devices) {
-      section.append(el("div", { className: "card device" }, icon("unknown"), el("p", {}, texts.unavailable)));
+      section.append(el("div", { className: "card device" }, icon("unknown"), el("p", {}, gateway.starting ? texts.starting : texts.unavailable)));
       return section;
     }
     section.append(el("p", { className: "muted" },
