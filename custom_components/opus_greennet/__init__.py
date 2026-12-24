@@ -84,6 +84,7 @@ from .entity import (
     async_set_non_local_address_issue,
 )
 from .find_actuator import ActuatorFinder
+from .link_plan import async_setup_link_plan
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
 from .system_check import async_setup_system_check
@@ -185,6 +186,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # The tabs appear in this order.
     await async_setup_backup_page(hass)
     await async_setup_system_check(hass)
+    try:
+        await async_setup_link_plan(hass)
+    except Exception:
+        # The gateways matter more than a tab that only shows something.
+        _LOGGER.exception("The link plan could not be set up")
     await async_setup_bridge_page(hass)
     return True
 

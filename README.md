@@ -60,6 +60,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **System check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md).
+- **Link plan.** Another tab shows which wall switch or sensor directly controls
+  which actuator, and how well the gateway receives each device. Read only,
+  without radio traffic; see [Link plan](docs/link-plan.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -393,6 +396,7 @@ Looking for an automation you can import? Browse the
 | [How it works](docs/how-it-works.md) | Updates, availability, commands, all known limitations, REST API |
 | [Backup page](docs/backup-page.md) | Saving and restoring gateway and Home Assistant data, what stays manual |
 | [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
+| [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |

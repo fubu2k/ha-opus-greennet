@@ -722,7 +722,8 @@ battery percentage is invented when the gateway publishes none.
   table without inbound entries is shown as 0; if the gateway lists no table,
   the value stays unknown instead of 0. The downloaded diagnostics list the
   same table per device (device addresses redacted); the integration never
-  writes link tables.
+  writes link tables. The [link plan](link-plan.md) shows the same links as a
+  picture.
   After the `get_device_link_table_capacity` action (see [Actions](#actions))
   the sensor also has the attributes `inbound_max_size`,
   `inbound_current_length`, `outbound_max_size`, `outbound_current_length` and
