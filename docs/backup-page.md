@@ -59,6 +59,8 @@ administrator.
   one.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
+- **Undo**: the page saves the present state before every restore and before writing
+  to the gateway, see [Undo](#undo).
 
 The start page shows the state, one card per kind of backup and the list of
 backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
@@ -182,7 +184,8 @@ Rules for writing back:
   different afterwards although it was not written.
 - Parameters are written only if the device reports them and its catalog allows
   the value. If only one of two limits could be written and it would contradict the
-  other one, both are left to you. Link tables are merged: present links stay exactly as they are,
+  other one, both are left to you. Link tables are merged: present links stay exactly as they are
+  (only an undo removes links, namely those the page added),
   saved links are added, and the link to the gateway of the backup is never
   copied. A saved link with unknown fields, or one that is present with other
   values, is left to you.
@@ -199,6 +202,43 @@ finished afterwards. Room, other settings and links stayed as they were. A wall
 switch entry was added to the link table of another switch in the same way, also
 with the connection cut before and after the write. The entries for the two
 gateways stayed. Other kinds of links and devices were not tried.
+
+## Undo
+
+Before the page writes to the gateway or restores Home Assistant, it saves the state
+that is about to be overwritten. If that fails, nothing is written. The result then
+offers **Undo**. It opens that backup, checks first and shows what would change. An
+undo is saved beforehand as well, so it can be undone too.
+
+In the list these backups are tagged **before writing**, and their file name holds
+`-before`. They do not count as the last backup. The page does not delete backups on
+its own today. Anything that tidies up later has to keep these for at least 30 days.
+You can delete them yourself at any time, but then there is no undo.
+
+**Gateway.** The backup holds only the devices that were written to, with the values
+the check has read. It is encrypted with the password of the backup you wrote back.
+If nothing was sent in the end, it is removed again. An undo touches only what the
+page wrote: it sets back the name and the settings, removes the links the page added
+and leaves every other link alone. If one of the values was changed since, the check
+says so. These stay with you, and the check names them:
+
+- a name, if the device had none before: the page cannot remove one
+- an added link that was changed since
+- a setting that is different now although the page did not write it
+- a setting the device no longer accepts
+
+Links are removed by sending the list without them, which firmware 1.21.30 accepts.
+The page reads the list back afterwards. If the gateway keeps the link, that is
+reported as not accepted.
+
+**Home Assistant.** The page first saves everything, and once the restore is done
+keeps only what it changed. The names and areas of OPUS devices and entities are set
+back in any case, also if you changed them since. An undo never deletes: the check
+lists what was added since, and you delete it by hand if you do not need it. If a
+restore stops halfway, the whole state is kept. An undo then sets back everything
+that is different, and the page warns about that.
+
+Undo was tested with the simulated gateway only, not on real hardware.
 
 ## When something goes wrong
 
@@ -248,6 +288,8 @@ because it could not be opened again.
 - `ha-*.json` is not encrypted. It holds automations and dashboards as they
   are, including anything secret written into them. It also holds the gateway ID,
   which is the factory password of the gateway: keep the file as safe as a password.
+  The state saved before a restore is such a file too. If the restore is interrupted,
+  it holds all automations, helpers and dashboards, not only those of OPUS devices.
 - `gateway-*.ogwp` holds device keys and is encrypted with a password of at
   least 12 characters (scrypt, AES-256-GCM). The password is not stored. Without
   it the content is lost.

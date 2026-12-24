@@ -1,0 +1,143 @@
+"""Save devices before something is written back to them, and take that back.
+
+What is overwritten is known from the check: right before writing, each device is
+compared again, and anything that differs from the check stops it. The values of
+the check are therefore exactly those that get lost, and saving them takes no
+further radio read.
+
+The result is a gateway backup like any other, with the devices to be written
+only. Its block ``undo`` names what was to be written. An undo touches nothing
+else.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+
+from ..coordinator import OpusGreenNetCoordinator
+from . import gateway_engine
+from .gateway_engine import as_object, as_objects, as_text
+from .gateway_restore import DevicePlan, link_key
+from .saved_device import SIDES, Link, SavedDevice, Undo, name_text, saved_devices
+
+KEY = "undo"
+
+
+def _only_in(links: Iterable[Any], others: Iterable[Any]) -> list[Any]:
+    """Return the links that the other list does not hold as often."""
+    left = Counter(map(link_key, others))
+    found = []
+    for link in links:
+        if left[key := link_key(link)]:
+            left[key] -= 1
+        else:
+            found.append(link)
+    return found
+
+
+def _written(plan: DevicePlan) -> dict[str, Any]:
+    """Name what a plan is going to write."""
+    before, after = plan.links or {}, plan.tables or {}
+    return {
+        "name": plan.name,
+        "parameters": plan.parameters,
+        "links": {
+            side: {
+                "added": _only_in(links, before.get(side, [])),
+                "removed": _only_in(before.get(side, []), links),
+            }
+            for side, links in after.items()
+        },
+    }
+
+
+def document(
+    coordinator: OpusGreenNetCoordinator, plans: Iterable[DevicePlan], source: str
+) -> dict[str, Any]:
+    """Return a backup of the devices as they are before ``plans`` are written."""
+    plans = list(plans)
+    ids = [plan.device_id.upper() for plan in plans]
+    return {
+        "format": gateway_engine.FORMAT_NAME,
+        "version": gateway_engine.FORMAT_VERSION,
+        "created": datetime.now(UTC).isoformat(timespec="seconds"),
+        "radio": True,
+        "system_info": {"systemInfo": dict(coordinator.gateway_info)},
+        "gateway_header": None,
+        "devices": [plan.read["device"] for plan in plans],
+        "states": None,
+        "radio_reads": {
+            key: {part: value for part, value in plan.read.items() if part != "device"}
+            for key, plan in zip(ids, plans, strict=True)
+        },
+        "calendars": {},
+        "errors": [],
+        "interrupted": None,
+        "eurid": coordinator.eag_id,
+        KEY: {
+            "source": source,
+            "labels": dict(plans[0].labels) if plans else {},
+            "devices": {
+                key: _written(plan) for key, plan in zip(ids, plans, strict=True)
+            },
+        },
+    }
+
+
+def is_undo(backup: Mapping[str, Any]) -> bool:
+    """Tell a backup that was made right before writing from any other."""
+    return isinstance(backup.get(KEY), dict)
+
+
+def labels(backup: Mapping[str, Any]) -> dict[str, str]:
+    """Return the names of the linked devices, as shown when it was written."""
+    saved = as_object(as_object(backup.get(KEY)).get("labels"))
+    return {key: name for key, name in saved.items() if isinstance(name, str)}
+
+
+def _links(written: Mapping[str, Any], what: str) -> dict[str, list[Link]]:
+    sides = as_object(written.get("links"))
+    return {
+        side: [
+            link
+            for link in as_objects(as_object(sides.get(side)).get(what))
+            if as_text(link.get("deviceId"))
+        ]
+        for side in SIDES
+    }
+
+
+def undo_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
+    """Return the devices with only what has to be written to undo it."""
+    written = as_object(as_object(backup.get(KEY)).get("devices"))
+    found = {}
+    for key, device in saved_devices(backup).items():
+        if not isinstance(did := written.get(key), dict):
+            continue
+        name = name_text(did.get("name"))
+        parameters = as_object(did.get("parameters"))
+        found[key] = replace(
+            device,
+            name=device.name if name else None,
+            # The page never writes a room.
+            location=None,
+            actuator=True,
+            parameters={
+                key: value
+                for key, value in device.parameters.items()
+                if key in parameters
+            },
+            links=_links(did, "removed"),
+            undo=Undo(
+                label=device.name,
+                name=name,
+                parameters=parameters,
+                before=device.parameters,
+                remove=_links(did, "added"),
+            ),
+        )
+    return found

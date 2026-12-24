@@ -12,8 +12,9 @@ import os
 import re
 import secrets
 import time
+from collections.abc import Callable
 from contextlib import suppress
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -23,10 +24,11 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from homeassistant.util import dt as dt_util
 
 from ..coordinator import mask_gateway_identifiers
-from . import gateway_engine, ha_engine
+from . import gateway_engine, ha_engine, undo_home
 from .texts import LANGUAGE, tr
 
 type BackupKind = Literal["ha", "gateway"]
+type Seal = Callable[[bytes], bytes]
 
 FOLDER = "opus_greennet_backups"
 SUFFIX: dict[BackupKind, str] = {"ha": ".json", "gateway": ".ogwp"}
@@ -34,11 +36,15 @@ SUFFIX: dict[BackupKind, str] = {"ha": ".json", "gateway": ".ogwp"}
 UPLOADED = "-upload"
 # The list cannot look into the file, so its name tells that it is incomplete.
 PARTIAL = "-partial"
+# Made by the page itself, right before it wrote something. Tidying up has to keep
+# such a backup for so many days, see ``keep_until``.
+SAFETY = "-before"
+SAFETY_DAYS = 30
 # The same goes for the firmware the gateway had.
 FIRMWARE = r"-v(\d{1,4}(?:\.\d{1,4}){1,3})"
 ID_RE = re.compile(
     rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{FIRMWARE})?"
-    rf"(?:{PARTIAL})?(?:{UPLOADED})?",
+    rf"(?:{PARTIAL})?(?:{SAFETY})?(?:{UPLOADED})?",
     re.ASCII,
 )
 NAME_RE = re.compile(
@@ -51,6 +57,7 @@ FIRMWARE_NAME_RE = re.compile(
 PARTIAL_NAME_RE = re.compile(
     rf"gateway-[\d-]+-[0-9a-f]{{4}}(?:{FIRMWARE})?{PARTIAL}", re.ASCII
 )
+SAFETY_NAME_RE = re.compile(rf"gateway-[\d-]+-[0-9a-f]{{4}}[-.\w]*?{SAFETY}", re.ASCII)
 STAMP = "%Y%m%d-%H%M%S"
 KNOWN_YEARS = range(1970, 9999)
 MAX_FILE_BYTES = 64 * 1024 * 1024
@@ -106,10 +113,23 @@ def encrypt(data: bytes, password: str) -> bytes:
                 min_password_length=MIN_PASSWORD_LENGTH,
             )
         )
+    return sealer(password)(data)
+
+
+def sealer(password: str) -> Seal:
+    """Return what encrypts with a password, without keeping the password.
+
+    For what is saved later than the password was entered. The key only opens what
+    was encrypted with this very sealer, not the backup the password came with.
+    """
     header = MAGIC + secrets.token_bytes(SALT_BYTES)
-    nonce = secrets.token_bytes(NONCE_BYTES)
-    key = _key(password, header[len(MAGIC) :])
-    return header + nonce + AESGCM(key).encrypt(nonce, data, header)
+    cipher = AESGCM(_key(password, header[len(MAGIC) :]))
+
+    def seal(data: bytes) -> bytes:
+        nonce = secrets.token_bytes(NONCE_BYTES)
+        return header + nonce + cipher.encrypt(nonce, data, header)
+
+    return seal
 
 
 def _is_encrypted(data: bytes) -> bool:
@@ -208,6 +228,21 @@ def firmware_mark(firmware: str | None) -> str:
     return f"-v{firmware}" if firmware else ""
 
 
+def _made(backup_id: str) -> datetime:
+    """Return the local time in a backup ID."""
+    return datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
+
+
+def keep_until(backup_id: str) -> datetime | None:
+    """Return until when (local time) only the user may delete a backup.
+
+    None if it was not made right before writing: then there is no such time.
+    """
+    if SAFETY not in backup_id:
+        return None
+    return _made(backup_id) + timedelta(days=SAFETY_DAYS)
+
+
 class BackupStore:
     """Synchronous access to the backup folder; call it in the executor."""
 
@@ -252,6 +287,18 @@ class BackupStore:
             target = self.path(backup_id)
             if not target.exists():
                 break
+        self._put(target, data)
+        return backup_id
+
+    def replace(self, backup_id: str, data: bytes) -> None:
+        """Give an existing backup another content, completely or not at all."""
+        target = self.path(backup_id)
+        if not target.exists():
+            raise BackupFileError(tr("The backup no longer exists."))
+        self._put(target, data)
+
+    @staticmethod
+    def _put(target: Path, data: bytes) -> None:
         part = target.with_suffix(PART)
         fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -263,7 +310,6 @@ class BackupStore:
         except BaseException:
             part.unlink(missing_ok=True)
             raise
-        return backup_id
 
     def _remove_unfinished(self) -> None:
         """Remove what a power cut in the middle of writing has left behind."""
@@ -286,9 +332,13 @@ class BackupStore:
         found = FIRMWARE_NAME_RE.search(name) if kind == "gateway" else None
         mark = firmware_mark(found[1] if found else None)
         mark += PARTIAL if PARTIAL_NAME_RE.search(name) else ""
+        if kind == "gateway" and SAFETY_NAME_RE.search(name):
+            mark += SAFETY
         made: datetime | None = None
         if kind == "ha":
-            created_at = str(parse_ha_backup(data).get("created_at"))
+            backup = parse_ha_backup(data)
+            mark += SAFETY if undo_home.KEY in backup else ""
+            created_at = str(backup.get("created_at"))
             with suppress(ValueError):
                 made = dt_util.parse_datetime(created_at)
         elif (match := NAME_RE.search(name)) is not None:
@@ -331,7 +381,8 @@ class BackupStore:
         return sorted(found.values(), key=lambda b: b["id"].split("-", 1)[1])[::-1]
 
     def _describe(self, backup_id: str, kind: str, size: int) -> dict[str, Any]:
-        created = datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
+        created = _made(backup_id)
+        kept = keep_until(backup_id)
         info: dict[str, Any] = {
             "id": backup_id,
             "kind": kind,
@@ -339,6 +390,9 @@ class BackupStore:
             "stored_at": created.isoformat(),
             "uploaded": backup_id.endswith(UPLOADED),
             "partial": PARTIAL in backup_id,
+            # Made right before writing, and until when it is kept in any case.
+            "safety": kept is not None,
+            "keep_until": kept.isoformat() if kept else None,
         }
         if kind != "ha":
             version = FIRMWARE_NAME_RE.match(backup_id)
