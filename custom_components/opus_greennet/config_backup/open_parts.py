@@ -7,31 +7,28 @@ the device and the parts are kept, no value of the backup.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
-from typing import TypedDict
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN
 from .gateway_restore import DevicePlan, part_of
 
+_LOGGER = logging.getLogger(__name__)
 
-class OpenDevice(TypedDict):
-    """What is open for one device, and on which gateway."""
-
-    entry_id: str
-    parts: list[str]
-
-
-type OpenDevices = dict[str, OpenDevice]
+# The parts by config entry of the gateway and device ID.
+type OpenDevices = dict[str, dict[str, list[str]]]
 
 
 class OpenParts:
-    """Open parts by backup and device ID."""
+    """Open parts by backup, gateway and device."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Prepare the file; it is read when it is needed first."""
+        self._hass = hass
         self._store: Store[dict[str, OpenDevices]] = Store(
             hass, 1, f"{DOMAIN}.open_parts"
         )
@@ -39,7 +36,12 @@ class OpenParts:
 
     async def _async_load(self) -> dict[str, OpenDevices]:
         if self._data is None:
-            loaded = await self._store.async_load() or {}
+            try:
+                loaded = await self._store.async_load() or {}
+            except HomeAssistantError as err:
+                # Only reminders: the backups must stay within reach.
+                _LOGGER.warning("The list of open parts cannot be read: %s", err)
+                loaded = {}
             # Two callers can have waited for the file.
             if self._data is None:
                 self._data = loaded
@@ -50,18 +52,40 @@ class OpenParts:
         data = await self._async_load()
         return {key: data[key] for key in backup_ids if key in data}
 
+    def _entries(self, devices: OpenDevices, entry_id: str) -> list[str]:
+        """Name the entries that stand for this gateway.
+
+        One that is gone counts as well: a gateway that was deleted and added
+        again has a new entry.
+        """
+        known = self._hass.config_entries.async_get_entry
+        return [key for key in devices if key == entry_id or known(key) is None]
+
+    async def _async_before(
+        self, backup_id: str, entry_id: str, device_id: str
+    ) -> set[str]:
+        devices = (await self._async_load()).get(backup_id, {})
+        entries = self._entries(devices, entry_id)
+        return {part for key in entries for part in devices[key].get(device_id, ())}
+
     async def async_set(
         self, backup_id: str, entry_id: str, device_id: str, parts: Iterable[str]
     ) -> None:
         """Remember the open parts of a device; none means that it is done."""
-        if not (parts := list(parts)):
-            await self.async_clear(backup_id, device_id)
-            return
         data = await self._async_load()
-        data.setdefault(backup_id, {})[device_id] = {
-            "entry_id": entry_id,
-            "parts": parts,
-        }
+        devices = data.get(backup_id, {})
+        before = {key: dict(value) for key, value in devices.items()}
+        for key in self._entries(devices, entry_id):
+            devices[key].pop(device_id, None)
+        if parts := sorted(parts):
+            devices.setdefault(entry_id, {})[device_id] = parts
+        devices = {key: value for key, value in devices.items() if value}
+        if devices == before:
+            return
+        if devices:
+            data[backup_id] = devices
+        else:
+            del data[backup_id]
         await self._store.async_save(data)
 
     async def async_checked(
@@ -73,21 +97,27 @@ class OpenParts:
         """
         if plan.errors:
             return
-        key = plan.device_id.upper()
-        before = (await self._async_load()).get(backup_id, {}).get(key)
         waiting = {part_of(change) for change in plan.changes}
-        parts = dict.fromkeys(plan.open)
-        if before and before["entry_id"] == entry_id:
-            parts |= dict.fromkeys(p for p in before["parts"] if p in waiting)
-        await self.async_set(backup_id, entry_id, key, parts)
+        await self.async_written(
+            backup_id, entry_id, plan.device_id.upper(), plan.open, waiting
+        )
 
-    async def async_clear(self, backup_id: str, device_id: str | None = None) -> None:
-        """Forget one device, or a whole backup."""
+    async def async_written(
+        self,
+        backup_id: str,
+        entry_id: str,
+        device_id: str,
+        left: Iterable[str],
+        unsure: set[str],
+    ) -> None:
+        """Remember what is open; what was open before only goes when it is done."""
+        before = await self._async_before(backup_id, entry_id, device_id)
+        await self.async_set(
+            backup_id, entry_id, device_id, {*left, *(before & unsure)}
+        )
+
+    async def async_clear(self, backup_id: str) -> None:
+        """Forget a backup."""
         data = await self._async_load()
-        if (devices := data.get(backup_id)) is None:
-            return
-        if device_id is not None and devices.pop(device_id, None) is None:
-            return
-        if device_id is None or not devices:
-            del data[backup_id]
-        await self._store.async_save(data)
+        if data.pop(backup_id, None) is not None:
+            await self._store.async_save(data)

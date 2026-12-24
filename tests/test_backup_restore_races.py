@@ -86,7 +86,7 @@ async def test_a_button_linked_meanwhile_is_not_overwritten(
     assert result["errors"][0] == (
         "Links: Changed in the meantime, so they were not sent."
     )
-    assert len(result["errors"]) == 2 and len(result["changes"]) == 2
+    assert len(result["errors"]) == 1 and len(result["changes"]) == 2
     assert ("PUT", f"{PATH}/linkTables") not in _writes(gateway)
     assert gateway.devices[0]["linkTables"]["inbound"] == [NEW_LINK, other]
 

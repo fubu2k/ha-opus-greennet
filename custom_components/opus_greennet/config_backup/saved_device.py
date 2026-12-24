@@ -242,8 +242,11 @@ def restore_label(device: SavedDevice, places: Places) -> str:
     name = device.name or device.device_id
     here, area = places.get(device.device_id, (None, None))
     notes = [device.location] if device.location else []
-    if here and here.strip() != name:
-        other = place_text(here, area if area != device.location else None)
+    if here and here.strip() == name:
+        here = None
+    if area == device.location:
+        area = None
+    if other := place_text(here, area) if here else area:
         notes.append(tr("in Home Assistant: {name}", name=other))
     return f"{name} ({', '.join(notes)})" if notes else name
 
