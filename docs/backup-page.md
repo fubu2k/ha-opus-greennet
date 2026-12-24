@@ -2,8 +2,8 @@
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. Its
 tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
-without a separate program and without an access token. The other tab is the
-[system check](system-check.md).
+without a separate program and without an access token. The other tabs are the
+[system check](system-check.md) and the [link plan](link-plan.md).
 
 The page follows the language in the user's Home Assistant profile: German for
 German users, English for everyone else. That includes messages, warnings and the
@@ -118,7 +118,9 @@ check names what differs. Entities and devices are the exception: their names,
 entity IDs, areas, labels and aliases are always set back. Their other settings,
 such as icon, device class, category, hidden or disabled, are set back only if the
 entity, device or gateway was added again since the backup. The same goes for the
-title and the options of the gateway.
+title and the options of the gateway. Actuators
+excluded from [finding an actuator](devices.md#finding-an-actuator) are saved too: a
+restore adds them back and never removes one.
 With it, these are set back as well: all settings of entities, devices and the
 gateway, helpers with their titles and options, blueprints, dashboards, floors,
 areas with their sensors, labels, categories and whether an automation is on or
