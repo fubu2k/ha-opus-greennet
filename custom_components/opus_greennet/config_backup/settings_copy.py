@@ -9,7 +9,7 @@ state before, writing one after another and reading back are those of the restor
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, TypedDict
 
@@ -236,7 +236,7 @@ class OpenCopies:
         await self._async_save()
 
     async def async_done(
-        self, entry_id: str, device_id: str, parameters: Mapping[str, Any]
+        self, entry_id: str, device_id: str, parameters: Collection[str]
     ) -> None:
         """Forget settings the device has by now.
 

@@ -33,7 +33,7 @@ const JOBS = {
   gateway_restore: ["Writing to the gateway", "Written back", "Writing back failed"],
   copy_read: ["Reading the settings", "The settings are read", "Reading failed"],
   copy_check: ["Checking the devices", "Checked", "Check failed"],
-  copy_restore: ["Copying settings", "Settings copied", "Copying failed"],
+  copy_restore: ["Copying settings", "Copying finished", "Copying failed"],
 };
 
 /** Parts of a Home Assistant backup that can be left out. */
@@ -49,7 +49,7 @@ const GERMAN = {
   "The settings are read": "Einstellungen sind gelesen",
   "Reading failed": "Lesen fehlgeschlagen",
   "Copying settings": "Einstellungen werden kopiert",
-  "Settings copied": "Einstellungen sind kopiert",
+  "Copying finished": "Kopieren beendet",
   "Copying failed": "Kopieren fehlgeschlagen",
   "Settings and templates": "Einstellungen und Vorlagen",
   "Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first.":
@@ -639,7 +639,7 @@ class OpusBackupPanel extends HTMLElement {
     this._message = null;
     if (id === HISTORY) this._loadHistory();
     if (id === COPY) {
-      this._copy?.refresh();
+      this._copy?.open();
       this._loadCopy();
     }
     if (this._info) this._loadContents();
