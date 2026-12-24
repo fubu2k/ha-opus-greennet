@@ -410,7 +410,9 @@ const STYLE = `
   .naming .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .naming input { flex: 1 1 180px; min-width: 0; font: inherit; min-height: 44px; padding: 0 12px; border-radius: 8px;
     border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; }
+  .naming .failed { color: var(--error-color, #db4437); }
   .naming .failed:empty { display: none; }
+  .naming [aria-disabled] { opacity: .5; }
   .details h2 { font-size: 17px; font-weight: 600; }
   .details h3 { font-size: 14px; font-weight: 600; }
   .details ul, .list ul { list-style: none; padding: 0; display: grid; gap: 4px; }
@@ -517,8 +519,10 @@ const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.
 const isListed = (device) => device.state === "known";
 /** A link to such a device needs a look; others may have a good reason. */
 const isOdd = (device) => device.state === "unknown" || device.state === "deleted";
+/** Known by the end of its address only. */
+const isStranger = (device) => ["unknown", "named", "receiver"].includes(device.state);
 /** A wall switch without a name of its own, so people can give it one. */
-const canBeNamed = (device) => device.state === "unknown" || device.state === "named";
+const canBeNamed = (device) => device.kind === "button" && (device.state === "unknown" || device.state === "named");
 const lacksLinks = (device) => device.actuator && device.state === "known" && !device.tables_known;
 /** Heating zones often have no table, so a missing one is no problem there. */
 const missesLinks = (device) => device.tables_expected && lacksLinks(device);
@@ -755,7 +759,7 @@ class OpusLinkPlan extends HTMLElement {
       return;
     }
     const focused = this.shadowRoot.activeElement === this._search;
-    const naming = this.shadowRoot.activeElement?.closest(".naming");
+    const naming = this.shadowRoot.activeElement?.closest(".naming") ? this.shadowRoot.activeElement : null;
     this._read();
     if (this._hunt && this._hunt.entry !== this._entry) this._closeHunt();
     this._content = el("div", { style: "display: contents" });
@@ -767,8 +771,7 @@ class OpusLinkPlan extends HTMLElement {
     this._renderContent();
     if (focused) this._search.focus();
     used?.focus({ preventScroll: true });
-    // Saving draws a new field; somebody who names a switch stays there.
-    if (naming) this._details?.querySelector("#switch-name")?.focus({ preventScroll: true });
+    naming?.focus({ preventScroll: true });
     this._refreshPresses();
   }
 
@@ -1126,7 +1129,7 @@ class OpusLinkPlan extends HTMLElement {
       && this._devices.get(link.source).kind === "button") : [];
     const fitting = exact ? inbound.filter((link) => link.rocker === rocker || link.rocker === "all" || !named(link)) : inbound;
     const senders = fitting.length ? fitting : inbound;
-    const shortened = canBeNamed(device) || device.state === "receiver";
+    const shortened = isStranger(device);
     return el("div", { className: `press${isOdd(device) ? " odd" : ""}` },
       el("div", { className: "head" }, el("h3", {}, nameOf(device)), el("span", { className: "time" }, clock(at))),
       el("p", {}, [device.area || (shortened ? null : t("Without room")), pressed].filter(Boolean).join(" · ")),
@@ -1472,39 +1475,51 @@ class OpusLinkPlan extends HTMLElement {
       device.state === "receiver" && el("p", {}, t("This can be a second or former gateway or a service tool.")),
       device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),
+      canBeNamed(device) && !device.name && el("p", {}, t("Do you know this switch? Give it a name, then it no longer needs a look.")),
       canBeNamed(device) && this._nameForm(device),
       ...parts,
     ].filter(Boolean);
   }
 
-  /** Kept while the same device is selected, so a refresh does not lose what is typed. */
+  /** Kept while the page is open, so a refresh takes neither the text nor the focus. */
   _nameForm(device) {
     const name = device.name || "";
-    if (this._naming?.key === device.key && this._naming.name === name) return this._naming.form;
+    const context = [this._entry, device.key, language].join();
+    const kept = this._naming;
+    if (kept?.context === context) {
+      // Text that was typed since then stays.
+      if (kept.name !== name && [kept.name, kept.sent].includes(kept.input.value)) kept.input.value = name;
+      kept.name = name;
+      return kept.form;
+    }
     const input = el("input", { type: "text", id: "switch-name", value: name, maxLength: NAME_LENGTH, autocomplete: "off" });
     const save = el("button", { className: "btn", type: "submit" }, t("Save"));
     const error = el("p", { className: "failed", role: "alert" });
-    const form = el("form", { className: "naming" },
-      device.state === "unknown" && el("p", {}, t("Do you know this switch? Give it a name, then it no longer needs a look.")),
-      el("label", { htmlFor: "switch-name" }, t("Name of this wall switch")),
+    const form = el("form", { className: "naming" }, el("label", { htmlFor: "switch-name" }, t("Name of this wall switch")),
       el("div", { className: "row" }, input, save), error,
       el("p", { className: "muted" }, t("The name is only saved in Home Assistant. An empty name removes it.")));
+    const naming = { context, name, sent: null, input, form };
+    const entry = this._entry;
+    let busy = false;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (save.disabled) return;
-      save.disabled = true;
+      if (busy) return;
+      // A disabled button would lose the focus.
+      busy = true;
+      save.setAttribute("aria-disabled", "true");
       error.textContent = "";
+      naming.sent = input.value;
       try {
-        await this._hass.callWS({ type: COMMAND_NAME, entry_id: this._entry, key: device.key, name: input.value });
-        this._naming = null;
+        await this._hass.callWS({ type: COMMAND_NAME, entry_id: entry, key: device.key, name: naming.sent });
         await this._load();
       } catch {
         error.textContent = t("The name could not be saved. Refresh the page and try again.");
       } finally {
-        save.disabled = false;
+        busy = false;
+        save.removeAttribute("aria-disabled");
       }
     });
-    this._naming = { key: device.key, name, form };
+    this._naming = naming;
     return form;
   }
 

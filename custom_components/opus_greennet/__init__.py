@@ -27,6 +27,7 @@ from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryError,
     ConfigEntryNotReady,
+    HomeAssistantError,
     ServiceValidationError,
 )
 from homeassistant.helpers import config_validation as cv
@@ -489,9 +490,12 @@ async def async_setup_entry(
         raise
     try:
         await async_load_names(hass, entry)
-    except Exception:
+    except (OSError, HomeAssistantError, NotImplementedError) as err:
         # Only the link plan and the system check say less without them.
-        _LOGGER.exception("The names of unknown wall switches could not be loaded")
+        _LOGGER.warning(
+            "The names of unknown wall switches could not be loaded: %s",
+            type(err).__name__,
+        )
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
@@ -562,9 +566,9 @@ async def async_remove_entry(
 ) -> None:
     """Remove repair issues and the saved bookkeeping of the removed entry."""
     async_delete_config_entry_issues(hass, entry.entry_id)
+    await switch_name_store(hass, entry.entry_id).async_remove()
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()
-        await switch_name_store(hass, eag_id).async_remove()
 
 
 async def async_remove_config_entry_device(

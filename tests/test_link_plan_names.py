@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -9,9 +10,11 @@ import pytest
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util.file import WriteError
 
 from custom_components.opus_greennet.const import DOMAIN
-from custom_components.opus_greennet.link_plan import async_setup_link_plan
+from custom_components.opus_greennet.enocean_device import EnOceanDevice
+from custom_components.opus_greennet.link_plan import async_setup_link_plan, names
 from custom_components.opus_greennet.link_plan.names import (
     COMMAND_NAME,
     MAX_NAME_LENGTH,
@@ -22,10 +25,16 @@ from custom_components.opus_greennet.link_plan.plan import (
     async_describe_sender,
 )
 from custom_components.opus_greennet.system_check import _async_check_gateway
+from custom_components.opus_greennet.system_check.checks import (
+    check_device,
+    gateway_addresses,
+    gateway_facts,
+)
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_link_plan import ACTUATOR, SWITCH, _actuator, _entry, _socket
 from tests.test_link_plan import admin as admin
+from tests.test_system_check import NOW
 
 UNKNOWN = "FE0099AA"
 RECEIVER = "FE0077BB"
@@ -111,7 +120,7 @@ async def test_a_name_is_shown_kept_and_removed(
 
     assert (await _name(hass, admin, entry.entry_id, before["key"], " "))["success"]
     assert _node(hass, "99AA") == before
-    assert await store(hass, EURID).async_load() == {}
+    assert await store(hass, entry.entry_id).async_load() == {}
 
 
 async def test_a_device_the_gateway_knows_again_has_its_own_name(
@@ -136,9 +145,9 @@ async def test_the_names_go_with_the_gateway(
 ) -> None:
     key = _node(hass, "99AA")["key"]
     assert (await _name(hass, admin, entry.entry_id, key, "Mine"))["success"]
-    assert await store(hass, EURID).async_load()
+    assert await store(hass, entry.entry_id).async_load()
     await hass.config_entries.async_remove(entry.entry_id)
-    assert await store(hass, EURID).async_load() is None
+    assert await store(hass, entry.entry_id).async_load() is None
 
 
 async def test_what_is_refused(hass: HomeAssistant, admin: User, entry: Any) -> None:
@@ -162,26 +171,102 @@ async def test_what_is_refused(hass: HomeAssistant, admin: User, entry: Any) -> 
 
 async def test_names_that_cannot_be_read_are_not_overwritten(
     hass: HomeAssistant,
-    gateway: FakeGateway,
     admin: User,
     entry: Any,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    async def broken(*_args: Any) -> None:
-        raise OSError("disk")
+    key = _node(hass, "99AA")["key"]
+    assert (await _name(hass, admin, entry.entry_id, key, "Mine"))["success"]
 
-    monkeypatch.setattr("custom_components.opus_greennet.async_load_names", broken)
-    assert await hass.config_entries.async_reload(entry.entry_id)
+    class Broken:
+        async def async_load(self) -> None:
+            raise PermissionError(f"/config/.storage/{EURID}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(names, "store", lambda *_args: Broken())
+        assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.coordinator.available
-    answer = await _name(
-        hass, admin, entry.entry_id, _node(hass, "99AA")["key"], "Mine"
-    )
+    assert "could not be loaded: PermissionError" in caplog.text
+    assert EURID not in caplog.text
+    answer = await _name(hass, admin, entry.entry_id, key, "Other")
     assert answer["error"]["code"] == "not_loaded"
+    assert await store(hass, entry.entry_id).async_load() == {UNKNOWN: "Mine"}
+
+
+async def test_a_name_that_cannot_be_saved_is_not_shown(
+    hass: HomeAssistant,
+    admin: User,
+    entry: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    key = _node(hass, "99AA")["key"]
+    assert (await _name(hass, admin, entry.entry_id, key, "First"))["success"]
+
+    async def full(*_args: Any, **_kwargs: Any) -> None:
+        raise WriteError("disk full")
+
+    with monkeypatch.context() as patch:
+        # Home Assistant only logs this and goes on.
+        patch.setattr(names.Store, "_async_write_data", full)
+        answer = await _name(hass, admin, entry.entry_id, key, "Second")
+    assert answer["error"]["code"] == "save_failed"
+    assert _node(hass, "99AA")["name"] == "First"
+    assert "switch_names" in caplog.text
+    assert EURID not in caplog.text
+
+
+async def test_names_given_at_the_same_time_are_all_kept(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User, entry: Any
+) -> None:
+    gateway.devices = [_actuator(_entry(UNKNOWN), _entry("FE0088CC"))]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    first, second = _node(hass, "99AA")["key"], _node(hass, "88CC")["key"]
+    answers = await asyncio.gather(
+        _name(hass, admin, entry.entry_id, first, "One"),
+        _name(hass, admin, entry.entry_id, second, "Two"),
+    )
+    assert all(answer["success"] for answer in answers)
+    expected = {UNKNOWN: "One", "FE0088CC": "Two"}
+    assert await store(hass, entry.entry_id).async_load() == expected
+    assert entry.runtime_data.coordinator.switch_names == expected
+
+
+async def test_only_wall_switches_have_a_name(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User, entry: Any
+) -> None:
+    gateway.devices = [_actuator(_entry(UNKNOWN, "A5-06-02"))]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    node = _node(hass, "99AA")
+    assert node["kind"] == "sensor"
+    answer = await _name(hass, admin, entry.entry_id, node["key"], "Mine")
+    assert answer["error"]["code"] == "not_found"
+
+
+def test_a_named_switch_that_was_deleted_is_still_reported() -> None:
+    data = _actuator(_entry(UNKNOWN))
+    device = EnOceanDevice(device_id=ACTUATOR, friendly_id="x")
+
+    def codes(*deleted: str) -> list[str]:
+        facts = gateway_facts(
+            {ACTUATOR: data},
+            now=NOW,
+            own_ids=gateway_addresses(EURID, None),
+            named_ids=[UNKNOWN],
+            deleted_ids=deleted,
+        )
+        found = check_device(device, data, facts).findings
+        return [item.code for item in found if item.code.startswith("link_")]
+
+    assert codes() == []
+    assert codes(UNKNOWN.lower()) == ["link_deleted"]
 
 
 async def test_saved_data_of_another_shape_is_ignored(
     hass: HomeAssistant, entry: Any
 ) -> None:
-    await store(hass, EURID).async_save({UNKNOWN: "Mine", RECEIVER: 5, SWITCH: ""})  # type: ignore[dict-item]
+    saved: Any = {UNKNOWN: "Mine", RECEIVER: 5, SWITCH: ""}
+    await store(hass, entry.entry_id).async_save(saved)
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.coordinator.switch_names == {UNKNOWN: "Mine"}

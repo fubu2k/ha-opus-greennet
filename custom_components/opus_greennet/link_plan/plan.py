@@ -256,6 +256,7 @@ class _GatewayPlan:
         key = self._keys.setdefault(folded, f"unknown-{secrets.token_hex(8)}")
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
+        kind = "unknown" if reported_to else _sender_kind(linked.eep)
         if name:
             # Still registered in Home Assistant: it was there once.
             state = "deleted"
@@ -266,7 +267,7 @@ class _GatewayPlan:
             # it is no sign of a problem. Whatever is also listened to is there
             # already, from the inbound tables.
             state = "receiver" if reported_to else "unknown"
-            if not reported_to and (given := self._names.get(folded.upper())):
+            if kind == "button" and (given := self._names.get(folded.upper())):
                 state, name = "named", given
         self._nodes[key] = {
             "key": key,
@@ -277,7 +278,7 @@ class _GatewayPlan:
             ),
             "name": name,
             "area": area,
-            "kind": "unknown" if reported_to else _sender_kind(linked.eep),
+            "kind": kind,
             "actuator": reported_to and state != "receiver",
             "state": state,
             "channels": 1,
@@ -339,12 +340,15 @@ def async_describe_sender(
 def async_unknown_switch(
     hass: HomeAssistant, entry: ConfigEntry[Any], key: str
 ) -> str | None:
-    """Return the address, in upper case, of an unknown sender in the plan."""
+    """Return the address, in upper case, of an unknown wall switch in the plan."""
     devices, _ = _GatewayPlan(
         hass, entry, _async_gateway_ids(hass), entry.runtime_data.coordinator
     ).build()
     if not any(
-        node["key"] == key and node["state"] in ("unknown", "named") for node in devices
+        node["key"] == key
+        and node["kind"] == "button"
+        and node["state"] in ("unknown", "named")
+        for node in devices
     ):
         return None
     return next(
