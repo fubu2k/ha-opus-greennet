@@ -200,8 +200,10 @@ gateways stayed. Other kinds of links and devices were not tried.
 
 ## When something goes wrong
 
-- A damaged or altered file is refused on upload. One already in the folder is
-  listed with its error, the other backups stay usable.
+- A damaged Home Assistant backup is refused on upload. One already in the folder
+  is listed with its error, the other backups stay usable. Of a gateway backup only
+  the format is checked: whether it is intact shows when it is opened with the
+  password.
 - A saved helper is created only if Home Assistant lists its integration as a
   helper. The check already names any other integration, or one that is not
   installed. Its entry is left out, the rest is restored.
@@ -228,8 +230,7 @@ gateways stayed. Other kinds of links and devices were not tried.
 | Situation | Page |
 |---|---|
 | Gateway deleted | gone, the backups stay |
-| Gateway added again | still gone: a new entry starts without write access |
-| Write access enabled again | back at once, with all backups |
+| Gateway added again | back at once, with all backups; writing to devices needs write access |
 
 A restore needs a connected gateway anyway, so the gap only affects looking at
 and downloading backups. The files stay in the configuration folder.
@@ -243,7 +244,8 @@ is back with all backups. A backup larger than 64 MiB is refused instead of stor
 because it could not be opened again.
 
 - `ha-*.json` is not encrypted. It holds automations and dashboards as they
-  are, including anything secret written into them.
+  are, including anything secret written into them. It also holds the gateway ID,
+  which is the factory password of the gateway: keep the file as safe as a password.
 - `gateway-*.ogwp` holds device keys and is encrypted with a password of at
   least 12 characters (scrypt, AES-256-GCM). The password is not stored. Without
   it the content is lost.

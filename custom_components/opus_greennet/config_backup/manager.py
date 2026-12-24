@@ -1021,7 +1021,13 @@ def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
     }
     result = {
         "Gateways": names("gateways", "title"),
-        tr("Devices"): names("devices", "name_by_user", "name"),
+        tr("Devices"): sorted(
+            (
+                ha_engine.device_title(device, ha_engine.area_names(backup))
+                for device in backup.get("devices") or []
+            ),
+            key=str.casefold,
+        ),
         tr("Entities"): names("entities", "entity_id"),
         tr("Floors"): names("floors", "name"),
         tr("Areas"): names("areas", "name"),
