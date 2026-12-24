@@ -1330,10 +1330,11 @@ class OpusGreenNetCoordinator:
         # the entities belong to a new coordinator.
         if self._unloaded or not isinstance(document.get("devices"), list):
             return None
-        rooms: dict[object, str] = {}
+        rooms: dict[str, str] = {}
         for entry in object_items(document.get("devices")):
-            if data := as_object(entry.get("device", entry)):
-                rooms[data.get("deviceId")] = protocol.device_room(data) or ""
+            data = as_object(entry.get("device", entry))
+            if data and isinstance(device_id := data.get("deviceId"), str):
+                rooms[device_id] = protocol.device_room(data) or ""
         for device in self.devices.values():
             device.location = rooms.get(device.device_id, "")
         return any(rooms.values())

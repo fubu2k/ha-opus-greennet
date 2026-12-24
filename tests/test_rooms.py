@@ -320,6 +320,18 @@ async def test_matching_devices_are_shown_but_not_offered(
 # ── similar names ──────────────────────────────────────────────────────────
 
 
+async def test_a_listed_device_without_a_usable_id_is_ignored(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    entry = await _setup(hass, gateway, {"01000001": "Flur"})
+    gateway.devices.insert(0, {"deviceId": ["01000002"], "location": "Bad"})
+
+    flow = await _open_rooms(hass, entry)
+
+    assert flow["step_id"] == "room_devices"
+    assert _labels(flow, "devices_without_area") == ["switch_1 → + Flur"]
+
+
 async def test_the_area_most_devices_are_in_is_preselected(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
