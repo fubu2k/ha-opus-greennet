@@ -56,6 +56,31 @@ PARAMETER_NAMES = {
     "upperLimit": "Upper dimming limit",
     "verticalMovementTime": "Travel time",
 }
+# What the gateway calls the values of the settings above; any other value is
+# shown as it is.
+ROCKER_VALUES = {
+    "channel1": "Channel 1",
+    "channel2": "Channel 2",
+    "channelsAll": "Channel 1 + 2",
+    "inactive": "Inactive",
+}
+VALUE_NAMES = {
+    "dimmerMode": {
+        "phaseControlLower": "Trailing edge",
+        "phaseControlUpper": "Leading edge",
+    },
+    "functionExternalInput": ROCKER_VALUES,
+    "functionRockerA": ROCKER_VALUES,
+    "functionRockerB": ROCKER_VALUES,
+    "ledChannel": ROCKER_VALUES,
+    "ledColor": {"all": "Both", "green": "Green", "off": "Off", "red": "Red"},
+    "operationMode": {
+        "bottomOn": "Bottom on",
+        "timer": "Timer",
+        "toggle": "Toggle",
+        "topOn": "Top on",
+    },
+}
 # Measured by the device itself, not a setting.
 READ_ONLY_PARAMETERS = frozenset({"lastVerticalMovementTime"})
 
@@ -64,8 +89,9 @@ READ_ONLY_PARAMETERS = frozenset({"lastVerticalMovementTime"})
 class Undo:
     """What a restore wrote to a device, to take it back."""
 
-    # The name from before, None if there was none.
+    # Name and room from before, None if there was none.
     label: str | None
+    place: str | None
     # What was written, and all settings from before.
     name: str | None
     parameters: dict[str, Any]
@@ -211,6 +237,15 @@ def value_text(value: Any) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
+def setting_text(key: str, value: Any, units: Mapping[str, str] | None = None) -> str:
+    """Return the value of a setting as words, or as a number with its unit."""
+    names = VALUE_NAMES.get(key.partition("#")[0], {})
+    if isinstance(value, str) and value in names:
+        return tr(names[value])
+    text = value_text(value)
+    return f"{text} {units[key]}" if units and key in units else text
+
+
 def link_name(
     link: Link, labels: Mapping[str, str] | None = None, side: str = "inbound"
 ) -> str:
@@ -268,8 +303,7 @@ def saved_values(
 ) -> dict[str, list[str]]:
     """Return settings and links as text, for setting them by hand."""
     settings = [
-        f"{parameter_name(key)}: {value_text(value)}"
-        + (f" {device.units[key]}" if key in device.units else "")
+        f"{parameter_name(key)}: {setting_text(key, value, device.units)}"
         for key, value in device.parameters.items()
         if key.partition("#")[0] not in READ_ONLY_PARAMETERS
     ]
@@ -293,19 +327,27 @@ def device_labels(found: Mapping[str, SavedDevice], places: Places) -> dict[str,
     return dict.fromkeys(here, "") | saved | named
 
 
-def restore_label(device: SavedDevice, places: Places) -> str:
-    """Name a device for writing it back: as saved, then as in Home Assistant."""
+def restore_title(device: SavedDevice, places: Places) -> tuple[str, str]:
+    """Return the saved name, and where the device is and its name here."""
     before = device.undo.label if device.undo else None
     name = device.name or before or device.device_id
+    # The room is not written, so ``location`` does not have it.
+    room = device.undo.place if device.undo else device.location
     here, area = places.get(device.device_id, (None, None))
-    notes = [device.location] if device.location else []
+    notes = [room] if room else []
     if here and here.strip() == name:
         here = None
-    if area == device.location:
+    if area == room:
         area = None
     if other := place_text(here, area) if here else area:
         notes.append(tr("in Home Assistant: {name}", name=other))
-    return f"{name} ({', '.join(notes)})" if notes else name
+    return name, ", ".join(notes)
+
+
+def restore_label(device: SavedDevice, places: Places) -> str:
+    """Name a device for writing it back: as saved, then as in Home Assistant."""
+    name, place = restore_title(device, places)
+    return f"{name} ({place})" if place else name
 
 
 @callback

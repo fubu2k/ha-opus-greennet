@@ -55,6 +55,7 @@ from .saved_device import (
     device_labels,
     links_of,
     restore_label,
+    restore_title,
     saved_devices,
     saved_values,
     source_eurid,
@@ -1027,6 +1028,7 @@ class BackupManager:
                 plan = await gateway_restore.async_plan(
                     coordinator, device, now, label=label, labels=labels
                 )
+                plan.title, plan.place = restore_title(device, places)
                 await self.open_parts.async_checked(backup_id, entry_id, plan)
                 planned.append((device, plan))
                 for line in (
