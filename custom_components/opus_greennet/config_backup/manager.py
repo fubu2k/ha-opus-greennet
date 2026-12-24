@@ -364,6 +364,20 @@ def _is_waiting(plan: gateway_restore.DevicePlan) -> bool:
     return bool(plan.changes or plan.open or plan.errors)
 
 
+def _confirmed(
+    parameters: Mapping[str, Any], plan: gateway_restore.DevicePlan, *, written: bool
+) -> list[str]:
+    """Name the settings the device is known to have.
+
+    What it does not accept is not among them: a gateway can also answer without
+    its settings for once.
+    """
+    if not written and (plan.errors or plan.open):
+        return []
+    left = plan.manual if written else plan.manual | plan.changes
+    return [key for key in parameters if f"parameter {key}" not in left]
+
+
 def _not_stored() -> str:
     """Return what to do when a password did not reach the disk completely."""
     return tr(
@@ -1284,16 +1298,18 @@ class BackupManager:
                 undo_id = await self._async_keep(
                     say, "gateway", before, mark=mark, seal=seal_state
                 )
-            if copies is not None:
-                # Before the first write: also what a restart cuts off stays open.
-                waiting = {p.device_id.upper() for _, p in planned if _is_waiting(p)}
-                await self.open_copies.async_add(
-                    entry_id, {k: copies[k] for k in copies if k in waiting}
-                )
             results = []
             moved, stopped = False, False
             shown_home = home.as_dict() if home is not None else None
             try:
+                if copies is not None:
+                    # Before the first write: also what a restart cuts off stays open.
+                    waiting = [
+                        p.device_id.upper() for _, p in planned if _is_waiting(p)
+                    ]
+                    await self.open_copies.async_add(
+                        entry_id, {k: copies[k] for k in copies if k in waiting}
+                    )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
                         # Nothing to write, but open steps stay on the screen.
@@ -1315,7 +1331,9 @@ class BackupManager:
                     if copies is not None:
                         if not left and not unsure:
                             await self.open_copies.async_done(
-                                entry_id, device.device_id, device.parameters
+                                entry_id,
+                                device.device_id,
+                                _confirmed(device.parameters, plan, written=True),
                             )
                     elif replacement is None or replacement.undo:
                         await self.open_parts.async_written(
@@ -1422,7 +1440,7 @@ class BackupManager:
             }
             for key, device in found.items()
         ]
-        return _masked(shown, self._mask(coordinator, None))
+        return sendable(_masked(shown, self._mask(coordinator, None)))
 
     @callback
     def async_copy_read(self, entry_id: str, template: str) -> str:
@@ -1514,6 +1532,9 @@ class BackupManager:
             raise JobError(
                 tr("Something is already running. Wait until it has finished.")
             )
+        if self._gateway_check is not None and self._gateway_check[-1] is not None:
+            # It would still write to them.
+            self._async_hold()
         await self.open_copies.async_forget(entry_id, devices)
 
     @callback
@@ -1553,15 +1574,15 @@ class BackupManager:
                         )
                     )
                     continue
-                labelled[key] = {**copy, "label": label}
+                labelled[key] = sendable(cast(OpenCopy, {**copy, "label": label}))
                 device = wanted_device(target.device, copy["eep"], copy["parameters"])
                 plan = await gateway_restore.async_plan(
                     coordinator, device, now, label=label
                 )
                 planned.append((device, plan))
-                if not _is_waiting(plan):
-                    # It has them by now, or the rest is up to the user.
-                    await self.open_copies.async_done(entry_id, key, copy["parameters"])
+                await self.open_copies.async_done(
+                    entry_id, key, _confirmed(copy["parameters"], plan, written=False)
+                )
                 for line in (
                     *plan.changes.values(),
                     *plan.manual.values(),

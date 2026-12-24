@@ -425,10 +425,12 @@ to follow within 15 minutes after the check, and only values the device accepts 
 sent. The first check asks for a password for gateway backups if there is none,
 because the state before writing is stored encrypted.
 
-What did not arrive, for example because a device was out of reach, is listed as
-**Still open** with its values, also after a restart of Home Assistant. **Check what is
-open** starts with a check again. The cross takes a device off the list; nothing
-is written to it.
+Once you press **Write**, or **Try again later** if no target could be reached, what
+does not arrive is listed as **Still open** with its values, also after a restart of
+Home Assistant. A check alone remembers nothing. **Check what is
+open** starts with a check again. A setting the device does not accept
+stays on the list as well. The cross takes a device off the list; nothing is written to
+it. If the gateway is deleted in Home Assistant, its list is gone too.
 
 Settings that a device keeps for each channel separately cannot be copied, because a
 write cannot name the channel. Settings the page does not know are not offered.
