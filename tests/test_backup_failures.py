@@ -709,6 +709,11 @@ async def test_one_device_without_an_answer_does_not_end_the_backup(
     assert job["result"]["outcome"] == "note"
     assert len(gateway.requests_to("GET", lost)) == 1
     assert "Radio readout: 1 of 2 actuators complete" in job["lines"]
+    assert job["lines"][-1].startswith("! Result: successful, with a note.")
+    # What the device lacks stands below that line, marked as well.
+    assert [
+        line for line in job["lines"] if line.startswith("  ! ") and "Not read" in line
+    ]
     assert (await jobs.async_info())["backups"][0]["partial"] is False
 
 

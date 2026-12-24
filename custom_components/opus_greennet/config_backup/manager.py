@@ -57,6 +57,7 @@ from .texts import BAD, GOOD, LANGUAGE, WARN, tr
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LINES = 10_000
+OUTCOME_MARKS = {"successful": GOOD, "note": WARN, "incomplete": BAD}
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
@@ -370,14 +371,17 @@ class BackupManager:
                 )
 
             backup_id = await self.async_executor(save)
-            summary = gateway_engine.summary(backup, places)
+            outcome = gateway_engine.report(backup)[0]
+            *summary, result = gateway_engine.summary(backup, places)
             for line in summary:
-                say(line)
+                # Indented is what one device lacks.
+                say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
+            say(f"{OUTCOME_MARKS[outcome]}{result}")
             return {
                 "backup_id": backup_id,
                 "errors": len(backup["errors"]),
                 "partial": partial,
-                "outcome": gateway_engine.report(backup)[0],
+                "outcome": outcome,
             }
 
         return self._start("gateway_create", work)
