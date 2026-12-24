@@ -581,8 +581,9 @@ class BackupManager:
         try:
             failed: set[str] = set()
             after = await self._async_home(client, failed)
-            if failed:
-                # What is missing there would count as changed.
+            if failed - set(before[undo_home.KEY]["unread"]):
+                # What is missing there would count as changed. What could not be
+                # read before either is not part of the state from before.
                 raise JobError(", ".join(sorted(failed)))
 
             def save() -> None:
@@ -774,8 +775,6 @@ class BackupManager:
                     raise _not_saved(err) from err
                 before = undo_home.mark(state, backup_id, failed)
                 by_hand += undo_home.options_lost(before, saved)
-                # Could they be read at the check, this no longer is its plan.
-                saved, unsaved = undo_home.leave_out(saved, failed)
                 if (await run(False, lambda _: None)).plan != checked.plan:
                     raise JobError(
                         tr(
@@ -783,6 +782,9 @@ class BackupManager:
                             "Nothing was written, please check again."
                         )
                     )
+                # Only now: the check had to show the same with all of it. What
+                # could not be saved is then not written, and that is said.
+                saved, unsaved = undo_home.leave_out(saved, failed)
                 undo_id = await self._async_keep(say, "ha", before)
             report = await run(apply, lambda text: say(mask(text)))
             if undo_id is not None:
