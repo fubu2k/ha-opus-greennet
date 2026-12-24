@@ -22,7 +22,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -84,6 +84,8 @@ CONFIRMED_OPTIONS = frozenset({"allow_setting_writes"})
 # Seconds of a full run by device and channel, for blinds that report none. The
 # integration keeps them in the options of the entry, but in no form.
 TRAVEL_TIMES = "cover_travel_times"
+# In an undo: only the travel times that a restore has changed, None for none.
+TIMES_BEFORE = "travel_times_before"
 TRAVEL_SECONDS = (0.1, 300.0)
 # Marks the state before a restore: restoring it takes that restore back.
 SAFETY = "safety"
@@ -1780,6 +1782,11 @@ class Restorer:
         self.present_options: dict[str, dict[str, Any] | None] = {}
         # Gateways to load again at the end, with their label.
         self.to_load: dict[str, str] = {}
+        # Entity ID before and after, by registry ID, of what was renamed.
+        self.moved: dict[str, tuple[str, str]] = {}
+        # Automations and the like that are as in the backup, by kind and key, and
+        # dashboards by address.
+        self.settled: set[tuple[str, str | None]] = set()
 
     # -- generic -----------------------------------------------------------
 
@@ -2034,8 +2041,10 @@ class Restorer:
             self.refused_names.add((entity_id, wanted))
             return False
         self.snap.rename(entity, wanted)
+        registry_id = str(entity.get("id"))
+        first = self.moved.get(registry_id, (entity_id, ""))[0]
+        self.moved[registry_id] = (first, wanted)
         if self.dry_run:
-            registry_id = str(entity.get("id"))
             before = self.renamed.get(registry_id, (entity_id, ""))[0]
             self.renamed[registry_id] = (before, wanted)
         return True
@@ -2832,13 +2841,25 @@ class Restorer:
         self, entry_id: str, saved: dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """Return the present travel times and those to be set, None if equal."""
-        if "travel_times" not in saved:
+        before = saved.get(TIMES_BEFORE)
+        if "travel_times" not in saved and not isinstance(before, dict):
             return None
         current = travel_times(await self.client.gateway_travel_times(entry_id))
-        wanted = travel_times(saved["travel_times"])
-        if SAFETY not in self.backup:
-            # A blind that is not in the backup keeps its times.
-            wanted = current | wanted
+        wanted = travel_times(before or saved.get("travel_times"))
+        safety = self.backup.get(SAFETY)
+        if not isinstance(safety, dict) or "changed" in safety:
+            # A blind or channel that is not in the backup keeps its time.
+            wanted = {
+                blind: current.get(blind, {}) | wanted.get(blind, {})
+                for blind in current.keys() | wanted.keys()
+            }
+        for blind, channels in (before or {}).items():
+            for channel, seconds in (
+                channels.items() if isinstance(channels, dict) else ()
+            ):
+                if seconds is None:
+                    wanted.get(blind, {}).pop(channel, None)
+        wanted = {blind: channels for blind, channels in wanted.items() if channels}
         return None if wanted == current else (current, wanted)
 
     async def set_travel_times(
@@ -3942,6 +3963,8 @@ class Restorer:
                     )
                 if repaired != new_cfg:
                     self.differs(label)
+                else:
+                    self.settled.add((kind, key))
                 if (
                     kind == "automation"
                     and repaired == current_cfg
@@ -3957,9 +3980,16 @@ class Restorer:
                 continue
             handled.add((kind, key))
             text = (
-                tr("overwrite {label}", label=label)
-                if exists
-                else tr("create {label}", label=label)
+                tr("create {label}", label=label)
+                if not exists
+                else tr("overwrite {label}", label=label)
+                if self.overwrite
+                # The user may have set it too: that looks the same.
+                else tr(
+                    "finish {label}: take out 'initial_state: false', which an "
+                    "interrupted restore leaves behind",
+                    label=label,
+                )
             )
             actions = used_actions(new_cfg)
             if kind == "scene":
@@ -4035,8 +4065,10 @@ class Restorer:
                     enabled = state["state"] == "on"
                 await self.outlast_reload(entity["entity_id"], key, label, enabled)
 
+        self.settled |= handled
         await self.repair_references(handled)
         await self.restore_dashboards()
+        await self.name_moved_ids()
 
     async def set_state_back(
         self,
@@ -4214,6 +4246,7 @@ class Restorer:
                 if self.overwrite and dash.get("url_path") in existing:
                     await self.update_dashboard(dash, existing[url], label)
             if current == wanted:
+                self.settled.add(("dashboard", url))
                 continue
             target = wanted
             text = tr("write {label}", label=label)
@@ -4221,12 +4254,15 @@ class Restorer:
                 target = self.repair("dashboard", label, current)
                 if target != wanted:
                     self.differs(label)
+                else:
+                    self.settled.add(("dashboard", url))
                 if target == current:
                     continue
                 text = tr("repair references in {label}", label=label)
             elif current is not None:
                 text = tr("overwrite {label}", label=label)
             if target is wanted:
+                self.settled.add(("dashboard", url))
                 self.report.actions |= {
                     f"{label}: {line}"
                     for line in used_actions(wanted) | embedded_pages(wanted)
@@ -4394,6 +4430,78 @@ class Restorer:
                 label=label,
             )
         )
+
+    async def name_moved_ids(self) -> None:
+        """Name what still uses an entity ID that now stands for something else.
+
+        Entities get back the ID from the backup. What was changed or made since
+        then and is not overwritten can mean the ID from right before.
+        """
+        moved = {old: new for old, new in self.moved.values() if old != new}
+        if not moved:
+            return
+        async for label, content in self._not_settled():
+            names = [
+                tr("{old} → {new}, {old} is another entity then", old=old, new=new)
+                if old in self.snap.by_entity_id
+                else f"{old} → {new}"
+                for old, new in sorted(moved.items())
+                if old in referenced_tokens(content)[0]
+            ]
+            if names:
+                self.report.todo(
+                    tr(
+                        "{label} names entities whose ID changes with the restore. "
+                        "Please check it: {names}",
+                        label=label,
+                        names="; ".join(names),
+                    )
+                )
+
+    async def _not_settled(self) -> AsyncIterator[tuple[str, Any]]:
+        """Yield everything that is not as in the backup, with its label.
+
+        What cannot be read is left out: that was reported before, or it is a scene
+        from YAML, of which nothing tells what is in it.
+        """
+        for kind in CONFIG_KINDS:
+            for reg in list(self.snap.entities):
+                entity_id, key = reg["entity_id"], reg["unique_id"]
+                if (
+                    reg["platform"] != CONFIG_KIND_PLATFORM[kind]
+                    or entity_domain(entity_id) != kind
+                    or (kind, key) in self.settled
+                ):
+                    continue
+                status, config = await self.client.rest("GET", config_path(kind, key))
+                if status != 200 or not isinstance(config, dict):
+                    # In a dry run Home Assistant still knows it as before.
+                    names = self.renamed.get(str(reg.get("id")), (entity_id, ""))
+                    try:
+                        answer = await self.client.ws(
+                            f"{kind}/config", entity_id=names[0]
+                        )
+                    except HAError:
+                        continue
+                    config = answer["config"]
+                inputs = self.place_inputs(kind, config)
+                yield entity_id, self.dead_ids().rewrite_config(config, inputs)
+        try:
+            listed = await self.client.ws("lovelace/dashboards/list")
+        except HAError:
+            return
+        titles = {dash["url_path"]: dash.get("title") for dash in listed}
+        if OVERVIEW not in titles:
+            titles[None] = None
+        for url, title in titles.items():
+            if ("dashboard", url) in self.settled:
+                continue
+            try:
+                config = await self.client.ws("lovelace/config", url_path=url)
+            except HAError:
+                continue
+            label = f"Dashboard '{title or url or tr('Overview')}'"
+            yield label, self.dead_ids().rewrite(config, dashboard=True)
 
     async def name_dead_ids(self, kind: str, entity_id: str) -> None:
         """Name the old IDs in what Home Assistant only reads from YAML."""
@@ -4594,14 +4702,17 @@ class Restorer:
             self.report.info(tr("Note from the backup: {line}", line=line))
         await self.refresh()
         await self.restore_structure()
-        await self.restore_integration()
-        await self.refresh()
-        await self.restore_storage_helpers()
-        await self.restore_entry_helpers()
-        await self.refresh()
-        await self.restore_area_sensors()
-        await self.restore_configs()
-        await self.load_gateways()
+        try:
+            await self.restore_integration()
+            await self.refresh()
+            await self.restore_storage_helpers()
+            await self.restore_entry_helpers()
+            await self.refresh()
+            await self.restore_area_sensors()
+            await self.restore_configs()
+        finally:
+            # Also if it stops halfway: the next run finds nothing left to set.
+            await self.load_gateways()
         self.report.summary()
         return 1 if self.report.errors else 0
 
