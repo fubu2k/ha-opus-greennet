@@ -294,9 +294,10 @@ time, slat rotation time and maximum holding time are only in it if you select t
 - **Use** offers the actuators of the same type on the selected gateway. From there on
   everything works as for copying: check, state saved before, values read back, **Undo**
   and **Still open**. Measured values are not preselected here either.
-- The pencil changes the name and the values and takes settings out. This asks one
-  device of the type, through the gateway, which values it accepts. If none answers, only
-  the name and the selection can be changed. To add settings, read an actuator and
+- The pencil changes the name and the values and takes settings out. For this the page
+  asks one device of the type by radio which values it accepts, a second one if the
+  first is silent, and keeps the answer for 15 minutes. If none answers, only
+  the name and the selection can be changed. While a job is running the pencil is off. To add settings, read an actuator and
   save them in place of the template.
 - Changing or deleting a template writes nothing to a device. What is still open keeps
   the values that were checked.
