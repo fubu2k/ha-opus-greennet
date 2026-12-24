@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 from typing import Any
@@ -10,11 +11,17 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 
-from custom_components.opus_greennet import own_rockers
-from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.const import (
+    DOMAIN,
+    ISSUE_DATA_CONFIG_ENTRY_ID,
+    ISSUE_DATA_DEVICE_ID,
+    ISSUE_NEW_DEVICE,
+)
 from custom_components.opus_greennet.link_plan.plan import async_build_plan
-from custom_components.opus_greennet.own_rockers import store
+from custom_components.opus_greennet.own_rockers import SEVERAL_ACTUATORS, store
+from custom_components.opus_greennet.system_check import _async_check_gateway
 from custom_components.opus_greennet.system_check.checks import (
     check_device,
     gateway_addresses,
@@ -53,7 +60,7 @@ async def test_a_press_reported_by_the_actuator_names_its_rocker(
     coordinator = await _setup(
         hass,
         gateway,
-        _actuator(_entry(ROCKER.lower(), rocker="B0BI"), _entry(SWITCH, rocker="B0BI")),
+        _actuator(_entry(ROCKER.lower(), rocker="B0BI"), _entry(SWITCH, rocker="A0AI")),
         _actuator(_entry(ROCKER, rocker="B0BI"), device_id=SECOND),
         device_object(SWITCH, "F6-02-01"),
     )
@@ -87,7 +94,9 @@ async def test_a_press_reported_by_the_actuator_names_its_rocker(
     )
     assert rocker["kind"] == "button"
     # Both actuators are linked to the same rocker.
-    assert [link["target"] for link in plan["links"] if link["source"] == rocker["key"]]
+    assert {
+        link["target"] for link in plan["links"] if link["source"] == rocker["key"]
+    } == {ACTUATOR, SECOND}
     assert ROCKER not in json.dumps(plan).upper()
     assert ROCKER not in caplog.text.upper()
     # Nothing was asked for it; only the regular health check may run.
@@ -99,6 +108,10 @@ async def test_a_press_reported_by_the_actuator_names_its_rocker(
     [
         # Two unknown switches: nothing tells which one was pressed.
         (_entry(ROCKER, rocker="B0BI"), _entry(OTHER, rocker="B0BI")),
+        # A second switch on this rocker, or one that may be on it.
+        (_entry(ROCKER, rocker="B0BI"), _entry(SWITCH, rocker="B0BI")),
+        (_entry(ROCKER, rocker="B0BI"), _entry(SWITCH, rocker="all")),
+        (_entry(ROCKER, rocker="B0BI"), _entry(SWITCH)),
         # Not said to be this rocker.
         (_entry(ROCKER),),
         (_entry(ROCKER, rocker="all"),),
@@ -108,6 +121,7 @@ async def test_a_press_reported_by_the_actuator_names_its_rocker(
         # Known to the gateway, or the gateway itself.
         (_entry(SWITCH, rocker="B0BI"),),
         (_entry(EURID, rocker="B0BI"),),
+        (_entry("FFFFFFFF", rocker="B0BI"),),
     ],
 )
 async def test_what_is_not_certain_is_not_recognised(
@@ -142,36 +156,129 @@ async def test_a_motion_detector_has_no_rocker(
     assert coordinator.own_rockers == {}
 
 
-async def test_it_is_remembered_and_removed_with_the_gateway(
-    hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+async def _codes(hass: HomeAssistant) -> set[str]:
+    """Return what the system check says about links, through its real entry point."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    result = await _async_check_gateway(hass, entry)
+    return {
+        finding["code"]
+        for device in result["devices"]
+        for finding in device["findings"]
+        if finding["code"].startswith("link_")
+    }
+
+
+async def test_it_survives_a_reload_and_goes_with_the_gateway(
+    hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    monkeypatch.setattr(own_rockers, "SAVE_DELAY", 0)
     coordinator = await _setup(hass, gateway, _actuator(_entry(ROCKER, rocker="B0BI")))
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert "link_unknown" in await _codes(hass)
     await gateway.push(_press(ACTUATOR))
     await wait_until(lambda: bool(coordinator.own_rockers))
-    (entry,) = hass.config_entries.async_entries(DOMAIN)
-    saved = store(hass, EURID)
+    assert "link_unknown" not in await _codes(hass)
 
-    async def stored() -> Any:
-        await hass.async_block_till_done()
-        return await saved.async_load()
-
-    await wait_until(lambda: True)
-    assert await stored() == {ROCKER: ACTUATOR}
-
+    # Right after the press, without waiting for anything to be saved.
     assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.runtime_data.coordinator is not coordinator
-    assert entry.runtime_data.coordinator.own_rockers == {ROCKER: ACTUATOR}
+    assert not coordinator._telegram_listeners
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.own_rockers == {ROCKER: ACTUATOR}
     assert _states(hass)["…99AA"] == "own_rocker"
 
-    # Without its actuator it is an unknown switch again.
-    entry.runtime_data.coordinator.devices.pop(ACTUATOR)
-    assert "own_rocker" not in _states(hass).values()
-
+    # A press just before the removal leaves nothing behind.
+    coordinator.own_rockers.clear()
+    await gateway.wait_for_stream()
+    await gateway.push(_press(ACTUATOR))
+    await wait_until(lambda: bool(coordinator.own_rockers))
     await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert await store(hass, EURID).async_load() is None
+
+
+async def test_only_what_the_link_tables_still_say_counts(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _setup(
+        hass,
+        gateway,
+        _actuator(_entry(ROCKER, rocker="B0BI")),
+        _actuator(_entry(ROCKER, rocker="B0BI"), device_id=SECOND),
+    )
+    coordinator.own_rockers[ROCKER] = ACTUATOR
+    assert coordinator.confirmed_rockers() == {ROCKER: ACTUATOR}
+
+    # The actuator is gone, but another unknown switch has its address.
+    gone = coordinator.devices.pop(ACTUATOR)
+    assert coordinator.confirmed_rockers() == {}
+    assert "own_rocker" not in _states(hass).values()
+    coordinator.devices[ACTUATOR] = gone
+
+    # It no longer lists the rocker, or its table is unknown.
+    tables = gone.link_tables
+    gone.link_tables = dataclasses.replace(tables, inbound=())
+    assert coordinator.confirmed_rockers() == {}
+    gone.link_tables = None
+    assert coordinator.confirmed_rockers() == {}
+    gone.link_tables = tables
+
+    # The switch has become a device of its own.
+    coordinator.devices[ROCKER.lower()] = gone
+    assert coordinator.confirmed_rockers() == {}
+
+
+async def test_a_switch_two_actuators_report_is_no_rocker_of_either(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _setup(
+        hass,
+        gateway,
+        _actuator(_entry(ROCKER, rocker="B0BI")),
+        _actuator(_entry(ROCKER, rocker="B0BI"), device_id=SECOND),
+    )
+    await gateway.push(_press(ACTUATOR))
+    await wait_until(lambda: coordinator.confirmed_rockers() == {ROCKER: ACTUATOR})
+    await gateway.push(_press(SECOND))
+    await wait_until(lambda: coordinator.confirmed_rockers() == {})
+    await gateway.push(_press(ACTUATOR))
+    await gateway.push(telegram(ACTUATOR, [{"key": "switch", "value": "on"}]))
+    await wait_until(lambda: coordinator.devices[ACTUATOR].channels[0].is_on)
+    assert coordinator.own_rockers == {ROCKER: SEVERAL_ACTUATORS}
+    assert _states(hass)["…99AA"] == "unknown"
+
+
+@pytest.mark.parametrize("known_as", ["registered", "waiting"])
+async def test_a_device_known_otherwise_is_no_rocker(
+    hass: HomeAssistant, gateway: FakeGateway, known_as: str
+) -> None:
+    coordinator = await _setup(hass, gateway, _actuator(_entry(ROCKER, rocker="B0BI")))
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    if known_as == "registered":
+        dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, f"{EURID}_{ROCKER}")},
+            name="Old switch",
+        )
+    else:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "found",
+            data={
+                ISSUE_DATA_CONFIG_ENTRY_ID: entry.entry_id,
+                ISSUE_DATA_DEVICE_ID: ROCKER,
+            },
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_NEW_DEVICE,
+            translation_placeholders={"name": "New switch"},
+        )
+    await gateway.push(_press(ACTUATOR))
+    await gateway.push(telegram(ACTUATOR, [{"key": "switch", "value": "on"}]))
+    await wait_until(lambda: coordinator.devices[ACTUATOR].channels[0].is_on)
+    assert coordinator.own_rockers == {}
+    # Not even if it was taken for one before.
+    coordinator.own_rockers[ROCKER] = ACTUATOR
+    assert "own_rocker" not in _states(hass).values()
 
 
 async def test_saved_data_of_another_shape_is_ignored(

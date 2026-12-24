@@ -31,6 +31,7 @@ from ..const import (
 )
 from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice, LinkedDevice
+from ..own_rockers import NO_DEVICE
 from ..protocol import parse_last_seen
 from ..system_check.checks import (
     WEAK_ACTUATOR_DBM,
@@ -49,7 +50,6 @@ ROCKERS = {"A0AI": "A", "B0BI": "B", "C0CI": "C", "D0DI": "D", "all": "all"}
 # Roles a link can have (``true`` in its parameters), as the page names them.
 ROLES = ("centralOn", "centralOff", "illuminationThreshold", "smartMotionSensor")
 # Addresses that name no single device: an empty entry and the broadcast.
-NO_DEVICE = frozenset({"00000000", "FFFFFFFF"})
 # Profiles of wall switches and sensors.
 SENDER_EEP_PREFIXES = ("F6-", "D5-", "A5-")
 # An unknown address may be another gateway's, whose EURID is its factory
@@ -153,6 +153,7 @@ class _GatewayPlan:
         }
         self._keys = hass.data.setdefault(DATA_KEYS, {})
         self._by_id = {key.casefold(): key for key in coordinator.devices}
+        self._own_rockers = coordinator.confirmed_rockers()
 
     def build(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Return the devices and the links between them."""
@@ -257,17 +258,18 @@ class _GatewayPlan:
         key = self._keys.setdefault(folded, f"unknown-{secrets.token_hex(8)}")
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
-        actuator = self._coordinator.own_rockers.get(linked.device_id.upper())
-        owner = None if reported_to else self._by_id.get((actuator or "").casefold())
-        if owner is not None:
-            # The rocker on an actuator: no device of its own for the gateway.
-            state, name = "own_rocker", None
-            _, area = self._registered(owner)
-        elif name:
+        owner = None
+        if name:
             # Still registered in Home Assistant: it was there once.
             state = "deleted"
         elif folded in self._waiting:
             state, name = "waiting", self._waiting[folded]
+        elif not reported_to and (
+            owner := self._own_rockers.get(linked.device_id.upper())
+        ):
+            # The rocker on an actuator: no device of its own for the gateway.
+            state = "own_rocker"
+            _, area = self._registered(owner)
         else:
             # An unknown receiver can be a second gateway or a service tool, so
             # it is no sign of a problem. Whatever is also listened to is there

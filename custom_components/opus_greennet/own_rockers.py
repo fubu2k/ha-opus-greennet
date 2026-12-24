@@ -3,9 +3,9 @@
 Such a rocker sends with an address of its own. The actuator lists it in its
 link table, but the gateway does not know it as a device, so it looks like a
 wall switch that is missing. The gateway reports a press of it as a button of
-the actuator. When that happens and the link table of the actuator names exactly
-one unknown wall switch for the pressed rocker, that switch is remembered as the
-actuator's own rocker.
+the actuator. When that happens and the link table of the actuator names a single
+wall switch for the pressed rocker, one nobody knows, that switch is remembered
+as the actuator's own rocker.
 
 Nothing is sent for this, and the links themselves are never changed.
 """
@@ -17,6 +17,8 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -25,6 +27,8 @@ from .const import (
     BUTTON_VALUE_RELEASED,
     CONF_EAG_ID,
     DOMAIN,
+    ISSUE_DATA_DEVICE_ID,
+    ISSUE_NEW_DEVICE,
     ROCKER_EEP_PREFIXES,
 )
 from .coordinator import OpusGreenNetCoordinator
@@ -35,7 +39,10 @@ _LOGGER = logging.getLogger(__name__)
 
 STORE_KEY = f"{DOMAIN}.own_rockers"
 STORE_VERSION = 1
-SAVE_DELAY = 10
+# Saved instead of an actuator for a switch that more than one reported.
+SEVERAL_ACTUATORS = ""
+# Addresses in a link table that stand for no single device.
+NO_DEVICE = frozenset({"00000000", "FFFFFFFF"})
 MULTIPLE_BUTTONS = "multipleButtons"
 # Radio telegram type of wall switches, also used by window handles. Without a
 # profile the gateway cannot say which button it was.
@@ -93,20 +100,38 @@ def _async_gateway_ids(hass: HomeAssistant) -> frozenset[str]:
 
 
 @callback
+def _async_is_device(
+    hass: HomeAssistant, entry: ConfigEntry[Any], address: str
+) -> bool:
+    """Return whether an address was a device here once or waits to be added."""
+    folded = address.casefold()
+    identifier = f"{entry.data[CONF_EAG_ID]}_{address}".casefold()
+    return any(
+        domain == DOMAIN and value.casefold() == identifier
+        for device in dr.async_entries_for_config_entry(
+            dr.async_get(hass), entry.entry_id
+        )
+        for domain, value in device.identifiers
+    ) or any(
+        issue.domain == DOMAIN
+        and issue.translation_key == ISSUE_NEW_DEVICE
+        and str((issue.data or {}).get(ISSUE_DATA_DEVICE_ID)).casefold() == folded
+        for issue in ir.async_get(hass).issues.values()
+    )
+
+
+@callback
 def own_rocker(
-    coordinator: OpusGreenNetCoordinator,
-    gateway_ids: frozenset[str],
-    telegram: JsonObject,
+    hass: HomeAssistant, entry: ConfigEntry[Any], telegram: JsonObject
 ) -> tuple[str, str] | None:
     """Return the address of a rocker this telegram proves, and its actuator."""
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     actuator_id = telegram.get("deviceId")
     if not isinstance(actuator_id, str):
         return None
     device = coordinator.get_device(actuator_id)
-    if device is None or device.link_tables is None:
-        return None
     # A motion detector sends its motion as a button.
-    if device.is_opus_motion_detector:
+    if device is None or device.link_tables is None or device.is_opus_motion_detector:
         return None
     found = button_action(telegram, known=True)
     # The radio telegram of a release names no button, so only a press counts.
@@ -115,27 +140,39 @@ def own_rocker(
     if found[0] is None or found[0] == MULTIPLE_BUTTONS:
         return None
     rocker = LINK_ROCKERS.get(found[0].removeprefix("button")[:1])
-    listed = {key.upper() for key in coordinator.devices}
+    if rocker is None:
+        return None
+    # Every wall switch that may have been the one pressed, with its rocker.
+    others = {rocker_id for rocker_id in LINK_ROCKERS.values() if rocker_id != rocker}
     candidates = {
-        linked.device_id.upper()
+        (linked.device_id.upper(), named)
         for linked in device.link_tables.inbound
         if linked.eep.startswith(ROCKER_EEP_PREFIXES)
-        and dict(linked.parameters).get("rocker") == rocker
-        and linked.device_id.upper() not in listed | gateway_ids
+        and (named := dict(linked.parameters).get("rocker")) not in others
     }
     # With two of them nothing tells which one was pressed.
-    if rocker is None or len(candidates) != 1:
+    if len(candidates) != 1:
         return None
-    return candidates.pop(), actuator_id
+    address, named = candidates.pop()
+    if (
+        named != rocker
+        or address in NO_DEVICE
+        or address in {key.upper() for key in coordinator.devices}
+        or address in _async_gateway_ids(hass)
+        or _async_is_device(hass, entry, address)
+    ):
+        return None
+    return address, actuator_id
 
 
 async def async_setup_own_rockers(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
     """Load the recognised rockers of a gateway and listen for more."""
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    rockers = coordinator.own_rockers
     saved = store(hass, entry.data[CONF_EAG_ID])
     stored = await saved.async_load()
     if isinstance(stored, dict):
-        coordinator.own_rockers.update(
+        rockers.update(
             {
                 address: actuator
                 for address, actuator in stored.items()
@@ -145,11 +182,20 @@ async def async_setup_own_rockers(hass: HomeAssistant, entry: ConfigEntry[Any]) 
 
     @callback
     def heard(telegram: JsonObject) -> None:
-        found = own_rocker(coordinator, _async_gateway_ids(hass), telegram)
-        if found is None or coordinator.own_rockers.get(found[0]) == found[1]:
+        found = own_rocker(hass, entry, telegram)
+        if found is None:
             return
-        coordinator.own_rockers[found[0]] = found[1]
-        saved.async_delay_save(lambda: dict(coordinator.own_rockers), SAVE_DELAY)
+        address, actuator = found
+        if rockers.get(address) in (actuator, SEVERAL_ACTUATORS):
+            return
+        # A rocker sits on one actuator. If a second one reports it as well, it
+        # is a wall switch of its own after all.
+        if address in coordinator.confirmed_rockers():
+            actuator = SEVERAL_ACTUATORS
+        rockers[address] = actuator
+        # Saved at once, as a task of the entry: unloading waits for it, so
+        # nothing is lost on a reload or written after the entry was removed.
+        entry.async_create_task(hass, saved.async_save(dict(rockers)))
         # The address can be that of a stranger's device and is not logged.
         _LOGGER.debug("Recognised a rocker on OPUS actuator %s", found[1])
 
