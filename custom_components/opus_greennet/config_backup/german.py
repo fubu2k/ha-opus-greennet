@@ -25,6 +25,7 @@ GERMAN: dict[str, str] = {
     "The present state could not be saved, so nothing was changed: {err}": "Der jetzige Stand ließ sich nicht sichern, darum wurde nichts geändert: {err}",
     "The present state is saved, so this can be undone.": "Der jetzige Stand ist gesichert, das lässt sich also rückgängig machen.",
     "What the restore has changed could not be determined.": "Was das Wiederherstellen geändert hat, ließ sich nicht feststellen.",
+    "The backup from before writing also holds what was not written in the end.": "Die Sicherung von vor dem Schreiben enthält auch, was am Ende nicht geschrieben wurde.",
     "{describe_link}: remove": "{describe_link} entfernen",
     "{describe_link} was changed since it was added, please remove it by hand.": "{describe_link} wurde seit dem Ergänzen geändert, bitte von Hand entfernen.",
     "The device had no name before. The page cannot remove one, please do it by hand.": "Das Gerät hatte vorher keinen Namen. Die Seite kann keinen entfernen, bitte von Hand machen.",

@@ -217,8 +217,8 @@ You can delete them yourself at any time, but then there is no undo.
 
 **Gateway.** The backup holds only the devices that were written to, with the values
 the check has read. It is encrypted with the password of the backup you wrote back.
-If nothing was sent in the end, it is removed again. An undo touches only what the
-page wrote: it sets back the name and the settings, removes the links the page added
+Once the page is done, only what was really sent stays in it; if nothing was sent, it
+is removed again. An undo touches only what the page wrote: it sets back the name and the settings, removes the links the page added
 and leaves every other link alone. If one of the values was changed since, the check
 says so. These stay with you, and the check names them:
 

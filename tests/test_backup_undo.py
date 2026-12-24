@@ -568,3 +568,65 @@ def test_a_downloaded_backup_of_home_assistant_keeps_its_mark(tmp_path: Path) ->
         "categories": {"script": [{"category_id": "c", "name": "Lights"}]},
     }
     assert undo_home.stays(backup, now) == ["Hall", "Lights"]
+
+
+async def test_an_undo_leaves_out_what_was_not_written(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """A device that was left alone, or a part that was not sent, is not undone."""
+    manager, _, _ = checked
+    other = "05000099"
+    assert manager.job is not None
+    backup = parse_gateway_backup(
+        manager.store.read(manager.job["backup_id"]), PASSWORD
+    )
+    second = json.loads(json.dumps(backup["devices"][0]).replace(DEVICE, other))
+    backup["devices"].append(second)
+    backup["radio_reads"][other] = backup["radio_reads"][DEVICE]
+    source = manager.store.write(
+        "gateway", sealer(PASSWORD)(json.dumps(backup).encode())
+    )
+    present = json.loads(json.dumps(gateway.devices[0]).replace(DEVICE, other))
+    gateway.devices.append(present)
+    gateway.responses[f"/devices/{other}/parameters"] = gateway.responses[
+        f"{PATH}/parameters"
+    ]
+    check_id = manager.async_gateway_check(
+        _entry_id(manager), source, PASSWORD, [DEVICE, other]
+    )
+    await _finish(manager)
+    # Renamed by the user after the check, so nothing is written to it.
+    present["friendlyId"] = "Mine"
+    added = {**NEW_LINK, "deviceId": "FEF00009"}
+
+    async def link(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path == f"{PATH}/configuration":
+            gateway.devices[0]["linkTables"]["inbound"].append(added)
+
+    gateway.on_request = link
+    manager.async_gateway_restore(check_id)
+    result = (await _finish(manager))["result"]
+    gateway.on_request = None
+    assert "Changed since the check." in result["devices"][1]["errors"]
+    backup = parse_gateway_backup(manager.store.read(result["undo_id"]), PASSWORD)
+    assert [device["deviceId"] for device in backup["devices"]] == [DEVICE]
+    assert backup["radio_reads"].keys() == {DEVICE}
+    assert backup["undo"]["devices"].keys() == {DEVICE}
+    written = backup["undo"]["devices"][DEVICE]
+    assert written["name"] == "Rollo Süd" and written["parameters"]
+    # The links were not sent: a button was linked meanwhile.
+    assert written["links"] == {}
+
+
+async def test_the_whole_state_stays_if_it_cannot_be_narrowed(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """Writing back has worked, so it does not fail because of its backup."""
+    manager, _, check_id = checked
+    with patch.object(
+        manager.store, "replace", side_effect=OSError(errno.ENOSPC, "No space left")
+    ):
+        undo_id = await _written(manager, check_id)
+    assert manager.job is not None
+    assert any("not written in the end" in line for line in manager.job["lines"])
+    assert len((await _check_undo(manager, undo_id))["changes"]) == 3
