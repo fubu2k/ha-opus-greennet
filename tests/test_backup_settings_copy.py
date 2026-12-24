@@ -26,7 +26,7 @@ from custom_components.opus_greennet.config_backup.store import (
     BackupFileError,
 )
 from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES
-from tests.fake_gateway import FakeGateway, device_object
+from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_backup_api import Login, login, manager
 from tests.test_config_backup import PASSWORD, _finish, _writes, admin
@@ -421,7 +421,7 @@ async def test_writing_needs_write_access(
         entry, options={CONF_ALLOW_SETTING_WRITES: False}
     )
     await hass.async_block_till_done()
-    with pytest.raises(JobError):
+    with pytest.raises(JobError, match="Write access to devices is off"):
         jobs.async_gateway_restore(check_id)
     assert _writes(gateway) == []
 
@@ -632,3 +632,114 @@ async def test_a_newer_copy_replaces_an_open_one(
     check = await _result(jobs)
     assert not check["devices"][0]["changes"]
     assert await _waiting(jobs, entry) == {FIRST: {"timerLong": 1800.0}}
+
+
+async def _open_one(
+    gateway: FakeGateway, setup: Setup, settings: list[str], key: str
+) -> None:
+    """Leave these settings open for a device that answers again afterwards."""
+    gateway.status[_configuration(key)] = 504
+    check_id, _ = await _check(setup, settings, [key])
+    await _write(setup[0], check_id)
+    gateway.status.clear()
+
+
+async def test_an_answer_without_settings_does_not_end_a_reminder(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Only what the device is known to have is taken off the list."""
+    jobs, entry = setup
+    await _open_one(gateway, setup, ["timer"], FIRST)
+    configuration = gateway.devices[1]["configuration"]
+    gateway.devices[1]["configuration"] = {"parameters": []}
+    await jobs.async_copy_check_open(entry.entry_id, [FIRST])
+    check = await _result(jobs)
+    assert check["devices"][0]["manual"] and not check["devices"][0]["changes"]
+    assert await _waiting(jobs, entry) == {FIRST: {"timer": 600.0}}
+    gateway.devices[1]["configuration"] = configuration
+    check_id = await jobs.async_copy_check_open(entry.entry_id, [FIRST])
+    await _result(jobs)
+    await _write(jobs, check_id)
+    assert await _waiting(jobs, entry) == {}
+
+
+async def test_what_the_device_does_not_accept_stays_open(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """The other setting arrives and is off the list."""
+    jobs, entry = setup
+    older: settings_copy.OpenCopy = {
+        "label": "Eins",
+        "type": _type_of(await jobs.async_copy_devices(entry.entry_id), FIRST),
+        "eep": "D2-01-01",
+        "parameters": {"timer": 600.0, "timerLong": -5.0},
+    }
+    await jobs.open_copies.async_add(entry.entry_id, {FIRST: older})
+    check_id = await jobs.async_copy_check_open(entry.entry_id, [FIRST])
+    await _result(jobs)
+    result = await _write(jobs, check_id)
+    assert result["devices"][0]["changes"] == ["Timer: 300.0 → 600.0"]
+    assert await _waiting(jobs, entry) == {FIRST: {"timerLong": -5.0}}
+
+
+def _type_of(listed: list[dict[str, Any]], key: str) -> str:
+    """Return the type of a listed device."""
+    return next(str(device["type"]) for device in listed if device["id"] == key)
+
+
+async def test_half_an_emoji_in_a_name(gateway: FakeGateway, setup: Setup) -> None:
+    """It can neither be sent to the page nor stored."""
+    jobs, entry = setup
+    gateway.devices[1]["friendlyId"] = "Eins \ud83d"
+    listed = await jobs.async_copy_devices(entry.entry_id)
+    json.dumps(listed, ensure_ascii=False).encode()
+    await _open_one(gateway, setup, ["timer"], FIRST)
+    json.dumps(await jobs.async_info(), ensure_ascii=False, default=str).encode()
+    assert await _waiting(jobs, entry) == {FIRST: {"timer": 600.0}}
+
+
+async def test_the_gateway_id_is_never_shown(
+    gateway: FakeGateway, setup: Setup, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It is the password of the gateway, and a name can hold it."""
+    jobs, entry = setup
+    for device in gateway.devices:
+        device["friendlyId"] = f"{device['friendlyId']} {EURID}"
+        device["productId"] = f"0040{EURID}"
+    caplog.set_level("DEBUG", logger="custom_components.opus_greennet")
+    caplog.clear()
+    shown = [await jobs.async_copy_devices(entry.entry_id)]
+    gateway.status[_configuration(FIRST)] = 504
+    check_id, check = await _check(setup, ["timer"], [FIRST, SECOND])
+    shown += [jobs.job, check, await _write(jobs, check_id), jobs.job]
+    info = await jobs.async_info()
+    assert info["copies"]
+    shown += [info["copies"], caplog.text]
+    assert EURID not in json.dumps(shown, default=str).upper()
+
+
+async def test_a_stop_before_the_first_write_leaves_no_undo(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """There is nothing to undo then."""
+    jobs, _ = setup
+    check_id, _ = await _check(setup, ["timer"], [FIRST])
+    with patch.object(jobs.open_copies, "async_add", side_effect=JobError("x")):
+        jobs.async_gateway_restore(check_id)
+        assert await _error(jobs) == "x"
+    assert _writes(gateway) == []
+    assert (await jobs.async_info())["backups"] == []
+
+
+async def test_what_was_given_up_is_not_written(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """A check from before cannot be used any more."""
+    jobs, entry = setup
+    await _open_one(gateway, setup, ["timer"], FIRST)
+    check_id = await jobs.async_copy_check_open(entry.entry_id, [FIRST])
+    await _result(jobs)
+    await jobs.async_copy_forget(entry.entry_id, [FIRST])
+    with pytest.raises(JobError, match="check first"):
+        jobs.async_gateway_restore(check_id)
+    assert _writes(gateway) == []
