@@ -1407,6 +1407,10 @@
           }
         }
       }
+    },
+    "automatic_backup_failed": {
+      "title": "The automatic gateway backup did not work",
+      "description": "The nightly look at the gateway, or the backup after a change, failed several times or stayed incomplete. Your earlier backups are still there.\n\nOpen Opus GreenNet Bridge in the sidebar: the gateway card shows the reason. The next attempt follows the next night. The notice disappears once it works or when you switch the automatic backup off."
     }
   },
   "selector": {

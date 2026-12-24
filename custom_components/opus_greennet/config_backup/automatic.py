@@ -1,0 +1,538 @@
+"""Backs up a gateway at night, but only if something was changed on it.
+
+The gateway reads all its actuators by radio shortly after 4 o'clock. Later in the
+morning this looks at what it has stored since, without any radio request, and
+compares it with the last backup. New, removed and changed devices and another
+firmware lead to a backup; else nothing is written. ``fingerprint.py`` compares.
+
+The backup needs no password, see ``keys.py``. Old automatic backups are removed
+after a new one is stored. Those the user made or uploaded are never touched.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Mapping
+from datetime import datetime, time, timedelta
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import CALLBACK_TYPE, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from ..const import DOMAIN
+from .errors import JobError, sendable
+from .fingerprint import Changes, Fingerprint, fingerprint, merge
+from .gateway_engine import (
+    GatewayError,
+    GatewayOfflineError,
+    Places,
+    as_objects,
+    report,
+)
+from .store import AUTOMATIC, BackupFileError, made_at
+from .texts import set_language, tr
+
+if TYPE_CHECKING:
+    from .manager import BackupManager
+
+_LOGGER = logging.getLogger(__name__)
+
+# Local time. The gateway restarts and reads its actuators from about 4:08 on, which
+# took 3 to 4 minutes for 35 of them.
+AT = "05:30"
+# Not while it does that: it does not answer for a part of that time.
+BUSY_HOUR = 4
+# A gateway that does not answer, or a job of the user, may be over soon.
+ATTEMPTS = 4
+RETRY_SECONDS = 1800
+# How many automatic backups stay: the last ones, and one for each month before.
+KEEP_LAST = 10
+KEEP_MONTHS = 6
+MAX_KEEP_LAST = 50
+MAX_KEEP_MONTHS = 24
+ISSUE_FAILED = "automatic_backup_failed"
+
+
+def _month(when: datetime) -> int:
+    return when.year * 12 + when.month
+
+
+def expendable(
+    backups: Mapping[str, datetime], now: datetime, last: int, last_months: int
+) -> list[str]:
+    """Return which automatic backups of one gateway can go, by the time made.
+
+    The ``last`` ones stay, and the latest one of each month back to ``last_months``
+    months ago.
+    """
+    # Of two from the same second, the one added last is the later one.
+    latest_first = list(backups)[::-1]
+    newest = sorted(latest_first, key=lambda key: backups[key], reverse=True)
+    kept = set(newest[:last])
+    months: set[int] = set()
+    for backup_id in newest:
+        month = _month(backups[backup_id])
+        if month not in months and _month(now) - month <= last_months:
+            kept.add(backup_id)
+        months.add(month)
+    return [backup_id for backup_id in newest if backup_id not in kept]
+
+
+def retry_delay() -> float:
+    """Return the seconds until the next attempt, which is not in the busy hour."""
+    now = dt_util.utcnow()
+    then = dt_util.as_local(now + timedelta(seconds=RETRY_SECONDS))
+    if then.hour == BUSY_HOUR:
+        then = then.replace(hour=BUSY_HOUR + 1, minute=0, second=0, microsecond=0)
+    return (then - now).total_seconds()
+
+
+def lacks_common_parts(backup: Mapping[str, Any]) -> bool:
+    """Tell whether a backup by hand lacks something that is also read at night.
+
+    What a single device did not answer is missing at night as well. Its settings,
+    links and repeater mode count as a change once the gateway has them.
+    """
+    common = [
+        error
+        for error in as_objects(backup.get("errors"))
+        if str(error.get("path")).count("/") < 3
+    ]
+    return report({**backup, "errors": common, "radio_reads": {}})[0] == "incomplete"
+
+
+def reason_lines(changes: Changes | None) -> list[str]:
+    """Say for the log why there is a backup."""
+    if changes is None:
+        return [tr("Automatic backup: there is none yet to compare with.")]
+    if not changes:
+        return [tr("Automatic backup, because the last one was incomplete.")]
+    lines = [tr("Automatic backup, because something was changed:")]
+    if changes.firmware:
+        old, new = changes.firmware
+        lines.append(
+            tr("  Firmware of the gateway: {old}, now {new}", old=old, new=new)
+        )
+    if changes.new:
+        lines.append(tr("  New: {names}", names=", ".join(changes.new)))
+    if changes.removed:
+        lines.append(tr("  Removed: {names}", names=", ".join(changes.removed)))
+    if changes.changed:
+        lines.append(tr("  Changed: {names}", names=", ".join(changes.changed)))
+    return lines
+
+
+class AutomaticBackup:
+    """The nightly comparison, what it knows about the last backup, and tidying up."""
+
+    def __init__(self, manager: BackupManager) -> None:
+        """Prepare the file; nothing runs before ``async_start``."""
+        self._manager = manager
+        self._hass = manager.hass
+        self._store: Store[dict[str, Any]] = Store(
+            manager.hass, 1, f"{DOMAIN}.automatic_backup", private=True
+        )
+        self._data: dict[str, Any] | None = None
+        self._lock = asyncio.Lock()
+        self._stop_timer: CALLBACK_TYPE | None = None
+        self._stop_retry: CALLBACK_TYPE | None = None
+
+    # -- state -----------------------------------------------------------------
+
+    async def _async_load(self) -> dict[str, Any]:
+        if self._data is None:
+            loaded = None
+            try:
+                loaded = await self._store.async_load()
+            except HomeAssistantError as err:
+                _LOGGER.warning(
+                    "The settings of the automatic backup cannot be read, so it is "
+                    "off: %s",
+                    err,
+                )
+            # Two callers can have waited for the file.
+            if self._data is None:
+                self._data = {
+                    "enabled": False,
+                    "at": AT,
+                    "keep_last": KEEP_LAST,
+                    "keep_months": KEEP_MONTHS,
+                    "gateways": {},
+                    "last": None,
+                    **(loaded or {}),
+                }
+        return self._data
+
+    async def async_info(self) -> dict[str, Any]:
+        """Return what the page shows."""
+        data = await self._async_load()
+        shown = ("enabled", "at", "keep_last", "keep_months", "last")
+        return {
+            **{key: data[key] for key in shown},
+            "next": self._next(data["at"]).isoformat() if data["enabled"] else None,
+        }
+
+    @staticmethod
+    def _next(at: str) -> datetime:
+        """Return when it looks next, by the clock on the wall."""
+        now = dt_util.now()
+        day = now.date()
+        if time.fromisoformat(at) <= now.time():
+            day += timedelta(days=1)
+        return datetime.combine(day, time.fromisoformat(at), now.tzinfo)
+
+    async def async_start(self) -> None:
+        """Wait for the night, if this was switched on before."""
+        data = await self._async_load()
+        if data["enabled"]:
+            self._schedule(data["at"])
+
+    @callback
+    def _schedule(self, at: str) -> None:
+        # An attempt that is still to come stays: it belongs to the last night.
+        if self._stop_timer is not None:
+            self._stop_timer()
+        look = time.fromisoformat(at)
+
+        @callback
+        def night(_: datetime) -> None:
+            self._run_soon(None, 1)
+
+        self._stop_timer = async_track_time_change(
+            self._hass, night, hour=look.hour, minute=look.minute, second=0
+        )
+
+    @callback
+    def async_stop(self) -> None:
+        """Stop waiting."""
+        for name in ("_stop_timer", "_stop_retry"):
+            if (stop := getattr(self, name)) is not None:
+                stop()
+                setattr(self, name, None)
+
+    async def async_set(
+        self, enabled: bool, *, at: str, keep_last: int, keep_months: int
+    ) -> None:
+        """Switch it on or off; switching on makes a first backup if needed."""
+        data = await self._async_load()
+        if time.fromisoformat(at).hour == BUSY_HOUR:
+            raise JobError(
+                tr(
+                    "Between 4 and 5 o'clock the gateway restarts and reads its "
+                    "actuators. Choose another time, best after 5 o'clock."
+                )
+            )
+        kept = {"at": at, "keep_last": keep_last, "keep_months": keep_months}
+        if not enabled:
+            self.async_stop()
+            data |= {"enabled": False, **kept}
+            await self._store.async_save(data)
+            ir.async_delete_issue(self._hass, DOMAIN, ISSUE_FAILED)
+            return
+        await self._manager.async_backup_key()
+        first = not data["enabled"]
+        if first:
+            self._manager.raise_if_busy()
+        data |= {"enabled": True, **kept}
+        await self._store.async_save(data)
+        self._schedule(at)
+        if first:
+            await self._async_run(self._entries(), final=True)
+
+    def _usable(self, known: Mapping[str, Any]) -> bool:
+        """Return whether the last backup is still there and can be opened."""
+        backup_id = known.get("backup_id")
+        return isinstance(backup_id, str) and self._manager.store.exists(backup_id)
+
+    async def async_made(
+        self,
+        entry_id: str,
+        backup_id: str,
+        now: Fingerprint,
+        *,
+        automatic: bool,
+        incomplete: bool,
+    ) -> None:
+        """Remember what a backup held."""
+        data = await self._async_load()
+        known = data["gateways"].get(entry_id) or {"made": []}
+        # What only a lost backup held is in none any more.
+        if await self._manager.async_executor(self._usable, known):
+            merge(known["fingerprint"], now)
+        data["gateways"][entry_id] = {
+            "backup_id": backup_id,
+            "fingerprint": now,
+            "incomplete": [
+                *known.get("incomplete", []),
+                *([backup_id] if incomplete else []),
+            ],
+            "made": [*known["made"], *([backup_id] if automatic else [])],
+        }
+        await self._store.async_save(data)
+
+    async def async_made_by_hand(
+        self,
+        entry_id: str,
+        backup_id: str,
+        backup: dict[str, Any],
+        places: Places,
+        *,
+        incomplete: bool,
+    ) -> None:
+        """Count a backup of the user as the last one, if this is switched on."""
+        if not (await self._async_load())["enabled"]:
+            return
+        try:
+            now = await self._manager.async_executor(fingerprint, backup, places)
+            await self.async_made(
+                entry_id, backup_id, now, automatic=False, incomplete=incomplete
+            )
+        except Exception:
+            # The backup itself is stored. At worst there is one more at night.
+            _LOGGER.exception("The backup cannot be compared with later ones")
+
+    async def async_forget(self) -> None:
+        """Make new backups next time: those so far keep a forgotten password."""
+        data = await self._async_load()
+        if data["gateways"]:
+            for known in data["gateways"].values():
+                known["backup_id"] = None
+            await self._store.async_save(data)
+
+    # -- the night -------------------------------------------------------------
+
+    def _entries(self) -> list[str]:
+        return [gateway["entry_id"] for gateway in self._manager.gateways()]
+
+    @callback
+    def _run_soon(self, entries: list[str] | None, attempt: int) -> None:
+        self._hass.async_create_background_task(
+            self._async_night(entries, attempt), f"{DOMAIN} automatic backup"
+        )
+
+    async def _async_night(self, entries: list[str] | None, attempt: int) -> None:
+        """Look at all gateways, later again at those that did not work."""
+        if self._stop_retry is not None:
+            self._stop_retry()
+            self._stop_retry = None
+        # Nobody asked, so there is no language of a page.
+        set_language(self._hass.config.language)
+        failed = await self._async_run(
+            self._entries() if entries is None else entries, final=attempt >= ATTEMPTS
+        )
+        if self._stop_timer is None:
+            # Switched off meanwhile.
+            return
+        last = (await self._async_load())["last"] or {}
+        incomplete = any(r.get("incomplete") for r in last.get("results", []))
+        if not failed and not incomplete:
+            ir.async_delete_issue(self._hass, DOMAIN, ISSUE_FAILED)
+        elif failed and attempt < ATTEMPTS:
+
+            @callback
+            def again(_: datetime) -> None:
+                self._stop_retry = None
+                self._run_soon(failed, attempt + 1)
+
+            self._stop_retry = async_call_later(self._hass, retry_delay(), again)
+        else:
+            ir.async_create_issue(
+                self._hass,
+                DOMAIN,
+                ISSUE_FAILED,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_FAILED,
+            )
+
+    async def _async_run(self, entries: list[str], *, final: bool) -> list[str]:
+        """Compare and back up these gateways; return those that failed.
+
+        With ``final`` there is no further attempt.
+        """
+        async with self._lock:
+            failed = []
+            results = []
+            titles = {g["entry_id"]: g["title"] for g in self._manager.gateways()}
+            for entry_id in entries:
+                if entry_id not in titles:
+                    # Removed since the last attempt.
+                    continue
+                result: dict[str, Any] = {"entry_id": entry_id}
+                try:
+                    result |= await self._async_gateway(entry_id, final=final)
+                    if result["outcome"] == "saved" and result["incomplete"]:
+                        failed.append(entry_id)
+                except (
+                    BackupFileError,
+                    GatewayError,
+                    GatewayOfflineError,
+                    JobError,
+                    OSError,
+                ) as err:
+                    failed.append(entry_id)
+                    result |= {"outcome": "failed", "error": sendable(str(err))}
+                    _LOGGER.warning("The automatic gateway backup failed: %s", err)
+                except Exception:
+                    failed.append(entry_id)
+                    text = tr(
+                        "Unexpected error, see the Home Assistant log for details."
+                    )
+                    result |= {"outcome": "failed", "error": text}
+                    _LOGGER.exception("The automatic gateway backup failed")
+                results.append({**result, "title": titles[entry_id]})
+            data = await self._async_load()
+            if results:
+                done = {result["entry_id"] for result in results}
+                others = [
+                    result
+                    for result in (data["last"] or {}).get("results", [])
+                    if result["entry_id"] in titles and result["entry_id"] not in done
+                ]
+                data["last"] = {
+                    "time": dt_util.utcnow().isoformat(timespec="seconds"),
+                    "results": others + results,
+                }
+                await self._store.async_save(data)
+            return failed
+
+    async def _async_gateway(self, entry_id: str, *, final: bool) -> dict[str, Any]:
+        """Back up one gateway if it was changed; the page shows the answer."""
+        manager = self._manager
+        # Else this would only fail after the gateway was read.
+        await manager.async_backup_key()
+        backup, places = await manager.async_read_stored(entry_id)
+        if backup["interrupted"] is not None:
+            raise JobError(backup["interrupted"])
+        data = await self._async_load()
+        known = data["gateways"].get(entry_id) or {}
+        before = known.get("fingerprint")
+        if not backup["devices"] and before and before["devices"]:
+            # Reset, or not ready yet. Either way there is nothing worth saving.
+            raise JobError(tr("The gateway lists no devices."))
+
+        def compare() -> tuple[Fingerprint, Changes | None]:
+            now = fingerprint(backup, places)
+            if before is None or not self._usable(known):
+                return now, None
+            return now, merge(before, now)
+
+        now, changes = await manager.async_executor(compare)
+        # Another one follows an incomplete backup until there is a complete one.
+        due = known.get("backup_id") in known.get("incomplete", [])
+        unchanged = changes is not None and not changes
+        if unchanged and before and before["firmware"] != now["firmware"]:
+            # Only known since now. The next one is to be compared with it.
+            before["firmware"] = now["firmware"]
+            await self._store.async_save(data)
+        if unchanged and not due:
+            return {"outcome": "unchanged"}
+        outcome, text = report(backup, places)
+        if incomplete := outcome == "incomplete":
+            if unchanged:
+                # One look per night is enough: a gateway may never answer a part.
+                return {"outcome": "unchanged", "incomplete": True}
+            # Better than nothing, but only if it does not get any better.
+            if not final:
+                raise JobError(text)
+            _LOGGER.warning("The automatic gateway backup is incomplete: %s", text)
+        backup_id = await manager.async_store_automatic(
+            entry_id, backup, places, now, reason_lines(changes)
+        )
+        return {
+            "outcome": "saved",
+            "backup_id": backup_id,
+            "incomplete": incomplete,
+            **(changes or Changes()).as_dict(),
+        }
+
+    # -- tidying up ------------------------------------------------------------
+
+    async def _async_gone(
+        self, entry_id: str, keep_last: int, keep_months: int, *, before: bool = False
+    ) -> list[str]:
+        """Return which backups of this gateway are too many.
+
+        Only what is noted here as made automatically, and is named like that. With
+        ``before``, as if one more were made right now.
+
+        Complete and incomplete ones are counted apart, and after an incomplete one no
+        complete one goes: it never takes the place of those.
+        """
+        data = await self._async_load()
+        known = data["gateways"].get(entry_id) or {"made": []}
+        store = self._manager.store
+        # Something of these is still to be written back.
+        waiting = await self._manager.open_parts.async_all(known["made"])
+        now = dt_util.now().replace(tzinfo=None)
+        partial = known.get("incomplete", [])
+        only_partial = not before and known["backup_id"] in partial
+
+        def find() -> list[str]:
+            complete: dict[str, datetime] = {}
+            others: dict[str, datetime] = {}
+            for backup_id in known["made"]:
+                if AUTOMATIC in backup_id and store.exists(backup_id):
+                    group = others if backup_id in partial else complete
+                    group[backup_id] = made_at(backup_id)
+            gone = []
+            for group in (others,) if only_partial else (complete, others):
+                if before:
+                    group[""] = now
+                gone += expendable(group, now, keep_last, keep_months)
+            return [
+                backup_id
+                for backup_id in gone
+                if backup_id
+                and backup_id not in waiting
+                and (before or backup_id != known["backup_id"])
+            ]
+
+        return await self._manager.async_executor(find)
+
+    async def async_preview(self, *, keep_last: int, keep_months: int) -> list[str]:
+        """Return what the next automatic backup would remove with these numbers."""
+        return [
+            backup_id
+            for entry_id in self._entries()
+            for backup_id in await self._async_gone(
+                entry_id, keep_last, keep_months, before=True
+            )
+        ]
+
+    async def async_tidy_up(self, entry_id: str) -> list[str]:
+        """Remove old automatic backups of this gateway and return their IDs."""
+        data = await self._async_load()
+        gone = await self._async_gone(entry_id, data["keep_last"], data["keep_months"])
+        known = data["gateways"][entry_id]
+        store = self._manager.store
+
+        def remove() -> tuple[list[str], list[str], list[str]]:
+            removed = []
+            for backup_id in gone:
+                try:
+                    store.delete(backup_id)
+                except (BackupFileError, OSError) as err:
+                    # Tried again with the next backup.
+                    _LOGGER.warning("%s cannot be removed: %s", backup_id, err)
+                else:
+                    _LOGGER.info("Old automatic backup removed: %s", backup_id)
+                    removed.append(backup_id)
+            made, partial = (
+                [b for b in known[key] if store.exists(b)]
+                for key in ("made", "incomplete")
+            )
+            return made, partial, removed
+
+        (
+            known["made"],
+            known["incomplete"],
+            removed,
+        ) = await self._manager.async_executor(remove)
+        await self._store.async_save(data)
+        return removed

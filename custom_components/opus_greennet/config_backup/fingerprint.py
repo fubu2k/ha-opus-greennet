@@ -1,0 +1,207 @@
+"""Tells whether a gateway was changed since its last backup, without opening it.
+
+Home Assistant cannot read its own gateway backups: that takes the password. So it
+remembers a fingerprint of what the last one held: per device its name, and a hash
+of the room, the profiles and each setting, of the links and of the repeater mode.
+States, reception and other measured values are not in it, and neither is any device
+key or the ID of the gateway.
+
+Most values come from what the gateway has stored. An actuator that was out of reach
+keeps its old values there, so it does not look changed or removed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from .errors import sendable
+from .gateway_engine import Places, as_object, as_objects, firmware
+from .gateway_history import DeviceState, created_at, device_states, link_identity
+from .saved_device import READ_ONLY_PARAMETERS, SIDES, link_parameters
+
+type Fingerprint = dict[str, Any]
+
+# What the gateway keeps itself: never older than the backup.
+OWN = "device"
+
+
+@dataclass
+class Changes:
+    """What is different on a gateway since its last backup, by name."""
+
+    new: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
+    # The firmware before and now, if it is another one.
+    firmware: list[str] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        """Return whether anything is different."""
+        return bool(self.new or self.removed or self.changed or self.firmware)
+
+    def as_dict(self) -> dict[str, list[str]]:
+        """Return what the page shows."""
+        return {
+            "new": self.new,
+            "removed": self.removed,
+            "changed": self.changed,
+            "firmware": self.firmware,
+        }
+
+
+def _plain(value: Any) -> Any:
+    """Return 1 and 1.0 as the same value, but true as another one."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    return round(float(value), 6)
+
+
+def _hash(value: Any) -> str:
+    text = json.dumps(value, sort_keys=True, ensure_ascii=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _links(links: list[dict[str, Any]]) -> str:
+    """Return a hash of a link table, whatever its order."""
+    return _hash(
+        sorted(
+            json.dumps(
+                [
+                    link_identity(link),
+                    {k: _plain(v) for k, v in link_parameters(link).items()},
+                ],
+                sort_keys=True,
+                default=str,
+            )
+            for link in links
+        )
+    )
+
+
+def _times(state: DeviceState, created: datetime | None) -> dict[str, str]:
+    """Return how old each part is, as far as the gateway tells.
+
+    For links and the repeater mode it often does not. It reads them together with
+    the settings, so their time is the best hint. Nothing is newer than the backup:
+    with a gateway clock that was wrong once, all later values would look old.
+    """
+    settings = state.origin.get("settings")
+    hint = settings.time if settings else None
+    times = {}
+    for part, origin in state.origin.items():
+        time = origin.time or (created if origin.read else hint)
+        if time is not None:
+            times[part] = (min(time, created) if created else time).isoformat()
+    return times
+
+
+def _device(
+    state: DeviceState, places: Places, created: datetime | None
+) -> dict[str, Any]:
+    parts: dict[str, dict[str, str]] = {
+        OWN: {
+            "name": _hash(state.name),
+            "room": _hash(state.location),
+            "eeps": _hash(state.eeps),
+        }
+    }
+    if "settings" in state.origin:
+        parts["settings"] = {
+            key: _hash(_plain(value))
+            for key, value in state.settings.items()
+            if key.partition("#")[0] not in READ_ONLY_PARAMETERS
+        }
+    for side in SIDES:
+        if side in state.origin:
+            parts[side] = {"": _links(state.links[side])}
+    if "repeater" in state.origin:
+        parts["repeater"] = {"": _hash(state.repeater)}
+    name, _ = places.get(state.device_id, (None, None))
+    return {
+        "name": sendable(state.name or name or state.device_id),
+        "parts": parts,
+        "times": _times(state, created),
+        # Listed without a usable value, which is not the same as gone.
+        "unread": sorted(state.unread),
+    }
+
+
+def fingerprint(backup: Mapping[str, Any], places: Places) -> Fingerprint:
+    """Return what tells this state of a gateway from another one."""
+    created = created_at(backup)
+    return {
+        "firmware": firmware(backup),
+        # Entries without a valid ID: a device that is missing can be one of them.
+        "complete": not any(
+            error.get("path") == "/devices"
+            for error in as_objects(backup.get("errors"))
+        ),
+        "devices": {
+            key: _device(state, places, created)
+            for key, state in device_states(backup).items()
+        },
+    }
+
+
+def _is_older(before: Mapping[str, Any], now: Mapping[str, Any], part: str) -> bool:
+    """Tell whether the gateway's value is known to be older than the saved one."""
+    one, other = (as_object(d.get("times")).get(part) for d in (before, now))
+    if not one or not other:
+        return False
+    return datetime.fromisoformat(other) < datetime.fromisoformat(one)
+
+
+def _merge_device(before: dict[str, Any], now: dict[str, Any]) -> bool:
+    """Fill ``now`` with what is only known from before; return whether it differs."""
+    differs = False
+    parts = now["parts"]
+    for part, old in before["parts"].items():
+        if part not in parts or (part != OWN and _is_older(before, now, part)):
+            # Not readable at the moment, or an older state than the saved one.
+            parts[part] = old
+            if time := before["times"].get(part):
+                now["times"][part] = time
+        elif part == "settings":
+            for key in now["unread"]:
+                if key in old:
+                    parts[part].setdefault(key, old[key])
+    for part, values in parts.items():
+        differs = differs or values != before["parts"].get(part)
+    return differs
+
+
+def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
+    """Compare two fingerprints and complete the later one.
+
+    What the gateway does not deliver at the moment, or only an older state of, is
+    taken over from ``before`` into ``now``. It then counts as a change once the
+    gateway has read it again, and not twice.
+    """
+    changes = Changes()
+    if before is None:
+        return changes
+    devices, saved = now["devices"], before["devices"]
+    for key, device in devices.items():
+        if (old := saved.get(key)) is None:
+            changes.new.append(device["name"])
+        elif _merge_device(old, device):
+            changes.changed.append(device["name"])
+    for key, old in saved.items():
+        if key in devices:
+            continue
+        if now["complete"]:
+            changes.removed.append(old["name"])
+        else:
+            devices[key] = old
+    if now["firmware"] is None:
+        now["firmware"] = before["firmware"]
+    elif before["firmware"] not in (None, now["firmware"]):
+        changes.firmware = [before["firmware"], now["firmware"]]
+    for names in (changes.new, changes.removed, changes.changed):
+        names.sort(key=str.casefold)
+    return changes

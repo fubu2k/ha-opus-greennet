@@ -16,9 +16,11 @@ from homeassistant.components.http import HomeAssistantView, require_admin
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
+from .automatic import MAX_KEEP_LAST, MAX_KEEP_MONTHS
+from .errors import JobError
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
-from .manager import BackupManager, JobError
+from .manager import BackupManager
 from .store import MAX_FILE_BYTES, BackupFileError
 from .texts import set_language, tr
 
@@ -106,6 +108,19 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             msg["entry_id"], password, radio=msg["radio"]
         )
 
+    async def automatic(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.automatic.async_set(
+            msg["enabled"],
+            at=msg["at"],
+            keep_last=msg["keep_last"],
+            keep_months=msg["keep_months"],
+        )
+
+    async def automatic_preview(_: Any, msg: dict[str, Any]) -> Any:
+        return await manager.automatic.async_preview(
+            keep_last=msg["keep_last"], keep_months=msg["keep_months"]
+        )
+
     async def key_set(_: Any, msg: dict[str, Any]) -> Any:
         await manager.async_key_set(msg["password"], replace=msg["replace"])
 
@@ -176,6 +191,24 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         },
         gateway_create,
     )
+    keep = {
+        vol.Required("keep_last"): vol.All(int, vol.Range(min=1, max=MAX_KEEP_LAST)),
+        vol.Required("keep_months"): vol.All(
+            int, vol.Range(min=0, max=MAX_KEEP_MONTHS)
+        ),
+    }
+    command(
+        "automatic",
+        {
+            vol.Required("enabled"): bool,
+            vol.Required("at"): vol.All(
+                str, vol.Match(r"^([01][0-9]|2[0-3]):[0-5][0-9]\Z")
+            ),
+            **keep,
+        },
+        automatic,
+    )
+    command("automatic_preview", keep, automatic_preview)
     command(
         "key_set", {**password, vol.Optional("replace", default=False): bool}, key_set
     )

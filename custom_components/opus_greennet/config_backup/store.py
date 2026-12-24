@@ -40,11 +40,14 @@ PARTIAL = "-partial"
 # such a backup for so many days, see ``keep_until``.
 SAFETY = "-before"
 SAFETY_DAYS = 30
+# Made at night after a change, see ``automatic``. Only such a backup is ever removed
+# without asking. An uploaded one loses this mark: the user has put it here.
+AUTOMATIC = "-auto"
 # The same goes for the firmware the gateway had.
 FIRMWARE = r"-v(\d{1,4}(?:\.\d{1,4}){1,3})"
 ID_RE = re.compile(
     rf"(ha|gateway)-\d{{8}}-\d{{6}}-[0-9a-f]{{4}}(?:{FIRMWARE})?"
-    rf"(?:{PARTIAL})?(?:{SAFETY})?(?:{UPLOADED})?",
+    rf"(?:{PARTIAL})?(?:{SAFETY})?(?:{AUTOMATIC})?(?:{UPLOADED})?",
     re.ASCII,
 )
 NAME_RE = re.compile(
@@ -277,7 +280,7 @@ def _write_whole(target: Path, data: bytes) -> None:
         raise
 
 
-def _made(backup_id: str) -> datetime:
+def made_at(backup_id: str) -> datetime:
     """Return the local time in a backup ID."""
     return datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
 
@@ -289,7 +292,7 @@ def keep_until(backup_id: str) -> datetime | None:
     """
     if SAFETY not in backup_id:
         return None
-    return _made(backup_id) + timedelta(days=SAFETY_DAYS)
+    return made_at(backup_id) + timedelta(days=SAFETY_DAYS)
 
 
 class BackupStore:
@@ -306,6 +309,10 @@ class BackupStore:
             raise BackupFileError(tr("Unknown backup."))
         kind: BackupKind = "ha" if match[1] == "ha" else "gateway"
         return self.folder / f"{backup_id}{SUFFIX[kind]}"
+
+    def exists(self, backup_id: str) -> bool:
+        """Return whether a backup is still there."""
+        return self.path(backup_id).is_file()
 
     def read(self, backup_id: str) -> bytes:
         """Return the content of one backup."""
@@ -456,7 +463,7 @@ class BackupStore:
         return sorted(found.values(), key=lambda b: b["id"].split("-", 1)[1])[::-1]
 
     def _describe(self, backup_id: str, kind: str, size: int) -> dict[str, Any]:
-        created = _made(backup_id)
+        created = made_at(backup_id)
         kept = keep_until(backup_id)
         info: dict[str, Any] = {
             "id": backup_id,
@@ -465,6 +472,7 @@ class BackupStore:
             "stored_at": created.isoformat(),
             "uploaded": backup_id.endswith(UPLOADED),
             "partial": PARTIAL in backup_id,
+            "automatic": AUTOMATIC in backup_id,
             # Made right before writing, and until when it is kept in any case.
             "safety": kept is not None,
             "keep_until": kept.isoformat() if kept else None,
