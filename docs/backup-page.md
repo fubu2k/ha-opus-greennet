@@ -139,7 +139,7 @@ It was tested with the simulated gateway only, not on real hardware.
 **What changed** above the list of backups compares two of them, once there are two of
 the same kind. It only reads the two files. The older one always counts as the state
 before, in whichever order you pick them. Gateway backups need their password, or both
-passwords if they differ. The page keeps them in memory until you leave the view.
+passwords if they differ. The page clears the fields as soon as you start comparing.
 
 For gateway backups it shows per device, with name and room, what is new, removed or
 changed: name, room, profile, settings, links, repeater mode and heating calendar, with
