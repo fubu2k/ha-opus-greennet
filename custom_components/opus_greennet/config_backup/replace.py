@@ -36,6 +36,7 @@ from .manager import (
     Replacement,
     Say,
     _masked,
+    _say_home,
     _say_plan,
     _sendable,
 )
@@ -351,6 +352,7 @@ def async_replace_check(
                     planned.append((_with_links(other, plan), plan))
             if entities:
                 home = manager._home_plan(entry_id, old, raw_new)
+                _say_home(lambda line: say(mask(line)), home)
         shown = {
             "old": old_label,
             "new": new_label,

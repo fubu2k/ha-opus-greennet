@@ -84,12 +84,13 @@ from .store import (
     sealer,
     too_short,
 )
-from .texts import LANGUAGE, tr
+from .texts import BAD, GOOD, LANGUAGE, WARN, tr
 
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LINES = 10_000
 MAX_BLUEPRINT_PARTS = 10_000
+OUTCOME_MARKS = {"successful": GOOD, "note": WARN, "incomplete": BAD}
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
@@ -314,13 +315,36 @@ def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
 
 def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
     """Write what a check has found about one device to the log."""
-    for line in (
-        *plan.changes.values(),
-        *plan.manual.values(),
-        *_open_lines(plan),
-        *plan.errors,
-    ):
+    for line in plan.changes.values():
         say(f"  {line}")
+    for line in (*plan.manual.values(), *_open_lines(plan)):
+        say(f"  {WARN}{line}")
+    for line in plan.errors:
+        say(f"  {BAD}{line}")
+    if not (plan.changes or plan.manual or plan.open or plan.errors):
+        say(f"  {GOOD}{tr('Nothing to write')}")
+
+
+def _say_home(say: Say, home: replace_home.HomePlan | None) -> None:
+    """Write to the log what a check has found about the entities."""
+    if home is None or not (home.kept or home.blocked or home.done):
+        return
+    say("Home Assistant")
+    if home.ready:
+        say(f"  {_kept(home)}")
+        for line in home.manual:
+            say(f"  {WARN}{line}")
+    for line in home.blocked:
+        say(f"  {BAD}{line}")
+    if home.done:
+        say(f"  {GOOD}{tr('The entities were already taken over.')}")
+
+
+def _kept(home: replace_home.HomePlan) -> str:
+    return tr(
+        "{count} entity IDs stay as they are, with name, area, history and automations",
+        count=len(home.kept),
+    )
 
 
 def _shown(
@@ -580,7 +604,8 @@ class BackupManager:
             backup_id = await self.async_executor(save)
         except (BackupFileError, OSError) as err:
             raise _not_saved(err) from err
-        say(tr("The present state is saved, so this can be undone."))
+        text = tr("The present state is saved, so this can be undone.")
+        say(f"{GOOD}{text}")
         return backup_id
 
     async def _async_home(
@@ -622,7 +647,8 @@ class BackupManager:
         except (JobError, BackupFileError, ha_engine.HAError, OSError) as err:
             # The whole state before is still there, and just as good.
             _LOGGER.debug("The state before a restore stays whole: %s", err)
-            say(tr("What the restore has changed could not be determined."))
+            text = tr("What the restore has changed could not be determined.")
+            say(f"{WARN}{text}")
 
     async def _async_settle(
         self,
@@ -668,12 +694,11 @@ class BackupManager:
         except (BackupFileError, OSError) as err:
             # The whole state before is still there: rather too much than nothing.
             _LOGGER.debug("The state before writing back stays whole: %s", err)
-            say(
-                tr(
-                    "The backup from before writing also holds what was not written "
-                    "in the end."
-                )
+            text = tr(
+                "The backup from before writing also holds what was not written "
+                "in the end."
             )
+            say(f"{WARN}{text}")
 
     def _engine_args(self, **values: Any) -> Namespace:
         return Namespace(
@@ -713,7 +738,7 @@ class BackupManager:
             backup_id = await self.async_executor(save)
             warnings = [mask(line) for line in backup["warnings"]]
             for line in warnings:
-                say(tr("Note: {line}", line=line))
+                say(WARN + tr("Note: {line}", line=line))
             return {"backup_id": backup_id, "warnings": warnings}
 
         return self._start("create", work)
@@ -999,14 +1024,17 @@ class BackupManager:
                 )
 
             backup_id = await self.async_executor(save)
-            summary = gateway_engine.summary(backup, places)
+            outcome = gateway_engine.report(backup)[0]
+            *summary, result = gateway_engine.summary(backup, places)
             for line in summary:
-                say(line)
+                # Indented is what one device lacks.
+                say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
+            say(f"{OUTCOME_MARKS[outcome]}{result}")
             return {
                 "backup_id": backup_id,
                 "errors": len(backup["errors"]),
                 "partial": partial,
-                "outcome": gateway_engine.report(backup)[0],
+                "outcome": outcome,
             }
 
         return self._start("gateway_create", work)
@@ -1075,7 +1103,8 @@ class BackupManager:
                 say(f"[{number}/{len(devices)}] {label}")
                 if (now := present.get(device.device_id)) is None:
                     missing.append(label)
-                    say(tr("  missing on the gateway: learn it in first"))
+                    text = tr("Missing on the gateway: learn it in first")
+                    say(f"  {BAD}{text}")
                     await self.open_parts.async_set(
                         backup_id, entry_id, device.device_id, ()
                     )
@@ -1094,6 +1123,7 @@ class BackupManager:
                 old, new = pair
                 home = self._home_plan(entry_id, new, old, back=True)
                 replacement = Replacement(home, {}, undo=True)
+                _say_home(lambda line: say(mask(line)), home)
             assert self.job is not None
             self._async_hold(
                 self.job["id"],
@@ -1180,6 +1210,8 @@ class BackupManager:
                         left_alone = [_replacement_failed()]
                         result = {**plan.as_dict(), "changes": [], "errors": left_alone}
                         results.append(_masked(result, mask))
+                        say(plan.label)
+                        say(f"  {BAD}{left_alone[0]}")
                         continue
                     say(plan.label)
                     # Settings that are changed in Home Assistant wait until this
@@ -1198,9 +1230,9 @@ class BackupManager:
                 if home is not None and moving:
                     # Stopped right then, the entities are moved all the same.
                     moved = not stopped
-                    moved, error = await self._async_take_over(
-                        entry_id, home, stopped, lambda line: say(mask(line))
-                    )
+                    say(tr("The entities in Home Assistant are taken over."))
+                    moved, error = await self._async_take_over(entry_id, home, stopped)
+                    say(mask(f"  {BAD}{error}" if error else f"  {GOOD}{_kept(home)}"))
                     shown_home = home.as_dict() | {"error": error, "moved": moved}
             finally:
                 # Also if this is stopped halfway: the backup must not hold what
@@ -1231,7 +1263,7 @@ class BackupManager:
         return replace_home.async_plan(self.hass, entry, old, new, undo=back)
 
     async def _async_take_over(
-        self, entry_id: str, home: replace_home.HomePlan, stopped: bool, say: Say
+        self, entry_id: str, home: replace_home.HomePlan, stopped: bool
     ) -> tuple[bool, str | None]:
         """Let the replacement take over the entities; say what went wrong."""
         if stopped:
@@ -1255,14 +1287,10 @@ class BackupManager:
             or self._home_plan(entry_id, home.old, home.new, back=home.undo) != home
         ):
             return False, tr("Changed since the check.")
-        say(tr("The entities in Home Assistant are taken over."))
         # Stopped in between, the gateway would stay unloaded.
-        moved, error = await asyncio.shield(
+        return await asyncio.shield(
             replace_home.async_take_over(self.hass, entry, home)
         )
-        if error:
-            say(f"  {error}")
-        return moved, error
 
     async def _async_restore_device(
         self,
@@ -1286,12 +1314,12 @@ class BackupManager:
             result["changes"] = []
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
-                say(f"  {line}")
+                say(f"  {BAD}{line}")
             return result, set(now.open), {"settings", "links"}
         if not shown.changes:
             result["changes"], result["open"] = [], list(now.open.values())
             for line in _open_lines(now):
-                say(f"  {line}")
+                say(f"  {WARN}{line}")
             return result, set(now.open), set()
         # Shared, so that it is also known if this ends in an error.
         now.sent = plan.sent
@@ -1351,11 +1379,11 @@ class BackupManager:
             )
         result["errors"] = errors
         for line in errors:
-            say(f"  {line}")
+            say(f"  {BAD}{line}")
         for line in _open_lines(now):
-            say(f"  {line}")
+            say(f"  {WARN}{line}")
         if result["changes"] and not errors:
-            say(tr("  read back and confirmed"))
+            say(f"  {GOOD}{tr('Read back and confirmed')}")
         return result, left, unsure
 
     async def _async_gateway_call[T](
