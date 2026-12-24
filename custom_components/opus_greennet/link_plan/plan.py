@@ -149,16 +149,21 @@ class _GatewayPlan:
 
     def build(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Return the devices and the links between them."""
-        devices = self._coordinator.devices
-        for device in devices.values():
+        # A gateway can list itself or another one, whose address stays a secret.
+        devices = [
+            device
+            for device in self._coordinator.devices.values()
+            if device.device_id.upper() not in self._gateway_ids
+        ]
+        for device in devices:
             self._add_known(device)
         inbound: set[tuple[str, str]] = set()
-        for device in devices.values():
+        for device in devices:
             for linked in self._linked(device, "inbound"):
                 source = self._node_key(linked, reported_to=False)
                 inbound.add((source, device.device_id))
                 self._add_link(source, device.device_id, linked, "listens")
-        for device in devices.values():
+        for device in devices:
             for linked in self._linked(device, "outbound"):
                 target = self._node_key(linked, reported_to=True)
                 # The other device already lists this link, with its details.
