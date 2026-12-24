@@ -139,6 +139,8 @@ STORING_JOBS = (
     "gateway_restore",
     "copy_restore",
 )
+# How many devices of a type are asked what the type accepts, each by radio.
+CATALOG_TRIES = 2
 RADIO_PATHS: dict[str, Callable[..., Awaitable[Any]]] = {
     "calendar": OpusGreenNetCoordinator.async_get_device_calendar,
     "configuration": OpusGreenNetCoordinator.async_get_device_configuration,
@@ -422,6 +424,8 @@ class BackupManager:
         self.open_parts = OpenParts(hass)
         self.open_copies = OpenCopies(hass)
         self.templates = async_setting_templates(hass)
+        # What a type of device accepts, as one of them said it last, and when.
+        self._catalogs: dict[str, tuple[float, dict[str, Any]]] = {}
         # The settings that were read last, to be copied or kept as a template.
         self._source: Source | None = None
         self.keys = KeyStore(hass)
@@ -1584,7 +1588,12 @@ class BackupManager:
         if device.device.device_id in {key.upper() for key in targets}:
             raise JobError(tr("The settings come from this device itself."))
         return self._start_settings_check(
-            source.entry_id, targets, device.type, device.device.eep, parameters
+            source.entry_id,
+            targets,
+            device.type,
+            device.device.eep,
+            parameters,
+            source.units,
         )
 
     @callback
@@ -1595,6 +1604,7 @@ class BackupManager:
         device_type: str,
         eep: str | None,
         parameters: dict[str, Any],
+        units: Mapping[str, str],
     ) -> str:
         """Compare devices with settings that are the same for all of them."""
         if not targets:
@@ -1604,6 +1614,7 @@ class BackupManager:
             "type": device_type,
             "eep": eep,
             "parameters": parameters,
+            "units": {key: units[key] for key in parameters if key in units},
         }
         ids = dict.fromkeys(key.upper() for key in targets)
         return self._start_copy_check(entry_id, dict.fromkeys(ids, copy))
@@ -1640,10 +1651,19 @@ class BackupManager:
     async def _async_choices(
         self, device_type: str, keys: Iterable[str]
     ) -> dict[str, Any] | None:
-        """Ask one device of this type which values it accepts.
+        """Ask a device of this type which values it accepts, by radio.
 
-        None if there is no such device now, or if it does not answer.
+        None if there is no such device now, or if none answers. The answer is
+        the same for every device of a type, so it is kept for a while: opening
+        a template and saving it ask once, and saving does not depend on the
+        device answering a second time.
         """
+        known = self._catalogs.get(device_type)
+        if known is not None and monotonic() - known[0] <= CHECK_SECONDS:
+            return choices(known[1], keys)
+        # A job reads or writes by radio itself; this can wait.
+        self.raise_if_busy()
+        tries = 0
         for gateway in self.gateways():
             if not gateway["loaded"]:
                 continue
@@ -1652,16 +1672,23 @@ class BackupManager:
                 present, found = await self._async_copy_devices(
                     coordinator, gateway["entry_id"]
                 )
-                for key, device in found.items():
-                    if device.type == device_type:
-                        return choices(
-                            await coordinator.async_get_device_parameters(
-                                str(present[key]["deviceId"])
-                            ),
-                            keys,
-                        )
-            except gateway_engine.GatewayError, HomeAssistantError, OpusApiError:
-                _LOGGER.debug("A gateway did not tell the values a device accepts")
+            except gateway_engine.GatewayError:
+                continue
+            for key, device in found.items():
+                if device.type != device_type:
+                    continue
+                if tries == CATALOG_TRIES:
+                    return None
+                tries += 1
+                try:
+                    document = await coordinator.async_get_device_parameters(
+                        str(present[key]["deviceId"])
+                    )
+                except HomeAssistantError, OpusApiError:
+                    _LOGGER.debug("A device did not tell the values it accepts")
+                    continue
+                self._catalogs[device_type] = (monotonic(), document)
+                return choices(document, keys)
         return None
 
     async def async_template_open(self, template_id: str) -> dict[str, Any]:
@@ -1704,7 +1731,12 @@ class BackupManager:
             self._chosen(old, list(parameters))
             values = {key: parameters[key] for key in old if key in parameters}
             changed = {k: v for k, v in values.items() if not same_value(v, old[k])}
-            # What stays equal keeps its form, such as 600.0 for 600.
+            # A number keeps its form, such as 600.0 for 600: the page sends 900
+            # where the device said 900.0.
+            changed = {
+                k: float(v) if isinstance(old[k], float) and type(v) is int else v
+                for k, v in changed.items()
+            }
             values = {k: changed.get(k, old[k]) for k in values}
             if changed:
                 found = await self._async_choices(before["type"], changed)
@@ -1761,6 +1793,7 @@ class BackupManager:
             template["type"],
             template["eep"],
             self._chosen(template["parameters"], settings),
+            template.get("units", {}),
         )
 
     async def async_copy_check_open(self, entry_id: str, devices: list[str]) -> str:

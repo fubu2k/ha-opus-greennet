@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
+from custom_components.opus_greennet.config_backup import manager as manager_module
 from custom_components.opus_greennet.config_backup import settings_templates
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
 from custom_components.opus_greennet.config_backup.history import (
@@ -180,6 +181,8 @@ async def test_a_template_is_written_like_copied_settings(
     # Also after the template was deleted.
     await jobs.async_template_delete(key)
     assert await _waiting(jobs, entry) == {FIRST: {"timer": 600.0}}
+    (still,) = (await jobs.async_info())["copies"][entry.entry_id]
+    assert still["settings"] == ["Timer: 600.0 s"]
     del gateway.status[_configuration(FIRST)]
     check_id = await jobs.async_copy_check_open(entry.entry_id, [FIRST])
     await _result(jobs)
@@ -231,6 +234,10 @@ async def test_a_template_can_be_changed(
             await jobs.async_template_change(key, name, parameters)
     await jobs.async_template_change(key, "Rot", {"ledColor": "red", "timer": 600})
     stored = await jobs.templates.async_get(key)
+    await jobs.async_template_change(key, "Rot", {"ledColor": "red", "timer": 900})
+    assert repr((await jobs.templates.async_get(key))["parameters"]["timer"]) == "900.0"
+    await jobs.async_template_change(key, "Rot", {"ledColor": "red", "timer": 600})
+    stored = await jobs.templates.async_get(key)
     assert stored["name"] == "Rot"
     assert stored["parameters"] == {"timer": 600.0, "ledColor": "red"}
     assert isinstance(stored["parameters"]["timer"], float)
@@ -251,16 +258,62 @@ async def test_without_a_device_only_name_and_selection_change(
     jobs, entry = setup
     key = await _saved(setup, "timer", "ledColor")
     if silent:
-        gateway.status[f"/devices/{SOURCE}/parameters"] = 504
+        # Two are asked, the third one is left alone.
+        for device in (SOURCE, FIRST):
+            gateway.status[f"/devices/{device}/parameters"] = 504
     else:
         await hass.config_entries.async_unload(entry.entry_id)
+    gateway.requests.clear()
     opened = await jobs.async_template_open(key)
     assert not opened["known"] and opened["settings"][0]["range"] is None
+    assert len(_asked(gateway)) == (2 if silent else 0)
     with pytest.raises(JobError, match="cannot be checked"):
         await jobs.async_template_change(key, "x", {"timer": 900})
     await jobs.async_template_change(key, "Kurz", {"timer": 600})
     (shown,) = await _shown(jobs)
     assert shown["name"] == "Kurz" and len(shown["settings"]) == 1
+
+
+def _asked(gateway: FakeGateway) -> list[str]:
+    """Return the devices that were asked by radio what they accept."""
+    return [path for _, path, _ in gateway.requests if path.endswith("/parameters")]
+
+
+async def test_what_a_type_accepts_is_asked_once(
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    setup: Setup,  # noqa: F811
+) -> None:
+    """Not while a job runs, from the next device if one is silent, then kept."""
+    jobs, entry = setup
+    key = await _saved(setup, "timer")
+    gateway.status[f"/devices/{SOURCE}/parameters"] = 504
+    gateway.requests.clear()
+    jobs.async_copy_read(entry.entry_id, SOURCE)
+    with pytest.raises(JobError, match="already running"):
+        await jobs.async_template_open(key)
+    with pytest.raises(JobError, match="already running"):
+        await jobs.async_template_change(key, "x", {"timer": 900})
+    # The name alone needs no device.
+    await jobs.async_template_change(key, "Kurz", {"timer": 600})
+    await _result(jobs)
+    assert _asked(gateway) == []
+
+    assert (await jobs.async_template_open(key))["known"]
+    assert _asked(gateway) == [
+        f"/devices/{SOURCE}/parameters",
+        f"/devices/{FIRST}/parameters",
+    ]
+    gateway.status[f"/devices/{FIRST}/parameters"] = 504
+    jobs.async_copy_read(entry.entry_id, SOURCE)
+    await jobs.async_template_change(key, "Lang", {"timer": 900})
+    await _result(jobs)
+    with pytest.raises(JobError, match="do not accept"):
+        await jobs.async_template_change(key, "Lang", {"timer": 5})
+    assert len(_asked(gateway)) == 2
+    with patch.object(manager_module, "CHECK_SECONDS", -1):
+        assert not (await jobs.async_template_open(key))["known"]
+    assert len(_asked(gateway)) == 4
 
 
 async def test_no_device_of_the_type_is_left(
@@ -286,6 +339,7 @@ def test_a_list_of_values_without_sense() -> None:
 
 async def test_a_file_that_cannot_be_read_is_not_overwritten(
     hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
     setup: Setup,  # noqa: F811
 ) -> None:
     jobs, entry = setup
@@ -299,6 +353,9 @@ async def test_a_file_that_cannot_be_read_is_not_overwritten(
     broken = {"x": RECORD, KEY: RECORD, "b" * 32: {"id": "b" * 32}}
     with patch.object(Store, "async_load", return_value=broken):
         assert list(await SettingTemplates(hass).async_all()) == [KEY]
+    assert "2 of 3 templates" in caplog.text
+    with patch.object(Store, "async_load", return_value=[RECORD]):
+        assert await SettingTemplates(hass).async_shown() is None
 
 
 @pytest.mark.parametrize(
@@ -405,7 +462,7 @@ async def test_templates_are_in_the_home_assistant_backup(
     )
     text = json.dumps(history, ensure_ascii=False)
     assert "Templates for settings" in text and '"600.0 s"' in text
-    assert '"900 s"' in text and '"LED colour"' in text
+    assert '"900.0 s"' in text and '"LED colour"' in text
 
     result = await _restore(jobs, admin, backup_id, overwrite=True)
     assert result["counts"] == {"Templates overwritten": 1}
