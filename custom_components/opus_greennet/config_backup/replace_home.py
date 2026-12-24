@@ -441,13 +441,17 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
         devices.async_remove_device(target[0].id)
     notes = device_notes(entry)
     old_id, new_id = plan.old.upper(), plan.new.upper()
-    if old_id in notes:
-        # Only one can stay; an undo gives the other one back.
-        if new_id in notes:
-            place["note"] = notes[new_id]
+    earlier = _place_before(theirs) if plan.undo else {}
+    own_note = valid_notes({old_id: earlier.get("note")})
+    # A replacement that had the only note keeps it: it was not taken over.
+    moves = old_id in notes and not (own_note and earlier.get("note_moved") is False)
+    # Only one can stay; an undo gives the other one back.
+    place |= {"note": notes.get(new_id), "note_moved": moves}
+    if moves:
         notes[new_id] = notes.pop(old_id)
-    if plan.undo:
-        notes |= valid_notes({old_id: _place_before(theirs).get("note")})
+    if earlier.get("note_moved"):
+        # Also if the one that took its place was deleted since.
+        notes |= own_note
     devices.async_update_device(
         device.id,
         new_identifiers=(device.identifiers - {identifier})

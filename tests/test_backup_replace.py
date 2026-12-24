@@ -661,6 +661,32 @@ async def test_a_note_of_the_replacement_comes_back_with_an_undo(setup: Setup) -
     assert device_notes(setup.entry) == {OLD: "old", NEW: "own"}
 
 
+async def test_a_note_comes_back_although_the_other_was_deleted(setup: Setup) -> None:
+    """The one of the replacement was only put aside."""
+    async_set_note(setup.hass, setup.entry, OLD, "old")
+    async_set_note(setup.hass, setup.entry, NEW, "own")
+    await setup.check()
+    done = await setup.write()
+    async_set_note(setup.hass, setup.entry, NEW, "")
+    await setup.undo(done["undo_id"])
+    await setup.write()
+    assert device_notes(setup.entry) == {NEW: "own"}
+
+
+async def test_the_only_note_stays_with_the_replacement(setup: Setup) -> None:
+    """It was not taken over, so an undo does not give it to the old device."""
+    async_set_note(setup.hass, setup.entry, NEW, "own")
+    await setup.check()
+    done = await setup.write()
+    assert device_notes(setup.entry) == {NEW: "own"}
+    await setup.undo(done["undo_id"])
+    back = await setup.write()
+    assert device_notes(setup.entry) == {NEW: "own"}
+    await setup.undo(back["undo_id"])
+    await setup.write()
+    assert device_notes(setup.entry) == {NEW: "own"}
+
+
 async def test_an_entity_only_the_replacement_has(setup: Setup) -> None:
     """It moves to the device that stays, and an undo gives it back."""
     target = replace_home._device(setup.hass, setup.entry, NEW)

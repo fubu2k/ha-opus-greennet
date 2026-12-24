@@ -18,6 +18,8 @@ from tests.test_backup_replace import Setup
 from tests.test_config_backup import LINK, PASSWORD, ROOT, _finish, _writes
 
 OLD, NEW, OTHER = "0511B001", "0511B002", "0511B003"
+# Two old dimmers that switch each other: the same entry on both sides.
+CROSSED = {"deviceId": "0511B009", "eep": "F6-03-01"}
 OLD_PRODUCT, NEW_PRODUCT = "004000000003", "00400000001E"
 DIMMER, OWN_OLD, OWN_NEW = "D2-01-03", "F6-03-01", "F6-02-01"
 ROCKER = [{"key": "rocker", "value": "A0AI"}]
@@ -36,6 +38,7 @@ def _dimmer(
     rocker: str,
     settings: dict[str, Any],
     inbound: list[Any],
+    outbound: tuple[Any, ...] = (),
 ) -> dict[str, Any]:
     device = device_object(device_id, DIMMER, friendly_id=name)
     return {
@@ -49,7 +52,7 @@ def _dimmer(
                 {"key": k, "value": v, "unit": "s"} for k, v in settings.items()
             ]
         },
-        "linkTables": {"inbound": inbound, "outbound": []},
+        "linkTables": {"inbound": inbound, "outbound": [*outbound]},
     }
 
 
@@ -69,7 +72,8 @@ async def setup(hass: HomeAssistant, gateway: FakeGateway) -> Setup:
             OLD_PRODUCT,
             OWN_OLD,
             settings,
-            [LINK, FROM_OWN_ROCKER, FROM_WALL],
+            [LINK, FROM_OWN_ROCKER, FROM_WALL, CROSSED],
+            (CROSSED,),
         ),
         device_object(
             OTHER,
@@ -112,7 +116,7 @@ async def test_a_dimmer_is_replaced_with_its_successor(setup: Setup) -> None:
     assert "different firmware" not in " ".join(result["replace"]["notes"])
     first, other = result["devices"]
     assert first["changes"][0] == "Name: Neu → Licht Flur"
-    assert len(first["changes"]) == 3 and not first["errors"]
+    assert len(first["changes"]) == 4 and not first["errors"]
     old = [line for line in first["manual"] if line.startswith("The old device had")]
     assert len(old) == 3 and "= 1.5 s" in old[0]
     assert any("rocker at the old device" in line for line in first["manual"])
@@ -127,7 +131,8 @@ async def test_a_dimmer_is_replaced_with_its_successor(setup: Setup) -> None:
     new = setup.device(NEW)
     assert new["friendlyId"] == "Licht Flur"
     assert new["configuration"] == before
-    assert new["linkTables"]["inbound"] == [LINK, FROM_WALL]
+    assert new["linkTables"]["inbound"] == [LINK, FROM_WALL, CROSSED]
+    assert new["linkTables"]["outbound"] == []
     tables = setup.device(OTHER)["linkTables"]
     assert tables["outbound"] == [{**TO_OLD, "deviceId": NEW}]
     links = tables["inbound"]
