@@ -708,8 +708,8 @@ battery percentage is invented when the gateway publishes none.
   - *Another controller through the gateway*: for example HomeKit or the OPUS app.
   - *Wall switch or timer*: a wall switch linked directly to the actuator or a timer
     inside it. The gateway does not tell these two apart.
-  - Unknown: the change happened while the connection was down, or only a status
-    query found it.
+  - Unknown: the change happened while the connection was down and was no command of
+    Home Assistant, or only a status query found it.
 
   Only a real change counts, not a report of the same state. A blind keeps the
   cause for the whole run; a button that stops it counts as the last change. A run
