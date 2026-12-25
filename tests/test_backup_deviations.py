@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet.config_backup import device_setup
 from custom_components.opus_greennet.config_backup.deviations import (
     MAX_NAMED,
     NOTIFICATION,
@@ -24,6 +25,7 @@ from custom_components.opus_greennet.config_backup.deviations import (
 from custom_components.opus_greennet.config_backup.errors import JobError
 from custom_components.opus_greennet.config_backup.fingerprint import fingerprint
 from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_backup_api import Login, login, manager
@@ -1129,3 +1131,36 @@ async def test_a_failing_note_does_not_stop_the_guide(
     ):
         await _set_up(watched, "0511A003", "Light 3")
     assert "can be reported as a change" in caplog.text
+
+
+async def test_the_assistant_for_new_actuators_tells_the_warning(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    watched: BackupManager,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither a device it takes over nor a name it gives is reported."""
+    monkeypatch.setattr(device_setup, "LOOK_AGAIN_SECONDS", 0)
+    entry = hass.config_entries.async_entries("opus_greennet")[0]
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: True}
+    )
+    await hass.async_block_till_done()
+    await _night(watched)
+    helper = device_setup.DeviceSetup(hass, watched)
+    device = _actuator("0511A003")
+    gateway.devices.append({**device, "operable": False})
+    # Left without a name for now, then named.
+    await helper.async_take(entry.entry_id, "0511A003")
+    await _night(watched)
+    assert await _found(watched) == {}
+    await helper.async_take(entry.entry_id, "0511A003", gateway_name="Lamp")
+    known = str(gateway.devices[0]["deviceId"])
+    await helper.async_take(entry.entry_id, known, gateway_name="Socket")
+    assert {"Lamp", "Socket"} <= {d["friendlyId"] for d in gateway.devices}
+    await _night(watched)
+    assert await _found(watched) == {} and _told(hass) is None
+    # Somebody else's device is still reported.
+    gateway.devices.append(_actuator("0511A004"))
+    await _night(watched)
+    assert await _found(watched) == {"Light 4": ["new on the gateway"]}

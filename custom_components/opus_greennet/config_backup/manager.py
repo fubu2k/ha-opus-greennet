@@ -100,6 +100,7 @@ from .settings_templates import (
     TemplateError,
     async_setting_templates,
     choices,
+    editable_settings,
     new_template,
 )
 from .store import (
@@ -1774,21 +1775,9 @@ class BackupManager:
             "id": template_id,
             "name": template["name"],
             "known": found is not None,
-            "settings": [
-                {
-                    **shown,
-                    "raw": parameters[shown["key"]],
-                    "unit": template.get("units", {}).get(shown["key"]),
-                    "range": (choice := (found or {}).get(shown["key"], {})).get(
-                        "range"
-                    ),
-                    "values": [
-                        {"value": value, "text": setting_text(shown["key"], value)}
-                        for value in choice.get("values", [])
-                    ],
-                }
-                for shown in shown_settings(parameters, template.get("units", {}))
-            ],
+            "settings": editable_settings(
+                parameters, template.get("units", {}), found or {}
+            ),
         }
 
     async def async_template_change(

@@ -3,9 +3,10 @@
 The gateway lists newly detected devices with ``operable: false`` (REST API
 5.3). Home Assistant does not create them; each one is shown under Repairs and
 can be taken over on its own after a confirmation: one ``POST /devices/{id}``
-with ``operable: true`` and the required ``friendlyId`` (REST API 5.4). No other
-field is sent, because the gateway answers an unknown field with code 2005. The
-request is never repeated.
+with ``operable: true`` and the required ``friendlyId`` (REST API 5.4). Firmware
+1.21 also gets the device ID, which it wants for a new name. No other field is
+sent, because the gateway answers an unknown field with code 2005. The request is
+never repeated.
 """
 
 from __future__ import annotations
@@ -87,9 +88,14 @@ async def test_found_device_is_offered_under_repairs(
     assert gateway.requests_to("POST", "/devices/NEW") == []
 
 
+@pytest.mark.parametrize(
+    ("version", "extra"),
+    [("OPUS-GW 1.21.30", {"deviceId": "NEW"}), ("2.1.0", {}), ("OPUS-GW", {})],
+)
 async def test_confirmed_adoption_sends_operable_and_name_once(
-    hass: HomeAssistant, gateway: FakeGateway
+    hass: HomeAssistant, gateway: FakeGateway, version: str, extra: dict[str, str]
 ) -> None:
+    gateway.system_info["version"] = version
     entry = await _setup(hass, gateway)
     # The gateway answers with the adopted device (REST API 5.4).
     gateway.responses["/devices/NEW"] = {
@@ -109,7 +115,7 @@ async def test_confirmed_adoption_sends_operable_and_name_once(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert gateway.requests_to("POST", "/devices/NEW") == [
-        {"device": {"operable": True, "friendlyId": "Flur_Feuchte"}}
+        {"device": {"operable": True, "friendlyId": "Flur_Feuchte", **extra}}
     ]
     assert (
         ir.async_get(hass).async_get_issue(DOMAIN, _issue_id(entry.entry_id, "NEW"))

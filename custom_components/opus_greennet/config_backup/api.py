@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
 from .automatic import MAX_KEEP_LAST, MAX_KEEP_MONTHS
+from .device_setup import DeviceSetup
 from .errors import JobError
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
@@ -68,8 +69,10 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             ),
         )
 
+    setup = DeviceSetup(hass, manager)
+
     async def info(_: Any, msg: dict[str, Any]) -> Any:
-        return await manager.async_info()
+        return await manager.async_info() | {"setups": await setup.async_count()}
 
     async def create(
         connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -233,6 +236,54 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         return await manager.async_template_check(
             msg["entry_id"], msg["template_id"], msg["settings"], msg["targets"]
         )
+
+    async def setup_state(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_state(msg["entry_id"])
+
+    async def setup_learn(_: Any, msg: dict[str, Any]) -> Any:
+        await setup.async_learn(msg["entry_id"], active=msg["active"])
+
+    async def setup_take(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_take(
+            msg["entry_id"],
+            msg["device"],
+            gateway_name=msg.get("gateway_name"),
+            name=msg.get("name"),
+            area_id=msg.get("area_id"),
+            new_area=msg.get("new_area"),
+            # Sent as null for "No room"; left out it changes nothing.
+            no_area="area_id" in msg and msg["area_id"] is None,
+        )
+
+    async def setup_settings(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_settings(msg["entry_id"], msg["device"])
+
+    async def setup_read(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_read(msg["entry_id"], msg["device"], msg["source"])
+
+    async def setup_check(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_check(
+            msg["entry_id"],
+            msg["device"],
+            settings=msg.get("settings"),
+            template_id=msg.get("template_id"),
+            read_id=msg.get("read_id"),
+            parameters=msg.get("parameters"),
+        )
+
+    async def setup_write(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_write(msg["entry_id"], msg["device"], msg["check_id"])
+
+    async def setup_measure(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_measure(msg["entry_id"], msg["device"])
+
+    async def setup_backup(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_backup(
+            msg["entry_id"], msg["device"], radio=msg["radio"]
+        )
+
+    async def setup_finish(_: Any, msg: dict[str, Any]) -> Any:
+        await setup.async_finish(msg["entry_id"], msg["device"])
 
     backup_id = {vol.Required("backup_id"): str}
     # Home Assistant masks the fields "password", "current_password" and
@@ -413,6 +464,48 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         },
         template_check,
     )
+
+    device = {**gateway, vol.Required("device"): str}
+    text = vol.All(str, vol.Length(max=100))
+    command("setup_state", gateway, setup_state)
+    command("setup_learn", {**gateway, vol.Required("active"): bool}, setup_learn)
+    command(
+        "setup_take",
+        {
+            **device,
+            # Left out, naming the device is done later.
+            vol.Optional("gateway_name"): text,
+            vol.Optional("name"): text,
+            vol.Optional("area_id"): vol.Any(str, None),
+            vol.Optional("new_area"): text,
+        },
+        setup_take,
+    )
+    command("setup_settings", device, setup_settings)
+    command("setup_read", {**device, vol.Required("source"): str}, setup_read)
+    command(
+        "setup_check",
+        {
+            **device,
+            # A template, an actuator that was read, own values, or none of
+            # them for what was sent before and has not arrived.
+            vol.Exclusive("template_id", "source"): str,
+            vol.Exclusive("read_id", "source"): str,
+            vol.Exclusive("parameters", "source"): {
+                str: vol.Any(bool, int, float, str)
+            },
+            vol.Optional("settings"): [str],
+        },
+        setup_check,
+    )
+    command("setup_write", {**device, vol.Required("check_id"): str}, setup_write)
+    command("setup_measure", device, setup_measure)
+    command(
+        "setup_backup",
+        {**device, vol.Optional("radio", default=False): bool},
+        setup_backup,
+    )
+    command("setup_finish", device, setup_finish)
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/subscribe"})

@@ -970,4 +970,41 @@ GERMAN: dict[str, str] = {
     "The backup is damaged (setting_templates).": (
         "Die Sicherung ist beschädigt (setting_templates)."
     ),
+    "This device is not being set up any more.": (
+        "Dieses Gerät wird nicht mehr eingerichtet."
+    ),
+    "The gateway did not take the name: {err}": (
+        "Das Gateway hat den Namen nicht angenommen: {err}"
+    ),
+    "The gateway did not take it over: {err}": (
+        "Das Gateway hat es nicht übernommen: {err}"
+    ),
+    "The name for the gateway can have up to 60 letters without accents, digits, “-” and “_”.": (
+        "Der Name fürs Gateway darf bis zu 60 Zeichen haben: Buchstaben ohne Umlaute, Ziffern, „-“ und „_“."
+    ),
+    "The gateway has answered, but it does not list the new name.": (
+        "Das Gateway hat geantwortet, zeigt den neuen Namen aber nicht an."
+    ),
+    "The gateway is still reading in this device. Wait about a minute, then try again.": (
+        "Das Gateway liest dieses Gerät noch ein. Warte etwa eine Minute und versuch es dann noch einmal."
+    ),
+    "This area no longer exists.": ("Diesen Bereich gibt es nicht mehr."),
+    "The gateway has not read the settings of this device yet. Wait about a minute, then try again.": (
+        "Das Gateway hat die Einstellungen dieses Geräts noch nicht gelesen. Warte etwa eine Minute und versuch es dann noch einmal."
+    ),
+    "The device is taken over, but it kept its old name.": (
+        "Das Gerät ist übernommen, hat aber seinen alten Namen behalten."
+    ),
+    "Another device on the gateway is already named “{name}”. Please choose another name.": (
+        "Am Gateway heißt schon ein anderes Gerät „{name}“. Bitte nimm einen anderen Namen."
+    ),
+    "This device has no settings that can be changed here.": (
+        "Dieses Gerät hat keine Einstellungen, die sich hier ändern lassen."
+    ),
+    "The gateway is still reading in the device. That takes about a minute, then it appears in Home Assistant.": (
+        "Das Gateway liest das Gerät noch ein. Das dauert etwa eine Minute, dann erscheint es in Home Assistant."
+    ),
+    "The gateway stopped answering after the request. Whether it took it over is unknown. Wait a moment, then open “Name and room” again.": (
+        "Das Gateway hat nach der Anfrage nicht mehr geantwortet. Ob es sie übernommen hat, ist unklar. Warte einen Moment und öffne dann noch einmal „Name und Raum“."
+    ),
 }

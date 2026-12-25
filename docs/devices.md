@@ -794,7 +794,8 @@ and never repeat it. Without an answer the outcome is reported as unknown and
 the sensor keeps what it showed. The buttons are refused (nothing is sent) while
 write access to device settings is off. The integration never sets the `baseId`
 parameter, so the gateway keeps its default for the sender address of newly
-taught-in devices. Adopting or naming a taught-in device is not part of this.
+taught-in devices. To learn in, take over and name a device in one go, use
+[Set up a new actuator](backup-page.md#setting-up-a-new-actuator).
 
 ## Newly found devices
 
@@ -810,7 +811,8 @@ the gateway stores for it (1 to 60 characters from `a-z`, `A-Z`, `0-9`, `_` and
 `-`; the name must be unique on the gateway) and select **Submit**. Home
 Assistant then sends one request, `POST /devices/{id}` with `operable: true` and
 the name, and nothing else (REST API 5.4; any other field is refused with code
-2005). The device is added from the gateway's answer.
+2005). Firmware 1.21 also gets the device ID, because it refuses a new name
+without it. The device is added from the gateway's answer.
 
 - Nothing is sent until you submit the form. Ignore the notice to leave the
   device out.

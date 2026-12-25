@@ -1722,13 +1722,19 @@ class OpusGreenNetCoordinator:
 
         One ``POST /devices/{id}`` with ``operable: true`` and the required
         ``friendlyId``, nothing else: the gateway answers an unknown field with
-        code 2005. It is sent once and never repeated, whatever the outcome.
+        code 2005. Firmware 1.21 also gets the device ID, see ``_named_device``.
+        It is sent once and never repeated, whatever the outcome.
         The device object in the answer is applied like a device list; without
         one the next device list adds the device.
         """
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id)
-        body = {"device": {"operable": True, "friendlyId": friendly_id}}
+        body: JsonObject = {
+            "device": {
+                "operable": True,
+                **self._named_device(device_id, friendly_id, if_unknown=False),
+            }
+        }
         answer = await self._async_radio_request(
             device_id,
             lambda: self.client.async_post(path, body),
@@ -1740,6 +1746,30 @@ class OpusGreenNetCoordinator:
         adopted = as_object(answer.get("device"))
         if adopted is not None and adopted.get("deviceId") == device_id:
             self._apply_device_object(adopted, authoritative=False)
+
+    def _named_device(
+        self, device_id: str, friendly_id: str, *, if_unknown: bool = True
+    ) -> JsonObject:
+        """Return the body fields that give a device its name.
+
+        Firmware 1.21 refuses the request without the device ID in the body
+        ("missing device ID", status 400). From 2.x on it is left out, as in the
+        documented request. ``if_unknown`` says what to do without a version.
+        """
+        device: JsonObject = {"friendlyId": friendly_id}
+        major = protocol.firmware_major_version(self.gateway_info.get("version"))
+        if if_unknown if major is None else major < 2:
+            device["deviceId"] = device_id
+        return device
+
+    @callback
+    def async_show_listed_device(self, data: JsonObject) -> None:
+        """Show a device as the gateway has just listed it, before the next refresh."""
+        self._apply_device_object(data, authoritative=False)
+
+    def telegram_received_at(self, device_id: str) -> float | None:
+        """Return when a device was heard last, on the monotonic clock."""
+        return self._telegram_metadata_at.get(device_id)
 
     def _is_registered_device(self, device_id: str) -> bool:
         """Return whether Home Assistant already has this child device."""
@@ -3343,7 +3373,9 @@ class OpusGreenNetCoordinator:
         """Count a configuration write step of a device (see ``_setting_writes``)."""
         self._setting_writes[device_id] = self._setting_writes.get(device_id, 0) + 1
 
-    async def async_set_learn_mode(self, active: bool) -> None:
+    async def async_set_learn_mode(
+        self, active: bool, *, clean_up: bool = False
+    ) -> None:
         """Start or end the learn mode of the gateway.
 
         One ``POST /system/receiveMode`` (REST API 4.1), never repeated and
@@ -3353,12 +3385,19 @@ class OpusGreenNetCoordinator:
         state stays and the outcome is reported as unclear; learn mode ends by
         itself anyway. The answer to an older request (a newer press was sent
         meanwhile) and any answer after unloading change nothing shown.
+
+        ``clean_up`` ends what the assistant for new devices has started, also
+        if write access was turned off meanwhile: learn mode must not stay on.
         """
         if not protocol.learn_mode_supported(self.gateway_info.get("version")):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="learn_mode_not_supported"
             )
-        if self._write_access_allowed is not None and not self._write_access_allowed():
+        if (
+            (active or not clean_up)
+            and self._write_access_allowed is not None
+            and not self._write_access_allowed()
+        ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="learn_mode_write_access_disabled",
@@ -3944,18 +3983,11 @@ class OpusGreenNetCoordinator:
     ) -> None:
         """Give a device a name on the gateway; sent once, never repeated.
 
-        Only used by the gateway restore of the backup page. Firmware 1.21
-        refuses the request without the device ID in the body ("missing device
-        ID", status 400). From 2.x on it is left out, as in the documented
-        request that takes over a device.
+        Only used by the backup page.
         """
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id)
-        device: JsonObject = {"friendlyId": friendly_id}
-        major = protocol.firmware_major_version(self.gateway_info.get("version"))
-        if major is None or major < 2:
-            device["deviceId"] = device_id
-        body: JsonObject = {"device": device}
+        body: JsonObject = {"device": self._named_device(device_id, friendly_id)}
         await self._async_radio_request(
             device_id,
             lambda: self.client.async_post(path, body),
