@@ -29,7 +29,6 @@ const GERMAN = {
   "The links could not be loaded.": "Die Verknüpfungen ließen sich nicht laden.",
   "Try again": "Noch einmal versuchen",
   "Gateway": "Gateway",
-  "Reception": "Empfang",
   "Good": "Gut",
   "Close to the limit": "Knapp",
   "Weak": "Schwach",

@@ -17,10 +17,12 @@ from custom_components.opus_greennet.bridge_page import (
     PANEL_ELEMENT,
     PANEL_FILE,
     PANEL_URL_PATH,
+    Tab,
     async_setup_bridge_page,
 )
 from custom_components.opus_greennet.config_backup import PANEL_FILE as BACKUP_FILE
 from custom_components.opus_greennet.link_plan import PANEL_FILE as LINKS_FILE
+from custom_components.opus_greennet.start_page import PANEL_FILE as START_FILE
 from custom_components.opus_greennet.system_check import PANEL_FILE as CHECK_FILE
 from tests.fake_gateway import FakeGateway
 from tests.ha_helpers import configure_bridge, setup_bridge
@@ -52,16 +54,19 @@ async def test_one_page_with_all_tabs(
     config: dict[str, Any] = ours[0].config or {}
     assert config["_panel_custom"]["name"] == PANEL_ELEMENT
     assert [(tab["path"], tab["english"], tab["german"]) for tab in config["tabs"]] == [
+        ("start", "Start", "Start"),
+        ("devices", "Devices", "Geräte"),
+        ("links", "Who controls what", "Wer schaltet was"),
         ("backup", "Backup", "Sicherung"),
-        ("system-check", "System check", "Anlagen-Check"),
-        ("links", "Links", "Verknüpfungen"),
     ]
+    # Every tab of this gateway has an entry in the row of tabs.
+    assert all(tab["nav"] for tab in config["tabs"])
     # The travel times are known, but not shown: this gateway has no blind.
     assert [tab.path for tab in hass.data[DATA_TABS]][-1] == "blind-times"
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 4
+    assert len(hass.data[DATA_TABS]) == 5
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -100,6 +105,7 @@ async def test_every_script_of_the_page_is_served(
 @pytest.mark.parametrize(
     "part",
     [
+        "async_setup_start_page",
         "async_setup_backup_page",
         "async_setup_system_check",
         "async_setup_link_plan",
@@ -125,12 +131,66 @@ async def test_the_gateway_works_when_a_part_of_the_page_fails(
     assert async_panel_exists(hass, PANEL_URL_PATH) is shown
 
 
-@pytest.mark.parametrize("file", [BACKUP_FILE, CHECK_FILE, LINKS_FILE])
+@pytest.mark.parametrize("file", [START_FILE, BACKUP_FILE, CHECK_FILE, LINKS_FILE])
 def test_every_tab_has_a_place_for_the_tabs(file: Any) -> None:
     assert 'el("slot", { name: "tabs" })' in file.read_text(encoding="utf-8")
 
 
-def test_the_frame_never_writes_html() -> None:
-    page = PANEL_FILE.read_text(encoding="utf-8")
+@pytest.mark.parametrize("file", [PANEL_FILE, START_FILE])
+def test_the_frame_and_the_start_never_write_html(file: Any) -> None:
+    page = file.read_text(encoding="utf-8")
     for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval("):
         assert unsafe not in page
+
+
+def test_a_tab_without_an_entry_names_the_one_to_mark() -> None:
+    """The travel times are reached through links and belong to the devices."""
+    tab = Tab(
+        "blind-times",
+        "x-panel",
+        "/x.js",
+        "Blinds",
+        "Jalousien",
+        nav=False,
+        parent="devices",
+    )
+    assert tab.as_config() == {
+        "path": "blind-times",
+        "element": "x-panel",
+        "module_url": "/x.js",
+        "english": "Blinds",
+        "german": "Jalousien",
+        "nav": False,
+        "parent": "devices",
+    }
+    assert Tab("start", "y-panel", "/y.js", "Start", "Start").as_config()["nav"]
+
+
+def test_the_start_page_says_everything_in_both_languages() -> None:
+    """Both tables of texts have the same keys and the same placeholders."""
+    import json
+    import re
+
+    page = START_FILE.read_text(encoding="utf-8")
+    start = page.index("const TEXTS = ")
+    end = page.index("\n};\n", start)
+    body = page[start + len("const TEXTS = ") : end] + "}"
+    # The table is written as JavaScript: quote its keys and drop trailing commas.
+    body = re.sub(r"([{,]\s*)([A-Za-z_]\w*):", r'\1"\2":', body)
+    body = re.sub(r",(\s*[}\]])", r"\1", body)
+    texts = json.loads(body)
+
+    def flat(value: Any, path: str = "") -> dict[str, str]:
+        if isinstance(value, str):
+            return {path: value}
+        items = value.items() if isinstance(value, dict) else enumerate(value)
+        return {
+            k: v for key, item in items for k, v in flat(item, f"{path}/{key}").items()
+        }
+
+    english, german = flat(texts["en"]), flat(texts["de"])
+    assert english.keys() == german.keys()
+    for key, text in english.items():
+        assert sorted(re.findall(r"\{\w+\}", text)) == sorted(
+            re.findall(r"\{\w+\}", german[key])
+        ), key

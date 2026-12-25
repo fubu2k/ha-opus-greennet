@@ -508,7 +508,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._menu = el("ha-menu-button");
     this._menu.hass = this._hass;
     this._menu.narrow = this._narrow;
-    this._button = el("button", { className: "run", onclick: () => this._check() });
+    this._button = el("button", { className: "again", onclick: () => this._check() });
     this._search = el("input", { type: "search", placeholder: texts.search, value: query,
       "aria-label": texts.search, oninput: () => this._renderResult() });
     this._filters = el("div", { className: "filters" });
@@ -524,11 +524,11 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._list = el("div", { className: "gateway" }, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
       this._state, this._filters, this._kinds, this._search, this._result);
     // The reception is drawn by the element of the tab with the links.
-    this._reception = el("div");
+    this._receptionBox = el("div");
     this._main = el("main", {},
       el("div", { className: "top" }, this._views,
         setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
-      this._list, this._reception);
+      this._list, this._receptionBox);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
@@ -544,7 +544,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (this._plan) {
       this._plan.hass = this._hass;
       this._plan.narrow = this._narrow;
-      if (!this._plan.isConnected) this._reception.replaceChildren(this._plan);
+      if (!this._plan.isConnected) this._receptionBox.replaceChildren(this._plan);
       return;
     }
     if (this._loadingPlan) return;
@@ -557,7 +557,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._plan = plan;
     } catch (err) {
       console.error("Opus GreenNet: reception not loaded", err);
-      this._reception.replaceChildren(el("p", { className: "card", role: "alert" }, this._texts.reception_failed));
+      this._receptionBox.replaceChildren(el("p", { className: "card", role: "alert" }, this._texts.reception_failed));
     }
     this._loadingPlan = false;
     if (this._plan && this._view === RECEPTION) this._showReception();
@@ -622,10 +622,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (reception) { signal.setAttribute("aria-current", "page"); list.removeAttribute("aria-current"); }
     else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
     this._list.hidden = reception;
-    this._reception.hidden = !reception;
+    this._receptionBox.hidden = !reception;
     this._main.classList.toggle("wide", reception);
     if (reception) this._showReception();
-    else this._reception.replaceChildren();
+    else this._receptionBox.replaceChildren();
     this._button.textContent = this._running ? texts.checking : texts.again;
     this._button.disabled = this._running;
     this._state.textContent = this._error ? texts.failed : "";
@@ -760,13 +760,16 @@ class OpusSystemCheckPanel extends HTMLElement {
       body.append(this._log(gateway, device));
     }
     const kind = KIND_ICONS[device.kind] ? device.kind : "unknown";
+    // What stands out is named without opening the card.
+    const [finding] = device.findings;
+    const first = finding && this._fill(texts.findings[finding.code][0], finding.values);
     const state = el("span", { className: `state ${device.status}` }, icon(device.status),
       el("span", {}, texts.status[device.status]));
     const card = el("details", { className: "card device", open: this._open.has(key) },
       el("summary", {},
         el("span", { className: "tile" }, el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
         el("span", { className: "tight" }, el("span", { className: "name" }, device.name),
-          el("span", { className: "muted" }, [texts.kind[kind], device.note].filter(Boolean).join(" · "))),
+          el("span", { className: "muted" }, [texts.kind[kind], first, device.note].filter(Boolean).join(" · "))),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
     card.addEventListener("toggle", () => {

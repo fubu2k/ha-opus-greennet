@@ -53,7 +53,6 @@ from .api import (
 )
 from .blind_times import async_blind_times, async_setup_blind_times
 from .bridge_page import async_setup_bridge_page
-from .start_page import async_setup_start_page
 from .config_backup import async_setup_backup_page
 from .config_flow import entry_title, former_entry_title
 from .const import (
@@ -98,6 +97,7 @@ from .link_plan.names import async_load_names
 from .link_plan.names import store as switch_name_store
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
+from .start_page import async_setup_start_page
 from .system_check import async_setup_system_check
 from .travel_time import async_store_travel_times, local_travel_times
 from .wire import json_body_problem

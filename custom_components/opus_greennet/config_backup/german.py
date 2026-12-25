@@ -74,11 +74,11 @@ GERMAN: dict[str, str] = {
     "The backup is too large to be stored.": "Die Sicherung ist zu groß zum Speichern.",
     "The present state could not be saved, so nothing was changed: {err}": "Der jetzige Stand ließ sich nicht sichern, darum wurde nichts geändert: {err}",
     "The present state is saved, so this can be undone.": "Der jetzige Stand ist gesichert, das lässt sich also rückgängig machen.",
-    "What the restore has changed could not be determined.": "Was das Wiederherstellen geändert hat, ließ sich nicht feststellen.",
+    "What the restore has changed could not be determined.": "Was das Zurückspielen geändert hat, ließ sich nicht feststellen.",
     "The backup from before writing also holds what was not written in the end.": "Die Sicherung von vor dem Schreiben enthält auch, was am Ende nicht geschrieben wurde.",
     "{name} cannot be read and was left alone.": "{name} lässt sich nicht lesen und blieb unverändert.",
     "The options of '{title}' could not be read before. An undo does not set them back.": "Die Optionen von „{title}“ ließen sich vorher nicht lesen. Rückgängig machen setzt sie nicht zurück.",
-    "Kept out of 'Find an actuator' since the restore: {names}. Allow them again by hand if you want that.": "Seit dem Wiederherstellen von „Aktor finden“ ausgeschlossen: {names}. Bei Bedarf von Hand wieder zulassen.",
+    "Kept out of 'Find an actuator' since the restore: {names}. Allow them again by hand if you want that.": "Seit dem Zurückspielen von „Aktor finden“ ausgeschlossen: {names}. Bei Bedarf von Hand wieder zulassen.",
     "The gateway was called '{title}' before. Please rename it by hand.": "Das Gateway hieß vorher „{title}“. Bitte von Hand umbenennen.",
     "{name} was switched off before. Please do it by hand.": "{name} war vorher ausgeschaltet. Bitte von Hand ausschalten.",
     "{name} was hidden before. Please do it by hand.": "{name} war vorher versteckt. Bitte von Hand verstecken.",
@@ -86,7 +86,7 @@ GERMAN: dict[str, str] = {
     "{describe_link} was changed since it was added, please remove it by hand.": "{describe_link} wurde seit dem Ergänzen geändert, bitte von Hand entfernen.",
     "The device had no name before. The page cannot remove one, please do it by hand.": "Das Gerät hatte vorher keinen Namen. Die Seite kann keinen entfernen, bitte von Hand machen.",
     "{name} is now {new}, before it was {old}. The page did not write this, please check by hand.": "{name} ist jetzt {new}, vorher war es {old}. Das hat die Seite nicht geschrieben, bitte von Hand prüfen.",
-    " (not the value that was written back)": " (nicht der zurückgeschriebene Wert)",
+    " (not the value that was written back)": " (nicht der zurückgespielte Wert)",
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
     "The travel time of these blinds may still be too long from measuring, and the backup keeps it that way: {names}. Put the earlier values back under Travel times, then make a new backup.": "Die Fahrzeit dieser Jalousien ist vom Einmessen vielleicht noch zu lang, und so steht sie auch in der Sicherung: {names}. Setze die früheren Werte unter Fahrzeiten zurück und mach dann eine neue Sicherung.",
     "The travel time of this blind may still be too long from measuring. Put the earlier values back under Travel times first.": "Die Fahrzeit dieser Jalousie ist vom Einmessen vielleicht noch zu lang. Setze zuerst die früheren Werte unter Fahrzeiten zurück.",
@@ -106,7 +106,7 @@ GERMAN: dict[str, str] = {
     "No OPUS gateway is set up, there is nothing to back up.": "Es ist kein OPUS-Gateway eingerichtet, es gibt nichts zu sichern.",
     "Note: {line}": "Hinweis: {line}",
     "No OPUS gateway is set up.": "Es ist kein OPUS-Gateway eingerichtet.",
-    "Please check first, then restore.": "Bitte zuerst prüfen, dann wiederherstellen.",
+    "Please check first, then restore.": "Bitte zuerst prüfen, dann zurückspielen.",
     "The gateway is not connected. Add it again first.": "Das Gateway ist nicht verbunden. Füge es zuerst wieder hinzu.",
     "The backup was changed since the check. Please check again.": "Die Sicherung wurde seit dem Prüfen geändert. Bitte neu prüfen.",
     (
@@ -133,7 +133,7 @@ GERMAN: dict[str, str] = {
     "Nothing is written to this device. Please check again.": "An dieses Gerät wird nichts geschrieben. Bitte noch einmal prüfen.",
     "{name} = {value}: the device has settings for each channel, please set it by hand.": "{name} = {value}: Das Gerät hat Einstellungen je Kanal, bitte von Hand setzen.",
     "Missing on the gateway: learn it in first": "Fehlt am Gateway: zuerst anlernen",
-    "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückschreiben.",
+    "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückspielen.",
     (
         "Write access to devices is off. Turn it on under Settings > Devices & "
         "services > Opus GreenNet Bridge > Configure > Write access to device "
@@ -235,7 +235,7 @@ GERMAN: dict[str, str] = {
         "whether it is on or off."
     ): (
         "{label}: Es ist nicht bekannt, ob sie an war. Bitte nach dem "
-        "Wiederherstellen prüfen, ob sie an oder aus ist."
+        "Zurückspielen prüfen, ob sie an oder aus ist."
     ),
     (
         "{label} is not working right now. Please reload the automations and check "
@@ -413,7 +413,7 @@ GERMAN: dict[str, str] = {
     ): (
         "Die Seite „Opus GreenNet Bridge“ öffnen und dort die Gateway-Sicherung "
         "(opus-gateway-….ogwp, falls sie nicht in der Liste steht, hochladen). Geräte "
-        "auswählen, prüfen, zurückschreiben. Damit kommen Namen, Einstellungen und "
+        "auswählen, prüfen, zurückspielen. Damit kommen Namen, Einstellungen und "
         "Verknüpfungen zurück."
     ),
     (
@@ -430,7 +430,7 @@ GERMAN: dict[str, str] = {
         "This brings back areas, helpers, automations and dashboards."
     ): (
         "Zum Schluss auf derselben Seite die Home-Assistant-Sicherung prüfen und "
-        "wiederherstellen. Damit kommen Bereiche, Helfer, Automationen und Dashboards "
+        "zurückspielen. Damit kommen Bereiche, Helfer, Automationen und Dashboards "
         "zurück."
     ),
     "Switched by": "Geschaltet von",
@@ -624,7 +624,7 @@ GERMAN: dict[str, str] = {
         "restore if the helpers still exist."
     ): (
         "Helfer sind nicht gesichert. Automationen, die welche nutzen, laufen nach "
-        "dem Wiederherstellen nur, wenn die Helfer noch da sind."
+        "dem Zurückspielen nur, wenn die Helfer noch da sind."
     ),
     (
         "Blueprint {kind}/{path}: the file cannot be read or lies outside the "
@@ -688,7 +688,7 @@ GERMAN: dict[str, str] = {
         "gateway and restore again."
     ): (
         "Gateway '{title}' ist nicht eingerichtet. Seine Geräte werden "
-        "ausgelassen. Gateway hinzufügen und noch einmal wiederherstellen."
+        "ausgelassen. Gateway hinzufügen und noch einmal zurückspielen."
     ),
     "Device '{name_by_user}' is missing on the gateway (not learned in?).": "Gerät '{name_by_user}' fehlt am Gateway (nicht angelernt?).",
     "Device '{name}'": "Gerät '{name}'",
@@ -825,13 +825,13 @@ GERMAN: dict[str, str] = {
         "restore leaves behind"
     ): (
         "{label} fertigstellen: „initial_state: false“ herausnehmen, das ein "
-        "abgebrochenes Wiederherstellen zurücklässt"
+        "abgebrochenes Zurückspielen zurücklässt"
     ),
     (
         "{label} names entities whose ID changes with the restore. Please check "
         "it: {names}"
     ): (
-        "{label} verwendet Entitäten, deren ID sich durch das Wiederherstellen "
+        "{label} verwendet Entitäten, deren ID sich durch das Zurückspielen "
         "ändert. Bitte prüfen: {names}"
     ),
     "{old} → {new}, {old} is another entity then": (

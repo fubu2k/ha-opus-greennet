@@ -1358,7 +1358,7 @@
     },
     "blind_times_not_restored": {
       "title": "The travel time of blind {name} is still raised",
-      "description": "While the blind was measured, its travel time was raised for a while. The earlier values could not be put back: travel time {travel} s, maximum holding time {holding} s. Until then, positions in between are wrong.\n\nOpen **Opus GreenNet Bridge** in the sidebar, choose the tab **Travel times** and press **Put back now**. Home Assistant also tries again at its next start."
+      "description": "While the blind was measured, its travel time was raised for a while. The earlier values could not be put back: travel time {travel} s, maximum holding time {holding} s. Until then, positions in between are wrong.\n\nOpen **Opus GreenNet Bridge** in the sidebar, choose **Calibrate a blind** on its start and press **Put back now**. Home Assistant also tries again at its next start."
     },
     "write_access_off": {
       "title": "Write access to device settings is not enabled",
