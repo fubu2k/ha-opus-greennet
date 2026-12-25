@@ -56,6 +56,8 @@ from .texts import GOOD, tr
 type Say = Callable[[str], None]
 type Labels = Mapping[str, str]
 
+# The parts of a device that are written each on their own, see ``part_of``.
+PARTS = frozenset({"name", "settings", "links"})
 EEP_RE = re.compile(r"[0-9A-F]{2}-[0-9A-F]{2}-[0-9A-F]{2}", re.IGNORECASE)
 # Fields of a link and of its parameters that are written, and those that only
 # explain a value. A link with any other field is left to the user.

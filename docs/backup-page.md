@@ -4,9 +4,14 @@ Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sideb
 opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
 (set up a new device, replace a broken one, copy settings, calibrate a blind, look
-at the reception, find a device, back up). The other tabs are **Devices** with the
+at the reception, find a device, back up, print the emergency sheet). The other tabs are **Devices** with the
 [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
+
+Whoever begins finds **First steps** on **Start**: set a password, make the first
+backup, switch on the automatic one, assign the devices to rooms. What is done gets a
+tick. The list is gone for good once everything is done or you press **Hide**; Home
+Assistant keeps that for each user.
 
 The tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
 without a separate program and without an access token. Below the two backups and
@@ -25,6 +30,10 @@ The entry is there as long as a gateway is set up, whether or not **write access
 to device settings** is enabled. The page and its commands always need an
 administrator.
 
+- **Back up everything now**: Home Assistant and then every gateway in one go, with the
+  choices of the Home Assistant card and without asking a device by radio. It asks for a
+  password first if none is set. If one part fails, the others are saved and the page
+  names what is missing. For a thorough gateway backup use the button on its card.
 - **Save**: gateway entry, devices, entities, floors, areas and labels, and
   optionally helpers, automations/scripts/scenes (with blueprints) and
   dashboards. Templates for settings are always in it. Each optional part can be left out. The page shows what a backup
@@ -477,8 +486,14 @@ Rules for writing back:
   remembers what is open for each backup, also after a restart. Once the device
   answers again, open the backup and press **Check what is open**. Only the device ID,
   the gateway entry and the open parts are kept in Home Assistant, no saved values.
-  A check alone is enough to note a part as open. If the gateway itself fails or
-  refuses access, that is an error and nothing is written to the device.
+  A check alone is enough to note a part as open.
+- Before the first write, the page notes everything it is about to write as open, and
+  takes a part off once it is read back. So after a restart, a power cut or a gateway
+  that went away in the middle, the backup names what has not been confirmed. The same
+  goes for a value a device refused. **Start** points to it as well. If you do not want
+  a device to be named any more, press the cross next to it.
+- If the gateway itself fails or refuses access, that is an error and nothing is
+  written to the device.
 - If the answer of a device does not name a list of links, it counts as empty only if
   the gateway has none stored either. Otherwise the links stay open.
 - Every request is sent once and read back. What did not arrive is reported.
@@ -678,7 +693,9 @@ Home Assistant ended it was not told apart. Not tried there: taking over a found
 
 ## Emergency sheet
 
-Open a gateway backup and press **Show** at **Emergency sheet**, then **Print or save
+Choose **Print the emergency sheet** on **Start** or open **Emergency sheet** in the tab
+**Backup**, pick a gateway backup (the newest one is chosen already) and enter its
+password. It is also in every opened gateway backup. Press **Show**, then **Print or save
 as PDF**. It is laid out for A4 in black and white and holds:
 
 - date of the backup, firmware of the gateway and the last four characters of its ID
@@ -808,8 +825,13 @@ written and set back. Everything else was tested with the simulated gateway only
 - A saved helper is created only if Home Assistant lists its integration as a
   helper. The check already names any other integration, or one that is not
   installed. Its entry is left out, the rest is restored.
-- Power or network loss during a write or restore: check again and run it once
-  more. What already arrived is left alone, the rest is completed.
+- Power or network loss during a write or restore: open the backup again. For a gateway
+  backup press **Check what is open**, for a Home Assistant backup check all of it, and
+  write once more. What already arrived is left alone, the rest is completed. Each run
+  has its own undo; to get back to the very start, undo the newest one first.
+- The gateway takes each name only once. A device whose name another one still has is
+  reported and stays open; write it back once more when the other one has its own name
+  again. If two devices have swapped their names, change one by hand first.
 - If the gateway goes offline before it has delivered the device list, there is no
   backup. After that an incomplete one is saved, see above. A gateway that has
   restarted and is back already counts as gone offline too.

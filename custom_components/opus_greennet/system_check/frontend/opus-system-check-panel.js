@@ -11,6 +11,7 @@
 const COMMAND = "opus_greennet/system_check";
 const COMMAND_TELEGRAMS = `${COMMAND}/telegrams`;
 const COMMAND_NOTE = `${COMMAND}/note`;
+const COMMAND_RECEPTION = `${COMMAND}/reception`;
 const COMMAND_ACCEPT = `${COMMAND}/accept`;
 const NOTE_LENGTH = 500;
 const TITLE = "Opus GreenNet Bridge";
@@ -24,6 +25,8 @@ const TEXTS = {
     view: { label: "View", list: "List", reception: "Reception" },
     add_device: "Set up a new device",
     no_room: "No room yet",
+    days: { title: "Reception over the last days", loading: "Loading …",
+      no_answer: "The last days could not be loaded. Close this part and open it again to retry." },
     reception_failed: "The reception could not be loaded. Reload the page to try again.",
     kinds: { light: "Lights", switch: "Sockets and switches", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
@@ -149,6 +152,8 @@ const TEXTS = {
     view: { label: "Ansicht", list: "Liste", reception: "Empfang" },
     add_device: "Neues Gerät einrichten",
     no_room: "Noch ohne Raum",
+    days: { title: "Empfang der letzten Tage", loading: "Lade …",
+      no_answer: "Die letzten Tage ließen sich nicht laden. Schließe diesen Teil und öffne ihn noch einmal." },
     reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
     kinds: { light: "Licht", switch: "Steckdosen und Schalter", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
@@ -361,7 +366,7 @@ const STYLE = `
   h3 { margin: 8px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
     color: var(--secondary-text-color); }
   main.wide { max-width: none; padding: 16px 0 0; }
-  main.wide > .top { padding: 0 16px; }
+  main.wide > .top, main.wide > .days { padding: 0 16px; }
   @media (max-width: 600px) {
     details.device > .body { padding-left: 16px; }
     details.device > summary > .state span { display: none; }
@@ -433,6 +438,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._unfolded = new Set();
     // Radio logs that are open, by device; each is read when it is opened.
     this._logs = new Map();
+    // Devices whose last days are unfolded, and the answer for all of them.
+    this._daysOpen = new Set();
+    this._days = null;
     // Notes that are being written, by gateway and device.
     this._drafts = new Map();
     this._queriesHidden = true;
@@ -498,6 +506,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._gateways = null;
     this._started = false;
     this._running = false;
+    this._days = null;
     this._logs.clear();
     this._drafts.clear();
     this._latest += 1;
@@ -550,12 +559,13 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._views.hidden = !reception;
     this._list = el("div", { className: "gateway" }, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
       this._state, this._filters, this._kinds, this._search, this._result);
+    this._daysBox = el("div", { className: "days" });
     // The reception is drawn by the element of the tab with the links.
     this._receptionBox = el("div");
     this._main = el("main", {},
       el("div", { className: "top" }, this._views,
         setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
-      this._list, this._receptionBox);
+      this._list, this._daysBox, this._receptionBox);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
@@ -595,6 +605,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     clearTimeout(this._retry);
     this._running = true;
     const check = ++this._latest;
+    this._days = null;
     this._error = false;
     this._render();
     try {
@@ -632,6 +643,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (check !== this._latest) return;
       if (fresh.size) {
         this._gateways = this._gateways.map((gateway) => fresh.get(gateway.entry_id) || gateway);
+        this._days = null;
         this._render();
       }
       this._follow(check, attempt + 1);
@@ -649,7 +661,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (reception) { signal.setAttribute("aria-current", "page"); list.removeAttribute("aria-current"); }
     else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
     this._list.hidden = reception;
-    this._receptionBox.hidden = !reception;
+    this._receptionBox.hidden = this._daysBox.hidden = !reception;
+    if (reception) this._showDays();
     this._main.classList.toggle("wide", reception);
     if (reception) this._showReception();
     else this._receptionBox.replaceChildren();
@@ -791,7 +804,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     body.append(this._details(gateway, device));
     // The gateway keeps nothing on a device it does not list.
     if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
-      body.append(this._log(gateway, device));
+      body.append(this._lastDays(gateway, device), this._log(gateway, device));
     }
     const kind = KIND_ICONS[device.kind] ? device.kind : "unknown";
     // What stands out is named without opening the card.
@@ -942,6 +955,74 @@ class OpusSystemCheckPanel extends HTMLElement {
       draft.failed = true;
     }
     this._renderResult();
+  }
+
+  // -- reception over the last days ----------------------------------------------
+
+  /** What was counted for all devices, asked once per check, and the script that draws it. */
+  _loadDays() {
+    this._days ??= (async () => {
+      const answer = await this._hass.connection.sendMessagePromise({ type: COMMAND_RECEPTION });
+      await import(answer.module_url);
+      return answer.gateways;
+    })();
+    const mine = this._days;
+    // A later attempt asks again.
+    mine.catch(() => { if (this._days === mine) this._days = null; });
+    return mine;
+  }
+
+  _drawDays(node, gateways, device = null) {
+    node.show({ gateways, device, german: this._texts === TEXTS.de, language: this._numberLanguage,
+      dark: this._hass.themes?.darkMode });
+  }
+
+  /** All devices, above the drawing of the reception. */
+  async _showDays() {
+    const box = this._daysBox;
+    try {
+      const gateways = await this._loadDays();
+      if (box !== this._daysBox) return;
+      // Kept, so that what is unfolded stays unfolded.
+      this._overview ??= document.createElement("opus-reception-days");
+      if (this._overview.parentNode !== box) box.replaceChildren(this._overview);
+      if (this._overview.shown === gateways && this._overview.language === this._language) return;
+      this._overview.shown = gateways;
+      this._overview.language = this._language;
+      this._drawDays(this._overview, gateways);
+    } catch (err) {
+      console.error("Opus GreenNet: last days not loaded", err);
+      box.replaceChildren(el("p", { className: "muted", role: "status" }, this._texts.days.no_answer));
+    }
+  }
+
+  /** The last days of one device, loaded when they are unfolded. */
+  _lastDays(gateway, device) {
+    const texts = this._texts.days;
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const content = el("div", { className: "log" });
+    const draw = async () => {
+      if (!content.childNodes.length) content.append(el("p", { className: "muted", role: "status" }, texts.loading));
+      try {
+        const gateways = await this._loadDays();
+        const node = document.createElement("opus-reception-days");
+        this._drawDays(node, gateways, { entry_id: gateway.entry_id, device_id: device.device_id });
+        content.replaceChildren(node);
+      } catch (err) {
+        console.error("Opus GreenNet: last days not loaded", err);
+        content.replaceChildren(el("p", { role: "status" }, texts.no_answer));
+      }
+    };
+    const details = el("details", { open: this._daysOpen.has(key) }, el("summary", {}, texts.title), content);
+    if (details.open) draw();
+    details.addEventListener("toggle", () => {
+      if (!details.open) this._daysOpen.delete(key);
+      else if (!this._daysOpen.has(key)) {
+        this._daysOpen.add(key);
+        draw();
+      }
+    });
+    return details;
   }
 
   // -- radio log ----------------------------------------------------------------

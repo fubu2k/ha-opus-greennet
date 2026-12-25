@@ -82,6 +82,16 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             connection.user, everything=msg["everything"], skip=msg["skip"]
         )
 
+    async def create_all(
+        connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+    ) -> Any:
+        return manager.async_create_all(
+            connection.user,
+            await manager.async_backup_key(),
+            everything=msg["everything"],
+            skip=msg["skip"],
+        )
+
     async def show(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_show(msg["backup_id"], msg.get("password"))
 
@@ -205,6 +215,9 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     async def gateway_restore(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_gateway_restore(msg["check_id"])
 
+    async def open_forget(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.async_open_forget(msg["backup_id"], msg["devices"])
+
     async def copy_devices(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_copy_devices(msg["entry_id"])
 
@@ -297,14 +310,12 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     # A Home Assistant backup is encrypted only if a password was set before.
     maybe_password = {vol.Optional("password"): secret}
     command("info", {}, info)
-    command(
-        "create",
-        {
-            vol.Optional("everything", default=False): bool,
-            vol.Optional("skip", default=list): [vol.In(OPTIONAL_PARTS)],
-        },
-        create,
-    )
+    parts: dict[Any, Any] = {
+        vol.Optional("everything", default=False): bool,
+        vol.Optional("skip", default=list): [vol.In(OPTIONAL_PARTS)],
+    }
+    command("create", parts, create)
+    command("create_all", parts, create_all)
     command("show", {**backup_id, **maybe_password}, show)
     command("compare", {**backup_id, **maybe_password}, compare)
     command(
@@ -319,6 +330,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         restore,
     )
     command("delete", backup_id, delete)
+    command("open_forget", {**backup_id, vol.Required("devices"): [str]}, open_forget)
     command(
         "gateway_create",
         {

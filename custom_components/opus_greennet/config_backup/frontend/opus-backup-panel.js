@@ -24,6 +24,8 @@ const PROJECT_URL = new URL(`opus-project-file.js${new URL(import.meta.url).sear
 const SETUP = "setup";
 // The way to replacing a device starts with choosing a backup.
 const REPLACE = "replace";
+// So does the emergency sheet.
+const SHEET = "sheet";
 const SETUP_URL = new URL(`opus-device-setup.js${new URL(import.meta.url).search}`, import.meta.url);
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
@@ -34,6 +36,7 @@ const WATCH_MS = 30000;
 
 /** What a job is called while it runs, when it is done and when it failed. */
 const JOBS = {
+  create_all: ["Backing up everything", "Everything is backed up", "Backup failed"],
   create: ["Backing up Home Assistant", "Home Assistant is backed up", "Backup failed"],
   compare: ["Comparing", "Compared", "Comparison failed"],
   check: ["Checking", "Checked", "Check failed"],
@@ -107,7 +110,7 @@ const GERMAN = {
   "the gateway has another firmware": "das Gateway hat eine andere Firmware",
   "If nothing was changed, nothing is backed up.": "Hat sich nichts geändert, wird nichts gesichert.",
   "Time of the nightly comparison": "Uhrzeit des nächtlichen Vergleichs",
-  "Then the page looks, without any radio query, whether something was changed. Best after 5 o'clock: around 4 the gateway reads all actuators itself.": "Dann schaut die Seite ohne Funkabfrage nach, ob sich etwas geändert hat. Am besten nach 5 Uhr: Gegen 4 Uhr liest das Gateway selbst alle Aktoren ein.",
+  "Then the page looks, without any radio query, whether something was changed. Best after 5 o'clock: around 4 the gateway reads all actuators itself.": "Dann schaut die Seite ohne Funkabfrage nach, ob sich etwas geändert hat. Am besten nach 5 Uhr: Gegen 4 Uhr liest das Gateway selbst alle Geräte ein.",
   "Tidy up old backups (keep the last {last}, and one per month for {months} months)": "Alte Sicherungen aufräumen (die letzten {last} behalten, dazu eine je Monat für {months} Monate)",
   "This only decides which old automatic backups are deleted. It does not make any backup.": "Das regelt nur, welche alten automatischen Sicherungen gelöscht werden. Gesichert wird dadurch nichts.",
   "Keep the last automatic backups": "So viele automatische Sicherungen behalten",
@@ -143,7 +146,7 @@ const GERMAN = {
   "automatic": "automatisch",
   "Replace an actuator": "Defektes Gerät austauschen",
   "For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs.":
-    "Für einen defekten Aktor, an dessen Stelle ein neuer sitzt: überträgt Name, Einstellungen und Verknüpfungen, in Home Assistant auch die Entity-IDs.",
+    "Für ein defektes Gerät, an dessen Stelle ein neues sitzt: überträgt Name, Einstellungen und Verknüpfungen, in Home Assistant auch die Entity-IDs.",
   "Choose": "Auswählen",
   "Replace": "Ersetzen",
   "Replace now?": "Jetzt ersetzen?",
@@ -274,6 +277,11 @@ const GERMAN = {
   "What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
     "Was offen ist, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
   "Check what is open": "Offenes prüfen",
+  "This has not been confirmed yet. The check first shows what is still different.":
+    "Das ist noch nicht bestätigt. Die Prüfung zeigt zuerst, was noch abweicht.",
+  "Do not remind me again: {name}": "Nicht mehr daran erinnern: {name}",
+  "What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.":
+    "Was nicht angekommen ist, steht bei dieser Sicherung unter „Noch offen“, auch nach einem Neustart. Dort kannst du es noch einmal prüfen und schreiben.",
   "links": "Verknüpfungen",
   "in Home Assistant: {name}": "in Home Assistant: {name}",
   "Saved values": "Gesicherte Werte",
@@ -305,7 +313,7 @@ const GERMAN = {
   "Repeat password": "Passwort wiederholen",
   "Thorough backup": "Gründlich sichern",
   "Queries actuators and heating zones by radio, including repeaters and heating calendars. Takes a few minutes.":
-    "Fragt Aktoren und Heizzonen per Funk ab, auch Repeater und Heizkalender. Dauert einige Minuten.",
+    "Fragt Geräte und Heizzonen per Funk ab, auch Repeater und Heizkalender. Dauert einige Minuten.",
   "Back up": "Sichern",
   "The passwords do not match.": "Die Passwörter sind verschieden.",
   "Back up gateway": "Gateway sichern",
@@ -430,8 +438,23 @@ const GERMAN = {
     "Das Gateway antwortet gerade nicht. Schau, ob es Strom und Netzwerk hat.",
   "More about this backup": "Mehr zu dieser Sicherung",
   "Emergency sheet": "Notfallblatt",
+  "Backing up everything": "Alles wird gesichert",
+  "Everything is backed up": "Alles ist gesichert",
+  "Back up everything now": "Jetzt alles sichern",
+  "Home Assistant and every gateway, one after the other. No device is asked by radio.":
+    "Home Assistant und jedes Gateway, nacheinander. Kein Gerät wird per Funk abgefragt.",
+  "Not backed up: {names}.": "Nicht gesichert: {names}.",
+  "Something is missing at: {names}.": "Es fehlt etwas bei: {names}.",
+  "With a note, see the log: {names}.": "Mit Hinweis, siehe Protokoll: {names}.",
+  "The rest is saved, see the log.": "Der Rest ist gespeichert, siehe Protokoll.",
+  "Every gateway has its own backup and needs its own sheet. The sheet names its gateway.":
+    "Jedes Gateway hat seine eigene Sicherung und braucht ein eigenes Blatt. Auf dem Blatt steht, zu welchem es gehört.",
+  "Print it now and keep it with your papers. You need it when nothing works any more.":
+    "Druck es jetzt aus und leg es zu deinen Unterlagen. Du brauchst es, wenn nichts mehr geht.",
+  "There is no gateway backup yet. The sheet is made from one.": "Es gibt noch keine Gateway-Sicherung. Aus ihr entsteht das Blatt.",
+  "Enter the password of the backup.": "Gib das Passwort der Sicherung ein.",
   "All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords.":
-    "Alle Aktoren nach Raum und was nach einem Totalausfall zu tun ist, zum Drucken oder als PDF. Ohne Schlüssel und Passwörter.",
+    "Alle Geräte nach Raum und was nach einem Totalausfall zu tun ist, zum Drucken oder als PDF. Ohne Schlüssel und Passwörter.",
   "Show": "Anzeigen",
   "Device list (CSV)": "Geräteliste (CSV)",
   "Print or save as PDF": "Drucken oder als PDF speichern",
@@ -880,6 +903,7 @@ class OpusBackupPanel extends HTMLElement {
     // in memory, until it is closed.
     this._openField = this._passwordField(t("Password of the backup"));
     this._openField.addEventListener("keydown", (event) => { if (event.key === "Enter") this._open(); });
+    this._sheetField = this._passwordField(t("Password of the backup"));
     this._search = el("input", { type: "search", placeholder: t("Search for a device or room"),
       oninput: () => this._filter() });
     this._search.setAttribute("aria-label", t("Search for a device or room"));
@@ -1396,7 +1420,8 @@ class OpusBackupPanel extends HTMLElement {
     // The log belongs to its job, not to the backup.
     [...this._unfolded].filter((key) => !key.startsWith("log-")).forEach((key) => this._unfolded.delete(key));
     if (this._openField) {
-      this._openField.value = "";
+      this._openField.value = this._sheetField.value = "";
+      this._sheetBackup = null;
       this._search.value = "";
     }
   }
@@ -1588,7 +1613,7 @@ class OpusBackupPanel extends HTMLElement {
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
     this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare with ConfigTool project")
-      : this._selected === SETUP ? t("Set up a new actuator") : this._selected === REPLACE ? t("Replace a broken device") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+      : this._selected === SETUP ? t("Set up a new actuator") : this._selected === REPLACE ? t("Replace a broken device") : this._selected === SHEET ? t("Emergency sheet") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1605,6 +1630,7 @@ class OpusBackupPanel extends HTMLElement {
         parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
       }
       else if (this._selected === REPLACE) parts.push(...this._replaceStart());
+      else if (this._selected === SHEET) parts.push(...this._sheetStart());
       else if (!backup) {
         parts.push(this._note("warn", t("This backup no longer exists.")),
           el("div", {}, this._button(t("To the overview"), () => this._go(), { primary: true })));
@@ -1630,7 +1656,55 @@ class OpusBackupPanel extends HTMLElement {
     const gateway = latest("gateway");
     return [this._status(ha, gateway), this._homeJob(),
       gateways.length > 0 && el("div", { className: "cards" }, this._haCard(ha), this._gatewayCard(gateway)),
-      this._list(), gateways.length > 0 && this._howCard(), this._storageCard(), this._advanced()];
+      this._list(), gateways.length > 0 && this._sheetCard(), gateways.length > 0 && this._howCard(), this._storageCard(), this._advanced()];
+  }
+
+  _createAll() {
+    // Gateways are always encrypted, so the password comes first.
+    if (!this._info.key) return this._passwordDialog("set", () => this._createAll());
+    return this._run(() => this._ws("create_all", { skip: [...this._skip], everything: !this._onlyOpus }));
+  }
+
+  _sheetCard() {
+    return el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:printer"),
+      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Emergency sheet")),
+        el("p", { className: "muted" }, t("All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords."))),
+      this._button(t("Open"), () => this._go(SHEET), { name: "mdi:printer" })));
+  }
+
+  /** The sheet is made from a gateway backup, usually the newest one. */
+  _sheetStart() {
+    const backups = this._info.backups.filter((backup) => backup.kind === "gateway" && !backup.error && !backup.safety);
+    const back = this._button(t("To the backups"), () => this._go(), { plain: true });
+    const intro = [el("div", { className: "head" }, badge("mdi:printer"), el("div", { className: "tight" },
+      el("h2", {}, t("Emergency sheet")),
+      el("p", { className: "muted" }, t("All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords.")))),
+    el("p", {}, t("Print it now and keep it with your papers. You need it when nothing works any more."))];
+    if (!backups.length) {
+      return [el("section", { className: "card stack" }, ...intro,
+        this._note("warn", t("There is no gateway backup yet. The sheet is made from one.")), el("div", {}, back))];
+    }
+    if (!backups.some((backup) => backup.id === this._sheetBackup)) {
+      // The newest complete one that was made here.
+      this._sheetBackup = (backups.find((backup) => !backup.partial && !backup.uploaded)
+        || backups.find((backup) => !backup.partial) || backups[0]).id;
+    }
+    // Two gateways are often backed up within the same minute.
+    const label = (backup) => [`${this._name(backup)}, ${inText(made(backup))}`, firmware(backup), backup.partial && t("incomplete")].filter(Boolean).join(" · ");
+    const labels = backups.map(label);
+    const seconds = (backup, index) => (labels.filter((text) => text === labels[index]).length > 1
+      ? ` (:${String(new Date(backup.stored_at).getSeconds()).padStart(2, "0")})` : "");
+    const box = el("select", { onchange: () => { this._sheetBackup = box.value; } }, ...backups.map((backup, index) =>
+      el("option", { value: backup.id, selected: backup.id === this._sheetBackup }, labels[index] + seconds(backup, index))));
+    box.setAttribute("aria-label", t("Choose a gateway backup"));
+    const show = this._button(t("Show"), () => {
+      if (!this._sheetField.value) return this._fail(new Error(t("Enter the password of the backup.")));
+      return this._emergencySheet(show, this._sheetBackup, this._sheetField.value);
+    }, { primary: true, name: "mdi:printer" });
+    return [el("form", { className: "card stack", onsubmit: (event) => { event.preventDefault(); show.click(); } }, ...intro,
+      this._info.gateways.length > 1 && this._note("info", t("Every gateway has its own backup and needs its own sheet. The sheet names its gateway.")),
+      el("div", { className: "field" }, box), el("div", { className: "field" }, this._sheetField),
+      el("div", { className: "row" }, show, back))];
   }
 
   /** The settings of the backups in one place. */
@@ -1646,7 +1720,8 @@ class OpusBackupPanel extends HTMLElement {
           : key ? "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one."
             : "Not set yet. You set it with the first gateway backup.")),
         key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"), { plain: true, disabled: this._busy })
-          : key && this._button(t("Change"), () => this._passwordDialog("change"), { plain: true, disabled: this._busy })));
+          : key ? this._button(t("Change"), () => this._passwordDialog("change"), { plain: true, disabled: this._busy })
+            : this._button(t("Set a password"), () => this._passwordDialog("set"), { disabled: this._busy })));
   }
 
   /** What is rarely needed, folded away. */
@@ -1694,11 +1769,13 @@ class OpusBackupPanel extends HTMLElement {
     // The list cannot tell which gateway an encrypted backup belongs to.
     const title = ha && gateway ? t("Backups of Home Assistant and gateways are stored") : ha ? t("Gateway not backed up yet")
       : gateway ? t("Home Assistant not backed up yet") : t("Nothing backed up yet");
-    return el("div", { className: "head" },
+    return el("div", { className: "head", style: "flex-wrap: wrap" },
       badge(ha && gateway ? "mdi:shield-check" : "mdi:shield-alert", ha && gateway ? "good" : "warn"),
-      el("div", { className: "tight" }, el("h1", {}, title),
+      el("div", { className: "tight", style: "flex: 1 1 240px" }, el("h1", {}, title),
         ...gateways.map((g) => el("p", { className: "muted" }, el("span", { className: `dot${g.available ? "" : " off"}` }),
-          t(g.available ? "{gateway} connected" : "{gateway} not connected", { gateway: g.title })))));
+          t(g.available ? "{gateway} connected" : "{gateway} not connected", { gateway: g.title }))),
+        el("p", { className: "muted" }, t("Home Assistant and every gateway, one after the other. No device is asked by radio."))),
+      this._button(t("Back up everything now"), () => this._createAll(), { primary: true, disabled: this._busy, name: "mdi:shield-check" }));
   }
 
   _last(date) {
@@ -1727,7 +1804,7 @@ class OpusBackupPanel extends HTMLElement {
       el("p", { className: "muted" }, t(this._info.key ? "Encrypted. You need your password to open it."
         : "Not encrypted, because no password is set yet.")),
       el("div", { className: "push" }, this._button(t("Back up now"), () => this._create(),
-        { primary: true, disabled: this._busy, name: "mdi:content-save" })));
+        { disabled: this._busy, name: "mdi:content-save" })));
   }
 
   /** What the last look at a gateway found, in a few words. */
@@ -1798,7 +1875,7 @@ class OpusBackupPanel extends HTMLElement {
       this._deviations(),
       el("div", { className: "push row" },
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
-          { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
+          { disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
 
   /** The copies on a network storage of Home Assistant. */
@@ -2075,6 +2152,15 @@ class OpusBackupPanel extends HTMLElement {
         : this._jobHead(job, "good", "mdi:check", t(outcome === "note" ? "Successful, with a note. See the end of the log." : "Successful. Everything is there."), close),
       this._log(job)];
     }
+    if (!parts && job.kind === "create_all") {
+      const { failed, noted, hints } = job.result;
+      const say = (text, list) => list.length && t(text, { names: list.join(", ") });
+      const wrong = [say("Not backed up: {names}.", failed), say("Something is missing at: {names}.", noted)].filter(Boolean);
+      const hint = say("With a note, see the log: {names}.", hints);
+      parts = [wrong.length
+        ? this._jobHead(job, "warn", "mdi:alert", [...wrong, hint, t("The rest is saved, see the log.")].filter(Boolean).join(" "), close)
+        : this._jobHead(job, "good", "mdi:check", hint || null, close), this._log(job)];
+    }
     if (!parts && ["gateway_check", "copy_check"].includes(job.kind)) {
       const wrong = this._wrong(job);
       if (wrong || job.result.devices.some((device) => device.open?.length)) {
@@ -2323,7 +2409,7 @@ class OpusBackupPanel extends HTMLElement {
           el("p", { className: "muted" }, t("All actuators by room and what to do after a total failure, to print or save as PDF. Without keys and passwords."))),
         el("div", { className: "row" },
           this._button(t("Device list (CSV)"), (event) => this._deviceList(event.currentTarget), { plain: true, name: "mdi:download" }),
-          this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget))))),
+          this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget, this._selected, this._password))))),
       !this._replaceWanted && replace,
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         el("p", {}, t("Select the devices to bring back, then press “Check”. That only compares, nothing is written yet.")),
@@ -2341,15 +2427,15 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   /** Kept out of Home Assistant's storage: it only exists while the dialog is open. */
-  _emergencySheet(button) {
-    const id = this._selected;
+  _emergencySheet(button, id, password) {
+    const place = this._selected;
     button.disabled = true;
     return this._run(async () => {
       const file = new URL(`opus-emergency-sheet.js${new URL(import.meta.url).search}`, import.meta.url);
       const [{ sheetFrame, printSheet }, sheet] = await Promise.all([import(file.href),
-        this._ws("gateway_sheet", { backup_id: id, password: this._password })]).finally(() => { button.disabled = false; });
+        this._ws("gateway_sheet", { backup_id: id, password })]).finally(() => { button.disabled = false; });
       // Closed meanwhile, or another dialog was opened.
-      if (this._selected !== id || !this._opened || this._dialog.open) return;
+      if (this._selected !== place || (place === id && !this._opened) || this._dialog.open) return;
       const frame = sheetFrame(sheet);
       this._show(t("Emergency sheet"), [frame,
         el("p", { className: "muted" }, t("If printing does nothing, open this page in the browser of a computer."))],
@@ -2392,10 +2478,10 @@ class OpusBackupPanel extends HTMLElement {
       backup_id: this._selected, entry_id: this._target, password: this._password, devices }));
   }
 
-  /** What could not be read when these devices were brought back. */
+  /** What has not arrived yet when these devices were brought back. */
   _openDevices(missing) {
     const has = (list, id) => list.some((gateway) => gateway.entry_id === id);
-    const names = { settings: t("Settings"), links: t("links") };
+    const names = { name: "Name", settings: t("Settings"), links: t("links") };
     // By gateway. One that is gone stands for the same one, added again.
     const open = Object.entries(this._info.open?.[this._selected] || {});
     const devices = this._opened.devices.map((device) => {
@@ -2407,8 +2493,14 @@ class OpusBackupPanel extends HTMLElement {
     return devices.length > 0 && el("section", { className: "card stack" },
       el("div", { className: "head" }, badge("mdi:progress-wrench", "warn"),
         el("div", { className: "tight" }, el("h2", {}, t("Still open")),
-          ...devices.map(({ device, parts }) => el("p", { className: "muted" },
-            `${placed(device)}: ${parts.map((part) => names[part]).join(", ")}`)))),
+          el("p", { className: "muted" }, t("This has not been confirmed yet. The check first shows what is still different.")))),
+      el("div", { className: "list" }, ...devices.map(({ device, parts }) => el("div", { className: "head" },
+        el("div", { className: "tight" }, el("span", {}, placed(device)),
+          el("span", { className: "muted" }, parts.map((part) => names[part]).join(", "))),
+        this._iconButton("mdi:close", t("Do not remind me again: {name}", { name: placed(device) }), () => this._run(async () => {
+          await this._ws("open_forget", { backup_id: this._selected, devices: [device.id] });
+          await this._refresh();
+        }), this._busy)))),
       here.length > 0 && el("div", {}, this._button(t("Check what is open"), () => this._checkDevices(here),
         { disabled: this._busy, name: "mdi:magnify" })));
   }
@@ -2470,6 +2562,8 @@ class OpusBackupPanel extends HTMLElement {
       ...missing.map((name) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name }))),
       ...devices.map((device) => this._deviceResult(device, check, undo ? t("There is nothing to undo.") : same)),
       home && this._homeResult(home, list, undo),
+      !check && !replace && job.kind === "gateway_restore" && this._info.open?.[job.backup_id] && devices.some((device) => device.errors.length) && this._note("info",
+        t("What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.")),
       open && this._note("info", replace ? t("What is open is not written. Replace the same devices again later: only what is missing is written then.")
         : openHint),
       replace && !check && (devices.some((device) => device.changes.length) || home?.moved) &&

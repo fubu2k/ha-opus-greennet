@@ -128,23 +128,23 @@
     },
     "find_actuator": {
       "initiate_flow": {
-        "user": "Aktor finden"
+        "user": "Gerät finden"
       },
-      "entry_type": "Aktorsuche",
+      "entry_type": "Gerätesuche",
       "step": {
         "user": {
-          "title": "Aktor finden",
-          "description": "Home Assistant schaltet einen Aktor für etwa zwei Sekunden um und stellt danach den vorherigen Zustand wieder her. So siehst oder hörst du, welcher es ist.",
+          "title": "Gerät finden",
+          "description": "Home Assistant schaltet ein Gerät für etwa zwei Sekunden um und stellt danach den vorherigen Zustand wieder her. So siehst oder hörst du, welches es ist.",
           "menu_options": {
-            "select": "Einen Aktor finden",
-            "exclude": "Aktoren ausschließen"
+            "select": "Ein Gerät finden",
+            "exclude": "Geräte ausschließen"
           }
         },
         "select": {
-          "title": "Aktor auswählen",
-          "description": "Zur Auswahl stehen Schalter, Steckdosen und Dimmer. Ausgeschlossene Aktoren und Aktoren mit gesperrter Bedienung fehlen hier. Geschaltet wird noch nichts.",
+          "title": "Gerät auswählen",
+          "description": "Zur Auswahl stehen Schalter, Steckdosen und Dimmer. Ausgeschlossene Geräte und Geräte mit gesperrter Bedienung fehlen hier. Geschaltet wird noch nichts.",
           "data": {
-            "actuator": "Aktor"
+            "actuator": "Gerät"
           },
           "data_description": {
             "actuator": "Der Raum steht in Klammern."
@@ -152,49 +152,49 @@
         },
         "confirm": {
           "title": "{name} schalten?",
-          "description": "**{name_markdown}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Eine Alarmsirene würde kurz losgehen. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet der Aktor seinen aktuellen Zustand nicht, wird nichts geschaltet."
+          "description": "**{name_markdown}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Eine Alarmsirene würde kurz losgehen. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet das Gerät seinen aktuellen Zustand nicht, wird nichts geschaltet."
         },
         "done": {
-          "title": "Aktor geschaltet",
+          "title": "Gerät geschaltet",
           "description": "{name_markdown} wurde kurz umgeschaltet und hat den vorherigen Zustand wieder bestätigt.",
           "menu_options": {
             "confirm": "Noch einmal schalten",
-            "select": "Anderen Aktor auswählen",
+            "select": "Anderes Gerät auswählen",
             "finish": "Fertig"
           }
         },
         "exclude": {
-          "title": "Aktoren ausschließen",
-          "description": "Ausgeschlossene Aktoren schaltet die Suche nie. Schließe alle aus, die auch nicht kurz schalten dürfen, zum Beispiel einen Aktor mit Alarmsirene, Gefrierschrank oder Server. Alles andere funktioniert wie bisher.",
+          "title": "Geräte ausschließen",
+          "description": "Ausgeschlossene Geräte schaltet die Suche nie. Schließe alle aus, die auch nicht kurz schalten dürfen, zum Beispiel ein Gerät mit Alarmsirene, Gefrierschrank oder Server. Alles andere funktioniert wie bisher.",
           "data": {
-            "excluded": "Ausgeschlossene Aktoren"
+            "excluded": "Ausgeschlossene Geräte"
           },
           "data_description": {
-            "excluded": "Wähle alle Aktoren aus, die die Suche nie schalten darf."
+            "excluded": "Wähle alle Geräte aus, die die Suche nie schalten darf."
           }
         }
       },
       "error": {
-        "find_unsupported": "Dieser Aktor steht für die Suche nicht mehr zur Verfügung. Es wurde nichts geschaltet.",
-        "find_locked": "Der Aktor ist gesperrt. Es wurde nichts geschaltet.",
-        "find_excluded": "Der Aktor ist von der Suche ausgeschlossen. Es wurde nichts geschaltet.",
+        "find_unsupported": "Dieses Gerät steht für die Suche nicht mehr zur Verfügung. Es wurde nichts geschaltet.",
+        "find_locked": "Das Gerät ist gesperrt. Es wurde nichts geschaltet.",
+        "find_excluded": "Das Gerät ist von der Suche ausgeschlossen. Es wurde nichts geschaltet.",
         "find_busy": "Eine Suche läuft noch oder ist gerade erst zu Ende. Warte ein paar Sekunden. Es wurde nichts geschaltet.",
         "find_unavailable": "Das Gateway ist nicht erreichbar. Es wurde nichts geschaltet.",
-        "find_state_unknown": "Der Aktor hat seinen aktuellen Zustand nicht gemeldet. Es wurde nichts geschaltet, weil sonst unklar wäre, welcher Zustand wiederherzustellen ist.",
-        "find_state_changed": "Der Aktor wurde gerade anderweitig bedient. Es wurde nichts geschaltet. Versuche es noch einmal.",
+        "find_state_unknown": "Das Gerät hat seinen aktuellen Zustand nicht gemeldet. Es wurde nichts geschaltet, weil sonst unklar wäre, welcher Zustand wiederherzustellen ist.",
+        "find_state_changed": "Das Gerät wurde gerade anderweitig bedient. Es wurde nichts geschaltet. Versuche es noch einmal.",
         "find_not_sent": "Der Funk ist noch mit einer anderen Anfrage beschäftigt. Es wurde nichts geschaltet. Versuche es gleich noch einmal.",
         "find_refused": "Das Gateway hat den Befehl abgelehnt. Es wurde nichts geschaltet.",
-        "find_unconfirmed": "Der Aktor hat das Umschalten nicht bestätigt, vielleicht hat er nicht reagiert. Sein vorheriger Zustand ist bestätigt.",
-        "find_superseded": "Home Assistant hat diesem Aktor einen anderen Befehl geschickt, während die Suche den vorherigen Zustand wiederherstellen wollte. Dieser Befehl gilt, darum wurde der vorherige Zustand nicht weiter wiederhergestellt.",
-        "find_changed": "Das Gateway war eine Weile nicht erreichbar. In der Zeit hat jemand den Aktor auf eine andere Helligkeit gestellt. Das bleibt so, der vorherige Zustand wurde nicht wiederhergestellt.",
-        "find_notice_open": "Zu diesem Aktor gibt es noch einen offenen Hinweis unter Reparaturen, weil eine frühere Suche den vorherigen Zustand nicht bestätigt bekam. Prüfe den Aktor und schließe zuerst den Hinweis. Es wurde nichts geschaltet."
+        "find_unconfirmed": "Das Gerät hat das Umschalten nicht bestätigt, vielleicht hat es nicht reagiert. Sein vorheriger Zustand ist bestätigt.",
+        "find_superseded": "Home Assistant hat diesem Gerät einen anderen Befehl geschickt, während die Suche den vorherigen Zustand wiederherstellen wollte. Dieser Befehl gilt, darum wurde der vorherige Zustand nicht weiter wiederhergestellt.",
+        "find_changed": "Das Gateway war eine Weile nicht erreichbar. In der Zeit hat jemand das Gerät auf eine andere Helligkeit gestellt. Das bleibt so, der vorherige Zustand wurde nicht wiederhergestellt.",
+        "find_notice_open": "Zu diesem Gerät gibt es noch einen offenen Hinweis unter Reparaturen, weil eine frühere Suche den vorherigen Zustand nicht bestätigt bekam. Prüfe das Gerät und schließe zuerst den Hinweis. Es wurde nichts geschaltet."
       },
       "abort": {
         "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
-        "no_actuators": "Es gibt keinen Aktor zum Suchen. Möglich sind nur Schalter, Steckdosen und Dimmer, die weder ausgeschlossen noch gesperrt sind.",
+        "no_actuators": "Es gibt kein Gerät zum Suchen. Möglich sind nur Schalter, Steckdosen und Dimmer, die weder ausgeschlossen noch gesperrt sind.",
         "find_running": "{name_markdown} hat den vorherigen Zustand noch nicht bestätigt. Home Assistant versucht es noch einen Moment weiter. Klappt es nicht, erscheint ein Hinweis unter Reparaturen.",
-        "find_not_restored": "{name_markdown} hat den vorherigen Zustand nicht bestätigt. Sieh am Aktor nach. Welcher Zustand es war, steht im Hinweis unter Reparaturen.",
-        "exclusions_saved": "Die ausgeschlossenen Aktoren wurden gespeichert.",
+        "find_not_restored": "{name_markdown} hat den vorherigen Zustand nicht bestätigt. Sieh am Gerät nach. Welcher Zustand es war, steht im Hinweis unter Reparaturen.",
+        "exclusions_saved": "Die ausgeschlossenen Geräte wurden gespeichert.",
         "finished": "Die Suche ist beendet."
       }
     }
@@ -211,7 +211,7 @@
       },
       "write_access": {
         "title": "Schreibzugriff auf Geräteeinstellungen",
-        "description": "**Achtung: Diese Einstellungen werden direkt auf den Aktor geschrieben.**\n\nFehlerhafte Werte können:\n\n- Fehlfunktionen oder den Ausfall des Geräts verursachen\n- den Aktor oder angeschlossene Geräte beschädigen\n\nAktiviere den Schreibzugriff nur, wenn du die Auswirkungen der Änderungen kennst.",
+        "description": "**Achtung: Diese Einstellungen werden direkt auf das Gerät geschrieben.**\n\nFehlerhafte Werte können:\n\n- Fehlfunktionen oder den Ausfall des Geräts verursachen\n- das Gerät oder angeschlossene Geräte beschädigen\n\nAktiviere den Schreibzugriff nur, wenn du die Auswirkungen der Änderungen kennst.",
         "data": {
           "allow_setting_writes": "Ich verstehe die Risiken und möchte den Schreibzugriff aktivieren."
         },
@@ -1142,7 +1142,7 @@
       "message": "Das OPUS-Gateway hat die konfigurierten Zugangsdaten abgelehnt."
     },
     "empty_link_table": {
-      "message": "Eine leere Verknüpfungsliste wird nicht geschrieben, weil manche Aktoren danach falsch antworten könnten."
+      "message": "Eine leere Verknüpfungsliste wird nicht geschrieben, weil manche Geräte danach falsch antworten könnten."
     },
     "link_table_capacity_not_supported": {
       "message": "Die Kapazität der Linktabellen lässt sich erst ab Gateway-Firmware 2.1.002 lesen."
@@ -1380,7 +1380,7 @@
         },
         "channel": {
           "name": "Kanal",
-          "description": "Ausgangskanal des Jalousieaktors."
+          "description": "Ausgangskanal der Jalousie."
         },
         "config_entry_id": {
           "name": "Gateway",
@@ -1415,7 +1415,7 @@
     },
     "write_access_off": {
       "title": "Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert",
-      "description": "Eine Entität, die eine Geräteeinstellung von {name} ändert, ist aktiviert, der Schreibzugriff aber nicht. Änderungen werden abgelehnt, bis du den Schreibzugriff aktivierst: Öffne Einstellungen → Geräte & Dienste → Opus GreenNet, wähle Konfigurieren und dann Schreibzugriff auf Geräteeinstellungen, und bestätige den Warnhinweis.\n\nDer Schreibzugriff ermöglicht das direkte Schreiben der Gerätekonfiguration auf den Aktor. Fehlerhafte Einstellungen können zu Fehlfunktionen, Geräteausfällen oder Schäden an angeschlossenen Geräten führen. Der Hinweis verschwindet, wenn der Schreibzugriff aktiviert oder die Entität wieder deaktiviert wird."
+      "description": "Eine Entität, die eine Geräteeinstellung von {name} ändert, ist aktiviert, der Schreibzugriff aber nicht. Änderungen werden abgelehnt, bis du den Schreibzugriff aktivierst: Öffne Einstellungen → Geräte & Dienste → Opus GreenNet, wähle Konfigurieren und dann Schreibzugriff auf Geräteeinstellungen, und bestätige den Warnhinweis.\n\nDer Schreibzugriff ermöglicht das direkte Schreiben der Gerätekonfiguration auf das Gerät. Fehlerhafte Einstellungen können zu Fehlfunktionen, Geräteausfällen oder Schäden an angeschlossenen Geräten führen. Der Hinweis verschwindet, wenn der Schreibzugriff aktiviert oder die Entität wieder deaktiviert wird."
     },
     "device_deleted_on_gateway": {
       "title": "Gerät am Gateway gelöscht: {device_name}",
@@ -1489,7 +1489,7 @@
         "step": {
           "confirm": {
             "title": "{name} ist vielleicht noch umgeschaltet",
-            "description": "„Aktor finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+            "description": "„Gerät finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, das Gerät hat ihn aber nicht bestätigt.\n\nVor der Suche war es **eingeschaltet**. Sieh am Gerät nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
           }
         }
       }
@@ -1500,7 +1500,7 @@
         "step": {
           "confirm": {
             "title": "{name} ist vielleicht noch umgeschaltet",
-            "description": "„Aktor finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **ausgeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+            "description": "„Gerät finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, das Gerät hat ihn aber nicht bestätigt.\n\nVor der Suche war es **ausgeschaltet**. Sieh am Gerät nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
           }
         }
       }
@@ -1511,7 +1511,7 @@
         "step": {
           "confirm": {
             "title": "{name} ist vielleicht noch umgeschaltet",
-            "description": "„Aktor finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, der Aktor hat ihn aber nicht bestätigt.\n\nVor der Suche war er **auf {level} % eingeschaltet**. Sieh am Aktor nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+            "description": "„Gerät finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, das Gerät hat ihn aber nicht bestätigt.\n\nVor der Suche war es **auf {level} % eingeschaltet**. Sieh am Gerät nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
           }
         }
       }

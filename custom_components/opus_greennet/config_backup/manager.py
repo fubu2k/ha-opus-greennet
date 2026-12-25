@@ -139,9 +139,18 @@ OUTCOME_MARKS = {"successful": GOOD, "note": WARN, "incomplete": BAD}
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
+# What is told as it is; everything else is unexpected and only logged.
+ENGINE_ERRORS = (
+    JobError,
+    BackupFileError,
+    ha_engine.HAError,
+    gateway_engine.GatewayError,
+    gateway_engine.GatewayOfflineError,
+)
 # After these there can be a new backup to copy.
 STORING_JOBS = (
     "create",
+    "create_all",
     "gateway_create",
     "restore",
     "gateway_restore",
@@ -648,13 +657,7 @@ class BackupManager:
         try:
             job["result"] = sendable(await work(say))
             job["state"] = "done"
-        except (
-            JobError,
-            BackupFileError,
-            ha_engine.HAError,
-            gateway_engine.GatewayError,
-            gateway_engine.GatewayOfflineError,
-        ) as err:
+        except ENGINE_ERRORS as err:
             job["error"] = mask(sendable(str(err)))
             job["state"] = "failed"
         except Exception:
@@ -885,6 +888,84 @@ class BackupManager:
         self, user: User, *, everything: bool, skip: list[str] | None = None
     ) -> str:
         """Back up what Home Assistant keeps around the gateways."""
+        return self._start(
+            "create", self._ha_work(user, everything=everything, skip=skip)
+        )
+
+    @callback
+    def async_create_all(
+        self, user: User, key: SealingKey, *, everything: bool, skip: list[str]
+    ) -> str:
+        """Back up Home Assistant and then every gateway, without radio requests.
+
+        What fails does not keep the rest from being saved; the result names it.
+        """
+        entries = self.hass.config_entries.async_entries(
+            DOMAIN, include_ignore=False, include_disabled=False
+        )
+        ha_work = self._ha_work(user, everything=everything, skip=skip)
+
+        async def gateway(say: Say, entry_id: str) -> JobResult:
+            return await self._gateway_work(entry_id, key, radio=False)(say)
+
+        parts: list[tuple[str, Callable[[Say], Awaitable[JobResult]]]] = [
+            ("Home Assistant", ha_work),
+            *(
+                (entry.title, partial(gateway, entry_id=entry.entry_id))
+                for entry in entries
+            ),
+        ]
+
+        async def work(say: Say) -> JobResult:
+            failed: list[str] = []
+            noted: list[str] = []
+            hints: list[str] = []
+
+            def under(text: str) -> None:
+                # Indented, so that the log shows them below their heading.
+                say("\n".join(f"  {line}" for line in text.split("\n")))
+
+            for title, part in parts:
+                say(f"== {title}")
+                try:
+                    result = await part(under)
+                except ENGINE_ERRORS as err:
+                    under(f"{BAD}{err}")
+                    failed.append(title)
+                    continue
+                except Exception:
+                    _LOGGER.exception("Backing up %s failed", title)
+                    under(
+                        BAD
+                        + tr(
+                            "Unexpected error, see the Home Assistant log for details."
+                        )
+                    )
+                    failed.append(title)
+                    continue
+                if result.get("warnings") or result.get("outcome") == "incomplete":
+                    noted.append(title)
+                elif result.get("outcome") == "note":
+                    hints.append(title)
+            if len(failed) == len(parts):
+                raise JobError(tr("Nothing could be backed up, see the log."))
+            return {
+                "failed": failed,
+                "noted": noted,
+                "outcome": "incomplete"
+                if failed or noted
+                else "note"
+                if hints
+                else "successful",
+                "hints": hints,
+            }
+
+        return self._start("create_all", work)
+
+    def _ha_work(
+        self, user: User, *, everything: bool, skip: list[str] | None
+    ) -> Callable[[Say], Awaitable[JobResult]]:
+        """Return the work that backs up the side of Home Assistant."""
         client: Any = InternalClient(self.hass, user)
 
         async def work(say: Say) -> JobResult:
@@ -915,7 +996,7 @@ class BackupManager:
                 say(WARN + tr("Note: {line}", line=line))
             return {"backup_id": backup_id, "warnings": warnings}
 
-        return self._start("create", work)
+        return work
 
     @callback
     def async_compare(
@@ -1198,6 +1279,14 @@ class BackupManager:
         With the key of ``async_backup_key`` no password is needed. A password
         of its own, as before the key pair, still works.
         """
+        return self._start(
+            "gateway_create", self._gateway_work(entry_id, password, radio=radio)
+        )
+
+    def _gateway_work(
+        self, entry_id: str, password: str | SealingKey, *, radio: bool
+    ) -> Callable[[Say], Awaitable[JobResult]]:
+        """Return the work that reads one gateway and stores the result."""
         if isinstance(password, str) and len(password) < MIN_PASSWORD_LENGTH:
             raise JobError(too_short())
         coordinator = self._coordinator(entry_id)
@@ -1224,7 +1313,7 @@ class BackupManager:
                 )
             return result
 
-        return self._start("gateway_create", work)
+        return work
 
     async def _async_store_gateway(
         self,
@@ -1441,6 +1530,14 @@ class BackupManager:
 
         return self._start("gateway_check", work, backup_id)
 
+    async def async_open_forget(self, backup_id: str, devices: list[str]) -> None:
+        """Stop reminding of what is open for these devices; nothing is written."""
+        if self.running:
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
+        await self.open_parts.async_forget(backup_id, devices)
+
     @callback
     def async_gateway_restore(self, check_id: str) -> str:
         """Write what the check with this ID showed, and read it back.
@@ -1499,6 +1596,19 @@ class BackupManager:
                     ]
                     await self.open_copies.async_add(
                         entry_id, {k: copies[k] for k in copies if k in waiting}
+                    )
+                elif replacement is None or replacement.undo:
+                    # For the same reason.
+                    await self.open_parts.async_add(
+                        backup_id,
+                        entry_id,
+                        {
+                            plan.device_id.upper(): {
+                                *map(gateway_restore.part_of, plan.changes),
+                                *plan.open,
+                            }
+                            for plan in changed
+                        },
                     )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
@@ -2036,7 +2146,7 @@ class BackupManager:
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
                 say(f"  {BAD}{line}")
-            return result, set(now.open), {"settings", "links"}
+            return result, set(now.open), set(gateway_restore.PARTS)
         if not shown.changes:
             result["changes"], result["open"] = [], list(now.open.values())
             for line in _open_lines(now):
@@ -2044,6 +2154,8 @@ class BackupManager:
             return result, set(now.open), set()
         # Shared, so that it is also known if this ends in an error.
         now.sent = plan.sent
+        # Links that turn out to be unreadable are taken out of the plan.
+        unsure = {gateway_restore.part_of(key) for key in now.changes}
         errors = await gateway_restore.async_apply(coordinator, now, say)
         after = await self._async_replan(
             coordinator, device, plan, now.parameters, skip=now.open
@@ -2061,7 +2173,6 @@ class BackupManager:
         # The links can have fallen silent right before they were sent.
         result["open"] = list(now.open.values())
         left = now.open.keys() | unread
-        unsure = {gateway_restore.part_of(key) for key in now.changes}
         if after.errors:
             # Sent is not the same as arrived: claim nothing.
             result["changes"] = []

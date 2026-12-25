@@ -47,6 +47,20 @@ def repeater_level(info: WireMapping) -> int | None:
     return level if level <= MOST_REPEATERS else None
 
 
+def heard(telegram_info: object) -> tuple[int | None, int] | None:
+    """Return the repeaters and the strength of a received telegram.
+
+    None stands for a telegram without a signal strength. The number of
+    repeaters is None where the gateway does not tell it.
+    """
+    if (info := as_object(telegram_info)) is None:
+        return None
+    dbm = info.get("dbm")
+    if isinstance(dbm, bool) or not isinstance(dbm, int) or dbm not in DBM_RANGE:
+        return None
+    return repeater_level(info), dbm
+
+
 @dataclass(frozen=True, slots=True)
 class Reading:
     """The signal strength of one telegram."""
@@ -95,12 +109,10 @@ class Reception:
 
     def add(self, telegram_info: object, at: datetime) -> None:
         """Take the signal strength of a received telegram."""
-        if (info := as_object(telegram_info)) is None:
+        if (reading := heard(telegram_info)) is None:
             return
-        dbm = info.get("dbm")
-        if isinstance(dbm, bool) or not isinstance(dbm, int) or dbm not in DBM_RANGE:
-            return
-        if (level := repeater_level(info)) is None:
+        level, dbm = reading
+        if level is None:
             self.last_path = None
             return
         self.last_path = "repeater" if level else "direct"
