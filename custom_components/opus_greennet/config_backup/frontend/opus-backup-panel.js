@@ -438,8 +438,12 @@ const GERMAN = {
   "Back up everything now": "Jetzt alles sichern",
   "Home Assistant and every gateway, one after the other. No device is asked by radio.":
     "Home Assistant und jedes Gateway, nacheinander. Kein Gerät wird per Funk abgefragt.",
-  "Not backed up: {names}. The rest is saved, see the log.": "Nicht gesichert: {names}. Der Rest ist gespeichert, siehe Protokoll.",
-  "Something is missing at: {names}. The rest is saved, see the log.": "Es fehlt etwas bei: {names}. Der Rest ist gespeichert, siehe Protokoll.",
+  "Not backed up: {names}.": "Nicht gesichert: {names}.",
+  "Something is missing at: {names}.": "Es fehlt etwas bei: {names}.",
+  "With a note, see the log: {names}.": "Mit Hinweis, siehe Protokoll: {names}.",
+  "The rest is saved, see the log.": "Der Rest ist gespeichert, siehe Protokoll.",
+  "Every gateway has its own backup and needs its own sheet. The sheet names its gateway.":
+    "Jedes Gateway hat seine eigene Sicherung und braucht ein eigenes Blatt. Auf dem Blatt steht, zu welchem es gehört.",
   "Print it now and keep it with your papers. You need it when nothing works any more.":
     "Druck es jetzt aus und leg es zu deinen Unterlagen. Du brauchst es, wenn nichts mehr geht.",
   "There is no gateway backup yet. The sheet is made from one.": "Es gibt noch keine Gateway-Sicherung. Aus ihr entsteht das Blatt.",
@@ -1675,15 +1679,25 @@ class OpusBackupPanel extends HTMLElement {
       return [el("section", { className: "card stack" }, ...intro,
         this._note("warn", t("There is no gateway backup yet. The sheet is made from one.")), el("div", {}, back))];
     }
-    if (!backups.some((backup) => backup.id === this._sheetBackup)) this._sheetBackup = backups[0].id;
-    const box = el("select", { onchange: () => { this._sheetBackup = box.value; } }, ...backups.map((backup) =>
-      el("option", { value: backup.id, selected: backup.id === this._sheetBackup }, `${this._name(backup)}, ${inText(made(backup))}`)));
+    if (!backups.some((backup) => backup.id === this._sheetBackup)) {
+      // The newest complete one that was made here.
+      this._sheetBackup = (backups.find((backup) => !backup.partial && !backup.uploaded)
+        || backups.find((backup) => !backup.partial) || backups[0]).id;
+    }
+    // Two gateways are often backed up within the same minute.
+    const label = (backup) => [`${this._name(backup)}, ${inText(made(backup))}`, firmware(backup), backup.partial && t("incomplete")].filter(Boolean).join(" · ");
+    const labels = backups.map(label);
+    const seconds = (backup, index) => (labels.filter((text) => text === labels[index]).length > 1
+      ? ` (:${String(new Date(backup.stored_at).getSeconds()).padStart(2, "0")})` : "");
+    const box = el("select", { onchange: () => { this._sheetBackup = box.value; } }, ...backups.map((backup, index) =>
+      el("option", { value: backup.id, selected: backup.id === this._sheetBackup }, labels[index] + seconds(backup, index))));
     box.setAttribute("aria-label", t("Choose a gateway backup"));
     const show = this._button(t("Show"), () => {
       if (!this._sheetField.value) return this._fail(new Error(t("Enter the password of the backup.")));
       return this._emergencySheet(show, this._sheetBackup, this._sheetField.value);
     }, { primary: true, name: "mdi:printer" });
     return [el("form", { className: "card stack", onsubmit: (event) => { event.preventDefault(); show.click(); } }, ...intro,
+      this._info.gateways.length > 1 && this._note("info", t("Every gateway has its own backup and needs its own sheet. The sheet names its gateway.")),
       el("div", { className: "field" }, box), el("div", { className: "field" }, this._sheetField),
       el("div", { className: "row" }, show, back))];
   }
@@ -2134,12 +2148,13 @@ class OpusBackupPanel extends HTMLElement {
       this._log(job)];
     }
     if (!parts && job.kind === "create_all") {
-      const { failed, noted } = job.result;
-      const names = (list) => ({ names: list.join(", ") });
-      parts = [failed.length || noted.length
-        ? this._jobHead(job, "warn", "mdi:alert", failed.length ? t("Not backed up: {names}. The rest is saved, see the log.", names(failed))
-          : t("Something is missing at: {names}. The rest is saved, see the log.", names(noted)), close)
-        : this._jobHead(job, "good", "mdi:check", null, close), this._log(job)];
+      const { failed, noted, hints } = job.result;
+      const say = (text, list) => list.length && t(text, { names: list.join(", ") });
+      const wrong = [say("Not backed up: {names}.", failed), say("Something is missing at: {names}.", noted)].filter(Boolean);
+      const hint = say("With a note, see the log: {names}.", hints);
+      parts = [wrong.length
+        ? this._jobHead(job, "warn", "mdi:alert", [...wrong, hint, t("The rest is saved, see the log.")].filter(Boolean).join(" "), close)
+        : this._jobHead(job, "good", "mdi:check", hint || null, close), this._log(job)];
     }
     if (!parts && ["gateway_check", "copy_check"].includes(job.kind)) {
       const wrong = this._wrong(job);

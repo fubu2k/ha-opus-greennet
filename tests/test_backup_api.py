@@ -200,6 +200,9 @@ async def test_everything_is_backed_up_in_one_job(
         job = await _finish(manager)
         assert (job["id"], job["kind"], job["state"]) == (job_id, "create_all", "done")
         assert job["result"]["failed"] == []
+        # Everything stands below the heading of its part.
+        headings = [line for line in job["lines"] if not line.startswith("  ")]
+        assert headings == ["== Home Assistant", f"== {entry.title}"]
         kinds = sorted(b["kind"] for b in (await call("info"))["result"]["backups"])
         assert kinds == ["gateway", "ha"]
         assert not any("refresh" in str(query) for query in gateway.request_queries)
@@ -245,6 +248,37 @@ async def test_one_part_that_fails_leaves_the_other(
         job = await _finish(manager)
     assert job["state"] == "failed"
     assert job["error"] == "Nothing could be backed up, see the log."
+
+
+async def test_a_note_of_one_part_is_passed_on(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    manager: BackupManager,
+) -> None:
+    """A backup with a note is no plain success, on its own as with the others."""
+    entry = await setup_bridge(hass, gateway)
+    await manager.async_key_set(PASSWORD)
+
+    async def fine(_: object) -> dict[str, object]:
+        return {"warnings": []}
+
+    async def noted(_: object) -> dict[str, object]:
+        return {"outcome": "note"}
+
+    key = await manager.async_backup_key()
+    with (
+        patch.object(manager, "_ha_work", return_value=fine),
+        patch.object(manager, "_gateway_work", return_value=noted),
+    ):
+        manager.async_create_all(admin, key, everything=False, skip=[])
+        job = await _finish(manager)
+    assert job["result"] == {
+        "failed": [],
+        "noted": [],
+        "hints": [entry.title],
+        "outcome": "note",
+    }
 
 
 async def test_the_page_replaces_an_actuator(

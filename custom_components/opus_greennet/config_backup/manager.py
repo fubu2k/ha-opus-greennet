@@ -910,17 +910,23 @@ class BackupManager:
         async def work(say: Say) -> JobResult:
             failed: list[str] = []
             noted: list[str] = []
+            hints: list[str] = []
+
+            def under(text: str) -> None:
+                # Indented, so that the log shows them below their heading.
+                say("\n".join(f"  {line}" for line in text.split("\n")))
+
             for title, part in parts:
                 say(f"== {title}")
                 try:
-                    result = await part(say)
+                    result = await part(under)
                 except ENGINE_ERRORS as err:
-                    say(f"{BAD}{err}")
+                    under(f"{BAD}{err}")
                     failed.append(title)
                     continue
                 except Exception:
                     _LOGGER.exception("Backing up %s failed", title)
-                    say(
+                    under(
                         BAD
                         + tr(
                             "Unexpected error, see the Home Assistant log for details."
@@ -930,10 +936,20 @@ class BackupManager:
                     continue
                 if result.get("warnings") or result.get("outcome") == "incomplete":
                     noted.append(title)
+                elif result.get("outcome") == "note":
+                    hints.append(title)
             if len(failed) == len(parts):
                 raise JobError(tr("Nothing could be backed up, see the log."))
-            outcome = "incomplete" if failed or noted else "successful"
-            return {"failed": failed, "noted": noted, "outcome": outcome}
+            return {
+                "failed": failed,
+                "noted": noted,
+                "outcome": "incomplete"
+                if failed or noted
+                else "note"
+                if hints
+                else "successful",
+                "hints": hints,
+            }
 
         return self._start("create_all", work)
 
