@@ -315,8 +315,9 @@ types get no such entities.
 for example *ViACT-1C, 1-Kanal Schaltaktor (D2-01-01)*. The names come from the
 gateway's product catalog (`GET /productIds`), read once when the integration starts
 and without radio traffic. They are in the language of the gateway. If the catalog or
-the product is missing, the model is the EEP alone, as before. Names, IDs and entities
-do not change. The device page also shows the product ID (*model ID*), the
+the product is missing, the model is the EEP alone, as before; a catalog that could not
+be read is tried again every 30 minutes. Names, IDs and entities do not change. A
+template or a blueprint that compares the model with the EEP has to be adapted. The device page also shows the product ID (*model ID*), the
 software version, the hardware version from the gateway's device list. The
 device ID is shown as the *serial number* and, in addition, as the diagnostic
 sensor **Device ID** of every device (disabled by default).
