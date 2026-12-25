@@ -677,9 +677,9 @@ as PDF**. It is laid out for A4 in black and white and holds:
 - what to do after a total failure, in order, and two lines to note where the backup
   file and its password are kept
 - the rooms with the number of their actuators
-- every actuator by room with a box to tick off, name, type, device ID, settings and
-  links; what was not read by radio is marked. Your
-  [note about it](system-check.md#notes-about-actuators) is printed as it is today
+- every actuator by room with a box to tick off, name, type, device ID,
+  [article number](#article-numbers), settings and links; what was not read by radio is
+  marked. Your [note about it](system-check.md#notes-about-actuators) is printed as it is today
 - buttons, sensors and other devices with name, room, type, device ID and settings,
   because they have to be learned in again as well
 
@@ -692,8 +692,8 @@ unknown device that actuators report to, even where it is linked like a button.
 Heating calendars are not on it.
 
 **Device list (CSV)** next to it downloads all devices as a table: name, room, type,
-device ID, last message and signal strength at the time of the backup, settings,
-links and your note. The same rules apply to what is left out. The file is made for Excel: a German
+article number, product status, device ID, last message and signal strength at the time
+of the backup, settings, links and your note. The same rules apply to what is left out. The file is made for Excel: a German
 page writes semicolons, an English one commas. Device IDs, and names that Excel would take
 for a number or a date, are written as `="05…"`; another program may show that as it is. A name that begins
 like a formula gets an apostrophe in front.
@@ -707,6 +707,27 @@ The browser suggests the name of the PDF when it is saved.
 Home Assistant builds the sheet and the list for the open page and stores nothing. PDF and
 CSV are not encrypted: they hold names, rooms and device IDs of your home. Printing needs a
 browser; it was tried in Chromium. The Home Assistant app may not offer it.
+
+### Article numbers
+
+So that you can reorder a broken actuator, the sheet and the device list name its article
+number. The gateway does not know it. It comes from a short list in the integration, by the product
+ID the gateway reports, and says what the OPUS ConfigTool 3.0.5.54 (October 2026) says:
+
+| Product status | Meaning |
+| --- | --- |
+| current | The product is still made. On the emergency sheet only the number is printed. |
+| older version, number still current | Your version is no longer made, a newer one has the same number, for example 563.010. |
+| discontinued | No product with this number is made any more. |
+| discontinued, successor 563.076 | The same, for the 1 channel dimmer 563.035, which can be [replaced with the universal dimmer](#replacing-an-actuator). |
+
+A newer version with the same number reports another product ID. *Replacing an actuator*
+takes only the same product or the successor above, so it does not offer the newer version
+for the older one: set that one up by hand with the values on the sheet.
+
+The status may have changed since, and it does not tell what is in stock. The list holds the
+flush-mounted and plug-in actuators of OPUS and three valve drives. For any other device,
+such as buttons, sensors and DIN rail modules, the number stays empty rather than guessed.
 
 ## Undo
 
