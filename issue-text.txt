@@ -1,52 +1,72 @@
 🎄 **Merry Christmas!**
 
-Do you know that feeling when a device is gone from the gateway and nobody remembers how it was set up? Or when you stand in the hallway and wonder what this wall switch actually does? That is what I have been working on. 
+Do you know that feeling when a device is gone from the gateway and nobody remembers how it was set up? Or when you stand in the hallway and wonder what this wall switch actually does? That is what I have been working on.
 
 **The goal:** OPUS in Home Assistant should be something you enjoy using, and something you can no longer break by accident.
 
-**Good news: all 29 features on this list are now built.** They run together in my own Home Assistant. Where it was possible I tried them with my real gateway (firmware 1.21.30), and below each feature it says exactly what was tested and what was not.
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/45-start.png" alt="The start page" width="760">
 
-It follows on from #238, and the first part is already in #242. **You decide what you want, and in which order.** Every feature gets its own pull request as far as possible. Apart from A1 to A3, which we discussed in #238, I open one only if you are interested.
+**All 34 features on this list are built, and with that I am taking a break from new ones.** Nearly all of them already run in my own Home Assistant with my real gateway (firmware 1.21.30). Below each feature it says exactly what was tested and what was not.
+
+It follows on from #238, and the first part is already in #242. **You decide what you want, and in which order.** 34 points are a lot, so nobody expects you to take them all.
+
+## Where to start
+
+1. **Small and on their own:** B4 Find an actuator, B5 Gateway rooms as areas, D2 Who switched it last?, D4 Real product names. They need nothing else from this list, so they can come at any time.
+2. **The core:** A1 Encrypted gateway backup (#242), then B1 System check, A2 Write back to the gateway, A3 with A5 Home Assistant data and undo, B2 Link plan, A4 One password. With these you can save your installation, bring it back and see how it is doing.
+3. **Everything else is optional.** Pick what you like. The column "Builds on" shows what has to be there first.
+
+**How the pull requests work:** a branch is ready for every part. I open a pull request only when you say yes, and one after the other. Apart from the four small ones, each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Leaving something out or changing the order is no problem, I then rebuild the rest.
 
 ## Overview
 
-| | Feature | Tried for real | Pull request |
-|---|---|:---:|---|
-| A1 | Encrypted gateway backup | ✅ | #242, 🔍 in review |
-| A2 | Write back to the gateway | ✅ | – |
-| A3 | Back up and restore Home Assistant data | 🟡 | – |
-| A4 | One password, signed backups | ✅ | – |
-| A5 | Safety copy and undo | 🟡 | with A3 |
-| A6 | What changed between two backups | 🟡 | – |
-| A7 | Emergency sheet and device list | ✅ | – |
-| A8 | Automatic backups | 🟡 | – |
-| A9 | Clean up old backups | ⬜ | with A8 |
-| A10 | Copy to network storage | 🟡 | – |
-| A11 | Warn about unexpected changes | ⬜ | – |
-| A12 | Replace a broken actuator | 🟡 | – |
-| B1 | System check | ✅ | – |
-| B2 | Link plan and reception view | ✅ | – |
-| B3 | Find a wall switch | 🟡 | – |
-| B4 | Find an actuator | ✅ | – |
-| B5 | Gateway rooms as areas | ✅ | – |
-| C1 | Measure blind travel times | 🟡 | – |
-| C2 | Copy settings to several actuators | 🟡 | – |
-| C3 | Templates for settings | ⬜ | – |
-| C4 | Assistant for new actuators | 🟡 | – |
-| C5 | Compare with the ConfigTool project file | ✅ | – |
-| D1 | Direct or through a repeater? | ✅ | – |
-| D2 | Who switched it last? | ✅ | – |
-| D3 | Radio log of a device | ✅ | – |
-| D4 | Real product names | ✅ | – |
-| D5 | Successor for a discontinued dimmer | ⬜ | – |
-| D6 | A note for every actuator | ✅ | – |
-| E1 | A start page that begins with what you want to do | ✅ | – |
+| | Feature | Tried for real | Builds on | Pull request |
+|---|---|:---:|---|---|
+| A1 | Encrypted gateway backup | ✅ | – | #242, 🔍 in review |
+| A2 | Write back to the gateway | ✅ | A1, B1 | – |
+| A3 | Back up and restore Home Assistant data | 🟡 | A2 | – |
+| A4 | One password, signed backups | ✅ | A3 | – |
+| A5 | Safety copy and undo | 🟡 | A2 | with A3 |
+| A6 | What changed between two backups | 🟡 | A4 | – |
+| A7 | Emergency sheet and device list | ✅ | A6 | – |
+| A8 | Automatic backups | 🟡 | A7 | – |
+| A9 | Clean up old backups | ⬜ | A7 | with A8 |
+| A10 | Copy to network storage | 🟡 | A8 | – |
+| A11 | Warn about unexpected changes | ⬜ | A8, A13 | – |
+| A12 | Replace a broken actuator | 🟡 | A7, A11 | – |
+| A13 | Every backup is checked | 🟡 | A10 | – |
+| B1 | System check | ✅ | A1 | – |
+| B2 | Link plan and reception view | ✅ | B1, A3 | – |
+| B3 | Find a wall switch | 🟡 | B2 | – |
+| B4 | Find an actuator | ✅ | – | – |
+| B5 | Gateway rooms as areas | ✅ | – | – |
+| C1 | Measure blind travel times | 🟡 | B1, C4 | – |
+| C2 | Copy settings to several actuators | 🟡 | A7, A12 | – |
+| C3 | Templates for settings | ⬜ | C2 | – |
+| C4 | Assistant for new actuators | 🟡 | B1, C3 | – |
+| C5 | Compare with the ConfigTool project file | ✅ | A7 | – |
+| D1 | Direct or through a repeater? | ✅ | B1, B2 | – |
+| D2 | Who switched it last? | ✅ | – | – |
+| D3 | Radio log of a device | ✅ | D1 | – |
+| D4 | Real product names | ✅ | – | – |
+| D5 | Successor for a discontinued dimmer | ⬜ | A12 | – |
+| D6 | A note for every actuator | ✅ | B1, A12 | – |
+| D7 | Reception over the last days | ⬜ | B2, D1 | – |
+| E1 | A start page that begins with what you want to do | ✅ | B1, B2, B4, A12, C1, C2, C4 | – |
+| E2 | Tick off what is fine | ⬜ | B1, E1 | – |
+| E3 | First steps, and everything saved with one button | ⬜ | E1, E2 | – |
+| E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 
-**Tried for real:** ✅ yes (15) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (4)
+**Tried for real:** ✅ yes (15) · 🟡 partly, see below (11) · ⬜ simulated gateway only so far (8)
 
-**New since yesterday:** D1 to D6 and the start page E1. They get one pull request each as well, and I will add every link here. The page also has a clearer layout now, and the pictures already show it.
+**New since yesterday:** D1 to D7, E1 to E4 and A13. E2, E3, E4 and D7 are fresh and not in my own Home Assistant yet.
+
+Open a section below to see every feature with a picture and what was tested.
 
 ## A. Never lose your setup again
+
+<details>
+<summary>Show the 13 features with pictures</summary>
 
 ### A1. Encrypted gateway backup
 
@@ -54,7 +74,7 @@ One click, and everything the gateway knows is safe: names, rooms, settings, lin
 
 *Tested:* real gateway, details in #242.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/34-backup.png" alt="The backup page" width="760">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/47-backup.png" alt="The backup page" width="760">
 
 ### A2. Write back to the gateway
 
@@ -74,9 +94,9 @@ Delete the gateway entry in Home Assistant, and your "switch as light" helpers v
 
 ### A4. One password, signed backups
 
-Set a password once and forget about it until you need a backup. New backups then run without asking, and only opening one needs the password. It is never stored, and a file that somebody changed is refused. Every backup is also checked right after it is made and again in the list, so you see "Checked" next to it and do not find out about a damaged file when you need it most.
+Set a password once and forget about it until you need a backup. New backups then run without asking, and only opening one needs the password. It is never stored, and a file that somebody changed is refused.
 
-*Tested:* real gateway: backup made and opened with the new password. The check in the list went through the 28 backups in my own Home Assistant and found none damaged; 9 older ones with a password of their own can only be checked by opening them. The check right after a backup is made, and what happens with a damaged file: simulated gateway so far.
+*Tested:* real gateway: backup made and opened with the new password.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/04-set-password.png" alt="Set a password once" width="420">
 
@@ -146,7 +166,18 @@ An actuator breaks, you fit a new one, and it simply takes over: name, settings,
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/12-replace.png" alt="An actuator is replaced" width="640">
 
+### A13. Every backup is checked
+
+A backup you cannot open is worse than none. Every backup is checked right after it is made and again in the list, so you see "Checked" next to it and do not find out about a damaged file when you need it most.
+
+*Tested:* the check in the list went through the 28 backups in my own Home Assistant and found none damaged; 9 older ones with a password of their own can only be checked by opening them. The check right after a backup is made, and what happens with a damaged file: simulated gateway so far. The picture at A1 shows the list.
+
+</details>
+
 ## B. Know your installation
+
+<details>
+<summary>Show the 5 features with pictures</summary>
 
 ### B1. System check
 
@@ -190,7 +221,12 @@ You already sorted your devices into rooms once, at the gateway. Home Assistant 
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/18-rooms-as-areas.png" alt="Rooms as areas" width="460">
 
+</details>
+
 ## C. Set up devices without the hassle
+
+<details>
+<summary>Show the 5 features with pictures</summary>
 
 ### C1. Measure blind travel times
 
@@ -232,7 +268,12 @@ Does the project file from your installer still match your house? Choose it, and
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/23-project-file.png" alt="File and gateway side by side" width="640">
 
+</details>
+
 ## D. Little helpers for every day
+
+<details>
+<summary>Show the 7 features with pictures</summary>
 
 ### D1. Direct or through a repeater?
 
@@ -282,7 +323,22 @@ Your 563.035 dimmer breaks and is no longer sold? Put in its successor, the 563.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/43-note.png" alt="A note about a socket" width="640">
 
+### D7. Reception over the last days
+
+One good value says little, because reception changes from day to day. Home Assistant now counts what each device sends anyway and draws it for up to 30 days, directly and through a repeater. After three days it also tells you where a repeater may be worth it. That is a suggestion, and nothing extra is sent by radio.
+
+*Tested:* simulated gateway. The gateway does not say which repeater passed a message on.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/48-reception-last-days.png" alt="Where a repeater may be worth it" width="640">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/49-reception-chart.png" alt="Two weeks of one device" width="640">
+
+</details>
+
 ## E. Easy to use for everyone
+
+<details>
+<summary>Show the 4 features with pictures</summary>
 
 ### E1. A start page that begins with what you want to do
 
@@ -290,17 +346,40 @@ Nobody should have to know where a function is hidden. The page now opens with t
 
 *Tested:* my own Home Assistant with the real gateway, on a computer: the start page and the three tabs open, and the start page shows the right state for 51 devices. It also looks good on my iPhone.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/32-start.png" alt="The start page" width="760">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/46-start-phone.png" alt="The start page on a phone" width="260">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/33-start-phone.png" alt="The start page on a phone" width="260">
+### E2. Tick off what is fine
+
+A socket in the garage has weak reception, but it works and you know about it? Press "Fine for me", and it stops nagging. It speaks up again when something changes there. Real problems, low batteries and messages from the device itself cannot be ticked off, so nothing important gets lost.
+
+*Tested:* simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/52-tick-off.png" alt="Fine for me" width="640">
+
+### E3. First steps, and everything saved with one button
+
+New here? Four small steps on the start page get you going: set a password, make the first backup, switch on the automatic one, sort the devices into rooms. When they are done, the list disappears. "Back up everything now" saves Home Assistant and every gateway in one go. If one part fails, the others are still saved and the page says what is missing. The emergency sheet can now be opened directly, too, and the start page no longer keeps you waiting when the gateway is slow.
+
+*Tested:* simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/50-first-steps.png" alt="First steps" width="640">
+
+### E4. A message on your phone when something is wrong
+
+You should not have to open a page to find out that a backup failed. Three sensors tell you how the installation is doing, how the backups are doing and when the last one was made. A ready-made blueprint turns them into a message on your phone. Each thing is reported once, and short dropouts and what you ticked off stay quiet.
+
+*Tested:* simulated gateway. No message has been sent to a real phone yet.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/51-sensors.png" alt="The three sensors" width="460">
+
+</details>
 
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices. The test branch with all features also passes about 5,840 automated tests.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices. The test branch with all features also passes about 5,960 automated tests.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
-- **Suggested order:** A1 (#242); B4 and B5, which need no other part; B1, which adds the tabs; A2; A3 with A5; B2; A4; A6; A7; A8 with A9. The rest in whatever order you like. D2 and D4 need no other part and can come at any time. E1 comes last, because it leads to the others.
-- **What needs what:** A2 needs A1, A3 with A5 needs A2, then A4, A6, A7 and A8 one after the other. A10 and A11 need A8; A12, C2 and C5 need A7; C3 needs C2, C4 needs C3. B1 needs A1, B2 and C1 need B1, B3 needs B2. D1 needs B1 and B2, D3 needs D1, D5 needs A12, D6 needs B1 and A12. E1 needs B1, B2, B4, A12, C1, C2 and C4.
+- **Order after the core:** A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7. This is how the branches are built. Remembering what is still missing after an interrupted restore (A2) is a small pull request of its own after E1.
 - **Pictures:** they show all features together with an invented installation, so a single pull request looks a little different.
 
 @kegelmeier
