@@ -21,6 +21,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN, SETTING_CONSTRAINTS
 from ..coordinator import OpusGreenNetCoordinator
+from .checks import CLOCK_TOLERANCE, parse_time
 
 COMMAND_ACCEPT = f"{DOMAIN}/system_check/accept"
 STORE_KEY = f"{DOMAIN}.accepted_findings"
@@ -40,8 +41,11 @@ ACCEPTABLE: Final = frozenset(
         *(name for name, _, _ in SETTING_CONSTRAINTS),
     }
 )
-# One value is a snapshot; only this much less is a weaker reception.
+# So much less is a weaker reception: between two medians, and if one of the values
+# is a single telegram. Those differ by up to 10 dB without any change.
 WEAKER_BY_DB: Final = 5
+WEAKER_BY_DB_SINGLE: Final = 11
+LINKS: Final = frozenset({"link_deleted", "link_unknown"})
 MAX_FINDINGS: Final = 100
 MAX_VALUES: Final = 5
 MAX_TEXT: Final = 64
@@ -92,22 +96,50 @@ def is_accepted(
 
 
 def _same(finding: Mapping[str, object], known: AcceptedFinding) -> bool:
-    if finding["code"] != known["code"]:
+    if _subject(finding) != _subject(known):
         return False
     now, then = finding["values"], known["values"]
     if not isinstance(now, Mapping) or not isinstance(then, Mapping):
         return False
     if known["code"] == RECEPTION:
+        typical = now.get("typical") is True and then.get("typical") is True
+        margin = WEAKER_BY_DB if typical else WEAKER_BY_DB_SINGLE
         strength, before = now.get("dbm"), then.get("dbm")
         return (
             isinstance(strength, (int, float))
             and isinstance(before, (int, float))
-            and strength > before - WEAKER_BY_DB
+            and strength > before - margin
         )
     if known["code"] == SILENT:
-        # The days go on; the same silence began at the same time.
-        return bool(now.get("since") == then.get("since"))
-    return bool(now == then)
+        # The days go on. The same silence began at the same time, but the clocks
+        # of gateway and Home Assistant can both have noted it.
+        began, noted = parse_time(now.get("since")), parse_time(then.get("since"))
+        return (
+            began is not None and noted is not None and began <= noted + CLOCK_TOLERANCE
+        )
+    return known["code"] in LINKS or bool(now == then)
+
+
+def _subject(finding: Mapping[str, object]) -> object:
+    """Return what a finding is about; a later one replaces the accepted one."""
+    code, values = finding["code"], finding["values"]
+    if code in LINKS and isinstance(values, Mapping):
+        # A deleted device becomes an unknown one once Home Assistant forgets it.
+        return ("link", values.get("id_end"))
+    return code
+
+
+def merged(
+    before: Iterable[AcceptedFinding], new: list[AcceptedFinding]
+) -> list[AcceptedFinding]:
+    """Add newly accepted findings; the newest say of a subject counts.
+
+    What does not show at the moment stays accepted: a reception near the limit
+    comes and goes.
+    """
+    subjects = {_subject(finding) for finding in new}
+    kept = [finding for finding in before if _subject(finding) not in subjects]
+    return [*kept, *new][-MAX_FINDINGS:]
 
 
 async def async_load_accepted(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
@@ -124,7 +156,10 @@ async def async_set_accepted(
     findings: list[AcceptedFinding],
     coordinator: OpusGreenNetCoordinator | None = None,
 ) -> bool:
-    """Replace what is accepted for a device; return whether it is saved."""
+    """Accept findings of a device; an empty list takes all of them back.
+
+    Returns whether it is saved.
+    """
     disk = store(hass, entry_id)
     async with hass.data.setdefault(DATA_LOCK, asyncio.Lock()):
         try:
@@ -134,9 +169,10 @@ async def async_set_accepted(
                 else dict(coordinator.accepted_findings)
             )
             before = accepted.pop(device_id.upper(), [])
-            if findings:
-                accepted[device_id.upper()] = findings
-            if before == findings:
+            after = merged(before, findings) if findings else []
+            if after:
+                accepted[device_id.upper()] = after
+            if before == after:
                 return True
             await disk.async_save(accepted)
             # Home Assistant only logs it when a file cannot be written.

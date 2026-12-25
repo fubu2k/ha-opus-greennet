@@ -40,6 +40,8 @@ UNUSABLE_DBM: Final = -95
 # Other devices only send; they are weak where the signal quality sensor says
 # "poor" (SIGNAL_POOR_DBM).
 WEAK_ACTUATOR_DBM: Final = -82
+# So many direct telegrams make a median that stands for the device.
+TYPICAL_READINGS: Final = 5
 # The gateway reads its actuators every night and may miss one for some nights.
 SILENT_AFTER: Final = timedelta(days=7)
 # Mains powered actuators that answer the gateway. Everything else may run on a
@@ -334,7 +336,10 @@ def _check_reception(device: EnOceanDevice) -> list[Finding] | None:
     if dbm < UNUSABLE_DBM:
         return [Finding("reception_unusable", Status.PROBLEM, {"dbm": dbm})]
     if is_weak(device, dbm):
-        return [Finding("reception_weak", Status.ATTENTION, {"dbm": dbm})]
+        # Whether the value stands for several telegrams, not for a single one.
+        typical = len(device.reception.direct.readings) >= TYPICAL_READINGS
+        values = {"dbm": dbm, "typical": typical}
+        return [Finding("reception_weak", Status.ATTENTION, values)]
     return []
 
 

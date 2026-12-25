@@ -15,6 +15,7 @@ from custom_components.opus_greennet.system_check import accepted
 from custom_components.opus_greennet.system_check.accepted import (
     COMMAND_ACCEPT,
     is_accepted,
+    merged,
     valid_accepted,
 )
 from tests.fake_gateway import EURID, FakeGateway, device_object
@@ -23,6 +24,7 @@ from tests.test_system_check import admin, page  # noqa: F401
 
 DEVICE = "0581AB01"
 UNKNOWN = "FEF01234"
+WEAK = ("reception_weak", {"dbm": -84, "typical": True})
 
 
 def _device(*links: str, dbm: int = -60, **fields: Any) -> dict[str, Any]:
@@ -46,24 +48,29 @@ def _finding(code: str, **values: Any) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("known", "now", "same"),
     [
-        (("reception_weak", {"dbm": -84}), ("reception_weak", {"dbm": -88}), True),
-        (("reception_weak", {"dbm": -84}), ("reception_weak", {"dbm": -82}), True),
-        (("reception_weak", {"dbm": -84}), ("reception_weak", {"dbm": -89}), False),
+        (WEAK, ("reception_weak", {"dbm": -88, "typical": True}), True),
+        (WEAK, ("reception_weak", {"dbm": -82, "typical": True}), True),
+        (WEAK, ("reception_weak", {"dbm": -89, "typical": True}), False),
+        # A single telegram says less than a median.
+        (WEAK, ("reception_weak", {"dbm": -94, "typical": False}), True),
+        (WEAK, ("reception_weak", {"dbm": -95, "typical": False}), False),
         (("reception_weak", {}), ("reception_weak", {"dbm": -84}), False),
         (("reception_weak", {"dbm": -84}), ("reception_unusable", {"dbm": -96}), False),
         (
-            ("silent", {"days": 8, "since": "a"}),
-            ("silent", {"days": 30, "since": "a"}),
+            ("silent", {"days": 8, "since": "2026-12-01T10:00:00+00:00"}),
+            ("silent", {"days": 30, "since": "2026-12-01T10:00:01.5+00:00"}),
             True,
         ),
         (
-            ("silent", {"days": 8, "since": "a"}),
-            ("silent", {"days": 8, "since": "b"}),
+            ("silent", {"days": 8, "since": "2026-12-01T10:00:00+00:00"}),
+            ("silent", {"days": 8, "since": "2026-12-03T10:00:00+00:00"}),
             False,
         ),
         (("link_unknown", {"id_end": "1"}), ("link_unknown", {"id_end": "1"}), True),
         (("link_unknown", {"id_end": "1"}), ("link_unknown", {"id_end": "2"}), False),
-        (("link_unknown", {"id_end": "1"}), ("link_deleted", {"id_end": "1"}), False),
+        (("link_unknown", {"id_end": "1"}), ("link_deleted", {"id_end": "1"}), True),
+        (("max_travel", {"larger": 1}), ("max_travel", {"larger": 1}), True),
+        (("max_travel", {"larger": 1}), ("max_travel", {"larger": 2}), False),
     ],
 )
 def test_a_finding_comes_back_when_it_says_something_else(
@@ -86,6 +93,14 @@ def test_a_file_can_hold_anything() -> None:
     }
     assert valid_accepted(odd) == {DEVICE: good}
     assert valid_accepted(None) == valid_accepted([good]) == {}
+
+
+def test_what_does_not_show_now_stays_accepted() -> None:
+    weak = _finding("reception_weak", dbm=-83)
+    link = _finding("link_unknown", id_end="1234")
+    assert merged([weak], [link]) == [weak, link]
+    weaker = _finding("reception_weak", dbm=-90)
+    assert merged([weak, link], [weaker]) == [link, weaker]
 
 
 async def _shown(call: Any) -> dict[str, Any]:

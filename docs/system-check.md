@@ -53,7 +53,8 @@ device then counts as *All right* and no longer waits on the start tab. The filt
 
 - It comes back by itself when something changes there: another unknown or deleted
   device in the links, other contradictory settings, a new silence after the device was
-  heard again, or a reception that is weaker by 5 dB or more than when it was ticked off.
+  heard again, or a clearly weaker reception than when it was ticked off: 5 dB between
+  two medians of several telegrams, 11 dB while only a single telegram is known.
 - Problems, low batteries and messages of the device itself cannot be ticked off. If a
   device has one of these too, nothing can be ticked off there until it is solved.
 - It is kept in Home Assistant only (`.storage`), survives a restart and holds for all
