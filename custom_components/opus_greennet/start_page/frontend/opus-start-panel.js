@@ -26,6 +26,8 @@ const TEXTS = {
     waits: "{number} things wait for you.",
     almost: "Almost everything is all right",
     nothing_waits: "Nothing waits for you.",
+    checking: "Still checking", checking_text: "Home Assistant is still connecting to the gateway.",
+    not_all: "Not everything could be checked", not_all_text: "The state of the backups could not be read.",
     connected: "Connected", not_connected: "Not connected", starting: "Connecting …",
     no_gateway: "No gateway", add_gateway: "Add gateway",
     devices: "{number} devices", one_device: "1 device", no_devices: "No devices yet", unread: "Devices not read",
@@ -73,6 +75,8 @@ const TEXTS = {
     waits: "{number} Dinge warten auf dich.",
     almost: "Fast alles in Ordnung",
     nothing_waits: "Nichts wartet auf dich.",
+    checking: "Wird noch geprüft", checking_text: "Home Assistant verbindet sich noch mit dem Gateway.",
+    not_all: "Nicht alles ließ sich prüfen", not_all_text: "Der Stand der Sicherungen ließ sich nicht lesen.",
     connected: "Verbunden", not_connected: "Nicht verbunden", starting: "Verbindet …",
     no_gateway: "Kein Gateway", add_gateway: "Gateway hinzufügen",
     devices: "{number} Geräte", one_device: "1 Gerät", no_devices: "Noch keine Geräte", unread: "Geräte nicht gelesen",
@@ -264,13 +268,14 @@ class OpusStartPanel extends HTMLElement {
     const reading = ++this._latest;
     this._failed = false;
     const ask = (message) => this._hass.connection.sendMessagePromise(message);
+    // Without the backup part of the page its command never comes. The rest is still worth showing.
+    const backup = !this._pages || this._pages.tabs.some((tab) => tab.path === "backup");
     try {
       const [info, check] = await Promise.all([
-        // Without the backup part of the page the rest is still worth showing.
-        ask({ type: INFO, language: this._language }).catch((err) => {
-          if (err?.code === "unknown_command") throw err;
+        backup ? ask({ type: INFO, language: this._language }).catch((err) => {
+          if (err?.code === "unknown_command" && attempt < RETRIES) throw err;
           return null;
-        }),
+        }) : null,
         ask({ type: CHECK }),
       ]);
       if (reading !== this._latest) return;
@@ -447,6 +452,21 @@ class OpusStartPanel extends HTMLElement {
         icon("mdi:chevron-right"))));
   }
 
+  /** The first line: [tone, icon, title, text]. Green only if everything was read. */
+  _headline(waiting) {
+    const texts = this._texts;
+    if (waiting.length) {
+      return [waiting.some((item) => item.tone === "bad") ? "bad" : "warn", "mdi:alert-circle-outline", texts.almost,
+        waiting.length === 1 ? texts.one_waits : this._fill(texts.waits, { number: waiting.length })];
+    }
+    if (!this._gateways.length) return ["warn", "mdi:alert-circle-outline", texts.no_gateway, ""];
+    if (this._gateways.some((gateway) => gateway.reason === "starting")) {
+      return ["", "mdi:progress-clock", texts.checking, texts.checking_text];
+    }
+    if (!this._info) return ["", "mdi:help-circle-outline", texts.not_all, texts.not_all_text];
+    return ["good", "mdi:check-circle-outline", texts.all_good, texts.nothing_waits];
+  }
+
   _render() {
     if (!this._main) return;
     const texts = this._texts;
@@ -460,12 +480,9 @@ class OpusStartPanel extends HTMLElement {
       return;
     }
     const waiting = this._waiting();
-    const bad = waiting.some((item) => item.tone === "bad");
-    const head = el("div", { className: "head" },
-      badge(waiting.length ? "mdi:alert-circle-outline" : "mdi:check-circle-outline", waiting.length ? (bad ? "bad" : "warn") : "good"),
-      el("div", { className: "tight" }, el("h1", {}, waiting.length ? texts.almost : texts.all_good),
-        el("p", { className: "muted" }, !waiting.length ? texts.nothing_waits
-          : waiting.length === 1 ? texts.one_waits : this._fill(texts.waits, { number: waiting.length }))));
+    const [tone, name, title, text] = this._headline(waiting);
+    const head = el("div", { className: "head" }, badge(name, tone),
+      el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
     const parts = [head, this._status()];
     if (waiting.length) {
       parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
