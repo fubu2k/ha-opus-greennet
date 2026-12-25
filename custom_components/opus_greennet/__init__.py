@@ -96,7 +96,7 @@ from .link_plan import async_setup_link_plan
 from .link_plan.names import async_load_names
 from .link_plan.names import store as switch_name_store
 from .protocol import firmware_major_version
-from .reception_days import reception_store
+from .reception_days import async_forget_saved, reception_store
 from .repairs import async_offer_gateway_removal
 from .start_page import async_setup_start_page
 from .system_check import async_setup_system_check
@@ -700,6 +700,8 @@ async def async_remove_config_entry_device(
             child_ids[0],
             device_entry.name_by_user or device_entry.name or child_ids[0],
         )
+    else:
+        await async_forget_saved(hass, entry.entry_id, child_ids[0])
     return True
 
 

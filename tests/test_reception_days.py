@@ -13,12 +13,14 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet import async_remove_config_entry_device
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
 from custom_components.opus_greennet.reception_days import (
     KEPT_DAYS,
     Day,
     ReceptionDays,
+    async_forget_saved,
     median,
     reception_store,
 )
@@ -152,6 +154,17 @@ async def test_a_failed_save_does_not_stop_the_unload(
     assert "could not be saved: OSError" in caplog.text
 
 
+async def test_a_file_that_cannot_be_read_does_not_stop_the_removal(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    with patch(
+        "custom_components.opus_greennet.reception_days.Store.async_load",
+        side_effect=NotImplementedError,
+    ):
+        await async_forget_saved(hass, "entry", DEVICE)
+    assert "could not be deleted: NotImplementedError" in caplog.text
+
+
 async def test_unusable_parts_of_the_file_are_left_out(hass: HomeAssistant) -> None:
     store = reception_store(hass, "entry")
     good = {"direct": {"-86": 2}}
@@ -220,8 +233,14 @@ def _every_day(direct: list[int], repeated: list[int]) -> list[Any]:
         ([*_every_day([], [-64] * 9), (5, [-80], [])], "repeater_helps"),
         ([*_every_day([-60, -61], [-64])], "good"),
         ([*_every_day([-60, -61], [-90])], "good"),
+        # Most of it depends on a repeater that arrives weakly itself.
+        ([*_every_day([-60], [-90, -91, -90])], "repeater_weak"),
         # A repeater that is silent now, and hardly a direct telegram.
         ([(0, [-60], []), (4, [], [-64] * 9), (5, [], [-64] * 9)], "too_little"),
+        (
+            [(0, [-86] * 4, []), (1, [-86] * 4, []), (5, [], [-64]), (6, [], [-64])],
+            "too_little",
+        ),
         # Few days, few telegrams, or only old ones.
         ([(0, [-86] * 20, []), (1, [-86] * 20, [])], "too_little"),
         ([(0, [-86], []), (1, [-86], []), (2, [-86], [])], "too_little"),
@@ -292,6 +311,7 @@ async def test_the_page_gets_the_days_without_a_request(
             days.add(device_id, _info(dbm), today - timedelta(days=ago))
             days.add(device_id, _info(dbm), today - timedelta(days=ago))
     # Today's telegram comes from the event stream.
+    days.add("0581AA05", _info(-60), today)
     message = telegram(DEVICE, [{"key": "switch", "value": "on", "channel": "0"}])
     message["telegram"]["telegramInfo"] = {"rorg": "D2", "status": "1", "dbm": -65}
     await gateway.push(message)
@@ -304,6 +324,8 @@ async def test_the_page_gets_the_days_without_a_request(
     )
     coordinator = entry.runtime_data.coordinator
     await wait_until(lambda: "0581AA05" in coordinator.deleted_device_ids)
+    # Taught in again it may hang elsewhere: nothing of before counts.
+    assert days.of("0581AA05", today) == {}
     gateway.request_queries.clear()
 
     async with page() as call:
@@ -312,6 +334,7 @@ async def test_the_page_gets_the_days_without_a_request(
     assert gateway.request_queries == []
     assert EURID not in str(answer)
     assert f"/{RECEPTION_FILE.name}?v=" in answer["result"]["module_url"]
+    assert answer["result"]["missing"] == []
     [result] = answer["result"]["gateways"]
     assert (result["entry_id"], result["today"]) == (entry.entry_id, today.isoformat())
     assert result["repeaters"] == ["On"]
@@ -345,6 +368,15 @@ async def test_the_page_gets_the_days_without_a_request(
     async with page() as call:
         answer = await call(type=COMMAND_RECEPTION)
     assert answer["result"]["gateways"] == []
+    assert answer["result"]["missing"] == [entry.title]
+
+    # A device can also be removed while the gateway is not loaded.
+    found = registry.async_get_device_by_identifier(
+        (DOMAIN, f"{EURID}_0581AA02"), entry.entry_id
+    )
+    assert await async_remove_config_entry_device(hass, entry, found)
+    saved = await reception_store(hass, entry.entry_id).async_load()
+    assert set(saved) == {"0581AA04"}
     await hass.config_entries.async_remove(entry.entry_id)
     assert await reception_store(hass, entry.entry_id).async_load() is None
 

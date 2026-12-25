@@ -59,7 +59,7 @@ shows this in two places:
 | Hint | When, over the last 7 days |
 |------|----------------------------|
 | A repeater may be worth it | The median of the direct telegrams is weak, and no repeater passes its telegrams on: not on at least 2 days, or not any more |
-| A repeater closer to the gateway may be worth it | Weak directly or never heard directly, and what a repeater passes on arrives weakly too |
+| A repeater closer to the gateway may be worth it | What a repeater passes on arrives weakly, and one of these: weak directly, never heard directly, or at least half of the telegrams came through the repeater |
 | Reception varies | The median is fine, but on at least 2 days it was weak, and no repeater helped |
 | A repeater helps | Good through a repeater, and one of these: weak directly, never heard directly, weak on at least 2 days, or at least half of the telegrams came through the repeater |
 | No repeater needed | None of the above |
@@ -80,7 +80,10 @@ device in Home Assistant, which needs
   chart shows the last 14 days, the table below it all of them.
 - Telegrams that arrive while Home Assistant is off are missing. Telegrams whose way the
   gateway does not tell are not counted.
-- Deleting a device in Home Assistant deletes its days, removing the gateway all of them.
+- Deleting a device in Home Assistant or at the gateway deletes its days, removing the
+  gateway all of them. A device that is only missing from the device list keeps them.
+- The page asks anew when **Reception** is opened and after a lost connection. It names a
+  gateway that is not connected and asks again for about two minutes.
 
 ## Ticking off what is fine
 

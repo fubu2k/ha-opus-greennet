@@ -1721,6 +1721,9 @@ class OpusGreenNetCoordinator:
                 log_text(device_id),
             )
         self._cancel_device_commands(device_id)
+        # Taught in again it may hang elsewhere. A device that is only missing
+        # from a list keeps its days: that is no deletion.
+        self.reception_days.forget(device_id, dt_util.now().date())
         self._deleted_devices[device_id] = monotonic()
         ir.async_create_issue(
             self.hass,
