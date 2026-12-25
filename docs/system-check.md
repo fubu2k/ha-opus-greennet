@@ -4,10 +4,10 @@ The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
 (administrators only) lists every device by room, with what it is and the result
 of the system check. Filters show only one result or one kind of device. Opening
 a device shows what stands out, what you can do with it (find it, copy its
-settings, see who controls it, calibrate a blind) and its data. **Reception** at
-the top shows how well the gateway hears every device, see [Link
-plan](link-plan.md#reception). **Set up a new device** starts the [guide for a
-new actuator](backup-page.md#setting-up-a-new-actuator).
+settings, see who controls it, calibrate a blind), its data and its radio log.
+**Reception** at the top shows how well the gateway hears every device, see
+[Link plan](link-plan.md#reception). **Set up a new device** starts the [guide
+for a new actuator](backup-page.md#setting-up-a-new-actuator).
 
 The system check gives every device one of these results:
 
@@ -28,6 +28,22 @@ once (`GET /devices`), the same request the integration sends every 30 minutes.
 The gateway answers from memory: no device is asked over the radio and nothing
 is written. The result is therefore as old as the gateway's data. Many gateways
 read their actuators once a night, so a repaired link may only show the next day.
+
+## Radio log
+
+**Radio log** below a device lists what the gateway received from it and sent to it,
+newest first: the time, the content in words, the way (direct or through one or two
+repeaters) and the signal strength. Above the list stand the number of received
+telegrams, the median and the weakest value for each way. That tells whether a
+device needs its repeater, and how reliably it is heard directly.
+
+The log is read from the gateway's memory when you open it or press **Read again**
+(`GET /devices/{id}/telegrams`), for this device only. It sends nothing over the
+radio. It reaches back to the last restart of the gateway, usually the one at night,
+and shows at most the newest 500 telegrams. Status queries of the gateway are
+hidden until you switch them on. The usual values of a blind (not blocked, no
+reference run, angle unchanged) are left out next to other content. A sent telegram has no signal strength. A value of a
+function the integration does not know is not shown, only its name.
 
 ## What is checked
 

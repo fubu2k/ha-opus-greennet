@@ -966,3 +966,9 @@ async def test_device_without_profile_gets_entities_once_its_eeps_arrive(
     # The gateway reports degrees Celsius, so the default metric system shows
     # the temperatures unchanged.
     assert hass.states.get(entity_id).attributes.get("temperature_unit") == "°C"
+
+
+def test_reception_times_stay_out_of_the_database() -> None:
+    """They change with every telegram, so each would be kept as a new copy."""
+    unrecorded = OpusGreenNetSignalStrengthSensor._unrecorded_attributes
+    assert unrecorded == {"direct_received", "repeater_received"}

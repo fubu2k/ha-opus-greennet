@@ -683,6 +683,8 @@ class OpusGreenNetSignalStrengthSensor(OpusGreenNetBaseSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # They change with every telegram; the database would keep a copy of each.
+    _unrecorded_attributes = frozenset({"direct_received", "repeater_received"})
 
     def __init__(
         self,
