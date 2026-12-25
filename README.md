@@ -50,7 +50,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Backup of the gateway.** An encrypted copy of names, rooms, settings and
   links of every device, and a way to write most of it back after a deleted
-  device was learned in again; see [Backup page](docs/backup-page.md).
+  device was learned in again; see [Backup page](docs/backup-page.md). An opened
+  backup can be printed as an emergency sheet with all actuators by room, or
+  downloaded as a device list (CSV).
 - **System check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md).

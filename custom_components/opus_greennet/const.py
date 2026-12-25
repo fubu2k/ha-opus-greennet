@@ -404,6 +404,50 @@ ROUTING_ON: Final = "on"
 # dimmers, for example the 1 channel dimmer from 2017 (004000000003), have the
 # ramping, short-press and long-press time. Compared without regard to case.
 UNIVERSAL_DIMMER_PRODUCT_IDS: Final = frozenset({"00400000001B", "00400000001E"})
+# Products an actuator of another product may be replaced with, by the old product
+# ID: the 1 channel dimmer from 2017 (563.035) is no longer made, the universal
+# dimmer (563.076) follows it. Its settings are different ones, so they are not
+# transferred.
+SUCCESSOR_PRODUCT_IDS: Final = MappingProxyType(
+    {"004000000003": UNIVERSAL_DIMMER_PRODUCT_IDS}
+)
+# Article numbers to reorder an actuator, by product ID; single facts looked up in
+# the OPUS config tool 3.0.5.54 (October 2026). A product that is not here has no
+# number: it is never guessed. Left out on purpose are the DIN rail modules, which
+# all have one and the same number there.
+ARTICLE_NUMBERS: Final = MappingProxyType(
+    {
+        "003400000001": "700268",
+        "004000000000": "563.030",
+        "004000000001": "563.010",
+        "004000000002": "563.020",
+        "004000000003": "563.035",
+        "004000000004": "563.031",
+        "004000000005": "563.010",
+        "004000000006": "563.020",
+        "00400000000F": "563.014",
+        "00400000001B": "563.076",
+        "00400000001E": "563.076",
+        "00400000001F": "563.031-IT",
+        "004000000028": "593.095",
+        "004010000038": "563.061",
+        "00401000003F": "563.060",
+        "004010000042": "563.097",
+        "004090000004": "563.031-IT",
+    }
+)
+# Those of them that are no longer made. Another product can still have the number.
+DISCONTINUED_PRODUCT_IDS: Final = frozenset(
+    {
+        "004000000000",
+        "004000000001",
+        "004000000002",
+        "004000000003",
+        "00400000001B",
+        "004010000042",
+        "004090000004",
+    }
+)
 
 DEVICE_OPTIONS: Final = {
     KEY_OPERATION_MODE: "operation_mode",

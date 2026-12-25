@@ -116,6 +116,7 @@ class SavedDevice:
     units: dict[str, str] = field(default_factory=dict)
     # Only if this is to take back a restore.
     undo: Undo | None = None
+    product_id: str | None = None
 
 
 def name_text(value: Any) -> str | None:
@@ -221,6 +222,7 @@ def saved_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
             },
             repeater=as_text(repeater) or as_text(device.get("repeaterState")),
             units=parameter_units(device) | parameter_units(read.get("configuration")),
+            product_id=as_text(device.get("productId")),
         )
     return found
 

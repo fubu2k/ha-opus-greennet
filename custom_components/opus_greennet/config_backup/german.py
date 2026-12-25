@@ -18,6 +18,7 @@ GERMAN: dict[str, str] = {
         "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues "
         "Passwort fest. Frühere Sicherungen behalten das alte."
     ),
+    "This backup holds only the devices that were written to.": "Diese Sicherung enthält nur die Geräte, an die geschrieben wurde.",
     "Please check again first.": "Bitte prüf zuerst noch einmal.",
     "The password could not be stored completely. Nothing is lost: try again with the same passwords.": "Das Passwort ließ sich nicht vollständig speichern. Verloren ist nichts: Versuch es mit denselben Passwörtern noch einmal.",
     "The file is not valid JSON.": "Die Datei ist kein gültiges JSON.",
@@ -94,6 +95,15 @@ GERMAN: dict[str, str] = {
     "{name} = {value}: the device has settings for each channel, please set it by hand.": "{name} = {value}: Das Gerät hat Einstellungen je Kanal, bitte von Hand setzen.",
     "Missing on the gateway: learn it in first": "Fehlt am Gateway: zuerst anlernen",
     "Please check first, then write back.": "Bitte zuerst prüfen, dann zurückspielen.",
+    (
+        "Write access to devices is off. Turn it on under Settings > Devices & "
+        "services > Opus GreenNet Bridge > Configure > Write access to device "
+        "settings."
+    ): (
+        "Der Schreibzugriff auf Geräte ist aus. Schalte ihn unter Einstellungen > "
+        "Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff "
+        "auf Geräteeinstellungen ein."
+    ),
     "The gateway does not know the device any more.": "Das Gateway kennt das Gerät nicht mehr.",
     "Changed in the meantime, so they were not sent.": "Haben sich inzwischen geändert und wurden darum nicht gesendet.",
     "Changed since the check.": "Hat sich seit dem Prüfen geändert.",
@@ -307,6 +317,112 @@ GERMAN: dict[str, str] = {
     "links (time unknown)": "Verknüpfungen (Stand unbekannt)",
     "repeater mode": "Repeater",
     "heating calendar": "Heizkalender",
+    "Heating": "Heizung",
+    "Switch": "Schalter",
+    "Switch, {count} channels": "Schalter, {count} Kanäle",
+    "Light or dimmer": "Licht oder Dimmer",
+    "Blind or shutter": "Rollladen oder Jalousie",
+    "Wireless button": "Funktaster",
+    "Sensor": "Sensor",
+    "{count} more only in the backup": "{count} weitere nur in der Sicherung",
+    "another gateway ({ending})": "anderes Gateway ({ending})",
+    "central on": "Zentral Ein",
+    "central off": "Zentral Aus",
+    "brightness": "Helligkeit",
+    "motion sensor": "Bewegungsmelder",
+    (
+        "Check power, network and gateway. Wall switches and linked wireless "
+        "buttons usually work even without gateway and Home Assistant."
+    ): (
+        "Strom, Netzwerk und Gateway prüfen. Wandschalter und verknüpfte Funktaster "
+        "gehen meist auch ohne Gateway und Home Assistant."
+    ),
+    (
+        "If Home Assistant is gone, install it again and restore its full "
+        "backup. If the gateway is missing there, add it under Settings > "
+        "Devices & services."
+    ): (
+        "Ist Home Assistant weg: neu installieren und das volle Backup einspielen. "
+        "Fehlt dort das Gateway, unter Einstellungen > Geräte & Dienste hinzufügen."
+    ),
+    (
+        "Look which devices the gateway still knows. If all are there, go on "
+        "with the last step."
+    ): (
+        "Nachsehen, welche Geräte das Gateway noch kennt. Sind alle da, weiter mit "
+        "dem letzten Schritt."
+    ),
+    (
+        "Turn on write access: Settings > Devices & services > Opus GreenNet "
+        "Bridge > Configure > Write access to device settings."
+    ): (
+        "Schreibzugriff einschalten: Einstellungen > Geräte & Dienste > Opus GreenNet "
+        "Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen."
+    ),
+    (
+        "Learn in what is missing, room by room: at the gateway in Home "
+        "Assistant press “Start learn mode”, then press the learn button on the "
+        "device. Tick it off on this sheet."
+    ): (
+        "Was fehlt, Raum für Raum anlernen: beim Gateway in Home Assistant "
+        "„Lernmodus starten“, dann die Lerntaste am Gerät drücken. Hier abhaken."
+    ),
+    (
+        "Open the page “Opus GreenNet Bridge” and there the gateway backup "
+        "(opus-gateway-….ogwp, upload it if it is not listed). Select the "
+        "devices, check, write back. This brings back names, settings and links."
+    ): (
+        "Die Seite „Opus GreenNet Bridge“ öffnen und dort die Gateway-Sicherung "
+        "(opus-gateway-….ogwp, falls sie nicht in der Liste steht, hochladen). Geräte "
+        "auswählen, prüfen, zurückspielen. Damit kommen Namen, Einstellungen und "
+        "Verknüpfungen zurück."
+    ),
+    (
+        "Last, check the Home Assistant backup on the same page and restore it. "
+        "This brings back areas, helpers, automations and dashboards."
+    ): (
+        "Zum Schluss auf derselben Seite die Home-Assistant-Sicherung prüfen und "
+        "zurückspielen. Damit kommen Bereiche, Helfer, Automationen und Dashboards "
+        "zurück."
+    ),
+    "Switched by": "Geschaltet von",
+    "Last message": "Letzte Meldung",
+    "Signal (dBm)": "Funkstärke (dBm)",
+    "Device-list": "Geräteliste",
+    "Reports to": "Meldet an",
+    "In Home Assistant": "In Home Assistant",
+    "Note": "Hinweis",
+    "This backup is incomplete: the gateway stopped answering meanwhile.": "Diese Sicherung ist unvollständig: Das Gateway hat währenddessen nicht mehr geantwortet.",
+    (
+        "The values are what the gateway had stored. They were not read from "
+        "the actuators by radio."
+    ): (
+        "Die Werte sind der Stand, den das Gateway gespeichert hatte. Sie wurden "
+        "nicht per Funk aus den Aktoren gelesen."
+    ),
+    "Emergency-sheet": "Notfallblatt",
+    "Emergency sheet, backup of {date}": "Notfallblatt, Sicherung vom {date}",
+    "Actuators by room": "Aktoren nach Raum",
+    "Emergency sheet for OPUS actuators": "Notfallblatt für OPUS-Aktoren",
+    "Backup of": "Sicherung vom",
+    "Gateway firmware": "Gateway-Firmware",
+    "Gateway ID": "Gateway-ID",
+    "Actuators": "Aktoren",
+    "After a total failure, in this order": "Nach einem Totalausfall, in dieser Reihenfolge",
+    "The backup file is here:": "Die Sicherungsdatei liegt hier:",
+    "The password of the backup is kept here (do not write it down here):": "Das Passwort der Sicherung liegt hier (nicht das Passwort selbst eintragen):",
+    "Without room": "Ohne Raum",
+    "Buttons, sensors and other devices": "Taster, Sensoren und andere Geräte",
+    "Name": "Name",
+    "Type": "Typ",
+    "Article number": "Artikelnummer",
+    "Product status": "Produktstatus",
+    "current": "aktuell",
+    "older version, the newer one has the same number and is set up by hand": "ältere Ausführung, die neue hat dieselbe Nummer und wird von Hand eingerichtet",
+    "discontinued": "Auslaufmodell",
+    "discontinued, successor {number}": "Auslaufmodell, Nachfolger {number}",
+    "Device ID": "Geräte-ID",
+    "This sheet holds no keys and no passwords.": "Dieses Blatt enthält keine Schlüssel und keine Passwörter.",
     "repeater mode (time unknown)": "Repeater (Stand unbekannt)",
     "Not read by radio, the backup holds what the gateway had stored: {parts}": "Per Funk nicht gelesen, gesichert ist der Stand aus dem Speicher des Gateways: {parts}",
     "Result: incomplete. The gateway stopped answering during the backup.": "Ergebnis: Unvollständig. Das Gateway hat während der Sicherung nicht mehr geantwortet.",
@@ -725,10 +841,12 @@ GERMAN: dict[str, str] = {
     "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
     "{label}: set {names}": "{label}: {names} setzen",
     (
-        "Write access to devices is off. Turn it on under Settings > Devices & "
-        "services > Opus GreenNet Bridge > Configure."
+        "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
+        "calendars anew, and everything the page names as open. A replacement "
+        "device has another ID: set its values by hand as well."
     ): (
-        "Der Schreibzugriff auf Geräte ist aus. Schalte ihn unter Einstellungen > "
-        "Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren ein."
+        "Von Hand einstellen: Räume, Repeater und Sensoren wie auf diesem Blatt, "
+        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Ein Ersatzgerät "
+        "hat eine andere ID: auch seine Werte von Hand einstellen."
     ),
 }
