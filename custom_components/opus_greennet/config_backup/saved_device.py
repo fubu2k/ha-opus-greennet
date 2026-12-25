@@ -120,6 +120,7 @@ class SavedDevice:
     swap: tuple[str, str] | None = None
     # Profiles only the replaced device sends with. Its links with them stay.
     swap_not: frozenset[str] = frozenset()
+    product_id: str | None = None
 
 
 def name_text(value: Any) -> str | None:
@@ -225,6 +226,7 @@ def saved_devices(backup: Mapping[str, Any]) -> dict[str, SavedDevice]:
             },
             repeater=as_text(repeater) or as_text(device.get("repeaterState")),
             units=parameter_units(device) | parameter_units(read.get("configuration")),
+            product_id=as_text(device.get("productId")),
         )
     return found
 

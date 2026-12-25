@@ -29,6 +29,11 @@ from custom_components.opus_greennet.config_backup.store import (
     encrypt,
 )
 from custom_components.opus_greennet.config_backup.texts import set_language
+from custom_components.opus_greennet.const import (
+    ARTICLE_NUMBERS,
+    DISCONTINUED_PRODUCT_IDS,
+    SUCCESSOR_PRODUCT_IDS,
+)
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_backup_api import Login, login, manager
@@ -145,6 +150,45 @@ def test_the_kind_of_a_device_is_named(eep: str, expected: str) -> None:
     """An unknown profile stands for itself."""
     sheet = emergency_sheet(_backup(_switch("05000001", "X", "Y", eep=eep)), {}, [])
     assert sheet["rooms"][0]["devices"][0]["type"] == expected
+
+
+@pytest.mark.parametrize(
+    ("product", "expected"),
+    [
+        ("004000000005", "563.010"),
+        # The gateway may write it in small letters.
+        ("00400000001e", "563.076"),
+        ("004000000001", "563.010 (older version, number still current)"),
+        ("004000000000", "563.030 (discontinued)"),
+        ("004000000003", "563.035 (discontinued, successor 563.076)"),
+        # Not known, so not guessed.
+        ("004000002001", None),
+        ("", None),
+        (None, None),
+        (4000000005, None),
+    ],
+)
+def test_the_article_number_is_printed(product: Any, expected: str | None) -> None:
+    """It tells what to reorder, and whether that is still made."""
+    switch = _switch("05000001", "Licht", "Bad", productId=product)
+    lines = _lines(emergency_sheet(_backup(switch), {}, []))
+    assert lines.get("Article number") == expected
+
+
+def test_a_valve_drive_among_the_others_has_its_article_number() -> None:
+    """A device without a link table stands in the last table of the sheet."""
+    valve = device_object("0510E001", "A5-20-06", productId="00401000003F")
+    (entry,) = emergency_sheet(_backup(valve), {}, [])["others"]
+    assert entry["settings"].startswith("Article number: 563.060")
+
+
+def test_every_product_on_the_lists_has_an_article_number() -> None:
+    """A successor or a discontinued product without one would be a gap."""
+    successors = {key for keys in SUCCESSOR_PRODUCT_IDS.values() for key in keys}
+    known = ARTICLE_NUMBERS.keys()
+    assert known >= DISCONTINUED_PRODUCT_IDS | successors | set(SUCCESSOR_PRODUCT_IDS)
+    assert not successors <= DISCONTINUED_PRODUCT_IDS
+    assert all(key == key.upper() for key in known)
 
 
 def test_only_known_settings_are_printed() -> None:
