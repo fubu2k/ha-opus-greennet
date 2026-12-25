@@ -517,11 +517,6 @@ class BackupManager:
         """Whether a job is running."""
         return self.job is not None and self.job["state"] == "running"
 
-    @property
-    def rekeying(self) -> bool:
-        """Whether the backups are getting a new password right now."""
-        return self._rekeying
-
     @callback
     def gateways(self) -> list[dict[str, Any]]:
         """Return the gateways that are set up right now."""
@@ -1170,6 +1165,7 @@ class BackupManager:
             raise JobError(_not_stored()) from err
         finally:
             self._rekeying = False
+            await self.copies.async_password_changes()
             # Every file with the new password is another one now.
             self.copies.async_soon()
         _LOGGER.info(
