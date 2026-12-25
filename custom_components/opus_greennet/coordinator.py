@@ -1397,12 +1397,11 @@ class OpusGreenNetCoordinator:
     async def _async_load_product_names(self) -> None:
         """Read the names of the products the gateway knows (no radio telegram).
 
-        Without them the devices show their EEP only, as before.
+        Without them the devices show their EEP only, as before. That includes a
+        gateway that refuses just this list: the login itself was accepted before.
         """
         try:
             document = await self.client.async_get("/productIds")
-        except OpusAuthError:
-            raise
         except OpusApiError as err:
             _LOGGER.debug(
                 "Could not read the OPUS product names: %s",

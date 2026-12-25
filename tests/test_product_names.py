@@ -65,6 +65,8 @@ def test_an_unusable_catalog(document: dict) -> None:
         (200, "", "D2-01-01"),
         # Without the catalog everything works as before.
         (500, PRODUCT, "D2-01-01"),
+        (401, PRODUCT, "D2-01-01"),
+        (403, PRODUCT, "D2-01-01"),
     ],
 )
 async def test_model_of_a_device(
