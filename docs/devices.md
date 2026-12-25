@@ -724,11 +724,10 @@ battery percentage is invented when the gateway publishes none.
     query found it.
 
   Only a real change counts, not a report of the same state. A blind keeps the
-  cause for the whole run; a button that stops it counts as the last change. The
-  attribute `changed_at` holds the time. The last value is kept over a restart of
+  cause for the whole run; a button that stops it counts as the last change. A run
+  that ends where it started counts as well. The attribute `changed_at` holds the time. The last value is kept over a restart of
   Home Assistant if the output still has the same state. The order was observed on
-  one-channel switches with firmware 1.21.30; blinds, dimmers and two-channel
-  switches are tested with simulated telegrams only.
+  switches with one and two channels, dimmers and blinds with firmware 1.21.30.
 - Every device also has a diagnostic **Last seen** sensor (enabled by
   default for new installations; an entity that was disabled before stays
   disabled until you enable it): the time of its newest report, from the telegram timestamp or the

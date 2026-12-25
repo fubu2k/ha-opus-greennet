@@ -34,7 +34,8 @@ The log is read from the gateway's memory when you open it or press **Read again
 (`GET /devices/{id}/telegrams`), for this device only. It sends nothing over the
 radio. It reaches back to the last restart of the gateway, usually the one at night,
 and shows at most the newest 500 telegrams. Status queries of the gateway are
-hidden until you switch them on. A sent telegram has no signal strength. A value of a
+hidden until you switch them on. The usual values of a blind (not blocked, no
+reference run, angle unchanged) are left out next to other content. A sent telegram has no signal strength. A value of a
 function the integration does not know is not shown, only its name.
 
 ## Notes about actuators

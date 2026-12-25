@@ -119,6 +119,24 @@ def test_contents() -> None:
     ]
 
 
+def test_a_blind_command_keeps_its_drive_mode() -> None:
+    log = telegram_log(
+        _document(
+            _telegram(
+                1,
+                {"key": "position", "value": 0, "unit": "%"},
+                {"key": "repositioning", "value": "firstUp"},
+                {"key": "lockingMode", "value": "noChange"},
+                direction="to",
+            )
+        )
+    )
+    assert log is not None
+    assert [
+        (item["key"], item["value"]) for item in log["telegrams"][0]["functions"]
+    ] == [("position", 0), ("repositioning", "firstUp"), ("lockingMode", "noChange")]
+
+
 def test_the_end_of_a_remote_session_is_no_reception() -> None:
     log = telegram_log(_document(_telegram(1, rorg="C5", status="1", dbm=-71)))
     assert log is not None
