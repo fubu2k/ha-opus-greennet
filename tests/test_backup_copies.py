@@ -491,7 +491,7 @@ async def test_a_storage_that_is_off_is_made_up_for(
         info = await ready.copies.async_info()
         assert info["missing"] == 1 and "not connected" in info["error"]
         (text,) = _notices(hass)
-        assert "nas" in text and "not affected" in text
+        assert "nas" in text and "Nothing was changed" in text
         # Closed by the user: the same reason does not bring it back.
         persistent_notification.async_dismiss(hass, copies.NOTIFICATION)
         for _ in range(3):
@@ -1193,3 +1193,21 @@ def test_file_names_of_encrypted_backups() -> None:
     assert not made("gateway-20260101-000000-abcd.ohap")
     assert not made("ha-20260101-000000-abcd.json")
     assert not made("notes.txt")
+
+
+async def test_a_damaged_backup_never_replaces_its_copy(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """The copy may be the only good one left."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    good = (nas.folder / file.name).read_bytes()
+    file.write_bytes(good[:-1])
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert info["error"] == f"{file.name} is damaged here and is not copied."
+    assert (nas.folder / file.name).read_bytes() == good
+    # Deleted here, the good one can be brought back.
+    await ready.async_delete(backup_id)
+    await ready.copies.async_fetch(backup_id)
+    assert ready.store.is_intact(backup_id)

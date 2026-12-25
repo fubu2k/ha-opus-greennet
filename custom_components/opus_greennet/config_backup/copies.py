@@ -36,6 +36,7 @@ from .store import (
     AUTOMATIC,
     UPLOADED,
     BackupFileError,
+    check_encrypted,
     is_encrypted_name,
     kind_of,
     made_at,
@@ -350,8 +351,9 @@ class StorageCopies:
                 self._hass,
                 tr(
                     "The copy on the network storage {name} is not complete: "
-                    "{error}\n\nYour backups in Home Assistant are not affected. The "
-                    "copy is made up for on its own once the storage works again.",
+                    "{error}\n\nNothing was changed in your backups in Home "
+                    "Assistant. The copy is made up for on its own once the "
+                    "storage works again.",
                     name=self._chosen,
                     error=error,
                 ),
@@ -401,6 +403,16 @@ class StorageCopies:
                 # Its name says otherwise, but this is what counts.
                 problems.append(
                     tr("{file} is not encrypted and is not copied.", file=file)
+                )
+                continue
+            try:
+                check_encrypted(
+                    "ha" if backup_id.startswith("ha-") else "gateway", data
+                )
+            except BackupFileError:
+                # It must not take the place of a good copy.
+                problems.append(
+                    tr("{file} is damaged here and is not copied.", file=file)
                 )
                 continue
             known = copy["sha256"] if copy else None

@@ -88,11 +88,13 @@ MAGIC = b"OGWB-PASSWORD-1\n"
 # In front of a Home Assistant backup that is encrypted like a gateway backup. It only
 # tells the two apart; what a file really holds shows when it is opened.
 HA_MAGIC = b"OPUS-HA-SEALED-1\n"
-HEAD_BYTES = max(len(MAGIC), len(HA_MAGIC), len(keys.MAGIC))
 SALT_BYTES = 16
 NONCE_BYTES = 12
 TAG_BYTES = 16
 type Encryption = Literal["key", "password"]
+# What can be told about a file without its password: the signature fits the content,
+# a plain backup is readable, or nothing, as with a password of its own.
+type Check = Literal["signed", "readable", "unknown"]
 
 
 # What the engine reads without asking, per list of a Home Assistant backup.
@@ -170,6 +172,28 @@ def kind_of(data: bytes) -> BackupKind | None:
     if data.startswith(HA_MAGIC):
         return "ha" if keys.is_sealed(data[len(HA_MAGIC) :]) else None
     return "gateway" if _is_encrypted(data) else None
+
+
+def check_encrypted(kind: BackupKind, data: bytes) -> Check:
+    """Refuse an encrypted file that no password can open; return what is known."""
+    if kind_of(data) != kind:
+        raise BackupFileError(tr("The file is damaged."))
+    sealed = data.removeprefix(HA_MAGIC)
+    if not keys.is_sealed(sealed):
+        return "unknown"
+    if not keys.is_intact(sealed):
+        raise BackupFileError(
+            tr("The file is damaged or was changed. It cannot be opened any more.")
+        )
+    return "signed"
+
+
+def check_plain(kind: BackupKind, data: bytes) -> None:
+    """Refuse content, not encrypted yet, that could not be used when it is opened."""
+    if kind == "ha":
+        parse_ha_backup(data)
+    else:
+        _decode_gateway_backup(data)
 
 
 def content_of(data: bytes) -> bytes:
@@ -274,7 +298,10 @@ def _is_list_of(value: Any, fields: dict[str, type]) -> bool:
 
 def parse_gateway_backup(data: bytes, password: str) -> dict[str, Any]:
     """Decrypt and decode a gateway backup."""
-    plain = decrypt(data, password)
+    return _decode_gateway_backup(decrypt(data, password))
+
+
+def _decode_gateway_backup(plain: bytes) -> dict[str, Any]:
     try:
         backup = gateway_engine.decode_backup(plain)
     except (gateway_engine.GatewayError, ValueError, RecursionError) as err:
@@ -341,7 +368,11 @@ def _relocked(key: BackupKey, current: str, new: str) -> BackupKey | None:
 
 
 def _write_whole(target: Path, data: bytes) -> None:
-    """Write a file completely or not at all; owner access only."""
+    """Write a file completely or not at all; owner access only.
+
+    It is read back before it gets its name, so a disk that damages it never costs
+    the backup that was there before.
+    """
     part = target.with_suffix(PART)
     fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
@@ -349,6 +380,17 @@ def _write_whole(target: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
+            if hasattr(os, "posix_fadvise"):
+                # Else the check would only read what is still in memory.
+                with suppress(OSError):
+                    os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        if part.read_bytes() != data:
+            raise BackupFileError(
+                tr(
+                    "The backup was damaged while it was written, so it was not kept. "
+                    "Please check the disk of Home Assistant."
+                )
+            )
         part.replace(target)
     except BaseException:
         part.unlink(missing_ok=True)
@@ -421,6 +463,15 @@ class BackupStore:
         """Return whether a backup is still there."""
         return self.path(backup_id).is_file()
 
+    def is_intact(self, backup_id: str) -> bool:
+        """Return whether an encrypted backup is there and not damaged."""
+        try:
+            data = self.read(backup_id)
+            check_encrypted("ha" if backup_id.startswith("ha-") else "gateway", data)
+        except BackupFileError, OSError:
+            return False
+        return True
+
     def read(self, backup_id: str) -> bytes:
         """Return the content of one backup."""
         path = self.path(backup_id)
@@ -445,6 +496,8 @@ class BackupStore:
         self.folder.mkdir(mode=0o700, exist_ok=True)
         self._remove_unfinished()
         stamp = (made or dt_util.now()).strftime(STAMP)
+        if encryption(data) is not None:
+            check_encrypted(kind, data)
         if data.startswith(HA_MAGIC):
             mark = SEALED + mark
         while True:
@@ -566,8 +619,7 @@ class BackupStore:
     def adopt(self, backup_id: str, data: bytes) -> None:
         """Store a copy that comes back under the name it had here."""
         target = self.path(backup_id)
-        if kind_of(data) != backup_id.partition("-")[0]:
-            raise BackupFileError(tr("The file is damaged."))
+        check_encrypted("ha" if backup_id.startswith("ha-") else "gateway", data)
         self.folder.mkdir(mode=0o700, exist_ok=True)
         if target.exists():
             raise BackupFileError(tr("The backup is already here."))
@@ -610,7 +662,8 @@ class BackupStore:
                 found[key] = self._described.get(key) or self._describe(
                     path.stem, match[1], stat.st_size
                 )
-        self._described = found
+        # A failure can pass, e.g. of the disk, so it is looked at again.
+        self._described = {k: b for k, b in found.items() if "error" not in b}
         return sorted(found.values(), key=lambda b: b["id"].split("-", 1)[1])[::-1]
 
     def _describe(self, backup_id: str, kind: str, size: int) -> dict[str, Any]:
@@ -628,20 +681,29 @@ class BackupStore:
             "safety": kept is not None,
             "keep_until": kept.isoformat() if kept else None,
         }
-        if kind != "ha" or SEALED in backup_id:
-            version = FIRMWARE_NAME_RE.match(backup_id)
-            with self.path(backup_id).open("rb") as file:
-                head = file.read(HEAD_BYTES)
-            if kind == "ha" and not head.startswith(HA_MAGIC):
-                return {**info, "error": tr("The file is damaged.")}
-            return {
-                **info,
-                "firmware": version[1] if version else None,
-                # Tells which password opens it: the one set once, or its own.
-                "encryption": encryption(head),
-            }
+        checked = {"at": dt_util.utcnow().isoformat(timespec="seconds")}
         try:
-            backup = parse_ha_backup(self.read(backup_id))
-        except BackupFileError as err:
-            return {**info, "error": str(err)}
-        return {**info, "encryption": None, **describe_ha(backup)}
+            data = self.read(backup_id)
+            if kind == "ha" and SEALED not in backup_id:
+                backup = parse_ha_backup(data)
+                return {
+                    **info,
+                    "encryption": None,
+                    "check": {**checked, "result": "readable"},
+                    **describe_ha(backup),
+                }
+            result = check_encrypted("ha" if kind == "ha" else "gateway", data)
+        except (BackupFileError, OSError) as err:
+            if not self.exists(backup_id):
+                raise FileNotFoundError(backup_id) from err
+            known = isinstance(err, BackupFileError)
+            text = str(err) if known else tr("The backup cannot be read.")
+            return {**info, "error": text}
+        version = FIRMWARE_NAME_RE.match(backup_id)
+        return {
+            **info,
+            "firmware": version[1] if version else None,
+            # Tells which password opens it: the one set once, or its own.
+            "encryption": encryption(data),
+            "check": {**checked, "result": result},
+        }

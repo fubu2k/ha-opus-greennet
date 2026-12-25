@@ -208,6 +208,9 @@ Assistant are encrypted once a password for backups is set, see
 [below](#the-password-for-gateway-backups). Older plain ones stay readable here and are
 never copied. The copies are in the folder `opus_greennet_backups` on the storage.
 
+**A backup that is damaged here** is not copied, so it never takes the place of a good
+copy. The card names it. Delete it here, then bring the copy back.
+
 **Every copy is checked.** It is written under another name, read back and compared by its
 SHA-256 checksum. Only then does it get its real name.
 
@@ -751,9 +754,8 @@ written and set back. Everything else was tested with the simulated gateway only
 ## When something goes wrong
 
 - A damaged Home Assistant backup is refused on upload. One already in the folder
-  is listed with its error, the other backups stay usable. Of a gateway backup only
-  the format is checked: whether it is intact shows when it is opened with the
-  password.
+  is listed with its error, the other backups stay usable. An encrypted one is refused
+  if its signature does not fit, see [below](#every-backup-is-checked).
 - A saved helper is created only if Home Assistant lists its integration as a
   helper. The check already names any other integration, or one that is not
   installed. Its entry is left out, the rest is restored.
@@ -801,6 +803,31 @@ because it could not be opened again.
   Without a password the state saved before a restore is such a file too. If the restore is interrupted,
   it holds all automations, helpers and dashboards, not only those of OPUS devices.
 - `gateway-*.ogwp` holds device keys and is encrypted, see below.
+
+### Every backup is checked
+
+- **Before it is encrypted,** the content is read the way it is read when you open it. What
+  could not be opened later is not saved, and the backup fails with the reason.
+- **After it is written,** the file is read back from the disk and compared byte by byte.
+  Only then does it get its name. If the disk damaged it, the file is removed and the
+  backup counts as failed. The automatic backup then tries again and tells you under
+  Repairs if it keeps failing.
+- **In the list,** each file is read again when the page is opened first after a start of
+  Home Assistant, or when the file was changed. A damaged one is shown in red and cannot be opened. If
+  the last automatic backup is damaged or gone, a new one is made the next night.
+
+What the check can tell without your password:
+
+| Backup | Checked | Not checked |
+|---|---|---|
+| Encrypted and signed | the signature fits the content, so the backup is undamaged | whether your password opens it, and whether the signature is yours |
+| Home Assistant, not encrypted | it can be read and its structure is right | whether a value was changed: it has no signature |
+| With a password of its own (older) | only that the file can be read | whether it is undamaged |
+
+The locked private key in the file is not covered by the signature. So the only full proof
+is to open a backup with your password, which also confirms that it is genuine. Do
+that once in a while. The check does not compare the backup with the gateway either: what
+could not be read there is named in the log.
 
 ### The password for gateway backups
 

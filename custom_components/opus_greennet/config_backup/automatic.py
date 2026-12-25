@@ -286,7 +286,7 @@ class AutomaticBackup:
     def _usable(self, known: Mapping[str, Any]) -> bool:
         """Return whether the last backup is still there and can be opened."""
         backup_id = known.get("backup_id")
-        return isinstance(backup_id, str) and self._manager.store.exists(backup_id)
+        return isinstance(backup_id, str) and self._manager.store.is_intact(backup_id)
 
     async def async_made(
         self,
