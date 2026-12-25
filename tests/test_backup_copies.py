@@ -20,6 +20,7 @@ from aiohasupervisor.models.mounts import MountsInfo
 from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.opus_greennet.config_backup import (
@@ -491,7 +492,7 @@ async def test_a_storage_that_is_off_is_made_up_for(
         info = await ready.copies.async_info()
         assert info["missing"] == 1 and "not connected" in info["error"]
         (text,) = _notices(hass)
-        assert "nas" in text and "not affected" in text
+        assert "nas" in text and "Nothing was changed" in text
         # Closed by the user: the same reason does not bring it back.
         persistent_notification.async_dismiss(hass, copies.NOTIFICATION)
         for _ in range(3):
@@ -731,6 +732,7 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     before = {i: ready.store.read(i) for i in (first, second)}
     notes = json.loads(json.dumps(ready.copies._data))
     await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
+    await ready.copies.async_password_changes()
     ready.copies.async_soon()
     await _copied(ready)
     assert (nas.folder / f"{first}.ogwp").read_bytes() != before[first]
@@ -747,6 +749,7 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     assert parse_gateway_backup(ready.store.read(second), NEW_PASSWORD)
     # A later change of the password reaches it again.
     await ready.async_executor(ready.store.relock_all, PASSWORD, "noch-ein-kennwort")
+    await ready.copies.async_password_changes()
     ready.copies.async_soon()
     await _copied(ready)
     assert (nas.folder / f"{first}.ogwp").read_bytes() == ready.store.read(first)
@@ -1193,3 +1196,110 @@ def test_file_names_of_encrypted_backups() -> None:
     assert not made("gateway-20260101-000000-abcd.ohap")
     assert not made("ha-20260101-000000-abcd.json")
     assert not made("notes.txt")
+
+
+async def test_a_damaged_backup_never_replaces_its_copy(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """The copy may be the only good one left."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    good = (nas.folder / file.name).read_bytes()
+    file.write_bytes(good[:-1])
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert info["error"] == f"{file.name} is damaged here and is not copied."
+    assert (nas.folder / file.name).read_bytes() == good
+    # Deleted here, the good one can be brought back.
+    await ready.async_delete(backup_id)
+    await ready.copies.async_fetch(backup_id)
+    assert ready.store.is_intact(backup_id)
+
+
+async def test_a_damaged_lock_never_replaces_its_copy(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """The signature does not cover it, so this shows only when it is opened."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    good = (nas.folder / file.name).read_bytes()
+    bad = bytearray(good)
+    bad[keys.KEYS_BYTES] ^= 1
+    file.write_bytes(bad)
+    os.utime(file, ns=(1, 1))
+    ready.copies.async_soon()
+    assert (await _copied(ready))["missing"] == 0
+    assert (nas.folder / file.name).read_bytes() == good
+    file.write_bytes(good)
+    ready.copies.async_soon()
+    await _copied(ready)
+    # A new password still gets there, and is not allowed for longer than that.
+    await ready.async_key_change(PASSWORD, NEW_PASSWORD)
+    await _copied(ready)
+    fresh = (nas.folder / file.name).read_bytes()
+    assert fresh == file.read_bytes() != good
+    file.write_bytes(bad)
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert (nas.folder / file.name).read_bytes() == fresh
+
+
+@pytest.mark.parametrize("after", ["encrypted_files", "read"])
+async def test_a_password_changed_while_copying_reaches_the_copy(
+    ready: BackupManager, nas: _Nas, monkeypatch: pytest.MonkeyPatch, after: str
+) -> None:
+    """What was listed or read before the change does not count as in step."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    if after == "read":
+        (nas.folder / file.name).unlink()
+    real, moment, changed = ready.async_executor, getattr(ready.store, after), []
+
+    async def slow(target: Any, *args: Any, **kwargs: Any) -> Any:
+        result = await real(target, *args, **kwargs)
+        if not changed and target == moment:
+            changed.append(True)
+            await ready.async_key_change(PASSWORD, NEW_PASSWORD)
+        return result
+
+    monkeypatch.setattr(ready, "async_executor", slow)
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert (changed, info["missing"], info["error"]) == ([True], 0, None)
+    assert parse_gateway_backup((nas.folder / file.name).read_bytes(), NEW_PASSWORD)
+
+
+@pytest.mark.parametrize("changes", [None, "damaged"])
+async def test_notes_of_an_older_version_let_the_copy_follow(
+    hass: HomeAssistant, ready: BackupManager, nas: _Nas, changes: Any
+) -> None:
+    """The password was changed with that version while the storage was off."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    notes = json.loads(json.dumps(ready.copies._data))
+    notes[copies.CHANGES] = changes
+    del notes["copies"][NAS][backup_id][copies.CHANGES]
+    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
+    await ready.copies._store.async_save(notes)
+    later = BackupManager(hass)
+    await later.copies._async_load()
+    later.copies.async_soon()
+    await _copied(later)
+    later.copies.async_stop()
+    assert (nas.folder / file.name).read_bytes() == file.read_bytes()
+
+
+async def test_a_new_password_keeps_settings_that_cannot_be_read(
+    hass: HomeAssistant, ready: BackupManager
+) -> None:
+    """They may be readable again after the next start."""
+    later = BackupManager(hass)
+    with patch.object(
+        later.copies._store, "async_load", side_effect=HomeAssistantError("disk")
+    ):
+        await later.copies._async_load()
+    with patch.object(later.copies._store, "async_save") as save:
+        await later.async_key_change(PASSWORD, NEW_PASSWORD)
+    save.assert_not_called()
+    again = BackupManager(hass)
+    assert (await again.copies.async_info())["storage"] == NAS
