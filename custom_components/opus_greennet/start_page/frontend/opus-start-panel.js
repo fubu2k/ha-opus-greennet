@@ -380,6 +380,11 @@ class OpusStartPanel extends HTMLElement {
     if (!this._stepsOver && this._steps()?.every((step) => step.done)) this._endSteps();
   }
 
+  /** Whether the state of the backups was asked for, but could not be read. */
+  get _backupsUnread() {
+    return this._read.has("info") && !this._info && Boolean(this._url("backup"));
+  }
+
   /** Send a command. While Home Assistant starts, it does not exist yet and is tried again. */
   async _ask(reading, message) {
     for (let attempt = 0; ; attempt += 1) {
@@ -614,6 +619,8 @@ class OpusStartPanel extends HTMLElement {
     const tiles = this._gateways ? [connection, device] : [open("gateway", null), open("devices", this._url("devices"))];
     if (!this._read.has("info") && this._url("backup")) {
       tiles.push(tile("", "mdi:progress-clock", texts.parts.backup, texts.checking, this._url("backup")));
+    } else if (this._backupsUnread) {
+      tiles.push(tile("", "mdi:help-circle-outline", texts.parts.backup, texts.unknown, this._url("backup")));
     } else if (this._info) {
       const ha = this._latestBackup("ha");
       const gateway = this._latestBackup("gateway");
@@ -664,8 +671,9 @@ class OpusStartPanel extends HTMLElement {
     if (waiting.length) {
       return [bad ? "bad" : "warn", "mdi:alert-circle-outline",
         // Nothing is known about the devices of a gateway that did not answer.
-        reasons.length ? texts.not_all : texts.almost,
-        waiting.length === 1 ? texts.one_waits : this._fill(texts.waits, { number: waiting.length })];
+        reasons.length || this._backupsUnread ? texts.not_all : texts.almost,
+        [this._backupsUnread && texts.not_all_text,
+          waiting.length === 1 ? texts.one_waits : this._fill(texts.waits, { number: waiting.length })].filter(Boolean).join(" ")];
     }
     if (!this._gateways.length) return ["warn", "mdi:alert-circle-outline", texts.no_gateway, ""];
     if (!this._info) return ["", "mdi:help-circle-outline", texts.not_all, texts.not_all_text];
@@ -686,7 +694,7 @@ class OpusStartPanel extends HTMLElement {
     const [tone, name, title, text] = this._headline(waiting, steps);
     const head = el("div", { className: "head", role: this._failed ? "alert" : "status" }, badge(name, tone),
       el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
-    const parts = [head, this._failed && el("div", {}, el("button", { className: "btn primary", type: "button",
+    const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button",
       onclick: () => this._load() }, texts.again)), this._status()].filter(Boolean);
     if (waiting.length) {
       parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
