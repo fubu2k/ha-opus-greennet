@@ -65,7 +65,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   Two backups of the same kind can be compared to see what changed.
 - **A copy on your NAS.** Every encrypted backup can also go to a
   [network storage of Home Assistant](docs/backup-page.md#copy-on-a-network-storage).
-- **Undo for both.** The page saves the present state before it writes anything.
+- **Copy settings** from one actuator to others of the same type, with old and new
+  values shown first.
+- **Undo for all of this.** The page saves the present state before it writes anything.
 - **Link plan.** Another tab shows which wall switch or sensor directly controls
   which actuator, and how well the gateway receives each device. Read only,
   without radio traffic; see [Link plan](docs/link-plan.md).

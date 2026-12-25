@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 import hashlib
 import json
 import logging
@@ -11,6 +10,7 @@ from argparse import Namespace
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import suppress
 from contextvars import copy_context
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -74,12 +74,24 @@ from .saved_device import (
     async_present_devices,
     device_labels,
     links_of,
+    parameter_units,
+    parameter_values,
     restore_label,
     restore_title,
     saved_devices,
     saved_values,
     source_eurid,
     unknown_receivers,
+)
+from .settings_copy import (
+    CopyDevice,
+    OpenCopies,
+    OpenCopy,
+    Template,
+    copy_devices,
+    copyable,
+    shown_settings,
+    wanted_device,
 )
 from .store import (
     AUTOMATIC,
@@ -144,6 +156,8 @@ type GatewayCheck = tuple[
     # long as no password for gateway backups is set: then its keys are used.
     Seal | None,
     "Replacement | None",
+    # Settings that are copied, by device; None if a backup is written back.
+    dict[str, OpenCopy] | None,
 ]
 
 
@@ -350,14 +364,6 @@ def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
     return [tr("Still open: {reason}", reason=text) for text in plan.open.values()]
 
 
-def _not_stored() -> str:
-    """Return what to do when a password did not reach the disk completely."""
-    return tr(
-        "The password could not be stored completely. Nothing is lost: "
-        "try again with the same passwords."
-    )
-
-
 def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
     """Write what a check has found about one device to the log."""
     for line in plan.changes.values():
@@ -406,6 +412,33 @@ def _replacement_failed() -> str:
     return tr("Left alone, because nothing could be written to the replacement.")
 
 
+def _is_waiting(plan: gateway_restore.DevicePlan) -> bool:
+    """Tell whether something of a plan has not arrived on the device yet."""
+    return bool(plan.changes or plan.open or plan.errors)
+
+
+def _confirmed(
+    parameters: Mapping[str, Any], plan: gateway_restore.DevicePlan, *, written: bool
+) -> list[str]:
+    """Name the settings the device is known to have.
+
+    What it does not accept is not among them: a gateway can also answer without
+    its settings for once.
+    """
+    if not written and (plan.errors or plan.open):
+        return []
+    left = plan.manual if written else plan.manual | plan.changes
+    return [key for key in parameters if f"parameter {key}" not in left]
+
+
+def _not_stored() -> str:
+    """Return what to do when a password did not reach the disk completely."""
+    return tr(
+        "The password could not be stored completely. Nothing is lost: "
+        "try again with the same passwords."
+    )
+
+
 class BackupManager:
     """Everything the page can do."""
 
@@ -414,6 +447,9 @@ class BackupManager:
         self.hass = hass
         self.store = BackupStore(Path(hass.config.path(FOLDER)))
         self.open_parts = OpenParts(hass)
+        self.open_copies = OpenCopies(hass)
+        # The settings that were read last, to be copied.
+        self._template: Template | None = None
         self.keys = KeyStore(hass)
         self.automatic = AutomaticBackup(self)
         self.deviations = DeviationWarning(self)
@@ -492,6 +528,9 @@ class BackupManager:
             "gateways": self.gateways(),
             "backups": (backups := await self.async_executor(self.store.describe_all)),
             "open": await self.open_parts.async_all(backup["id"] for backup in backups),
+            "copies": _masked(
+                await self.open_copies.async_shown(), self._gateway_mask()
+            ),
             "folder": str(self.store.folder),
             "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
@@ -879,7 +918,7 @@ class BackupManager:
                 LANGUAGE.set(checked.language)
             if apply and checked is not None:
                 # As the check has read it. The file must still be the same, see below.
-                saved = copy.deepcopy(checked.saved)
+                saved = deepcopy(checked.saved)
                 digest = await self.async_executor(
                     lambda: hashlib.sha256(self.store.read(backup_id)).hexdigest()
                 )
@@ -1327,6 +1366,7 @@ class BackupManager:
                 mask,
                 seal,
                 replacement,
+                None,
             )
             return {
                 **_shown(replacement, mask),
@@ -1356,7 +1396,7 @@ class BackupManager:
         ):
             raise JobError(tr("Please check first, then write back."))
         _, entry_id, _, planned, missing, language, backup_id = check[:7]
-        mask, seal, replacement = check[7:]
+        mask, seal, replacement, copies = check[7:]
         home = replacement.home if replacement else None
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
@@ -1391,6 +1431,14 @@ class BackupManager:
             moved, stopped = False, False
             shown_home = home.as_dict() if home is not None else None
             try:
+                if copies is not None:
+                    # Before the first write: also what a restart cuts off stays open.
+                    waiting = [
+                        p.device_id.upper() for _, p in planned if _is_waiting(p)
+                    ]
+                    await self.open_copies.async_add(
+                        entry_id, {k: copies[k] for k in copies if k in waiting}
+                    )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
                         # Nothing to write, but open steps stay on the screen.
@@ -1411,7 +1459,14 @@ class BackupManager:
                         result, left, unsure = await self._async_restore_device(
                             coordinator, device, plan, lambda line: say(mask(line))
                         )
-                    if replacement is None or replacement.undo:
+                    if copies is not None:
+                        if not left and not unsure:
+                            await self.open_copies.async_done(
+                                entry_id,
+                                device.device_id,
+                                _confirmed(device.parameters, plan, written=True),
+                            )
+                    elif replacement is None or replacement.undo:
                         await self.open_parts.async_written(
                             backup_id, entry_id, device.device_id, left, unsure
                         )
@@ -1442,6 +1497,8 @@ class BackupManager:
                 "undo_id": undo_id,
             }
 
+        if copies is not None:
+            return self._start("copy_restore", work)
         return self._start("gateway_restore", work, backup_id)
 
     def _home_plan(
@@ -1482,6 +1539,200 @@ class BackupManager:
         return await asyncio.shield(
             replace_home.async_take_over(self.hass, entry, home)
         )
+
+    # -- copying settings ------------------------------------------------------
+
+    async def _async_copy_devices(
+        self, coordinator: OpusGreenNetCoordinator, entry_id: str
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, CopyDevice]]:
+        """Return the devices of a gateway and its actuators (no radio)."""
+        present = await self._async_gateway_call(
+            coordinator, async_present_devices(coordinator)
+        )
+        return present, copy_devices(present, async_places(self.hass, entry_id))
+
+    async def async_copy_devices(self, entry_id: str) -> list[dict[str, Any]]:
+        """List the actuators that settings can be copied from and to."""
+        coordinator = self._coordinator(entry_id)
+        try:
+            _, found = await self._async_copy_devices(coordinator, entry_id)
+        except gateway_engine.GatewayError as err:
+            raise JobError(str(err)) from err
+        shown = [
+            {
+                "id": key,
+                "name": device.label,
+                "type": device.type,
+                "writable": device.writable,
+            }
+            for key, device in found.items()
+        ]
+        return sendable(_masked(shown, self._mask(coordinator, None)))
+
+    @callback
+    def async_copy_read(self, entry_id: str, template: str) -> str:
+        """Read the settings of the actuator that serves as a template."""
+        coordinator = self._coordinator(entry_id)
+
+        async def work(say: Say) -> JobResult:
+            self._template = None
+            mask = self._mask(coordinator, None)
+            present, found = await self._async_copy_devices(coordinator, entry_id)
+            if (device := found.get(template.upper())) is None:
+                raise JobError(tr("The gateway does not know the device any more."))
+            say(device.label)
+            raw_id = str(present[template.upper()]["deviceId"])
+            try:
+                answer = await coordinator.async_read_and_show_settings(raw_id)
+            except (HomeAssistantError, OpusApiError) as err:
+                text = await async_error_text(self.hass, coordinator, err)
+                raise JobError(tr("Settings cannot be read: {err}", err=text)) from err
+            values = parameter_values(answer)
+            parameters = copyable(values)
+            if not parameters:
+                raise JobError(
+                    tr("This device has no settings that can be copied to another one.")
+                )
+            settings = shown_settings(parameters, parameter_units(answer))
+            for setting in settings:
+                say(f"  {setting['name']}: {setting['value']}")
+            assert self.job is not None
+            self._template = Template(
+                self.job["id"], entry_id, monotonic(), device, parameters
+            )
+            return _masked(
+                {
+                    "entry_id": entry_id,
+                    "template": device.device.device_id,
+                    "name": device.label,
+                    "settings": settings,
+                },
+                mask,
+            )
+
+        return self._start("copy_read", work)
+
+    @callback
+    def async_copy_check(
+        self, read_id: str, settings: list[str], targets: list[str]
+    ) -> str:
+        """Compare the targets with the chosen settings of the template."""
+        template = self._template
+        if (
+            template is None
+            or template.read_id != read_id
+            or monotonic() - template.time > CHECK_SECONDS
+        ):
+            raise JobError(tr("Please read the template again first."))
+        if not targets:
+            raise JobError(tr("Select at least one device."))
+        if not settings:
+            raise JobError(tr("Select at least one setting."))
+        if set(settings) - template.parameters.keys():
+            raise JobError(tr("A selected setting is not one of the template."))
+        source = template.device
+        ids = dict.fromkeys(key.upper() for key in targets)
+        if source.device.device_id in ids:
+            raise JobError(tr("The template cannot be a target as well."))
+        parameters = {
+            key: value for key, value in template.parameters.items() if key in settings
+        }
+        copy: OpenCopy = {
+            "label": "",
+            "type": source.type,
+            "eep": source.device.eep,
+            "parameters": parameters,
+        }
+        return self._start_copy_check(template.entry_id, dict.fromkeys(ids, copy))
+
+    async def async_copy_check_open(self, entry_id: str, devices: list[str]) -> str:
+        """Compare devices again that have not confirmed all copied settings."""
+        waiting = await self.open_copies.async_get(entry_id)
+        copies = {key: waiting[key] for key in devices if key in waiting}
+        if not copies:
+            raise JobError(tr("Select at least one device."))
+        return self._start_copy_check(entry_id, copies)
+
+    async def async_copy_forget(self, entry_id: str, devices: list[str]) -> None:
+        """Stop reminding of these devices; nothing is written."""
+        if self.running:
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
+        if self._gateway_check is not None and self._gateway_check[-1] is not None:
+            # It would still write to them.
+            self._async_hold()
+        await self.open_copies.async_forget(entry_id, devices)
+
+    @callback
+    def _start_copy_check(self, entry_id: str, copies: dict[str, OpenCopy]) -> str:
+        coordinator = self._coordinator(entry_id)
+
+        async def work(say: Say) -> JobResult:
+            self._async_hold()
+            # The state before writing is encrypted for this key.
+            await self.async_backup_key()
+            mask = self._mask(coordinator, None)
+            present, found = await self._async_copy_devices(coordinator, entry_id)
+            planned = []
+            missing = []
+            labelled: dict[str, OpenCopy] = {}
+            for number, (key, copy) in enumerate(copies.items(), start=1):
+                target = found.get(key)
+                label = mask(target.label if target else copy["label"] or key)
+                say(f"[{number}/{len(copies)}] {label}")
+                if (now := present.get(key)) is None:
+                    missing.append(label)
+                    text = tr("Missing on the gateway: learn it in first")
+                    say(f"  {BAD}{text}")
+                    continue
+                if target is None or target.type != copy["type"] or not target.writable:
+                    error = tr(
+                        "This is not a device of the same type that can be written to. "
+                        "Nothing is written."
+                    )
+                    say(f"  {BAD}{error}")
+                    refused = gateway_restore.DevicePlan(key, label, errors=[error])
+                    planned.append(
+                        (
+                            wanted_device(
+                                saved_devices({"devices": [now]})[key], None, {}
+                            ),
+                            refused,
+                        )
+                    )
+                    continue
+                labelled[key] = sendable(cast(OpenCopy, {**copy, "label": label}))
+                device = wanted_device(target.device, copy["eep"], copy["parameters"])
+                plan = await gateway_restore.async_plan(
+                    coordinator, device, now, label=label
+                )
+                planned.append((device, plan))
+                await self.open_copies.async_done(
+                    entry_id, key, _confirmed(copy["parameters"], plan, written=False)
+                )
+                _say_plan(lambda line: say(mask(line)), plan)
+            assert self.job is not None
+            self._async_hold(
+                self.job["id"],
+                entry_id,
+                monotonic(),
+                planned,
+                missing,
+                LANGUAGE.get(),
+                "",
+                mask,
+                None,
+                None,
+                labelled,
+            )
+            return {
+                "entry_id": entry_id,
+                "devices": [_masked(plan.as_dict(), mask) for _, plan in planned],
+                "missing": missing,
+            }
+
+        return self._start("copy_check", work)
 
     async def _async_restore_device(
         self,

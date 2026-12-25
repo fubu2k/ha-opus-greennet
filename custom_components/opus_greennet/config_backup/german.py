@@ -917,4 +917,21 @@ GERMAN: dict[str, str] = {
     "{entity_id} already has the ID that {other} would get. Nothing was changed.": "{entity_id} hat schon die ID, die {other} bekäme. Es wurde nichts geändert.",
     "{describe_link}: now {name}": "{describe_link}: jetzt {name}",
     "{name} already uses the replacement under its present ID. Please adjust it afterwards.": "{name} nutzt den Ersatz schon unter seiner jetzigen ID. Bitte passe das danach an.",
+    "This device has no settings that can be copied to another one.": (
+        "Dieses Gerät hat keine Einstellungen, die sich auf ein anderes kopieren lassen."
+    ),
+    "Select at least one setting.": "Wähle mindestens eine Einstellung aus.",
+    "This is not a device of the same type that can be written to. "
+    "Nothing is written.": (
+        "Das ist kein Gerät vom gleichen Typ, das sich beschreiben lässt. "
+        "Es wird nichts geschrieben."
+    ),
+    # Project file of the ConfigTool
+    "Please read the template again first.": "Bitte lies die Vorlage zuerst neu ein.",
+    "A selected setting is not one of the template.": (
+        "Eine ausgewählte Einstellung gehört nicht zur Vorlage."
+    ),
+    "The template cannot be a target as well.": (
+        "Die Vorlage kann nicht zugleich ein Ziel sein."
+    ),
 }
