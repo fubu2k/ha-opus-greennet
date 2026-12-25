@@ -1183,7 +1183,7 @@ class OpusLinkPlan extends HTMLElement {
       !own.length && !itself && el("p", {}, t("No actuator is linked to it directly. Automations can still use it.")),
       this._gateway.devices.some(missesLinks) && el("p", { className: "muted" },
         t("The gateway has no links stored for some actuators, so there may be more.")),
-      (own.length > 0 || senders.length > 0) && el("button", { className: "btn", type: "button", onclick: () => this._showInPlan(device.key) },
+      !this._only && (own.length > 0 || senders.length > 0) && el("button", { className: "btn", type: "button", onclick: () => this._showInPlan(device.key) },
         icon("mdi:file-tree"), t("Show in the plan")));
   }
 
@@ -1443,9 +1443,11 @@ class OpusLinkPlan extends HTMLElement {
     const missing = () => jump && !this._cards.some(({ key }) => key === selected);
     if (missing()) this._reset();
     // The reception leaves out unknown and deleted devices.
-    if (missing()) { this._view = "plan"; this._render(); }
+    if (!this._only && missing()) { this._view = "plan"; this._render(); }
     // An actuator that only reports its status is among those without links.
-    if (missing()) { this._unlinked = true; this._render(); }
+    if (!this._only && missing()) { this._unlinked = true; this._render(); }
+    // Inside another tab only the one view exists.
+    if (this._only && missing()) this._selected = null;
     this._showSelection();
     const focused = this.shadowRoot.activeElement;
     const cards = this._cards.filter(({ key }) => key === selected).map(({ card }) => card);

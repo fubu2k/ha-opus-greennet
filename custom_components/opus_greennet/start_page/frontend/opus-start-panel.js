@@ -28,7 +28,7 @@ const TEXTS = {
     nothing_waits: "Nothing waits for you.",
     connected: "Connected", not_connected: "Not connected", starting: "Connecting …",
     no_gateway: "No gateway", add_gateway: "Add gateway",
-    devices: "{number} devices", one_device: "1 device", no_devices: "No devices yet",
+    devices: "{number} devices", one_device: "1 device", no_devices: "No devices yet", unread: "Devices not read",
     stand_out: "{number} stand out", one_stands_out: "1 stands out", none_stand_out: "Nothing stands out",
     backed_up: "Backed up", not_backed_up: "Not backed up yet", partly: "Only partly backed up",
     last: "Last {when}", automatic: "automatic backup is on",
@@ -37,7 +37,11 @@ const TEXTS = {
     tasks: "What would you like to do?",
     go_on: "Go on", look: "Look", open: "Open",
     wait: {
-      offline: ["{name} does not answer", "Check its power and network."],
+      unavailable: ["{name} does not answer", "Check its power and network."],
+      login: ["Home Assistant cannot sign in to {name}", "Sign in again under Settings > Devices & services."],
+      setup_failed: ["{name} could not be set up", "Settings > Devices & services says why."],
+      failed: ["The check of {name} did not work", "The Home Assistant log says why."],
+      empty: ["{name} sent an empty device list", "If it was just restarted, check again in a few minutes."],
       setup: ["A new device is not set up completely", "Some steps were skipped and can be done now."],
       copy: ["Settings have not reached every device", "Some devices did not answer when the settings were copied."],
       changed_one: ["{name} was changed unexpectedly", "Confirm the change if you wanted it."],
@@ -71,7 +75,7 @@ const TEXTS = {
     nothing_waits: "Nichts wartet auf dich.",
     connected: "Verbunden", not_connected: "Nicht verbunden", starting: "Verbindet …",
     no_gateway: "Kein Gateway", add_gateway: "Gateway hinzufügen",
-    devices: "{number} Geräte", one_device: "1 Gerät", no_devices: "Noch keine Geräte",
+    devices: "{number} Geräte", one_device: "1 Gerät", no_devices: "Noch keine Geräte", unread: "Geräte nicht gelesen",
     stand_out: "{number} auffällig", one_stands_out: "1 auffällig", none_stand_out: "Nichts fällt auf",
     backed_up: "Gesichert", not_backed_up: "Noch nicht gesichert", partly: "Nur zum Teil gesichert",
     last: "Zuletzt {when}", automatic: "automatische Sicherung ist an",
@@ -80,7 +84,11 @@ const TEXTS = {
     tasks: "Was möchtest du tun?",
     go_on: "Weitermachen", look: "Ansehen", open: "Öffnen",
     wait: {
-      offline: ["{name} antwortet nicht", "Prüfe Strom und Netzwerk."],
+      unavailable: ["{name} antwortet nicht", "Prüfe Strom und Netzwerk."],
+      login: ["Home Assistant kann sich an {name} nicht anmelden", "Melde dich unter Einstellungen > Geräte & Dienste neu an."],
+      setup_failed: ["{name} ließ sich nicht einrichten", "Unter Einstellungen > Geräte & Dienste steht, warum."],
+      failed: ["Die Prüfung von {name} hat nicht geklappt", "Im Protokoll von Home Assistant steht, warum."],
+      empty: ["{name} hat eine leere Geräteliste geschickt", "Wurde es gerade neu gestartet, prüfe in ein paar Minuten noch einmal."],
       setup: ["Ein neues Gerät ist noch nicht fertig eingerichtet", "Einige Schritte wurden übersprungen und lassen sich jetzt nachholen."],
       copy: ["Einstellungen sind noch nicht bei jedem Gerät angekommen", "Beim Übertragen haben einige Geräte nicht geantwortet."],
       changed_one: ["{name} wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
@@ -278,10 +286,29 @@ class OpusStartPanel extends HTMLElement {
       this._failed = true;
     }
     this._render();
-    // After a restart the gateways follow later than the page.
-    if ((this._gateways || []).some((gateway) => gateway.reason === "starting") && attempt < RETRIES) {
-      this._retry = setTimeout(() => this._load(attempt + 1), RETRY_MS);
-    }
+    this._follow(reading, 0);
+  }
+
+  /** After a restart the gateways follow later than the page. Only they are asked again. */
+  _follow(reading, attempt) {
+    const starting = (this._gateways || [])
+      .filter((gateway) => gateway.reason === "starting").map((gateway) => gateway.entry_id);
+    if (!starting.length || attempt >= RETRIES || !this.isConnected) return;
+    this._retry = setTimeout(async () => {
+      let fresh = new Map();
+      try {
+        const { gateways } = await this._hass.connection.sendMessagePromise({ type: CHECK, entry_ids: starting });
+        fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
+      } catch (err) {
+        // The next attempt may work.
+      }
+      if (reading !== this._latest) return;
+      if (fresh.size) {
+        this._gateways = this._gateways.map((gateway) => fresh.get(gateway.entry_id) || gateway);
+        this._render();
+      }
+      this._follow(reading, attempt + 1);
+    }, RETRY_MS);
   }
 
   /** The address of a tab, or null if the tab is not there. */
@@ -324,8 +351,10 @@ class OpusStartPanel extends HTMLElement {
       if (href) found.push({ tone, name, title: this._fill(title, values), text: this._fill(text, values), button, href });
     };
     const gateways = this._gateways || [];
-    for (const gateway of gateways.filter((item) => item.reason && item.reason !== "starting" && item.reason !== "empty")) {
-      add("bad", "mdi:lan-disconnect", texts.wait.offline, { name: gateway.title }, texts.look, this._url("devices"));
+    for (const gateway of gateways.filter((item) => item.reason && item.reason !== "starting")) {
+      const empty = gateway.reason === "empty";
+      add(empty ? "warn" : "bad", empty ? "mdi:alert" : "mdi:lan-disconnect",
+        texts.wait[gateway.reason] || texts.wait.failed, { name: gateway.title }, texts.look, this._url("devices"));
     }
     const devices = gateways.flatMap((gateway) => gateway.devices || []);
     const odd = devices.filter((device) => device.status === "problem" || device.status === "attention");
@@ -378,7 +407,8 @@ class OpusStartPanel extends HTMLElement {
         offline.length ? (starting ? texts.starting : texts.not_connected) : texts.connected, names, null);
     const devices = gateways.flatMap((gateway) => gateway.devices || []);
     const odd = devices.filter((device) => device.status === "problem" || device.status === "attention").length;
-    const count = !devices.length ? texts.no_devices
+    const unread = gateways.some((gateway) => gateway.reason);
+    const count = !devices.length ? (unread ? texts.unread : texts.no_devices)
       : devices.length === 1 ? texts.one_device : this._fill(texts.devices, { number: devices.length });
     const device = tile(odd ? "warn" : devices.length ? "good" : "", odd ? "mdi:alert" : "mdi:devices", count,
       devices.length ? (odd === 1 ? texts.one_stands_out : odd ? this._fill(texts.stand_out, { number: odd }) : texts.none_stand_out) : "",
