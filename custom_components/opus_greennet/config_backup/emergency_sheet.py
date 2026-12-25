@@ -125,7 +125,9 @@ def article(device: SavedDevice) -> tuple[str, str]:
         for key, other in ARTICLE_NUMBERS.items()
         if key not in DISCONTINUED_PRODUCT_IDS
     }:
-        return number, tr("older version, number still current")
+        return number, tr(
+            "older version, the newer one has the same number and is set up by hand"
+        )
     successors = {
         ARTICLE_NUMBERS[key] for key in SUCCESSOR_PRODUCT_IDS.get(product, ())
     }

@@ -158,7 +158,11 @@ def test_the_kind_of_a_device_is_named(eep: str, expected: str) -> None:
         ("004000000005", "563.010"),
         # The gateway may write it in small letters.
         ("00400000001e", "563.076"),
-        ("004000000001", "563.010 (older version, number still current)"),
+        (
+            "004000000001",
+            "563.010 (older version, the newer one has the same number and is set up "
+            "by hand)",
+        ),
         ("004000000000", "563.030 (discontinued)"),
         ("004000000003", "563.035 (discontinued, successor 563.076)"),
         # Not known, so not guessed.

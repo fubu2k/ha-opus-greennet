@@ -471,7 +471,7 @@ GERMAN: dict[str, str] = {
     "Article number": "Artikelnummer",
     "Product status": "Produktstatus",
     "current": "aktuell",
-    "older version, number still current": "ältere Ausführung, Nummer weiter aktuell",
+    "older version, the newer one has the same number and is set up by hand": "ältere Ausführung, die neue hat dieselbe Nummer und wird von Hand eingerichtet",
     "discontinued": "Auslaufmodell",
     "discontinued, successor {number}": "Auslaufmodell, Nachfolger {number}",
     "Device ID": "Geräte-ID",
