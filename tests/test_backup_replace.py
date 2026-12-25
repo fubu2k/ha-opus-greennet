@@ -176,6 +176,19 @@ async def setup(hass: HomeAssistant, gateway: FakeGateway) -> Setup:
     return Setup(hass, gateway, manager, entry, job["result"]["backup_id"], "cover.bad")
 
 
+async def test_what_is_open_in_the_backup_stays_open(setup: Setup) -> None:
+    """Undoing a replacement says nothing about an earlier restore."""
+    parts = setup.manager.open_parts
+    await parts.async_add(setup.backup_id, setup.entry.entry_id, {OTHER: ["links"]})
+    await setup.check()
+    done = await setup.write()
+    await setup.undo(done["undo_id"])
+    assert not any(device["errors"] for device in (await setup.write())["devices"])
+    assert await parts.async_all([setup.backup_id]) == {
+        setup.backup_id: {setup.entry.entry_id: {OTHER: ["links"]}}
+    }
+
+
 async def test_replacing_and_taking_it_back(setup: Setup) -> None:
     """Everything goes to the new device, and an undo brings everything back."""
     before = json.loads(json.dumps(setup.gateway.devices))

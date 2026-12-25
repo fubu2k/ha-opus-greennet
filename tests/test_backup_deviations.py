@@ -474,16 +474,77 @@ async def test_a_value_changed_after_writing_is_reported(watch: _Watch) -> None:
 
 
 async def test_a_look_during_the_writing_is_put_right(watch: _Watch) -> None:
-    """The new value was seen before it was noted as written."""
+    """The new values were seen before they were noted as written."""
     note = watch.manager.deviations.async_written
 
     async def late(*args: Any) -> None:
-        assert await watch.look(days=0)
+        assert await watch.look(days=0) == []
         await note(*args)
 
     with patch.object(watch.manager.deviations, "async_written", late):
         await _written(watch.manager, watch.check_id)
     assert await _found(watch.manager) == {}
+
+
+@pytest.mark.parametrize("arrived", [True, False])
+async def test_a_restart_during_the_writing(
+    hass: HomeAssistant, gateway: FakeGateway, watch: _Watch, arrived: bool
+) -> None:
+    """What had arrived by then is no change that nobody wanted."""
+    reached = asyncio.Event()
+
+    async def hold(method: str, path: str, body: Any) -> None:
+        if method == "PUT" and path.endswith("/linkTables"):
+            reached.set()
+            await asyncio.sleep(0.2)
+
+    old = copy.deepcopy(gateway.devices[0])
+    gateway.on_request = hold
+    watch.manager.async_gateway_restore(watch.check_id)
+    await asyncio.wait_for(reached.wait(), 20)
+    task = watch.manager._task
+    assert task is not None
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    gateway.on_request = None
+    await asyncio.sleep(0.3)
+    watch.manager = BackupManager(hass)
+    if not arrived:
+        gateway.devices[0] = old
+    assert await watch.look() == []
+    # Waited for once only.
+    gateway.devices[0]["configuration"]["parameters"][0]["value"] = 77.0
+    assert await watch.look(days=2) == [TIME]
+
+
+async def test_what_was_not_sent_in_the_end_is_not_waited_for(
+    gateway: FakeGateway, watch: _Watch
+) -> None:
+    """Somebody else sets the same links later: that is a change."""
+    reads = 0
+
+    async def silent(method: str, path: str, body: Any) -> None:
+        nonlocal reads
+        if method == "GET" and path.endswith("/linkTables"):
+            reads += 1
+            # The last look right before the links are sent.
+            if reads == 2:
+                gateway.status[path] = 504
+
+    gateway.on_request = silent
+    await _restore(watch.manager, watch.check_id)
+    assert not [
+        path
+        for method, path, _ in gateway.requests
+        if method == "PUT" and path.endswith("/linkTables")
+    ]
+    data = await watch.manager.deviations._async_load()
+    assert not {"inbound", "outbound"} & {
+        part
+        for parts in data["gateways"][watch.entry_id]["pending"].values()
+        for part, values in parts.items()
+        if values
+    }
 
 
 async def test_a_look_that_read_before_the_writing_decides_nothing(
