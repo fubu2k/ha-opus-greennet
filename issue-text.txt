@@ -40,9 +40,9 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | D4 | Real product names | ✅ | – |
 | D5 | Successor for a discontinued dimmer | ⬜ | – |
 | D6 | A note for every actuator | ✅ | – |
-| E1 | A start page that begins with what you want to do | 🟡 | – |
+| E1 | A start page that begins with what you want to do | ✅ | – |
 
-**Tried for real:** ✅ yes (14) · 🟡 partly, see below (11) · ⬜ simulated gateway only so far (4)
+**Tried for real:** ✅ yes (15) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (4)
 
 **New since yesterday:** D1 to D6 and the start page E1. They get one pull request each as well, and I will add every link here. The page also has a clearer layout now, and the pictures already show it.
 
@@ -288,7 +288,7 @@ Your 563.035 dimmer breaks and is no longer sold? Put in its successor, the 563.
 
 Nobody should have to know where a function is hidden. The page now opens with the answer to the first question everybody has: is everything all right? Below that you see what is waiting for you, and then simply what you can do: set up a new device, replace a broken one, calibrate a blind, find a device, back up. The rest is in three clear tabs: Devices, Who controls what, and Backup. It works on the phone too.
 
-*Tested:* my own Home Assistant with the real gateway, on a computer: the start page and the three tabs open, and the start page shows the right state for 51 devices. Phone width: simulated gateway so far.
+*Tested:* my own Home Assistant with the real gateway, on a computer: the start page and the three tabs open, and the start page shows the right state for 51 devices. It also looks good on my iPhone.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/32-start.png" alt="The start page" width="760">
 
