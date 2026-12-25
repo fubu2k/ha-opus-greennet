@@ -16,6 +16,7 @@ custom_components/opus_greennet/
 ├── discovery.py          # mDNS search, gateway identification by EURID, detection of WebUI 2026 gateways
 ├── api.py                # REST client: requests, error mapping, event stream splitting, gateway generations (HTTP/basic, HTTPS/token)
 ├── protocol.py           # Pure helpers that read gateway documents
+├── last_change.py        # Works out who switched an output last
 ├── coordinator.py        # Event stream, health check, device state and commands
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
