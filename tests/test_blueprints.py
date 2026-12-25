@@ -23,7 +23,6 @@ import pytest
 from homeassistant.components.blueprint.models import Blueprint
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import condition, template, translation, trigger
 from homeassistant.helpers import config_validation as cv
@@ -108,15 +107,10 @@ def test_handle_choices_are_positions_the_sensor_reports(name: str) -> None:
 # ── behaviour in a running automation ──────────────────────────────────────
 
 
-async def _use(
-    hass: HomeAssistant,
-    name: str,
-    inputs: dict[str, Any],
-    state: CoreState = CoreState.running,
-) -> None:
+async def _use(hass: HomeAssistant, name: str, inputs: dict[str, Any]) -> None:
     """Install a blueprint into the test config directory and use it."""
     # The shared hass fixture starts only the managers the integration needs.
-    hass.set_state(state)
+    hass.set_state(CoreState.running)
     template.async_setup(hass)
     translation.async_setup(hass)
     await asyncio.gather(condition.async_setup(hass), trigger.async_setup(hass))
@@ -346,9 +340,7 @@ async def phone(hass: HomeAssistant) -> Any:
         config_entry_id=entry.entry_id, identifiers={("mobile_app", "phone")}
     )
 
-    async def use(
-        state: CoreState = CoreState.running, **inputs: Any
-    ) -> list[dict[str, Any]]:
+    async def use(**inputs: Any) -> list[dict[str, Any]]:
         await _use(
             hass,
             "health_notification.yaml",
@@ -358,7 +350,6 @@ async def phone(hass: HomeAssistant) -> Any:
                 "backup_state": BACKUP,
                 **inputs,
             },
-            state,
         )
         return app.messages
 
@@ -369,19 +360,39 @@ async def phone(hass: HomeAssistant) -> Any:
         yield use
 
 
+async def _look(hass: HomeAssistant) -> None:
+    """Let the automation look, as it does every few minutes."""
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "automation",
+        "trigger",
+        {"entity_id": hass.states.async_entity_ids(["automation"])[0]}
+        | {"skip_condition": False},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+
+async def _look_at(hass: HomeAssistant, **problems: float) -> None:
+    """Show backup problems that began so many minutes ago, then look."""
+    since = {state: _ago(minutes) for state, minutes in problems.items()}
+    hass.states.async_set(BACKUP, next(iter(since), "ok"), {"problems": since})
+    await _look(hass)
+
+
 async def test_the_phone_is_told_once_about_each_thing(
     hass: HomeAssistant, phone: Callable[..., Any]
 ) -> None:
     _system(hass, "ok")
-    hass.states.async_set(BACKUP, "ok", {"since": None})
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
     messages = await phone(language="de")
 
     # Not long enough yet.
     _system(hass, "attention", 5, devices=["Dose"])
-    await hass.async_block_till_done()
+    await _look(hass)
     assert not messages
     _system(hass, "attention", 16, devices=["Dose"], unexpected_changes=["Licht"])
-    await hass.async_block_till_done()
+    await _look(hass)
     assert len(messages) == 1
     assert messages[0]["title"] == "OPUS: bitte ansehen"
     assert messages[0]["message"] == (
@@ -395,7 +406,7 @@ async def test_the_phone_is_told_once_about_each_thing(
             hass.states.async_set(SYSTEM, state)
         else:
             _system(hass, state, 16, devices=["Dose"])
-        await hass.async_block_till_done()
+        await _look(hass)
     assert len(messages) == 1
 
 
@@ -406,13 +417,13 @@ async def test_a_short_outage_is_not_reported(
     hass.states.async_set(BACKUP, "ok")
     messages = await phone()
     hass.states.async_set(SYSTEM, "offline")
-    await hass.async_block_till_done()
+    await _look(hass)
     assert not messages
     hass.states.async_set(SYSTEM, "ok")
-    await hass.async_block_till_done()
+    await _look(hass)
     long_ago = (dt_util.utcnow() - timedelta(minutes=16)).timestamp()
     hass.states.async_set(SYSTEM, "offline", timestamp=long_ago)
-    await hass.async_block_till_done()
+    await _look(hass)
     (message,) = messages
     assert message["message"] == ("Home Assistant has no connection to the gateway.")
 
@@ -421,53 +432,59 @@ async def test_an_outage_hides_nothing_and_a_short_one_is_not_named(
     hass: HomeAssistant, phone: Callable[..., Any]
 ) -> None:
     _system(hass, "ok")
-    hass.states.async_set(BACKUP, "ok", {"since": None})
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
     messages = await phone()
     # The device is due during an outage that is not worth a message yet.
     _system(hass, "offline", 16, devices=["Dose"])
-    await hass.async_block_till_done()
+    await _look(hass)
     assert [m["message"] for m in messages] == ["These devices stand out: Dose"]
     # Later both have lasted, a backup that has just failed has not.
-    hass.states.async_set(BACKUP, "failed", {"since": _ago(1)})
+    hass.states.async_set(BACKUP, "failed", {"problems": {"failed": _ago(1)}})
     known = hass.states.get(SYSTEM)
     assert known is not None
     _system(hass, "ok")
     long_ago = (dt_util.utcnow() - timedelta(minutes=15)).timestamp()
     hass.states.async_set(SYSTEM, "offline", known.attributes, timestamp=long_ago)
-    await hass.async_block_till_done()
+    await _look(hass)
     assert messages[1:] and messages[1]["message"] == (
         "Home Assistant has no connection to the gateway.\n"
         "These devices stand out: Dose"
     )
 
 
-async def test_what_is_there_already_is_told_after_saving_the_automation(
-    hass: HomeAssistant, phone: Callable[..., Any]
-) -> None:
-    _system(hass, "problem", 60, devices=["Dose"], problems=["Dose"])
-    hass.states.async_set(BACKUP, "ok", {"since": None})
-    messages = await phone()
-    assert not messages
-    for _ in range(2):
-        hass.bus.async_fire("automation_reloaded")
-        await hass.async_block_till_done()
-    assert len(messages) == 1
-
-
 async def test_a_backup_that_failed_is_reported_with_the_text_of_its_state(
     hass: HomeAssistant, phone: Callable[..., Any]
 ) -> None:
     hass.states.async_set(SYSTEM, "ok")
-    hass.states.async_set(BACKUP, "ok")
-    messages = await phone()
-    # Whoever makes no backups is not told every time.
-    hass.states.async_set(BACKUP, "missing", {"since": _ago(60)})
-    await hass.async_block_till_done()
+    messages = await phone(gateway="House")
+    # Whoever makes no backups is not told, but is told that nothing is copied.
+    await _look_at(hass, missing=60)
     assert not messages
-    hass.states.async_set(BACKUP, "failed", {"since": _ago(16)})
-    await hass.async_block_till_done()
-    (message,) = messages
-    assert message["message"] == ("The automatic backup of the gateway did not work.")
+    await _look_at(hass, missing=60, not_copied=16)
+    assert [m["message"] for m in messages] == [
+        "The backups are not copied to the network storage."
+    ]
+    assert messages[0]["title"] == "House: please have a look"
+    # Another one comes and goes: the first is not new because of that.
+    await _look_at(hass, failed=1, not_copied=30)
+    await _look_at(hass, not_copied=30)
+    assert len(messages) == 1
+
+
+async def test_each_automation_has_a_message_of_its_own(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "problem", 60, devices=["Dose"], problems=["Dose"])
+    messages = await phone()
+    await _look(hass)
+    (entity_id,) = hass.states.async_entity_ids(["automation"])
+    assert messages[0]["data"]["tag"] == f"opus_greennet_health_{entity_id}"
+
+
+def test_the_phone_message_does_not_wait_for_a_change() -> None:
+    """What became due unseen, before a start or while switched off, is found."""
+    data = load_yaml_dict(str(BLUEPRINT_DIR / "health_notification.yaml"))
+    assert data["triggers"] == [{"trigger": "time_pattern", "minutes": "/5"}]
 
 
 async def test_only_problems_if_that_is_chosen(
@@ -477,7 +494,7 @@ async def test_only_problems_if_that_is_chosen(
     hass.states.async_set(BACKUP, "ok")
     messages = await phone(attention=False)
     _system(hass, "attention", 16, devices=["Dose"])
-    await hass.async_block_till_done()
+    await _look(hass)
     assert not messages
     names = [f"Lampe {number}" for number in range(7)]
     _system(
@@ -488,23 +505,9 @@ async def test_only_problems_if_that_is_chosen(
         problems=names,
         unexpected_changes=["Licht"],
     )
-    await hass.async_block_till_done()
+    await _look(hass)
     (message,) = messages
     assert message["message"] == (
         "These devices stand out: Lampe 0, Lampe 1, Lampe 2, Lampe 3, Lampe 4 "
         "and 2 more"
     )
-
-
-async def test_what_became_due_before_the_start_is_told_then(
-    hass: HomeAssistant, phone: Callable[..., Any]
-) -> None:
-    _system(hass, "problem", 60, devices=["Dose"], problems=["Dose"])
-    hass.states.async_set(BACKUP, "ok")
-    messages = await phone(CoreState.starting)
-    assert not messages
-    hass.set_state(CoreState.running)
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
-    await hass.async_block_till_done()
-    (message,) = messages
-    assert message["message"] == "These devices stand out: Dose"

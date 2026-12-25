@@ -295,18 +295,29 @@ class OpusGreenNetBackupStateSensor(_BackupSensor, RestoreEntity):
     def __init__(self, entry: OpusGreenNetConfigEntry, manager: BackupManager) -> None:
         """Initialize the sensor."""
         super().__init__(entry, manager, "backup_state")
-        self._state: BackupState | None = None
-        self._since: datetime | None = None
+        self._known = False
+        # Since when each thing is not all right.
+        self._since: dict[BackupState, datetime] = {}
 
     @property
     def native_value(self) -> str | None:
         """Return the state; None before the first look."""
-        return self._state
+        if not self._known:
+            return None
+        return next(
+            (state for state in BackupState if state in self._since), BackupState.OK
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return since when the backups are not all right."""
-        return {"since": self._since.isoformat() if self._since else None}
+        """Return everything that is not all right, and since when."""
+        return {
+            "problems": {
+                state.value: self._since[state].isoformat()
+                for state in BackupState
+                if state in self._since
+            }
+        }
 
     async def async_added_to_hass(self) -> None:
         """Take over the last state, then follow the backups."""
@@ -314,8 +325,11 @@ class OpusGreenNetBackupStateSensor(_BackupSensor, RestoreEntity):
         if (last := await self.async_get_last_state()) is not None and (
             last.state in self._attr_options
         ):
-            self._state = BackupState(last.state)
-            self._since = parse_time(last.attributes.get("since"))
+            self._known = True
+            problems = last.attributes.get("problems")
+            for state, time in problems.items() if isinstance(problems, dict) else ():
+                if state in self._attr_options and (since := parse_time(time)):
+                    self._since[BackupState(state)] = since
         self.async_on_remove(
             async_dispatcher_connect(self.hass, SIGNAL_BACKUP_STATE, self._look)
         )
@@ -324,16 +338,11 @@ class OpusGreenNetBackupStateSensor(_BackupSensor, RestoreEntity):
 
     async def _async_look(self) -> None:
         health = await self._async_health()
-        state = health.state
-        if self._state in health.undecided and (
-            list(BackupState).index(self._state) < list(BackupState).index(state)
-        ):
-            # Neither solved nor new: the next attempt will tell.
-            return
-        if state is self._state:
-            return
-        self._state = state
-        self._since = None if state is BackupState.OK else dt_util.utcnow()
+        now = dt_util.utcnow()
+        # What cannot be told yet is neither solved nor new.
+        shown = health.found | (health.undecided & self._since.keys())
+        self._since = {state: self._since.get(state, now) for state in shown}
+        self._known = True
 
 
 class OpusGreenNetLastBackupSensor(_BackupSensor):

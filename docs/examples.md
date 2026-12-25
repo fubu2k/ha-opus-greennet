@@ -43,7 +43,8 @@ through the Marketplace.
   *System state* and *Backup state* of the gateway. The phone gets a message, in
   English or German, when the gateway cannot be reached, devices stand out,
   something was changed unexpectedly or a backup did not work. Nothing is sent for
-  what is over within 15 minutes (adjustable) or was ticked off on the page. Each
+  what is over within 15 minutes (adjustable) or was ticked off on the page. With
+  several gateways, make one automation for each and enter its name for the title. Each
   thing is reported once, also after a restart; if more is added, the message
   names all of it. A tap opens the page, which only administrators can see. See
   [Sensors for automations](system-check.md#sensors-for-automations).
