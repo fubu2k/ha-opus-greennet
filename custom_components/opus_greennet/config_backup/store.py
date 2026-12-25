@@ -76,6 +76,8 @@ STAMP = "%Y%m%d-%H%M%S"
 KNOWN_YEARS = range(1970, 9999)
 # A backup is named when it is finished, and one by radio takes a while.
 NAME_TOLERANCE = timedelta(days=1)
+# When the page is open: how long a check of a file counts.
+CHECK_AGAIN = timedelta(days=1)
 MAX_FILE_BYTES = 64 * 1024 * 1024
 # An unfinished file this old belongs to no running backup or upload any more.
 PART = ".part"
@@ -469,6 +471,10 @@ class BackupStore:
             data = self.read(backup_id)
             check_encrypted("ha" if backup_id.startswith("ha-") else "gateway", data)
         except BackupFileError, OSError:
+            # The page must not go on saying that it is fine.
+            self._described = {
+                key: b for key, b in self._described.items() if key[0] != backup_id
+            }
             return False
         return True
 
@@ -650,6 +656,7 @@ class BackupStore:
         if not self.folder.is_dir():
             return []
         found: dict[tuple[str, int, int, str], dict[str, Any]] = {}
+        outdated = (dt_util.utcnow() - CHECK_AGAIN).isoformat(timespec="seconds")
         for path in self.folder.iterdir():
             if (match := ID_RE.fullmatch(path.stem)) is None or path.is_symlink():
                 continue
@@ -659,9 +666,11 @@ class BackupStore:
             with suppress(ValueError, OSError):
                 stat = path.stat()
                 key = (path.stem, stat.st_mtime_ns, stat.st_size, LANGUAGE.get())
-                found[key] = self._described.get(key) or self._describe(
-                    path.stem, match[1], stat.st_size
-                )
+                known = self._described.get(key)
+                if known is None or known["check"]["at"] < outdated:
+                    # A disk can damage a file without changing its time or size.
+                    known = self._describe(path.stem, match[1], stat.st_size)
+                found[key] = known
         # A failure can pass, e.g. of the disk, so it is looked at again.
         self._described = {k: b for k, b in found.items() if "error" not in b}
         return sorted(found.values(), key=lambda b: b["id"].split("-", 1)[1])[::-1]

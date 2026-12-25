@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -108,6 +109,18 @@ def test_damage_is_found_without_the_password(
     # Cut off, as after a power cut.
     files.path(bad).write_bytes(b"")
     assert "damaged" in {b["id"]: b for b in files.describe_all()}[bad]["error"]
+
+
+def test_a_check_counts_for_a_day(
+    files: BackupStore, sealing: keys.SealingKey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Damage that changes neither time nor size is found the next day."""
+    backup_id = files.write("gateway", keys.seal(b"{}", sealing))
+    assert "check" in files.describe_all()[0]
+    _flip(files.path(backup_id), -1)
+    assert "check" in files.describe_all()[0]
+    monkeypatch.setattr(store, "CHECK_AGAIN", timedelta(seconds=-5))
+    assert "error" in files.describe_all()[0]
 
 
 def test_a_backup_that_the_disk_fails_to_read_stays_in_the_list(
@@ -258,5 +271,13 @@ async def test_a_damaged_last_backup_is_made_again_at_night(
     assert (await _night(ready))["outcome"] == "unchanged"
     (backup,) = ready.store.describe_all()
     _flip(ready.store.path(backup["id"]), -1)
-    assert (await _night(ready))["outcome"] == "saved"
+    assert "error" not in ready.store.describe_all()[0]
+    result = await _night(ready)
+    assert result["outcome"] == "saved"
+    assert result["changed"] == result["new"] == []
+    assert ready.job is not None
+    assert "the last one is damaged" in ready.job["lines"][0]
+    # The page does not go on calling it checked.
+    found = {b["id"]: b for b in ready.store.describe_all()}
+    assert "damaged or was changed" in found[backup["id"]]["error"]
     assert (await _night(ready))["outcome"] == "unchanged"

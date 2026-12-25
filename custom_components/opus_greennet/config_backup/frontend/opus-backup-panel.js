@@ -53,14 +53,14 @@ const PARTS = {
 
 /** What a check without the password can tell: whether that is good, and the text. */
 const CHECKS = {
-  signed: [true, "The file is undamaged. Whether your password opens it only shows when you open it."],
+  signed: [true, "The content is undamaged. Whether your password opens it only shows when you open it."],
   readable: [true, "The file can be read and its structure is right. It is not signed, so a changed value would not be noticed."],
   unknown: [false, "Whether this file is undamaged only shows when you open it: it has a password of its own and no signature."],
 };
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
-  "The file is undamaged. Whether your password opens it only shows when you open it.": "Die Datei ist unbeschädigt. Ob dein Passwort sie öffnet, zeigt sich erst beim Öffnen.",
+  "The content is undamaged. Whether your password opens it only shows when you open it.": "Der Inhalt ist unbeschädigt. Ob dein Passwort sie öffnet, zeigt sich erst beim Öffnen.",
   "The file can be read and its structure is right. It is not signed, so a changed value would not be noticed.": "Die Datei ist lesbar und richtig aufgebaut. Sie hat keine Unterschrift, ein veränderter Wert würde also nicht auffallen.",
   "Whether this file is undamaged only shows when you open it: it has a password of its own and no signature.": "Ob diese Datei unbeschädigt ist, zeigt sich erst beim Öffnen: Sie hat ein eigenes Passwort und keine Unterschrift.",
   "Encrypted. You need your password to open it.": "Verschlüsselt. Zum Öffnen brauchst du dein Passwort.",

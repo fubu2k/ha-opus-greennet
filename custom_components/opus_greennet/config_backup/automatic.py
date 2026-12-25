@@ -109,11 +109,13 @@ def lacks_common_parts(backup: Mapping[str, Any]) -> bool:
     return report({**backup, "errors": common, "radio_reads": {}})[0] == "incomplete"
 
 
-def reason_lines(changes: Changes | None) -> list[str]:
+def reason_lines(changes: Changes | None, damaged: bool = False) -> list[str]:
     """Say for the log why there is a backup."""
     if changes is None:
         return [tr("Automatic backup: there is none yet to compare with.")]
     if not any(changes.as_dict().values()):
+        if damaged:
+            return [tr("Automatic backup, because the last one is damaged.")]
         return [tr("Automatic backup, because the last one was incomplete.")]
     lines = [tr("Automatic backup, because something was changed:")]
     if changes.firmware:
@@ -284,9 +286,9 @@ class AutomaticBackup:
         )
 
     def _usable(self, known: Mapping[str, Any]) -> bool:
-        """Return whether the last backup is still there and can be opened."""
+        """Return whether the last backup is still there."""
         backup_id = known.get("backup_id")
-        return isinstance(backup_id, str) and self._manager.store.is_intact(backup_id)
+        return isinstance(backup_id, str) and self._manager.store.exists(backup_id)
 
     async def async_made(
         self,
@@ -543,16 +545,20 @@ class AutomaticBackup:
         await self._async_warn(manager.deviations.async_look(entry_id, read, started))
         # Another one follows an incomplete backup until there is a complete one.
         due = known.get("backup_id") in known.get("incomplete", [])
+        # What it held is still known, so it is compared with all the same.
+        damaged = changes is not None and not await manager.async_executor(
+            manager.store.is_intact, known["backup_id"]
+        )
         unchanged = changes is not None and not changes
         if unchanged and before and before["firmware"] != now["firmware"]:
             # Only known since now. The next one is to be compared with it.
             before["firmware"] = now["firmware"]
             await self._store.async_save(data)
-        if unchanged and not due:
+        if unchanged and not due and not damaged:
             return {"outcome": "unchanged"}
         outcome, text = report(backup, places)
         if incomplete := outcome == "incomplete":
-            if unchanged:
+            if unchanged and not damaged:
                 # One look per night is enough: a gateway may never answer a part.
                 return {"outcome": "unchanged", "incomplete": True}
             # Better than nothing, but only if it does not get any better.
@@ -562,7 +568,11 @@ class AutomaticBackup:
                 "The automatic gateway backup is incomplete: %s", manager.masked(text)
             )
         backup_id = await manager.async_store_automatic(
-            entry_id, backup, places, now, manager.masked(reason_lines(changes))
+            entry_id,
+            backup,
+            places,
+            now,
+            manager.masked(reason_lines(changes, damaged)),
         )
         return {
             "outcome": "saved",

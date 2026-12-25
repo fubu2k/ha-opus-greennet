@@ -1691,7 +1691,9 @@ async def build_backup(
                         path=path,
                     )
                 )
-            blueprints.append(record)
+            if valid_blueprint_path(kind, path):
+                # Another one would keep the whole backup from being opened.
+                blueprints.append(record)
 
     # Templates for the settings of actuators belong to no gateway.
     templates: list[dict[str, Any]] = []

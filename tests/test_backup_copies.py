@@ -730,6 +730,7 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     first, second = [await _gateway_backup(ready) for _ in range(2)]
     before = {i: ready.store.read(i) for i in (first, second)}
     notes = json.loads(json.dumps(ready.copies._data))
+    await ready.copies.async_password_changes()
     await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
     ready.copies.async_soon()
     await _copied(ready)
@@ -746,6 +747,7 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     assert copy != before[first] and parse_gateway_backup(copy, NEW_PASSWORD)
     assert parse_gateway_backup(ready.store.read(second), NEW_PASSWORD)
     # A later change of the password reaches it again.
+    await ready.copies.async_password_changes()
     await ready.async_executor(ready.store.relock_all, PASSWORD, "noch-ein-kennwort")
     ready.copies.async_soon()
     await _copied(ready)
@@ -1211,3 +1213,32 @@ async def test_a_damaged_backup_never_replaces_its_copy(
     await ready.async_delete(backup_id)
     await ready.copies.async_fetch(backup_id)
     assert ready.store.is_intact(backup_id)
+
+
+async def test_a_damaged_lock_never_replaces_its_copy(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """The signature does not cover it, so this shows only when it is opened."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    good = (nas.folder / file.name).read_bytes()
+    bad = bytearray(good)
+    bad[keys.KEYS_BYTES] ^= 1
+    file.write_bytes(bad)
+    os.utime(file, ns=(1, 1))
+    ready.copies.async_soon()
+    assert (await _copied(ready))["missing"] == 0
+    assert (nas.folder / file.name).read_bytes() == good
+    file.write_bytes(good)
+    ready.copies.async_soon()
+    await _copied(ready)
+    # A new password still gets there, and is not allowed for longer than that.
+    await ready.async_key_change(PASSWORD, NEW_PASSWORD)
+    await _copied(ready)
+    fresh = (nas.folder / file.name).read_bytes()
+    assert fresh == file.read_bytes() != good
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert not any(
+        copies.RELOCKED in copy for copy in ready.copies._copies(NAS).values()
+    )

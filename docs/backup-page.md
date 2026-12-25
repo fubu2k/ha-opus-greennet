@@ -209,7 +209,9 @@ Assistant are encrypted once a password for backups is set, see
 never copied. The copies are in the folder `opus_greennet_backups` on the storage.
 
 **A backup that is damaged here** is not copied, so it never takes the place of a good
-copy. The card names it. Delete it here, then bring the copy back.
+copy. The card names it. Delete it here, then bring the copy back. If only the
+locked key in a backup is another one, although you did not change the password, the copy
+stays as it is too.
 
 **Every copy is checked.** It is written under another name, read back and compared by its
 SHA-256 checksum. Only then does it get its real name.
@@ -812,15 +814,15 @@ because it could not be opened again.
   Only then does it get its name. If the disk damaged it, the file is removed and the
   backup counts as failed. The automatic backup then tries again and tells you under
   Repairs if it keeps failing.
-- **In the list,** each file is read again when the page is opened first after a start of
-  Home Assistant, or when the file was changed. A damaged one is shown in red and cannot be opened. If
+- **In the list,** each file is read again when you open the page, at most once a day or when the
+  file was changed. A damaged one is shown in red and cannot be opened. If
   the last automatic backup is damaged or gone, a new one is made the next night.
 
 What the check can tell without your password:
 
 | Backup | Checked | Not checked |
 |---|---|---|
-| Encrypted and signed | the signature fits the content, so the backup is undamaged | whether your password opens it, and whether the signature is yours |
+| Encrypted and signed | the signature fits the content, so the content is undamaged | whether your password opens it, and whether the signature is yours |
 | Home Assistant, not encrypted | it can be read and its structure is right | whether a value was changed: it has no signature |
 | With a password of its own (older) | only that the file can be read | whether it is undamaged |
 

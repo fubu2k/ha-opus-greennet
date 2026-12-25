@@ -367,7 +367,7 @@ def _say_checked(say: Say, *, encrypted: bool) -> None:
 
     ``BackupStore.write`` has compared it with what was to be written.
     """
-    text = tr("Read back from the disk and checked: the file is undamaged.")
+    text = tr("Read back from the disk and checked: the content is undamaged.")
     say(f"{GOOD}{text}")
     if encrypted:
         say(tr("Not checked: whether your password opens it. That needs the password."))
@@ -516,6 +516,11 @@ class BackupManager:
     def running(self) -> bool:
         """Whether a job is running."""
         return self.job is not None and self.job["state"] == "running"
+
+    @property
+    def rekeying(self) -> bool:
+        """Whether the backups are getting a new password right now."""
+        return self._rekeying
 
     @callback
     def gateways(self) -> list[dict[str, Any]]:
@@ -1158,6 +1163,7 @@ class BackupManager:
                     raise JobError(_not_stored()) from err
                 return keys.create_key(new), changed, kept
 
+            await self.copies.async_password_changes()
             fresh, changed, kept = await self.async_executor(work)
             await self.keys.async_set(fresh)
         except keys.KeyNotStoredError as err:

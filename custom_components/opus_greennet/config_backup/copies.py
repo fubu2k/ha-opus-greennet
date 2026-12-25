@@ -57,6 +57,8 @@ PATIENCE = 120
 LOOK_AGAIN = timedelta(hours=24)
 # What is noted of each copy; other notes are from an older version.
 NOTED = {"content", "sha256", "file", "made"}
+# Noted too while the backups here get a new password: only then their copies follow.
+RELOCKED = "relocked"
 
 
 class StorageCopies:
@@ -219,6 +221,14 @@ class StorageCopies:
         await self._store.async_save(self._data)
         self._async_settled()
         self.async_soon()
+
+    async def async_password_changes(self) -> None:
+        """Let the copies follow the backups that get a new password now."""
+        await self._async_load()
+        for copies in self._data["copies"].values():
+            for copy in copies.values():
+                copy[RELOCKED] = True
+        await self._store.async_save(self._data)
 
     async def async_list(self) -> list[dict[str, Any]]:
         """Return the backups on the storage that are not here any more."""
@@ -390,6 +400,8 @@ class StorageCopies:
                 self._is_copied(copy, local[backup_id])
                 and there.get(file) == local[backup_id][1]
             ):
+                if copy and not self._manager.rekeying:
+                    copy.pop(RELOCKED, None)
                 continue
             try:
                 data = await self._manager.async_executor(store.read, backup_id)
@@ -414,6 +426,17 @@ class StorageCopies:
                 problems.append(
                     tr("{file} is damaged here and is not copied.", file=file)
                 )
+                continue
+            if (
+                copy
+                and there.get(file) == len(data)
+                and copy["content"] == storage.content_digest(data)
+                and copy["sha256"] != storage.digest_of(data)
+                and not copy.get(RELOCKED)
+            ):
+                # Only the locked key is another one, but no password was changed here.
+                # The signature does not cover it, so it can be damaged: keep the copy.
+                copy["file"] = list(local[backup_id])
                 continue
             known = copy["sha256"] if copy else None
 
