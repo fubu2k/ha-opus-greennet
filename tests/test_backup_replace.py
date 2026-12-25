@@ -268,6 +268,10 @@ async def test_replacing_and_taking_it_back(setup: Setup) -> None:
     assert back["home"]["moved"] is True
     # Taking a link away and adding one changes the order only.
     now = {d["deviceId"]: d for d in setup.gateway.devices}
+    # An empty list is never written, so this link stays and is named.
+    assert any("remove it by hand" in m for d in back["devices"] for m in d["manual"])
+    assert now[NEW]["linkTables"]["inbound"] == [LINK]
+    now[NEW]["linkTables"]["inbound"] = []
     for device in before:
         for table in (device, now[device["deviceId"]]):
             table["linkTables"]["inbound"].sort(key=str)
@@ -973,6 +977,10 @@ async def test_an_undo_with_the_old_device_still_there(setup: Setup) -> None:
         entry.device_id,
     )
     assert fresh in setup.registry.entities and second not in setup.registry.entities
+    # All but the link of a list that would be empty without it.
+    (link,) = setup.device(NEW)["linkTables"]["inbound"]
+    assert link == LINK
+    setup.device(NEW)["linkTables"]["inbound"] = []
     after = json.loads(json.dumps(setup.gateway.devices))
     for device in (*before, *after):
         device["linkTables"]["inbound"].sort(key=str)
