@@ -46,10 +46,10 @@ const TEXTS = {
       empty: ["{name} sent an empty device list", "If it was just restarted, check again in a few minutes."],
       setup: ["A new device is not set up completely", "Some steps were skipped and can be done now."],
       copy: ["Settings have not reached every device", "Some devices did not answer when the settings were copied."],
-      changed_one: ["{name} was changed unexpectedly", "Confirm the change if you wanted it."],
+      changed_one: ["“{name}” was changed unexpectedly", "Confirm the change if you wanted it."],
       changed: ["{number} devices were changed unexpectedly", "Confirm the changes if you wanted them."],
-      problem: ["{name} has a problem", "{room}"],
-      attention: ["{name} is worth a look", "{room}"],
+      problem: ["“{name}” has a problem", "{room}"],
+      attention: ["“{name}” is worth a look", "{room}"],
       more: ["{number} more devices stand out", "The list of devices shows them all."],
       no_backup: ["Nothing is backed up yet", "A backup brings back names, settings and links after a failure."],
       no_ha_backup: ["Home Assistant is not backed up yet", "Names, areas and automations of your OPUS devices."],
@@ -95,10 +95,10 @@ const TEXTS = {
       empty: ["{name} hat eine leere Geräteliste geschickt", "Wurde es gerade neu gestartet, prüfe in ein paar Minuten noch einmal."],
       setup: ["Ein neues Gerät ist noch nicht fertig eingerichtet", "Einige Schritte wurden übersprungen und lassen sich jetzt nachholen."],
       copy: ["Einstellungen sind noch nicht bei jedem Gerät angekommen", "Beim Übertragen haben einige Geräte nicht geantwortet."],
-      changed_one: ["{name} wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
+      changed_one: ["„{name}“ wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
       changed: ["{number} Geräte wurden unerwartet geändert", "Bestätige die Änderungen, wenn du sie wolltest."],
-      problem: ["{name} hat ein Problem", "{room}"],
-      attention: ["{name} ist einen Blick wert", "{room}"],
+      problem: ["„{name}“ hat ein Problem", "{room}"],
+      attention: ["„{name}“ ist einen Blick wert", "{room}"],
       more: ["{number} weitere Geräte fallen auf", "Die Geräteliste zeigt alle."],
       no_backup: ["Es ist noch nichts gesichert", "Eine Sicherung bringt nach einem Ausfall Namen, Einstellungen und Verknüpfungen zurück."],
       no_ha_backup: ["Home Assistant ist noch nicht gesichert", "Namen, Bereiche und Automationen deiner OPUS-Geräte."],
@@ -366,7 +366,7 @@ class OpusStartPanel extends HTMLElement {
     for (const device of odd.slice(0, NAMED)) {
       const problem = device.status === "problem";
       add(problem ? "bad" : "warn", problem ? "mdi:alert-circle" : "mdi:alert", texts.wait[device.status],
-        { name: `„${device.name}“`, room: device.room || "" }, texts.look, this._url("devices", `/${device.status}`));
+        { name: device.name, room: device.room || "" }, texts.look, this._url("devices", `/${device.status}`));
     }
     if (odd.length > NAMED) {
       add("warn", "mdi:alert", texts.wait.more, { number: odd.length - NAMED }, texts.look, this._url("devices"));
@@ -381,7 +381,7 @@ class OpusStartPanel extends HTMLElement {
     }
     const changed = info.deviations?.found || [];
     if (changed.length === 1) {
-      add("warn", "mdi:alert-outline", texts.wait.changed_one, { name: `„${changed[0].name}“` }, texts.look, this._url("backup"));
+      add("warn", "mdi:alert-outline", texts.wait.changed_one, { name: changed[0].name }, texts.look, this._url("backup"));
     } else if (changed.length) {
       add("warn", "mdi:alert-outline", texts.wait.changed, { number: changed.length }, texts.look, this._url("backup"));
     }
