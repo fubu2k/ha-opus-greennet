@@ -200,7 +200,7 @@ class OpusReceptionDays extends HTMLElement {
    * ``gateways`` and ``missing`` as the command sends them; with ``device`` (gateway, device)
    * only that one is shown.
    */
-  show({ gateways, missing, device = null, german, language, dark }) {
+  show({ gateways, missing = [], device = null, german, language, dark }) {
     this._texts = german ? TEXTS.de : TEXTS.en;
     this._language = language;
     this._gateways = gateways;

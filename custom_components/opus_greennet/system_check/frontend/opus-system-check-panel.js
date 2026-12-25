@@ -1008,7 +1008,8 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._daysTries += 1;
       this._days = null;
       const mine = this._loadDays();
-      let now = null;
+      // Without an answer the page says so, also after the last attempt.
+      let now;
       try {
         now = (await mine).missing.join();
       } catch (err) {
