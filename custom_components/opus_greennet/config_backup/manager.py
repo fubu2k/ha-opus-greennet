@@ -70,6 +70,7 @@ from .errors import (
 from .fingerprint import Fingerprint
 from .gateway_history import created_at
 from .gateway_restore import accepts, same_value
+from .health import async_backup_troubles
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
 from .saved_device import (
@@ -574,6 +575,9 @@ class BackupManager:
             "automatic": await self.automatic.async_info(),
             "deviations": await self.deviations.async_info(),
             "storage_copies": await self.copies.async_info(),
+            "troubles": await async_backup_troubles(
+                self, [gateway["entry_id"] for gateway in self.gateways()]
+            ),
             "ha_version": __version__,
         }
 

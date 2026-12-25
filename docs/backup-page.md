@@ -10,7 +10,9 @@ at the reception, find a device, back up, print the emergency sheet). The other 
 
 What you can do is there at once. The line at the top says **Still checking** until the
 gateway and Home Assistant have answered, and tells you if an answer takes long, does
-not come or the check fails.
+not come or the check fails. **Start** also names what is wrong with the backups: the
+last one is damaged or incomplete, the automatic one did not work, or the copies do not
+reach the network storage. That is the same as the sensor **Backup state** tells.
 
 Whoever begins finds **First steps** on **Start**: set a password, make the first
 backup, switch on the automatic one, assign the devices to rooms. What is done gets a

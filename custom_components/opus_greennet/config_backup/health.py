@@ -5,7 +5,7 @@ Only from what is stored in Home Assistant: the gateway is not asked.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -101,3 +101,20 @@ async def async_backup_health(manager: BackupManager, entry_id: str) -> BackupHe
         home_assistant=_made(_latest(intact, "ha")),
         undecided=frozenset(undecided),
     )
+
+
+async def async_backup_troubles(
+    manager: BackupManager, entry_ids: Iterable[str]
+) -> list[BackupState]:
+    """Return what is wrong with the backups of these gateways, for the page.
+
+    The same as the sensors tell. Without any backup the page says that itself.
+    """
+    found: set[BackupState] = set()
+    for entry_id in entry_ids:
+        found |= (await async_backup_health(manager, entry_id)).found
+    return [
+        state
+        for state in BackupState
+        if state in found and state is not BackupState.MISSING
+    ]

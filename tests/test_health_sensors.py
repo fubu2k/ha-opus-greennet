@@ -16,12 +16,14 @@ from homeassistant.helpers.restore_state import RestoredExtraData, StoredState
 from homeassistant.util import dt as dt_util
 
 from custom_components.opus_greennet.config_backup import DATA_MANAGER, copies
+from custom_components.opus_greennet.config_backup.health import BackupState
 from custom_components.opus_greennet.config_backup.manager import BackupManager
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.health_sensors import (
     OpusGreenNetBackupStateSensor,
     OpusGreenNetSystemStateSensor,
 )
+from custom_components.opus_greennet.start_page import PANEL_FILE
 from custom_components.opus_greennet.system_check import standing
 from custom_components.opus_greennet.system_check.accepted import async_set_accepted
 from custom_components.opus_greennet.system_check.checks import Status
@@ -447,6 +449,28 @@ async def test_an_incomplete_backup_counts_until_there_is_a_complete_one(
     backups.async_gateway_create(gateway["entry_id"], PASSWORD, radio=False)
     await _shows(hass, "backup_state", "ok")
     assert (await _look(hass, "last_backup")).state != "unknown"
+
+
+async def test_the_page_names_what_the_phone_is_told(
+    hass: HomeAssistant, backups: BackupManager
+) -> None:
+    # The message opens the start page. It says itself that there is no backup.
+    assert (await backups.async_info())["troubles"] == []
+    await backups.automatic.async_set(True, **KEEP)
+    await _shows(hass, "backup_state", "ok")
+    assert (await backups.async_info())["troubles"] == []
+    (backup,) = (await backups.async_info())["backups"]
+    await backups.automatic.async_note("lacking", backup["id"])
+    with patch.object(
+        backups.automatic, "async_outcome", AsyncMock(return_value="failed")
+    ):
+        state = await _look(hass, "backup_state")
+        troubles = (await backups.async_info())["troubles"]
+    assert troubles == ["failed", "incomplete"] == list(state.attributes["problems"])
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    for trouble in set(BackupState) - {"ok", "missing"}:
+        key = "backup_failed" if trouble == "failed" else trouble
+        assert script.count(f"      {key}: [") == 2, "a text in both languages"
 
 
 async def test_notes_about_backups_can_hold_anything(ready: BackupManager) -> None:  # noqa: F811
