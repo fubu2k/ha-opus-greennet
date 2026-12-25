@@ -65,6 +65,35 @@ device then counts as *All right* and no longer waits on the start tab. The filt
   gateway entry in Home Assistant deletes it as well.
 - Nothing is sent to the gateway or the device.
 
+## Sensors for automations
+
+The device of the gateway has three sensors, so that you hear of a problem without
+opening the page. A [blueprint](examples.md#blueprints) sends their news to a phone.
+
+| Sensor | Shows |
+|--------|-------|
+| System state | *All right*, *Worth a look*, *Problem* or *No connection to the gateway*. The attributes name the devices (`devices`, `problems`) and unexpected changes (`unexpected_changes`), and since when there is something new (`since`, `problem_since`) |
+| Backup state | *All right*, *Last backup damaged*, *Automatic backup failed*, *Last backup incomplete*, *No backup yet* or *Not copied to the network storage*. The attribute `problems` has all that apply, and since when |
+| Last backup | When the last complete backup of the gateway was made. The attribute `home_assistant` has the same for Home Assistant |
+
+- The system state comes from the same check as this tab, every 30 minutes and one
+  minute after a start. It reads the gateway's device list once and sends nothing by
+  radio.
+- Something counts once two checks in a row found it, so it can show up to an hour
+  later than on this tab. When it is gone, it is gone with the next check. If it comes
+  back within a day, it is not new and the blueprint does not report it again.
+- What you tick off no longer counts, at once. If Home Assistant cannot read what was
+  ticked off, only what cannot be ticked off counts.
+- A failed automatic backup counts after its last attempt of the night, a network
+  storage that is off after about 35 minutes.
+- A lost connection that outlasts a restart of Home Assistant is reported once more. A
+  message is sent once: if the phone cannot be reached then, it is not repeated.
+- The names of the devices are attributes, which all users of Home Assistant can see.
+- A backup file does not tell its gateway. With several gateways a backup made by hand
+  counts for each of them.
+- A backup you uploaded from a file does not count, it can be from another gateway.
+- Without the page in the sidebar there is only the system state.
+
 ## Notes about actuators
 
 **Add a note** below an actuator keeps up to 500 characters about it, for example

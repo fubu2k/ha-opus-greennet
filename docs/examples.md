@@ -12,7 +12,7 @@ Bridge**). How each device type behaves is described in
 
 ## Blueprints
 
-Four blueprints cover common automations. Import one with the button, then
+Five blueprints cover common automations. Import one with the button, then
 create an automation from it under **Settings → Automations & scenes →
 Blueprints**. The pickers list only the matching Opus GreenNet entities, so no
 entity IDs have to be typed. A blueprint is a copy: later changes in this
@@ -25,6 +25,7 @@ through the Marketplace.
 | Window handle opened or tilted, send a notification | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwindow_handle_notification.yaml) |
 | Window handle opened or tilted, blinds move up | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwindow_handle_blind_up.yaml) |
 | Water leak, warn | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwater_leak_warning.yaml) |
+| Something is wrong, tell the phone | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fhealth_notification.yaml) |
 
 - **Rocker button controls a light.** Toggles, switches on or off lights when
   the chosen button is pressed. Every press counts, also the same button twice
@@ -38,6 +39,15 @@ through the Marketplace.
 - **Water leak, warn.** Runs your warning actions when a leak sensor reports
   water and can repeat them every few minutes until the sensor reports dry. A
   gateway outage (*unavailable*) does not count as dry.
+- **Something is wrong, tell the phone.** Choose the phone and the sensors
+  *System state* and *Backup state* of the gateway. The phone gets a message, in
+  English or German, when the gateway cannot be reached, devices stand out,
+  something was changed unexpectedly or a backup did not work. Nothing is sent for
+  what is over within 15 minutes (adjustable) or was ticked off on the page. With
+  several gateways, make one automation for each and enter its name for the title. Each
+  thing is reported once, also after a restart; if more is added, the message
+  names all of it. A tap opens the page, which only administrators can see. See
+  [Sensors for automations](system-check.md#sensors-for-automations).
 
 The notification and warning inputs take any actions, for example the notify
 action of your phone, a siren or lights. The files are in

@@ -11,15 +11,24 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
+import probatio as vol
 import pytest
 from homeassistant.components.blueprint.models import Blueprint
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import condition, template, translation, trigger
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import extract_inputs, load_yaml_dict
 
 from custom_components.opus_greennet.const import BUTTON_KEYS
@@ -41,6 +50,7 @@ def _version(text: str) -> tuple[int, ...]:
 def test_the_expected_blueprints_exist() -> None:
     assert {path.name for path in BLUEPRINTS} == {
         "button_to_light.yaml",
+        "health_notification.yaml",
         "water_leak_warning.yaml",
         "window_handle_blind_up.yaml",
         "window_handle_notification.yaml",
@@ -260,3 +270,244 @@ async def test_water_leak_warns_once_and_not_on_an_outage(
     await hass.async_block_till_done()
     assert len(messages) == 1
     assert messages[0].data["title"] == "Water leak"
+
+
+# ── the message to the phone ───────────────────────────────────────────────
+
+SYSTEM, BACKUP = "sensor.opus_system_state", "sensor.opus_backup_state"
+PLATFORM = (
+    "homeassistant.components.device_automation.{}.async_get_device_automation_platform"
+)
+
+
+class _MobileApp:
+    """Stands in for the phone's integration, which needs packages of its own."""
+
+    ACTION_SCHEMA = cv.DEVICE_ACTION_BASE_SCHEMA.extend(
+        {
+            vol.Required("type"): "notify",
+            vol.Required("message"): cv.template,
+            vol.Optional("title"): cv.template,
+            vol.Optional("data"): cv.template_complex,
+        }
+    )
+
+    def __init__(self) -> None:
+        self.messages: list[dict[str, Any]] = []
+
+    async def async_call_action_from_config(
+        self, hass: HomeAssistant, config: Any, variables: Any, context: Any
+    ) -> None:
+        self.messages.append(
+            {
+                key: template.render_complex(config[key], variables)
+                for key in ("title", "message", "data")
+            }
+        )
+
+
+def _ago(minutes: float) -> str:
+    return (dt_util.utcnow() - timedelta(minutes=minutes)).isoformat()
+
+
+def _system(hass: HomeAssistant, state: str, since: float = 0, **names: Any) -> None:
+    """Show a system state whose latest part was added ``since`` minutes ago."""
+    attributes = {"devices": [], "problems": [], "unexpected_changes": [], **names}
+    shown = _ago(since) if state != "ok" else None
+    attributes["since"] = shown
+    attributes["problem_since"] = shown if attributes["problems"] else None
+    hass.states.async_set(SYSTEM, state, attributes)
+
+
+@pytest.fixture
+async def phone(hass: HomeAssistant) -> Any:
+    """Use the blueprint with a phone; returns what starts it and the messages."""
+    app = _MobileApp()
+    entry = ConfigEntry(
+        data={},
+        discovery_keys=MappingProxyType({}),
+        domain="mobile_app",
+        minor_version=1,
+        options={},
+        source="user",
+        subentries_data=(),
+        title="Phone",
+        unique_id=None,
+        version=1,
+    )
+    hass.config_entries._entries[entry.entry_id] = entry
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("mobile_app", "phone")}
+    )
+
+    async def use(**inputs: Any) -> list[dict[str, Any]]:
+        await _use(
+            hass,
+            "health_notification.yaml",
+            {
+                "phone": device.id,
+                "system_state": SYSTEM,
+                "backup_state": BACKUP,
+                **inputs,
+            },
+        )
+        return app.messages
+
+    with (
+        patch(PLATFORM.format("helpers"), AsyncMock(return_value=app)),
+        patch(PLATFORM.format("action"), AsyncMock(return_value=app)),
+    ):
+        yield use
+
+
+async def _look(hass: HomeAssistant) -> None:
+    """Let the automation look, as it does every few minutes."""
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "automation",
+        "trigger",
+        {"entity_id": hass.states.async_entity_ids(["automation"])[0]}
+        | {"skip_condition": False},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+
+async def _look_at(hass: HomeAssistant, **problems: float) -> None:
+    """Show backup problems that began so many minutes ago, then look."""
+    since = {state: _ago(minutes) for state, minutes in problems.items()}
+    hass.states.async_set(BACKUP, next(iter(since), "ok"), {"problems": since})
+    await _look(hass)
+
+
+async def test_the_phone_is_told_once_about_each_thing(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone(language="de")
+
+    # Not long enough yet.
+    _system(hass, "attention", 5, devices=["Dose"])
+    await _look(hass)
+    assert not messages
+    _system(hass, "attention", 16, devices=["Dose"], unexpected_changes=["Licht"])
+    await _look(hass)
+    assert len(messages) == 1
+    assert messages[0]["title"] == "OPUS: bitte ansehen"
+    assert messages[0]["message"] == (
+        "Diese Geräte fallen auf: Dose\nUnerwartet geändert: Licht"
+    )
+    assert messages[0]["data"]["clickAction"] == "/opus-backup/start"
+
+    # Gone for a moment, a reload, a restart: nothing new was added.
+    for state in ("ok", "attention", "unavailable", "attention"):
+        if state == "unavailable":
+            hass.states.async_set(SYSTEM, state)
+        else:
+            _system(hass, state, 16, devices=["Dose"])
+        await _look(hass)
+    assert len(messages) == 1
+
+
+async def test_a_short_outage_is_not_reported(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    hass.states.async_set(SYSTEM, "ok")
+    hass.states.async_set(BACKUP, "ok")
+    messages = await phone()
+    hass.states.async_set(SYSTEM, "offline")
+    await _look(hass)
+    assert not messages
+    hass.states.async_set(SYSTEM, "ok")
+    await _look(hass)
+    long_ago = (dt_util.utcnow() - timedelta(minutes=16)).timestamp()
+    hass.states.async_set(SYSTEM, "offline", timestamp=long_ago)
+    await _look(hass)
+    (message,) = messages
+    assert message["message"] == ("Home Assistant has no connection to the gateway.")
+
+
+async def test_an_outage_hides_nothing_and_a_short_one_is_not_named(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone()
+    # The device is due during an outage that is not worth a message yet.
+    _system(hass, "offline", 16, devices=["Dose"])
+    await _look(hass)
+    assert [m["message"] for m in messages] == ["These devices stand out: Dose"]
+    # Later both have lasted, a backup that has just failed has not.
+    hass.states.async_set(BACKUP, "failed", {"problems": {"failed": _ago(1)}})
+    known = hass.states.get(SYSTEM)
+    assert known is not None
+    _system(hass, "ok")
+    long_ago = (dt_util.utcnow() - timedelta(minutes=15)).timestamp()
+    hass.states.async_set(SYSTEM, "offline", known.attributes, timestamp=long_ago)
+    await _look(hass)
+    assert messages[1:] and messages[1]["message"] == (
+        "Home Assistant has no connection to the gateway.\n"
+        "These devices stand out: Dose"
+    )
+
+
+async def test_a_backup_that_failed_is_reported_with_the_text_of_its_state(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    hass.states.async_set(SYSTEM, "ok")
+    messages = await phone(gateway="House")
+    # Whoever makes no backups is not told, but is told that nothing is copied.
+    await _look_at(hass, missing=60)
+    assert not messages
+    await _look_at(hass, missing=60, not_copied=16)
+    assert [m["message"] for m in messages] == [
+        "The backups are not copied to the network storage."
+    ]
+    assert messages[0]["title"] == "House: please have a look"
+    # Another one comes and goes: the first is not new because of that.
+    await _look_at(hass, failed=1, not_copied=30)
+    await _look_at(hass, not_copied=30)
+    assert len(messages) == 1
+
+
+async def test_each_automation_has_a_message_of_its_own(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "problem", 60, devices=["Dose"], problems=["Dose"])
+    messages = await phone()
+    await _look(hass)
+    (entity_id,) = hass.states.async_entity_ids(["automation"])
+    assert messages[0]["data"]["tag"] == f"opus_greennet_health_{entity_id}"
+
+
+def test_the_phone_message_does_not_wait_for_a_change() -> None:
+    """What became due unseen, before a start or while switched off, is found."""
+    data = load_yaml_dict(str(BLUEPRINT_DIR / "health_notification.yaml"))
+    assert data["triggers"] == [{"trigger": "time_pattern", "minutes": "/5"}]
+
+
+async def test_only_problems_if_that_is_chosen(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok")
+    messages = await phone(attention=False)
+    _system(hass, "attention", 16, devices=["Dose"])
+    await _look(hass)
+    assert not messages
+    names = [f"Lampe {number}" for number in range(7)]
+    _system(
+        hass,
+        "problem",
+        16,
+        devices=[*names, "Dose"],
+        problems=names,
+        unexpected_changes=["Licht"],
+    )
+    await _look(hass)
+    (message,) = messages
+    assert message["message"] == (
+        "These devices stand out: Lampe 0, Lampe 1, Lampe 2, Lampe 3, Lampe 4 "
+        "and 2 more"
+    )

@@ -78,6 +78,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md). You can keep a note about each actuator there,
   and tick off what stands out but is fine for you.
+- **A message when something is wrong.** Sensors tell how the installation and its backups are doing,
+  and a ready-made blueprint sends a message to your phone; see
+  [Sensors for automations](docs/system-check.md#sensors-for-automations).
 - **Who controls what.** Another tab shows which wall switch or sensor directly controls
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
@@ -418,7 +421,7 @@ the [backup page](docs/backup-page.md) before you delete anything there.
 ## Documentation
 
 Looking for an automation you can import? Browse the
-[blueprints](docs/examples.md#blueprints) for rockers, window handles and water leak warnings.
+[blueprints](docs/examples.md#blueprints) for rockers, window handles, water leak warnings and a message to your phone when something is wrong.
 
 | Page | Contents |
 |------|----------|

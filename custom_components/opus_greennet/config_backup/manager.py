@@ -27,6 +27,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP, __version__
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util.yaml import Input
 
 from .. import blind_times
@@ -48,7 +49,7 @@ from . import (
     undo,
     undo_home,
 )
-from .automatic import AutomaticBackup, lacks_common_parts
+from .automatic import LACKING, UPLOADS, AutomaticBackup, lacks_common_parts
 from .client import InternalClient
 from .copies import StorageCopies
 from .deviations import DeviationWarning
@@ -130,6 +131,8 @@ from .texts import BAD, GOOD, LANGUAGE, WARN, tr
 
 _LOGGER = logging.getLogger(__name__)
 
+# Sent when the state of the backups or an unexpected change can be another one.
+SIGNAL_BACKUP_STATE = f"{DOMAIN}_backup_state"
 MAX_LINES = 10_000
 MAX_BLUEPRINT_PARTS = 10_000
 OUTCOME_MARKS = {"successful": GOOD, "note": WARN, "incomplete": BAD}
@@ -522,6 +525,11 @@ class BackupManager:
                 NOTIFY_SECONDS, self._notify
             )
 
+    @callback
+    def async_state_changed(self) -> None:
+        """Let the sensors look again at the backups and at unexpected changes."""
+        async_dispatcher_send(self.hass, SIGNAL_BACKUP_STATE)
+
     @property
     def running(self) -> bool:
         """Whether a job is running."""
@@ -667,6 +675,7 @@ class BackupManager:
             if job["kind"] in STORING_JOBS:
                 # Also after a failure: the state before writing can be stored.
                 self.copies.async_soon()
+                self.async_state_changed()
 
     async def _async_engine[T](self, say: Say, work: Callable[[], Awaitable[T]]) -> T:
         """Run engine code in a worker thread with its own event loop.
@@ -1294,6 +1303,8 @@ class BackupManager:
             result = await self._async_store_gateway(
                 say, entry_id, backup, places, password
             )
+            if not result["partial"] and lacks_common_parts(backup):
+                await self.automatic.async_note(LACKING, result["backup_id"])
             if isinstance(password, SealingKey) and not result["partial"]:
                 await self.automatic.async_made_by_hand(
                     entry_id,
@@ -2455,6 +2466,7 @@ class BackupManager:
             raise JobError(tr("Nothing can be deleted while a job is running."))
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
+        self.async_state_changed()
         # A check of it must not be written any more.
         self._async_hold()
         self._async_hold_restore()
@@ -2467,6 +2479,8 @@ class BackupManager:
                 tr("Something is already running. Wait until it has finished.")
             )
         backup_id = await self.async_executor(self.store.import_file, data, name)
+        await self.automatic.async_note(UPLOADS, backup_id)
+        self.async_state_changed()
         self.copies.async_soon()
         return backup_id
 
@@ -2478,6 +2492,7 @@ class BackupManager:
             await self.async_executor(self.store.adopt, backup_id, data)
         except OSError as err:
             raise BackupFileError(tr("The backup cannot be stored.")) from err
+        self.async_state_changed()
 
 
 def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:

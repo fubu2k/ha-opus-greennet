@@ -146,6 +146,9 @@ case the page looks again once every night until there is a complete one, even i
 else is changed. The notice goes as soon as it works again. The
 gateway card shows the last look with its result and when the next one is due.
 
+The sensors *Backup state* and *Last backup* of the gateway tell automations how it went,
+see [Sensors for automations](system-check.md#sensors-for-automations).
+
 **Tidying up.** The last 10 automatic backups stay, and the latest one of each month back
 to six months ago. Both numbers are adjustable, and the page names what would be deleted
 before you save them. Old ones are deleted only after a new backup was stored

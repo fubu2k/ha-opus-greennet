@@ -324,6 +324,7 @@ class DeviationWarning:
             if not enabled:
                 persistent_notification.async_dismiss(self._hass, NOTIFICATION)
             await self._store.async_save(data)
+        self._manager.async_state_changed()
 
     async def _async_states(self) -> dict[str, Fingerprint]:
         """Read the present states, but not while the page is writing."""
@@ -683,6 +684,7 @@ class DeviationWarning:
         known["told"] = sorted(d["mark"] for d in _deviations(known).values())
         persistent_notification.async_dismiss(self._hass, NOTIFICATION)
         await self._store.async_save(data)
+        self._manager.async_state_changed()
 
     async def async_tell(self) -> None:
         """Send one notification if the deviations are not the same as in the last."""
