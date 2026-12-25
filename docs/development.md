@@ -21,8 +21,12 @@ custom_components/opus_greennet/
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers
 ├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
-├── config_backup/        # Backup page in the sidebar (see docs/backup-page.md)
+├── bridge_page/          # The page in the sidebar and its tabs; a new tab adds itself with async_add_tab
+│                         # A tab with nav=False has an address but no entry in the row of tabs
+├── config_backup/        # Backup tab (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of the panel's JS file
+├── system_check/         # System check tab (see docs/system-check.md)
+│                         # checks.py rates the devices, the texts are at the top of the page's JS file
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)

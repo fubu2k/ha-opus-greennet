@@ -1,8 +1,9 @@
 # Backup page
 
-Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
-saves what the gateway keeps about your devices, which no Home Assistant backup
-contains. The page only reads: nothing on it writes to the gateway.
+Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. Its
+tab **Backup** saves what the gateway keeps about your devices, which no Home Assistant backup
+contains. The tab only reads: nothing on it writes to the gateway. The other tab
+is the [system check](system-check.md).
 
 The entry is there as long as a gateway is set up, whether or not **write access
 to device settings** is enabled. The page and its commands always need an

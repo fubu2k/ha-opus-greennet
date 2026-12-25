@@ -10,6 +10,9 @@
 
 ## Find the failing link
 
+If a single device is affected, open the [system check](system-check.md) first:
+it names weak reception, silent actuators and missing links.
+
 Three independent links are involved. Find out which one fails before changing
 the configuration:
 

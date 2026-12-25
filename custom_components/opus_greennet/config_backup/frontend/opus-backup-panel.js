@@ -7,7 +7,9 @@
 
 const PREFIX = "opus_greennet/config_backup";
 const VIEW_URL = "/api/opus_greennet/config_backup";
-const PAGE_URL = "/opus-backup";
+// The page, and this tab on it.
+const BRIDGE_URL = "/opus-backup";
+const PAGE_URL = `${BRIDGE_URL}/backup`;
 const TITLE = "Opus GreenNet Bridge";
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
@@ -399,6 +401,8 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.narrow = this._narrow;
     this._back = this._iconButton("mdi:arrow-left", t("Back"), () => this._go());
     this._heading = el("div", { className: "title" }, TITLE);
+    // The frame of the page puts its tabs here.
+    this._tabs = el("slot", { name: "tabs" });
     this._main = el("main");
     this._dialog = el("dialog");
     // Nothing typed into a dialog outlives it.
@@ -417,6 +421,7 @@ class OpusBackupPanel extends HTMLElement {
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, this._back, this._heading,
         this._iconButton("mdi:help-circle-outline", t("Help"), () => this._help())),
+      this._tabs,
       this._main,
       this._dialog,
       this._file,
@@ -807,6 +812,7 @@ class OpusBackupPanel extends HTMLElement {
     const backup = this._info && this._selected ? this._backup : null;
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
+    this._tabs.hidden = Boolean(this._selected);
     this._heading.textContent = backup ? t("Gateway backup") : TITLE;
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {

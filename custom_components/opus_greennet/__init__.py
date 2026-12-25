@@ -46,6 +46,7 @@ from .api import (
     OpusGatewayClient,
     OpusPermissionError,
 )
+from .bridge_page import async_setup_bridge_page
 from .config_backup import async_setup_backup_page
 from .config_flow import entry_title, former_entry_title
 from .const import (
@@ -86,6 +87,7 @@ from .entity import (
 from .find_actuator import ActuatorFinder
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
+from .system_check import async_setup_system_check
 from .travel_time import async_store_travel_times, local_travel_times
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
@@ -180,9 +182,19 @@ type OpusGreenNetConfigEntry = ConfigEntry[OpusGreenNetRuntimeData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up integration-wide service actions and the backup page."""
+    """Set up integration-wide service actions and the page in the sidebar."""
     _register_services(hass)
-    await async_setup_backup_page(hass)
+    # The tabs appear in this order.
+    for set_up in (
+        async_setup_backup_page,
+        async_setup_system_check,
+        async_setup_bridge_page,
+    ):
+        try:
+            await set_up(hass)
+        except Exception:
+            # The gateways matter more than the page.
+            _LOGGER.exception("A part of the page in the sidebar could not be set up")
     return True
 
 

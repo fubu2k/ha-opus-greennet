@@ -16,9 +16,9 @@ from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
+from custom_components.opus_greennet.bridge_page import PANEL_URL_PATH
 from custom_components.opus_greennet.config_backup import (
     DATA_MANAGER,
-    PANEL_URL_PATH,
     async_setup_backup_page,
     gateway_engine,
     store,
