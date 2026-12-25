@@ -46,6 +46,7 @@ const TEXTS = {
       empty: ["{name} sent an empty device list", "If it was just restarted, check again in a few minutes."],
       setup: ["A new device is not set up completely", "Some steps were skipped and can be done now."],
       copy: ["Settings have not reached every device", "Some devices did not answer when the settings were copied."],
+      restore: ["Not everything has been brought back yet", "Some values have not reached their device when a backup was written back."],
       changed_one: ["“{name}” was changed unexpectedly", "Confirm the change if you wanted it."],
       changed: ["{number} devices were changed unexpectedly", "Confirm the changes if you wanted them."],
       problem: ["“{name}” has a problem", "{room}"],
@@ -95,6 +96,7 @@ const TEXTS = {
       empty: ["{name} hat eine leere Geräteliste geschickt", "Wurde es gerade neu gestartet, prüfe in ein paar Minuten noch einmal."],
       setup: ["Ein neues Gerät ist noch nicht fertig eingerichtet", "Einige Schritte wurden übersprungen und lassen sich jetzt nachholen."],
       copy: ["Einstellungen sind noch nicht bei jedem Gerät angekommen", "Beim Übertragen haben einige Geräte nicht geantwortet."],
+      restore: ["Es ist noch nicht alles zurückgespielt", "Beim Zurückspielen einer Sicherung sind Werte nicht bei jedem Gerät angekommen."],
       changed_one: ["„{name}“ wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
       changed: ["{number} Geräte wurden unerwartet geändert", "Bestätige die Änderungen, wenn du sie wolltest."],
       problem: ["„{name}“ hat ein Problem", "{room}"],
@@ -378,6 +380,11 @@ class OpusStartPanel extends HTMLElement {
     }
     if (Object.keys(info.copies || {}).length) {
       add("warn", "mdi:content-copy", texts.wait.copy, {}, texts.go_on, this._url("backup", "/copy"));
+    }
+    // The newest one; its page leads on, and the list marks the others.
+    const unfinished = (info.backups || []).find((backup) => info.open?.[backup.id]);
+    if (unfinished) {
+      add("warn", "mdi:backup-restore", texts.wait.restore, {}, texts.go_on, this._url("backup", `/${unfinished.id}`));
     }
     const changed = info.deviations?.found || [];
     if (changed.length === 1) {
