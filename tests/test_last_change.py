@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -247,10 +247,33 @@ def test_a_button_that_stops_a_blind_counts(blind: Actuator) -> None:
 
 def test_a_blind_that_did_not_move_forgets_the_cause(blind: Actuator) -> None:
     blind.press(1000.0, "released")
-    blind.report(1000.5, _state("unknown", "position"))
     blind.report(1001.0, _state(0, "position"))
+    assert blind.source() is None
     blind.report(1100.0, _state(50, "position"))
     assert blind.source() is WALL
+
+
+def test_a_blind_that_ends_where_it_started_was_moved(blind: Actuator) -> None:
+    """Seen at the gateway: four commands within five seconds, back to open."""
+    for now, position in ((1000.0, 5), (1001.0, 27), (1003.4, 25), (1004.4, 0)):
+        blind.command(now, _state(position, "position"), OTHER)
+        blind.report(now + 0.4, _state("unknown", "position"))
+    blind.report(1013.7, _state("unknown", "position"))
+    assert blind.source() is None
+    blind.report(1014.8, _state(0, "position"))
+    assert blind.tracker.changes[DEVICE, 0] == LastChange(OTHER, NOW)
+
+    # The end reported once more is no second change.
+    later = NOW + timedelta(seconds=1)
+    blind.tracker.reported(DEVICE, _state(0, "position"), 1015.8, later)
+    assert blind.tracker.changes[DEVICE, 0].at == NOW
+
+
+def test_a_run_that_was_never_finished_moves_nothing_later(blind: Actuator) -> None:
+    blind.command(1000.0, _state(50, "position"))
+    blind.report(1000.5, _state("unknown", "position"))
+    blind.report(2000.0, _state(0, "position"))
+    assert blind.source() is None
 
 
 def test_a_run_from_before_the_connection_is_unknown(blind: Actuator) -> None:
@@ -347,6 +370,20 @@ async def test_sensor_follows_the_stream(
     await gateway.push(telegram(DEVICE, [{"key": "buttonA0", "value": "pressed"}]))
     await gateway.push(telegram(DEVICE, _state("on")))
     await wait_until(lambda: hass.states.get(sensor).state == "device_button")
+
+
+async def test_sensor_shows_a_run_that_ends_where_it_started(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [device_object(DEVICE, "D2-05-02", states=_state(0, "position"))]
+    await setup_bridge(hass, gateway)
+    sensor = await wait_for_entity(hass, "sensor", f"{EURID}_{DEVICE}_last_changed_by")
+    await gateway.push(telegram(DEVICE, _state(5, "position"), direction="to"))
+    await gateway.push(telegram(DEVICE, _state("unknown", "position")))
+    await gateway.push(telegram(DEVICE, _state(0, "position"), direction="to"))
+    await gateway.push(telegram(DEVICE, _state("unknown", "position")))
+    await gateway.push(telegram(DEVICE, _state(0, "position")))
+    await wait_until(lambda: hass.states.get(sensor).state == "other_controller")
 
 
 @pytest.mark.parametrize(
