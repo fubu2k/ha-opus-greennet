@@ -297,7 +297,9 @@ async def test_a_silent_target_stays_open_and_is_written_later(
     assert [len(d["changes"]) for d in result["devices"]] == [0, 1]
     assert await _waiting(jobs, entry) == {FIRST: {"timer": 600.0}}
     (shown,) = (await jobs.async_info())["copies"][entry.entry_id]
-    assert shown["name"].startswith("Eins (") and shown["settings"] == ["Timer: 600.0"]
+    assert shown["name"].startswith("Eins (") and shown["settings"] == [
+        "Timer: 600.0 s"
+    ]
 
     # The template may be changed by then: the chosen values count.
     del gateway.status[_configuration(FIRST)]
@@ -471,16 +473,16 @@ async def test_what_a_check_refuses(gateway: FakeGateway, setup: Setup) -> None:
     for settings, targets, text in (
         (["timer"], [], "at least one device"),
         ([], [FIRST], "at least one setting"),
-        (["remanCode"], [FIRST], "not one of the template"),
-        (["timer"], [FIRST, SOURCE.lower()], "cannot be a target"),
+        (["remanCode"], [FIRST], "does not exist any more"),
+        (["timer"], [FIRST, SOURCE.lower()], "come from this device itself"),
     ):
         with pytest.raises(JobError, match=text):
             jobs.async_copy_check(read_id, settings, targets)
-    with pytest.raises(JobError, match="read the template again"):
+    with pytest.raises(JobError, match="read the settings again"):
         jobs.async_copy_check("other", ["timer"], [FIRST])
     with (
         patch.object(manager_module, "CHECK_SECONDS", -1),
-        pytest.raises(JobError, match="read the template again"),
+        pytest.raises(JobError, match="read the settings again"),
     ):
         jobs.async_copy_check(read_id, ["timer"], [FIRST])
 
@@ -547,7 +549,7 @@ async def test_a_damaged_list_or_a_deleted_gateway(
     }
     await copies.async_add(entry.entry_id, {FIRST: other})
     assert await copies.async_get("gone") == {}
-    assert await copies.async_get(entry.entry_id) == {FIRST: other}
+    assert await copies.async_get(entry.entry_id) == {FIRST: {**other, "units": {}}}
     with patch.object(Store, "async_load", side_effect=HomeAssistantError("x")):
         assert await settings_copy.OpenCopies(hass).async_shown() == {}
 
@@ -586,7 +588,7 @@ async def test_the_commands_of_the_page(
     gateway.status[_configuration(FIRST)] = 504
     async with (await login(admin)).connect() as call:
         assert len((await call("copy_devices", **fields))["result"]) == 6
-        read = await call("copy_read", **fields, template=SOURCE)
+        read = await call("copy_read", **fields, source=SOURCE)
         await _result(manager)
         chosen = {"settings": ["timer"], "targets": [FIRST]}
         check = await call("copy_check", read_id=read["result"], **chosen)
@@ -602,7 +604,7 @@ async def test_the_commands_of_the_page(
     async with (await login(user)).connect() as call:
         for name, message in {
             "copy_devices": fields,
-            "copy_read": {**fields, "template": SOURCE},
+            "copy_read": {**fields, "source": SOURCE},
             "copy_check": {"read_id": "x", **chosen},
             "copy_check_open": chosen_open,
             "copy_forget": chosen_open,

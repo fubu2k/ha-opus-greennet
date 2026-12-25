@@ -66,6 +66,7 @@ from .errors import (
 )
 from .fingerprint import Fingerprint
 from .gateway_history import created_at
+from .gateway_restore import accepts, same_value
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
 from .saved_device import (
@@ -74,12 +75,14 @@ from .saved_device import (
     async_present_devices,
     device_labels,
     links_of,
+    parameter_name,
     parameter_units,
     parameter_values,
     restore_label,
     restore_title,
     saved_devices,
     saved_values,
+    setting_text,
     source_eurid,
     unknown_receivers,
 )
@@ -87,11 +90,17 @@ from .settings_copy import (
     CopyDevice,
     OpenCopies,
     OpenCopy,
-    Template,
+    Source,
     copy_devices,
     copyable,
     shown_settings,
     wanted_device,
+)
+from .settings_templates import (
+    TemplateError,
+    async_setting_templates,
+    choices,
+    new_template,
 )
 from .store import (
     AUTOMATIC,
@@ -132,6 +141,8 @@ STORING_JOBS = (
     "gateway_restore",
     "copy_restore",
 )
+# How many devices of a type are asked what the type accepts, each by radio.
+CATALOG_TRIES = 2
 RADIO_PATHS: dict[str, Callable[..., Awaitable[Any]]] = {
     "calendar": OpusGreenNetCoordinator.async_get_device_calendar,
     "configuration": OpusGreenNetCoordinator.async_get_device_configuration,
@@ -448,8 +459,11 @@ class BackupManager:
         self.store = BackupStore(Path(hass.config.path(FOLDER)))
         self.open_parts = OpenParts(hass)
         self.open_copies = OpenCopies(hass)
-        # The settings that were read last, to be copied.
-        self._template: Template | None = None
+        self.templates = async_setting_templates(hass)
+        # What a type of device accepts, as one of them said it last, and when.
+        self._catalogs: dict[str, tuple[float, dict[str, Any]]] = {}
+        # The settings that were read last, to be copied or kept as a template.
+        self._source: Source | None = None
         self.keys = KeyStore(hass)
         self.automatic = AutomaticBackup(self)
         self.deviations = DeviationWarning(self)
@@ -531,6 +545,8 @@ class BackupManager:
             "copies": _masked(
                 await self.open_copies.async_shown(), self._gateway_mask()
             ),
+            # None if the file cannot be read.
+            "templates": await self.templates.async_shown(),
             "folder": str(self.store.folder),
             "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
@@ -1570,40 +1586,40 @@ class BackupManager:
         return sendable(_masked(shown, self._mask(coordinator, None)))
 
     @callback
-    def async_copy_read(self, entry_id: str, template: str) -> str:
-        """Read the settings of the actuator that serves as a template."""
+    def async_copy_read(self, entry_id: str, source: str) -> str:
+        """Read the settings of the actuator they are to be taken from."""
         coordinator = self._coordinator(entry_id)
 
         async def work(say: Say) -> JobResult:
-            self._template = None
+            self._source = None
             mask = self._mask(coordinator, None)
             present, found = await self._async_copy_devices(coordinator, entry_id)
-            if (device := found.get(template.upper())) is None:
+            if (device := found.get(source.upper())) is None:
                 raise JobError(tr("The gateway does not know the device any more."))
             say(device.label)
-            raw_id = str(present[template.upper()]["deviceId"])
+            raw_id = str(present[source.upper()]["deviceId"])
             try:
                 answer = await coordinator.async_read_and_show_settings(raw_id)
             except (HomeAssistantError, OpusApiError) as err:
                 text = await async_error_text(self.hass, coordinator, err)
                 raise JobError(tr("Settings cannot be read: {err}", err=text)) from err
-            values = parameter_values(answer)
-            parameters = copyable(values)
+            parameters = copyable(parameter_values(answer))
             if not parameters:
                 raise JobError(
                     tr("This device has no settings that can be copied to another one.")
                 )
-            settings = shown_settings(parameters, parameter_units(answer))
+            units = parameter_units(answer)
+            settings = shown_settings(parameters, units)
             for setting in settings:
                 say(f"  {setting['name']}: {setting['value']}")
             assert self.job is not None
-            self._template = Template(
-                self.job["id"], entry_id, monotonic(), device, parameters
+            self._source = Source(
+                self.job["id"], entry_id, monotonic(), device, parameters, units
             )
             return _masked(
                 {
                     "entry_id": entry_id,
-                    "template": device.device.device_id,
+                    "source": device.device.device_id,
                     "name": device.label,
                     "settings": settings,
                 },
@@ -1612,38 +1628,244 @@ class BackupManager:
 
         return self._start("copy_read", work)
 
+    def _read_source(
+        self, read_id: str, settings: list[str]
+    ) -> tuple[Source, dict[str, Any]]:
+        """Return what was read, and the chosen settings of it."""
+        source = self._source
+        if (
+            source is None
+            or source.read_id != read_id
+            or monotonic() - source.time > CHECK_SECONDS
+        ):
+            raise JobError(tr("Please read the settings again first."))
+        return source, self._chosen(source.parameters, settings)
+
+    @staticmethod
+    def _chosen(parameters: dict[str, Any], settings: list[str]) -> dict[str, Any]:
+        if not settings:
+            raise JobError(tr("Select at least one setting."))
+        if set(settings) - parameters.keys():
+            raise JobError(tr("A selected setting does not exist any more."))
+        return {key: value for key, value in parameters.items() if key in settings}
+
     @callback
     def async_copy_check(
         self, read_id: str, settings: list[str], targets: list[str]
     ) -> str:
-        """Compare the targets with the chosen settings of the template."""
-        template = self._template
-        if (
-            template is None
-            or template.read_id != read_id
-            or monotonic() - template.time > CHECK_SECONDS
-        ):
-            raise JobError(tr("Please read the template again first."))
+        """Compare the targets with the chosen settings of the source."""
+        source, parameters = self._read_source(read_id, settings)
+        device = source.device
+        if device.device.device_id in {key.upper() for key in targets}:
+            raise JobError(tr("The settings come from this device itself."))
+        return self._start_settings_check(
+            source.entry_id,
+            targets,
+            device.type,
+            device.device.eep,
+            parameters,
+            source.units,
+        )
+
+    @callback
+    def _start_settings_check(
+        self,
+        entry_id: str,
+        targets: list[str],
+        device_type: str,
+        eep: str | None,
+        parameters: dict[str, Any],
+        units: Mapping[str, str],
+    ) -> str:
+        """Compare devices with settings that are the same for all of them."""
         if not targets:
             raise JobError(tr("Select at least one device."))
-        if not settings:
-            raise JobError(tr("Select at least one setting."))
-        if set(settings) - template.parameters.keys():
-            raise JobError(tr("A selected setting is not one of the template."))
-        source = template.device
-        ids = dict.fromkeys(key.upper() for key in targets)
-        if source.device.device_id in ids:
-            raise JobError(tr("The template cannot be a target as well."))
-        parameters = {
-            key: value for key, value in template.parameters.items() if key in settings
-        }
         copy: OpenCopy = {
             "label": "",
-            "type": source.type,
-            "eep": source.device.eep,
+            "type": device_type,
+            "eep": eep,
             "parameters": parameters,
+            "units": {key: units[key] for key in parameters if key in units},
         }
-        return self._start_copy_check(template.entry_id, dict.fromkeys(ids, copy))
+        ids = dict.fromkeys(key.upper() for key in targets)
+        return self._start_copy_check(entry_id, dict.fromkeys(ids, copy))
+
+    # -- templates -------------------------------------------------------------
+
+    async def async_template_save(
+        self, read_id: str, name: str, settings: list[str], replaces: str | None
+    ) -> str:
+        """Keep settings that were read as a template, or replace one with them."""
+        source, parameters = self._read_source(read_id, settings)
+        device = source.device
+        try:
+            if (
+                replaces is not None
+                and (await self.templates.async_get(replaces))["type"] != device.type
+            ):
+                raise JobError(
+                    tr("This template is for another type of device. Nothing is saved.")
+                )
+            template = new_template(
+                name,
+                device.type,
+                device.device.eep,
+                parameters,
+                source.units,
+                replaces,
+            )
+            await self.templates.async_save(template)
+        except TemplateError as err:
+            raise JobError(str(err)) from err
+        return template["id"]
+
+    async def _async_choices(
+        self, device_type: str, keys: Iterable[str]
+    ) -> dict[str, Any] | None:
+        """Ask a device of this type which values it accepts, by radio.
+
+        None if there is no such device now, or if none answers. The answer is
+        the same for every device of a type, so it is kept for a while: opening
+        a template and saving it ask once, and saving does not depend on the
+        device answering a second time.
+        """
+        known = self._catalogs.get(device_type)
+        if known is not None and monotonic() - known[0] <= CHECK_SECONDS:
+            return choices(known[1], keys)
+        # A job reads or writes by radio itself; this can wait.
+        self.raise_if_busy()
+        tries = 0
+        for gateway in self.gateways():
+            if not gateway["loaded"]:
+                continue
+            coordinator = self._coordinator(gateway["entry_id"])
+            try:
+                present, found = await self._async_copy_devices(
+                    coordinator, gateway["entry_id"]
+                )
+            except gateway_engine.GatewayError:
+                continue
+            for key, device in found.items():
+                if device.type != device_type:
+                    continue
+                if tries == CATALOG_TRIES:
+                    return None
+                tries += 1
+                try:
+                    document = await coordinator.async_get_device_parameters(
+                        str(present[key]["deviceId"])
+                    )
+                except HomeAssistantError, OpusApiError:
+                    _LOGGER.debug("A device did not tell the values it accepts")
+                    continue
+                self._catalogs[device_type] = (monotonic(), document)
+                return choices(document, keys)
+        return None
+
+    async def async_template_open(self, template_id: str) -> dict[str, Any]:
+        """Return a template to be changed, with the values a device accepts."""
+        try:
+            template = await self.templates.async_get(template_id)
+        except TemplateError as err:
+            raise JobError(str(err)) from err
+        parameters = template["parameters"]
+        found = await self._async_choices(template["type"], parameters)
+        return {
+            "id": template_id,
+            "name": template["name"],
+            "known": found is not None,
+            "settings": [
+                {
+                    **shown,
+                    "raw": parameters[shown["key"]],
+                    "unit": template.get("units", {}).get(shown["key"]),
+                    "range": (choice := (found or {}).get(shown["key"], {})).get(
+                        "range"
+                    ),
+                    "values": [
+                        {"value": value, "text": setting_text(shown["key"], value)}
+                        for value in choice.get("values", [])
+                    ],
+                }
+                for shown in shown_settings(parameters, template.get("units", {}))
+            ],
+        }
+
+    async def async_template_change(
+        self, template_id: str, name: str, parameters: dict[str, Any]
+    ) -> None:
+        """Give a template another name, other values or fewer settings."""
+        try:
+            before = await self.templates.async_get(template_id)
+            old = before["parameters"]
+            # In the order of before, whatever the order of the message.
+            self._chosen(old, list(parameters))
+            values = {key: parameters[key] for key in old if key in parameters}
+            changed = {k: v for k, v in values.items() if not same_value(v, old[k])}
+            # A number keeps its form, such as 600.0 for 600: the page sends 900
+            # where the device said 900.0.
+            changed = {
+                k: float(v) if isinstance(old[k], float) and type(v) is int else v
+                for k, v in changed.items()
+            }
+            values = {k: changed.get(k, old[k]) for k in values}
+            if changed:
+                found = await self._async_choices(before["type"], changed)
+                if found is None:
+                    raise JobError(
+                        tr(
+                            "No device of this type answers right now, so new values "
+                            "cannot be checked. Nothing is saved."
+                        )
+                    )
+                for key, value in changed.items():
+                    choice = found.get(key, {})
+                    listed = [{"value": v} for v in choice.get("values", [])]
+                    if not accepts(value, [*listed, {"range": choice.get("range")}])[0]:
+                        raise JobError(
+                            tr(
+                                "{name} = {value}: devices of this type do not accept "
+                                "this. Nothing is saved.",
+                                name=parameter_name(key),
+                                value=setting_text(key, value, before.get("units")),
+                            )
+                        )
+            await self.templates.async_save(
+                new_template(
+                    name,
+                    before["type"],
+                    before["eep"],
+                    values,
+                    before.get("units", {}),
+                    template_id,
+                )
+            )
+        except TemplateError as err:
+            raise JobError(str(err)) from err
+
+    async def async_template_delete(self, template_id: str) -> None:
+        """Delete a template; devices keep what they got from it."""
+        try:
+            await self.templates.async_delete(template_id)
+        except TemplateError as err:
+            raise JobError(str(err)) from err
+
+    async def async_template_check(
+        self, entry_id: str, template_id: str, settings: list[str], targets: list[str]
+    ) -> str:
+        """Compare the targets with the chosen settings of a template."""
+        try:
+            template = await self.templates.async_get(template_id)
+        except TemplateError as err:
+            raise JobError(str(err)) from err
+        return self._start_settings_check(
+            entry_id,
+            targets,
+            template["type"],
+            template["eep"],
+            self._chosen(template["parameters"], settings),
+            template.get("units", {}),
+        )
 
     async def async_copy_check_open(self, entry_id: str, devices: list[str]) -> str:
         """Compare devices again that have not confirmed all copied settings."""
@@ -1707,6 +1929,7 @@ class BackupManager:
                 plan = await gateway_restore.async_plan(
                     coordinator, device, now, label=label
                 )
+                plan.title, plan.place = target.title, target.place
                 planned.append((device, plan))
                 await self.open_copies.async_done(
                     entry_id, key, _confirmed(copy["parameters"], plan, written=False)
@@ -2125,6 +2348,7 @@ def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
             for kind, title in kinds.items()
         },
         "Blueprints": names("blueprints", "path"),
+        tr("Templates for settings"): names("setting_templates", "name"),
         "Dashboards": [
             d.get("title") or d.get("url_path") or tr("Overview")
             for d in backup.get("dashboards") or []

@@ -444,7 +444,7 @@ def side_effects(now: DevicePlan, after: DevicePlan) -> list[str]:
         )
         for key, (name, old) in now.present.items()
         if key not in now.changes
-        and not _same(new := after.present.get(key, (name, old))[1], old)
+        and not same_value(new := after.present.get(key, (name, old))[1], old)
     ]
 
 
@@ -452,13 +452,14 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _same(one: Any, other: Any, step: float = 0.0) -> bool:
+def same_value(one: Any, other: Any, step: float = 0.0) -> bool:
+    """Whether two values are equal, numbers within half a step."""
     if _is_number(one) and _is_number(other):
         return bool(abs(one - other) <= max(step / 2, 1e-6))
     return type(one) is type(other) and bool(one == other)
 
 
-def _allowed(value: Any, choices: list[dict[str, Any]]) -> tuple[bool, float]:
+def accepts(value: Any, choices: list[dict[str, Any]]) -> tuple[bool, float]:
     """Return whether the catalog lists ``value``, and the step of its range."""
     for choice in choices:
         area = as_object(choice.get("range"))
@@ -471,7 +472,7 @@ def _allowed(value: Any, choices: list[dict[str, Any]]) -> tuple[bool, float]:
         ):
             step = area.get("step")
             return True, float(step) if isinstance(step, (int, float)) else 0.0
-        if "value" in choice and _same(choice["value"], value):
+        if "value" in choice and same_value(choice["value"], value):
             return True, 0.0
     return False, 0.0
 
@@ -563,9 +564,11 @@ def _note_undo(plan: DevicePlan, undo: Undo) -> None:
             continue
         step = plan.steps.get(setting, 0.0)
         if key in plan.changes:
-            if not _same(value, undo.parameters.get(setting), step):
+            if not same_value(value, undo.parameters.get(setting), step):
                 drifted.add(key)
-        elif key not in plan.manual and not _same(value, undo.before[setting], step):
+        elif key not in plan.manual and not same_value(
+            value, undo.before[setting], step
+        ):
             plan.manual[key] = tr(
                 "{name} is now {new}, before it was {old}. The page did not write "
                 "this, please check by hand.",
@@ -612,7 +615,7 @@ async def _plan_parameters(
             key: value
             for key, value in saved.parameters.items()
             if key.partition("#")[0] not in READ_ONLY_PARAMETERS
-            and not (key in current and _same(current[key], value))
+            and not (key in current and same_value(current[key], value))
         }
         if not different:
             return
@@ -632,7 +635,7 @@ async def _plan_parameters(
     channels = any("#" in key for key in (*saved.parameters, *current))
     for key, value in different.items():
         name = parameter_name(key)
-        allowed, step = _allowed(value, catalog.get(key, []))
+        allowed, step = accepts(value, catalog.get(key, []))
         plan.steps[key] = step
         if channels:
             plan.manual[f"parameter {key}"] = tr(
@@ -648,7 +651,7 @@ async def _plan_parameters(
                 name=name,
                 value=setting_text(key, value, saved.units),
             )
-        elif not _same(current[key], value, step):
+        elif not same_value(current[key], value, step):
             plan.parameters[key] = value
             before, after = (setting_text(key, v, units) for v in (current[key], value))
             plan.set_value(f"parameter {key}", name, before, after)

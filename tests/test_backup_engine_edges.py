@@ -68,6 +68,8 @@ class _Home:
         self.sent: list[tuple[str, Any]] = []
         self.times: Any = None
         self.times_kept = True
+        self.templates: Any = []
+        self.template_answer: Any = None
 
     async def helper_options(self, entry_id: str) -> dict[str, Any] | None:
         """Return what a helper has stored, if anything is known."""
@@ -90,6 +92,16 @@ class _Home:
         if self.times_kept:
             self.times = times
         return self.times_kept
+
+    async def setting_templates(self) -> list[dict[str, Any]]:
+        """Return the templates for settings; an exception is raised."""
+        found: list[dict[str, Any]] = self._answer(self.templates, None)
+        return [dict(template) for template in found]
+
+    async def save_setting_template(self, template: dict[str, Any]) -> None:
+        """Note a template that is written."""
+        self.sent.append(("template", template))
+        self._answer(self.template_answer, None)
 
     @staticmethod
     def _answer(answer: Any, fields: Any) -> Any:

@@ -46,7 +46,7 @@ class _Browser:
             assert (await ws.receive_json())["type"] == "auth_ok"
             number = 0
 
-            async def call(name: str | None = None, **fields: Any) -> dict[str, Any]:
+            async def call(name: str | None = None, /, **fields: Any) -> dict[str, Any]:
                 """Send a command, or only wait for the next message."""
                 nonlocal number
                 if name is not None:
