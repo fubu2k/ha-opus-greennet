@@ -53,9 +53,9 @@ NOTIFICATION = f"{DOMAIN}_backup_copy"
 RETRY_SECONDS = (300, 1800, 3600)
 # A storage that is off is given up by the system after about half a minute.
 PATIENCE = 120
-# Also without a new backup: the copies can be gone from the storage.
 # So long it can be off without counting as not working: until the third attempt.
 LASTING = timedelta(seconds=sum(RETRY_SECONDS[:-1]))
+# Also without a new backup: the copies can be gone from the storage.
 LOOK_AGAIN = timedelta(hours=24)
 # What is noted of each copy; other notes are from an older version.
 NOTED = {"content", "sha256", "file", "made"}
