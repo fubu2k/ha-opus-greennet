@@ -59,6 +59,7 @@ from .api import (
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
     RECOM_TIMEOUT,
+    REQUEST_TIMEOUT,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
@@ -223,6 +224,8 @@ COVER_ESTIMATE_TIMEOUT_UNKNOWN_TRAVEL = 120.0
 # acknowledgement; within this time an echo with the same content is not
 # mistaken for a command from another controller.
 OWN_COMMAND_ECHO_SECONDS = 2.0
+# Setup waits for the product names, which are for display only.
+PRODUCT_NAMES_TIMEOUT = 3.0
 # Internal reason for a background status check dropped before sending.
 SUPERSEDED = "superseded"
 # Radio requests (and the feedback that confirmed a command) kept for the
@@ -795,6 +798,8 @@ class OpusGreenNetCoordinator:
         # same EEPs share one profile. None marks a profile that could not be
         # read; such devices use the EEP tables.
         self.profiles: dict[tuple[str, ...], DeviceProfile | None] = {}
+        # Names of the gateway's product catalog by product ID, None until read.
+        self._product_names: dict[str, str] | None = None
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
         self.last_changes = ChangeTracker()
@@ -870,6 +875,7 @@ class OpusGreenNetCoordinator:
         # Entities are created after setup returns, so their type and channel
         # count can follow the gateway profiles read here.
         await self._async_load_profiles()
+        await self._async_load_product_names(PRODUCT_NAMES_TIMEOUT)
         # Name resolution can take seconds on a slow network: not part of setup.
         self._create_task(self._async_refresh_gateway_address(), "address lookup")
         _LOGGER.debug(
@@ -1302,6 +1308,7 @@ class OpusGreenNetCoordinator:
         """Run the 30 min reads: gateway information, then the device list."""
         await self._async_refresh_system_info()
         await self._async_refresh_gateway_address()
+        await self._async_retry_product_names()
         await self._async_refresh_device_list()
 
     async def _async_refresh_gateway_address(self) -> None:
@@ -1390,6 +1397,45 @@ class OpusGreenNetCoordinator:
             self.profiles[signature] = profile
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
+
+    async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
+        """Read the names of the products the gateway knows (no radio telegram).
+
+        Without them the devices show their EEP only, as before, until the next
+        periodic refresh. That includes a gateway that refuses just this list: the
+        login itself was accepted before. Returns whether they were read.
+        """
+        try:
+            document = await self.client.async_get("/productIds", timeout=timeout)
+        except OpusApiError as err:
+            _LOGGER.debug(
+                "Could not read the OPUS product names: %s",
+                self.mask_gateway_identifiers(str(err)),
+            )
+            return False
+        self._product_names = protocol.product_names(document)
+        return True
+
+    async def _async_retry_product_names(self) -> None:
+        """Read the names again if that failed, and show them."""
+        if self._product_names is not None or not self.available:
+            return
+        if not await self._async_load_product_names() or self._config_entry_id is None:
+            return
+        registry = dr.async_get(self.hass)
+        for device in self.devices.values():
+            entry = registry.async_get_device_by_identifier(
+                (DOMAIN, f"{self.eag_id}_{device.device_id}"), self._config_entry_id
+            )
+            if entry is not None and (model := self.device_model(device)):
+                registry.async_update_device(entry.id, model=model)
+
+    def device_model(self, device: EnOceanDevice) -> str | None:
+        """Return the product name with the EEP, or what is known of both."""
+        name = (self._product_names or {}).get(device.product_id.upper())
+        if name and device.primary_eep:
+            return f"{name} ({device.primary_eep})"
+        return name or device.primary_eep
 
     async def async_refresh_rooms(self) -> bool | None:
         """Read the rooms of the known devices from the device list (no radio).

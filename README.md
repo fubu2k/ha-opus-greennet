@@ -117,6 +117,9 @@ you need them.
 A **Transmit modes** sensor (also disabled by default, read only) shows the
 gateway's transmit switches per function.
 
+The model of a device is the product name from the gateway's product catalog with
+the EEP behind it, for example *ViACT-1C, 1-Kanal Schaltaktor (D2-01-01)*.
+
 The gateway's device information shows its **serial number** (as reported by
 `/system/info`, not the EURID). Further diagnostic sensors show the
 **firmware version**, **app version** and **API version**. The **EURID**,
