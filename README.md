@@ -78,6 +78,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md). You can keep a note about each actuator there,
   and tick off what stands out but is fine for you.
+- **A message when something is wrong.** Sensors tell how the installation and its backups are doing,
+  and a ready-made blueprint sends a message to your phone; see
+  [Sensors for automations](docs/system-check.md#sensors-for-automations).
 - **Reception over the last days.** The same tab shows how strongly each device was received
   on each day, directly and through a repeater, and suggests where a repeater may be worth it.
   It counts the telegrams that arrive anyway and sends nothing;
@@ -414,7 +417,7 @@ the [backup page](docs/backup-page.md) before you delete anything there.
 ## Documentation
 
 Looking for an automation you can import? Browse the
-[blueprints](docs/examples.md#blueprints) for rockers, window handles and water leak warnings.
+[blueprints](docs/examples.md#blueprints) for rockers, window handles, water leak warnings and a message to your phone when something is wrong.
 
 | Page | Contents |
 |------|----------|

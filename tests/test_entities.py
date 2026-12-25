@@ -537,6 +537,9 @@ async def test_sensor_setup_deduplicates_discovery_entities() -> None:
     assert async_add_entities.call_count == 2
     gateway_entities = async_add_entities.call_args_list[0].args[0]
     assert [entity.unique_id for entity in gateway_entities] == [
+        f"{EAG_ID}_system_state",
+        f"{EAG_ID}_backup_state",
+        f"{EAG_ID}_last_backup",
         f"{EAG_ID}_gateway_uptime",
         f"{EAG_ID}_gateway_eurid",
         f"{EAG_ID}_gateway_firmware_version",

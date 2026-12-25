@@ -59,6 +59,7 @@ from .coordinator import (
 )
 from .enocean_device import EnOceanChannel, EnOceanDevice
 from .entity import OpusGreenNetEntity, migrate_legacy_entity_suffix
+from .health_sensors import health_sensors
 from .last_change import ChangeSource, restored_change, stored_change
 from .number import DEVICE_TIMES, PRESENCE_SETTINGS, DeviceTime
 from .protocol import learn_mode_supported, parse_last_seen
@@ -129,6 +130,7 @@ async def async_setup_entry(
     channel_listeners: dict[str, CALLBACK_TYPE] = {}
     async_add_entities(
         [
+            *health_sensors(hass, entry),
             OpusGreenNetGatewayUptimeSensor(coordinator, eag_id),
             *(
                 OpusGreenNetGatewayInfoSensor(coordinator, eag_id, key)

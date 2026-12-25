@@ -53,6 +53,8 @@ NOTIFICATION = f"{DOMAIN}_backup_copy"
 RETRY_SECONDS = (300, 1800, 3600)
 # A storage that is off is given up by the system after about half a minute.
 PATIENCE = 120
+# So long it can be off without counting as not working: until the third attempt.
+LASTING = timedelta(seconds=sum(RETRY_SECONDS[:-1]))
 # Also without a new backup: the copies can be gone from the storage.
 LOOK_AGAIN = timedelta(hours=24)
 # What is noted of each copy; other notes are from an older version.
@@ -82,6 +84,9 @@ class StorageCopies:
         self._task: asyncio.Task[None] | None = None
         self._thread: asyncio.Future[Any] | None = None
         self._failures = 0
+        # Since when no attempt worked, and whether that is so for long.
+        self._failed_since: datetime | None = None
+        self._lasting = False
         self._told: str | None = None
         self._stop_retry: CALLBACK_TYPE | None = None
         self._stop_looking: CALLBACK_TYPE | None = None
@@ -145,6 +150,21 @@ class StorageCopies:
     def _copies(self, name: str) -> dict[str, dict[str, Any]]:
         copies: dict[str, dict[str, Any]] = self._data["copies"].setdefault(name, {})
         return copies
+
+    @property
+    def failing(self) -> bool | None:
+        """Return whether copying does not work, and not only for a moment.
+
+        None if that is not known yet: the storage may only be off for a moment.
+        """
+        if self._unreadable:
+            return True
+        if self._chosen is None:
+            return False
+        if self._lasting or not storage.supported(self._hass):
+            return True
+        # The first attempt after a start is still to come.
+        return None if self._failures or self._starting else False
 
     async def async_info(self) -> dict[str, Any]:
         """Return what the page shows; this never waits for the storage."""
@@ -352,7 +372,10 @@ class StorageCopies:
         self.async_stop()
         self._error = self._told = None
         self._failures = 0
+        self._failed_since = None
+        self._lasting = False
         persistent_notification.async_dismiss(self._hass, NOTIFICATION)
+        self._manager.async_state_changed()
 
     @callback
     def _async_failed(self, error: str) -> None:
@@ -363,6 +386,10 @@ class StorageCopies:
         self._error = error
         delay = RETRY_SECONDS[min(self._failures, len(RETRY_SECONDS) - 1)]
         self._failures += 1
+        # Not the number of attempts: each new backup makes one at once.
+        now = dt_util.utcnow()
+        self._failed_since = self._failed_since or now
+        self._lasting = now - self._failed_since >= LASTING
         # Once per reason: one that was read and closed must not come back every hour.
         if not self._starting and error != self._told:
             self._told = error
@@ -386,6 +413,7 @@ class StorageCopies:
             self.async_soon()
 
         self._stop_retry = async_call_later(self._hass, delay, again)
+        self._manager.async_state_changed()
 
     async def _async_sync(self, name: str) -> str | None:
         """Copy what is missing and tidy up; return what did not work."""
