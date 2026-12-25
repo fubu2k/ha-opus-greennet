@@ -1,0 +1,501 @@
+/**
+ * Start tab of the page of the Opus GreenNet integration: how things are, what
+ * waits for the user and what they can do. It only reads and leads to the
+ * other tabs.
+ *
+ * Plain custom element without build step or external code. Everything that
+ * comes from Home Assistant or the gateway is set as text, never as HTML.
+ */
+
+const INFO = "opus_greennet/config_backup/info";
+const CHECK = "opus_greennet/system_check";
+const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
+const TITLE = "Opus GreenNet Bridge";
+const RETRIES = 40;
+const RETRY_MS = 3000;
+// How many devices are named one by one before the rest is counted.
+const NAMED = 3;
+
+const TEXTS = {
+  en: {
+    loading: "Loading …",
+    failed: "This page could not be loaded. Please try again.",
+    again: "Try again",
+    all_good: "Everything is all right",
+    one_waits: "One thing waits for you.",
+    waits: "{number} things wait for you.",
+    almost: "Almost everything is all right",
+    nothing_waits: "Nothing waits for you.",
+    checking: "Still checking", checking_text: "Home Assistant is still connecting to the gateway.",
+    not_all: "Not everything could be checked", not_all_text: "The state of the backups could not be read.",
+    connected: "Connected", not_connected: "Not connected", starting: "Connecting …",
+    no_gateway: "No gateway", add_gateway: "Add gateway",
+    devices: "{number} devices", one_device: "1 device", no_devices: "No devices yet", unread: "Devices not read",
+    stand_out: "{number} stand out", one_stands_out: "1 stands out", none_stand_out: "Nothing stands out",
+    backed_up: "Backed up", not_backed_up: "Not backed up yet", partly: "Only partly backed up",
+    last: "Last {when}", automatic: "automatic backup is on",
+    only_ha: "The gateway is missing", only_gateway: "Home Assistant is missing",
+    waiting: "This waits for you",
+    tasks: "What would you like to do?",
+    go_on: "Go on", look: "Look", open: "Open",
+    wait: {
+      unavailable: ["{name} does not answer", "Check its power and network."],
+      login: ["Home Assistant cannot sign in to {name}", "Sign in again under Settings > Devices & services."],
+      setup_failed: ["{name} could not be set up", "Settings > Devices & services says why."],
+      failed: ["The check of {name} did not work", "The Home Assistant log says why."],
+      empty: ["{name} sent an empty device list", "If it was just restarted, check again in a few minutes."],
+      setup: ["A new device is not set up completely", "Some steps were skipped and can be done now."],
+      copy: ["Settings have not reached every device", "Some devices did not answer when the settings were copied."],
+      changed_one: ["“{name}” was changed unexpectedly", "Confirm the change if you wanted it."],
+      changed: ["{number} devices were changed unexpectedly", "Confirm the changes if you wanted them."],
+      problem: ["“{name}” has a problem", "{room}"],
+      attention: ["“{name}” is worth a look", "{room}"],
+      more: ["{number} more devices stand out", "The list of devices shows them all."],
+      no_backup: ["Nothing is backed up yet", "A backup brings back names, settings and links after a failure."],
+      no_ha_backup: ["Home Assistant is not backed up yet", "Names, areas and automations of your OPUS devices."],
+      no_gateway_backup: ["The gateway is not backed up yet", "Settings and wall switches of every device."],
+    },
+    task: {
+      setup: ["Set up a new device", "Step by step, with learning in"],
+      replace: ["Replace a broken device", "The new one takes over everything from the old one"],
+      copy: ["Copy settings", "From one device to others of the same type"],
+      blinds: ["Calibrate a blind", "So that its position is right"],
+      reception: ["Look at the reception", "Signal strength of all devices at a glance"],
+      find: ["Find a device", "Switches it briefly, so you see which one it is"],
+      links: ["Who controls what?", "Wall switches and the devices they control"],
+      backup: ["Back up now", "Home Assistant and the gateway"],
+    },
+  },
+  de: {
+    loading: "Lädt …",
+    failed: "Diese Seite ließ sich nicht laden. Bitte versuche es noch einmal.",
+    again: "Noch einmal versuchen",
+    all_good: "Alles in Ordnung",
+    one_waits: "Eine Sache wartet auf dich.",
+    waits: "{number} Dinge warten auf dich.",
+    almost: "Fast alles in Ordnung",
+    nothing_waits: "Nichts wartet auf dich.",
+    checking: "Wird noch geprüft", checking_text: "Home Assistant verbindet sich noch mit dem Gateway.",
+    not_all: "Nicht alles ließ sich prüfen", not_all_text: "Der Stand der Sicherungen ließ sich nicht lesen.",
+    connected: "Verbunden", not_connected: "Nicht verbunden", starting: "Verbindet …",
+    no_gateway: "Kein Gateway", add_gateway: "Gateway hinzufügen",
+    devices: "{number} Geräte", one_device: "1 Gerät", no_devices: "Noch keine Geräte", unread: "Geräte nicht gelesen",
+    stand_out: "{number} auffällig", one_stands_out: "1 auffällig", none_stand_out: "Nichts fällt auf",
+    backed_up: "Gesichert", not_backed_up: "Noch nicht gesichert", partly: "Nur zum Teil gesichert",
+    last: "Zuletzt {when}", automatic: "automatische Sicherung ist an",
+    only_ha: "Das Gateway fehlt noch", only_gateway: "Home Assistant fehlt noch",
+    waiting: "Das wartet auf dich",
+    tasks: "Was möchtest du tun?",
+    go_on: "Weitermachen", look: "Ansehen", open: "Öffnen",
+    wait: {
+      unavailable: ["{name} antwortet nicht", "Prüfe Strom und Netzwerk."],
+      login: ["Home Assistant kann sich an {name} nicht anmelden", "Melde dich unter Einstellungen > Geräte & Dienste neu an."],
+      setup_failed: ["{name} ließ sich nicht einrichten", "Unter Einstellungen > Geräte & Dienste steht, warum."],
+      failed: ["Die Prüfung von {name} hat nicht geklappt", "Im Protokoll von Home Assistant steht, warum."],
+      empty: ["{name} hat eine leere Geräteliste geschickt", "Wurde es gerade neu gestartet, prüfe in ein paar Minuten noch einmal."],
+      setup: ["Ein neues Gerät ist noch nicht fertig eingerichtet", "Einige Schritte wurden übersprungen und lassen sich jetzt nachholen."],
+      copy: ["Einstellungen sind noch nicht bei jedem Gerät angekommen", "Beim Übertragen haben einige Geräte nicht geantwortet."],
+      changed_one: ["„{name}“ wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
+      changed: ["{number} Geräte wurden unerwartet geändert", "Bestätige die Änderungen, wenn du sie wolltest."],
+      problem: ["„{name}“ hat ein Problem", "{room}"],
+      attention: ["„{name}“ ist einen Blick wert", "{room}"],
+      more: ["{number} weitere Geräte fallen auf", "Die Geräteliste zeigt alle."],
+      no_backup: ["Es ist noch nichts gesichert", "Eine Sicherung bringt nach einem Ausfall Namen, Einstellungen und Verknüpfungen zurück."],
+      no_ha_backup: ["Home Assistant ist noch nicht gesichert", "Namen, Bereiche und Automationen deiner OPUS-Geräte."],
+      no_gateway_backup: ["Das Gateway ist noch nicht gesichert", "Einstellungen und Taster jedes Geräts."],
+    },
+    task: {
+      setup: ["Neues Gerät einrichten", "Schritt für Schritt, mit Anlernen"],
+      replace: ["Defektes Gerät austauschen", "Der Ersatz übernimmt alles vom alten"],
+      copy: ["Einstellungen übertragen", "Von einem Gerät auf andere vom gleichen Typ"],
+      blinds: ["Jalousie einmessen", "Damit die Position stimmt"],
+      reception: ["Empfang ansehen", "Funkstärke aller Geräte auf einen Blick"],
+      find: ["Gerät finden", "Schaltet es kurz, damit du siehst, welches es ist"],
+      links: ["Wer schaltet was?", "Taster und die Geräte, die sie schalten"],
+      backup: ["Jetzt sichern", "Home Assistant und das Gateway"],
+    },
+  },
+};
+
+const STYLE = `
+  :host { display: block; min-height: 100%; background: var(--primary-background-color);
+    color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
+    --tint: color-mix(in srgb, var(--primary-color) 12%, transparent);
+    --good: var(--success-color, #43a047); --warn: var(--warning-color, #ffa600);
+    --bad: var(--error-color, #db4437); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
+    height: var(--header-height, 56px); padding: 0 12px; font-size: 20px;
+    background: var(--app-header-background-color, var(--primary-color));
+    color: var(--app-header-text-color, #fff); }
+  .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
+    grid-template-columns: minmax(0, 1fr); }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h2 { font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
+    color: var(--secondary-text-color); margin: 8px 4px -8px; }
+  p { line-height: 1.5; overflow-wrap: anywhere; }
+  .muted { color: var(--secondary-text-color); font-size: 14px; line-height: 1.45; }
+  .tight { display: grid; gap: 2px; min-width: 0; flex: 1; }
+  .head { display: flex; gap: 16px; align-items: center; min-width: 0; }
+  .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
+    border-radius: 20px; padding: 18px 20px; min-width: 0; }
+  .badge { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px;
+    background: var(--tint); color: var(--primary-color); --mdc-icon-size: 26px; }
+  .badge.good { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .badge.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .badge.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .badge.small { width: 40px; height: 40px; border-radius: 12px; --mdc-icon-size: 22px; }
+  .three { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+  .two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+  a.card { display: flex; gap: 16px; align-items: center; color: inherit; text-decoration: none; }
+  a.card:hover { border-color: var(--primary-color); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .name { font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
+  .task .name { font-size: 17px; }
+  .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); }
+  .list { padding: 6px 20px; }
+  .item { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 12px 0;
+    border-top: 1px solid var(--divider-color); }
+  .item:first-child { border-top: 0; }
+  .item .tight { flex: 1 1 220px; }
+  .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+    padding: 0 20px; border-radius: 22px; border: 0; background: var(--tint); color: var(--primary-text-color);
+    font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; }
+  .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  @media (max-width: 600px) {
+    main { padding: 16px 12px 40px; gap: 14px; }
+    .three, .two { gap: 10px; }
+    .card { padding: 14px 16px; border-radius: 18px; }
+    .list { padding: 4px 16px; }
+  }
+`;
+
+/** Create an element; children are nodes or plain text. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
+const badge = (name, tone = "", small = false) =>
+  el("div", { className: `badge ${tone}${small ? " small" : ""}` }, icon(name));
+
+class OpusStartPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._info = null;
+    this._gateways = null;
+    this._failed = false;
+    // The latest reading; the answer to an older one has no say any more.
+    this._latest = 0;
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (this._menu) this._menu.hass = hass;
+    const language = hass.locale?.language || hass.language || "en";
+    if (language !== this._language) {
+      this._language = language;
+      if (this._main) this._render();
+    }
+    if (first && this.isConnected) this._load();
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    if (this._menu) this._menu.narrow = narrow;
+  }
+
+  /** The address of the page and its tabs, from the frame. */
+  set pages(pages) {
+    const known = JSON.stringify(this._pages?.tabs.map((tab) => tab.path));
+    this._pages = pages;
+    if (this._main && known !== JSON.stringify(pages.tabs.map((tab) => tab.path))) this._render();
+  }
+
+  set route(route) {
+    this._route = route;
+  }
+
+  connectedCallback() {
+    if (!this._main) this._build();
+    if (this._hass) this._load();
+  }
+
+  disconnectedCallback() {
+    // Coming back shows the state of that moment, never an old one.
+    clearTimeout(this._retry);
+    this._latest += 1;
+    this._info = this._gateways = null;
+  }
+
+  get _texts() {
+    return /^de\b/i.test(this._language || "") ? TEXTS.de : TEXTS.en;
+  }
+
+  _fill(text, values = {}) {
+    return text.replace(/\{(\w+)\}/g, (whole, key) => (values[key] === undefined ? whole : values[key]));
+  }
+
+  _build() {
+    this._menu = el("ha-menu-button");
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    this._main = el("main");
+    this.shadowRoot.replaceChildren(
+      el("style", { textContent: STYLE }),
+      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
+      // The frame of the page puts its tabs here.
+      el("slot", { name: "tabs" }),
+      this._main,
+    );
+    this._render();
+  }
+
+  async _load(attempt = 0) {
+    clearTimeout(this._retry);
+    const reading = ++this._latest;
+    this._failed = false;
+    const ask = (message) => this._hass.connection.sendMessagePromise(message);
+    // Without the backup part of the page its command never comes. The rest is still worth showing.
+    const backup = !this._pages || this._pages.tabs.some((tab) => tab.path === "backup");
+    try {
+      const [info, check] = await Promise.all([
+        backup ? ask({ type: INFO, language: this._language }).catch((err) => {
+          if (err?.code === "unknown_command" && attempt < RETRIES) throw err;
+          return null;
+        }) : null,
+        ask({ type: CHECK }),
+      ]);
+      if (reading !== this._latest) return;
+      this._info = info;
+      this._gateways = check.gateways;
+    } catch (err) {
+      if (reading !== this._latest) return;
+      // While Home Assistant starts, the commands do not exist yet.
+      if (err?.code === "unknown_command" && attempt < RETRIES && this.isConnected) {
+        this._retry = setTimeout(() => this._load(attempt + 1), RETRY_MS);
+        return;
+      }
+      this._failed = true;
+    }
+    this._render();
+    this._follow(reading, 0);
+  }
+
+  /** After a restart the gateways follow later than the page. Only they are asked again. */
+  _follow(reading, attempt) {
+    const starting = (this._gateways || [])
+      .filter((gateway) => gateway.reason === "starting").map((gateway) => gateway.entry_id);
+    if (!starting.length || attempt >= RETRIES || !this.isConnected) return;
+    this._retry = setTimeout(async () => {
+      let fresh = new Map();
+      try {
+        const { gateways } = await this._hass.connection.sendMessagePromise({ type: CHECK, entry_ids: starting });
+        fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
+      } catch (err) {
+        // The next attempt may work.
+      }
+      if (reading !== this._latest) return;
+      if (fresh.size) {
+        this._gateways = this._gateways.map((gateway) => fresh.get(gateway.entry_id) || gateway);
+        this._render();
+      }
+      this._follow(reading, attempt + 1);
+    }, RETRY_MS);
+  }
+
+  /** The address of a tab, or null if the tab is not there. */
+  _url(tab, rest = "") {
+    if (!this._pages?.tabs.some((item) => item.path === tab)) return null;
+    return `${this._pages.url}/${tab}${rest}`;
+  }
+
+  /** A link that stays inside the page of Home Assistant. */
+  _link(href, props, ...children) {
+    return el("a", { href, ...props, onclick: (event) => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      window.history.pushState(null, "", href);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    } }, ...children);
+  }
+
+  _when(value) {
+    const { time_format: format, time_zone: zone } = this._hass.locale || {};
+    const options = { dateStyle: "medium", timeStyle: "short" };
+    if (format === "12") options.hourCycle = "h12";
+    if (format === "24") options.hourCycle = "h23";
+    if (zone === "server") options.timeZone = this._hass.config.time_zone;
+    return new Date(value).toLocaleString(this._texts === TEXTS.de ? this._language : "en", options);
+  }
+
+  /** The newest complete backup of a kind that the page made itself. */
+  _latestBackup(kind) {
+    return (this._info?.backups || [])
+      .filter((backup) => backup.kind === kind && !backup.error && !backup.uploaded && !backup.partial && !backup.safety)
+      .map((backup) => backup.stored_at).sort((a, b) => new Date(b) - new Date(a))[0];
+  }
+
+  /** What waits for the user: [tone, icon, title, text, button, address]. */
+  _waiting() {
+    const texts = this._texts;
+    const found = [];
+    const add = (tone, name, [title, text], values, button, href) => {
+      if (href) found.push({ tone, name, title: this._fill(title, values), text: this._fill(text, values), button, href });
+    };
+    const gateways = this._gateways || [];
+    for (const gateway of gateways.filter((item) => item.reason && item.reason !== "starting")) {
+      const empty = gateway.reason === "empty";
+      add(empty ? "warn" : "bad", empty ? "mdi:alert" : "mdi:lan-disconnect",
+        texts.wait[gateway.reason] || texts.wait.failed, { name: gateway.title }, texts.look, this._url("devices"));
+    }
+    const devices = gateways.flatMap((gateway) => gateway.devices || []);
+    const odd = devices.filter((device) => device.status === "problem" || device.status === "attention");
+    for (const device of odd.slice(0, NAMED)) {
+      const problem = device.status === "problem";
+      add(problem ? "bad" : "warn", problem ? "mdi:alert-circle" : "mdi:alert", texts.wait[device.status],
+        { name: device.name, room: device.room || "" }, texts.look, this._url("devices", `/${device.status}`));
+    }
+    if (odd.length > NAMED) {
+      add("warn", "mdi:alert", texts.wait.more, { number: odd.length - NAMED }, texts.look, this._url("devices"));
+    }
+    const info = this._info;
+    if (!info) return found;
+    if (info.setups > 0) {
+      add("warn", "mdi:progress-wrench", texts.wait.setup, {}, texts.go_on, this._url("backup", "/setup"));
+    }
+    if (Object.keys(info.copies || {}).length) {
+      add("warn", "mdi:content-copy", texts.wait.copy, {}, texts.go_on, this._url("backup", "/copy"));
+    }
+    const changed = info.deviations?.found || [];
+    if (changed.length === 1) {
+      add("warn", "mdi:alert-outline", texts.wait.changed_one, { name: changed[0].name }, texts.look, this._url("backup"));
+    } else if (changed.length) {
+      add("warn", "mdi:alert-outline", texts.wait.changed, { number: changed.length }, texts.look, this._url("backup"));
+    }
+    if (info.gateways.length) {
+      const ha = this._latestBackup("ha");
+      const gateway = this._latestBackup("gateway");
+      const missing = !ha && !gateway ? "no_backup" : !ha ? "no_ha_backup" : !gateway ? "no_gateway_backup" : null;
+      if (missing) add("warn", "mdi:shield-alert", texts.wait[missing], {}, texts.open, this._url("backup"));
+    }
+    return found;
+  }
+
+  _status() {
+    const texts = this._texts;
+    const gateways = this._gateways || [];
+    const tile = (tone, name, title, text, href) => {
+      const content = [badge(name, tone), el("div", { className: "tight" },
+        el("span", { className: "name" }, title), text && el("span", { className: "muted" }, text))];
+      return href ? this._link(href, { className: "card" }, ...content)
+        : el("div", { className: "card head" }, ...content);
+    };
+    const offline = gateways.filter((gateway) => gateway.reason && gateway.reason !== "empty");
+    const starting = offline.length > 0 && offline.every((gateway) => gateway.reason === "starting");
+    const names = gateways.map((gateway) => gateway.title).join(", ");
+    const connection = !gateways.length
+      ? tile("warn", "mdi:lan-disconnect", texts.no_gateway, texts.add_gateway, "/config/integrations/dashboard")
+      : tile(offline.length ? (starting ? "" : "bad") : "good", offline.length ? "mdi:lan-disconnect" : "mdi:lan-connect",
+        offline.length ? (starting ? texts.starting : texts.not_connected) : texts.connected, names, null);
+    const devices = gateways.flatMap((gateway) => gateway.devices || []);
+    const odd = devices.filter((device) => device.status === "problem" || device.status === "attention").length;
+    const unread = gateways.some((gateway) => gateway.reason);
+    const count = !devices.length ? (unread ? texts.unread : texts.no_devices)
+      : devices.length === 1 ? texts.one_device : this._fill(texts.devices, { number: devices.length });
+    const device = tile(odd ? "warn" : devices.length ? "good" : "", odd ? "mdi:alert" : "mdi:devices", count,
+      devices.length ? (odd === 1 ? texts.one_stands_out : odd ? this._fill(texts.stand_out, { number: odd }) : texts.none_stand_out) : "",
+      this._url("devices"));
+    const tiles = [connection, device];
+    if (this._info) {
+      const ha = this._latestBackup("ha");
+      const gateway = this._latestBackup("gateway");
+      const newest = [ha, gateway].filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0];
+      const title = ha && gateway ? texts.backed_up : newest ? texts.partly : texts.not_backed_up;
+      const text = ha && gateway
+        ? [this._fill(texts.last, { when: this._when(newest) }), this._info.automatic?.enabled && texts.automatic].filter(Boolean).join(", ")
+        : ha ? texts.only_ha : gateway ? texts.only_gateway : "";
+      tiles.push(tile(ha && gateway ? "good" : "warn", ha && gateway ? "mdi:shield-check" : "mdi:shield-alert",
+        title, text, this._url("backup")));
+    }
+    return el("div", { className: "three" }, ...tiles);
+  }
+
+  _tasks() {
+    const texts = this._texts.task;
+    const hasGateway = (this._gateways || []).length > 0;
+    const tasks = [
+      hasGateway && ["mdi:plus-circle-outline", texts.setup, this._url("backup", "/setup")],
+      hasGateway && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
+      hasGateway && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
+      ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
+      ["mdi:signal", texts.reception, this._url("devices", "/reception")],
+      hasGateway && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
+      ["mdi:gesture-tap-button", texts.links, this._url("links")],
+      ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
+    ].filter((task) => task && task[2]);
+    return el("div", { className: "two" }, ...tasks.map(([name, [title, text], href]) =>
+      this._link(href, { className: "card task" }, badge(name),
+        el("div", { className: "tight" }, el("span", { className: "name" }, title), el("span", { className: "muted" }, text)),
+        icon("mdi:chevron-right"))));
+  }
+
+  /** The first line: [tone, icon, title, text]. Green only if everything was read. */
+  _headline(waiting) {
+    const texts = this._texts;
+    if (waiting.length) {
+      return [waiting.some((item) => item.tone === "bad") ? "bad" : "warn", "mdi:alert-circle-outline", texts.almost,
+        waiting.length === 1 ? texts.one_waits : this._fill(texts.waits, { number: waiting.length })];
+    }
+    if (!this._gateways.length) return ["warn", "mdi:alert-circle-outline", texts.no_gateway, ""];
+    if (this._gateways.some((gateway) => gateway.reason === "starting")) {
+      return ["", "mdi:progress-clock", texts.checking, texts.checking_text];
+    }
+    if (!this._info) return ["", "mdi:help-circle-outline", texts.not_all, texts.not_all_text];
+    return ["good", "mdi:check-circle-outline", texts.all_good, texts.nothing_waits];
+  }
+
+  _render() {
+    if (!this._main) return;
+    const texts = this._texts;
+    if (this._failed) {
+      this._main.replaceChildren(el("div", { className: "card" }, el("p", { role: "alert" }, texts.failed)),
+        el("div", {}, el("button", { className: "btn primary", type: "button", onclick: () => this._load() }, texts.again)));
+      return;
+    }
+    if (!this._gateways) {
+      this._main.replaceChildren(el("p", { className: "muted", role: "status" }, texts.loading));
+      return;
+    }
+    const waiting = this._waiting();
+    const [tone, name, title, text] = this._headline(waiting);
+    const head = el("div", { className: "head" }, badge(name, tone),
+      el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
+    const parts = [head, this._status()];
+    if (waiting.length) {
+      parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
+        el("div", { className: "item" }, badge(item.name, item.tone, true),
+          el("div", { className: "tight" }, el("span", { className: "name" }, item.title),
+            item.text && el("span", { className: "muted" }, item.text)),
+          this._link(item.href, { className: "btn" }, item.button)))));
+    }
+    parts.push(el("h2", {}, texts.tasks), this._tasks());
+    this._main.replaceChildren(...parts);
+  }
+}
+
+if (!customElements.get("opus-start-panel")) {
+  customElements.define("opus-start-panel", OpusStartPanel);
+}

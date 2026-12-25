@@ -104,6 +104,9 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
             english="Calibrate blinds",
             german="Jalousie einmessen",
             wanted=async_tab_wanted,
+            # Reached from the start page and from each blind in the devices.
+            nav=False,
+            parent="devices",
         ),
     )
 

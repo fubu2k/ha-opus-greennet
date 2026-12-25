@@ -42,12 +42,6 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
-- **Rooms as areas.** The rooms stored on the gateway can be
-  [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
-  devices, nothing is assigned on its own.
-- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
-  two seconds and restores its previous state, after a confirmation that names it.
-  See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Backup of the gateway.** An encrypted copy of names, rooms, settings and
   links of every device, and a way to write most of it back after a deleted
   device was learned in again; see [Backup page](docs/backup-page.md). An opened
@@ -59,9 +53,6 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   If you like, it runs [at night, but only after a change](docs/backup-page.md#automatic-backup).
   It can also [warn you](docs/backup-page.md#warning-about-unexpected-changes) if something
   was changed on the gateway that you have not confirmed.
-- **System check.** A tab of the page in the sidebar shows for every device whether all is
-  right, something stands out or there is a problem, and what to do about it;
-  see [System check](docs/system-check.md). You can keep a note about each actuator there.
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.
@@ -75,8 +66,19 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   if you choose them, and every later step can wait; see
   [Backup page](docs/backup-page.md#setting-up-a-new-actuator).
 - **Undo for all of this.** The page saves the present state before it writes anything.
-- **Link plan.** Another tab shows which wall switch or sensor directly controls
-  which actuator, and how well the gateway receives each device. Press a wall
+- **Rooms as areas.** The rooms stored on the gateway can be
+  [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
+  devices, nothing is assigned on its own.
+- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
+  two seconds and restores its previous state, after a confirmation that names it.
+  See [docs/devices.md](docs/devices.md#finding-an-actuator).
+- **Start page.** The page in the sidebar opens with what waits for you and the
+  things you can do, so nobody has to know which tab a task belongs to.
+- **Devices and system check.** A tab of the page in the sidebar shows for every device whether all is
+  right, something stands out or there is a problem, and what to do about it;
+  see [System check](docs/system-check.md). You can keep a note about each actuator there.
+- **Who controls what.** Another tab shows which wall switch or sensor directly controls
+  which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
   is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really

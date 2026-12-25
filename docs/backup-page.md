@@ -1,8 +1,21 @@
 # Backup page
 
-Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. Its
-tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
-without a separate program and without an access token.
+Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
+opens with **Start**: whether the gateway is connected, whether a device stands
+out, when the last backup was made, what waits for you, and the things you can do
+(set up a new device, replace a broken one, copy settings, calibrate a blind, look
+at the reception, find a device, back up). The other tabs are **Devices** with the
+[system check](system-check.md), **Who controls what** with the
+[link plan](link-plan.md), and **Backup**.
+
+The tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
+without a separate program and without an access token. Below the two backups and
+the list, **How backups are made** holds the automatic backup and the password;
+uploading a backup file and the comparison with a ConfigTool project are folded
+away under **For advanced users**. Setting up a new actuator, copying settings and
+replacing an actuator are described here, but are opened from **Start** or from a
+device in **Devices**. Replacing starts with choosing the gateway backup that
+still holds the old device.
 
 The page follows the language in the user's Home Assistant profile: German for
 German users, English for everyone else. That includes messages, warnings and the

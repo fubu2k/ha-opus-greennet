@@ -64,7 +64,8 @@ be linked. *No direct link* means that there is a table and it names no device.
 
 ## Reception
 
-The reception is shown in the tab **Devices**, behind **Reception** at its top.
+The reception is shown in the tab **Devices**, behind **Reception** at its top,
+and from the start page.
 
 The gateway, the rooms and their devices, weakest first. Colour, line style, icon
 and text show the rating: *Good* above -75 dBm, *Close to the limit* from -75 dBm

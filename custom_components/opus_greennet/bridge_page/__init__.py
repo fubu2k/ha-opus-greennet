@@ -1,6 +1,7 @@
 """The one page of the integration in the sidebar (administrators only).
 
-Each part of the page is a tab with a custom element of its own. A part serves
+Each part of the page is a tab with a custom element of its own. The first one
+is the start page, which leads to the others by what the user wants to do. A part serves
 its element with ``async_serve_module``, adds itself with ``async_add_tab`` and
 has a ``<slot name="tabs">`` below its title bar, where the tabs are shown.
 ``async_setup_bridge_page`` then shows the page with all tabs.

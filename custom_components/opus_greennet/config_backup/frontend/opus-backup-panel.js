@@ -22,6 +22,8 @@ const PROJECT = "project";
 const PROJECT_URL = new URL(`opus-project-file.js${new URL(import.meta.url).search}`, import.meta.url);
 // And the one that guides through setting up a new actuator.
 const SETUP = "setup";
+// The way to replacing a device starts with choosing a backup.
+const REPLACE = "replace";
 const SETUP_URL = new URL(`opus-device-setup.js${new URL(import.meta.url).search}`, import.meta.url);
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
@@ -346,6 +348,25 @@ const GERMAN = {
     "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
   "What changed": "Änderungen ansehen",
+  "How backups are made": "So wird gesichert",
+  "Automatic": "Automatisch",
+  "Password": "Passwort",
+  "Set. You only need it to open a backup or to play it back.": "Gesetzt. Du brauchst es nur, um eine Sicherung zu öffnen oder zurückzuspielen.",
+  "Not set yet. You set it with the first gateway backup.": "Noch nicht gesetzt. Du legst es bei der ersten Gateway-Sicherung fest.",
+  "Change": "Ändern",
+  "For advanced users": "Für Fortgeschrittene",
+  "Upload a backup": "Sicherung hochladen",
+  "A backup file you downloaded from this page before.": "Eine Sicherungsdatei, die du früher von dieser Seite heruntergeladen hast.",
+  "Shows what differs between the gateway and a project file of the OPUS ConfigTool.": "Zeigt, was sich zwischen dem Gateway und einer Projektdatei des OPUS ConfigTool unterscheidet.",
+  "Replace a broken device": "Defektes Gerät austauschen",
+  "The new device takes over name, settings and links of the old one, and in Home Assistant its place.": "Das neue Gerät übernimmt Name, Einstellungen und Verknüpfungen des alten und in Home Assistant seinen Platz.",
+  "Learn the new device in at the gateway.": "Lerne das neue Gerät am Gateway an.",
+  "Open a gateway backup that still holds the old device. You need your password for it.": "Öffne eine Gateway-Sicherung, in der das alte Gerät noch steckt. Dafür brauchst du dein Passwort.",
+  "There, under “Replace an actuator”, choose the old and the new device.": "Wähle dort unter „Defektes Gerät austauschen“ das alte und das neue Gerät.",
+  "Choose a gateway backup": "Gateway-Sicherung wählen",
+  "There is no gateway backup yet. Without one the page does not know the settings of the old device.": "Es gibt noch keine Gateway-Sicherung. Ohne sie kennt die Seite die Einstellungen des alten Geräts nicht.",
+  "To the backups": "Zu den Sicherungen",
+  "New here": "Neu einrichten",
   "Compare with ConfigTool project": "Mit ConfigTool-Projekt vergleichen",
   "Loading …": "Wird geladen …",
   "Upload": "Hochladen",
@@ -467,10 +488,6 @@ const GERMAN = {
   "unknown": "unbekannt",
   "Today, {time}": "Heute, {time}",
   "Yesterday, {time}": "Gestern, {time}",
-  "Learn it in, give it a name and a room, set it, check reception and back up. You can skip steps and do them later.":
-    "Anlernen, Name und Raum vergeben, einstellen, Empfang prüfen und sichern. Schritte kannst du überspringen und später nachholen.",
-  "Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first.":
-    "Einstellungen von einem Aktor oder aus einer gespeicherten Vorlage auf andere vom gleichen Typ übertragen. Du siehst vorher jeden alten und neuen Wert.",
 };
 
 const STYLE = `
@@ -1570,9 +1587,8 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
-    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates")
-      : this._selected === SETUP ? t("Set up a new actuator") : this._selected === PROJECT ? t("Compare with ConfigTool project")
-        : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare with ConfigTool project")
+      : this._selected === SETUP ? t("Set up a new actuator") : this._selected === REPLACE ? t("Replace a broken device") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1588,6 +1604,7 @@ class OpusBackupPanel extends HTMLElement {
       else if (this._selected === SETUP) {
         parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
       }
+      else if (this._selected === REPLACE) parts.push(...this._replaceStart());
       else if (!backup) {
         parts.push(this._note("warn", t("This backup no longer exists.")),
           el("div", {}, this._button(t("To the overview"), () => this._go(), { primary: true })));
@@ -1613,9 +1630,55 @@ class OpusBackupPanel extends HTMLElement {
     const gateway = latest("gateway");
     return [this._status(ha, gateway), this._homeJob(),
       gateways.length > 0 && el("div", { className: "cards" }, this._haCard(ha), this._gatewayCard(gateway)),
-      gateways.length > 0 && this._setupCard(),
-      gateways.length > 0 && this._copyCard(),
-      this._storageCard(), this._list()];
+      this._list(), gateways.length > 0 && this._howCard(), this._storageCard(), this._advanced()];
+  }
+
+  /** The settings of the backups in one place. */
+  _howCard() {
+    const { key } = this._info;
+    const line = (name, title, text, button) => el("div", { className: "head", style: "flex-wrap: wrap" }, badge(name, "", true),
+      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h3", {}, title), text), button);
+    return el("section", { className: "card stack" }, el("h2", {}, t("How backups are made")),
+      line("mdi:calendar-clock", t("Automatic"), this._automatic(),
+        this._button(t("Change"), () => this._automaticDialog(), { plain: true, disabled: this._busy })),
+      line("mdi:lock-outline", t("Password"),
+        el("p", { className: "muted" }, t(key && !key.unreadable ? "Set. You only need it to open a backup or to play it back."
+          : key ? "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one."
+            : "Not set yet. You set it with the first gateway backup.")),
+        key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"), { plain: true, disabled: this._busy })
+          : key && this._button(t("Change"), () => this._passwordDialog("change"), { plain: true, disabled: this._busy })));
+  }
+
+  /** What is rarely needed, folded away. */
+  _advanced() {
+    const line = (name, title, text, button) => el("div", { className: "head", style: "flex-wrap: wrap" }, badge(name, "", true),
+      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h3", {}, title), el("p", { className: "muted" }, text)), button);
+    return this._fold("advanced", t("For advanced users"), el("div", { className: "card stack", style: "margin-top: 12px" },
+      line("mdi:upload", t("Upload a backup"), t("A backup file you downloaded from this page before."),
+        this._button(t("Upload"), () => this._file.click(), { disabled: this._busy })),
+      this._info.gateways.length > 0 && line("mdi:file-compare", t("Compare with ConfigTool project"),
+        t("Shows what differs between the gateway and a project file of the OPUS ConfigTool."),
+        this._button(t("Open"), () => this._go(PROJECT)))));
+  }
+
+  /** Replacing a device needs a gateway backup that knows the old one. */
+  _replaceStart() {
+    const backups = this._info.backups.filter((backup) => backup.kind === "gateway" && !backup.error && !backup.safety);
+    return [
+      el("section", { className: "card stack" },
+        el("div", { className: "head" }, badge("mdi:swap-horizontal"), el("div", { className: "tight" },
+          el("h2", {}, t("Replace a broken device")),
+          el("p", { className: "muted" }, t("The new device takes over name, settings and links of the old one, and in Home Assistant its place.")))),
+        el("ol", { style: "padding-left: 20px; display: grid; gap: 6px" },
+          el("li", {}, t("Learn the new device in at the gateway."), " ",
+            this._button(t("New here"), () => this._go(SETUP), { plain: true })),
+          el("li", {}, t("Open a gateway backup that still holds the old device. You need your password for it.")),
+          el("li", {}, t("There, under “Replace an actuator”, choose the old and the new device.")))),
+      el("section", { className: "card stack" }, el("h2", {}, t("Choose a gateway backup")),
+        backups.length ? el("div", { className: "list" }, ...backups.slice(0, LIST_LENGTH).map((backup) => this._item(backup, true)))
+          : this._note("warn", t("There is no gateway backup yet. Without one the page does not know the settings of the old device.")),
+        el("div", {}, this._button(t("To the backups"), () => this._go(), { plain: true }))),
+    ];
   }
 
   _status(ha, gateway) {
@@ -1732,15 +1795,8 @@ class OpusBackupPanel extends HTMLElement {
         ? "Encrypted. You only need your password to open a backup. Nothing is changed on the gateway."
         : "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.")),
       this._info.key?.unreadable && this._note("warn", t("The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.")),
-      this._automatic(),
       this._deviations(),
       el("div", { className: "push row" },
-        this._info.key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"),
-          { plain: true, disabled: this._busy })
-        : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
-          { plain: true, disabled: this._busy }),
-        this._button(t("Automatic backup"), () => this._automaticDialog(), { plain: true, disabled: this._busy }),
-        this._button(t("Compare with ConfigTool project"), () => this._go(PROJECT), { plain: true }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
@@ -1861,30 +1917,13 @@ class OpusBackupPanel extends HTMLElement {
     });
   }
 
-  _setupCard() {
-    return el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:plus-network"),
-      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Set up a new actuator")),
-        el("p", { className: "muted" }, t("Learn it in, give it a name and a room, set it, check reception and back up. You can skip steps and do them later."))),
-      this._info.setups > 0 && el("span", { className: "tag" }, t("still open")),
-      this._button(t("Open"), () => this._go(SETUP), { name: "mdi:arrow-right" })));
-  }
-
-  _copyCard() {
-    return el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:content-copy"),
-      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Settings and templates")),
-        el("p", { className: "muted" }, t("Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first."))),
-      Object.keys(this._info.copies || {}).length > 0 && el("span", { className: "tag" }, t("still open")),
-      this._button(t("Open"), () => this._go(COPY), { name: "mdi:arrow-right" })));
-  }
-
   _list() {
     const { backups } = this._info;
     const shown = this._showAll ? backups : backups.slice(0, LIST_LENGTH);
     const comparable = ["ha", "gateway"].some((kind) => backups.filter((b) => b.kind === kind && !b.error && !b.safety).length > 1);
     return el("section", { className: "card stack" },
       el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Backups")),
-        comparable && this._button(t("What changed"), () => this._go(HISTORY), { name: "mdi:history" }),
-        this._button(t("Upload"), () => this._file.click(), { disabled: this._busy, name: "mdi:upload" })),
+        comparable && this._button(t("What changed"), () => this._go(HISTORY), { name: "mdi:history" })),
       backups.length ? el("div", { className: "list" }, ...shown.map((backup) => this._item(backup)))
         : el("p", { className: "muted" }, t("Your backups will appear here.")),
       backups.length > shown.length && el("div", {}, this._button(t("Show all {number}", { number: backups.length }),
@@ -1912,9 +1951,20 @@ class OpusBackupPanel extends HTMLElement {
     return text && el("p", { className: "muted" }, good && el("strong", {}, `${t("Checked")} (${inText(when(check.at))}): `), t(text));
   }
 
-  _item(backup) {
+  _item(backup, toReplace = false) {
+    const open = () => {
+      this._replaceWanted = toReplace;
+      this._go(backup.id);
+    };
+    if (toReplace) {
+      return el("div", { className: "item", "data-key": backup.id },
+        el("button", { type: "button", className: "open", onclick: open }, badge("mdi:router-wireless", "", true),
+          el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
+            el("span", { className: "muted" }, this._summary(backup))),
+          backup.automatic && el("span", { className: "tag" }, t("automatic"))));
+    }
     return el("div", { className: "item", "data-key": backup.id },
-      el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: () => this._go(backup.id) },
+      el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: open },
         badge(backup.safety ? "mdi:undo" : backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup), CHECKS[backup.check?.result]?.[0] && ` · ${t("Checked")}`)),
@@ -2251,7 +2301,14 @@ class OpusBackupPanel extends HTMLElement {
     { primary: true, name: "mdi:magnify" });
     this._rows = [...missing, ...devices.filter((device) => !missing.includes(device))]
       .map((device) => this._device(device, missing.includes(device)));
+    // Who came here to replace a device finds that first.
+    const replace = devices.some((device) => device.actuator) && el("section", { className: "card" },
+        el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:swap-horizontal"),
+          el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Replace an actuator")),
+            el("p", { className: "muted" }, t("For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs."))),
+          this._button(t("Choose"), () => this._replaceDialog(), { disabled: this._busy || !this._target })));
     return [
+      this._replaceWanted && replace,
       missing.length > 0 && el("section", { className: "card stack" },
         el("div", { className: "head" }, badge("mdi:access-point-plus", "warn"),
           el("div", { className: "tight" },
@@ -2267,11 +2324,7 @@ class OpusBackupPanel extends HTMLElement {
         el("div", { className: "row" },
           this._button(t("Device list (CSV)"), (event) => this._deviceList(event.currentTarget), { plain: true, name: "mdi:download" }),
           this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget))))),
-      devices.some((device) => device.actuator) && el("section", { className: "card" },
-        el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:swap-horizontal"),
-          el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Replace an actuator")),
-            el("p", { className: "muted" }, t("For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs."))),
-          this._button(t("Choose"), () => this._replaceDialog(), { disabled: this._busy || !this._target }))),
+      !this._replaceWanted && replace,
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         el("p", {}, t("Select the devices to bring back, then press “Check”. That only compares, nothing is written yet.")),
         this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),

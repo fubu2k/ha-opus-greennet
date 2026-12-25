@@ -4,10 +4,10 @@ The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
 (administrators only) lists every device by room, with what it is and the result
 of the system check. Filters show only one result or one kind of device. Opening
 a device shows what stands out, what you can do with it (find it, copy its
-settings, see who controls it, calibrate a blind), its note, its data and its
-radio log. **Reception** at the top shows how well the gateway hears every
-device, see [Link plan](link-plan.md#reception). **Set up a new device** starts
-the [guide for a new actuator](backup-page.md#setting-up-a-new-actuator).
+settings, replace it, see who controls it, calibrate a blind), its note, its data
+and its radio log. **Reception** at the top shows how well the gateway hears
+every device, see [Link plan](link-plan.md#reception). **Set up a new device**
+starts the [guide for a new actuator](backup-page.md#setting-up-a-new-actuator).
 
 The system check gives every device one of these results:
 

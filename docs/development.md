@@ -19,17 +19,17 @@ custom_components/opus_greennet/
 ├── device_notes.py       # Notes about devices, kept in the config entry
 ├── last_change.py        # Works out who switched an output last
 ├── radio_path.py         # Signal strength directly and through a repeater
-├── last_change.py        # Works out who switched an output last
 ├── coordinator.py        # Event stream, health check, device state and commands
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers
-├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── bridge_page/          # The page in the sidebar and its tabs; a new tab adds itself with async_add_tab
 │                         # A tab with nav=False has an address but no entry in the row of tabs
+├── start_page/           # Start tab: state, what waits, tasks; reads what the other tabs read
 ├── config_backup/        # Backup tab (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/
-├── system_check/         # System check tab (see docs/system-check.md)
+├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
+├── system_check/         # Devices tab with the system check (see docs/system-check.md)
 │                         # checks.py rates the devices, the texts are at the top of the page's JS file
 ├── blind_times/          # Travel times tab (see docs/blind-times.md)
 │                         # measuring.py owns the measuring and puts values back, the texts are at the top of the page's JS file
