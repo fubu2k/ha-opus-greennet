@@ -4,6 +4,23 @@
 from __future__ import annotations
 
 GERMAN: dict[str, str] = {
+    "Enter the password of the backup.": "Gib das Passwort der Sicherung ein.",
+    "The file is damaged.": "Die Datei ist beschädigt.",
+    "The backup is already here.": "Die Sicherung ist schon hier.",
+    "The backup cannot be stored.": "Die Sicherung lässt sich nicht speichern.",
+    "Home Assistant does not tell which network storages there are.": "Home Assistant nennt die Netzwerkspeicher gerade nicht.",
+    "Unknown network storage.": "Unbekannter Netzwerkspeicher.",
+    "The network storage is not connected.": "Der Netzwerkspeicher ist nicht verbunden.",
+    "The network storage cannot be used: {reason}": "Der Netzwerkspeicher lässt sich nicht nutzen: {reason}",
+    "The network storage does not answer.": "Der Netzwerkspeicher antwortet nicht.",
+    "On the network storage there is another file with the name {file}. It was left alone.": "Auf dem Netzwerkspeicher liegt eine andere Datei mit dem Namen {file}. Sie wurde nicht angefasst.",
+    "The backup is no longer on the network storage.": "Die Sicherung liegt nicht mehr auf dem Netzwerkspeicher.",
+    "The copy was changed on the network storage.": "Die Kopie wurde auf dem Netzwerkspeicher verändert.",
+    "The copy on the network storage is damaged. It was removed.": "Die Kopie auf dem Netzwerkspeicher ist beschädigt. Sie wurde entfernt.",
+    "The network storage {name} is not set up any more, or not as a writable share.": "Der Netzwerkspeicher {name} ist nicht mehr eingerichtet, oder nicht als beschreibbare Freigabe.",
+    "No network storage is chosen.": "Es ist kein Netzwerkspeicher ausgewählt.",
+    "{file} is not encrypted and is not copied.": "{file} ist nicht verschlüsselt und wird nicht kopiert.",
+    "OPUS backups not copied": "OPUS-Sicherungen nicht kopiert",
     "Between 4 and 5 o'clock the gateway restarts and reads its actuators. Choose another time, best after 5 o'clock.": "Zwischen 4 und 5 Uhr startet das Gateway neu und liest seine Aktoren ein. Nimm eine andere Zeit, am besten nach 5 Uhr.",
     "The gateway lists no devices.": "Das Gateway nennt keine Geräte.",
     "Automatic backup: there is none yet to compare with.": "Automatische Sicherung: Es gibt noch keine zum Vergleichen.",
@@ -850,6 +867,7 @@ GERMAN: dict[str, str] = {
     "{entity_id} is not created: there is another helper named '{name}' with other values, please check.": "{entity_id} wird nicht angelegt: Es gibt einen anderen Helfer namens '{name}' mit anderen Werten, bitte prüfen.",
     "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
     "{label}: set {names}": "{label}: {names} setzen",
+    "The copy on the network storage {name} is not complete: {error}\n\nYour backups in Home Assistant are not affected. The copy is made up for on its own once the storage works again.": "Die Kopie auf dem Netzwerkspeicher {name} ist nicht vollständig: {error}\n\nDeine Sicherungen in Home Assistant sind davon nicht betroffen. Die Kopie wird von selbst nachgeholt, sobald der Speicher wieder geht.",
     (
         "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
         "calendars anew, and everything the page names as open. A replacement "

@@ -41,6 +41,36 @@ const PARTS = {
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "Encrypted. You need your password to open it.": "Verschlüsselt. Zum Öffnen brauchst du dein Passwort.",
+  "Not encrypted, because no password is set yet.": "Nicht verschlüsselt, weil noch kein Passwort festgelegt ist.",
+  "A copy on the network storage stays there.": "Eine Kopie auf dem Netzwerkspeicher bleibt dort.",
+  "Copy on a network storage": "Kopie auf einem Netzwerkspeicher",
+  "Not available here. It needs Home Assistant OS, which connects the network storage.": "Hier nicht verfügbar. Dafür braucht es Home Assistant OS, das den Netzwerkspeicher verbindet.",
+  "Off. Copies every encrypted backup to a network storage that is set up in Home Assistant.": "Aus. Kopiert jede verschlüsselte Sicherung auf einen Netzwerkspeicher, der in Home Assistant eingerichtet ist.",
+  "Copying to {storage} …": "Wird auf {storage} kopiert …",
+  "Not everything is on {storage}: {error}": "Auf {storage} fehlt noch etwas: {error}",
+  "Not on {storage} yet: {number}": "Noch nicht auf {storage}: {number}",
+  "All encrypted backups are on {storage}.": "Alle verschlüsselten Sicherungen liegen auf {storage}.",
+  "Older backups that are not encrypted are not copied.": "Ältere, unverschlüsselte Sicherungen werden nicht kopiert.",
+  "Backups of Home Assistant are not copied, because they are not encrypted without a password.": "Sicherungen von Home Assistant werden nicht kopiert, weil sie ohne Passwort nicht verschlüsselt sind.",
+  "Change storage": "Speicher ändern",
+  "Choose storage": "Speicher auswählen",
+  "Bring back from there": "Von dort zurückholen",
+  "Copy now": "Jetzt kopieren",
+  "No copy": "Keine Kopie",
+  "Network storage": "Netzwerkspeicher",
+  "read-only": "nur lesbar",
+  "usage “Backup”, only for the backups of Home Assistant itself": "Verwendung „Backup“, nur für die eigenen Backups von Home Assistant",
+  "usage “Media”, which every user can browse": "Verwendung „Medien“, die jeder Benutzer durchsuchen kann",
+  "There is no network storage with the usage “Share” yet.": "Es gibt noch keinen Netzwerkspeicher mit der Verwendung „Freigabe“.",
+  "You add one in Home Assistant under Settings > System > Storage. Choose “Share” as the usage.": "Du legst ihn in Home Assistant unter Einstellungen > System > Speicher an. Wähle als Verwendung „Freigabe“.",
+  "Cannot be used for this:": "Dafür nicht nutzbar:",
+  "Every encrypted backup is copied to the folder “opus_greennet_backups” there and checked. If the storage is off, the copy is made up for later. Old automatic backups are tidied up there as well, other files are never touched.": "Jede verschlüsselte Sicherung wird dort in den Ordner „opus_greennet_backups“ kopiert und geprüft. Ist der Speicher aus, wird die Kopie später nachgeholt. Alte automatische Sicherungen werden auch dort aufgeräumt, andere Dateien nie angefasst.",
+  "is here": "ist hier",
+  "Bring back from the network storage": "Vom Netzwerkspeicher zurückholen",
+  "These backups are only on the network storage. Bring one back to open it here. It opens with the password it was made with.": "Diese Sicherungen liegen nur auf dem Netzwerkspeicher. Hole eine zurück, um sie hier zu öffnen. Sie öffnet sich mit dem Passwort, mit dem sie gemacht wurde.",
+  "There is no backup on the network storage that is not here as well.": "Auf dem Netzwerkspeicher liegt keine Sicherung, die nicht auch hier ist.",
+  "Copies on the network storage are renewed. Those that are only there keep the old password.": "Kopien auf dem Netzwerkspeicher werden erneuert. Solche, die nur noch dort liegen, behalten das alte.",
   "Automatic backup": "Automatische Sicherung",
   "Back up after changes": "Nach Änderungen sichern",
   "There is no fixed schedule. A backup is only made if something was changed on the gateway:": "Es gibt keinen festen Zeitplan. Gesichert wird nur, wenn sich am Gateway etwas geändert hat:",
@@ -132,6 +162,10 @@ const GERMAN = {
   "Forgot the password?": "Passwort vergessen?",
   "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.": "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues Passwort fest. Frühere Sicherungen behalten das alte.",
   "Set a new password": "Neues Passwort festlegen",
+  "{storage} (not available)": "{storage} (nicht verfügbar)",
+  "This backup was made at another time than it was uploaded: {when}.": "Diese Sicherung wurde zu einem anderen Zeitpunkt gemacht als hochgeladen: {when}.",
+  "Check again": "Erneut prüfen",
+  "This backup was really made at another time: {when}. The file was renamed.": "Diese Sicherung ist in Wirklichkeit von einem anderen Zeitpunkt: {when}. Die Datei wurde umbenannt.",
   "Genuine: signed by your Home Assistant and unchanged.": "Echt: von deinem Home Assistant unterschrieben und unverändert.",
   "This backup has a password of its own: the one you typed when you made it.":
     "Diese Sicherung hat ein eigenes Passwort: das, das du beim Sichern eingegeben hast.",
@@ -365,6 +399,7 @@ const GERMAN = {
   "unknown": "unbekannt",
   "Today, {time}": "Heute, {time}",
   "Yesterday, {time}": "Gestern, {time}",
+  "Your backups here are not affected. The page tries again on its own.": "Deine Sicherungen hier sind davon nicht betroffen. Die Seite versucht es von selbst wieder.",
   "This only works with the same device, not with a replacement.":
     "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.",
 };
@@ -605,7 +640,11 @@ const placed = (device) => {
 const firmware = (backup, opened) => t("Firmware {version}", { version: opened?.firmware || backup.firmware || t("unknown") });
 
 /** What was running when a backup was made: the gateway's firmware or Home Assistant. */
-const version = (backup, opened) => (backup.kind === "ha" ? `Home Assistant ${backup.ha_version || t("unknown")}` : firmware(backup, opened));
+const version = (backup, opened) => {
+  if (backup.kind !== "ha") return firmware(backup, opened);
+  const number = backup.ha_version || opened?.ha_version;
+  return number || !backup.encryption ? `Home Assistant ${number || t("unknown")}` : t("Encrypted");
+};
 /** First sign of a log line, see texts.py: [tone, icon]. */
 const MARKS = { "✓": ["good", "mdi:check"], "✗": ["bad", "mdi:close"], "!": ["warn", "mdi:alert-circle-outline"] };
 /** Returns the mark of a log line, or "", and its text. */
@@ -635,6 +674,8 @@ class OpusBackupPanel extends HTMLElement {
     this._password = null;
     this._chosen = new Set();
     this._contents = null;
+    // What an encrypted Home Assistant backup holds, once it is opened.
+    this._details = null;
     this._skip = new Set();
     this._onlyOpus = true;
     this._wasMissing = [];
@@ -737,7 +778,7 @@ class OpusBackupPanel extends HTMLElement {
     this._search = el("input", { type: "search", placeholder: t("Search for a device or room"),
       oninput: () => this._filter() });
     this._search.setAttribute("aria-label", t("Search for a device or room"));
-    this._file = el("input", { type: "file", accept: ".json,.ogwp", hidden: true,
+    this._file = el("input", { type: "file", accept: ".json,.ogwp,.ohap", hidden: true,
       onchange: () => this._upload() });
     this.shadowRoot.append(
       el("style", { textContent: STYLE }),
@@ -806,10 +847,10 @@ class OpusBackupPanel extends HTMLElement {
     if (!this.isConnected) return;
     this._watching = setTimeout(async () => {
       const info = await this._ws("info").catch(() => null);
-      const seen = ({ gateways, automatic }) => JSON.stringify([gateways, automatic]);
+      const seen = ({ gateways, automatic, storage_copies: copies }) => JSON.stringify([gateways, automatic, copies]);
       if (info && seen(info) !== seen(this._info)) await this._refresh();
       else this._watch();
-    }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess ? WATCH_MS : RETRY_MS);
+    }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess && !this._info.storage_copies.running ? WATCH_MS : RETRY_MS);
   }
 
   /** A check is ready to be written, but write access has to be turned on first. */
@@ -958,6 +999,7 @@ class OpusBackupPanel extends HTMLElement {
     this._show(title, [
       mode === "set" && el("p", {}, t("You set this password once. After that backups run without it. You need it to open a backup or to write one back.")),
       mode === "change" && el("p", {}, t("The backups stored here get the new password. Files you downloaded keep the old one.")),
+      mode === "change" && this._info.storage_copies.storage && el("p", {}, t("Copies on the network storage are renewed. Those that are only there keep the old password.")),
       mode === "reset" && this._note("bad", t("The backups made so far keep the old password. Without it they cannot be opened again.")),
       current, first, second,
       mode !== "change" && this._note("warn", t("Without this password no backup can be opened again. Nobody can reset it, and it is not stored anywhere. Write it down or keep it in a password manager.")),
@@ -1092,11 +1134,12 @@ class OpusBackupPanel extends HTMLElement {
   _restore(job) {
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
     const now = this._info.ha_version;
-    const undo = backup?.safety;
+    const undo = job.result.undo ?? backup?.safety;
+    const then = backup?.ha_version || job.result.ha_version;
     this._confirm(t(undo ? "Undo now?" : "Restore now?"), [
-      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${version(backup)}` }),
+      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${version(backup, job.result)}` }),
       t("To: {gateway}", { gateway: `Home Assistant ${now}` }),
-      backup?.ha_version && backup.ha_version !== now && t("The backup was made with another version of Home Assistant. Look at the check closely."),
+      then && then !== now && t("The backup was made with another version of Home Assistant. Look at the check closely."),
       t("Home Assistant will be changed as the check has shown."),
       !undo && t("It is best to create a full Home Assistant backup first."),
     ].filter(Boolean), t(undo ? "Undo" : "Restore"), () => this._run(() => this._ws("restore",
@@ -1138,6 +1181,15 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   async _load(id, password, current) {
+    if (this._backup?.kind === "ha") {
+      const content = await this._ws("show", { backup_id: id, password });
+      if (!current()) return;
+      this._password = password;
+      this._contents = content.contents;
+      this._details = content.details;
+      this._render();
+      return;
+    }
     // Compare with the gateway the backup came from. Refreshing keeps the choice.
     // One that was added again is another entry: ask for it by the backup.
     const chosen = this._opened && this._loaded.some((gateway) => gateway.entry_id === this._target) && this._target;
@@ -1211,6 +1263,7 @@ class OpusBackupPanel extends HTMLElement {
     this._password = null;
     this._next = null;
     this._contents = null;
+    this._details = null;
     this._chosen.clear();
     this._overwrite = false;
     this._wasMissing = [];
@@ -1238,12 +1291,18 @@ class OpusBackupPanel extends HTMLElement {
   _loadContents() {
     const id = this._selected;
     if (!id || this._contents || this._backup?.kind !== "ha" || this._backup.error) return;
+    if (this._backup.encryption && !this._password) return;
     this._run(async () => {
-      const content = await this._ws("show", { backup_id: id });
+      const content = await this._ws("show", { backup_id: id, ...this._withPassword(this._backup) });
       if (this._selected !== id) return;
       this._contents = content.contents;
       this._render();
     });
+  }
+
+  /** Only an encrypted Home Assistant backup needs the password again. */
+  _withPassword(backup) {
+    return backup.encryption ? { password: this._password } : {};
   }
 
   _gatewayRestore(job) {
@@ -1272,7 +1331,8 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _delete(backup) {
-    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup, this._selected === backup.id && this._opened)}`,
+    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup, this._selected === backup.id && (this._opened || this._details))}`,
+      this._info.storage_copies.storage && backup.encryption && t("A copy on the network storage stays there."),
       backup.safety && t("Without it, what was written can no longer be undone."),
       t("This cannot be undone.")].filter(Boolean), t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
@@ -1400,7 +1460,7 @@ class OpusBackupPanel extends HTMLElement {
     const gateway = latest("gateway");
     return [this._status(ha, gateway), this._homeJob(),
       gateways.length > 0 && el("div", { className: "cards" }, this._haCard(ha), this._gatewayCard(gateway)),
-      this._list()];
+      this._storageCard(), this._list()];
   }
 
   _status(ha, gateway) {
@@ -1446,6 +1506,8 @@ class OpusBackupPanel extends HTMLElement {
       })),
       this._switch(t("Only what uses OPUS devices"), null, this._onlyOpus,
         (checked) => { this._onlyOpus = checked; }, this._busy),
+      el("p", { className: "muted" }, t(this._info.key ? "Encrypted. You need your password to open it."
+        : "Not encrypted, because no password is set yet.")),
       el("div", { className: "push" }, this._button(t("Back up now"), () => this._create(),
         { primary: true, disabled: this._busy, name: "mdi:content-save" })));
   }
@@ -1496,6 +1558,122 @@ class OpusBackupPanel extends HTMLElement {
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
 
+  /** The copies on a network storage of Home Assistant. */
+  _storageCard() {
+    const { storage_copies: copies, key, backups } = this._info;
+    const plain = backups.some((backup) => backup.kind === "ha" && !backup.encryption && !backup.error);
+    const { storage, missing, error, running } = copies;
+    const [tone, name, text] = !copies.supported
+      ? ["", "mdi:nas", t("Not available here. It needs Home Assistant OS, which connects the network storage.")]
+      : !storage ? ["", "mdi:nas", t("Off. Copies every encrypted backup to a network storage that is set up in Home Assistant.")]
+        : running ? ["", "mdi:progress-clock", t("Copying to {storage} …", { storage })]
+          : error ? ["warn", "mdi:alert", t("Not everything is on {storage}: {error}", { storage, error })]
+            : missing ? ["warn", "mdi:alert", t("Not on {storage} yet: {number}", { storage, number: missing })]
+              : ["good", "mdi:check", t("All encrypted backups are on {storage}.", { storage })];
+    return el("section", { className: "card stack" },
+      el("div", { className: "head" }, badge(name, tone), el("div", { className: "tight" },
+        el("h2", {}, t("Copy on a network storage")), el("p", { className: "muted", role: "status" }, text))),
+      error && storage && el("p", { className: "muted" }, t("Your backups here are not affected. The page tries again on its own.")),
+      copies.supported && storage && plain && el("p", { className: "muted" }, t(key
+        ? "Older backups that are not encrypted are not copied."
+        : "Backups of Home Assistant are not copied, because they are not encrypted without a password.")),
+      copies.supported && el("div", { className: "row" },
+        this._button(t(storage ? "Change storage" : "Choose storage"), (event) => this._storageDialog(event.currentTarget),
+          { plain: Boolean(storage), name: !storage && "mdi:nas" }),
+        storage && !key && this._button(t("Set password"), () => this._passwordDialog("set"), { plain: true }),
+        storage && this._button(t("Bring back from there"), (event) => this._copiesDialog(event.currentTarget), { plain: true }),
+        storage && !running && this._button(t(error || missing > 0 ? "Copy now" : "Check again"), () => this._run(async () => {
+          await this._ws("storage_copy");
+          await this._refresh();
+        }), { name: "mdi:refresh", plain: !(error || missing > 0) })));
+  }
+
+  /** Only what Home Assistant lists can be chosen: no path and no credentials here. */
+  _storageDialog(button) {
+    button.disabled = true;
+    return this._run(async () => {
+      const storages = await this._ws("storages").finally(() => { button.disabled = false; });
+      if (this._dialog.open) return;
+      const { storage } = this._info.storage_copies;
+      const usable = storages.filter((entry) => entry.usable);
+      const others = storages.filter((entry) => !entry.usable);
+      const kinds = { cifs: "Samba", nfs: "NFS" };
+      const box = el("select", {}, el("option", { value: "" }, t("No copy")),
+        ...usable.map(({ name, type }) => el("option", { value: name, selected: name === storage }, `${name} (${kinds[type]})`)),
+        // Else the box would show "No copy", and saving it would switch the copies off unasked.
+        storage && !usable.some(({ name }) => name === storage) &&
+          el("option", { value: storage, selected: true }, t("{storage} (not available)", { storage })));
+      box.setAttribute("aria-label", t("Network storage"));
+      const why = ({ usage, read_only: readOnly }) => (readOnly ? t("read-only")
+        : usage === "backup" ? t("usage “Backup”, only for the backups of Home Assistant itself")
+          : t("usage “Media”, which every user can browse"));
+      const error = el("div", { className: "note bad", role: "alert", hidden: true }, icon(ICONS.bad), el("div"));
+      const save = this._button(t("Save"), async () => {
+        save.disabled = true;
+        error.hidden = true;
+        try {
+          await this._ws("storage_set", { storage: box.value || null });
+          if (save.isConnected) this._dialog.close();
+          this._message = null;
+          await this._refresh();
+        } catch (err) {
+          if (!save.isConnected) return this._fail(err);
+          save.disabled = false;
+          error.lastChild.textContent = err.message || t("Unknown error");
+          error.hidden = false;
+        }
+        return undefined;
+      }, { primary: true });
+      this._show(t("Copy on a network storage"), [
+        (usable.length > 0 || storage) && box,
+        !usable.length && this._note("info", t("There is no network storage with the usage “Share” yet.")),
+        el("p", { className: "muted" }, t("You add one in Home Assistant under Settings > System > Storage. Choose “Share” as the usage.")),
+        others.length > 0 && el("div", { className: "tight" }, el("p", { className: "muted" }, t("Cannot be used for this:")),
+          el("ul", { className: "muted" }, ...others.map((entry) => el("li", {}, `${entry.name}: ${why(entry)}`)))),
+        el("p", { className: "muted" }, t("Every encrypted backup is copied to the folder “opus_greennet_backups” there and checked. If the storage is off, the copy is made up for later. Old automatic backups are tidied up there as well, other files are never touched.")),
+        error,
+      ], this._button(t("Cancel"), () => this._dialog.close(), { plain: true }),
+      (usable.length > 0 || storage) && save);
+    });
+  }
+
+  _copiesDialog(button) {
+    button.disabled = true;
+    return this._run(async () => {
+      const there = await this._ws("storage_list").finally(() => { button.disabled = false; });
+      if (this._dialog.open) return;
+      const error = el("div", { className: "note bad", role: "alert", hidden: true }, icon(ICONS.bad), el("div"));
+      const fetch = (backup, row) => this._button(t("Bring back"), async (event) => {
+        const own = event.currentTarget;
+        own.disabled = true;
+        error.hidden = true;
+        try {
+          await this._ws("storage_fetch", { backup_id: backup.id });
+          row.lastChild.replaceWith(el("span", { className: "tag" }, t("is here")));
+          await this._refresh();
+        } catch (err) {
+          if (!own.isConnected) return this._fail(err);
+          own.disabled = false;
+          error.lastChild.textContent = err.message || t("Unknown error");
+          error.hidden = false;
+        }
+        return undefined;
+      });
+      this._show(t("Bring back from the network storage"), [
+        el("p", { className: "muted" }, there.length
+          ? t("These backups are only on the network storage. Bring one back to open it here. It opens with the password it was made with.")
+          : t("There is no backup on the network storage that is not here as well.")),
+        there.length > 0 && el("div", { className: "list" }, ...there.map((backup) => {
+          const row = el("div", { className: "item" }, el("span", { className: "tight", style: "flex: 1" },
+            el("span", {}, this._name(backup)), el("span", { className: "muted" }, made(backup))));
+          row.append(fetch(backup, row));
+          return row;
+        })),
+        error,
+      ], this._button(t("Close"), () => this._dialog.close(), { primary: true }));
+    });
+  }
+
   _list() {
     const { backups } = this._info;
     const shown = this._showAll ? backups : backups.slice(0, LIST_LENGTH);
@@ -1517,9 +1695,11 @@ class OpusBackupPanel extends HTMLElement {
       const read = job?.result?.firmware && job.backup_id === backup.id && job.result;
       return `${firmware(backup, (this._selected === backup.id && this._opened) || read)} · ${t("Encrypted")}`;
     }
-    const { devices, helpers, configs } = backup.counts;
-    const left = backup.skipped.length ? t(", without {parts}", { parts: backup.skipped.map((key) => t(PARTS[key] || key)).join(t(" and ")) }) : "";
-    return `${version(backup)} · ${count(devices, "device", "devices")}, ${count(helpers, "helper", "helpers")}, ` +
+    const known = backup.encryption ? this._selected === backup.id && this._details : backup;
+    if (!known) return t("Encrypted");
+    const { devices, helpers, configs } = known.counts;
+    const left = known.skipped.length ? t(", without {parts}", { parts: known.skipped.map((key) => t(PARTS[key] || key)).join(t(" and ")) }) : "";
+    return `${version(backup, known)} · ${count(devices, "device", "devices")}, ${count(helpers, "helper", "helpers")}, ` +
       `${count(configs, "automation or script", "automations and scripts")}${left}`;
   }
 
@@ -1686,18 +1866,23 @@ class OpusBackupPanel extends HTMLElement {
     if (backup.error) return [head, this._note("bad", backup.error)];
     const partial = (backup.partial || this._opened?.partial)
       && this._note("warn", t("This backup is incomplete: the gateway stopped answering while it was made. Values that could not be read by radio are the ones the gateway had stored."));
+    const otherTime = (this._opened || this._details)?.other_time;
+    const renamed = otherTime && (backup.uploaded
+      ? this._note("info", t("This backup was made at another time than it was uploaded: {when}.", { when: when(otherTime) }))
+      : this._note("warn", t("This backup was really made at another time: {when}. The file was renamed.", { when: when(otherTime) })));
     const other = this._busy && !own && this._note("info", t("Another job is running right now."));
     const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again, backup.safety || this._opened?.undo);
     // An undo does more than a restore, so say where this one comes from.
     const foreign = backup.safety && backup.uploaded
       && this._note("warn", t("This file was uploaded. Undo it only if you downloaded it from this page yourself: unlike a restore, an undo also removes links and overwrites what exists."));
-    return [head, partial, foreign, other, ...rest];
+    return [head, renamed, partial, foreign, other, ...rest];
   }
 
   _haDetail(backup, job, again) {
     const connected = this._loaded.length > 0;
     const step = !job || job.kind === "compare" ? 0 : job.kind === "check" ? (job.state === "done" ? 1 : 0) : 2;
-    const undo = backup.safety;
+    // An encrypted one only tells when it is open: its name can say anything.
+    const undo = this._details ? Boolean(this._details.undo) : job?.result?.undo ?? backup.safety;
     const parts = [this._steps([t("Check"), t("View"), t(undo ? "Undo" : "Restore")], step)];
     if (job) {
       parts.push(...(this._jobState(job) || this._haResult(job, undo)), this._undoHint(job));
@@ -1708,8 +1893,11 @@ class OpusBackupPanel extends HTMLElement {
             { primary: true, disabled: this._busy || !connected, name: undo ? "mdi:undo" : "mdi:backup-restore" }),
           this._button(t("Close"), again, { plain: pending })));
       }
+    } else if (backup.encryption && !this._password) {
+      return [this._openCard(undo && t("The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."))];
     } else {
-      const start = (command, data) => () => this._run(() => this._ws(command, { backup_id: backup.id, ...data }));
+      const start = (command, data) => () => this._run(() => this._ws(command,
+        { backup_id: backup.id, ...this._withPassword(backup), ...data }));
       parts.push(
         el("p", {}, t(undo ? "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."
           : "The check first shows you what would change. Nothing happens yet.")),
@@ -1796,15 +1984,20 @@ class OpusBackupPanel extends HTMLElement {
       return [el("section", { className: "card stack" }, el("h2", {}, title), steps, ...parts)];
     }
     if (!this._opened) {
-      return [el("section", { className: "card stack" }, el("h2", {}, t("Open backup")),
-        undo && el("p", {}, t("The page made this backup right before it wrote to the gateway. It holds only the devices that were written to.")),
+      return [this._openCard(
+        undo && t("The page made this backup right before it wrote to the gateway. It holds only the devices that were written to."),
         this._backup?.encryption === "password" && el("p", { className: "muted" }, t(undo
           ? "The password is that of the backup you wrote back."
-          : "This backup has a password of its own: the one you typed when you made it.")),
-        el("div", { className: "row" }, el("div", { className: "field" }, this._openField),
-          this._button(t(this._opening ? "Opening …" : "Open"), () => this._open(), { primary: true, disabled: this._opening, name: "mdi:lock-open-variant" })))];
+          : "This backup has a password of its own: the one you typed when you made it.")))];
     }
     return this._opened.undo ? this._undoDevices(steps, title) : this._devices(steps);
+  }
+
+  _openCard(text, hint) {
+    return el("section", { className: "card stack" }, el("h2", {}, t("Open backup")),
+      text && el("p", {}, text), hint,
+      el("div", { className: "row" }, el("div", { className: "field" }, this._openField),
+        this._button(t(this._opening ? "Opening …" : "Open"), () => this._open(), { primary: true, disabled: this._opening, name: "mdi:lock-open-variant" })));
   }
 
   /** All devices that were written to: an undo needs no choice. */
