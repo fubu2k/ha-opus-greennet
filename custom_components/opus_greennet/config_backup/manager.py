@@ -1521,6 +1521,14 @@ class BackupManager:
 
         return self._start("gateway_check", work, backup_id)
 
+    async def async_open_forget(self, backup_id: str, devices: list[str]) -> None:
+        """Stop reminding of what is open for these devices; nothing is written."""
+        if self.running:
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
+        await self.open_parts.async_forget(backup_id, devices)
+
     @callback
     def async_gateway_restore(self, check_id: str) -> str:
         """Write what the check with this ID showed, and read it back.
@@ -1579,6 +1587,19 @@ class BackupManager:
                     ]
                     await self.open_copies.async_add(
                         entry_id, {k: copies[k] for k in copies if k in waiting}
+                    )
+                elif replacement is None or replacement.undo:
+                    # For the same reason.
+                    await self.open_parts.async_add(
+                        backup_id,
+                        entry_id,
+                        {
+                            plan.device_id.upper(): {
+                                *map(gateway_restore.part_of, plan.changes),
+                                *plan.open,
+                            }
+                            for plan in changed
+                        },
                     )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
@@ -2116,7 +2137,7 @@ class BackupManager:
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
                 say(f"  {BAD}{line}")
-            return result, set(now.open), {"settings", "links"}
+            return result, set(now.open), set(gateway_restore.PARTS)
         if not shown.changes:
             result["changes"], result["open"] = [], list(now.open.values())
             for line in _open_lines(now):
@@ -2124,6 +2145,8 @@ class BackupManager:
             return result, set(now.open), set()
         # Shared, so that it is also known if this ends in an error.
         now.sent = plan.sent
+        # Links that turn out to be unreadable are taken out of the plan.
+        unsure = {gateway_restore.part_of(key) for key in now.changes}
         errors = await gateway_restore.async_apply(coordinator, now, say)
         after = await self._async_replan(
             coordinator, device, plan, now.parameters, skip=now.open
@@ -2141,7 +2164,6 @@ class BackupManager:
         # The links can have fallen silent right before they were sent.
         result["open"] = list(now.open.values())
         left = now.open.keys() | unread
-        unsure = {gateway_restore.part_of(key) for key in now.changes}
         if after.errors:
             # Sent is not the same as arrived: claim nothing.
             result["changes"] = []

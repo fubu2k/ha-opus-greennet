@@ -295,7 +295,8 @@ async def test_reminders_survive_a_restore_that_wrote_nothing(
         gateway.status[f"{PATH}/configuration"] = 504
     result = await _restore(manager, check_id)
     assert not result["changes"] and result["errors"]
-    parts = ["links"] if down else ["links", "settings"]
+    # Nothing of what was about to be written has arrived.
+    parts = ["links", "name", "settings"]
     assert await _open(manager) == {backup_id: {entry_id: {DEVICE: parts}}}
 
 
@@ -558,3 +559,31 @@ def test_the_room_in_home_assistant_is_named_even_for_the_same_name(
     links: dict[str, Any] = {"inbound": [], "outbound": []}
     device = SavedDevice(DEVICE, "Lampe", room, None, True, {}, links)
     assert restore_label(device, {DEVICE: ("Lampe", area)}) == label
+
+
+async def test_open_devices_can_be_given_up(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Only the chosen ones, on every gateway, and not while something runs."""
+    manager = BackupManager(hass)
+    parts = manager.open_parts
+    await parts.async_add("b", "one", {DEVICE: ["links"], "X": ["name"], "Y": []})
+    await parts.async_add("b", "two", {DEVICE: {"settings"}})
+    await parts.async_add("b", "one", {DEVICE: {"name"}})
+    await parts.async_add("c", "one", {"Y": ()})
+    assert await parts.async_all(["b", "c"]) == {
+        "b": {
+            "one": {DEVICE: ["links", "name"], "X": ["name"]},
+            "two": {DEVICE: ["settings"]},
+        }
+    }
+    manager.job = {"state": "running"}
+    with pytest.raises(JobError):
+        await manager.async_open_forget("b", [DEVICE])
+    manager.job = None
+    await manager.async_open_forget("c", [DEVICE])
+    await manager.async_open_forget("b", [DEVICE])
+    again = OpenParts(hass)
+    assert await again.async_all(["b"]) == {"b": {"one": {"X": ["name"]}}}
+    await manager.async_open_forget("b", ["X"])
+    assert await OpenParts(hass).async_all(["b"]) == {}
