@@ -17,6 +17,9 @@ const HISTORY_URL = new URL(`opus-backup-history.js${new URL(import.meta.url).se
 // So has the one that copies settings from one device to others.
 const COPY = "copy";
 const COPY_URL = new URL(`opus-settings-copy.js${new URL(import.meta.url).search}`, import.meta.url);
+// So has the comparison with a project file of the ConfigTool.
+const PROJECT = "project";
+const PROJECT_URL = new URL(`opus-project-file.js${new URL(import.meta.url).search}`, import.meta.url);
 // And the one that guides through setting up a new actuator.
 const SETUP = "setup";
 const SETUP_URL = new URL(`opus-device-setup.js${new URL(import.meta.url).search}`, import.meta.url);
@@ -343,6 +346,7 @@ const GERMAN = {
     "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
   "What changed": "Änderungen ansehen",
+  "Compare with ConfigTool project": "Mit ConfigTool-Projekt vergleichen",
   "Loading …": "Wird geladen …",
   "Upload": "Hochladen",
   "Uploaded {when}": "Hochgeladen {when}",
@@ -803,6 +807,7 @@ class OpusBackupPanel extends HTMLElement {
       this._copy?.open();
       this._loadCopy();
     }
+    if (id === PROJECT) this._loadProject();
     if (id === SETUP) {
       this._setup?.open();
       this._loadSetup();
@@ -845,6 +850,9 @@ class OpusBackupPanel extends HTMLElement {
     this._copy = null;
     this._setup = null;
     if (this._selected === HISTORY) this._loadHistory();
+    this._project?.close();
+    this._project = null;
+    if (this._selected === PROJECT) this._loadProject();
     if (this._selected === COPY) this._loadCopy();
     if (this._selected === SETUP) this._loadSetup();
     this._dialog = el("dialog");
@@ -1367,6 +1375,7 @@ class OpusBackupPanel extends HTMLElement {
     this._opening = null;
     this._comparing = null;
     this._history?.close();
+    this._project?.close();
     // The log belongs to its job, not to the backup.
     [...this._unfolded].filter((key) => !key.startsWith("log-")).forEach((key) => this._unfolded.delete(key));
     if (this._openField) {
@@ -1391,6 +1400,16 @@ class OpusBackupPanel extends HTMLElement {
       const { GERMAN: texts, SettingsCopyView } = await import(COPY_URL);
       Object.assign(GERMAN, texts);
       this._copy ??= new SettingsCopyView(this, { el, t, count, badge, title: TITLE });
+      this._render();
+    });
+  }
+
+  _loadProject() {
+    if (this._project) return;
+    this._run(async () => {
+      const { GERMAN: texts, ProjectView } = await import(PROJECT_URL);
+      Object.assign(GERMAN, texts);
+      this._project ??= new ProjectView(this, { el, icon, t });
       this._render();
     });
   }
@@ -1552,7 +1571,8 @@ class OpusBackupPanel extends HTMLElement {
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
     this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates")
-      : this._selected === SETUP ? t("Set up a new actuator") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+      : this._selected === SETUP ? t("Set up a new actuator") : this._selected === PROJECT ? t("Compare with ConfigTool project")
+        : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1561,6 +1581,9 @@ class OpusBackupPanel extends HTMLElement {
       }
       else if (this._selected === COPY) {
         parts.push(...(this._copy?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+      }
+      else if (this._selected === PROJECT) {
+        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted" }, t("Loading …"))]));
       }
       else if (this._selected === SETUP) {
         parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
@@ -1717,6 +1740,7 @@ class OpusBackupPanel extends HTMLElement {
         : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
           { plain: true, disabled: this._busy }),
         this._button(t("Automatic backup"), () => this._automaticDialog(), { plain: true, disabled: this._busy }),
+        this._button(t("Compare with ConfigTool project"), () => this._go(PROJECT), { plain: true }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }

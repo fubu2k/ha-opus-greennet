@@ -52,8 +52,10 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   links of every device, and a way to write most of it back after a deleted
   device was learned in again; see [Backup page](docs/backup-page.md). An opened
   backup can be printed as an emergency sheet with all actuators by room, or
-  downloaded as a device list (CSV). A new actuator can take the place of a broken
-  one, with its settings, links and entity IDs.
+  downloaded as a device list (CSV); both name the
+  [article number](docs/backup-page.md#article-numbers) of the actuators it is known for. A project file of the OPUS ConfigTool can be
+  compared with the gateway. A new actuator can take the place
+  of a broken one, with its settings, links and entity IDs.
   If you like, it runs [at night, but only after a change](docs/backup-page.md#automatic-backup).
   It can also [warn you](docs/backup-page.md#warning-about-unexpected-changes) if something
   was changed on the gateway that you have not confirmed.

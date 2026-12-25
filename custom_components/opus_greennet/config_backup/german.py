@@ -937,6 +937,41 @@ GERMAN: dict[str, str] = {
         "Es wird nichts geschrieben."
     ),
     # Project file of the ConfigTool
+    "More than once in the file, only the first one was compared: {names}": (
+        "Mehrfach in der Datei, verglichen wurde nur der erste Eintrag: {names}"
+    ),
+    "Planned in the file, but without a device ID and so not compared: {names}": (
+        "In der Datei geplant, aber ohne Geräte-ID und deshalb nicht verglichen: "
+        "{names}"
+    ),
+    "Rocker of a linked button": "Wippe eines verknüpften Tasters",
+    "Rocker of {device}": "Wippe von {device}",
+    "Settings that cannot be compared, at least for some devices: {names}": (
+        "Diese Einstellungen lassen sich nicht oder nicht bei allen Geräten "
+        "vergleichen: {names}"
+    ),
+    "This gateway is not in the project file. The file probably belongs to another gateway. Check that you chose the right file.": (
+        "Dieses Gateway steht nicht in der Projektdatei. Die Datei gehört wahrscheinlich zu einem anderen Gateway. Prüfe, ob du die richtige Datei ausgewählt hast."
+    ),
+    "The file holds only a number for the rocker. Check this one in the ConfigTool.": (
+        "In der Datei steht für die Wippe nur eine Nummer. Schau hier zur Sicherheit "
+        "im ConfigTool nach."
+    ),
+    "The file comes from a ConfigTool version whose format this page does not know yet. The comparison may be incomplete.": (
+        "Die Datei stammt aus einer ConfigTool-Version, deren Format diese Seite noch nicht kennt. Der Vergleich kann deshalb unvollständig sein."
+    ),
+    "The gateway does not say when it got this.": (
+        "Das Gateway gibt nicht an, von wann dieser Wert ist."
+    ),
+    "The gateway got this on {when}, before the date of the file. The device may have "
+    "another value by now.": (
+        "Der Wert im Gateway ist vom {when} und damit älter als die Datei. Im Gerät "
+        "kann inzwischen etwas anderes stehen."
+    ),
+    "The project file could not be read.": (
+        "Die Projektdatei konnte nicht gelesen werden."
+    ),
+    "{part}: not stored on the gateway": "{part}: im Gateway nicht gespeichert",
     "This template is damaged.": ("Diese Vorlage ist beschädigt."),
     "This template no longer exists.": ("Diese Vorlage gibt es nicht mehr."),
     "The templates cannot be read. See the Home Assistant log.": (

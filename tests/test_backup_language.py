@@ -50,13 +50,14 @@ FOLDER = (
     Path(__file__).resolve().parents[1]
     / "custom_components/opus_greennet/config_backup"
 )
-PANEL, HISTORY, REPLACE, COPY, SETUP = (
+PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP = (
     (FOLDER / "frontend" / name).read_text(encoding="utf-8")
     for name in (
         "opus-backup-panel.js",
         "opus-backup-history.js",
         "opus-backup-replace.js",
         "opus-settings-copy.js",
+        "opus-project-file.js",
         "opus-device-setup.js",
     )
 )
@@ -132,8 +133,8 @@ def test_every_message_has_both_languages() -> None:
 
 @pytest.mark.parametrize(
     "script",
-    [PANEL, HISTORY, REPLACE, COPY, SETUP],
-    ids=["page", "history", "replace", "copy", "setup"],
+    [PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP],
+    ids=["page", "history", "replace", "copy", "project", "setup"],
 )
 def test_every_text_of_the_page_has_both_languages(script: str) -> None:
     """The table fits the code of the page."""
