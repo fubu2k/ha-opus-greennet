@@ -96,6 +96,8 @@ class _Run:
     source: ChangeSource
     at: float
     until: float
+    # False once the end was reported and only its aftermath may follow.
+    moving: bool = True
 
 
 @dataclass(slots=True)
@@ -245,7 +247,12 @@ class ChangeTracker:
         changed = _changed(known, values)
         known.update(values)
         cover = bool(COVER_KEYS & values.keys())
-        if changed:
+        run = self._runs.get(output)
+        if run is not None and now > run.until:
+            run = None
+        # A blind can be moved and end up where it was.
+        moved = cover and run is not None and run.moving
+        if changed or moved:
             if cover:
                 command_seconds, press_seconds = RUN_SECONDS, RUN_SECONDS
             elif KEY_DIMMER in changed:
@@ -255,12 +262,7 @@ class ChangeTracker:
             cause = self._newest_cause(
                 output, now, command_seconds, press_seconds, changed
             )
-            run = self._runs.get(output)
-            if (
-                run is not None
-                and now <= run.until
-                and (cause is None or run.at >= cause[1])
-            ):
+            if run is not None and (cause is None or run.at >= cause[1]):
                 cause = (run.source, run.at)
             source = (
                 self._unseen(output[0], now, telegram=telegram, run_missed=cover)
@@ -270,11 +272,13 @@ class ChangeTracker:
             self.changes[output] = LastChange(source, at)
             if cover:
                 since = now if cause is None else cause[1]
-                self._runs[output] = _Run(source, since, now + AFTERMATH_SECONDS)
+                self._runs[output] = _Run(
+                    source, since, now + AFTERMATH_SECONDS, moving=False
+                )
             elif not fading:
                 self._runs.pop(output, None)
         elif cover or KEY_DIMMER in values:
-            # It did not move, or came back to where it was.
+            # A blind did not move, or a dimmer came back to where it was.
             self._runs.pop(output, None)
         press = self._presses.get(output[0])
         if cover and press is not None and not press.held:
