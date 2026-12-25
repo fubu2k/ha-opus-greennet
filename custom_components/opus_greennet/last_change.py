@@ -25,8 +25,11 @@ from .const import (
     KEY_ANGLE,
     KEY_DIMMER,
     KEY_POSITION,
+    KEY_REPOSITIONING,
     KEY_STOP,
     KEY_SWITCH,
+    REPOSITIONING_FIRST_DOWN,
+    REPOSITIONING_FIRST_UP,
 )
 from .enocean_device import EnOceanDevice
 from .protocol import channel_from_functions, function_channel
@@ -38,6 +41,8 @@ type OutputValue = float | str
 STATE_KEYS: Final = frozenset({KEY_SWITCH, KEY_DIMMER, KEY_POSITION, KEY_ANGLE})
 COVER_KEYS: Final = frozenset({KEY_POSITION, KEY_ANGLE})
 COVER_ENDS: Final = (0.0, 100.0)
+# The end a reference run drives to first.
+REFERENCE_ENDS: Final = {REPOSITIONING_FIRST_UP: 0.0, REPOSITIONING_FIRST_DOWN: 100.0}
 # How long a cause can wait for the report of the new state. A blind reports at
 # the end of its run; its start report settles the cause much earlier.
 COMMAND_SECONDS: Final = 10.0
@@ -79,6 +84,7 @@ class _Command:
     targets: Mapping[str, OutputValue]
     # Set once the output has settled: only the aftermath may follow.
     until: float = inf
+    reference_end: float | None = None
 
     def explains(
         self, changed: Mapping[str, OutputValue], before: Mapping[str, OutputValue]
@@ -105,6 +111,8 @@ class _Command:
 
 @dataclass(frozen=True, slots=True)
 class _Press:
+    # When the button was pressed, and its last telegram.
+    since: float
     at: float
     held: bool
     # It has already stopped or moved a blind.
@@ -140,6 +148,8 @@ class ChangeTracker:
     _runs: dict[OutputKey, _Run] = field(default_factory=dict)
     _presses: dict[str, _Press] = field(default_factory=dict)
     _queries: dict[OutputKey, float] = field(default_factory=dict)
+    # Changes that a passed on state showed before any telegram did.
+    _passed_on: dict[OutputKey, float] = field(default_factory=dict)
     _connected_at: float | None = None
 
     def values(self, output: OutputKey) -> dict[str, OutputValue]:
@@ -166,6 +176,7 @@ class ChangeTracker:
             self._replaced,
             self._runs,
             self._queries,
+            self._passed_on,
         )
         for table in tables:
             for output in [key for key in table if key[0] == device_id]:
@@ -181,6 +192,7 @@ class ChangeTracker:
         self._runs.clear()
         self._presses.clear()
         self._queries.clear()
+        self._passed_on.clear()
 
     def commanded(
         self,
@@ -190,10 +202,18 @@ class ChangeTracker:
         now: float,
     ) -> None:
         """Note a command on its way to the device."""
+        end = next(
+            (
+                REFERENCE_ENDS.get(str(function.get("value")))
+                for function in functions
+                if function.get("key") == KEY_REPOSITIONING
+            ),
+            None,
+        )
         for channel, targets in _by_channel(functions).items():
             output = (device_id, channel)
             self._replaced[output] = self._commands.get(output)
-            self._commands[output] = _Command(source, now, targets)
+            self._commands[output] = _Command(source, now, targets, reference_end=end)
 
     def refused(
         self, device_id: str, functions: Sequence[WireFunction], sent_at: float
@@ -234,9 +254,11 @@ class ChangeTracker:
         if buttons:
             held = BUTTON_VALUE_PRESSED in buttons
             last = self._presses.get(device_id)
-            # Letting go of a button is no second press.
-            used = not held and last is not None and last.held and last.used
-            self._presses[device_id] = _Press(now, held, used)
+            if not held and last is not None and last.held:
+                # Letting go of a button is no second press.
+                self._presses[device_id] = replace(last, at=now, held=False)
+            else:
+                self._presses[device_id] = _Press(now, now, held)
         for channel, values in _by_channel(functions).items():
             output = (device_id, channel)
             if not isinstance(values.get(KEY_POSITION, 0.0), float):
@@ -249,6 +271,9 @@ class ChangeTracker:
                 self._started(output, now, DIMMING_SECONDS, telegram=telegram)
             if values := _readings(values):
                 self._settled(output, values, now, at, telegram=telegram, fading=fading)
+                if telegram:
+                    # The query is answered; what follows is new.
+                    self._queries.pop(output, None)
 
     def listed(
         self,
@@ -278,14 +303,15 @@ class ChangeTracker:
     ) -> LastChange:
         """Return a change from an interruption; only a command can explain it."""
         command = self._commands.get(output)
+        # Others can follow, such as the slats of a blind.
+        asked = {} if command is None else changed.keys() & command.targets.keys()
         if (
             command is None
+            or not asked
             or now > command.until
             or now - command.at > RUN_SECONDS
-            or not all(
-                key in command.targets and _near(value, command.targets[key])
-                for key, value in changed.items()
-            )
+            or not all(_near(changed[key], command.targets[key]) for key in asked)
+            or not command.explains(changed, {})
         ):
             return LastChange(ChangeSource.UNKNOWN, None)
         del self._commands[output]
@@ -302,14 +328,20 @@ class ChangeTracker:
                 run is not None
                 and now <= run.until
                 and (run.moving or not telegram or output in self._commands)
+                # A telegram tells more than the state passed on before it.
+                and not (
+                    telegram
+                    and run.source is ChangeSource.UNKNOWN
+                    and now - run.at <= START_SECONDS
+                )
             ):
                 # Another report of a run that is known already, or its next part.
                 return
-            source = self._unseen(output, now, COMMAND_SECONDS, telegram=telegram)
-            cause = (source, now)
-            if source is ChangeSource.UNKNOWN:
-                # The start was missed; a command from before may be behind it.
-                cause = self._newest_cause(output, now, seconds, 0.0, {}, {}) or cause
+            # The report can be late, or the first one was missed.
+            cause = self._newest_cause(output, now, seconds, 0.0, {}, {}) or (
+                self._unseen(output, now, COMMAND_SECONDS, telegram=telegram),
+                now,
+            )
         self._runs[output] = _Run(*cause, until=now + seconds)
 
     def _settled(
@@ -332,7 +364,17 @@ class ChangeTracker:
             run = None
         # A blind can be moved and end up where it was.
         moved = cover and run is not None and run.moving
-        if changed or moved:
+        # The gateway can pass on the new state before the telegram.
+        passed_on = self._passed_on.pop(output, None)
+        late = (
+            telegram
+            and not changed
+            and passed_on is not None
+            and now - passed_on <= AFTERMATH_SECONDS
+        )
+        if late and run is not None and run.source is ChangeSource.UNKNOWN:
+            run = None
+        if changed or moved or late:
             if cover:
                 command_seconds, press_seconds = RUN_SECONDS, RUN_SECONDS
             elif KEY_DIMMER in changed:
@@ -350,6 +392,8 @@ class ChangeTracker:
                 else cause[0]
             )
             self.changes[output] = LastChange(source, at)
+            if not telegram and source is ChangeSource.UNKNOWN:
+                self._passed_on[output] = now
             if cause is not None and (cover or KEY_DIMMER in changed):
                 self._answered(output, cause[1], now, ended=cover)
             if cover:
@@ -382,26 +426,26 @@ class ChangeTracker:
     ) -> None:
         """Keep a command that is over from explaining a later change."""
         command = self._commands.get(output)
-        if command is None:
+        if command is None or cause_at < command.at:
             return
         if command.at < cause_at:
             # Something newer took over, such as a button that stopped the blind.
             del self._commands[output]
             self._replaced.pop(output, None)
-        elif ended and command.at == cause_at and not self._at_reference_end(output):
+        elif ended and not self._at_reference_end(output):
             until = min(command.until, now + AFTERMATH_SECONDS)
             self._commands[output] = replace(command, until=until)
 
     def _at_reference_end(self, output: OutputKey) -> bool:
-        """Return whether a blind can be on its way to a target between the ends.
-
-        A reference run drives to one end first and reports it.
-        """
-        target = self._commands[output].targets.get(KEY_POSITION)
-        return (
-            isinstance(target, float)
-            and target not in COVER_ENDS
-            and self._values[output].get(KEY_POSITION) in COVER_ENDS
+        """Return whether a blind reached only the first end of a reference run."""
+        command = self._commands[output]
+        target = command.targets.get(KEY_POSITION)
+        position = self._values[output].get(KEY_POSITION)
+        if not isinstance(target, float) or position == target:
+            return False
+        # The actuator can be set to make a reference run on its own.
+        return position == command.reference_end or (
+            target not in COVER_ENDS and position in COVER_ENDS
         )
 
     def _newest_cause(
@@ -415,17 +459,19 @@ class ChangeTracker:
     ) -> tuple[ChangeSource, float] | None:
         """Return the last command or press that can be behind a report."""
         causes: list[tuple[ChangeSource, float]] = []
-        command = self._commands.get(output)
-        if (
-            command is not None
-            and now - command.at <= command_seconds
-            and now <= command.until
-            and command.explains(changed, before)
-        ):
-            causes.append((command.source, command.at))
+        # The report of a command can arrive after the next one was sent.
+        for command in (self._commands.get(output), self._replaced.get(output)):
+            if (
+                command is not None
+                and now - command.at <= command_seconds
+                and now <= command.until
+                and command.explains(changed, before)
+            ):
+                causes.append((command.source, command.at))
+                break
         press = self._presses.get(output[0])
         if press is not None and press.active(now, press_seconds):
-            causes.append((ChangeSource.DEVICE_BUTTON, press.at))
+            causes.append((ChangeSource.DEVICE_BUTTON, press.since))
         return max(causes, key=lambda cause: cause[1], default=None)
 
     def _unseen(

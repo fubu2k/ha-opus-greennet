@@ -732,8 +732,8 @@ class OpusGreenNetCoordinator:
         # Devices whose settings are being read on request right now.
         self._settings_reading: set[str] = set()
         self._command_waiters: dict[str, int] = {}
-        # The command per device that was sent and is not answered yet.
-        self._unanswered_commands: dict[str, Sequence[WireFunction]] = {}
+        # The last command sent to each device and until when it can have an echo.
+        self._last_sent: dict[str, tuple[Sequence[WireFunction], float]] = {}
         self._sent_commands: dict[str, list[tuple[float, frozenset[object]]]] = {}
         self._cover_movements: dict[tuple[str, int], CoverMovement] = {}
         # Last vertical run duration per device and channel from the device
@@ -1852,10 +1852,6 @@ class OpusGreenNetCoordinator:
             self._apply_reman_session_end(device_id, session_end)
             return
         is_outbound = direction == "to"
-        if is_outbound and self._command_waiters.get(device_id):
-            self._note_foreign_command(device_id, telegram, received_at)
-            return
-
         raw_functions = telegram.get("functions")
         single = as_object(raw_functions)
         functions: list[WireFunction] = [
@@ -1864,6 +1860,9 @@ class OpusGreenNetCoordinator:
             if isinstance(function.get("key"), str)
             and function.get("value") is not None
         ]
+        if is_outbound and self._command_waiters.get(device_id):
+            self._note_foreign_command(device_id, functions, received_at)
+            return
         if is_outbound:
             if any(function.get("key") == KEY_QUERY for function in functions):
                 # Whoever asked: the answer is no arrival time.
@@ -1886,9 +1885,7 @@ class OpusGreenNetCoordinator:
 
         if device.entity_type in LINKABLE_ENTITY_TYPES:
             if is_outbound:
-                self.last_changes.commanded(
-                    device_id, functions, ChangeSource.OTHER_CONTROLLER, received_at
-                )
+                self._note_other_controller(device_id, functions, received_at)
             else:
                 self.last_changes.reported(
                     device_id, functions, received_at, dt_util.utcnow()
@@ -1948,29 +1945,36 @@ class OpusGreenNetCoordinator:
                 )
 
     def _note_foreign_command(
-        self, device_id: str, telegram: WireMapping, now: float
+        self, device_id: str, received: Sequence[WireFunction], now: float
     ) -> None:
-        """Note a request from elsewhere while one of ours is waiting.
-
-        A command of ours was noted when it was sent. Until it is answered, a
-        telegram that asks for the same is taken for its echo.
-        """
+        """Note a request from elsewhere while one of ours is waiting."""
         device = self.devices.get(device_id)
         if device is None or device.entity_type not in LINKABLE_ENTITY_TYPES:
             return
-        received = object_items(telegram.get("functions"))
         if (
             any(function.get("key") == KEY_QUERY for function in received)
             and (channel := protocol.channel_from_functions(received)) is not None
         ):
             self.last_changes.queried(device_id, channel, now)
         functions = protocol.outbound_state_functions(received)
-        unanswered = self._unanswered_commands.get(device_id)
-        if (
-            protocol.has_target_state(functions)
-            and (unanswered is None or not same_targets(unanswered, functions))
-            and not self._is_own_echo(device_id, functions, now)
+        if protocol.has_target_state(functions) and not self._is_own_echo(
+            device_id, functions, now
         ):
+            self._note_other_controller(device_id, functions, now)
+
+    def _note_other_controller(
+        self, device_id: str, functions: Sequence[WireFunction], now: float
+    ) -> None:
+        """Note a command of another controller.
+
+        A command of ours was noted when it was sent. A telegram that asks for the
+        same is taken for its echo, also if the gateway writes it in another way.
+        """
+        own, until = self._last_sent.get(device_id, ((), 0.0))
+        if now > until or not same_targets(own, functions):
+            if until != math.inf:
+                # Ours is over; the same once more is no echo of it.
+                self._last_sent.pop(device_id, None)
             self.last_changes.commanded(
                 device_id, functions, ChangeSource.OTHER_CONTROLLER, now
             )
@@ -2827,7 +2831,7 @@ class OpusGreenNetCoordinator:
                     self._mark_cover_runs_queried(device_id, default)
                     self.last_changes.queried(device_id, default, sent_at[0])
             else:
-                self._unanswered_commands[device_id] = functions
+                self._last_sent[device_id] = (functions, math.inf)
                 self.last_changes.commanded(
                     device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
                 )
@@ -2936,8 +2940,11 @@ class OpusGreenNetCoordinator:
                     protocol.command_signature(functions),
                 )
             )
-            if self._unanswered_commands.get(device_id) is functions:
-                del self._unanswered_commands[device_id]
+            if sent_at and not is_query:
+                self._last_sent[device_id] = (
+                    functions,
+                    monotonic() + OWN_COMMAND_ECHO_SECONDS,
+                )
             remaining = self._command_waiters[device_id] - 1
             if remaining:
                 self._command_waiters[device_id] = remaining
