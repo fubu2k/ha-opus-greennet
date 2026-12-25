@@ -49,8 +49,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   two seconds and restores its previous state, after a confirmation that names it.
   See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Backup of the gateway.** An encrypted copy of names, rooms, settings and
-  links of every device, to look them up after a deleted device was learned in
-  again; see [Backup page](docs/backup-page.md).
+  links of every device, and a way to write most of it back after a deleted
+  device was learned in again; see [Backup page](docs/backup-page.md).
 - **System check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md).
