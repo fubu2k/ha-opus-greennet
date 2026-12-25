@@ -96,9 +96,12 @@ from .link_plan import async_setup_link_plan
 from .link_plan.names import async_load_names
 from .link_plan.names import store as switch_name_store
 from .protocol import firmware_major_version
+from .reception_days import reception_store
 from .repairs import async_offer_gateway_removal
 from .start_page import async_setup_start_page
 from .system_check import async_setup_system_check
+from .system_check.accepted import async_load_accepted, async_set_accepted
+from .system_check.accepted import store as accepted_store
 from .travel_time import async_store_travel_times, local_travel_times
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
@@ -453,6 +456,7 @@ async def async_setup_entry(
         write_access_allowed=lambda: setting_writes_allowed(entry),
         config_entry_id=entry.entry_id,
         local_travel_times=partial(local_travel_times, entry),
+        reception_days_store=reception_store(hass, entry.entry_id),
     )
 
     try:
@@ -562,6 +566,14 @@ async def async_setup_entry(
             "The names of unknown wall switches could not be loaded: %s",
             type(err).__name__,
         )
+    try:
+        await async_load_accepted(hass, entry)
+    except (OSError, HomeAssistantError, NotImplementedError) as err:
+        # The system check then shows everything that stands out.
+        _LOGGER.warning(
+            "The accepted findings of the system check could not be loaded: %s",
+            type(err).__name__,
+        )
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
@@ -638,6 +650,8 @@ async def async_remove_entry(
     """Remove repair issues and the saved bookkeeping of the removed entry."""
     async_delete_config_entry_issues(hass, entry.entry_id)
     await switch_name_store(hass, entry.entry_id).async_remove()
+    await reception_store(hass, entry.entry_id).async_remove()
+    await accepted_store(hass, entry.entry_id).async_remove()
     await async_blind_times(hass).async_entry_removed(entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()
@@ -668,9 +682,11 @@ async def async_remove_config_entry_device(
         async_store_travel_times(hass, entry, child_ids[0], {})
     if child_ids[0].upper() in device_notes(entry):
         async_set_note(hass, entry, child_ids[0], "")
+    loaded = entry.state is ConfigEntryState.LOADED
+    coordinator = entry.runtime_data.coordinator if loaded else None
+    await async_set_accepted(hass, entry.entry_id, child_ids[0], [], coordinator)
     # Registry-only stale devices can also be removed when this entry is unloaded.
-    if entry.state is ConfigEntryState.LOADED:
-        coordinator = entry.runtime_data.coordinator
+    if coordinator is not None:
         # Read before forgetting: forgetting clears the gateway's deletion mark.
         deleted_on_gateway = coordinator.device_deleted_on_gateway(child_ids[0])
         coordinator.async_forget_device(child_ids[0])

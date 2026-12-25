@@ -1,8 +1,8 @@
 /**
  * Devices tab of the page of the Opus GreenNet integration: every device by
  * room with the result of the system check, what can be done with it, and the
- * reception of all devices. It only reads; a note about a device is kept in
- * Home Assistant.
+ * reception of all devices. It only reads; a note about a device and what the
+ * user calls fine are kept in Home Assistant.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway is set as text, never as HTML.
@@ -11,6 +11,8 @@
 const COMMAND = "opus_greennet/system_check";
 const COMMAND_TELEGRAMS = `${COMMAND}/telegrams`;
 const COMMAND_NOTE = `${COMMAND}/note`;
+const COMMAND_RECEPTION = `${COMMAND}/reception`;
+const COMMAND_ACCEPT = `${COMMAND}/accept`;
 const NOTE_LENGTH = 500;
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
@@ -23,6 +25,8 @@ const TEXTS = {
     view: { label: "View", list: "List", reception: "Reception" },
     add_device: "Set up a new device",
     no_room: "No room yet",
+    days: { title: "Reception over the last days", loading: "Loading …",
+      no_answer: "The last days could not be loaded. Close this part and open it again to retry." },
     reception_failed: "The reception could not be loaded. Reload the page to try again.",
     kinds: { light: "Lights", switch: "Sockets and switches", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
@@ -49,6 +53,11 @@ const TEXTS = {
     all: "All",
     status: { problem: "Problem", attention: "Worth a look", unknown: "Too little data", ok: "All right" },
     all_good: "Nothing stands out.",
+    accept: {
+      button: "Fine for me", undo: "Do not tick off any more", done: "Ticked off as fine", filter: "Ticked off",
+      hint: "It then no longer counts as standing out, and comes back when something changes there.",
+      not_saved: "This could not be saved. Please try again.",
+    },
     unknown_text: "The gateway has no data on this device yet. That is not a fault.",
     ok_text: "Nothing stands out.",
     unknown: {
@@ -143,6 +152,8 @@ const TEXTS = {
     view: { label: "Ansicht", list: "Liste", reception: "Empfang" },
     add_device: "Neues Gerät einrichten",
     no_room: "Noch ohne Raum",
+    days: { title: "Empfang der letzten Tage", loading: "Lade …",
+      no_answer: "Die letzten Tage ließen sich nicht laden. Schließe diesen Teil und öffne ihn noch einmal." },
     reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
     kinds: { light: "Licht", switch: "Steckdosen und Schalter", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
@@ -169,6 +180,11 @@ const TEXTS = {
     all: "Alle",
     status: { problem: "Problem", attention: "Auffällig", unknown: "Zu wenig Daten", ok: "In Ordnung" },
     all_good: "Nichts fällt auf.",
+    accept: {
+      button: "Für mich ok", undo: "Haken entfernen", done: "Als ok abgehakt", filter: "Abgehakt",
+      hint: "Es zählt dann nicht mehr als auffällig und meldet sich wieder, wenn sich dort etwas ändert.",
+      not_saved: "Das ließ sich nicht speichern. Bitte versuche es noch einmal.",
+    },
     unknown_text: "Das Gateway hat zu diesem Gerät noch keine Daten. Das ist kein Fehler.",
     ok_text: "Nichts fällt auf.",
     unknown: {
@@ -271,6 +287,7 @@ const KIND_ICONS = {
 const KINDS = Object.keys(KIND_ICONS);
 const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
 const RECEPTION = "reception";
+const ACCEPTED = "accepted";
 
 const STYLE = `
   :host { display: block; min-height: 100vh; background: var(--primary-background-color);
@@ -349,7 +366,7 @@ const STYLE = `
   h3 { margin: 8px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
     color: var(--secondary-text-color); }
   main.wide { max-width: none; padding: 16px 0 0; }
-  main.wide > .top { padding: 0 16px; }
+  main.wide > .top, main.wide > .days { padding: 0 16px; }
   @media (max-width: 600px) {
     details.device > .body { padding-left: 16px; }
     details.device > summary > .state span { display: none; }
@@ -359,6 +376,9 @@ const STYLE = `
   .name { font-weight: 500; overflow-wrap: anywhere; }
   ul { padding: 0; list-style: none; display: grid; gap: 8px; }
   li strong { font-weight: 500; }
+  li.accepted { color: var(--secondary-text-color); }
+  li .done { display: flex; align-items: center; gap: 6px; padding-top: 4px; font-size: 14px; color: var(--ok);
+    --mdc-icon-size: 18px; }
   summary { cursor: pointer; font-size: 14px; color: var(--secondary-text-color); }
   dl { display: grid; grid-template-columns: minmax(100px, max-content) minmax(0, 1fr); gap: 4px 16px;
     padding-top: 8px; font-size: 14px; }
@@ -390,6 +410,11 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const hasAccepted = (device) => device.findings.some((finding) => finding.accepted);
+const matches = (device, filter) => (filter === ACCEPTED ? hasAccepted(device) : device.status === filter);
+/** What still stands out at a device, without what the user called fine. */
+const openFindings = ({ findings }) => findings.filter((finding) => !finding.accepted && finding.status !== "ok");
+
 const icon = (status) => el("ha-icon", { icon: STATUS_ICONS[status], className: status, "aria-hidden": "true" });
 
 class OpusSystemCheckPanel extends HTMLElement {
@@ -405,11 +430,17 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._filter = null;
     this._kind = null;
     this._view = "list";
+    // Devices that are being ticked off, and the one where it did not work.
+    this._saving = new Set();
+    this._notSaved = null;
     // Devices whose card is open.
     this._open = new Set();
     this._unfolded = new Set();
     // Radio logs that are open, by device; each is read when it is opened.
     this._logs = new Map();
+    // Devices whose last days are unfolded, and the answer for all of them.
+    this._daysOpen = new Set();
+    this._days = null;
     // Notes that are being written, by gateway and device.
     this._drafts = new Map();
     this._queriesHidden = true;
@@ -446,7 +477,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (name === this._path) return;
     this._path = name;
     this._view = name === RECEPTION ? RECEPTION : "list";
-    if (STATUSES.includes(name)) this._wanted = name;
+    if (STATUSES.includes(name) || name === ACCEPTED) this._wanted = name;
     if (this._search) this._render();
   }
 
@@ -475,6 +506,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._gateways = null;
     this._started = false;
     this._running = false;
+    this._days = null;
     this._logs.clear();
     this._drafts.clear();
     this._latest += 1;
@@ -527,12 +559,13 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._views.hidden = !reception;
     this._list = el("div", { className: "gateway" }, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
       this._state, this._filters, this._kinds, this._search, this._result);
+    this._daysBox = el("div", { className: "days" });
     // The reception is drawn by the element of the tab with the links.
     this._receptionBox = el("div");
     this._main = el("main", {},
       el("div", { className: "top" }, this._views,
         setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
-      this._list, this._receptionBox);
+      this._list, this._daysBox, this._receptionBox);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
@@ -572,6 +605,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     clearTimeout(this._retry);
     this._running = true;
     const check = ++this._latest;
+    this._days = null;
     this._error = false;
     this._render();
     try {
@@ -609,6 +643,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (check !== this._latest) return;
       if (fresh.size) {
         this._gateways = this._gateways.map((gateway) => fresh.get(gateway.entry_id) || gateway);
+        this._days = null;
         this._render();
       }
       this._follow(check, attempt + 1);
@@ -626,7 +661,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (reception) { signal.setAttribute("aria-current", "page"); list.removeAttribute("aria-current"); }
     else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
     this._list.hidden = reception;
-    this._receptionBox.hidden = !reception;
+    this._receptionBox.hidden = this._daysBox.hidden = !reception;
+    if (reception) this._showDays();
     this._main.classList.toggle("wide", reception);
     if (reception) this._showReception();
     else this._receptionBox.replaceChildren();
@@ -640,12 +676,13 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._filter = this._wanted;
       this._wanted = null;
     }
-    if (this._filter && !devices.some((device) => device.status === this._filter)) this._filter = null;
+    if (this._filter && !devices.some((device) => matches(device, this._filter))) this._filter = null;
     if (this._kind && !devices.some((device) => device.kind === this._kind)) this._kind = null;
     this._filters.hidden = this._search.hidden = !devices.length;
     const button = (status, count, label) => {
       const node = el("button", { onclick: () => { this._filter = status; this._render(); } });
-      if (status) node.append(icon(status));
+      if (status === ACCEPTED) node.append(el("ha-icon", { icon: "mdi:check-all", "aria-hidden": "true" }));
+      else if (status) node.append(icon(status));
       node.append(`${count} ${label}`);
       node.setAttribute("aria-pressed", String(this._filter === status));
       node.dataset.status = status || "all";
@@ -656,6 +693,8 @@ class OpusSystemCheckPanel extends HTMLElement {
       .map((status) => [status, devices.filter((device) => device.status === status).length])
       .filter(([, count]) => count)
       .map(([status, count]) => button(status, count, texts.status[status])));
+    const accepted = devices.filter(hasAccepted).length;
+    if (accepted) this._filters.append(button(ACCEPTED, accepted, texts.accept.filter));
     if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
     const kinds = KINDS.map((kind) => [kind, devices.filter((device) => device.kind === kind).length])
       .filter(([, count]) => count);
@@ -709,7 +748,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       section.append(el("div", { className: "card device" }, icon("ok"), el("p", {}, texts.all_good)));
     }
     const query = this._search.value.trim().toLowerCase();
-    const shown = gateway.devices.filter((device) => (!this._filter || device.status === this._filter)
+    const shown = gateway.devices.filter((device) => (!this._filter || matches(device, this._filter))
       && (!this._kind || device.kind === this._kind)
       && [device.name, device.gateway_name, device.room, device.device_id, device.note]
         .some((text) => text.toLowerCase().includes(query)));
@@ -749,8 +788,12 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (device.findings.length) {
       body.append(el("ul", {}, ...device.findings.map((finding) => {
         const [what, todo] = texts.findings[finding.code];
-        return el("li", {}, el("strong", {}, this._fill(what, finding.values)), " ", this._fill(todo, finding.values));
+        return el("li", { className: finding.accepted ? "accepted" : "" }, el("strong", {}, this._fill(what, finding.values)), " ", this._fill(todo, finding.values),
+          finding.accepted ? el("span", { className: "done" }, el("ha-icon", { icon: "mdi:check", "aria-hidden": "true" }),
+            texts.accept.done) : null);
       })));
+      const accept = this._acceptBox(gateway, device, key);
+      if (accept) body.append(accept);
     } else {
       body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
     }
@@ -761,11 +804,11 @@ class OpusSystemCheckPanel extends HTMLElement {
     body.append(this._details(gateway, device));
     // The gateway keeps nothing on a device it does not list.
     if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
-      body.append(this._log(gateway, device));
+      body.append(this._lastDays(gateway, device), this._log(gateway, device));
     }
     const kind = KIND_ICONS[device.kind] ? device.kind : "unknown";
     // What stands out is named without opening the card.
-    const [finding] = device.findings;
+    const finding = openFindings(device)[0] || device.findings.find((item) => !item.accepted);
     const first = finding && this._fill(texts.findings[finding.code][0], finding.values);
     const state = el("span", { className: `state ${device.status}` }, icon(device.status),
       el("span", {}, texts.status[device.status]));
@@ -773,7 +816,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       el("summary", {},
         el("span", { className: "tile" }, el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
         el("span", { className: "tight" }, el("span", { className: "name" }, device.name),
-          el("span", { className: "muted" }, [texts.kind[kind], first, device.note].filter(Boolean).join(" · "))),
+          el("span", { className: "muted" }, [texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
     card.addEventListener("toggle", () => {
@@ -781,6 +824,45 @@ class OpusSystemCheckPanel extends HTMLElement {
       else this._open.delete(key);
     });
     return card;
+  }
+
+  /** Tick off what stands out, or take that back. A fault cannot be ticked off. */
+  _acceptBox(gateway, device, key) {
+    const texts = this._texts.accept;
+    const open = openFindings(device);
+    const can = open.length > 0 && open.every((finding) => finding.acceptable);
+    const done = hasAccepted(device);
+    if (!can && !done) return null;
+    const button = (text, accept, className) => el("button", { type: "button", className,
+      disabled: this._saving.has(key), onclick: () => this._accept(gateway, device, key, accept) }, text);
+    return el("div", { className: "note" },
+      el("div", { className: "buttons" }, can ? button(texts.button, true, "run") : null,
+        done ? button(texts.undo, false, "again") : null),
+      can ? el("p", { className: "muted" }, texts.hint) : null,
+      this._notSaved === key ? el("p", { role: "alert" }, texts.not_saved) : null);
+  }
+
+  async _accept(gateway, device, key, accept) {
+    if (this._saving.has(key)) return;
+    this._saving.add(key);
+    this._notSaved = null;
+    this._renderResult();
+    const shown = device.findings.filter((finding) => finding.acceptable);
+    try {
+      await this._hass.connection.sendMessagePromise({ type: COMMAND_ACCEPT, entry_id: gateway.entry_id,
+        device_id: device.device_id, findings: accept ? shown.map(({ code, values }) => ({ code, values })) : [] });
+      for (const finding of shown) finding.accepted = accept;
+      // Without what is ticked off, the worst of the rest decides.
+      const rest = openFindings(device).map((finding) => finding.status);
+      device.status = STATUSES.find((status) => rest.includes(status)) || "ok";
+    } catch (err) {
+      this._notSaved = key;
+    }
+    this._saving.delete(key);
+    if (!this._gateways) return;
+    // The list was read again in the meantime, perhaps before this was saved.
+    if (!this._gateways.some(({ devices }) => devices?.includes(device))) this._check();
+    else this._render();
   }
 
   _details(gateway, device) {
@@ -873,6 +955,74 @@ class OpusSystemCheckPanel extends HTMLElement {
       draft.failed = true;
     }
     this._renderResult();
+  }
+
+  // -- reception over the last days ----------------------------------------------
+
+  /** What was counted for all devices, asked once per check, and the script that draws it. */
+  _loadDays() {
+    this._days ??= (async () => {
+      const answer = await this._hass.connection.sendMessagePromise({ type: COMMAND_RECEPTION });
+      await import(answer.module_url);
+      return answer.gateways;
+    })();
+    const mine = this._days;
+    // A later attempt asks again.
+    mine.catch(() => { if (this._days === mine) this._days = null; });
+    return mine;
+  }
+
+  _drawDays(node, gateways, device = null) {
+    node.show({ gateways, device, german: this._texts === TEXTS.de, language: this._numberLanguage,
+      dark: this._hass.themes?.darkMode });
+  }
+
+  /** All devices, above the drawing of the reception. */
+  async _showDays() {
+    const box = this._daysBox;
+    try {
+      const gateways = await this._loadDays();
+      if (box !== this._daysBox) return;
+      // Kept, so that what is unfolded stays unfolded.
+      this._overview ??= document.createElement("opus-reception-days");
+      if (this._overview.parentNode !== box) box.replaceChildren(this._overview);
+      if (this._overview.shown === gateways && this._overview.language === this._language) return;
+      this._overview.shown = gateways;
+      this._overview.language = this._language;
+      this._drawDays(this._overview, gateways);
+    } catch (err) {
+      console.error("Opus GreenNet: last days not loaded", err);
+      box.replaceChildren(el("p", { className: "muted", role: "status" }, this._texts.days.no_answer));
+    }
+  }
+
+  /** The last days of one device, loaded when they are unfolded. */
+  _lastDays(gateway, device) {
+    const texts = this._texts.days;
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const content = el("div", { className: "log" });
+    const draw = async () => {
+      if (!content.childNodes.length) content.append(el("p", { className: "muted", role: "status" }, texts.loading));
+      try {
+        const gateways = await this._loadDays();
+        const node = document.createElement("opus-reception-days");
+        this._drawDays(node, gateways, { entry_id: gateway.entry_id, device_id: device.device_id });
+        content.replaceChildren(node);
+      } catch (err) {
+        console.error("Opus GreenNet: last days not loaded", err);
+        content.replaceChildren(el("p", { role: "status" }, texts.no_answer));
+      }
+    };
+    const details = el("details", { open: this._daysOpen.has(key) }, el("summary", {}, texts.title), content);
+    if (details.open) draw();
+    details.addEventListener("toggle", () => {
+      if (!details.open) this._daysOpen.delete(key);
+      else if (!this._daysOpen.has(key)) {
+        this._daysOpen.add(key);
+        draw();
+      }
+    });
+    return details;
   }
 
   // -- radio log ----------------------------------------------------------------

@@ -76,7 +76,12 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   things you can do, so nobody has to know which tab a task belongs to.
 - **Devices and system check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
-  see [System check](docs/system-check.md). You can keep a note about each actuator there.
+  see [System check](docs/system-check.md). You can keep a note about each actuator there,
+  and tick off what stands out but is fine for you.
+- **Reception over the last days.** The same tab shows how strongly each device was received
+  on each day, directly and through a repeater, and suggests where a repeater may be worth it.
+  It counts the telegrams that arrive anyway and sends nothing;
+  see [Reception over the last days](docs/system-check.md#reception-over-the-last-days).
 - **Who controls what.** Another tab shows which wall switch or sensor directly controls
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing

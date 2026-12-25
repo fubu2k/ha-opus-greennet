@@ -4,8 +4,8 @@ The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
 (administrators only) lists every device by room, with what it is and the result
 of the system check. Filters show only one result or one kind of device. Opening
 a device shows what stands out, what you can do with it (find it, copy its
-settings, replace it, see who controls it, calibrate a blind), its note, its data
-and its radio log. **Reception** at the top shows how well the gateway hears
+settings, replace it, see who controls it, calibrate a blind), its note, its data,
+its [reception over the last days](#reception-over-the-last-days) and its radio log. **Reception** at the top shows how well the gateway hears
 every device, see [Link plan](link-plan.md#reception). **Set up a new device**
 starts the [guide for a new actuator](backup-page.md#setting-up-a-new-actuator).
 
@@ -44,6 +44,60 @@ and shows at most the newest 500 telegrams. Status queries of the gateway are
 hidden until you switch them on. The usual values of a blind (not blocked, no
 reference run, angle unchanged) are left out next to other content. A sent telegram has no signal strength. A value of a
 function the integration does not know is not shown, only its name.
+
+## Reception over the last days
+
+A single value says little: reception changes from hour to hour. Home Assistant
+therefore counts every telegram that arrives, by day and signal strength, apart for
+those heard directly and those a repeater passed on. **Reception over the last days**
+shows this in two places:
+
+- below each device in the list, as a chart with the typical value of each day (median)
+  and a line from the weakest to the strongest telegram,
+- on **Reception** at the top, for all devices. Those a repeater may help come first.
+
+| Hint | When, over the last 7 days |
+|------|----------------------------|
+| A repeater may be worth it | The median of the direct telegrams is weak, and no repeater passes its telegrams on: not on at least 2 days, or not any more |
+| A repeater closer to the gateway may be worth it | Weak directly or never heard directly, and what a repeater passes on arrives weakly too |
+| Reception varies | The median is fine, but on at least 2 days it was weak, and no repeater helped |
+| A repeater helps | Good through a repeater, and one of these: weak directly, never heard directly, weak on at least 2 days, or at least half of the telegrams came through the repeater |
+| No repeater needed | None of the above |
+| Not enough data yet | Fewer than 5 telegrams, or fewer than 3 days with a telegram. Without a repeater that is still active only direct telegrams count |
+
+*Weak* means the same as in the system check. The hints are suggestions. The gateway
+does not say which repeater passed a telegram on, and the integration does not know
+where the devices are. It names up to two devices in the same room that the gateway
+hears well and whose repeater is known to be switched off. Without one it only
+describes where to look. Nothing is switched on by itself: use *Repeater mode* of the
+device in Home Assistant, which needs
+[write access](../README.md#write-access-to-device-settings).
+
+- Counting sends nothing over the radio and asks the gateway for nothing. It starts
+  with the version that brought this feature, so the first hints take three days.
+- 30 days are kept, in `.storage/opus_greennet.reception_days.<entry>`. The file is
+  written at most every 15 minutes and when Home Assistant stops. On a small screen the
+  chart shows the last 14 days, the table below it all of them.
+- Telegrams that arrive while Home Assistant is off are missing. Telegrams whose way the
+  gateway does not tell are not counted.
+- Deleting a device in Home Assistant deletes its days, removing the gateway all of them.
+
+## Ticking off what is fine
+
+**Fine for me** on the start tab or below a device ticks off what stands out there. The
+device then counts as *All right* and no longer waits on the start tab. The filter
+**Ticked off** on this tab shows these devices; **Do not tick off any more** takes it back.
+
+- It comes back by itself when something changes there: another unknown or deleted
+  device in the links, other contradictory settings, a new silence after the device was
+  heard again, or a clearly weaker reception than when it was ticked off: 5 dB between
+  two medians of several telegrams, 11 dB while only a single telegram is known.
+- Problems, low batteries and messages of the device itself cannot be ticked off. If a
+  device has one of these too, nothing can be ticked off there until it is solved.
+- It is kept in Home Assistant only (`.storage`), survives a restart and holds for all
+  administrators. It is not part of the backup of the page. Deleting the device or the
+  gateway entry in Home Assistant deletes it as well.
+- Nothing is sent to the gateway or the device.
 
 ## Notes about actuators
 
@@ -89,7 +143,7 @@ function the integration does not know is not shown, only its name.
 - Some devices always list an empty table of receivers. An empty table counts
   as a missing link only if another device of the same type names the gateway.
 - A wall switch that was linked directly to an actuator may be unknown to the
-  gateway. If it is in use, the finding can be ignored.
+  gateway. If it is in use, [tick the finding off](#ticking-off-what-is-fine).
 - The gateway is recognised by its EURID and by the addresses of its base ID.
   While the base ID is not known, a table with other receivers is not rated.
 - A link from an address in the range EnOcean keeps for base IDs (FF800000 and
