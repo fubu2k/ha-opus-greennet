@@ -52,6 +52,8 @@ LONGEST_PRESS_SECONDS: Final = 60.0
 RUN_SECONDS: Final = 300.0
 # A blind reports right after it starts.
 START_SECONDS: Final = 5.0
+# The radio can deliver a command or a report late.
+LATE_START_SECONDS: Final = 15.0
 # Further reports of the same change, such as the slats after the blind.
 AFTERMATH_SECONDS: Final = 5.0
 QUERY_SECONDS: Final = 5.0
@@ -337,8 +339,11 @@ class ChangeTracker:
             ):
                 # Another report of a run that is known already, or its next part.
                 return
+            connected = self._connected_at
+            missed = connected is not None and now - connected <= COMMAND_SECONDS
             # The report can be late, or the first one was missed.
-            cause = self._newest_cause(output, now, seconds, 0.0, {}, {}) or (
+            late = seconds if missed else LATE_START_SECONDS
+            cause = self._newest_cause(output, now, late, 0.0, {}, {}) or (
                 self._unseen(output, now, COMMAND_SECONDS, telegram=telegram),
                 now,
             )
@@ -406,6 +411,11 @@ class ChangeTracker:
         elif cover or KEY_DIMMER in values:
             # A blind did not move, or a dimmer came back to where it was.
             self._runs.pop(output, None)
+            idle = self._commands.get(output)
+            if telegram and idle is not None and now - idle.at > LATE_START_SECONDS:
+                # The command was lost on the way.
+                del self._commands[output]
+                self._replaced.pop(output, None)
         press = self._presses.get(output[0])
         if cover and press is not None:
             if press.held:
@@ -428,10 +438,11 @@ class ChangeTracker:
         command = self._commands.get(output)
         if command is None or cause_at < command.at:
             return
+        # The one before is over in any case.
+        self._replaced.pop(output, None)
         if command.at < cause_at:
             # Something newer took over, such as a button that stopped the blind.
             del self._commands[output]
-            self._replaced.pop(output, None)
         elif ended and not self._at_reference_end(output):
             until = min(command.until, now + AFTERMATH_SECONDS)
             self._commands[output] = replace(command, until=until)

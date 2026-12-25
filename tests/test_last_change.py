@@ -363,6 +363,32 @@ def test_a_late_start_report_keeps_the_command(blind: Actuator) -> None:
     assert blind.source() is HOME
 
 
+def test_a_lost_command_explains_no_later_run(blind: Actuator) -> None:
+    blind.command(1000.0, _state(100, "position"))
+    blind.report(1100.0, _state("unknown", "position"))
+    blind.report(1130.0, _state(100, "position"))
+    assert blind.source() is WALL
+
+
+def test_a_command_the_output_did_not_follow_is_over(blind: Actuator) -> None:
+    """The status query some seconds later finds it at rest."""
+    blind.command(1000.0, _state(100, "position"))
+    blind.report(1020.0, _state(0, "position"))
+    blind.report(1100.0, _state(80, "position"))
+    assert blind.source() is WALL
+
+
+def test_the_command_before_the_last_is_over_with_it(blind: Actuator) -> None:
+    blind.command(1000.0, _state(50, "position"))
+    blind.report(1000.5, _state("unknown", "position"))
+    blind.command(1005.0, _state(30, "position"), OTHER)
+    blind.report(1005.5, _state("unknown", "position"))
+    blind.report(1015.0, _state(29, "position"))
+    assert blind.source() is OTHER
+    blind.report(1060.0, _state(80, "position"))
+    assert blind.source() is WALL
+
+
 def test_a_telegram_after_the_state_that_was_passed_on(lamp: Actuator) -> None:
     lamp.report(1000.0, _state("on"), telegram=False)
     assert lamp.source() is UNKNOWN
