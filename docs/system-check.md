@@ -124,6 +124,9 @@ opening the page. A [blueprint](examples.md#blueprints) sends their news to a ph
   back within a day, it is not new and the blueprint does not report it again.
 - What you tick off no longer counts, at once. If Home Assistant cannot read what was
   ticked off, only what cannot be ticked off counts.
+- A sensor that cannot find out anything keeps its last state at first. After three
+  failed checks in a row, about 90 minutes after the last good one, it shows *Unknown*
+  until a check works again. The blueprint sends no message for that.
 - A failed automatic backup counts after its last attempt of the night, a network
   storage that is off after about 35 minutes.
 - A lost connection that outlasts a restart of Home Assistant is reported once more. A

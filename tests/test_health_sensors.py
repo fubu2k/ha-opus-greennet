@@ -15,6 +15,7 @@ from homeassistant.helpers import restore_state
 from homeassistant.helpers.restore_state import RestoredExtraData, StoredState
 from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet import health_sensors
 from custom_components.opus_greennet.config_backup import DATA_MANAGER, copies
 from custom_components.opus_greennet.config_backup.health import BackupState
 from custom_components.opus_greennet.config_backup.manager import BackupManager
@@ -283,6 +284,63 @@ async def test_no_answer_and_unread_ticks_change_nothing(
     assert "The state of the installation is not known" in caplog.text
 
 
+class _Clock:
+    """Moves the time that the sensors see."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = dt_util.utcnow()
+        monkeypatch.setattr(health_sensors.dt_util, "utcnow", lambda: self.now)
+
+    def next_check(self) -> None:
+        self.now += CHECK_EVERY
+
+
+@pytest.mark.parametrize("trouble", ["empty", "refused", "error"])
+async def test_the_system_state_is_unknown_after_three_failed_checks(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    trouble: str,
+) -> None:
+    """The gateway is connected but tells nothing about its devices."""
+    clock = _Clock(monkeypatch)
+    gateway.devices = [_device()]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+    sensor = _sensor(hass, "system_state")
+    assert (await _look(hass)).state == "ok"
+
+    async def fail() -> str:
+        clock.next_check()
+        if trouble == "error":
+            check = AsyncMock(side_effect=ValueError)
+            with patch.object(health_sensors, "async_check_gateway", check):
+                return (await _look(hass)).state
+        return (await _look(hass)).state
+
+    if trouble == "empty":
+        gateway.devices = []
+    elif trouble == "refused":
+        gateway.status["/devices"] = 500
+    assert [await fail() for _ in range(2)] == ["ok", "ok"]
+    # A lost connection is shown as such, and its time does not count.
+    coordinator._set_gateway_available(False)
+    clock.next_check()
+    assert (await _look(hass)).state == "offline"
+    coordinator._set_gateway_available(True)
+    assert [await fail() for _ in range(4)] == ["ok", "ok", "unknown", "unknown"]
+    assert sensor.extra_restore_state_data.as_dict()["known"] is False
+    # What the page tells in between is no check.
+    await sensor._async_safely(sensor._async_changes)
+    assert _state(hass, "system_state").state == "unknown"
+
+    gateway.devices = [_device()]
+    gateway.status.clear()
+    clock.next_check()
+    assert (await _look(hass)).state == "ok"
+    assert sensor.extra_restore_state_data.as_dict()["known"] is True
+
+
 async def test_without_the_ticks_only_faults_count(
     hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -403,6 +461,44 @@ async def test_the_backup_sensors_follow_the_backups(
 
     await backups.async_delete(backup["id"])
     await _shows(hass, "backup_state", "missing")
+
+
+async def test_backups_that_cannot_be_read_are_unknown_after_a_while(
+    hass: HomeAssistant, backups: BackupManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Many looks right after each other count as one."""
+    keys = ("backup_state", "last_backup")
+    await backups.automatic.async_set(True, **KEEP)
+    await _shows(hass, "backup_state", "ok")
+    good = [(await _look(hass, key)).state for key in keys]
+    clock = _Clock(monkeypatch)
+    with patch.object(backups.store, "describe_all", side_effect=OSError("disk")):
+        for _ in range(3):
+            assert [(await _look(hass, key)).state for key in keys] == good
+        clock.next_check()
+        assert [(await _look(hass, key)).state for key in keys] == good
+        clock.next_check()
+        assert [(await _look(hass, key)).state for key in keys] == ["unknown"] * 2
+        assert _state(hass, "last_backup").attributes["home_assistant"] is None
+    assert [(await _look(hass, key)).state for key in keys] == good
+
+
+async def test_a_problem_is_not_new_after_a_restart_with_an_unknown_state(
+    hass: HomeAssistant, backups: BackupManager
+) -> None:
+    entity_id = _state(hass, "backup_state").entity_id
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    since = START.isoformat()
+    seed_restored_states(
+        hass,
+        {entity_id: _saved(entity_id, "unknown", {}, problems={"missing": since})},
+    )
+    with patch.object(
+        restore_state.RestoreStateData, "async_restore_entity_removed", lambda *_: None
+    ):
+        await hass.config_entries.async_reload(entry.entry_id)
+    state = await _shows(hass, "backup_state", "missing")
+    assert state.attributes["problems"] == {"missing": since}
 
 
 async def test_a_failed_night_counts_after_the_last_attempt(
