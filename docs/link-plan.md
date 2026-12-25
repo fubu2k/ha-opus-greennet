@@ -1,7 +1,7 @@
 # Link plan
 
 Wall switches and sensors can control an actuator directly, without the gateway
-and without Home Assistant. The tab **Links** of the **Opus GreenNet Bridge** page
+and without Home Assistant. The tab **Who controls what** of the **Opus GreenNet Bridge** page
 in the sidebar shows these links. It is for administrators.
 
 - **Plan:** a tree from left to right: room, wall switch or sensor, rocker and
@@ -9,8 +9,6 @@ in the sidebar shows these links. It is for administrators.
   each of them. Tap a device or a line to highlight only what belongs to it;
   the channel and functions such as *central off* are named next to it.
 - **List:** the same links as text, per actuator.
-- **Reception:** how strongly each device was heard at the gateway, see
-  [below](#reception).
 - **Filter** by room, search for a name, a room or an address, or show only what
   needs a look. A filter also keeps the other end of each link.
 
@@ -65,6 +63,9 @@ a moment ago can still be missing. The action
 be linked. *No direct link* means that there is a table and it names no device.
 
 ## Reception
+
+The reception is shown in the tab **Devices**, behind **Reception** at its top,
+and from the start page.
 
 The gateway, the rooms and their devices, weakest first. Colour, line style, icon
 and text show the rating: *Good* above -75 dBm, *Close to the limit* from -75 dBm

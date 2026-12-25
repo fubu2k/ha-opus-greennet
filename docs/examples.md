@@ -195,7 +195,7 @@ entities:
 
 ### Measure the real travel time of a blind
 
-The easiest way is the tab [Travel times](blind-times.md) of the page in the
+The easiest way is [Calibrate a blind](blind-times.md) on the start of the page in the
 sidebar, which raises a stored time that is too short before it measures. The
 script below is for those who want to do it without that page.
 

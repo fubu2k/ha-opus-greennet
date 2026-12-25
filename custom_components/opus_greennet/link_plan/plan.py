@@ -24,7 +24,6 @@ from ..const import (
     ISSUE_DATA_CONFIG_ENTRY_ID,
     ISSUE_DATA_DEVICE_ID,
     ISSUE_NEW_DEVICE,
-    LINKABLE_ENTITY_TYPES,
     ROCKER_EEP_PREFIXES,
     SIGNAL_GOOD_DBM,
     SIGNAL_POOR_DBM,
@@ -33,7 +32,9 @@ from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice, LinkedDevice
 from ..protocol import parse_last_seen
 from ..system_check.checks import (
+    ACTUATOR_TYPES,
     WEAK_ACTUATOR_DBM,
+    device_kind,
     gateway_addresses,
     helped_by_repeater,
     is_actuator,
@@ -46,8 +47,6 @@ from ..system_check.checks import (
 # Assistant runs, so the page can tell which device of the plan it is about, and
 # never name another device after a restart.
 DATA_KEYS: HassKey[dict[str, str]] = HassKey(f"{DOMAIN}_link_plan_keys")
-# Heating zones are actuators too, but the gateway may keep no table for them.
-ACTUATOR_TYPES = LINKABLE_ENTITY_TYPES | {"climate"}
 ROCKERS = {"A0AI": "A", "B0BI": "B", "C0CI": "C", "D0DI": "D", "all": "all"}
 # Roles a link can have (``true`` in its parameters), as the page names them.
 ROLES = ("centralOn", "centralOff", "illuminationThreshold", "smartMotionSensor")
@@ -71,18 +70,6 @@ def _reception(device: EnOceanDevice) -> tuple[int | None, str | None]:
     if helped_by_repeater(device):
         return dbm, "relayed"
     return dbm, "weak" if is_weak(device, dbm) else "close"
-
-
-def _kind(device: EnOceanDevice) -> str:
-    """Return what the device is, as a code the page has a word for."""
-    if device.is_opus_motion_detector or device.is_presence_detector:
-        return "motion"
-    entity_type = device.entity_type
-    if entity_type == "event":
-        return "button"
-    if entity_type in ACTUATOR_TYPES:
-        return str(entity_type)
-    return "sensor"
 
 
 def _sender_kind(eep: str) -> str:
@@ -223,7 +210,7 @@ class _GatewayPlan:
     def _add_known(self, device: EnOceanDevice) -> None:
         name, area = self._registered(device.device_id)
         tables = device.link_tables
-        kind = _kind(device)
+        kind = device_kind(device)
         last_seen = parse_last_seen(device.last_seen)
         dbm, signal = _reception(device)
         self._nodes[device.device_id] = {

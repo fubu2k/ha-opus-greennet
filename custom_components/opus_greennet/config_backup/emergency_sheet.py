@@ -12,7 +12,13 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from ..const import D2_01_CHANNEL_COUNTS, EEP_MAPPINGS
+from ..const import (
+    ARTICLE_NUMBERS,
+    D2_01_CHANNEL_COUNTS,
+    DISCONTINUED_PRODUCT_IDS,
+    EEP_MAPPINGS,
+    SUCCESSOR_PRODUCT_IDS,
+)
 from .gateway_engine import Places, as_object, firmware, stored_notes
 from .saved_device import (
     PARAMETER_NAMES,
@@ -102,6 +108,37 @@ def type_text(eep: str | None) -> str:
     else:
         return eep
     return f"{name} ({eep})"
+
+
+def article(device: SavedDevice) -> tuple[str, str]:
+    """Return the number to reorder a device, and whether it is still made.
+
+    Both are empty for a product that is not known.
+    """
+    product = (device.product_id or "").upper()
+    if (number := ARTICLE_NUMBERS.get(product)) is None:
+        return "", ""
+    if product not in DISCONTINUED_PRODUCT_IDS:
+        return number, tr("current")
+    if number in {
+        other
+        for key, other in ARTICLE_NUMBERS.items()
+        if key not in DISCONTINUED_PRODUCT_IDS
+    }:
+        return number, tr("older version, number still current")
+    successors = {
+        ARTICLE_NUMBERS[key] for key in SUCCESSOR_PRODUCT_IDS.get(product, ())
+    }
+    if successors:
+        numbers = ", ".join(sorted(successors))
+        return number, tr("discontinued, successor {number}", number=numbers)
+    return number, tr("discontinued")
+
+
+def article_text(device: SavedDevice) -> str:
+    """Return the article number in one text, with the status if it matters."""
+    number, status = article(device)
+    return f"{number} ({status})" if status not in ("", tr("current")) else number
 
 
 def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
@@ -271,7 +308,11 @@ def emergency_sheet(
             "id": key,
         }
         if not device.actuator:
-            others.append({**entry, "room": room, "settings": settings_text(device)})
+            texts = [settings_text(device)]
+            if number := article_text(device):
+                texts.insert(0, f"{tr('Article number')}: {number}")
+            settings = " · ".join(filter(None, texts))
+            others.append({**entry, "room": room, "settings": settings})
             continue
         entry["values"], entry["more"] = settings_parts(device)
         lines = []
@@ -284,6 +325,7 @@ def emergency_sheet(
                 for link in device.links[side]
             ]
             lines.append((title, "; ".join(texts)))
+        lines.insert(0, (tr("Article number"), article_text(device)))
         if here and here.strip() != name:
             lines.insert(0, (tr("In Home Assistant"), here))
         lines.append((tr("Note"), " ".join(notes.get(key, []))))

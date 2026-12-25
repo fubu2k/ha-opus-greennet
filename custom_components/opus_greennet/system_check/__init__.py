@@ -36,6 +36,7 @@ from .checks import (
     DeviceCheck,
     Status,
     check_device,
+    device_kind,
     gateway_addresses,
     gateway_facts,
     gateway_time,
@@ -80,11 +81,11 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
     async_add_tab(
         hass,
         Tab(
-            path="system-check",
+            path="devices",
             element=PANEL_ELEMENT,
             module_url=await async_serve_module(hass, PANEL_FILE),
-            english="System check",
-            german="Anlagen-Check",
+            english="Devices",
+            german="Geräte",
         ),
     )
 
@@ -371,6 +372,8 @@ def _device_result(
         "findings": [finding.as_dict() for finding in check.findings],
         "unknown": list(check.unknown),
         "actuator": device is not None and is_actuator(device),
+        # What it is, for its icon and the filter; unknown if not taken over yet.
+        "kind": device_kind(device) if device else "unknown",
         "dbm": usable_dbm(device) if device else None,
         "direct_dbm": device.reception.direct.median if device else None,
         "repeater_dbm": device.reception.repeated.median if device else None,

@@ -46,7 +46,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   links of every device, and a way to write most of it back after a deleted
   device was learned in again; see [Backup page](docs/backup-page.md). An opened
   backup can be printed as an emergency sheet with all actuators by room, or
-  downloaded as a device list (CSV). A project file of the OPUS ConfigTool can be
+  downloaded as a device list (CSV); both name the article number to reorder an actuator. A project file of the OPUS ConfigTool can be
   compared with the gateway. A new actuator can take the place
   of a broken one, with its settings, links and entity IDs.
   If you like, it runs [at night, but only after a change](docs/backup-page.md#automatic-backup).
@@ -71,14 +71,16 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Find an actuator:** switches a chosen switch, socket or dimmer over for about
   two seconds and restores its previous state, after a confirmation that names it.
   See [docs/devices.md](docs/devices.md#finding-an-actuator).
-- **System check.** A tab of the page in the sidebar shows for every device whether all is
+- **Start page.** The page in the sidebar opens with what waits for you and the
+  things you can do, so nobody has to know which tab a task belongs to.
+- **Devices and system check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md). You can keep a note about each actuator there.
-- **Link plan.** Another tab shows which wall switch or sensor directly controls
-  which actuator, and how well the gateway receives each device. Press a wall
+- **Who controls what.** Another tab shows which wall switch or sensor directly controls
+  which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
   is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
-- **Measuring blinds.** The tab *Travel times* measures how long a blind really
+- **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
