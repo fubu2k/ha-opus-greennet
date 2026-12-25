@@ -332,6 +332,94 @@ def test_a_blind_that_starts_again_at_once(blind: Actuator) -> None:
     assert blind.source() is WALL
 
 
+def test_the_report_of_the_command_before_the_last(lamp: Actuator) -> None:
+    lamp.command(1000.0, _state("on"), OTHER)
+    lamp.command(1000.3, _state("off"))
+    lamp.report(1000.4, _state("on"))
+    assert lamp.source() is OTHER
+    lamp.report(1000.6, _state("off"))
+    assert lamp.source() is HOME
+
+
+def test_what_follows_a_command_during_an_interruption() -> None:
+    dimmer = Actuator(_state(0, "dimValue") + _state("off"))
+    dimmer.command(1000.0, _state(80, "dimValue"))
+    dimmer.tracker.connected(1020.0)
+    dimmer.tracker.listed(DEVICE, _state(80, "dimValue") + _state("on"), 1020.0, NOW)
+    assert dimmer.source() is HOME
+    blind = Actuator(_state(0, "position") + _state(0, "angle"))
+    blind.command(1000.0, _state(100, "position"))
+    blind.tracker.connected(1040.0)
+    blind.tracker.listed(
+        DEVICE, _state(100, "position") + _state(100, "angle"), 1040.0, NOW
+    )
+    assert blind.source() is HOME
+
+
+def test_a_late_start_report_keeps_the_command(blind: Actuator) -> None:
+    blind.command(1000.0, _state(100, "position"))
+    blind.report(1006.5, _state("unknown", "position"))
+    blind.report(1030.0, _state(100, "position"))
+    assert blind.source() is HOME
+
+
+def test_a_telegram_after_the_state_that_was_passed_on(lamp: Actuator) -> None:
+    lamp.report(1000.0, _state("on"), telegram=False)
+    assert lamp.source() is UNKNOWN
+    lamp.report(1000.1, _state("on"))
+    assert lamp.source() is WALL
+    # A later one tells nothing new.
+    lamp.report(1100.0, _state("off"), telegram=False)
+    lamp.report(1150.0, _state("off"))
+    assert lamp.source() is UNKNOWN
+
+
+def test_a_run_whose_reports_were_passed_on_first(blind: Actuator) -> None:
+    blind.report(1000.0, _state("unknown", "position"), telegram=False)
+    blind.report(1000.1, _state("unknown", "position"))
+    blind.report(1030.0, _state(100, "position"), telegram=False)
+    blind.report(1030.1, _state(100, "position"))
+    assert blind.source() is WALL
+
+
+def test_a_blind_whose_end_was_passed_on_first(blind: Actuator) -> None:
+    blind.report(1030.0, _state(100, "position"), telegram=False)
+    assert blind.source() is UNKNOWN
+    blind.report(1030.1, _state(100, "position"))
+    assert blind.source() is WALL
+
+
+@pytest.mark.parametrize(("mode", "end"), [("firstDown", 100), ("firstUp", 0)])
+def test_a_reference_run_back_to_an_end(mode: str, end: int) -> None:
+    target = 100 - end
+    blind = Actuator(_state(target, "position"))
+    blind.command(
+        1000.0,
+        [*_state(target, "position"), {"key": "repositioning", "value": mode}],
+    )
+    blind.report(1000.5, _state("unknown", "position"))
+    blind.report(1030.0, _state(end, "position"))
+    blind.report(1030.5, _state("unknown", "position"))
+    blind.report(1060.0, _state(target, "position"))
+    assert blind.source() is HOME
+
+
+def test_an_answered_query_hides_nothing(lamp: Actuator) -> None:
+    lamp.tracker.queried(DEVICE, 0, 1000.0)
+    lamp.report(1000.2, _state("off"))
+    lamp.report(1003.0, _state("on"))
+    assert lamp.source() is WALL
+
+
+def test_letting_go_after_a_command_is_no_cause(lamp: Actuator) -> None:
+    lamp.press(1000.0)
+    lamp.report(1000.1, _state("on"))
+    lamp.command(1000.5, _state("off"))
+    lamp.press(1000.6, "released")
+    lamp.report(1000.7, _state("off"))
+    assert lamp.source() is HOME
+
+
 def test_a_stop_and_malformed_functions_are_accepted(blind: Actuator) -> None:
     blind.command(1000.0, [{"key": "stop", "value": "true"}])
     blind.report(1000.5, [{"key": "position", "value": 40, "channel": "x"}])
@@ -600,7 +688,6 @@ async def test_a_command_in_the_queue_hides_no_other_controller(
         release.set()
         with pytest.raises(HomeAssistantError):
             await command
-    assert not coordinator._unanswered_commands  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -632,7 +719,7 @@ async def test_a_telegram_while_a_command_is_not_answered(
             "switch", "turn_on", {"entity_id": switch}, blocking=True
         )
     )
-    await wait_until(lambda: DEVICE in coordinator._unanswered_commands)  # noqa: SLF001
+    await wait_until(lambda: DEVICE in coordinator._last_sent)  # noqa: SLF001
     if state == "off":
         await gateway.push(telegram(DEVICE, _state("on")))
         await wait_until(lambda: hass.states.get(sensor).state == "home_assistant")
@@ -640,4 +727,21 @@ async def test_a_telegram_while_a_command_is_not_answered(
     await gateway.push(telegram(DEVICE, _state(state)))
     await wait_until(lambda: hass.states.get(sensor).state == source)
     await command
-    assert not coordinator._unanswered_commands  # noqa: SLF001
+
+
+async def test_an_echo_after_the_answer_can_be_written_in_another_way(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [
+        device_object(DEVICE, "D2-01-01", states=_state("off")),
+    ]
+    await setup_bridge(hass, gateway)
+    sensor = await wait_for_entity(hass, "sensor", f"{EURID}_{DEVICE}_last_changed_by")
+    switch = await wait_for_entity(hass, "switch", f"{EURID}_{DEVICE}")
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    echo = _state("on") + _state(100, "dimValue")
+    await gateway.push(telegram(DEVICE, echo, direction="to"))
+    await gateway.push(telegram(DEVICE, _state("on")))
+    await wait_until(lambda: hass.states.get(sensor).state == "home_assistant")
