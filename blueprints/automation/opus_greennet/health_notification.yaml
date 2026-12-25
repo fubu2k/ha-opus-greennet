@@ -4,9 +4,10 @@ blueprint:
     Sends a message to a phone when the gateway cannot be reached, devices stand
     out, something was changed unexpectedly or a backup did not work.
 
-    Each thing is reported once, also after a restart of Home Assistant. Short
-    dropouts are not reported, and neither is what was ticked off as fine on the
-    page of the integration. A tap on the message opens that page.
+    Each thing is reported once, also after a restart of Home Assistant. Only a
+    lost connection is reported again if it outlasts a restart. Short dropouts are
+    not reported, and neither is what was ticked off as fine on the page of the
+    integration. A tap on the message opens that page.
   domain: automation
   author: Opus GreenNet Bridge
   source_url: https://github.com/kegelmeier/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/health_notification.yaml
@@ -87,19 +88,21 @@ trigger_variables:
 
 variables:
   language: !input language
-  # Since when each part has been reported long enough, 0 if there is nothing.
-  system_due: >-
-    {% set state = states(system_state) %}
-    {% if state in ['offline', 'unavailable'] %}
+  # When each part is worth a message, 0 if there is nothing. The sensor keeps what
+  # stands out also while the gateway cannot be reached.
+  outage_due: >-
+    {% if states(system_state) in ['offline', 'unavailable'] %}
       {{ as_timestamp(states[system_state].last_changed) + wait_minutes * 60 }}
-    {% elif state == 'problem' or (state == 'attention' and attention) %}
-      {{ as_timestamp(state_attr(system_state, 'since' if attention else 'problem_since'), 0) + wait_minutes * 60 }}
     {% else %}
       0
     {% endif %}
+  devices_due: >-
+    {% set since = state_attr(system_state, 'since' if attention else 'problem_since') %}
+    {{ as_timestamp(since) + wait_minutes * 60 if since else 0 }}
   backup_due: >-
-    {% if states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied'] %}
-      {{ as_timestamp(state_attr(backup_state, 'since'), 0) + wait_minutes * 60 }}
+    {% set since = state_attr(backup_state, 'since') %}
+    {% if since and states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied'] %}
+      {{ as_timestamp(since) + wait_minutes * 60 }}
     {% else %}
       0
     {% endif %}
@@ -132,11 +135,12 @@ variables:
       {{ items[:5] | join(', ') }}
       {%- if items | count > 5 %}{{ text.more | replace('{}', items | count - 5) }}{% endif %}
     {%- endmacro %}
-    {% set state = states(system_state) %}
+    {% set time = now().timestamp() %}
     {% set lines = namespace(all=[]) %}
-    {% if state in ['offline', 'unavailable'] and system_due > 0 %}
+    {% if 0 < outage_due <= time %}
       {% set lines.all = lines.all + [text.offline] %}
-    {% elif system_due > 0 %}
+    {% endif %}
+    {% if 0 < devices_due <= time %}
       {% set devices = state_attr(system_state, 'devices' if attention else 'problems') or [] %}
       {% set changes = state_attr(system_state, 'unexpected_changes') or [] %}
       {% if devices %}
@@ -146,41 +150,46 @@ variables:
         {% set lines.all = lines.all + [text.changes ~ names(changes)] %}
       {% endif %}
     {% endif %}
-    {% if backup_due > 0 %}
+    {% if 0 < backup_due <= time %}
       {% set lines.all = lines.all + [text[states(backup_state)]] %}
     {% endif %}
     {{ lines.all | join('\n') }}
 
 triggers:
-  # Reported long enough: the same as system_due and backup_due below now.
+  # One for each part, true once it has lasted long enough: the same as below.
   - trigger: template
     value_template: >-
-      {% set state = states(system_state) %}
-      {% if state in ['offline', 'unavailable'] %}
-        {{ now().timestamp() >= as_timestamp(states[system_state].last_changed) + wait_minutes * 60 }}
-      {% else %}
-        {{ (state == 'problem' or (state == 'attention' and attention))
-           and now().timestamp() >= as_timestamp(state_attr(system_state, 'since' if attention else 'problem_since'), 0) + wait_minutes * 60 }}
-      {% endif %}
+      {{ states(system_state) in ['offline', 'unavailable']
+         and now().timestamp() >= as_timestamp(states[system_state].last_changed) + wait_minutes * 60 }}
   - trigger: template
     value_template: >-
-      {{ states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied']
-         and now().timestamp() >= as_timestamp(state_attr(backup_state, 'since'), 0) + wait_minutes * 60 }}
-  # What became due while Home Assistant was off.
+      {% set since = state_attr(system_state, 'since' if attention else 'problem_since') %}
+      {{ since is not none and now().timestamp() >= as_timestamp(since) + wait_minutes * 60 }}
+  - trigger: template
+    value_template: >-
+      {% set since = state_attr(backup_state, 'since') %}
+      {{ since is not none and states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied']
+         and now().timestamp() >= as_timestamp(since) + wait_minutes * 60 }}
+  # What was already due when Home Assistant started or the automation was saved.
   - trigger: homeassistant
     event: start
+  - trigger: event
+    event_type: automation_reloaded
 
 conditions:
   - alias: Something is due that was not told yet
     condition: template
     value_template: >-
-      {{ told < system_due <= now().timestamp() or told < backup_due <= now().timestamp() }}
+      {% set time = now().timestamp() %}
+      {{ told < outage_due <= time or told < devices_due <= time or told < backup_due <= time }}
 
 actions:
   - alias: Tell the phone
     domain: mobile_app
     type: notify
     device_id: !input phone
+    # The phone may be off the network: the other actions still run.
+    continue_on_error: true
     title: "{{ title }}"
     message: "{{ message }}"
     data:

@@ -24,6 +24,12 @@ SETTLE: Final = timedelta(minutes=25)
 SAME_WITHIN: Final = timedelta(hours=24)
 # What counts; everything else is fine or not known.
 REPORTED: Final = (Status.PROBLEM, Status.ATTENTION)
+# A problem that takes the place of a milder finding. That one still counts, so
+# nothing looks fine while the problem has only been found once.
+INCLUDES: Final = {
+    "reception_unusable": "reception_weak",
+    "device_fault": "device_notice",
+}
 
 
 @dataclass(slots=True)
@@ -44,11 +50,13 @@ class Item:
         return self.present and self.since is not None
 
 
-def findings(devices: Iterable[Mapping[str, Any]]) -> dict[str, tuple[str, Status]]:
+def findings(
+    devices: Iterable[Mapping[str, Any]], *, ticks_known: bool = True
+) -> dict[str, tuple[str, Status]]:
     """Return name and status of what stands out in a result, by a stable key.
 
     ``devices`` is what ``async_check_gateway`` returns. What the user ticked off
-    is left out.
+    is left out. If that is not known, everything that can be ticked off is.
     """
     found: dict[str, tuple[str, Status]] = {}
     for device in devices:
@@ -56,7 +64,14 @@ def findings(devices: Iterable[Mapping[str, Any]]) -> dict[str, tuple[str, Statu
             status = Status(finding["status"])
             if finding["accepted"] or status not in REPORTED:
                 continue
+            if not ticks_known and finding["acceptable"]:
+                continue
             code = finding["code"]
+            if (milder := INCLUDES.get(code)) is not None:
+                found[f"{device['device_id']}/{milder}"] = (
+                    device["name"],
+                    Status.ATTENTION,
+                )
             if code in LINKS:
                 # Another unknown switch is news; one that was deleted and is then
                 # forgotten is still the same.
@@ -73,7 +88,7 @@ class Standing:
         self.items: dict[str, Item] = {}
 
     def update(self, found: Mapping[str, tuple[str, Status]], now: datetime) -> None:
-        """Take over the result of a check."""
+        """Take over the result of a check that was made at ``now``."""
         for key, (name, status) in found.items():
             if (item := self.items.get(key)) is None:
                 self.items[key] = Item(name, status, now, now)

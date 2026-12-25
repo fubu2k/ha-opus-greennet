@@ -143,6 +143,7 @@ class AutomaticBackup:
             manager.hass, 1, f"{DOMAIN}.automatic_backup", private=True
         )
         self._data: dict[str, Any] | None = None
+        self._unreadable = False
         self._lock = asyncio.Lock()
         self._stop_timer: CALLBACK_TYPE | None = None
         self._stop_retry: CALLBACK_TYPE | None = None
@@ -160,6 +161,7 @@ class AutomaticBackup:
                     "off: %s",
                     err,
                 )
+                self._unreadable = True
             # Two callers can have waited for the file.
             if self._data is None:
                 self._data = {
@@ -247,6 +249,7 @@ class AutomaticBackup:
             await self._async_set(
                 enabled, at=at, keep_last=keep_last, keep_months=keep_months
             )
+            self._unreadable = False
         finally:
             self._manager.async_state_changed()
 
@@ -367,6 +370,9 @@ class AutomaticBackup:
         None while it is not over: a look is running or is repeated soon.
         """
         data = await self._async_load()
+        if self._unreadable:
+            # It may have been on, and now nothing is backed up.
+            return "failed"
         if not data["enabled"]:
             return "ok"
         if self._lock.locked() or self._stop_retry is not None:
@@ -391,6 +397,15 @@ class AutomaticBackup:
             )
             for entry_id, known in gateways.items()
             for backup_id in known["made"]
+        }
+
+    async def async_incomplete(self) -> set[str]:
+        """Return the backups in which something common is known to be missing."""
+        gateways = (await self._async_load())["gateways"]
+        return {
+            backup_id
+            for known in gateways.values()
+            for backup_id in known.get("incomplete", [])
         }
 
     async def async_keep(self) -> tuple[int, int]:

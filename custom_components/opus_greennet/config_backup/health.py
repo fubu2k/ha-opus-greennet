@@ -71,8 +71,10 @@ async def async_backup_health(manager: BackupManager, entry_id: str) -> BackupHe
         # A file does not tell its gateway. Only of automatic ones it is known.
         if made_here.get(backup["id"], (entry_id, False))[0] == entry_id
     ]
+    lacking = await manager.automatic.async_incomplete()
     intact = [backup for backup in backups if "error" not in backup]
-    gateway = _latest(intact, "gateway")
+    # The name of a file does not tell that parts of the gateway are missing.
+    gateway = _latest([b for b in intact if b["id"] not in lacking], "gateway")
     found: set[BackupState] = set()
     undecided: set[BackupState] = set()
 

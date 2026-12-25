@@ -79,9 +79,12 @@ opening the page. A [blueprint](examples.md#blueprints) sends their news to a ph
 - Something counts once two checks in a row found it, so it can show up to an hour
   later than on this tab. When it is gone, it is gone with the next check. If it comes
   back within a day, it is not new and the blueprint does not report it again.
-- What you tick off no longer counts, at once.
+- What you tick off no longer counts, at once. If Home Assistant cannot read what was
+  ticked off, only what cannot be ticked off counts.
 - A failed automatic backup counts after its last attempt of the night, a network
   storage that is off after about 35 minutes.
+- A lost connection that outlasts a restart of Home Assistant is reported once more. A
+  message is sent once: if the phone cannot be reached then, it is not repeated.
 - The names of the devices are attributes, which all users of Home Assistant can see.
 - A backup file does not tell its gateway. With several gateways a backup made by hand
   counts for each of them.

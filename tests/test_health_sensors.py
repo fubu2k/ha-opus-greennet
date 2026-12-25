@@ -7,7 +7,9 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import restore_state
 from homeassistant.helpers.restore_state import RestoredExtraData, StoredState
@@ -149,6 +151,23 @@ def test_a_file_can_hold_anything() -> None:
     assert checked.items["e"].last <= dt_util.utcnow()
 
 
+def test_a_problem_that_gets_worse_never_looks_fine() -> None:
+    def device(code: str, status: str) -> dict[str, Any]:
+        finding = {"code": code, "status": status, "accepted": False, "values": {}}
+        return {"device_id": "a", "name": "Dose", "findings": [finding]}
+
+    weak = findings([device("reception_weak", "attention")])
+    worse = findings([device("reception_unusable", "problem")])
+    checked = Standing()
+    checked.update(weak, START)
+    checked.update(weak, START + CHECK_EVERY)
+    checked.update(worse, START + CHECK_EVERY * 2)
+    assert checked.status is Status.ATTENTION and checked.names() == ["Dose"]
+    checked.update(worse, START + CHECK_EVERY * 3)
+    assert checked.status is Status.PROBLEM and checked.names() == ["Dose"]
+    assert checked.since() == START + CHECK_EVERY * 3
+
+
 def test_findings_that_count() -> None:
     def finding(code: str, status: str, accepted: bool = False, **values: Any) -> dict:
         return {"code": code, "status": status, "accepted": accepted, "values": values}
@@ -227,7 +246,9 @@ async def test_no_answer_and_unread_ticks_change_nothing(
     entry = await setup_bridge(hass, gateway)
     coordinator = entry.runtime_data.coordinator
     accepted, coordinator.accepted_findings = coordinator.accepted_findings, None
+    entry._async_set_state(hass, ConfigEntryState.SETUP_IN_PROGRESS, None)
     assert (await _look(hass)).state == "unknown"
+    entry._async_set_state(hass, ConfigEntryState.LOADED, None)
     coordinator.accepted_findings = accepted
     # A gateway that is just starting lists nothing.
     gateway.devices = []
@@ -238,6 +259,36 @@ async def test_no_answer_and_unread_ticks_change_nothing(
     ):
         assert (await _look(hass)).state == "unknown"
     assert "The state of the installation is not known" in caplog.text
+
+
+async def test_without_the_ticks_only_faults_count(
+    hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(standing, "SETTLE", timedelta(0))
+    gateway.devices = [_device("FEF01234")]
+    entry = await setup_bridge(hass, gateway)
+    # The file could not be read.
+    entry.runtime_data.coordinator.accepted_findings = None
+    await _look(hass)
+    assert (await _look(hass)).state == "ok"
+    gateway.devices = [_device("FEF01234", dbm=-97)]
+    await _look(hass)
+    assert (await _look(hass)).state == "problem"
+
+
+async def test_a_tick_is_no_second_check(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [_device("FEF01234")]
+    await setup_bridge(hass, gateway)
+    await _look(hass)
+    sensor = _sensor(hass, "system_state")
+    sensor._checked_at -= CHECK_EVERY
+    for item in sensor._devices.items.values():
+        item.first = item.last = sensor._checked_at
+    assert sensor._devices.items
+    await sensor._async_safely(sensor._async_ticks)
+    assert _state(hass, "system_state").state == "ok"
 
 
 def _saved(entity_id: str, state: str, extra: Any, **attributes: Any) -> StoredState:
@@ -356,7 +407,11 @@ async def test_a_failed_night_counts_after_the_last_attempt(
     await _shows(hass, "backup_state", "ok")
     data = await backups.automatic._async_load()
     data["last"]["results"][0]["incomplete"] = True
+    known = data["gateways"][entry_id]
+    known["incomplete"] = [known["backup_id"]]
     assert (await _look(hass, "backup_state")).state == "incomplete"
+    assert (await _look(hass, "last_backup")).state == "unknown"
+    known["incomplete"] = []
     data["last"]["results"] = []
     assert (await _look(hass, "backup_state")).state == "ok"
 
@@ -371,21 +426,48 @@ async def test_backups_of_another_gateway_do_not_count(
     assert (await _look(hass, "backup_state")).state == "missing"
 
 
-async def test_a_network_storage_that_is_only_off_for_a_moment(
+async def test_settings_that_cannot_be_read_are_no_good_state(
     hass: HomeAssistant, backups: BackupManager
 ) -> None:
     await backups.automatic.async_set(True, **KEEP)
     await _shows(hass, "backup_state", "ok")
+    unreadable = AsyncMock(side_effect=HomeAssistantError("disk"))
+    backups.automatic._data = None
+    with patch.object(backups.automatic._store, "async_load", unreadable):
+        assert (await _look(hass, "backup_state")).state == "failed"
+    backups.copies._loaded = False
+    with patch.object(backups.copies._store, "async_load", unreadable):
+        await backups.copies._async_load()
+    assert backups.copies.failing is True
+    # Setting it again makes it good.
+    await backups.automatic.async_set(True, **KEEP)
+    await backups.copies.async_set(None)
+    await _shows(hass, "backup_state", "ok")
+
+
+async def test_a_network_storage_that_is_only_off_for_a_moment(
+    hass: HomeAssistant, backups: BackupManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await backups.automatic.async_set(True, **KEEP)
+    await _shows(hass, "backup_state", "ok")
     backups.copies._data["storage"] = "nas"
+    # Without a Supervisor nothing is copied any more.
+    assert backups.copies.failing is True
+    monkeypatch.setattr(copies.storage, "supported", lambda _: True)
     assert backups.copies.failing is None
-    for _ in copies.RETRY_SECONDS:
-        assert (await _look(hass, "backup_state")).state == "ok"
+    # Several attempts in a row, one for each new backup, are still a moment.
+    for _ in range(4):
         backups.copies._async_failed("off")
+        assert (await _look(hass, "backup_state")).state == "ok"
+    assert backups.copies._failed_since is not None
+    backups.copies._failed_since -= copies.LASTING
+    backups.copies._async_failed("off")
     backups.copies._starting = False
     state = await _shows(hass, "backup_state", "not_copied")
 
     # After a restart it is not known at first: still the same, not a new one.
     backups.copies._failures = 0
+    backups.copies._lasting = False
     backups.copies._starting = True
     assert (await _look(hass, "backup_state")) == state
     backups.copies._starting = False

@@ -319,7 +319,9 @@ def _ago(minutes: float) -> str:
 def _system(hass: HomeAssistant, state: str, since: float = 0, **names: Any) -> None:
     """Show a system state whose latest part was added ``since`` minutes ago."""
     attributes = {"devices": [], "problems": [], "unexpected_changes": [], **names}
-    attributes["since"] = attributes["problem_since"] = _ago(since)
+    shown = _ago(since) if state != "ok" else None
+    attributes["since"] = shown
+    attributes["problem_since"] = shown if attributes["problems"] else None
     hass.states.async_set(SYSTEM, state, attributes)
 
 
@@ -389,7 +391,10 @@ async def test_the_phone_is_told_once_about_each_thing(
 
     # Gone for a moment, a reload, a restart: nothing new was added.
     for state in ("ok", "attention", "unavailable", "attention"):
-        _system(hass, state, 16, devices=["Dose"])
+        if state == "unavailable":
+            hass.states.async_set(SYSTEM, state)
+        else:
+            _system(hass, state, 16, devices=["Dose"])
         await hass.async_block_till_done()
     assert len(messages) == 1
 
@@ -410,6 +415,43 @@ async def test_a_short_outage_is_not_reported(
     await hass.async_block_till_done()
     (message,) = messages
     assert message["message"] == ("Home Assistant has no connection to the gateway.")
+
+
+async def test_an_outage_hides_nothing_and_a_short_one_is_not_named(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"since": None})
+    messages = await phone()
+    # The device is due during an outage that is not worth a message yet.
+    _system(hass, "offline", 16, devices=["Dose"])
+    await hass.async_block_till_done()
+    assert [m["message"] for m in messages] == ["These devices stand out: Dose"]
+    # Later both have lasted, a backup that has just failed has not.
+    hass.states.async_set(BACKUP, "failed", {"since": _ago(1)})
+    known = hass.states.get(SYSTEM)
+    assert known is not None
+    _system(hass, "ok")
+    long_ago = (dt_util.utcnow() - timedelta(minutes=15)).timestamp()
+    hass.states.async_set(SYSTEM, "offline", known.attributes, timestamp=long_ago)
+    await hass.async_block_till_done()
+    assert messages[1:] and messages[1]["message"] == (
+        "Home Assistant has no connection to the gateway.\n"
+        "These devices stand out: Dose"
+    )
+
+
+async def test_what_is_there_already_is_told_after_saving_the_automation(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "problem", 60, devices=["Dose"], problems=["Dose"])
+    hass.states.async_set(BACKUP, "ok", {"since": None})
+    messages = await phone()
+    assert not messages
+    for _ in range(2):
+        hass.bus.async_fire("automation_reloaded")
+        await hass.async_block_till_done()
+    assert len(messages) == 1
 
 
 async def test_a_backup_that_failed_is_reported_with_the_text_of_its_state(

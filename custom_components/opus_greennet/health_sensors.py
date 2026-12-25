@@ -17,6 +17,7 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
 )
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -130,8 +131,9 @@ class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
         self._devices = Standing()
         # Name and time of each unexpected change that is not confirmed yet.
         self._changes: dict[str, tuple[str, datetime]] = {}
-        # The devices as the last check found them.
+        # The devices as the last check found them, and when that was.
         self._checked: list[dict[str, Any]] = []
+        self._checked_at = dt_util.utcnow()
         # Whether anything is known at all.
         self._known = False
 
@@ -229,7 +231,8 @@ class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
                 finding["accepted"] = finding["acceptable"] and is_accepted(
                     finding, known
                 )
-        self._devices.update(findings(self._checked), dt_util.utcnow())
+        # With the time of that check: this is no second one.
+        self._devices.update(findings(self._checked), self._checked_at)
 
     @callback
     def _look_at_changes(self) -> None:
@@ -252,16 +255,20 @@ class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
 
     async def _async_look(self) -> None:
         await self._async_changes()
-        if self._coordinator.accepted_findings is None:
-            # What the user ticked off is not known, so it would be reported.
+        ticks_known = self._coordinator.accepted_findings is not None
+        if not ticks_known and self._entry.state is not ConfigEntryState.LOADED:
+            # They are read at the end of the setup.
             return
         result = await async_check_gateway(self.hass, self._entry)
         devices = result["devices"]
         if not isinstance(devices, list):
             # Not asked or no usable answer: that says nothing about the devices.
             return
-        self._checked = devices
-        self._devices.update(findings(devices), dt_util.utcnow())
+        self._checked, self._checked_at = devices, dt_util.utcnow()
+        # If the ticks could not be read, only what nobody can tick off counts.
+        self._devices.update(
+            findings(devices, ticks_known=ticks_known), self._checked_at
+        )
         self._known = True
 
 
