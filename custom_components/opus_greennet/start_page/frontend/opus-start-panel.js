@@ -567,7 +567,8 @@ class OpusStartPanel extends HTMLElement {
     this._saving.add(key);
     this._notSaved = null;
     this._render();
-    const findings = device.findings.filter((finding) => finding.acceptable);
+    // What is ticked off already keeps the values it was ticked off with.
+    const findings = device.findings.filter((finding) => finding.acceptable && !finding.accepted);
     try {
       await this._hass.connection.sendMessagePromise({ type: ACCEPT, entry_id: gateway.entry_id,
         device_id: device.device_id, findings: findings.map(({ code, values }) => ({ code, values })) });

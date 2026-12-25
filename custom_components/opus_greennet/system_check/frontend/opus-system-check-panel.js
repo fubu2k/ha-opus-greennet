@@ -856,7 +856,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._saving.add(key);
     this._notSaved = null;
     this._renderResult();
-    const shown = device.findings.filter((finding) => finding.acceptable);
+    // What is ticked off already keeps the values it was ticked off with.
+    const shown = device.findings.filter((finding) => finding.acceptable && (!accept || !finding.accepted));
     try {
       await this._hass.connection.sendMessagePromise({ type: COMMAND_ACCEPT, entry_id: gateway.entry_id,
         device_id: device.device_id, findings: accept ? shown.map(({ code, values }) => ({ code, values })) : [] });
@@ -1008,7 +1009,8 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._daysTries += 1;
       this._days = null;
       const mine = this._loadDays();
-      let now = null;
+      // Without an answer the page says so, also after the last attempt.
+      let now;
       try {
         now = (await mine).missing.join();
       } catch (err) {
