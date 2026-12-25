@@ -127,7 +127,7 @@ async def test_every_kind_of_change_is_in_one_notification(
     }
     text = _told(hass)
     assert text and "**Light 1**: now called “Lamp”\\; changed\\: Room" in text
-    assert "**Light 2**" in text and "(/opus-backup)" in text
+    assert "**Light 2**" in text and "(/opus-backup/backup)" in text
     paths = {path for method, path, _ in gateway.requests if method == "GET"}
     assert paths <= {"/system/info", "/devices", "/devices/states"}
 

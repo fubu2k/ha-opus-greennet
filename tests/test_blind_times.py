@@ -1047,6 +1047,11 @@ async def test_the_tab_is_only_there_with_a_blind(
 ) -> None:
     def tabs() -> list[str]:
         config = hass.data[DATA_PANELS][PANEL_URL_PATH].config or {}
+        # It has an address, but no entry in the row of tabs: the start page
+        # and each blind in the devices lead to it.
+        assert all(
+            tab["nav"] is (tab["path"] != "blind-times") for tab in config["tabs"]
+        )
         return [tab["path"] for tab in config["tabs"]]
 
     entry = await setup_bridge(hass, gateway)

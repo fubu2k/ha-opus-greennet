@@ -69,7 +69,7 @@ async def async_setup_link_plan(hass: HomeAssistant) -> None:
             path="links",
             element=PANEL_ELEMENT,
             module_url=await async_serve_module(hass, PANEL_FILE),
-            english="Links",
-            german="Verknüpfungen",
+            english="Who controls what",
+            german="Wer schaltet was",
         ),
     )
