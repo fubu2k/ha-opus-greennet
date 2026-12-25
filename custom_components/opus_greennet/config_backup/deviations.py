@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 NOTIFICATION = f"{DOMAIN}_deviations"
-PAGE = "/opus-backup"
+PAGE = "/opus-backup/backup"
 # How many devices the notification names. The page shows all of them.
 MAX_NAMED = 20
 

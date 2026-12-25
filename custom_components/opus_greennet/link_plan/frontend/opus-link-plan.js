@@ -626,6 +626,30 @@ class OpusLinkPlan extends HTMLElement {
     if (this._menu) this._menu.narrow = narrow;
   }
 
+  /**
+   * "signal" shows only the reception, without title bar and tabs: the tab
+   * with the devices puts the element into its own page that way.
+   */
+  set only(view) {
+    this._only = view;
+    this._view = view;
+    if (this._bar) { this._build(); this._render(); }
+  }
+
+  /** A link from another tab can name what to search for. */
+  set route(route) {
+    if (this._only) return;
+    const wanted = new URLSearchParams(window.location.search).get("search");
+    if (wanted === null || wanted === this._asked) return;
+    this._asked = wanted;
+    this._query = wanted;
+    this._selected = null;
+    if (this._search) {
+      this._search.value = wanted;
+      if (this._gateways?.length && !this._failed) this._renderContent();
+    }
+  }
+
   connectedCallback() {
     if (!this._bar) { this._build(); this._render(); }
     this.addEventListener("keydown", this._onKey);
@@ -727,6 +751,8 @@ class OpusLinkPlan extends HTMLElement {
     this._finder = el("section", { "aria-label": t("Find a wall switch") }, this._spoken, this._huntBox);
     this._drawHunt();
     this._main = el("main");
+    this._bar.hidden = Boolean(this._only);
+    this._finder.hidden = Boolean(this._only);
     this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar,
       // The frame of the page puts its tabs here.
       el("slot", { name: "tabs" }), this._main);
@@ -787,8 +813,9 @@ class OpusLinkPlan extends HTMLElement {
   _controls() {
     const option = (value, text, chosen) => el("option", { value, selected: value === chosen }, text);
     const again = () => { this._selected = null; this._renderContent(); };
-    const views = el("div", { className: "views", role: "group", "aria-label": t("View") },
-      ...[["plan", t("Plan")], ["list", t("List")], ["signal", t("Reception")]].map(([view, text]) => el("button", {
+    // The reception belongs to the devices and is shown on their tab.
+    const views = el("div", { className: "views", role: "group", "aria-label": t("View"), hidden: Boolean(this._only) },
+      ...[["plan", t("Plan")], ["list", t("List")]].map(([view, text]) => el("button", {
         type: "button", "aria-pressed": String(view === this._view), onclick: (event) => {
           this._view = view;
           for (const button of views.children) button.setAttribute("aria-pressed", String(button === event.currentTarget));

@@ -4,6 +4,9 @@
  * Every tab is a custom element of its own, loaded when it is opened. It gets
  * hass, narrow and route like a page of Home Assistant and is removed when
  * another tab is opened. The list of tabs comes from bridge_page/__init__.py.
+ * A tab with ``nav: false`` has an address but no entry in the row of tabs; the
+ * entry of its ``parent`` is marked while it is open. Each tab also gets
+ * ``pages``: the address of the page and all tabs, to link to the others.
  */
 
 const STYLE = `
@@ -62,6 +65,16 @@ class OpusBridgePanel extends HTMLElement {
     this._update();
   }
 
+  /** The tabs that have an entry in the row of tabs. */
+  get _listed() {
+    return this._panel.config.tabs.filter((tab) => tab.nav !== false);
+  }
+
+  /** What a tab needs to link to the others. */
+  get _pages() {
+    return { url: `/${this._panel.url_path}`, tabs: this._panel.config.tabs };
+  }
+
   /** The tab an address belongs to, and the route inside of it. */
   _find() {
     const { prefix = "", path = "" } = this._route;
@@ -78,7 +91,10 @@ class OpusBridgePanel extends HTMLElement {
     this._label();
     // Home Assistant can hand over a new list with the same tabs at any time.
     if (this._tab === tab.path) {
-      if (this._content) this._content.route = route;
+      if (this._content) {
+        this._content.pages = this._pages;
+        this._content.route = route;
+      }
       return;
     }
     this._tab = tab.path;
@@ -89,7 +105,7 @@ class OpusBridgePanel extends HTMLElement {
   _label() {
     const german = /^de\b/i.test(this._hass.locale?.language || this._hass.language || "");
     this._texts = german ? TEXTS.de : TEXTS.en;
-    const { tabs } = this._panel.config;
+    const tabs = this._listed;
     // A tab can come and go while the page is open.
     const paths = tabs.map((tab) => tab.path).join("/");
     if (this._paths !== paths) {
@@ -98,7 +114,7 @@ class OpusBridgePanel extends HTMLElement {
         || this._nav.contains(this._content?.shadowRoot?.activeElement);
       this._nav.replaceChildren(...tabs.map((tab, index) => {
         const link = document.createElement("a");
-        link.href = `/${this._panel.url_path}${index ? `/${tab.path}` : ""}`;
+        link.href = `/${this._panel.url_path}${tab === this._panel.config.tabs[0] ? "" : `/${tab.path}`}`;
         return link;
       }));
       this._mark();
@@ -113,8 +129,10 @@ class OpusBridgePanel extends HTMLElement {
 
   /** Say which tab is open. */
   _mark() {
-    this._panel.config.tabs.forEach((item, index) => {
-      if (item.path === this._shown) this._nav.children[index].setAttribute("aria-current", "page");
+    const open = this._panel.config.tabs.find((item) => item.path === this._shown);
+    const marked = open && open.nav === false ? open.parent : this._shown;
+    this._listed.forEach((item, index) => {
+      if (item.path === marked) this._nav.children[index].setAttribute("aria-current", "page");
       else this._nav.children[index].removeAttribute("aria-current");
     });
   }
@@ -135,6 +153,7 @@ class OpusBridgePanel extends HTMLElement {
     this._content = content;
     content.hass = this._hass;
     content.narrow = this._narrow;
+    content.pages = this._pages;
     [, content.route] = this._find();
     this._shown = tab.path;
     this._mark();

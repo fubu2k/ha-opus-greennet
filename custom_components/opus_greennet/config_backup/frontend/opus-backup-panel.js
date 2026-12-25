@@ -7,7 +7,9 @@
 
 const PREFIX = "opus_greennet/config_backup";
 const VIEW_URL = "/api/opus_greennet/config_backup";
-const PAGE_URL = "/opus-backup";
+// The page, and this tab on it.
+const BRIDGE_URL = "/opus-backup";
+const PAGE_URL = `${BRIDGE_URL}/backup`;
 const TITLE = "Opus GreenNet Bridge";
 // The view with the changes between two backups has a file and an address of its own.
 const HISTORY = "history";

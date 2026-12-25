@@ -1,6 +1,8 @@
 /**
- * System check tab of the page of the Opus GreenNet integration. It only reads;
- * a note about a device is kept in Home Assistant.
+ * Devices tab of the page of the Opus GreenNet integration: every device by
+ * room with the result of the system check, what can be done with it, and the
+ * reception of all devices. It only reads; a note about a device is kept in
+ * Home Assistant.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway is set as text, never as HTML.
@@ -17,7 +19,17 @@ const RETRY_MS = 3000;
 /** Texts of the page. Findings are [what stands out, what to do]. */
 const TEXTS = {
   en: {
-    intro: "Shows what the gateway already knows. No radio telegram is sent and nothing is changed.",
+    intro: "All devices of the gateway and how they are doing. No radio telegram is sent and nothing is changed.",
+    view: { label: "View", list: "List", reception: "Reception" },
+    add_device: "Set up a new device",
+    no_room: "No room yet",
+    reception_failed: "The reception could not be loaded. Reload the page to try again.",
+    kinds: { light: "Lights", switch: "Sockets and switches", cover: "Blinds", climate: "Heating",
+      button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
+    kind: { light: "Light", switch: "Switch or socket", cover: "Blind", climate: "Heating",
+      button: "Wall switch", sensor: "Sensor", motion: "Motion detector", unknown: "Device" },
+    actions: { label: "What you can do", copy: "Copy settings", replace: "Replace", links: "Who controls this device?",
+      blinds: "Calibrate", find: "Find (switches briefly)" },
     again: "Check again",
     checking: "Checking …",
     checked: "Checked {when}",
@@ -50,7 +62,7 @@ const TEXTS = {
     settings: "Settings read", links: "Links", links_age: "The gateway does not say how old they are",
     not_known: "not known",
     rare: "Sensors, wall switches and battery devices often report rarely. That is normal and is not rated.",
-    open: "Open device",
+    open: "Open in Home Assistant",
     note: {
       label: "Note", add: "Add a note", edit: "Change note", save: "Save", cancel: "Cancel",
       hint: "For example “socket behind the cupboard”. The note stays in Home Assistant and is also on the emergency sheet and in the device list (CSV). Do not write a password here.",
@@ -123,7 +135,17 @@ const TEXTS = {
     },
   },
   de: {
-    intro: "Zeigt, was das Gateway schon weiß. Es wird nichts gefunkt und nichts geändert.",
+    intro: "Alle Geräte des Gateways und wie es ihnen geht. Es wird nichts gefunkt und nichts geändert.",
+    view: { label: "Ansicht", list: "Liste", reception: "Empfang" },
+    add_device: "Neues Gerät einrichten",
+    no_room: "Noch ohne Raum",
+    reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
+    kinds: { light: "Licht", switch: "Steckdosen und Schalter", cover: "Jalousien", climate: "Heizung",
+      button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
+    kind: { light: "Licht", switch: "Schalter oder Steckdose", cover: "Jalousie", climate: "Heizung",
+      button: "Taster", sensor: "Sensor", motion: "Bewegungsmelder", unknown: "Gerät" },
+    actions: { label: "Was du tun kannst", copy: "Einstellungen übertragen", replace: "Austauschen", links: "Wer schaltet dieses Gerät?",
+      blinds: "Einmessen", find: "Finden (kurz schalten)" },
     again: "Erneut prüfen",
     checking: "Prüfe …",
     checked: "Geprüft {when}",
@@ -156,7 +178,7 @@ const TEXTS = {
     settings: "Einstellungen gelesen", links: "Verknüpfungen", links_age: "Wie alt sie sind, sagt das Gateway nicht",
     not_known: "nicht bekannt",
     rare: "Sensoren, Taster und Batteriegeräte melden sich oft selten. Das ist normal und wird nicht bewertet.",
-    open: "Gerät öffnen",
+    open: "In Home Assistant öffnen",
     note: {
       label: "Notiz", add: "Notiz hinzufügen", edit: "Notiz ändern", save: "Speichern", cancel: "Abbrechen",
       hint: "Zum Beispiel „Dose hinter dem Schrank“. Die Notiz bleibt in Home Assistant und steht auch auf dem Notfallblatt und in der Geräteliste (CSV). Schreib hier kein Passwort hinein.",
@@ -234,6 +256,13 @@ const STATUS_ICONS = {
   problem: "mdi:alert-circle", attention: "mdi:alert", unknown: "mdi:help-circle", ok: "mdi:check-circle",
 };
 const STATUSES = Object.keys(STATUS_ICONS);
+const KIND_ICONS = {
+  light: "mdi:lightbulb", switch: "mdi:power-socket-de", cover: "mdi:window-shutter", climate: "mdi:thermostat",
+  button: "mdi:light-switch", sensor: "mdi:access-point", motion: "mdi:motion-sensor", unknown: "mdi:help-circle-outline",
+};
+const KINDS = Object.keys(KIND_ICONS);
+const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
+const RECEPTION = "reception";
 
 const STYLE = `
   :host { display: block; min-height: 100vh; background: var(--primary-background-color);
@@ -284,6 +313,41 @@ const STYLE = `
   .unknown { color: var(--unknown); } .ok { color: var(--ok); }
   .device { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; }
   .device > div { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+  details.device { display: block; padding: 0; }
+  details.device > summary { display: flex; align-items: center; gap: 14px; padding: 12px 16px; list-style: none;
+    font-size: inherit; color: inherit; border-radius: 16px; }
+  details.device > summary::-webkit-details-marker { display: none; }
+  details.device > summary > .tight { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  details.device > summary > .state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 14px;
+    --mdc-icon-size: 20px; }
+  details.device > summary > .fold { flex: none; color: var(--secondary-text-color); transition: transform .15s; }
+  details.device[open] > summary > .fold { transform: rotate(180deg); }
+  details.device > .body { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); padding: 4px 16px 16px 70px; }
+  .tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
+    background: color-mix(in srgb, var(--primary-color) 12%, transparent); color: var(--primary-color);
+    --mdc-icon-size: 22px; }
+  .actions { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
+  .actions a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
+    background: var(--soft); color: inherit; text-decoration: none; font-weight: 500; font-size: 14px;
+    --mdc-icon-size: 20px; }
+  .actions a ha-icon { color: var(--primary-color); }
+  .top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .views { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 24px;
+    background: var(--card-background-color); }
+  .views a { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border-radius: 20px;
+    color: inherit; text-decoration: none; font-weight: 500; }
+  .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  a.run { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; --mdc-icon-size: 20px; }
+  h3 { margin: 8px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
+    color: var(--secondary-text-color); }
+  main.wide { max-width: none; padding: 16px 0 0; }
+  main.wide > .top { padding: 0 16px; }
+  @media (max-width: 600px) {
+    details.device > .body { padding-left: 16px; }
+    details.device > summary > .state span { display: none; }
+    .views { flex: 1 1 100%; } .views a { flex: 1; }
+    a.run { flex: 1 1 100%; justify-content: center; }
+  }
   .name { font-weight: 500; overflow-wrap: anywhere; }
   ul { padding: 0; list-style: none; display: grid; gap: 8px; }
   li strong { font-weight: 500; }
@@ -331,6 +395,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     // The latest check; the answer to an older one has no say any more.
     this._latest = 0;
     this._filter = null;
+    this._kind = null;
+    this._view = "list";
+    // Devices whose card is open.
+    this._open = new Set();
     this._unfolded = new Set();
     // Radio logs that are open, by device; each is read when it is opened.
     this._logs = new Map();
@@ -355,8 +423,39 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (this._menu) this._menu.narrow = narrow;
   }
 
+  /** The address of the page and its tabs, from the frame. */
+  set pages(pages) {
+    const known = JSON.stringify(this._pages?.tabs.map((tab) => tab.path));
+    this._pages = pages;
+    if (this._search && known !== JSON.stringify(pages.tabs.map((tab) => tab.path))) this._build();
+  }
+
+  /** The reception and the filters have addresses of their own, so the back button works. */
+  set route(route) {
+    const name = (route?.path || "").replace(/^\//, "");
+    this._view = name === RECEPTION ? RECEPTION : "list";
+    if (STATUSES.includes(name)) this._wanted = name;
+    if (this._search) this._render();
+  }
+
   connectedCallback() {
     this._start();
+  }
+
+  /** The address of a tab, or null if the tab is not there. */
+  _url(tab, rest = "") {
+    if (!this._pages?.tabs.some((item) => item.path === tab)) return null;
+    return `${this._pages.url}/${tab}${rest}`;
+  }
+
+  /** A link that stays inside the page of Home Assistant. */
+  _link(href, props, ...children) {
+    return el("a", { href, ...props, onclick: (event) => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      window.history.pushState(null, "", href);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    } }, ...children);
   }
 
   disconnectedCallback() {
@@ -405,17 +504,55 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._search = el("input", { type: "search", placeholder: texts.search, value: query,
       "aria-label": texts.search, oninput: () => this._renderResult() });
     this._filters = el("div", { className: "filters" });
+    this._kinds = el("div", { className: "filters" });
     this._result = el("div", { className: "gateway" });
     this._state = el("p", { className: "muted", role: "status" });
+    const setup = this._url("backup", "/setup");
+    const reception = this._url("links") && this._url("devices", `/${RECEPTION}`);
+    this._views = el("nav", { className: "views", "aria-label": texts.view.label },
+      this._link(this._url("devices") || "#", { }, texts.view.list),
+      this._link(reception || "#", { }, texts.view.reception));
+    this._views.hidden = !reception;
+    this._list = el("div", { className: "gateway" }, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
+      this._state, this._filters, this._kinds, this._search, this._result);
+    // The reception is drawn by the element of the tab with the links.
+    this._reception = el("div");
+    this._main = el("main", {},
+      el("div", { className: "top" }, this._views,
+        setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
+      this._list, this._reception);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
       // The frame of the page puts its tabs here.
       el("slot", { name: "tabs" }),
-      el("main", {}, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
-        this._state, this._filters, this._search, this._result),
+      this._main,
     );
     this._render();
+  }
+
+  /** Show the reception with the element of the other tab, loaded when it is first opened. */
+  async _showReception() {
+    if (this._plan) {
+      this._plan.hass = this._hass;
+      this._plan.narrow = this._narrow;
+      if (!this._plan.isConnected) this._reception.replaceChildren(this._plan);
+      return;
+    }
+    if (this._loadingPlan) return;
+    this._loadingPlan = true;
+    const tab = this._pages?.tabs.find((item) => item.path === "links");
+    try {
+      await import(tab.module_url);
+      const plan = document.createElement(tab.element);
+      plan.only = "signal";
+      this._plan = plan;
+    } catch (err) {
+      console.error("Opus GreenNet: reception not loaded", err);
+      this._reception.replaceChildren(el("p", { className: "card", role: "alert" }, this._texts.reception_failed));
+    }
+    this._loadingPlan = false;
+    if (this._plan && this._view === RECEPTION) this._showReception();
   }
 
   async _check(attempt = 0) {
@@ -472,12 +609,27 @@ class OpusSystemCheckPanel extends HTMLElement {
 
   _render() {
     const texts = this._texts;
+    const reception = this._view === RECEPTION && !this._views.hidden;
+    const [list, signal] = this._views.children;
+    if (reception) { signal.setAttribute("aria-current", "page"); list.removeAttribute("aria-current"); }
+    else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
+    this._list.hidden = reception;
+    this._reception.hidden = !reception;
+    this._main.classList.toggle("wide", reception);
+    if (reception) this._showReception();
+    else this._reception.replaceChildren();
     this._button.textContent = this._running ? texts.checking : texts.again;
     this._button.disabled = this._running;
     this._state.textContent = this._error ? texts.failed : "";
     this._state.hidden = !this._error;
     const devices = this._devices;
+    // The start page leads to the devices of one status.
+    if (this._wanted && this._gateways) {
+      this._filter = this._wanted;
+      this._wanted = null;
+    }
     if (this._filter && !devices.some((device) => device.status === this._filter)) this._filter = null;
+    if (this._kind && !devices.some((device) => device.kind === this._kind)) this._kind = null;
     this._filters.hidden = this._search.hidden = !devices.length;
     const button = (status, count, label) => {
       const node = el("button", { onclick: () => { this._filter = status; this._render(); } });
@@ -493,6 +645,18 @@ class OpusSystemCheckPanel extends HTMLElement {
       .filter(([, count]) => count)
       .map(([status, count]) => button(status, count, texts.status[status])));
     if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
+    const kinds = KINDS.map((kind) => [kind, devices.filter((device) => device.kind === kind).length])
+      .filter(([, count]) => count);
+    const focusedKind = this.shadowRoot.activeElement?.dataset.kind;
+    this._kinds.hidden = kinds.length < 2;
+    this._kinds.replaceChildren(...kinds.map(([kind, count]) => {
+      const node = el("button", { onclick: () => { this._kind = this._kind === kind ? null : kind; this._render(); } },
+        el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" }), `${count} ${texts.kinds[kind]}`);
+      node.setAttribute("aria-pressed", String(this._kind === kind));
+      node.dataset.kind = kind;
+      return node;
+    }));
+    if (focusedKind) this._kinds.querySelector(`[data-kind=${focusedKind}]`)?.focus();
     this._renderResult();
   }
 
@@ -517,7 +681,8 @@ class OpusSystemCheckPanel extends HTMLElement {
 
   _gateway(gateway) {
     const texts = this._texts;
-    const section = el("section", { className: "gateway" }, el("h2", {}, gateway.title));
+    const section = el("section", { className: "gateway" });
+    if (this._gateways.length > 1 || !gateway.devices) section.append(el("h2", {}, gateway.title));
     if (!gateway.devices) {
       section.append(el("div", { className: "card device" }, icon("unknown"), el("p", {}, texts.reasons[gateway.reason])));
       return section;
@@ -533,18 +698,42 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     const query = this._search.value.trim().toLowerCase();
     const shown = gateway.devices.filter((device) => (!this._filter || device.status === this._filter)
+      && (!this._kind || device.kind === this._kind)
       && [device.name, device.gateway_name, device.room, device.device_id, device.note]
         .some((text) => text.toLowerCase().includes(query)));
-    section.append(...shown.map((device) => this._device(gateway, device)));
+    // By room, those without one at the end; inside a room what stands out comes first.
+    const rooms = [...new Set(shown.map((device) => device.room || ""))]
+      .sort((a, b) => (!a) - (!b) || a.localeCompare(b, this._numberLanguage));
+    for (const room of rooms) {
+      section.append(el("h3", {}, room || texts.no_room),
+        ...shown.filter((device) => (device.room || "") === room).map((device) => this._device(gateway, device)));
+    }
     if (!shown.length) section.append(el("p", { className: "muted" }, texts.no_match));
     return section;
   }
 
+  /** Where the user can go on with this device. */
+  _actions(device) {
+    const texts = this._texts.actions;
+    const listed = !device.findings.some(({ code }) => code === "not_listed" || code === "not_added");
+    const links = this._url("links");
+    const actions = [
+      device.actuator && listed && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
+      device.kind === "cover" && listed && ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
+      device.actuator && listed && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
+      device.actuator && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
+      links && listed && ["mdi:gesture-tap-button", texts.links, `${links}?search=${encodeURIComponent(device.name)}`],
+      device.registry_id && ["mdi:open-in-new", this._texts.open, `/config/devices/device/${encodeURIComponent(device.registry_id)}`],
+    ].filter((action) => action && action[2]);
+    if (!actions.length) return null;
+    return el("nav", { className: "actions", "aria-label": texts.label }, ...actions.map(([name, text, href]) =>
+      this._link(href, {}, el("ha-icon", { icon: name, "aria-hidden": "true" }), text)));
+  }
+
   _device(gateway, device) {
     const texts = this._texts;
-    const body = el("div", {},
-      el("div", {}, el("div", { className: "name" }, device.name),
-        el("div", { className: "muted" }, [device.room, texts.status[device.status]].filter(Boolean).join(" · "))));
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const body = el("div", { className: "body" });
     if (device.findings.length) {
       body.append(el("ul", {}, ...device.findings.map((finding) => {
         const [what, todo] = texts.findings[finding.code];
@@ -553,6 +742,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     } else {
       body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
     }
+    const actions = this._actions(device);
+    if (actions) body.append(actions);
     // A device that was not taken over yet cannot have a note.
     if (device.actuator || device.note) body.append(this._note(gateway, device));
     body.append(this._details(gateway, device));
@@ -560,7 +751,21 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
       body.append(this._log(gateway, device));
     }
-    return el("div", { className: "card device" }, icon(device.status), body);
+    const kind = KIND_ICONS[device.kind] ? device.kind : "unknown";
+    const state = el("span", { className: `state ${device.status}` }, icon(device.status),
+      el("span", {}, texts.status[device.status]));
+    const card = el("details", { className: "card device", open: this._open.has(key) },
+      el("summary", {},
+        el("span", { className: "tile" }, el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
+        el("span", { className: "tight" }, el("span", { className: "name" }, device.name),
+          el("span", { className: "muted" }, [texts.kind[kind], device.note].filter(Boolean).join(" · "))),
+        state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
+      body);
+    card.addEventListener("toggle", () => {
+      if (card.open) this._open.add(key);
+      else this._open.delete(key);
+    });
+    return card;
   }
 
   _details(gateway, device) {
@@ -590,9 +795,6 @@ class OpusSystemCheckPanel extends HTMLElement {
     const listedOnly = device.findings.some((finding) => finding.code === "not_added");
     if (!device.actuator && device.status !== "problem" && !listedOnly) {
       details.append(el("p", { className: "muted" }, texts.rare));
-    }
-    if (device.registry_id) {
-      details.append(el("a", { href: `/config/devices/device/${encodeURIComponent(device.registry_id)}` }, texts.open));
     }
     return details;
   }

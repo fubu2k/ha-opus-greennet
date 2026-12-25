@@ -53,6 +53,7 @@ from .api import (
 )
 from .blind_times import async_blind_times, async_setup_blind_times
 from .bridge_page import async_setup_bridge_page
+from .start_page import async_setup_start_page
 from .config_backup import async_setup_backup_page
 from .config_flow import entry_title, former_entry_title
 from .const import (
@@ -196,9 +197,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     _register_services(hass)
     # The tabs appear in this order.
     for set_up in (
-        async_setup_backup_page,
+        async_setup_start_page,
         async_setup_system_check,
         async_setup_link_plan,
+        async_setup_backup_page,
         async_setup_blind_times,
         async_setup_bridge_page,
     ):
