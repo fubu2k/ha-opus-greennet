@@ -74,7 +74,11 @@ const TEXTS = {
       moving: "Blind is moving", dimming: "Is dimming", slats: "Slats not known", stop: "Stop", query: "Status queried", no_text: "No readable content",
       functions: { "switch:on": "On", "switch:off": "Off", dimValue: "Brightness {value} %",
         position: "Blind {value} % closed", angle: "Slats {value} %", temperature: "Temperature {value} {unit}",
-        humidity: "Humidity {value} {unit}" },
+        humidity: "Humidity {value} {unit}", "lockingMode:block": "Blocked", "lockingMode:unblock": "Not blocked",
+        "lockingMode:alarm": "Blocked by an alarm", "repositioning:direct": "Without a reference run",
+        "repositioning:firstUp": "Reference run to the top first",
+        "repositioning:firstDown": "Reference run to the bottom first" },
+      unchanged: "No change",
       session: { succeeded: "Settings or links read or written by radio: succeeded",
         failed: "Settings or links read or written by radio: failed",
         aborted: "Settings or links read or written by radio: aborted",
@@ -180,7 +184,11 @@ const TEXTS = {
       moving: "Jalousie fährt", dimming: "Dimmt gerade", slats: "Lamellen nicht bekannt", stop: "Stopp", query: "Status abgefragt", no_text: "Kein lesbarer Inhalt",
       functions: { "switch:on": "An", "switch:off": "Aus", dimValue: "Helligkeit {value} %",
         position: "Jalousie {value} % geschlossen", angle: "Lamellen {value} %", temperature: "Temperatur {value} {unit}",
-        humidity: "Luftfeuchte {value} {unit}" },
+        humidity: "Luftfeuchte {value} {unit}", "lockingMode:block": "Blockiert", "lockingMode:unblock": "Nicht blockiert",
+        "lockingMode:alarm": "Durch Alarm blockiert", "repositioning:direct": "Ohne Referenzfahrt",
+        "repositioning:firstUp": "Zuerst Referenzfahrt nach oben",
+        "repositioning:firstDown": "Zuerst Referenzfahrt nach unten" },
+      unchanged: "Keine Änderung",
       session: { succeeded: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: geklappt",
         failed: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: fehlgeschlagen",
         aborted: "Einstellungen oder Verknüpfungen per Funk gelesen oder geschrieben: abgebrochen",
@@ -718,8 +726,12 @@ class OpusSystemCheckPanel extends HTMLElement {
 
   _telegram(telegram, outputs) {
     const texts = this._texts.log;
+    // The usual values of a blind are no news, unless the telegram says nothing else.
+    const told = telegram.functions.filter(({ key, value }) => value !== "noChange"
+      && !(key === "repositioning" && value === "direct")
+      && !(key === "lockingMode" && value === "unblock" && !telegram.sent));
     const content = telegram.session ? texts.session[telegram.session]
-      : telegram.functions.map((item) => this._function(item, outputs)).join(", ") || texts.no_text;
+      : (told.length ? told : telegram.functions.slice(0, 1)).map((item) => this._function(item, outputs)).join(", ") || texts.no_text;
     const facts = [this._time(telegram.at, "medium"), telegram.sent ? texts.sent : texts.received];
     if (telegram.dbm !== null) {
       if (!telegram.session) facts.push(texts.ways[telegram.level]);
@@ -742,6 +754,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     else if (key === "stop") text = texts.stop;
     else if (key === "multipleButtons") text = texts.several;
     else if (button) text = this._fill(value === "released" ? texts.released : texts.pressed, { button: button[1] });
+    else if (value === "noChange") text = texts.unchanged;
     else if (key === "position" && value === "unknown") text = texts.moving;
     else if (key === "dimValue" && value === "invalid") text = texts.dimming;
     else if (key === "angle" && value === "unknown") text = texts.slats;

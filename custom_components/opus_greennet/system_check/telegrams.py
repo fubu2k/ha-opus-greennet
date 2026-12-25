@@ -11,7 +11,13 @@ from collections.abc import Iterable
 from statistics import median
 from typing import Any, Final
 
-from ..const import KEY_CHANNEL, KEY_QUERY, KEY_STOP, KNOWN_STATE_KEYS
+from ..const import (
+    KEY_CHANNEL,
+    KEY_QUERY,
+    KEY_REPOSITIONING,
+    KEY_STOP,
+    KNOWN_STATE_KEYS,
+)
 from ..protocol import metadata_text, reman_session_end
 from ..radio_path import DBM_RANGE, repeater_level
 from ..wire import JsonObject, as_object, object_items, string_key
@@ -24,7 +30,11 @@ MOST_CHARACTERS: Final = 40
 # Every report of a switch says that its rocker works; that is no news.
 KEY_LOCAL_CONTROL: Final = "localControl"
 # Other functions are named without their value: it could be a code.
-SHOWN_KEYS: Final = KNOWN_STATE_KEYS | {KEY_QUERY, KEY_STOP}
+SHOWN_KEYS: Final = KNOWN_STATE_KEYS | {
+    KEY_QUERY,
+    KEY_REPOSITIONING,
+    KEY_STOP,
+}
 
 
 def telegram_log(document: JsonObject) -> dict[str, Any] | None:
