@@ -76,6 +76,7 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         dbm=-70.5,
         lastSeen="2026-12-24T07:12:07.267+0100",
         remanCode=DEVICE_KEY,
+        productId="004000000003",
         configuration={"parameters": [{"key": "timer", "value": 300.0, "unit": "s"}]},
     )
     sensor = device_object("0512E003", "D5-00-01", friendly_id=OWN, location="Bad")
@@ -88,11 +89,13 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         {"05000001": "=1+1\nhinter dem Schrank", "05000002": f"an {OWN}"},
     )
     header, *rows = _rows(file["content"], ";")
-    assert rows[2][8] == "an <gateway-id>"
+    assert rows[2][10] == "an <gateway-id>"
     assert header == [
         "Name",
         "Raum",
         "Typ",
+        "Artikelnummer",
+        "Produktstatus",
         "Geräte-ID",
         "Letzte Meldung",
         "Funkstärke (dBm)",
@@ -100,12 +103,15 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         "Verknüpfungen",
         "Deine Notiz",
     ]
-    assert [row[3] for row in rows] == ['="0512E003"', '="05000001"', '="05000002"']
+    assert [row[5] for row in rows] == ['="0512E003"', '="05000001"', '="05000002"']
     assert rows[0][0] == "<gateway-id>"
     assert rows[1] == [
         "Licht; Süd",
         "Küche",
         "Schalter (D2-01-01)",
+        # Excel would make 563035 of the number alone.
+        '="563.035"',
+        "Auslaufmodell, Nachfolger 563.076",
         '="05000001"',
         "2026-12-24 07:12",
         "-70,5",
@@ -113,7 +119,9 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         "Geschaltet von: FEF00001 (Wippe A0AI) · Meldet an: anderes Gateway (…0C0D)",
         "'=1+1 hinter dem Schrank",
     ]
-    assert rows[2][0] == '\'=HYPERLINK("x")' and rows[2][4:6] == ["", ""]
+    assert rows[2][0] == '\'=HYPERLINK("x")' and rows[2][6:8] == ["", ""]
+    # Not known, so not guessed.
+    assert rows[2][3:5] == ["", ""]
     for secret in (OWN, OTHER, DEVICE_KEY):
         assert secret not in file["content"]
 
@@ -126,7 +134,7 @@ def test_a_gateway_in_the_list_shows_only_the_end_of_its_id() -> None:
         [OWN],
         lambda text: text.replace(OWN, "<gateway-id>"),
     )
-    assert _rows(file["content"], ",")[1][3] == "…C3D4"
+    assert _rows(file["content"], ",")[1][5] == "…C3D4"
     assert OWN not in file["content"]
     # An Excel that splits at the other sign finds no formula either.
     assert '"Lamp;=1+1"' in file["content"]
@@ -141,8 +149,9 @@ def test_an_english_page_writes_commas() -> None:
         str,
     )
     header, row = _rows(file["content"], ",")
-    assert header[4:6] == ["Last message", "Signal (dBm)"]
-    assert row[5] == "-70.5"
+    assert header[3:5] == ["Article number", "Product status"]
+    assert header[6:8] == ["Last message", "Signal (dBm)"]
+    assert row[7] == "-70.5"
 
 
 async def test_the_list_comes_out_of_a_backup_and_leaves_nothing_behind(

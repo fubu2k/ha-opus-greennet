@@ -136,10 +136,10 @@ async def test_writing_back_can_be_undone_and_redone(
     assert gateway.devices[0] == after
 
 
-async def test_the_last_link_is_removed_with_an_empty_list(
+async def test_the_last_link_is_left_to_the_user(
     gateway: FakeGateway, checked: Checked
 ) -> None:
-    """Firmware 1.21.30 keeps a list that is left out."""
+    """An empty list is never written; the rest is undone all the same."""
     manager, _, _ = checked
     gateway.devices[0]["linkTables"]["inbound"] = []
     assert manager.job is not None
@@ -148,12 +148,33 @@ async def test_the_last_link_is_removed_with_an_empty_list(
     )
     await _finish(manager)
     undo_id = await _written(manager, check_id)
-    await _check_undo(manager, undo_id)
+    plan = await _check_undo(manager, undo_id)
+    assert not any("remove" in line for line in plan["changes"])
+    (line,) = plan["manual"]
+    assert line.startswith(
+        "Button/sensor FEF00001 (F6-02-01, rocker A0AI): please remove it by hand"
+    )
+    linked = json.loads(json.dumps(gateway.devices[0]["linkTables"]))
     gateway.requests.clear()
+    result = await _undo(manager)
+    assert not result["errors"] and result["manual"] == [line]
+    assert [path for _, path in _writes(gateway)] == [PATH, f"{PATH}/configuration"]
+    assert gateway.devices[0]["linkTables"] == linked
+
+
+async def test_an_empty_side_is_not_sent_along(
+    gateway: FakeGateway, checked: Checked
+) -> None:
+    """The gateway keeps a list that is left out."""
+    manager, _, _ = checked
+    gateway.devices[0]["linkTables"]["outbound"] = []
+    undo_id = await _written(manager, await _check(manager))
+    await _check_undo(manager, undo_id)
     assert not (await _undo(manager))["errors"]
-    (body,) = [b for m, p, b in gateway.requests if m == "PUT" and "link" in p]
-    assert body["linkTables"]["inbound"] == []
-    assert gateway.devices[0]["linkTables"]["inbound"] == []
+    bodies = [b for m, p, b in gateway.requests if m == "PUT" and "link" in p]
+    assert len(bodies) == 2
+    assert all(body["linkTables"].keys() == {"inbound"} for body in bodies)
+    assert gateway.devices[0]["linkTables"]["outbound"] == []
 
 
 async def test_the_state_is_saved_encrypted_before_the_first_write(

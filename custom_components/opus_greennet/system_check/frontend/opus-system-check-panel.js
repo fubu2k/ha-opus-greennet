@@ -418,6 +418,7 @@ class OpusSystemCheckPanel extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
+    if (this._plan?.isConnected) this._plan.hass = hass;
     const locale = `${hass.locale?.language}|${hass.locale?.time_format}|${hass.locale?.time_zone}`;
     if (this._language !== locale) {
       this._language = locale;
@@ -441,6 +442,9 @@ class OpusSystemCheckPanel extends HTMLElement {
   /** The reception and the filters have addresses of their own, so the back button works. */
   set route(route) {
     const name = (route?.path || "").replace(/^\//, "");
+    // The frame hands the address over with every change in Home Assistant.
+    if (name === this._path) return;
+    this._path = name;
     this._view = name === RECEPTION ? RECEPTION : "list";
     if (STATUSES.includes(name)) this._wanted = name;
     if (this._search) this._render();

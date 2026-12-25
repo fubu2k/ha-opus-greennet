@@ -14,6 +14,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .emergency_sheet import (
+    article,
     id_ending,
     link_text,
     name_and_room,
@@ -158,6 +159,7 @@ def device_csv(
             text_cell(mask(name)),
             text_cell(mask(room)),
             kind,
+            *map(text_cell, article(device)),
             # The gateway itself can be in the list.
             _literal(key) if mask(key) == key else id_ending(key),
             _last_seen_cell(raw[key]),
@@ -178,6 +180,8 @@ def device_csv(
             tr("Name"),
             tr("Room"),
             tr("Type"),
+            tr("Article number"),
+            tr("Product status"),
             tr("Device ID"),
             tr("Last message"),
             tr("Signal (dBm)"),
