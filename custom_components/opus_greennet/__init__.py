@@ -96,6 +96,7 @@ from .link_plan import async_setup_link_plan
 from .link_plan.names import async_load_names
 from .link_plan.names import store as switch_name_store
 from .protocol import firmware_major_version
+from .reception_days import reception_store
 from .repairs import async_offer_gateway_removal
 from .start_page import async_setup_start_page
 from .system_check import async_setup_system_check
@@ -459,6 +460,9 @@ async def async_setup_entry(
         await coordinator.async_restore_setting_guards(
             _setting_guard_store(hass, eag_id)
         )
+        await coordinator.reception_days.async_restore(
+            reception_store(hass, entry.entry_id)
+        )
         await coordinator.async_setup()
     except OpusAuthError as err:
         await coordinator.async_unload()
@@ -638,6 +642,7 @@ async def async_remove_entry(
     """Remove repair issues and the saved bookkeeping of the removed entry."""
     async_delete_config_entry_issues(hass, entry.entry_id)
     await switch_name_store(hass, entry.entry_id).async_remove()
+    await reception_store(hass, entry.entry_id).async_remove()
     await async_blind_times(hass).async_entry_removed(entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()

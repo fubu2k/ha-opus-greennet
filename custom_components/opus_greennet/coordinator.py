@@ -120,6 +120,7 @@ from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
 from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
+from .reception_days import ReceptionDays
 from .wire import (
     JsonObject,
     WireFunction,
@@ -803,6 +804,7 @@ class OpusGreenNetCoordinator:
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
         self.last_changes = ChangeTracker()
+        self.reception_days = ReceptionDays()
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
@@ -932,6 +934,7 @@ class OpusGreenNetCoordinator:
                 _LOGGER.warning(
                     "The protection of confirmed settings could not be saved: %s", err
                 )
+        await self.reception_days.async_close(dt_util.now().date())
 
     def _apply_system_info(self, document: JsonObject) -> None:
         """Store the gateway information and verify its identity."""
@@ -1936,6 +1939,7 @@ class OpusGreenNetCoordinator:
         self._cancel_device_commands(device_id)
         self.devices.pop(device_id, None)
         self.last_changes.forget(device_id)
+        self.reception_days.forget(device_id, dt_util.now().date())
         for key in list(self.last_cover_runs):
             if key[0] == device_id:
                 del self.last_cover_runs[key]
@@ -2148,6 +2152,9 @@ class OpusGreenNetCoordinator:
             update["telegramInfo"] = telegram.get("telegramInfo")
             self._telegram_metadata_at[device_id] = received_at
             device.reception.add(telegram.get("telegramInfo"), dt_util.utcnow())
+            self.reception_days.add(
+                device_id, telegram.get("telegramInfo"), dt_util.now().date()
+            )
         device.update_from_telegram(update, outbound=is_outbound)
         # A foreign command is applied optimistically; a device report is
         # feedback (diagnostics only).

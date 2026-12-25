@@ -19,6 +19,7 @@ custom_components/opus_greennet/
 ├── device_notes.py       # Notes about devices, kept in the config entry
 ├── last_change.py        # Works out who switched an output last
 ├── radio_path.py         # Signal strength directly and through a repeater
+├── reception_days.py     # Counts the received telegrams per device and day
 ├── coordinator.py        # Event stream, health check, device state and commands
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
@@ -30,7 +31,7 @@ custom_components/opus_greennet/
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/
 ├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── system_check/         # Devices tab with the system check (see docs/system-check.md)
-│                         # checks.py rates the devices, the texts are at the top of the page's JS file
+│                         # checks.py rates the devices, reception.py the last days, the texts are at the top of the page's JS file
 ├── blind_times/          # Travel times tab (see docs/blind-times.md)
 │                         # measuring.py owns the measuring and puts values back, the texts are at the top of the page's JS file
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
