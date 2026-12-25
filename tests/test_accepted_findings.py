@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
@@ -134,7 +134,9 @@ async def test_what_is_ticked_off_stays_until_something_changes(
         gateway.request_queries.clear()
         heard: list[bool] = []
         async_dispatcher_connect(
-            hass, accepted.signal_accepted(entry.entry_id), lambda: heard.append(True)
+            hass,
+            accepted.signal_accepted(entry.entry_id),
+            callback(lambda: heard.append(True)),
         )
         assert (await call(**target, findings=shown))["success"]
         assert heard == [True]
