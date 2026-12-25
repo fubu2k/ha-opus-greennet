@@ -103,6 +103,13 @@ const GERMAN = {
   "Save": "Speichern",
   "Enter whole numbers: 1 to 50 backups and 0 to 24 months.": "Bitte ganze Zahlen: 1 bis 50 Sicherungen und 0 bis 24 Monate.",
   "Enter a time.": "Gib eine Uhrzeit ein.",
+  "Warn about unexpected changes": "Bei unerwarteten Änderungen warnen",
+  "Tells you if a device is new or missing, or if its name, room, settings or links are not as you confirmed them. What you change on this page counts as wanted. When you switch it on, the present state counts as confirmed.": "Meldet, wenn ein Gerät neu ist oder fehlt oder wenn Name, Raum, Einstellungen oder Verknüpfungen nicht mehr so sind, wie du sie bestätigt hast. Was du auf dieser Seite änderst, gilt als gewollt. Beim Einschalten gilt der jetzige Stand als bestätigt.",
+  "Unexpected changes": "Unerwartete Änderungen",
+  "This differs from the state you confirmed last. “What changed” shows old and new values if there is a backup from before and after.": "Das weicht von dem Stand ab, den du zuletzt bestätigt hast. Alte und neue Werte zeigt „Was sich geändert hat“, wenn es eine Sicherung von vorher und nachher gibt.",
+  "This is wanted": "Ist gewollt",
+  "All of this is wanted": "Alles ist gewollt",
+  "{name}: this is wanted": "{name}: Ist gewollt",
   "Automatic backup is off": "Automatische Sicherung ist aus",
   "Automatic backup after changes, next look {when}": "Automatische Sicherung nach Änderungen, nächster Blick {when}",
   "Tomorrow, {time}": "Morgen, {time}",
@@ -513,6 +520,9 @@ const STYLE = `
     background: var(--tint); --mdc-icon-size: 20px; }
   .note > ha-icon { flex: none; color: var(--primary-color); }
   .note > div { min-width: 0; overflow-wrap: anywhere; }
+  .deviations { display: grid; gap: 12px; flex: 1; justify-items: start; }
+  .deviations > .row { width: 100%; }
+  .deviations p { margin: 0; }
   .note.good { background: color-mix(in srgb, var(--good) 12%, transparent); }
   .note.good > ha-icon { color: var(--good); }
   .note.warn { background: color-mix(in srgb, var(--warn) 15%, transparent); }
@@ -857,7 +867,7 @@ class OpusBackupPanel extends HTMLElement {
     if (!this.isConnected) return;
     this._watching = setTimeout(async () => {
       const info = await this._ws("info").catch(() => null);
-      const seen = ({ gateways, automatic, storage_copies: copies }) => JSON.stringify([gateways, automatic, copies]);
+      const seen = ({ gateways, automatic, deviations, storage_copies: copies }) => JSON.stringify([gateways, automatic, deviations, copies]);
       if (info && seen(info) !== seen(this._info)) await this._refresh();
       else this._watch();
     }, this._info.gateways.every((gateway) => gateway.available) && !this._awaitsAccess && !this._info.storage_copies.running ? WATCH_MS : RETRY_MS);
@@ -1064,6 +1074,12 @@ class OpusBackupPanel extends HTMLElement {
         "name, room, settings, links or repeater mode of a device were changed", "the gateway has another firmware",
       ].map((text) => el("li", {}, t(text)))),
       el("p", { className: "muted" }, t("If nothing was changed, nothing is backed up.")));
+    const warn = this._switch(t("Warn about unexpected changes"),
+      t("Tells you if a device is new or missing, or if its name, room, settings or links are not as you confirmed them. What you change on this page counts as wanted. When you switch it on, the present state counts as confirmed."),
+      this._info.deviations.enabled, null, !automatic.enabled);
+    const [enabled, warned] = [on, warn].map((row) => row.querySelector("input"));
+    // It compares what the nightly look reads, so it needs that one.
+    enabled.addEventListener("change", () => { warned.disabled = !enabled.checked; });
     const at = el("input", { type: "time", value: automatic.at, required: true });
     const number = (value, min, max) => el("input", { type: "number", value, min, max, step: 1, required: true,
       onchange: () => { name(); preview(); } });
@@ -1105,7 +1121,8 @@ class OpusBackupPanel extends HTMLElement {
       save.disabled = true;
       try {
         // Answers after the first look, which can end in a backup.
-        await this._ws("automatic", { enabled: on.querySelector("input").checked, at: at.value.slice(0, 5), ...keep() });
+        await this._ws("automatic", { enabled: enabled.checked, at: at.value.slice(0, 5), ...keep(),
+          warn: enabled.checked && warned.checked });
         this._message = null;
         if (save.isConnected) this._dialog.close();
         await this._refresh();
@@ -1126,6 +1143,7 @@ class OpusBackupPanel extends HTMLElement {
     this._show(t("Automatic backup"), [
       on,
       reasons,
+      warn,
       field(t("Time of the nightly comparison"), at, t("Then the page looks, without any radio query, whether something was changed. Best after 5 o'clock: around 4 the gateway reads all actuators itself.")),
       tidy,
       this._note("info", t("Back up by hand as well: before an update of the gateway or of Home Assistant, and before you delete a device or learn one in. Best with “Thorough backup”, which also reads heating calendars.")),
@@ -1548,6 +1566,36 @@ class OpusBackupPanel extends HTMLElement {
         t("Last look {when}: {result}", { when: inText(when(last.time)), result: this._looked(result) }))));
   }
 
+  /** What the user has not confirmed yet, device by device. */
+  _deviations() {
+    const { found } = this._info.deviations;
+    if (!found.length) return null;
+    const confirm = async (devices) => {
+      try {
+        for (const id of new Set(devices.map((device) => device.entry_id))) {
+          await this._ws("confirm_changes", { entry_id: id,
+            marks: devices.filter((device) => device.entry_id === id).map((device) => device.mark) });
+        }
+        this._message = null;
+      } catch (err) {
+        this._fail(err);
+      }
+      await this._refresh();
+    };
+    const button = (text, devices, label) => {
+      const made = this._button(text, () => { made.disabled = true; confirm(devices); }, { plain: true });
+      if (label) made.setAttribute("aria-label", label);
+      return made;
+    };
+    return el("div", { className: "note warn", role: "status" }, icon(ICONS.warn), el("div", { className: "deviations" },
+      el("strong", {}, t("Unexpected changes")),
+      el("p", {}, t("This differs from the state you confirmed last. “What changed” shows old and new values if there is a backup from before and after.")),
+      ...found.map((device) => el("div", { className: "row" },
+        el("div", { className: "tight", style: "flex: 1" }, el("strong", {}, device.name), el("span", {}, device.changes.join("; "))),
+        button(t("This is wanted"), [device], t("{name}: this is wanted", { name: device.name })))),
+      found.length > 1 && button(t("All of this is wanted"), found)));
+  }
+
   _gatewayCard(last) {
     return el("section", { className: "card" },
       el("div", { className: "head" }, badge("mdi:router-wireless"),
@@ -1558,6 +1606,7 @@ class OpusBackupPanel extends HTMLElement {
         : "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.")),
       this._info.key?.unreadable && this._note("warn", t("The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.")),
       this._automatic(),
+      this._deviations(),
       el("div", { className: "push row" },
         this._info.key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"),
           { plain: true, disabled: this._busy })

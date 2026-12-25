@@ -12,8 +12,9 @@ after a new one is stored. Those the user made or uploaded are never touched.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -474,7 +475,46 @@ class AutomaticBackup:
                     "results": others + results,
                 }
                 await self._store.async_save(data)
+            await self._async_warn(self._manager.deviations.async_tell())
             return failed
+
+    @staticmethod
+    async def _async_warn(step: Awaitable[None]) -> None:
+        """Run a step of the warning about changes; no backup fails because of it."""
+        try:
+            await step
+        except Exception:
+            _LOGGER.exception("The state of the gateway cannot be compared")
+
+    async def async_states(self) -> dict[str, Fingerprint]:
+        """Return what each gateway has stored now, else what its last backup held.
+
+        Without any radio request, and nothing is remembered here. While the gateway
+        restarts, its list may not be complete: then the next look has to do.
+        """
+        if dt_util.now().hour == BUSY_HOUR:
+            return {}
+        known = (await self._async_load())["gateways"]
+        states = {}
+        for entry_id in self._entries():
+            before = known.get(entry_id, {}).get("fingerprint")
+            try:
+                backup, places, time = await self._manager.async_read_stored(entry_id)
+                if backup["interrupted"] is None and backup["devices"]:
+                    now = await self._manager.async_executor(
+                        fingerprint, backup, places, time
+                    )
+                    # What it does not list at the moment is known from before.
+                    merge(before, now)
+                    states[entry_id] = now
+                    continue
+            except (GatewayError, GatewayOfflineError, JobError) as err:
+                _LOGGER.debug(
+                    "The gateway was not read: %s", self._manager.masked(str(err))
+                )
+            if before is not None:
+                states[entry_id] = before
+        return states
 
     async def _async_gateway(self, entry_id: str, *, final: bool) -> dict[str, Any]:
         """Back up one gateway if it was changed; the page shows the answer."""
@@ -483,6 +523,7 @@ class AutomaticBackup:
         # writing right now would be read half done.
         await manager.async_backup_key()
         manager.raise_if_busy()
+        started = dt_util.utcnow()
         backup, places, gateway_time = await manager.async_read_stored(entry_id)
         if backup["interrupted"] is not None:
             raise JobError(backup["interrupted"])
@@ -493,13 +534,15 @@ class AutomaticBackup:
             # Reset, or not ready yet. Either way there is nothing worth saving.
             raise JobError(tr("The gateway lists no devices."))
 
-        def compare() -> tuple[Fingerprint, Changes | None]:
+        def compare() -> tuple[Fingerprint, Fingerprint, Changes | None]:
             now = fingerprint(backup, places, gateway_time)
+            read = copy.deepcopy(now)
             if before is None or not self._usable(known):
-                return now, None
-            return now, merge(before, now)
+                return read, now, None
+            return read, now, merge(before, now)
 
-        now, changes = await manager.async_executor(compare)
+        read, now, changes = await manager.async_executor(compare)
+        await self._async_warn(manager.deviations.async_look(entry_id, read, started))
         # Another one follows an incomplete backup until there is a complete one.
         due = known.get("backup_id") in known.get("incomplete", [])
         # What it held is still known, so it is compared with all the same.
