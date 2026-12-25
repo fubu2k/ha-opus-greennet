@@ -369,9 +369,10 @@ class FakeGateway:
                     "configuration": {"deviceId": parts[1], "parameters": stored},
                 }
             if parts[2] == "linkTables" and "linkTables" in device:
-                # A PUT replaces the table: the strictest reading of the API.
+                # A PUT replaces the lists it names and keeps the others, as
+                # measured with firmware 1.21.30.
                 if method == "PUT":
-                    device["linkTables"] = (body or {}).get("linkTables", {})
+                    device["linkTables"] |= (body or {}).get("linkTables", {})
                     return {"header": ok}
                 return {
                     "header": {**ok, "content": "linkTables"},

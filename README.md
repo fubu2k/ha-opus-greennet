@@ -54,6 +54,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **System check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md).
+- **Backup of what Home Assistant keeps around your devices:** names, areas,
+  helpers, automations and dashboards, for when the gateway entry was deleted.
+- **Undo for both.** The page saves the present state before it writes anything.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -386,8 +389,7 @@ Looking for an automation you can import? Browse the
 | [Devices](docs/devices.md) | Behaviour per device type, removing devices, actions |
 | [Examples and use cases](docs/examples.md) | Automations, actions and typical uses |
 | [How it works](docs/how-it-works.md) | Updates, availability, commands, all known limitations, REST API |
-| [Backup page](docs/backup-page.md) | Saving the gateway, what has to be learned in or set by hand |
-| [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
+| [Backup page](docs/backup-page.md) | Saving and restoring gateway and Home Assistant data, what stays manual |
 | [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
@@ -399,6 +401,11 @@ Looking for an automation you can import? Browse the
 1. **Settings → Devices & services → Opus GreenNet Bridge → ⋮ → Delete** removes
    the entry, its devices and entities. The gateway and the pairing of the
    EnOcean devices are not changed.
+   Home Assistant also deletes every helper built on these entities (for
+   example *Switch as X*), and device triggers in automations lose their
+   target. Before deleting an entry you want to add again, or before moving to
+   a replacement gateway, save these with the
+   [backup page](docs/backup-page.md) and restore them afterwards.
 2. Remove the integration in the Marketplace (or delete
    `custom_components/opus_greennet`)
    and restart Home Assistant.
