@@ -308,6 +308,27 @@ def remove_links(
     return left, changes, manual
 
 
+def _last_links(
+    links: Iterable[Link], labels: Labels | None, side: str
+) -> dict[str, str]:
+    """Leave links to the user because the list would be empty without them.
+
+    The ConfigTool of the manufacturer never writes an empty list: some actuators
+    then send their answer to a wrong address. Whether that also happens through
+    the gateway is not known, so the page does not write one either.
+    """
+    return {
+        f"remove {link_key(link)}": tr(
+            "{describe_link}: please remove it by hand, for example with the OPUS "
+            "ConfigTool. Until then this link keeps working. The list would be empty "
+            "without it, and the page writes no empty list because some actuators may "
+            "answer wrongly after that.",
+            describe_link=describe_link(link, labels, side),
+        )
+        for link in links
+    }
+
+
 def swap_links(
     current: Iterable[Any],
     old: str,
@@ -761,6 +782,9 @@ async def _plan_links(
         links, added, unclear = merge_links(left, saved.links[side], plan.labels, side)
         changes |= added
         manual |= unclear
+        if current[side] and not links:
+            links, changes = current[side], {}
+            manual |= _last_links(links, plan.labels, side)
         if (
             side not in read
             and changes
@@ -771,8 +795,9 @@ async def _plan_links(
             plan.open["links"] = tr("Links cannot be read: {err}", err=text)
             _drop_links(plan)
             return
-        if side in read or changes:
-            # A side the device did not name is only sent if a link is added.
+        if links and (side in read or changes):
+            # A side the device did not name is only sent if a link is added. An
+            # empty one is left out: the gateway keeps a list it does not get.
             tables[side] = links
         plan.changes.update({f"{side} {k}": f"{title} {v}" for k, v in changes.items()})
         plan.manual.update({f"{side} {k}": f"{title} {v}" for k, v in manual.items()})

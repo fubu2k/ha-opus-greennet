@@ -148,7 +148,10 @@ async def test_a_dimmer_is_replaced_with_its_successor(setup: Setup) -> None:
     back = await setup.write()
     assert not any(d["errors"] for d in back["devices"])
     assert setup.device(NEW)["friendlyId"] == "Neu"
-    assert setup.device(NEW)["linkTables"]["inbound"] == []
+    # An empty list is never written, so the links stay and are named.
+    assert setup.device(NEW)["linkTables"]["inbound"] == [LINK, FROM_WALL, CROSSED]
+    left = [line for d in back["devices"] for line in d["manual"]]
+    assert sum("remove it by hand" in line for line in left) == 3
     assert FROM_OUTPUT in setup.device(OTHER)["linkTables"]["inbound"]
     assert setup.registry.entities[setup.entity_id].unique_id.endswith(OLD)
 

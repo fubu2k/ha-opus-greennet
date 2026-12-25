@@ -756,6 +756,7 @@ says so. These stay with you, and the check names them:
 
 - a name, if the device had none before: the page cannot remove one
 - an added link that was changed since, or that was linked once more by hand
+- the added links of a list that would be empty without them, see below
 - a setting that is different now although the page did not write it
 - a setting the device no longer accepts
 
@@ -766,6 +767,16 @@ replacement gets new ones, with the names, area and labels it had before.
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is
 reported as not accepted.
+
+The page never writes an empty list of links. The manufacturer's ConfigTool avoids it as
+well, because some actuators then send their answer to a wrong address. Whether this also
+happens through the gateway is not known; one switch with firmware 1.21.30 of the gateway
+took an empty list without trouble. So if an actuator had no button before and the page
+added one, the undo leaves that link in place and names it. The actuator keeps following
+that button until you remove the link by hand, for example with the ConfigTool. The same
+goes for a replacement that had no links of its own: after an undo it still follows the
+buttons of the old actuator, so with both in place one press moves both. A list that is
+empty and stays empty is not sent.
 
 **Home Assistant.** The page first saves everything, and once the restore is done
 notes what it changed. An undo sets back exactly that, also if you changed it again
