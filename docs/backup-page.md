@@ -65,12 +65,79 @@ administrator.
 - **Write back to the gateway**: name, parameters and link tables of chosen
   devices, after a check.
 - **Emergency sheet**: an opened gateway backup as a printed page, see below.
+- **Automatic backup**: at night the page backs up the gateway if something was changed on
+  it, see [Automatic backup](#automatic-backup). Off until you switch it on.
 - **Undo**: the page saves the present state before every restore and before writing
   to the gateway, see [Undo](#undo).
 
 The start page shows the state, one card per kind of backup and the list of
 backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
 through the steps. The help button explains the rest in a few sentences.
+
+## Automatic backup
+
+**Automatic backup** on the gateway card switches it on. It needs the password for
+gateway backups to be set, but never asks for it. It covers gateway backups only, not
+those of Home Assistant.
+
+Every night at 5:30 (adjustable) the page looks at what the gateway has stored and
+compares it with the last backup. It makes a backup only if something is different:
+
+- a device is new or was removed
+- name, room, profile, settings, links or repeater mode of a device were changed
+- the gateway has another firmware
+
+If nothing is different, nothing is written. A backup you made by hand counts as the last
+one as well, so its content is not saved again the night after. The first backup is made
+when you switch it on, and one follows if the last backup was deleted or if you started
+over with a new password.
+
+**No radio query.** A gateway with firmware 1.21.30 was seen to read all its actuators by
+itself every night from about 4:08 on. The page only reads the result: three requests to
+the gateway, none to a device. Hence the time after 5 o'clock; times from 4:00 to 4:59
+are refused. What you change during the day is backed up the night after.
+
+**What is no change:** states, reception, measured values and the order of links. An actuator that is out of
+reach is not removed: the gateway still lists it with its older values. If the last
+backup holds newer ones, the older ones do not count either. A change on such an actuator
+is noticed once the gateway has read it again. The gateway gives no time for links and
+the repeater mode, so the time of the settings is used for them. Devices the gateway only
+found, but nobody has taken over, do not count either. If it is not known
+which value is newer, or if the clock of the gateway is off by more than an hour, the page
+rather makes one backup too many.
+
+An automatic backup holds what the gateway had stored, and no heating calendars. So also
+back up by hand, best with **Thorough backup**: before an update of the gateway or of
+Home Assistant, and before you delete a device or learn one in.
+
+**If it does not work,** for example because the gateway is off or another job is running,
+it tries again after 30 minutes, four times in all, but not between 4 and 5 o'clock.
+After that a notice appears under Repairs, also if the backup stayed incomplete. In that
+case the page looks again once every night until there is a complete one, even if nothing
+else is changed. The notice goes as soon as it works again. The
+gateway card shows the last look with its result and when the next one is due.
+
+**Tidying up.** The last 10 automatic backups stay, and the latest one of each month back
+to six months ago. Both numbers are adjustable, and the page names what would be deleted
+before you save them. Old ones are deleted only after a new backup was stored
+completely. Incomplete backups are counted apart, so they never replace a complete one. The same goes
+for a backup made while the gateway did not list some values it had before. Another one
+follows once it lists them again.
+Each deletion is in the log of the backup and in the log of Home Assistant. Backups
+you made or uploaded, those from before writing and those with something still open are
+never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After
+you deleted a gateway in Home Assistant, its automatic backups stay as well.
+
+Home Assistant cannot open its own backups. For the comparison it therefore keeps, in
+`.storage/opus_greennet.automatic_backup`, the names of the devices and short hashes of
+the other values. No device key and no gateway ID is in it.
+
+Known limits: if Home Assistant stops in the moment between writing an automatic backup
+and noting it, that one file is not tidied up later; delete it by hand. Whether the clock
+of a gateway is already right when it reads its actuators after the nightly restart was
+not measured; if it is not, a change can go unnoticed until the next one.
+
+It was tested with the simulated gateway only, not on real hardware.
 
 ## What changed between two backups
 
@@ -323,8 +390,7 @@ password and uses it once more; later it asks for it. An undo is saved beforehan
 so it can be undone too.
 
 In the list these backups are tagged **before writing**, and their file name holds
-`-before`. They do not count as the last backup. The page does not delete backups on
-its own today. Anything that tidies up later has to keep these for at least 30 days.
+`-before`. They do not count as the last backup. The page never deletes them on its own.
 You can delete them yourself at any time, but then there is no undo.
 One that is uploaded stays an undo backup only if its file name still holds `-before`,
 and the page then warns that it was uploaded: an undo removes links and overwrites what

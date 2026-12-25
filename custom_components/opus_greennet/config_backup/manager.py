@@ -37,6 +37,7 @@ from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..write_access import setting_writes_allowed
 from . import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
+from .automatic import AutomaticBackup, lacks_common_parts
 from .client import InternalClient
 from .device_csv import device_csv
 from .emergency_sheet import (
@@ -45,7 +46,14 @@ from .emergency_sheet import (
     gateway_secrets,
     masked_texts,
 )
-from .errors import async_error_text, left_unanswered, no_answer
+from .errors import (
+    JobError,
+    async_error_text,
+    left_unanswered,
+    no_answer,
+    sendable,
+)
+from .fingerprint import Fingerprint
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
 from .open_parts import OpenParts
 from .saved_device import (
@@ -62,6 +70,7 @@ from .saved_device import (
     unknown_receivers,
 )
 from .store import (
+    AUTOMATIC,
     FOLDER,
     PARTIAL,
     SAFETY,
@@ -126,10 +135,6 @@ class RestoreCheck:
     language: str
 
 
-class JobError(Exception):
-    """A job cannot start or finish; the text is meant for the user."""
-
-
 class _GatewayReader:
     """Reads the gateway through the integration's own connection.
 
@@ -141,6 +146,8 @@ class _GatewayReader:
         self, hass: HomeAssistant, coordinator: OpusGreenNetCoordinator
     ) -> None:
         self._hass = hass
+        # What the gateway takes for the present time, from the device list.
+        self.gateway_time: str | None = None
         self._coordinator = coordinator
         self._outages = coordinator.outages
 
@@ -153,8 +160,11 @@ class _GatewayReader:
         try:
             if len(parts) == 3 and (read := RADIO_PATHS.get(parts[2])) is not None:
                 return await read(self._coordinator, parts[1])
-            return await self._coordinator.client.async_get(
-                path + (f"?{query}" if query else ""), timeout=timeout
+            return self._noted(
+                path + (f"?{query}" if query else ""),
+                await self._coordinator.client.async_get(
+                    path + (f"?{query}" if query else ""), timeout=timeout
+                ),
             )
         except Exception as err:
             self._raise_if_unloaded()
@@ -164,6 +174,14 @@ class _GatewayReader:
             if left_unanswered(err):
                 raise gateway_engine.GatewayNoAnswerError(text) from err
             raise gateway_engine.GatewayError(text) from err
+
+    def _noted(self, path: str, document: Any) -> Any:
+        """Keep the gateway's time from the header of the device list."""
+        if path == "/devices":
+            header = gateway_engine.as_object(document).get("header")
+            time = gateway_engine.as_object(header).get("timestamp")
+            self.gateway_time = time if isinstance(time, str) else None
+        return document
 
     async def _offline(self, err: Exception) -> bool:
         """Tell a gateway that is gone from a device that did not answer."""
@@ -249,16 +267,6 @@ def _load_blueprint(text: str) -> Any:
         return data
 
 
-def _sendable[T](value: T) -> T:
-    """Replace half of an emoji, which a cut-off name can end with.
-
-    Home Assistant cannot send it, and the page would not hear of the job again.
-    """
-    text = json.dumps(value, ensure_ascii=False).encode(errors="replace")
-    sendable: T = json.loads(text)
-    return sendable
-
-
 def _masked[T](value: T, mask: Callable[[str], str]) -> T:
     """Hide the gateways' IDs in every text of what the page shows."""
 
@@ -320,6 +328,7 @@ class BackupManager:
         self.store = BackupStore(Path(hass.config.path(FOLDER)))
         self.open_parts = OpenParts(hass)
         self.keys = KeyStore(hass)
+        self.automatic = AutomaticBackup(self)
         # A new password is being given to the backups: nothing else may write.
         self._rekeying = False
         self.job: dict[str, Any] | None = None
@@ -396,6 +405,7 @@ class BackupManager:
             "folder": str(self.store.folder),
             "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
+            "automatic": await self.automatic.async_info(),
             "ha_version": __version__,
         }
 
@@ -408,7 +418,7 @@ class BackupManager:
         work: Callable[[Say], Awaitable[JobResult]],
         backup_id: str | None = None,
     ) -> str:
-        self._raise_if_busy()
+        self.raise_if_busy()
         job: dict[str, Any] = {
             "id": uuid4().hex,
             "kind": kind,
@@ -428,7 +438,8 @@ class BackupManager:
         self._notify_soon()
         return str(job["id"])
 
-    def _raise_if_busy(self) -> None:
+    def raise_if_busy(self) -> None:
+        """Refuse while a job runs, a password is changed or a blind is measured."""
         if self.running or self._rekeying:
             raise JobError(
                 tr("Something is already running. Wait until it has finished.")
@@ -444,11 +455,11 @@ class BackupManager:
         def say(text: str) -> None:
             lines: list[str] = job["lines"]
             if len(lines) < MAX_LINES:
-                lines.extend(mask(_sendable(text)).split("\n"))
+                lines.extend(mask(sendable(text)).split("\n"))
             self._notify_soon()
 
         try:
-            job["result"] = _sendable(await work(say))
+            job["result"] = sendable(await work(say))
             job["state"] = "done"
         except (
             JobError,
@@ -457,7 +468,7 @@ class BackupManager:
             gateway_engine.GatewayError,
             gateway_engine.GatewayOfflineError,
         ) as err:
-            job["error"] = mask(_sendable(str(err)))
+            job["error"] = mask(sendable(str(err)))
             job["state"] = "failed"
         except Exception:
             _LOGGER.exception("Backup job %s failed", job["kind"])
@@ -864,7 +875,7 @@ class BackupManager:
         """
         if len(password) < MIN_PASSWORD_LENGTH:
             raise JobError(too_short())
-        self._raise_if_busy()
+        self.raise_if_busy()
         self._rekeying = True
         try:
             # A key that cannot be read is only replaced when that is asked for.
@@ -873,6 +884,7 @@ class BackupManager:
             await self.keys.async_set(
                 await self.async_executor(keys.create_key, password)
             )
+            await self.automatic.async_forget()
         except keys.KeyNotStoredError as err:
             raise JobError(_not_stored()) from err
         finally:
@@ -889,7 +901,7 @@ class BackupManager:
         """
         if len(new) < MIN_PASSWORD_LENGTH:
             raise JobError(too_short())
-        self._raise_if_busy()
+        self.raise_if_busy()
         self._rekeying = True
         try:
             key = (await self.async_backup_key()).key
@@ -944,35 +956,119 @@ class BackupManager:
             )
             # Also known when the gateway did not deliver its own information.
             backup["eurid"] = coordinator.eag_id
-            partial = backup["interrupted"] is not None
-
-            def save() -> str:
-                # Half of an emoji in a name must not cost the whole backup.
-                data = json.dumps(backup, ensure_ascii=False).encode(errors="replace")
-                mark = firmware_mark(gateway_engine.firmware(backup))
-                return self.store.write(
-                    "gateway",
-                    encrypt(data, password)
-                    if isinstance(password, str)
-                    else keys.seal(data, password),
-                    mark=mark + (PARTIAL if partial else ""),
+            result = await self._async_store_gateway(
+                say, entry_id, backup, places, password
+            )
+            if isinstance(password, SealingKey) and not result["partial"]:
+                await self.automatic.async_made_by_hand(
+                    entry_id,
+                    result["backup_id"],
+                    backup,
+                    places,
+                    reader.gateway_time,
+                    incomplete=lacks_common_parts(backup),
                 )
-
-            backup_id = await self.async_executor(save)
-            outcome = gateway_engine.report(backup)[0]
-            *summary, result = gateway_engine.summary(backup, places)
-            for line in summary:
-                # Indented is what one device lacks.
-                say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
-            say(f"{OUTCOME_MARKS[outcome]}{result}")
-            return {
-                "backup_id": backup_id,
-                "errors": len(backup["errors"]),
-                "partial": partial,
-                "outcome": outcome,
-            }
+            return result
 
         return self._start("gateway_create", work)
+
+    async def _async_store_gateway(
+        self,
+        say: Say,
+        entry_id: str,
+        backup: dict[str, Any],
+        places: gateway_engine.Places,
+        password: str | SealingKey,
+        mark: str = "",
+    ) -> JobResult:
+        """Encrypt and store what was read, and say what it holds."""
+        partial = backup["interrupted"] is not None
+
+        def save() -> str:
+            # Half of an emoji in a name must not cost the whole backup.
+            data = json.dumps(backup, ensure_ascii=False).encode(errors="replace")
+            firmware = firmware_mark(gateway_engine.firmware(backup))
+            return self.store.write(
+                "gateway",
+                encrypt(data, password)
+                if isinstance(password, str)
+                else keys.seal(data, password),
+                mark=firmware + (PARTIAL if partial else "") + mark,
+            )
+
+        backup_id = await self.async_executor(save)
+        outcome = gateway_engine.report(backup)[0]
+        *summary, result = gateway_engine.summary(backup, places)
+        for line in summary:
+            # Indented is what one device lacks.
+            say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
+        say(f"{OUTCOME_MARKS[outcome]}{result}")
+        return {
+            "backup_id": backup_id,
+            "errors": len(backup["errors"]),
+            "partial": partial,
+            "outcome": outcome,
+        }
+
+    # -- the backup at night, see ``automatic`` --------------------------------
+
+    async def async_read_stored(
+        self, entry_id: str
+    ) -> tuple[dict[str, Any], gateway_engine.Places, str | None]:
+        """Read what the gateway has stored, without any radio request.
+
+        The last value is what the gateway takes for the present time.
+        """
+        coordinator = self._coordinator(entry_id)
+        reader: Any = _GatewayReader(self.hass, coordinator)
+        places = async_places(self.hass, entry_id)
+        backup = await gateway_engine.read_gateway(
+            reader, radio=False, progress=lambda _: None, places=places
+        )
+        backup["eurid"] = coordinator.eag_id
+        return backup, places, reader.gateway_time
+
+    def masked[T](self, value: T) -> T:
+        """Hide the IDs of all gateways that are set up in what is shown or logged."""
+        return _masked(value, self._gateway_mask())
+
+    async def async_store_automatic(
+        self,
+        entry_id: str,
+        backup: dict[str, Any],
+        places: gateway_engine.Places,
+        now: Fingerprint,
+        reason: list[str],
+    ) -> str:
+        """Store what was read at night as a job, then remove old ones."""
+
+        async def work(say: Say) -> JobResult:
+            for line in reason:
+                say(line)
+            key = await self.async_backup_key()
+            result = await self._async_store_gateway(
+                say, entry_id, backup, places, key, AUTOMATIC
+            )
+            await self.automatic.async_made(
+                entry_id,
+                result["backup_id"],
+                now,
+                automatic=True,
+                incomplete=result["outcome"] == "incomplete",
+            )
+            for old in await self.automatic.async_tidy_up(entry_id):
+                say(tr("Old automatic backup removed: {name}", name=old))
+                # A check of it must not be written any more.
+                self._gateway_check = None
+            return result
+
+        self._start("gateway_create", work)
+        job, task = self.job, self._task
+        assert job is not None and task is not None
+        await asyncio.wait({task})
+        if job["state"] != "done":
+            raise JobError(job["error"])
+        return str(job["result"]["backup_id"])
 
     def _coordinator(self, entry_id: str) -> OpusGreenNetCoordinator:
         entry = self.hass.config_entries.async_get_entry(entry_id)
