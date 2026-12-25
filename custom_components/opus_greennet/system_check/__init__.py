@@ -2,7 +2,7 @@
 
 The tab asks for a check when it is opened. A check reads the device list the
 gateway keeps in memory: no radio telegram is sent and nothing is written.
-Notes about devices are kept in Home Assistant only.
+Notes about devices and accepted findings are kept in Home Assistant only.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from ..device_notes import (
 )
 from ..protocol import metadata_text
 from ..wire import JsonObject, sendable
+from .accepted import ACCEPTABLE, async_register_accept, is_accepted
 from .checks import (
     CLOCK_TOLERANCE,
     DeviceCheck,
@@ -84,6 +85,7 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _handle_note)
     hass.data[DATA_RECEPTION_URL] = await async_serve_module(hass, RECEPTION_FILE)
     websocket_api.async_register_command(hass, _handle_reception)
+    async_register_accept(hass)
     async_add_tab(
         hass,
         Tab(
@@ -112,7 +114,7 @@ async def _handle_check(
     )
     wanted = msg.get("entry_ids")
     gateways = [
-        await _async_check_safely(hass, entry)
+        await async_check_gateway(hass, entry)
         for entry in entries
         if wanted is None or entry.entry_id in wanted
     ]
@@ -237,10 +239,15 @@ def _handle_reception(
     )
 
 
-async def _async_check_safely(
+async def async_check_gateway(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> dict[str, object]:
-    """Check one gateway; an error there leaves the others their result."""
+    """Check one gateway as the page shows it; an error gives no result either.
+
+    Reads the device list the gateway keeps in memory. Findings the user ticked
+    off are marked and do not count for the status of their device; see
+    ``accepted.signal_accepted`` for when that changes.
+    """
     try:
         return await _async_check_gateway(hass, entry)
     except Exception:
@@ -395,6 +402,24 @@ def _device_result(
         if registered and registered.area_id
         else None
     )
+    accepted = (coordinator.accepted_findings or {}).get(device_id.upper(), ())
+    findings = [
+        {
+            **(shown := finding.as_dict()),
+            "acceptable": (can := finding.code in ACCEPTABLE),
+            "accepted": can and is_accepted(shown, accepted),
+        }
+        for finding in check.findings
+    ]
+    status = check.status
+    if any(finding["accepted"] for finding in findings):
+        # What the user called fine does not count any more.
+        rest = [
+            f.status
+            for f, shown in zip(check.findings, findings, strict=True)
+            if not shown["accepted"]
+        ]
+        status = min(rest, key=STATUS_ORDER.index, default=Status.OK)
     contact = last_contact(device) if device else None
     settings_read_at = device.settings_read_at if device else None
     return {
@@ -404,8 +429,8 @@ def _device_result(
         "gateway_name": gateway_name,
         "note": device_notes(entry).get(device_id.upper(), ""),
         "room": area.name if area else metadata_text(data.get("location")),
-        "status": check.status,
-        "findings": [finding.as_dict() for finding in check.findings],
+        "status": status,
+        "findings": findings,
         "unknown": list(check.unknown),
         "actuator": device is not None and is_actuator(device),
         # What it is, for its icon and the filter; unknown if not taken over yet.
