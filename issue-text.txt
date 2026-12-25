@@ -58,9 +58,9 @@ One click, and everything the gateway knows is safe: names, rooms, settings, lin
 
 ### A2. Write back to the gateway
 
-A device was deleted by accident? Learn it in again, tick it in the backup, done: its name, settings and wall switches come back. You see every old and new value before anything is sent, and the page tells you honestly what is left to do by hand.
+A device was deleted by accident? Learn it in again, tick it in the backup, done: its name, settings and wall switches come back. You see every old and new value before anything is sent, and the page tells you honestly what is left to do by hand. If the power fails half way, nothing is forgotten: the page remembers which devices are still missing, reminds you on the start page, and you simply carry on.
 
-*Tested:* real gateway with two switches of the same type, one of them really deleted and learned in again, also with the connection cut in between. Other device types: simulated gateway.
+*Tested:* real gateway with two switches of the same type, one of them really deleted and learned in again, also with the connection cut in between. Other device types: simulated gateway. An emergency was rehearsed there as well, with six devices of four types and Home Assistant killed in the middle of writing and of undoing. Remembering what is still missing is new and not yet in my own Home Assistant.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/02-write-back.png" alt="Written back and confirmed" width="640">
 
