@@ -28,7 +28,7 @@ GERMAN: dict[str, str] = {
     "{file} is not encrypted and is not copied.": "{file} ist nicht verschlüsselt und wird nicht kopiert.",
     "OPUS backups not copied": "OPUS-Sicherungen nicht kopiert",
     "The copy on the network storage {name} is not complete: {error}\n\nNothing was changed in your backups in Home Assistant. The copy is made up for on its own once the storage works again.": "Die Kopie auf dem Netzwerkspeicher {name} ist nicht vollständig: {error}\n\nAn deinen Sicherungen in Home Assistant wurde nichts geändert. Die Kopie wird von selbst nachgeholt, sobald der Speicher wieder geht.",
-    "Between 4 and 5 o'clock the gateway restarts and reads its actuators. Choose another time, best after 5 o'clock.": "Zwischen 4 und 5 Uhr startet das Gateway neu und liest seine Aktoren ein. Nimm eine andere Zeit, am besten nach 5 Uhr.",
+    "Between 4 and 5 o'clock the gateway restarts and reads its actuators. Choose another time, best after 5 o'clock.": "Zwischen 4 und 5 Uhr startet das Gateway neu und liest seine Geräte ein. Nimm eine andere Zeit, am besten nach 5 Uhr.",
     "new on the gateway": "neu am Gateway",
     "not on the gateway any more": "nicht mehr am Gateway",
     "now called “{name}”": "heißt jetzt „{name}“",
@@ -84,13 +84,13 @@ GERMAN: dict[str, str] = {
     "The backup from before writing also holds what was not written in the end.": "Die Sicherung von vor dem Schreiben enthält auch, was am Ende nicht geschrieben wurde.",
     "{name} cannot be read and was left alone.": "{name} lässt sich nicht lesen und blieb unverändert.",
     "The options of '{title}' could not be read before. An undo does not set them back.": "Die Optionen von „{title}“ ließen sich vorher nicht lesen. Rückgängig machen setzt sie nicht zurück.",
-    "Kept out of 'Find an actuator' since the restore: {names}. Allow them again by hand if you want that.": "Seit dem Zurückspielen von „Aktor finden“ ausgeschlossen: {names}. Bei Bedarf von Hand wieder zulassen.",
+    "Kept out of 'Find an actuator' since the restore: {names}. Allow them again by hand if you want that.": "Seit dem Zurückspielen von „Gerät finden“ ausgeschlossen: {names}. Bei Bedarf von Hand wieder zulassen.",
     "The gateway was called '{title}' before. Please rename it by hand.": "Das Gateway hieß vorher „{title}“. Bitte von Hand umbenennen.",
     "{name} was switched off before. Please do it by hand.": "{name} war vorher ausgeschaltet. Bitte von Hand ausschalten.",
     "{name} was hidden before. Please do it by hand.": "{name} war vorher versteckt. Bitte von Hand verstecken.",
     "{describe_link}: remove": "{describe_link} entfernen",
     "{describe_link} was changed since it was added, please remove it by hand.": "{describe_link} wurde seit dem Ergänzen geändert, bitte von Hand entfernen.",
-    "{describe_link}: please remove it by hand, for example with the OPUS ConfigTool. Until then this link keeps working. The list would be empty without it, and the page writes no empty list because some actuators may answer wrongly after that.": "{describe_link} bitte von Hand entfernen, zum Beispiel mit dem OPUS ConfigTool. Bis dahin wirkt diese Verknüpfung weiter. Ohne diesen Eintrag wäre die Liste leer, und eine leere Liste schreibt die Seite nicht, weil manche Aktoren danach falsch antworten könnten.",
+    "{describe_link}: please remove it by hand, for example with the OPUS ConfigTool. Until then this link keeps working. The list would be empty without it, and the page writes no empty list because some actuators may answer wrongly after that.": "{describe_link} bitte von Hand entfernen, zum Beispiel mit dem OPUS ConfigTool. Bis dahin wirkt diese Verknüpfung weiter. Ohne diesen Eintrag wäre die Liste leer, und eine leere Liste schreibt die Seite nicht, weil manche Geräte danach falsch antworten könnten.",
     "The device had no name before. The page cannot remove one, please do it by hand.": "Das Gerät hatte vorher keinen Namen. Die Seite kann keinen entfernen, bitte von Hand machen.",
     "{name} is now {new}, before it was {old}. The page did not write this, please check by hand.": "{name} ist jetzt {new}, vorher war es {old}. Das hat die Seite nicht geschrieben, bitte von Hand prüfen.",
     " (not the value that was written back)": " (nicht der zurückgespielte Wert)",
@@ -322,7 +322,7 @@ GERMAN: dict[str, str] = {
         "Reading {count} actuators over the radio, one after the other. This takes "
         "a few minutes."
     ): (
-        "Funkabfrage bei {count} Aktoren, eine nach der anderen. Das dauert einige "
+        "Funkabfrage bei {count} Geräten, eine nach der anderen. Das dauert einige "
         "Minuten."
     ),
     "[{number}/{count}] {name}: {count_2} parts read": "[{number}/{count}] {name}: {count_2} Teile gelesen",
@@ -355,7 +355,7 @@ GERMAN: dict[str, str] = {
         "Parametern {with_cfg})"
     ),
     "Profiles: ": "Profile: ",
-    "Radio readout: {complete} of {count} actuators complete": "Funkabfrage: {complete} von {count} Aktoren vollständig",
+    "Radio readout: {complete} of {count} actuators complete": "Funkabfrage: {complete} von {count} abgefragten Geräten vollständig",
     "settings": "Einstellungen",
     "settings (as of {time})": "Einstellungen (Stand {time})",
     "settings (time unknown)": "Einstellungen (Stand unbekannt)",
@@ -429,8 +429,8 @@ GERMAN: dict[str, str] = {
         "actuator in place of a broken one, use “Replace an actuator” on that page."
     ): (
         "Von Hand einstellen: Räume, Repeater und Sensoren wie auf diesem Blatt, "
-        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Für einen neuen "
-        "Aktor anstelle eines defekten dort „Aktor ersetzen“ nehmen."
+        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Für ein neues "
+        "Gerät anstelle eines defekten dort „Defektes Gerät austauschen“ nehmen."
     ),
     (
         "Last, check the Home Assistant backup on the same page and restore it. "
@@ -458,16 +458,16 @@ GERMAN: dict[str, str] = {
         "the actuators by radio."
     ): (
         "Die Werte sind der Stand, den das Gateway gespeichert hatte. Sie wurden "
-        "nicht per Funk aus den Aktoren gelesen."
+        "nicht per Funk aus den Geräten gelesen."
     ),
     "Emergency-sheet": "Notfallblatt",
     "Emergency sheet, backup of {date}": "Notfallblatt, Sicherung vom {date}",
-    "Actuators by room": "Aktoren nach Raum",
-    "Emergency sheet for OPUS actuators": "Notfallblatt für OPUS-Aktoren",
+    "Actuators by room": "Geräte nach Raum",
+    "Emergency sheet for OPUS actuators": "Notfallblatt für OPUS-Geräte",
     "Backup of": "Sicherung vom",
     "Gateway firmware": "Gateway-Firmware",
     "Gateway ID": "Gateway-ID",
-    "Actuators": "Aktoren",
+    "Actuators": "Geräte",
     "After a total failure, in this order": "Nach einem Totalausfall, in dieser Reihenfolge",
     "The backup file is here:": "Die Sicherungsdatei liegt hier:",
     "The password of the backup is kept here (do not write it down here):": "Das Passwort der Sicherung liegt hier (nicht das Passwort selbst eintragen):",
@@ -491,7 +491,7 @@ GERMAN: dict[str, str] = {
         "Result: successful, with a note. Everything is there, but for these actuators "
         "stored values are older than 24 hours or of unknown age: {names}"
     ): (
-        "Ergebnis: Erfolgreich mit Hinweis. Alles ist da, aber bei diesen Aktoren sind "
+        "Ergebnis: Erfolgreich mit Hinweis. Alles ist da, aber bei diesen Geräten sind "
         "gespeicherte Werte älter als 24 Stunden oder ihr Alter ist unbekannt: {names}"
     ),
     (
@@ -505,7 +505,7 @@ GERMAN: dict[str, str] = {
         "Result: successful. Everything is there, for {count} actuators partly from "
         "what the gateway had stored within the last 24 hours."
     ): (
-        "Ergebnis: Erfolgreich. Alles ist da, bei {count} Aktoren teilweise aus dem "
+        "Ergebnis: Erfolgreich. Alles ist da, bei {count} Geräten teilweise aus dem "
         "Speicher des Gateways, höchstens 24 Stunden alt."
     ),
     "Result: successful. Everything is there.": "Ergebnis: Erfolgreich. Alles ist da.",
@@ -600,9 +600,9 @@ GERMAN: dict[str, str] = {
     "To be done by hand ({count})": "Von Hand zu erledigen ({count})",
     "Errors ({count})": "Fehler ({count})",
     "{label}: keep out of 'Find an actuator': {names}": (
-        "{label}: von „Aktor finden“ ausgenommen: {names}"
+        "{label}: von „Gerät finden“ ausgenommen: {names}"
     ),
-    "Kept out of 'Find an actuator'": "Von „Aktor finden“ ausgenommen",
+    "Kept out of 'Find an actuator'": "Von „Gerät finden“ ausgenommen",
     "The options flow ended with {type}": "Optionsfluss endete mit {type}",
     (
         "Dashboard '{title}' is defined in YAML. It is backed up but not written "
@@ -902,7 +902,8 @@ GERMAN: dict[str, str] = {
     "{label}: set {names}": "{label}: {names} setzen",
     "Choose another device as the replacement.": "Wähle ein anderes Gerät als Ersatz.",
     "Left alone, because nothing could be written to the replacement.": "Nicht angefasst, weil auf den Ersatz nichts geschrieben werden konnte.",
-    "Only actuators can be replaced here.": "Hier lassen sich nur Aktoren ersetzen.",
+    "Nothing could be backed up, see the log.": "Es ließ sich nichts sichern, siehe Protokoll.",
+    "Only actuators can be replaced here.": "Hier lassen sich nur Geräte ersetzen, die schalten, dimmen oder Jalousien fahren.",
     "Set the repeater mode by hand: {value}.": "Repeater-Modus von Hand einstellen: {value}.",
     "The devices have different firmware (old: {old}, new: {new}). Settings can have another meaning. Look at the values closely.": "Die Geräte haben unterschiedliche Firmware (alt: {old}, neu: {new}). Einstellungen können etwas anderes bedeuten. Sieh dir die Werte genau an.",
     "The entities were already taken over.": "Die Entitäten wurden schon übernommen.",
@@ -924,8 +925,8 @@ GERMAN: dict[str, str] = {
     "The replacement was already there when the backup was made. Its name and settings are overwritten, its links stay.": "Der Ersatz war beim Sichern schon da. Sein Name und seine Einstellungen werden überschrieben, seine Verknüpfungen bleiben.",
     "{describe_link} has unknown details. Please link the replacement by hand.": "{describe_link} enthält unbekannte Angaben. Bitte verknüpfe den Ersatz von Hand.",
     "The old device was linked with the replacement itself. That link is not transferred.": "Das alte Gerät war mit dem Ersatz selbst verknüpft. Diese Verknüpfung wird nicht übertragen.",
-    "The name “{name}” still belongs to the old device, and the gateway allows each name only once. Delete the old device at the gateway, then choose the same two actuators here again: the name is written then.": "Den Namen „{name}“ hat noch das alte Gerät, und das Gateway lässt jeden Namen nur einmal zu. Lösche das alte Gerät im Gateway und wähle hier dann dieselben zwei Aktoren noch einmal: Dann wird der Name geschrieben.",
-    "The name “{name}” belongs to {device}, and the gateway allows each name only once. Rename that device, then choose the same two actuators here again.": "Den Namen „{name}“ hat schon {device}, und das Gateway lässt jeden Namen nur einmal zu. Benenne dieses Gerät um und wähle hier dann dieselben zwei Aktoren noch einmal.",
+    "The name “{name}” still belongs to the old device, and the gateway allows each name only once. Delete the old device at the gateway, then choose the same two actuators here again: the name is written then.": "Den Namen „{name}“ hat noch das alte Gerät, und das Gateway lässt jeden Namen nur einmal zu. Lösche das alte Gerät im Gateway und wähle hier dann dieselben zwei Geräte noch einmal: Dann wird der Name geschrieben.",
+    "The name “{name}” belongs to {device}, and the gateway allows each name only once. Rename that device, then choose the same two actuators here again.": "Den Namen „{name}“ hat schon {device}, und das Gateway lässt jeden Namen nur einmal zu. Benenne dieses Gerät um und wähle hier dann dieselben zwei Geräte noch einmal.",
     "The replacement is still linked with the old device. Remove that link by hand.": "Der Ersatz ist noch mit dem alten Gerät verknüpft. Entferne diese Verknüpfung von Hand.",
     "{entity_id} comes from an earlier version and has no counterpart at the replacement. Delete it in Home Assistant, then check again.": "{entity_id} stammt aus einer früheren Version und hat beim Ersatz kein Gegenstück. Lösche die Entität in Home Assistant und prüfe dann noch einmal.",
     "{entity_id} already has the ID that {other} would get. Nothing was changed.": "{entity_id} hat schon die ID, die {other} bekäme. Es wurde nichts geändert.",

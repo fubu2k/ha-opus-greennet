@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -15,6 +16,7 @@ from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 
 from custom_components.opus_greennet.config_backup import api
+from custom_components.opus_greennet.config_backup.errors import JobError
 from custom_components.opus_greennet.config_backup.manager import BackupManager
 from custom_components.opus_greennet.config_backup.store import encrypt
 from tests.fake_gateway import FakeGateway, device_object
@@ -178,6 +180,107 @@ async def test_the_page_saves_and_writes_back_the_gateway(
         assert gateway.devices[0]["friendlyId"] == "Before"
 
 
+async def test_everything_is_backed_up_in_one_job(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    manager: BackupManager,
+    login: Login,
+) -> None:
+    """One command saves Home Assistant and the gateway, without asking by radio."""
+    gateway.devices = [device_object(DEVICE, "D2-01-0E", friendly_id="Before")]
+    entry = await setup_bridge(hass, gateway)
+    async with (await login(admin)).connect() as call:
+        # The gateway holds keys, so nothing starts without the password.
+        assert not (await call("create_all"))["success"]
+        assert manager.job is None
+        await manager.async_key_set(PASSWORD)
+
+        job_id = (await call("create_all", skip=["dashboards"]))["result"]
+        job = await _finish(manager)
+        assert (job["id"], job["kind"], job["state"]) == (job_id, "create_all", "done")
+        assert job["result"]["failed"] == []
+        # Everything stands below the heading of its part.
+        headings = [line for line in job["lines"] if not line.startswith("  ")]
+        assert headings == ["== Home Assistant", f"== {entry.title}"]
+        kinds = sorted(b["kind"] for b in (await call("info"))["result"]["backups"])
+        assert kinds == ["gateway", "ha"]
+        assert not any("refresh" in str(query) for query in gateway.request_queries)
+
+        # The gateway is gone: Home Assistant is saved all the same.
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert (await call("create_all"))["success"]
+        job = await _finish(manager)
+        assert (job["state"], job["result"]["failed"]) == ("done", [entry.title])
+        assert job["result"]["outcome"] == "incomplete"
+        kinds = sorted(b["kind"] for b in (await call("info"))["result"]["backups"])
+        assert kinds == ["gateway", "ha", "ha"]
+
+
+@pytest.mark.parametrize("error", [JobError("No room"), ValueError("a bug")])
+async def test_one_part_that_fails_leaves_the_other(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    manager: BackupManager,
+    error: Exception,
+) -> None:
+    """Even an unexpected error keeps the gateway backup; only if all fail it is one."""
+    gateway.devices = [device_object(DEVICE, "D2-01-0E", friendly_id="Before")]
+    entry = await setup_bridge(hass, gateway)
+    await manager.async_key_set(PASSWORD)
+
+    async def broken(_: object) -> dict[str, object]:
+        raise error
+
+    def start() -> None:
+        manager.async_create_all(admin, key, everything=False, skip=[])
+
+    key = await manager.async_backup_key()
+    with patch.object(manager, "_ha_work", return_value=broken):
+        start()
+        job = await _finish(manager)
+        assert (job["state"], job["result"]["failed"]) == ("done", ["Home Assistant"])
+        assert [b["kind"] for b in manager.store.describe_all()] == ["gateway"]
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        start()
+        job = await _finish(manager)
+    assert job["state"] == "failed"
+    assert job["error"] == "Nothing could be backed up, see the log."
+
+
+async def test_a_note_of_one_part_is_passed_on(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    manager: BackupManager,
+) -> None:
+    """A backup with a note is no plain success, on its own as with the others."""
+    entry = await setup_bridge(hass, gateway)
+    await manager.async_key_set(PASSWORD)
+
+    async def fine(_: object) -> dict[str, object]:
+        return {"warnings": []}
+
+    async def noted(_: object) -> dict[str, object]:
+        return {"outcome": "note"}
+
+    key = await manager.async_backup_key()
+    with (
+        patch.object(manager, "_ha_work", return_value=fine),
+        patch.object(manager, "_gateway_work", return_value=noted),
+    ):
+        manager.async_create_all(admin, key, everything=False, skip=[])
+        job = await _finish(manager)
+    assert job["result"] == {
+        "failed": [],
+        "noted": [],
+        "hints": [entry.title],
+        "outcome": "note",
+    }
+
+
 async def test_the_page_replaces_an_actuator(
     hass: HomeAssistant,
     gateway: FakeGateway,
@@ -311,6 +414,7 @@ async def test_only_administrators_reach_the_backups(
         for name, fields in (
             ("info", {}),
             ("create", {}),
+            ("create_all", {}),
             ("show", {"backup_id": backup_id}),
             ("compare", {"backup_id": backup_id}),
             ("restore", {"backup_id": backup_id, "apply": True}),
