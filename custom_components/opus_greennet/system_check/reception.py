@@ -93,7 +93,7 @@ def _code(
         not heard_on or max(heard_on) - max(repeated_on) < timedelta(days=DAYS_TO_COUNT)
     )
     if not active:
-        if telegrams - repeated < FEWEST_TELEGRAMS:
+        if telegrams - repeated < FEWEST_TELEGRAMS or len(heard_on) < FEWEST_DAYS:
             # What a repeater passed on before says nothing about today.
             return "too_little"
         if alone is not None and is_weak(device, alone):
@@ -106,7 +106,7 @@ def _code(
         or (values["weak_days"] or 0) >= DAYS_TO_COUNT
     ):
         return "repeater_helps"
-    elif alone is None or is_weak(device, alone):
+    elif alone is None or is_weak(device, alone) or 2 * repeated >= telegrams:
         return "repeater_weak"
     return "varies" if (values["weak_days"] or 0) >= DAYS_TO_COUNT else "good"
 

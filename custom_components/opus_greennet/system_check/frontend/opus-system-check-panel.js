@@ -441,6 +441,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     // Devices whose last days are unfolded, and the answer for all of them.
     this._daysOpen = new Set();
     this._days = null;
+    this._daysTries = 0;
+    // After a lost connection, for example a restart, the days may have gone on.
+    this._onReady = () => { this._forgetDays(); this._render(); };
     // Notes that are being written, by gateway and device.
     this._drafts = new Map();
     this._queriesHidden = true;
@@ -477,6 +480,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (name === this._path) return;
     this._path = name;
     this._view = name === RECEPTION ? RECEPTION : "list";
+    // Opening the reception shows today's state, however old the page is.
+    if (this._view === RECEPTION) this._forgetDays();
     if (STATUSES.includes(name) || name === ACCEPTED) this._wanted = name;
     if (this._search) this._render();
   }
@@ -506,7 +511,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._gateways = null;
     this._started = false;
     this._running = false;
-    this._days = null;
+    this._forgetDays();
+    this._connection?.removeEventListener("ready", this._onReady);
+    this._connection = null;
     this._logs.clear();
     this._drafts.clear();
     this._latest += 1;
@@ -517,6 +524,8 @@ class OpusSystemCheckPanel extends HTMLElement {
   _start() {
     if (this._started || !this._hass || !this.isConnected) return;
     this._started = true;
+    this._connection = this._hass.connection;
+    this._connection.addEventListener("ready", this._onReady);
     this._check();
   }
 
@@ -605,7 +614,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     clearTimeout(this._retry);
     this._running = true;
     const check = ++this._latest;
-    this._days = null;
+    this._forgetDays();
     this._error = false;
     this._render();
     try {
@@ -643,7 +652,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (check !== this._latest) return;
       if (fresh.size) {
         this._gateways = this._gateways.map((gateway) => fresh.get(gateway.entry_id) || gateway);
-        this._days = null;
+        this._forgetDays();
         this._render();
       }
       this._follow(check, attempt + 1);
@@ -959,40 +968,84 @@ class OpusSystemCheckPanel extends HTMLElement {
 
   // -- reception over the last days ----------------------------------------------
 
-  /** What was counted for all devices, asked once per check, and the script that draws it. */
+  /** Ask anew the next time the days are shown. */
+  _forgetDays() {
+    clearTimeout(this._daysRetry);
+    this._days = null;
+    this._daysTries = 0;
+  }
+
+  /** What was counted for all devices, kept until it is forgotten, and the script that draws it. */
   _loadDays() {
-    this._days ??= (async () => {
+    if (this._days) return this._days;
+    clearTimeout(this._daysRetry);
+    const mine = (async () => {
       const answer = await this._hass.connection.sendMessagePromise({ type: COMMAND_RECEPTION });
       await import(answer.module_url);
-      return answer.gateways;
+      return answer;
     })();
-    const mine = this._days;
-    // A later attempt asks again.
-    mine.catch(() => { if (this._days === mine) this._days = null; });
+    this._days = mine;
+    mine.then(({ missing }) => {
+      if (this._days === mine && missing.length) this._retryDays(missing.join());
+    }, (err) => {
+      if (this._days !== mine) return;
+      // A later attempt asks again.
+      this._days = null;
+      if (this._comesLater(err)) this._retryDays(null);
+    });
     return mine;
   }
 
-  _drawDays(node, gateways, device = null) {
-    node.show({ gateways, device, german: this._texts === TEXTS.de, language: this._numberLanguage,
+  /** While Home Assistant starts, the command does not exist yet. */
+  _comesLater(err) {
+    return err?.code === "unknown_command" && this._daysTries < RETRIES;
+  }
+
+  /** Ask again on its own while a gateway is missing; draw only when that changed. */
+  _retryDays(before) {
+    if (this._daysTries >= RETRIES || !this.isConnected) return;
+    this._daysRetry = setTimeout(async () => {
+      this._daysTries += 1;
+      this._days = null;
+      const mine = this._loadDays();
+      let now = null;
+      try {
+        now = (await mine).missing.join();
+      } catch (err) {
+        // Whether there is another attempt is decided where it is loaded.
+        if (this._comesLater(err)) return;
+      }
+      if (this.isConnected && now !== before) this._render();
+    }, RETRY_MS);
+  }
+
+  _drawDays(node, { gateways, missing }, device = null) {
+    node.show({ gateways, missing, device, german: this._texts === TEXTS.de, language: this._numberLanguage,
       dark: this._hass.themes?.darkMode });
   }
 
   /** All devices, above the drawing of the reception. */
   async _showDays() {
     const box = this._daysBox;
+    const mine = this._loadDays();
     try {
-      const gateways = await this._loadDays();
-      if (box !== this._daysBox) return;
+      const answer = await mine;
+      if (box !== this._daysBox || mine !== this._days) return;
       // Kept, so that what is unfolded stays unfolded.
       this._overview ??= document.createElement("opus-reception-days");
       if (this._overview.parentNode !== box) box.replaceChildren(this._overview);
-      if (this._overview.shown === gateways && this._overview.language === this._language) return;
-      this._overview.shown = gateways;
+      if (this._overview.shown === answer && this._overview.language === this._language) return;
+      this._overview.shown = answer;
       this._overview.language = this._language;
-      this._drawDays(this._overview, gateways);
+      this._drawDays(this._overview, answer);
     } catch (err) {
-      console.error("Opus GreenNet: last days not loaded", err);
-      box.replaceChildren(el("p", { className: "muted", role: "status" }, this._texts.days.no_answer));
+      if (box !== this._daysBox || (this._days && mine !== this._days)) return;
+      const later = this._comesLater(err);
+      // What is there stays until the next attempt.
+      if (later && box.childNodes.length) return;
+      if (!later) console.error("Opus GreenNet: last days not loaded", err);
+      box.replaceChildren(el("p", { className: "muted", role: "status" },
+        later ? this._texts.days.loading : this._texts.days.no_answer));
     }
   }
 
@@ -1004,11 +1057,13 @@ class OpusSystemCheckPanel extends HTMLElement {
     const draw = async () => {
       if (!content.childNodes.length) content.append(el("p", { className: "muted", role: "status" }, texts.loading));
       try {
-        const gateways = await this._loadDays();
+        const answer = await this._loadDays();
         const node = document.createElement("opus-reception-days");
-        this._drawDays(node, gateways, { entry_id: gateway.entry_id, device_id: device.device_id });
+        this._drawDays(node, answer, { entry_id: gateway.entry_id, device_id: device.device_id });
         content.replaceChildren(node);
       } catch (err) {
+        // Drawn anew when the answer is there.
+        if (this._comesLater(err)) return;
         console.error("Opus GreenNet: last days not loaded", err);
         content.replaceChildren(el("p", { role: "status" }, texts.no_answer));
       }

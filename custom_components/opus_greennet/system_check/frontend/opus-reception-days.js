@@ -25,6 +25,7 @@ export const TEXTS = {
     },
     intro: "Home Assistant counts the telegrams that arrive anyway. Nothing extra is sent for it.",
     repeaters: "Switched on as repeater: {names}.",
+    missing: "Not connected at the moment, so its last days are missing here: {names}.",
     no_repeaters: "No device is known to be switched on as repeater.",
     unknown_way: "Which repeater passed a telegram on, the gateway does not say.",
     all: "Show all {count} devices", fewer: "Show fewer",
@@ -66,6 +67,7 @@ export const TEXTS = {
     },
     intro: "Home Assistant zählt die Telegramme mit, die ohnehin ankommen. Dafür wird nichts zusätzlich gefunkt.",
     repeaters: "Als Repeater eingeschaltet: {names}.",
+    missing: "Gerade nicht verbunden, deshalb fehlen hier die letzten Tage: {names}.",
     no_repeaters: "Es ist kein Gerät bekannt, das als Repeater eingeschaltet ist.",
     unknown_way: "Welcher Repeater ein Telegramm weitergegeben hat, sagt das Gateway nicht.",
     all: "Alle {count} Geräte zeigen", fewer: "Weniger zeigen",
@@ -195,13 +197,14 @@ class OpusReceptionDays extends HTMLElement {
   }
 
   /**
-   * ``gateways`` as the command sends them; with ``device`` (gateway, device)
+   * ``gateways`` and ``missing`` as the command sends them; with ``device`` (gateway, device)
    * only that one is shown.
    */
-  show({ gateways, device = null, german, language, dark }) {
+  show({ gateways, missing, device = null, german, language, dark }) {
     this._texts = german ? TEXTS.de : TEXTS.en;
     this._language = language;
     this._gateways = gateways;
+    this._missing = missing;
     this._device = device;
     this.toggleAttribute("dark", Boolean(dark));
     this._render();
@@ -209,14 +212,17 @@ class OpusReceptionDays extends HTMLElement {
 
   _render() {
     const { _device: device, _gateways: gateways } = this;
+    const absent = () => el("p", { className: "muted", role: "status" },
+      this._fill(this._texts.missing, { names: this._missing.join(", ") }));
     let content;
     if (device) {
       const gateway = gateways.find(({ entry_id: id }) => id === device.entry_id);
       const found = gateway?.devices.find(({ device_id: id }) => id === device.device_id);
       content = [found ? el("div", { className: "box" }, ...this._history(gateway, found))
-        : el("p", {}, this._texts.empty)];
+        : !gateway && this._missing.length ? absent() : el("p", {}, this._texts.empty)];
     } else {
       content = gateways.map((gateway) => this._overview(gateway));
+      if (this._missing.length) content.push(absent());
     }
     this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), el("div", { className: "box" }, ...content));
   }

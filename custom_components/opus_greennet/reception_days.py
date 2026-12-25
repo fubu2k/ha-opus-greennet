@@ -73,6 +73,23 @@ def reception_store(hass: HomeAssistant, entry_id: str) -> Store[StoredDays]:
     return Store(hass, STORE_VERSION, f"{STORE_KEY}.{entry_id}")
 
 
+async def async_forget_saved(
+    hass: HomeAssistant, entry_id: str, device_id: str
+) -> None:
+    """Drop the saved days of a device while its gateway is not loaded."""
+    store = reception_store(hass, entry_id)
+    try:
+        saved = await store.async_load()
+        if isinstance(saved, dict) and saved.pop(device_id, None) is not None:
+            await store.async_save(saved)
+    except (HomeAssistantError, OSError, NotImplementedError) as err:
+        # The device goes anyway; its days are too old after a month.
+        _LOGGER.warning(
+            "The reception of a removed device could not be deleted: %s",
+            type(err).__name__,
+        )
+
+
 class ReceptionDays:
     """The last days of all devices of one gateway."""
 

@@ -232,10 +232,15 @@ def _handle_reception(
         for entry in entries
         if entry.state is ConfigEntryState.LOADED
     ]
+    # The page says that they are missing and asks again.
+    missing = [
+        entry.title for entry in entries if entry.state is not ConfigEntryState.LOADED
+    ]
     # The script that draws this answer, in the version that goes with it.
     module_url = hass.data[DATA_RECEPTION_URL]
     connection.send_result(
-        msg["id"], sendable({"module_url": module_url, "gateways": gateways})
+        msg["id"],
+        sendable({"module_url": module_url, "gateways": gateways, "missing": missing}),
     )
 
 
