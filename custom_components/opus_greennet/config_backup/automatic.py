@@ -35,7 +35,7 @@ from .gateway_engine import (
     as_objects,
     report,
 )
-from .store import AUTOMATIC, BackupFileError, made_at
+from .store import AUTOMATIC, ID_RE, BackupFileError, made_at
 from .texts import set_language, tr
 
 if TYPE_CHECKING:
@@ -132,6 +132,12 @@ def reason_lines(changes: Changes | None, damaged: bool = False) -> list[str]:
     return lines
 
 
+# Notes about backups that this did not make: those that lack something common, and
+# those from a file, which can be from another gateway.
+LACKING = "lacking"
+UPLOADS = "uploads"
+
+
 class AutomaticBackup:
     """The nightly comparison, what it knows about the last backup, and tidying up."""
 
@@ -171,6 +177,8 @@ class AutomaticBackup:
                     "keep_months": KEEP_MONTHS,
                     "gateways": {},
                     "last": None,
+                    LACKING: [],
+                    UPLOADS: [],
                     **(loaded or {}),
                 }
                 self._repair(self._data)
@@ -193,6 +201,13 @@ class AutomaticBackup:
         data["keep_last"] = max(data["keep_last"], 1)
         if not isinstance(data["gateways"], dict):
             data["gateways"] = {}
+        for key in (LACKING, UPLOADS):
+            noted = data[key] if isinstance(data[key], list) else []
+            data[key] = [
+                backup_id
+                for backup_id in noted
+                if isinstance(backup_id, str) and ID_RE.fullmatch(backup_id)
+            ]
 
     async def async_info(self) -> dict[str, Any]:
         """Return what the page shows."""
@@ -365,7 +380,7 @@ class AutomaticBackup:
             await self._store.async_save(data)
 
     async def async_outcome(self, entry_id: str) -> str | None:
-        """Return how the last look at a gateway ended: ok, failed or incomplete.
+        """Return whether the last look at a gateway ended ok or failed.
 
         None while it is not over: a look is running or is repeated soon.
         """
@@ -378,10 +393,8 @@ class AutomaticBackup:
         if self._lock.locked() or self._stop_retry is not None:
             return None
         for result in (data["last"] or {}).get("results", []):
-            if result["entry_id"] == entry_id:
-                if result["outcome"] == "failed":
-                    return "failed"
-                return "incomplete" if result.get("incomplete") else "ok"
+            if result["entry_id"] == entry_id and result["outcome"] == "failed":
+                return "failed"
         return "ok"
 
     async def async_made_here(self) -> dict[str, tuple[str, bool]]:
@@ -399,14 +412,33 @@ class AutomaticBackup:
             for backup_id in known["made"]
         }
 
+    async def async_note(self, key: str, backup_id: str) -> None:
+        """Note a backup under ``LACKING`` or ``UPLOADS``: its name does not tell."""
+        data = await self._async_load()
+
+        def there() -> list[str]:
+            store = self._manager.store
+            return [noted for noted in data[key] if store.exists(noted)]
+
+        data[key] = [*await self._manager.async_executor(there), backup_id]
+        if not self._unreadable:
+            await self._store.async_save(data)
+
     async def async_incomplete(self) -> set[str]:
         """Return the backups in which something common is known to be missing."""
-        gateways = (await self._async_load())["gateways"]
+        data = await self._async_load()
         return {
-            backup_id
-            for known in gateways.values()
-            for backup_id in known.get("incomplete", [])
+            *data[LACKING],
+            *(
+                backup_id
+                for known in data["gateways"].values()
+                for backup_id in known.get("incomplete", [])
+            ),
         }
+
+    async def async_uploads(self) -> set[str]:
+        """Return the backups that came from a file."""
+        return set((await self._async_load())[UPLOADS])
 
     async def async_keep(self) -> tuple[int, int]:
         """Return how many automatic backups stay, and for how many months."""

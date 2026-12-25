@@ -35,7 +35,14 @@ from custom_components.opus_greennet.system_check.standing import (
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import seed_restored_states, setup_bridge, wait_until
 from tests.test_backup_api import manager
-from tests.test_backup_automatic import KEEP, _english, _night, _quick_scrypt, ready
+from tests.test_backup_automatic import (
+    KEEP,
+    PASSWORD,
+    _english,
+    _night,
+    _quick_scrypt,
+    ready,
+)
 from tests.test_config_backup import admin
 
 __all__ = ["_english", "_quick_scrypt", "admin", "manager", "ready"]
@@ -110,6 +117,19 @@ def test_what_comes_back_within_a_day_is_not_new() -> None:
     later = START + timedelta(hours=20) + SAME_WITHIN
     checked.update({}, later)
     assert checked.items == {}
+
+
+def test_what_comes_back_after_a_day_without_a_check_is_new() -> None:
+    checked = Standing()
+    checked.update(FAULT, START)
+    checked.update(FAULT, START + SETTLE)
+    checked.update({}, START + CHECK_EVERY * 2)
+    # The gateway was off meanwhile, so nothing was tidied up.
+    later = START + timedelta(days=3)
+    checked.update(FAULT, later)
+    assert checked.status is Status.OK
+    checked.update(FAULT, later + CHECK_EVERY)
+    assert checked.since() == later + CHECK_EVERY
 
 
 def test_a_problem_comes_first_and_has_a_time_of_its_own() -> None:
@@ -358,12 +378,12 @@ async def test_the_backup_sensors_follow_the_backups(
     hass: HomeAssistant, backups: BackupManager
 ) -> None:
     state = await _shows(hass, "backup_state", "missing")
-    assert state.attributes["since"] is not None
+    assert list(state.attributes["problems"]) == ["missing"]
     assert _state(hass, "last_backup").state == "unknown"
 
     await backups.automatic.async_set(True, **KEEP)
     state = await _shows(hass, "backup_state", "ok")
-    assert state.attributes["since"] is None
+    assert state.attributes["problems"] == {}
     await wait_until(lambda: _state(hass, "last_backup").state != "unknown")
     state = _state(hass, "last_backup")
     made = dt_util.parse_datetime(state.state)
@@ -405,15 +425,64 @@ async def test_a_failed_night_counts_after_the_last_attempt(
         assert (await _look(hass, "backup_state")) == state
     await _night(backups)
     await _shows(hass, "backup_state", "ok")
-    data = await backups.automatic._async_load()
-    data["last"]["results"][0]["incomplete"] = True
-    known = data["gateways"][entry_id]
-    known["incomplete"] = [known["backup_id"]]
-    assert (await _look(hass, "backup_state")).state == "incomplete"
+
+
+async def test_an_incomplete_backup_counts_until_there_is_a_complete_one(
+    hass: HomeAssistant, backups: BackupManager
+) -> None:
+    # Also one made by hand while the automatic backup is off.
+    made = "custom_components.opus_greennet.config_backup.manager.lacks_common_parts"
+    (gateway,) = backups.gateways()
+    with patch(made, return_value=True):
+        backups.async_gateway_create(gateway["entry_id"], PASSWORD, radio=False)
+        await _shows(hass, "backup_state", "incomplete")
     assert (await _look(hass, "last_backup")).state == "unknown"
-    known["incomplete"] = []
-    data["last"]["results"] = []
-    assert (await _look(hass, "backup_state")).state == "ok"
+    # From an earlier day: the names tell only the second.
+    (backup,) = (await backups.async_info())["backups"]
+    old = backup["id"].replace(backup["id"][8:23], "20260101-000000")
+    backups.store.path(backup["id"]).rename(backups.store.path(old))
+    data = await backups.automatic._async_load()
+    data["lacking"] = [old]
+    assert (await _look(hass, "backup_state")).state == "incomplete"
+    backups.async_gateway_create(gateway["entry_id"], PASSWORD, radio=False)
+    await _shows(hass, "backup_state", "ok")
+    assert (await _look(hass, "last_backup")).state != "unknown"
+
+
+async def test_notes_about_backups_can_hold_anything(ready: BackupManager) -> None:  # noqa: F811
+    data = {**await ready.automatic._async_load(), "lacking": 1, "uploads": [1, "../x"]}
+    ready.automatic._repair(data)
+    assert data["lacking"] == data["uploads"] == []
+
+
+async def test_a_backup_from_a_file_does_not_count(
+    hass: HomeAssistant, backups: BackupManager
+) -> None:
+    await backups.automatic.async_set(True, **KEEP)
+    await _shows(hass, "backup_state", "ok")
+    (backup,) = (await backups.async_info())["backups"]
+    path = backups.store.path(backup["id"])
+    data, name = path.read_bytes(), path.name
+    await backups.async_delete(backup["id"])
+    await _shows(hass, "backup_state", "missing")
+    # It can be from another gateway.
+    backup_id = await backups.async_import(data, name)
+    assert not backup_id.endswith("-upload")
+    assert (await _look(hass, "backup_state")).state == "missing"
+    assert (await _look(hass, "last_backup")).state == "unknown"
+
+
+async def test_a_problem_keeps_its_time_while_another_one_comes_and_goes(
+    hass: HomeAssistant, backups: BackupManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _shows(hass, "backup_state", "missing")
+    before = _state(hass, "backup_state").attributes["problems"]
+    monkeypatch.setattr(backups.automatic, "_unreadable", True)
+    state = await _look(hass, "backup_state")
+    assert state.state == "failed"
+    assert state.attributes["problems"].items() > before.items()
+    monkeypatch.setattr(backups.automatic, "_unreadable", False)
+    assert (await _look(hass, "backup_state")).attributes["problems"] == before
 
 
 async def test_backups_of_another_gateway_do_not_count(
@@ -486,7 +555,9 @@ async def test_the_backup_state_is_known_again_after_a_restart(
             sensor,
             "async_get_last_state",
             AsyncMock(
-                return_value=State("a.b", "missing", {"since": START.isoformat()})
+                return_value=State(
+                    "a.b", "missing", {"problems": {"missing": START.isoformat()}}
+                )
             ),
         ),
         patch.object(sensor, "_follow"),
@@ -495,7 +566,7 @@ async def test_the_backup_state_is_known_again_after_a_restart(
         await sensor.async_added_to_hass()
     await sensor._async_look()
     assert sensor.native_value == "missing"
-    assert sensor.extra_state_attributes == {"since": START.isoformat()}
+    assert sensor.extra_state_attributes == {"problems": {"missing": START.isoformat()}}
 
 
 async def test_unexpected_changes_until_they_are_confirmed(

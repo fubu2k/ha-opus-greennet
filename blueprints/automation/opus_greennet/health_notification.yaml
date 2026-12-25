@@ -39,6 +39,12 @@ blueprint:
             - integration: opus_greennet
               domain: sensor
               device_class: enum
+    gateway:
+      name: Name in the title
+      description: With several gateways, tells which one the message is about.
+      default: OPUS
+      selector:
+        text:
     language:
       name: Language of the message
       default: en
@@ -80,13 +86,12 @@ blueprint:
 mode: queued
 max: 5
 
-trigger_variables:
+variables:
   system_state: !input system_state
   backup_state: !input backup_state
   attention: !input attention
   wait_minutes: !input wait_minutes
-
-variables:
+  gateway: !input gateway
   language: !input language
   # When each part is worth a message, 0 if there is nothing. The sensor keeps what
   # stands out also while the gateway cannot be reached.
@@ -99,36 +104,36 @@ variables:
   devices_due: >-
     {% set since = state_attr(system_state, 'since' if attention else 'problem_since') %}
     {{ as_timestamp(since) + wait_minutes * 60 if since else 0 }}
-  backup_due: >-
-    {% set since = state_attr(backup_state, 'since') %}
-    {% if since and states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied'] %}
-      {{ as_timestamp(since) + wait_minutes * 60 }}
-    {% else %}
-      0
-    {% endif %}
+  # Whoever makes no backups at all is not told.
+  backups_due: >-
+    {% set found = namespace(all={}) %}
+    {% for state, since in (state_attr(backup_state, 'problems') or {}).items() if state != 'missing' %}
+      {% set found.all = dict(found.all, **{state: as_timestamp(since) + wait_minutes * 60}) %}
+    {% endfor %}
+    {{ found.all }}
   told: "{{ as_timestamp(this.attributes.last_triggered, 0) }}"
   texts:
     en:
-      title: "OPUS: please have a look"
+      title: please have a look
       offline: Home Assistant has no connection to the gateway.
       devices: "These devices stand out: "
       changes: "Changed unexpectedly: "
       more: " and {} more"
       damaged: The last backup is damaged.
       failed: The automatic backup of the gateway did not work.
-      incomplete: The last automatic backup of the gateway is incomplete.
+      incomplete: The last backup of the gateway is incomplete.
       not_copied: The backups are not copied to the network storage.
     de:
-      title: "OPUS: bitte ansehen"
+      title: bitte ansehen
       offline: Home Assistant hat keine Verbindung zum Gateway.
       devices: "Diese Geräte fallen auf: "
       changes: "Unerwartet geändert: "
       more: " und {} weitere"
       damaged: Die letzte Sicherung ist beschädigt.
       failed: Die automatische Sicherung des Gateways hat nicht geklappt.
-      incomplete: Die letzte automatische Sicherung des Gateways ist unvollständig.
+      incomplete: Die letzte Sicherung des Gateways ist unvollständig.
       not_copied: Die Sicherungen werden nicht auf den Netzwerkspeicher kopiert.
-  title: "{{ texts[language].title }}"
+  title: "{{ gateway }}: {{ texts[language].title }}"
   message: >-
     {% set text = texts[language] %}
     {% macro names(items) -%}
@@ -150,38 +155,24 @@ variables:
         {% set lines.all = lines.all + [text.changes ~ names(changes)] %}
       {% endif %}
     {% endif %}
-    {% if 0 < backup_due <= time %}
-      {% set lines.all = lines.all + [text[states(backup_state)]] %}
-    {% endif %}
+    {% for state, due in backups_due.items() if due <= time %}
+      {% set lines.all = lines.all + [text[state]] %}
+    {% endfor %}
     {{ lines.all | join('\n') }}
 
 triggers:
-  # One for each part, true once it has lasted long enough: the same as below.
-  - trigger: template
-    value_template: >-
-      {{ states(system_state) in ['offline', 'unavailable']
-         and now().timestamp() >= as_timestamp(states[system_state].last_changed) + wait_minutes * 60 }}
-  - trigger: template
-    value_template: >-
-      {% set since = state_attr(system_state, 'since' if attention else 'problem_since') %}
-      {{ since is not none and now().timestamp() >= as_timestamp(since) + wait_minutes * 60 }}
-  - trigger: template
-    value_template: >-
-      {% set since = state_attr(backup_state, 'since') %}
-      {{ since is not none and states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied']
-         and now().timestamp() >= as_timestamp(since) + wait_minutes * 60 }}
-  # What was already due when Home Assistant started or the automation was saved.
-  - trigger: homeassistant
-    event: start
-  - trigger: event
-    event_type: automation_reloaded
+  # Looks regularly, so it does not matter when something became due: before a
+  # start, or while the automation was switched off. Only new things pass below.
+  - trigger: time_pattern
+    minutes: /5
 
 conditions:
   - alias: Something is due that was not told yet
     condition: template
     value_template: >-
       {% set time = now().timestamp() %}
-      {{ told < outage_due <= time or told < devices_due <= time or told < backup_due <= time }}
+      {{ ([outage_due, devices_due] + backups_due.values() | list)
+         | select('gt', told) | select('le', time) | list | count > 0 }}
 
 actions:
   - alias: Tell the phone
@@ -193,8 +184,8 @@ actions:
     title: "{{ title }}"
     message: "{{ message }}"
     data:
-      # One message that is replaced, not a pile of them.
-      tag: opus_greennet_health
+      # One message per automation that is replaced, not a pile of them.
+      tag: "opus_greennet_health_{{ this.entity_id }}"
       url: /opus-backup/start
       clickAction: /opus-backup/start
   - alias: More actions

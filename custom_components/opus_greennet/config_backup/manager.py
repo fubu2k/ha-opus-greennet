@@ -49,7 +49,7 @@ from . import (
     undo,
     undo_home,
 )
-from .automatic import AutomaticBackup, lacks_common_parts
+from .automatic import LACKING, UPLOADS, AutomaticBackup, lacks_common_parts
 from .client import InternalClient
 from .copies import StorageCopies
 from .deviations import DeviationWarning
@@ -1303,6 +1303,8 @@ class BackupManager:
             result = await self._async_store_gateway(
                 say, entry_id, backup, places, password
             )
+            if not result["partial"] and lacks_common_parts(backup):
+                await self.automatic.async_note(LACKING, result["backup_id"])
             if isinstance(password, SealingKey) and not result["partial"]:
                 await self.automatic.async_made_by_hand(
                     entry_id,
@@ -2477,6 +2479,8 @@ class BackupManager:
                 tr("Something is already running. Wait until it has finished.")
             )
         backup_id = await self.async_executor(self.store.import_file, data, name)
+        await self.automatic.async_note(UPLOADS, backup_id)
+        self.async_state_changed()
         self.copies.async_soon()
         return backup_id
 

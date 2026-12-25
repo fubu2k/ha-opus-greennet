@@ -90,7 +90,9 @@ class Standing:
     def update(self, found: Mapping[str, tuple[str, Status]], now: datetime) -> None:
         """Take over the result of a check that was made at ``now``."""
         for key, (name, status) in found.items():
-            if (item := self.items.get(key)) is None:
+            item = self.items.get(key)
+            # Without any check for a day, it is still stored but new again.
+            if item is None or (not item.present and now - item.last >= SAME_WITHIN):
                 self.items[key] = Item(name, status, now, now)
                 continue
             item.name, item.status, item.last, item.present = name, status, now, True

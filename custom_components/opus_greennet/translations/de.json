@@ -539,8 +539,8 @@
           "damaged": "Letzte Sicherung beschädigt"
         },
         "state_attributes": {
-          "since": {
-            "name": "Seit"
+          "problems": {
+            "name": "Probleme"
           }
         }
       },

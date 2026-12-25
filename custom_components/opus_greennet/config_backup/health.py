@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 class BackupState(StrEnum):
-    """How the backups are doing. The first one that applies counts."""
+    """How the backups are doing. The first one that applies is shown."""
 
     DAMAGED = "damaged"
     FAILED = "failed"
@@ -32,11 +32,12 @@ class BackupState(StrEnum):
 class BackupHealth:
     """What is known about the backups right now."""
 
-    state: BackupState
+    # Everything that is not all right.
+    found: frozenset[BackupState]
     # The latest complete backups, None if there is none.
     gateway: datetime | None
     home_assistant: datetime | None
-    # An attempt is running or follows soon, so these cannot be told yet.
+    # An attempt is running or follows soon, so these are as they were before.
     undecided: frozenset[BackupState]
 
 
@@ -72,6 +73,8 @@ async def async_backup_health(manager: BackupManager, entry_id: str) -> BackupHe
         if made_here.get(backup["id"], (entry_id, False))[0] == entry_id
     ]
     lacking = await manager.automatic.async_incomplete()
+    uploads = await manager.automatic.async_uploads()
+    backups = [backup for backup in backups if backup["id"] not in uploads]
     intact = [backup for backup in backups if "error" not in backup]
     # The name of a file does not tell that parts of the gateway are missing.
     gateway = _latest([b for b in intact if b["id"] not in lacking], "gateway")
@@ -80,19 +83,20 @@ async def async_backup_health(manager: BackupManager, entry_id: str) -> BackupHe
 
     if any("error" in (_latest(backups, kind) or {}) for kind in ("gateway", "ha")):
         found.add(BackupState.DAMAGED)
-    outcome = await manager.automatic.async_outcome(entry_id)
-    if outcome is None:
-        undecided |= {BackupState.FAILED, BackupState.INCOMPLETE}
-    elif outcome != "ok":
-        found.add(BackupState(outcome))
-    if gateway is None:
+    if (outcome := await manager.automatic.async_outcome(entry_id)) is None:
+        undecided.add(BackupState.FAILED)
+    elif outcome == "failed":
+        found.add(BackupState.FAILED)
+    if (_latest(intact, "gateway") or {}).get("id") in lacking:
+        found.add(BackupState.INCOMPLETE)
+    elif gateway is None:
         found.add(BackupState.MISSING)
     if (failing := manager.copies.failing) is None:
         undecided.add(BackupState.NOT_COPIED)
     elif failing:
         found.add(BackupState.NOT_COPIED)
     return BackupHealth(
-        state=next((state for state in BackupState if state in found), BackupState.OK),
+        found=frozenset(found),
         gateway=_made(gateway),
         home_assistant=_made(_latest(intact, "ha")),
         undecided=frozenset(undecided),
