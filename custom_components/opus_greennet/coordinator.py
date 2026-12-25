@@ -29,7 +29,7 @@ import logging
 import math
 import random
 import re
-from collections import Counter, deque
+from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -114,7 +114,7 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
-from .last_change import ChangeSource, ChangeTracker
+from .last_change import ChangeSource, ChangeTracker, same_targets
 from .wire import (
     JsonObject,
     WireFunction,
@@ -732,8 +732,8 @@ class OpusGreenNetCoordinator:
         # Devices whose settings are being read on request right now.
         self._settings_reading: set[str] = set()
         self._command_waiters: dict[str, int] = {}
-        # Those of them that are commands, not status queries.
-        self._waiting_commands: Counter[str] = Counter()
+        # The command per device that was sent and is not answered yet.
+        self._unanswered_commands: dict[str, Sequence[WireFunction]] = {}
         self._sent_commands: dict[str, list[tuple[float, frozenset[object]]]] = {}
         self._cover_movements: dict[tuple[str, int], CoverMovement] = {}
         # Last vertical run duration per device and channel from the device
@@ -1868,7 +1868,7 @@ class OpusGreenNetCoordinator:
                 queried = protocol.channel_from_functions(functions)
                 if queried is not None:
                     self._mark_cover_runs_queried(device_id, queried)
-                self.last_changes.queried(device_id, received_at)
+                    self.last_changes.queried(device_id, queried, received_at)
             functions = protocol.outbound_state_functions(functions)
             if not protocol.has_target_state(functions):
                 return
@@ -1948,23 +1948,26 @@ class OpusGreenNetCoordinator:
     def _note_foreign_command(
         self, device_id: str, telegram: WireMapping, now: float
     ) -> None:
-        """Note a command from elsewhere while a request of ours is waiting.
+        """Note a request from elsewhere while one of ours is waiting.
 
-        A command of ours was noted when it was sent, and its echo cannot be told
-        from another one yet. A waiting status query hides nobody's command.
+        A command of ours was noted when it was sent. Until it is answered, a
+        telegram that asks for the same is taken for its echo.
         """
         device = self.devices.get(device_id)
-        if (
-            device is None
-            or device.entity_type not in LINKABLE_ENTITY_TYPES
-            or self._waiting_commands.get(device_id)
-        ):
+        if device is None or device.entity_type not in LINKABLE_ENTITY_TYPES:
             return
-        functions = protocol.outbound_state_functions(
-            object_items(telegram.get("functions"))
-        )
-        if protocol.has_target_state(functions) and not self._is_own_echo(
-            device_id, functions, now
+        received = object_items(telegram.get("functions"))
+        if (
+            any(function.get("key") == KEY_QUERY for function in received)
+            and (channel := protocol.channel_from_functions(received)) is not None
+        ):
+            self.last_changes.queried(device_id, channel, now)
+        functions = protocol.outbound_state_functions(received)
+        unanswered = self._unanswered_commands.get(device_id)
+        if (
+            protocol.has_target_state(functions)
+            and (unanswered is None or not same_targets(unanswered, functions))
+            and not self._is_own_echo(device_id, functions, now)
         ):
             self.last_changes.commanded(
                 device_id, functions, ChangeSource.OTHER_CONTROLLER, now
@@ -2820,9 +2823,9 @@ class OpusGreenNetCoordinator:
                 default = protocol.channel_from_functions(functions)
                 if default is not None:
                     self._mark_cover_runs_queried(device_id, default)
-                self.last_changes.queried(device_id, sent_at[0])
+                    self.last_changes.queried(device_id, default, sent_at[0])
             else:
-                self._waiting_commands[device_id] += 1
+                self._unanswered_commands[device_id] = functions
                 self.last_changes.commanded(
                     device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
                 )
@@ -2860,10 +2863,8 @@ class OpusGreenNetCoordinator:
                     before_send=snapshot_feedback,
                 )
             except HomeAssistantError as err:
-                if certainly_refused(err):
-                    # The device never got it. The radio slot was held since
-                    # it was noted, so no newer command can be lost.
-                    self.last_changes.refused(device_id, functions)
+                if sent_at and certainly_refused(err):
+                    self.last_changes.refused(device_id, functions, sent_at[0])
                 if err.translation_key in REQUEST_REJECTED_KEYS and device is not None:
                     device.last_command_error = (
                         err.translation_placeholders or {}
@@ -2933,8 +2934,8 @@ class OpusGreenNetCoordinator:
                     protocol.command_signature(functions),
                 )
             )
-            # Only one that was really sent has been counted.
-            self._waiting_commands[device_id] -= bool(sent_at) and not is_query
+            if self._unanswered_commands.get(device_id) is functions:
+                del self._unanswered_commands[device_id]
             remaining = self._command_waiters[device_id] - 1
             if remaining:
                 self._command_waiters[device_id] = remaining
