@@ -14,6 +14,33 @@ in the sidebar shows these links. It is for administrators.
 
 Names and rooms are those of Home Assistant (the areas of the devices).
 
+## Find a wall switch
+
+**Find a wall switch** tells which switch you are holding. Start the search and
+press it. The page shows its name and room, the pressed rocker, the actuators this
+rocker controls directly, links whose rocker is unclear, and the actuators of
+the other rockers. The search ends after 60 seconds, when you stop it, when you
+leave the tab or when the connection to the gateway is interrupted.
+
+- The switch works as usual: what it controls will switch, and automations react.
+- If several switches are heard, each rocker is listed with the time of its last press.
+- An actuator reports a press under its own name: a button on or wired to it, and
+  on firmware 1.21.30 also the press of a wall switch that is linked to it but
+  not known to the gateway. The page then shows the actuator and the wall
+  switches its link table names for that rocker.
+- If the gateway received only the release of a button, the switch is shown
+  without its rocker.
+- An unknown switch is shown as unknown with the [end of its
+  address](#unknown-and-deleted-devices). The gateway may leave out the rocker.
+  Firmware 1.21.30 did not report an unknown switch itself in one test, only the
+  actuator it is linked to; other firmware was not tested. Without a rocker it can also be another
+  device that sends in the same way, such as a window handle.
+- Known motion detectors, window handles and other sensors are left out.
+
+The search only listens to the event stream that is open anyway and sends nothing.
+As always when an unknown device is heard, the integration may ask the gateway
+once whether it knows it; that causes no radio traffic.
+
 ## What it does not show
 
 - Automations in Home Assistant.
@@ -66,6 +93,12 @@ reports can be a second or former gateway or a service tool. It is one card belo
 the plan instead of a line from every actuator; tap it to see which devices
 report to it. A device the gateway has found
 but nobody has added yet is named as such; add it under **Settings > Repairs**.
+
+If you know an unknown wall switch, tap it and give it a name. It then no longer
+needs a look, here and in the [system check](system-check.md). The name is only
+saved in Home Assistant, per gateway: nothing is sent and the link stays as it
+is. An empty name removes it as long as the link exists, and so does deleting the integration entry of the
+gateway. Battery free wall switches are typically not known to the gateway.
 
 Unknown addresses are shortened to their last four characters, because one may be
 that of another gateway, whose address is its factory password.

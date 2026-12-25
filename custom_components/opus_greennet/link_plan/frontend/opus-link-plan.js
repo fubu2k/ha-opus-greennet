@@ -1,12 +1,18 @@
 /**
  * Link plan of the Opus GreenNet integration: which wall switch or sensor
- * directly controls which actuator. It only shows, it never changes anything.
+ * directly controls which actuator, and which button was just pressed. It only
+ * shows, it never changes anything.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway or from Home Assistant is set as text, never as HTML.
  */
 
+const COMMAND_NAME = "opus_greennet/link_plan/name_switch";
+const NAME_LENGTH = 60;
 const COMMAND = "opus_greennet/link_plan/get";
+const COMMAND_FIND = "opus_greennet/link_plan/find_button";
+// How long to wait for the end of a search that Home Assistant announces.
+const END_GRACE_MS = 3000;
 const SVG = "http://www.w3.org/2000/svg";
 // After a restart Home Assistant answers before this integration is ready.
 const RETRY_MS = 3000;
@@ -132,7 +138,55 @@ const GERMAN = {
   "Tap a device or a line to see only what belongs to it.":
     "Tippe auf ein Gerät oder eine Linie, um nur das Zugehörige zu sehen.",
   "Direct link": "Direkte Verknüpfung",
+  "Find a wall switch": "Taster finden",
+  "Stop": "Beenden",
+  "Search again": "Noch einmal suchen",
+  "Close": "Schließen",
+  "Now press the wall switch.": "Drücke jetzt den Taster.",
+  "It works as usual while you search: whatever it controls will switch, and automations react to it.":
+    "Er schaltet dabei ganz normal: Alles, was an ihm hängt, reagiert, auch Automationen.",
+  "{seconds} s left": "Noch {seconds} s",
+  "Search ended": "Suche beendet",
+  "No wall switch was heard. It may be out of the gateway's range, or the gateway does not pass on switches it does not know.":
+    "Es war kein Taster zu hören. Vielleicht ist er zu weit vom Gateway entfernt, oder das Gateway meldet Taster nicht, die es nicht kennt.",
+  "Several wall switches were heard. Compare the times to tell which one is yours.":
+    "Es haben sich mehrere Taster gemeldet. An der Uhrzeit erkennst du, welcher deiner ist.",
+  "The connection was interrupted during the search, so a press may be missing.":
+    "Die Verbindung war während der Suche unterbrochen. Ein Tastendruck kann fehlen.",
+  "The gateway is not connected right now, so no wall switch can be heard.":
+    "Das Gateway ist gerade nicht verbunden, darum ist kein Taster zu hören.",
+  "The search could not be started.": "Die Suche ließ sich nicht starten.",
+  "Rocker {rocker}, button {button}": "Wippe {rocker}, Taste {button}",
+  "Several rockers at once": "Mehrere Wippen gleichzeitig",
+  "The gateway does not say which rocker it was": "Welche Wippe es war, sagt das Gateway nicht",
+  "It can also be another device that sends in the same way, such as a window handle.":
+    "Es kann auch ein anderes Gerät sein, das genauso sendet, zum Beispiel ein Fenstergriff.",
+  "The search is starting …": "Die Suche startet …",
+  "Links whose rocker is unclear": "Verknüpfungen ohne eindeutige Wippe",
+  "This rocker controls": "Diese Wippe schaltet",
+  "The other rockers of this switch": "Die anderen Wippen dieses Tasters",
+  "This rocker controls nothing directly.": "Diese Wippe schaltet nichts direkt.",
+  "No actuator is linked to it directly. Automations can still use it.":
+    "Mit ihm ist kein Aktor direkt verknüpft. Automationen können ihn trotzdem nutzen.",
+  "The gateway has no links stored for some actuators, so there may be more.":
+    "Bei manchen Aktoren hat das Gateway keine Verknüpfungen gespeichert, es können also mehr sein.",
+  "The actuator reported this press: a button of its own, or a wall switch linked to it. The gateway named no other sender.":
+    "Gemeldet hat das der Aktor: eine eigene Taste oder ein Taster, der mit ihm verknüpft ist. Einen anderen Absender nennt das Gateway nicht.",
+  "Wall switches linked to this rocker of the actuator": "Mit dieser Wippe des Aktors verknüpfte Taster",
+  "Wall switches linked to the actuator": "Mit dem Aktor verknüpfte Taster",
+  "Only the end of the address is shown: it may belong to another gateway, whose address is its password.":
+    "Von der Adresse siehst du nur das Ende: Sie kann zu einem anderen Gateway gehören, und dort ist sie das Passwort.",
+  "Show in the plan": "Im Plan zeigen",
   "Unknown or deleted device": "Unbekanntes oder gelöschtes Gerät",
+  "Named by you, not known to this gateway": "Von dir benannt, diesem Gateway nicht bekannt",
+  "Name of this wall switch": "Name dieses Tasters",
+  "Save": "Speichern",
+  "The name is only saved in Home Assistant. An empty name removes it.":
+    "Der Name wird nur in Home Assistant gespeichert. Ein leerer Name entfernt ihn.",
+  "The name could not be saved. Refresh the page and try again.":
+    "Der Name ließ sich nicht speichern. Aktualisiere die Seite und versuche es noch einmal.",
+  "Do you know this switch? Give it a name, then it no longer needs a look.":
+    "Kennst du den Taster? Gib ihm einen Namen, dann gilt er nicht mehr als auffällig.",
 };
 
 const KINDS = {
@@ -221,6 +275,26 @@ const STYLE = `
   .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--secondary-text-color); }
   .legend span { display: inline-flex; align-items: center; gap: 8px; }
   .legend svg { flex: none; width: 34px; height: 10px; }
+
+  .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .finder { display: grid; gap: 12px; justify-items: start; font-size: 14px; line-height: 1.45; }
+  .finder.open { justify-items: stretch; padding: 16px 18px; border-radius: 20px; border: 1px solid var(--strong);
+    background: var(--card-background-color); }
+  .finder .btn { display: inline-flex; align-items: center; gap: 8px; --mdc-icon-size: 20px; }
+  .finder .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .finder .top > div:first-child { flex: 1 1 240px; }
+  .finder h2 { font-size: 17px; font-weight: 600; }
+  .finder h3 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .finder h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .finder .time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .finder .heard { display: grid; gap: 10px; }
+  .finder .press { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; overflow-wrap: anywhere;
+    border: 1px solid var(--divider-color); }
+  .finder .press.odd { border: 2px dashed var(--warn); }
+  .finder .press .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+  .finder ul { list-style: none; padding: 0; display: grid; gap: 4px; }
+  .finder li { padding-left: 12px; border-left: 3px solid var(--strong); }
+  .finder .press .btn { justify-self: start; }
 
   .canvas { display: grid; gap: 14px; }
   .canvas .hint { font-size: 14px; }
@@ -333,6 +407,13 @@ const STYLE = `
     box-shadow: 0 4px 18px rgba(0, 0, 0, .3); display: grid; gap: 8px; font-size: 14px; line-height: 1.45; }
   .details .top { display: flex; gap: 8px; align-items: flex-start; }
   .details .top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .naming { display: grid; gap: 6px; }
+  .naming .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .naming input { flex: 1 1 180px; min-width: 0; font: inherit; min-height: 44px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; }
+  .naming .failed { color: var(--error-color, #db4437); }
+  .naming .failed:empty { display: none; }
+  .naming [aria-disabled] { opacity: .5; }
   .details h2 { font-size: 17px; font-weight: 600; }
   .details h3 { font-size: 14px; font-weight: 600; }
   .details ul, .list ul { list-style: none; padding: 0; display: grid; gap: 4px; }
@@ -416,6 +497,10 @@ const t = (text, values = {}) => ((german && GERMAN[text]) || text)
 const when = (value) => new Date(value).toLocaleString(german || /^en\b/i.test(language) ? language : "en",
   { dateStyle: "medium", timeStyle: "short" });
 
+/** The time of day with seconds, to tell presses apart. */
+const clock = (value) => new Date(value).toLocaleTimeString(german || /^en\b/i.test(language) ? language : "en",
+  { timeStyle: "medium" });
+
 /** "3 hours ago"; the full time is in the details. */
 function ago(value) {
   const format = new Intl.RelativeTimeFormat(german || /^en\b/i.test(language) ? language : "en", { numeric: "auto" });
@@ -435,6 +520,10 @@ const nameOf = (device) => device.name || `${t(KINDS[device.kind][0])} ${device.
 const isListed = (device) => device.state === "known";
 /** A link to such a device needs a look; others may have a good reason. */
 const isOdd = (device) => device.state === "unknown" || device.state === "deleted";
+/** Known by the end of its address only. */
+const isStranger = (device) => ["unknown", "named", "receiver"].includes(device.state);
+/** A wall switch without a name of its own, so people can give it one. */
+const canBeNamed = (device) => device.kind === "button" && (device.state === "unknown" || device.state === "named");
 const lacksLinks = (device) => device.actuator && device.state === "known" && !device.tables_known;
 /** Heating zones often have no table, so a missing one is no problem there. */
 const missesLinks = (device) => device.tables_expected && lacksLinks(device);
@@ -498,7 +587,14 @@ class OpusLinkPlan extends HTMLElement {
     this._shown = [];
     this._connection = null;
     // After a reconnect, for example a restart of Home Assistant.
-    this._onReady = () => this._reload();
+    this._onReady = () => {
+      this._endHunt(true);
+      // Home Assistant may have restarted: unknown devices then have new keys.
+      if (this._hunt) this._hunt.stale = true;
+      this._reload();
+    };
+    // The search for a wall switch, null before the first one.
+    this._hunt = null;
     // Elements that say how long ago a device was heard.
     this._ages = [];
     this._resize = new ResizeObserver(() => this._draw());
@@ -558,6 +654,7 @@ class OpusLinkPlan extends HTMLElement {
   disconnectedCallback() {
     clearTimeout(this._waiting);
     clearInterval(this._clock);
+    this._endHunt();
     // An answer that is still on its way has no say any more.
     this._request++;
     this.removeEventListener("keydown", this._onKey);
@@ -639,8 +736,15 @@ class OpusLinkPlan extends HTMLElement {
     this._search = el("input", { type: "search", value: this._query,
       placeholder: t("Search"), title: t("Search for a device or room"), "aria-label": t("Search for a device or room"),
       oninput: () => { this._query = this._search.value; this._selected = null; this._renderContent(); } });
+    // Reused as well, so a refresh does not disturb a running search.
+    // Stays while its text changes, so screen readers read it out.
+    this._spoken = el("div", { className: "spoken", role: "status" });
+    this._huntBox = el("div");
+    this._finder = el("section", { "aria-label": t("Find a wall switch") }, this._spoken, this._huntBox);
+    this._drawHunt();
     this._main = el("main");
     this._bar.hidden = Boolean(this._only);
+    this._finder.hidden = Boolean(this._only);
     this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar,
       // The frame of the page puts its tabs here.
       el("slot", { name: "tabs" }), this._main);
@@ -667,26 +771,35 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   _render() {
+    // Putting an element in its place again takes the focus away from it.
+    const used = this._finder.contains(this.shadowRoot.activeElement) ? this.shadowRoot.activeElement : null;
     if (this._failed) {
+      this._closeHunt();
       this._main.replaceChildren(el("div", { className: "empty" }, el("p", {}, t("The links could not be loaded.")),
         el("button", { className: "btn", type: "button", onclick: () => this._reload() }, t("Try again"))));
       return;
     }
     if (!this._gateways || !this._gateways.length) {
+      this._closeHunt();
       this._main.replaceChildren(el("p", { className: "empty" },
         this._gateways ? t("No gateway is set up.") : t("Loading …")));
       return;
     }
     const focused = this.shadowRoot.activeElement === this._search;
+    const naming = this.shadowRoot.activeElement?.closest(".naming") ? this.shadowRoot.activeElement : null;
     this._read();
+    if (this._hunt && this._hunt.entry !== this._entry) this._closeHunt();
     this._content = el("div", { style: "display: contents" });
     const controls = this._controls();
     this._linkNotes = this._notes();
     this._signalNotes = this._notesOnSignals();
-    this._main.replaceChildren(controls, this._linkNotes, this._signalNotes, this._content);
+    this._main.replaceChildren(controls, this._finder, this._linkNotes, this._signalNotes, this._content);
     this._fitView();
     this._renderContent();
     if (focused) this._search.focus();
+    used?.focus({ preventScroll: true });
+    naming?.focus({ preventScroll: true });
+    this._refreshPresses();
   }
 
   _controls() {
@@ -821,6 +934,7 @@ class OpusLinkPlan extends HTMLElement {
     this._shown = [];
     this._ages = [];
     this._plan = null;
+    this._cards = [];
     const { links, devices } = this._visible();
     if (!devices.length) {
       const filtered = this._query.trim() || this._room || (this._view !== "signal" && this._problems);
@@ -870,6 +984,206 @@ class OpusLinkPlan extends HTMLElement {
         links.some((link) => link.direction === "listens" && !this._odd(link)) && this._sample("", t("Direct link")),
         links.some((link) => this._odd(link)) && this._sample("odd", t("Unknown or deleted device")),
         links.some((link) => link.direction === "reports") && this._sample("reports", t("Status report"))));
+  }
+
+  // -- find a wall switch -------------------------------------------------------
+
+  /** Listen for a minute to what the gateway hears; nothing is sent to it. */
+  async _startHunt() {
+    this._endHunt();
+    const hunt = { entry: this._entry, listening: true, ends: null, missed: false, error: null, presses: new Map() };
+    this._hunt = hunt;
+    this._drawHunt();
+    hunt.tick = setInterval(() => this._countDown(), 500);
+    // The links may have changed since the page was opened.
+    await this._load();
+    if (!hunt.listening) return;
+    try {
+      const unsubscribe = await this._hass.connection.subscribeMessage((message) => this._onHunt(hunt, message),
+        { type: COMMAND_FIND, entry_id: hunt.entry }, { resubscribe: false });
+      hunt.unsubscribe = () => unsubscribe().catch(() => {});
+      if (!hunt.listening) hunt.unsubscribe();
+    } catch (error) {
+      if (!hunt.listening) return;
+      hunt.error = error?.code === "not_connected"
+        ? t("The gateway is not connected right now, so no wall switch can be heard.") : t("The search could not be started.");
+      this._endHunt();
+    }
+  }
+
+  _onHunt(hunt, message) {
+    if (!hunt.listening) return;
+    if (message.event === "start") {
+      hunt.ends = Date.now() + message.seconds * 1000;
+      this._noteHunt();
+      this._countDown();
+    } else if (message.event === "end") {
+      hunt.complete = true;
+      this._endHunt(message.interrupted);
+    } else {
+      // One entry per rocker, the last one first.
+      const key = `${message.device.key} ${message.rocker}`;
+      hunt.presses.get(key)?.card?.remove();
+      hunt.presses.delete(key);
+      hunt.presses.set(key, message);
+      this._addPress(message);
+    }
+  }
+
+  _endHunt(missed = false) {
+    const hunt = this._hunt;
+    if (!hunt?.listening) return;
+    hunt.listening = false;
+    hunt.missed = missed;
+    clearInterval(hunt.tick);
+    hunt.unsubscribe?.();
+    this._drawHunt();
+  }
+
+  _closeHunt() {
+    this._endHunt();
+    this._hunt = null;
+    this._drawHunt();
+  }
+
+  _countDown() {
+    const hunt = this._hunt;
+    if (!hunt?.listening || !hunt.ends) return;
+    const left = hunt.ends - Date.now();
+    if (left < -END_GRACE_MS) { hunt.complete = true; this._endHunt(true); }
+    else this._left.textContent = t("{seconds} s left", { seconds: Math.max(0, Math.ceil(left / 1000)) });
+  }
+
+  _drawHunt() {
+    const hunt = this._hunt;
+    const active = this.shadowRoot.activeElement;
+    const focused = this._finder.contains(active);
+    // The card whose button is in use keeps the focus.
+    const used = hunt && [...hunt.presses.values()].find((press) => press.card?.contains(active));
+    const button = (text, name, onclick) => el("button", { className: "btn", type: "button", onclick }, icon(name), text);
+    const start = (text) => button(text, "mdi:gesture-tap-button", () => this._startHunt());
+    this._huntBox.className = `finder${hunt ? " open" : ""}`;
+    if (!hunt) {
+      this._spoken.textContent = "";
+      this._huntBox.replaceChildren(start(t("Find a wall switch")));
+      if (focused) this._finder.querySelector("button").focus();
+      return;
+    }
+    this._left = el("span", { className: "time", role: "timer" });
+    this._title = el("h2");
+    this._note = el("div", { className: "notes" });
+    this._heardList = el("div", { className: "heard", role: "log" });
+    this._huntBox.replaceChildren(
+      el("div", { className: "top" },
+        el("div", {}, this._title,
+          hunt.listening && el("p", {}, t("It works as usual while you search: whatever it controls will switch, and automations react to it."))),
+        this._left,
+        hunt.listening ? button(t("Stop"), "mdi:stop", () => this._endHunt()) : start(t("Search again")),
+        !hunt.listening && button(t("Close"), "mdi:close", () => this._closeHunt())),
+      this._note, this._heardList);
+    for (const press of hunt.presses.values()) this._addPress(press);
+    this._noteHunt();
+    this._countDown();
+    if (focused) (used?.card.querySelector("button") || this._finder.querySelector("button")).focus({ preventScroll: true });
+  }
+
+  _noteHunt() {
+    const { error, missed, listening, ends, presses, complete } = this._hunt;
+    this._title.textContent = !listening ? t("Search ended")
+      : ends ? t("Now press the wall switch.") : t("The search is starting …");
+    const several = new Set([...presses.values()].map(({ device }) => device.key)).size > 1;
+    const texts = [
+      error,
+      missed && t("The connection was interrupted during the search, so a press may be missing."),
+      // Not after stopping early: then it says nothing about the switch.
+      !listening && !error && !presses.size && (complete || missed)
+        && t("No wall switch was heard. It may be out of the gateway's range, or the gateway does not pass on switches it does not know."),
+      several && t("Several wall switches were heard. Compare the times to tell which one is yours."),
+    ].filter(Boolean);
+    const shown = texts.join("\n");
+    if (this._note.dataset.shown !== shown) this._note.replaceChildren(...(texts.length ? [this._warning(texts)] : []));
+    this._note.dataset.shown = shown;
+    this._note.hidden = !texts.length;
+    const spoken = [this._title.textContent, ...texts].join(" ");
+    if (this._spoken.textContent !== spoken) this._spoken.textContent = spoken;
+  }
+
+  _addPress(press) {
+    press.card = this._pressCard(press);
+    this._heardList.prepend(press.card);
+    this._noteHunt();
+  }
+
+  /** The links may have changed since the switch was pressed. */
+  _refreshPresses() {
+    if (!this._hunt) return;
+    const active = this.shadowRoot.activeElement;
+    for (const [id, press] of this._hunt.presses) {
+      const old = press.card;
+      // After a restart an unknown switch has another key: its links are lost.
+      if (this._hunt.stale && press.linked && press.device.state !== "known" && !this._devices.has(press.device.key)) {
+        this._hunt.presses.delete(id);
+        old.remove();
+        continue;
+      }
+      press.card = this._pressCard(press);
+      const used = old.contains(active);
+      old.replaceWith(press.card);
+      if (used) press.card.querySelector("button")?.focus({ preventScroll: true });
+    }
+    this._noteHunt();
+  }
+
+  /** The switch, the pressed rocker and what the switch controls directly. */
+  _pressCard(press) {
+    const { at, rocker, button } = press;
+    // Its name may have been changed since then.
+    const device = this._devices.get(press.device.key) || press.device;
+    const own = this._links.filter((link) => link.source === device.key && link.direction === "listens");
+    const exact = rocker && rocker !== "several";
+    // A rocker the page has no letter for cannot be compared with the pressed one.
+    const named = (link) => ["A", "B", "C", "D", "all"].includes(link.rocker);
+    const here = own.filter((link) => !rocker || !exact || link.rocker === rocker || link.rocker === "all");
+    const unstated = own.filter((link) => !here.includes(link) && !named(link));
+    const others = own.filter((link) => !here.includes(link) && named(link));
+    press.linked = own.length > 0;
+    const itself = ["light", "switch", "cover", "climate"].includes(device.kind);
+    const pressed = exact ? t("Rocker {rocker}, button {button}", { rocker, button })
+      : rocker ? t("Several rockers at once") : t("The gateway does not say which rocker it was");
+    const group = (title, links) => links.length > 0 && el("div", {}, el("h4", {}, title),
+      el("ul", {}, ...links.map((link) => el("li", {}, this._sentence(link, device.key)))));
+    // An actuator reports the press of a switch linked to it under its own name.
+    const inbound = itself ? this._links.filter((link) => link.target === device.key && link.direction === "listens"
+      && this._devices.get(link.source).kind === "button") : [];
+    const fitting = exact ? inbound.filter((link) => link.rocker === rocker || link.rocker === "all" || !named(link)) : inbound;
+    const senders = fitting.length ? fitting : inbound;
+    const shortened = isStranger(device);
+    return el("div", { className: `press${isOdd(device) ? " odd" : ""}` },
+      el("div", { className: "head" }, el("h3", {}, nameOf(device)), el("span", { className: "time" }, clock(at))),
+      el("p", {}, [device.area || (shortened ? null : t("Without room")), pressed].filter(Boolean).join(" · ")),
+      !rocker && device.state !== "known" && el("p", { className: "muted" },
+        t("It can also be another device that sends in the same way, such as a window handle.")),
+      device.state !== "known" && el("p", {}, this._state(device)),
+      shortened && el("p", { className: "muted" },
+        t("Only the end of the address is shown: it may belong to another gateway, whose address is its password.")),
+      itself && el("p", {},
+        t("The actuator reported this press: a button of its own, or a wall switch linked to it. The gateway named no other sender.")),
+      group(exact && fitting.length ? t("Wall switches linked to this rocker of the actuator") : t("Wall switches linked to the actuator"), senders),
+      group(exact ? t("This rocker controls") : t("Controls"), here),
+      exact && !here.length && !unstated.length && others.length > 0 && el("p", {}, t("This rocker controls nothing directly.")),
+      group(t("Links whose rocker is unclear"), unstated),
+      group(t("The other rockers of this switch"), others),
+      !own.length && !itself && el("p", {}, t("No actuator is linked to it directly. Automations can still use it.")),
+      this._gateway.devices.some(missesLinks) && el("p", { className: "muted" },
+        t("The gateway has no links stored for some actuators, so there may be more.")),
+      !this._only && (own.length > 0 || senders.length > 0) && el("button", { className: "btn", type: "button", onclick: () => this._showInPlan(device.key) },
+        icon("mdi:file-tree"), t("Show in the plan")));
+  }
+
+  _showInPlan(key) {
+    if (!this._devices.has(key)) return;
+    if (this._view !== "plan") { this._view = "plan"; this._render(); }
+    this._select(key, true);
   }
 
   // -- plan ---------------------------------------------------------------------
@@ -1046,6 +1360,7 @@ class OpusLinkPlan extends HTMLElement {
   _state(device) {
     if (device.state === "waiting") return t("Found by the gateway, not added yet");
     if (["unknown", "receiver", "base"].includes(device.state)) return t("Not known to this gateway");
+    if (device.state === "named") return t("Named by you, not known to this gateway");
     if (device.state === "deleted") return t("Deleted on the gateway");
     if (lacksLinks(device)) return t("Links unknown");
     return this._linked.has(device.key) ? null : t("No direct link");
@@ -1193,8 +1508,52 @@ class OpusLinkPlan extends HTMLElement {
       device.state === "base" && el("p", {}, t("A gateway or a radio stick sends from this address, for example the stick of the configuration tool.")),
       device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),
+      canBeNamed(device) && !device.name && el("p", {}, t("Do you know this switch? Give it a name, then it no longer needs a look.")),
+      canBeNamed(device) && this._nameForm(device),
       ...parts,
     ].filter(Boolean);
+  }
+
+  /** Kept while the page is open, so a refresh takes neither the text nor the focus. */
+  _nameForm(device) {
+    const name = device.name || "";
+    const context = [this._entry, device.key, language].join();
+    const kept = this._naming;
+    if (kept?.context === context) {
+      // Text that was typed since then stays.
+      if (kept.name !== name && [kept.name, kept.sent].includes(kept.input.value)) kept.input.value = name;
+      kept.name = name;
+      return kept.form;
+    }
+    const input = el("input", { type: "text", id: "switch-name", value: name, maxLength: NAME_LENGTH, autocomplete: "off" });
+    const save = el("button", { className: "btn", type: "submit" }, t("Save"));
+    const error = el("p", { className: "failed", role: "alert" });
+    const form = el("form", { className: "naming" }, el("label", { htmlFor: "switch-name" }, t("Name of this wall switch")),
+      el("div", { className: "row" }, input, save), error,
+      el("p", { className: "muted" }, t("The name is only saved in Home Assistant. An empty name removes it.")));
+    const naming = { context, name, sent: null, input, form };
+    const entry = this._entry;
+    let busy = false;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (busy) return;
+      // A disabled button would lose the focus.
+      busy = true;
+      save.setAttribute("aria-disabled", "true");
+      error.textContent = "";
+      naming.sent = input.value;
+      try {
+        await this._hass.callWS({ type: COMMAND_NAME, entry_id: entry, key: device.key, name: naming.sent });
+        await this._load();
+      } catch {
+        error.textContent = t("The name could not be saved. Refresh the page and try again.");
+      } finally {
+        busy = false;
+        save.removeAttribute("aria-disabled");
+      }
+    });
+    this._naming = naming;
+    return form;
   }
 
   /**

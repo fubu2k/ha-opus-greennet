@@ -74,8 +74,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   [Backup page](docs/backup-page.md#setting-up-a-new-actuator).
 - **Undo for all of this.** The page saves the present state before it writes anything.
 - **Link plan.** Another tab shows which wall switch or sensor directly controls
-  which actuator, and how well the gateway receives each device. Read only,
-  without radio traffic; see [Link plan](docs/link-plan.md).
+  which actuator, and how well the gateway receives each device. Press a wall
+  switch to find it there, and give a name to one the gateway does not know. Nothing
+  is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
