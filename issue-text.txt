@@ -1,8 +1,10 @@
 🎄 **Merry Christmas!**
 
-Do you know that feeling when a device is gone from the gateway and nobody remembers how it was set up? Or when you stand in the hallway and wonder what this wall switch actually does? That is what I have been working on. The goal: OPUS in Home Assistant should be something you enjoy using, and something you can no longer break by accident.
+Do you know that feeling when a device is gone from the gateway and nobody remembers how it was set up? Or when you stand in the hallway and wonder what this wall switch actually does? That is what I have been working on. 
 
-**Good news: all 22 features on this list are now built.** They run together in my own Home Assistant. Where it was possible I tried them with my real gateway (firmware 1.21.30), and below each feature it says exactly what was tested and what was not.
+**The goal:** OPUS in Home Assistant should be something you enjoy using, and something you can no longer break by accident.
+
+**Good news: all 28 features on this list are now built.** They run together in my own Home Assistant. Where it was possible I tried them with my real gateway (firmware 1.21.30), and below each feature it says exactly what was tested and what was not.
 
 It follows on from #238, and the first part is already in #242. **You decide what you want, and in which order.** Every feature gets its own pull request as far as possible. Apart from A1 to A3, which we discussed in #238, I open one only if you are interested.
 
@@ -10,7 +12,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 
 | | Feature | Tried for real | Pull request |
 |---|---|:---:|---|
-| A1 | Encrypted gateway backup | ✅ | #242 |
+| A1 | Encrypted gateway backup | ✅ | #242, 🔍 in review |
 | A2 | Write back to the gateway | ✅ | – |
 | A3 | Back up and restore Home Assistant data | 🟡 | – |
 | A4 | One password, signed backups | ✅ | – |
@@ -32,10 +34,16 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | C3 | Templates for settings | ⬜ | – |
 | C4 | Assistant for new actuators | 🟡 | – |
 | C5 | Compare with the ConfigTool project file | ✅ | – |
+| D1 | Direct or through a repeater? | ✅ | – |
+| D2 | Who switched it last? | ✅ | – |
+| D3 | Radio log of a device | ✅ | – |
+| D4 | Real product names | ✅ | – |
+| D5 | Successor for a discontinued dimmer | ⬜ | – |
+| D6 | A note for every actuator | ✅ | – |
 
-**Tried for real:** ✅ yes (9) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (3)
+**Tried for real:** ✅ yes (14) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (4)
 
-I will add the link to each pull request here.
+**New since yesterday:** D1 to D6. They get one pull request each as well, and I will add every link here.
 
 ## A. Never lose your setup again
 
@@ -99,7 +107,7 @@ A sheet of paper for the fuse box. It lists every actuator by room and says step
 
 The best backup is the one you do not have to think of. At night the page looks whether anything changed: a new or removed device, a different setting or new gateway firmware. Only then does it make a backup, so the gateway is not kept busy for nothing.
 
-*Tested:* switched on with my real gateway, the first backup was made. Noticing a change at night: simulated gateway so far.
+*Tested:* switched on with my real gateway. The first backup was made, and in the first night it looked, found nothing changed and rightly made no new one. A night with a real change: simulated gateway so far.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/08-automatic.png" alt="Automatic backup" width="420">
 
@@ -213,7 +221,7 @@ A new actuator, and where do you start? The assistant takes you by the hand: lea
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/22-assistant.png" alt="Learn in a new device" width="640">
 
-### C5. Compare with the ConfigTool project file
+### C5. Compare with the ConfigTool project file (if you have one)
 
 Does the project file from your installer still match your house? Choose it, and you see side by side what differs. The keys in the file never leave your browser.
 
@@ -221,21 +229,66 @@ Does the project file from your installer still match your house? Choose it, and
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/23-project-file.png" alt="File and gateway side by side" width="640">
 
+## D. Little helpers for every day
+
+### D1. Direct or through a repeater?
+
+Is that repeater in the hallway really doing something? Now you can tell. The page shows how well the gateway hears a device directly and how well through a repeater, so nobody unplugs the one that keeps the cellar light working.
+
+*Tested:* real gateway, it only reads. A window handle that is weak on its own showed up clearly better through the repeater. The gateway does not say which repeater it was.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/bb6bff2cc7849685674309e35ed8eca68d31f3d7/gui/24-direct-or-repeater.png" alt="Weak directly, good through a repeater" width="640">
+
+### D2. Who switched it last?
+
+"Why is the light on again?" Every switch, dimmer and blind now tells you: the button on the device, Home Assistant, another controller such as an app or HomeKit, or a wall switch or timer. It makes hunting for that one odd automation a lot shorter, and you can use it in your own automations.
+
+*Tested:* real gateway, compared with its radio messages: switches with one and two channels, dimmers and blinds, by button, Home Assistant, app or HomeKit and wall switch. One gap turned up: a blind that ended where it had started was not counted. That is fixed, but not tried on the real blind again. Wall switch and timer cannot be told apart.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/bb6bff2cc7849685674309e35ed8eca68d31f3d7/gui/25-last-changed-by.png" alt="Last changed by" width="420">
+
+### D3. Radio log of a device
+
+A device acts up now and then, and always when nobody is looking? Open its log and see what it sent and received since the last restart of the gateway, when, and how well it was heard. In plain words, not in hex.
+
+*Tested:* real gateway, it only reads. The logs of a switch, a blind and a dimmer matched the gateway. The plain words for blinds came after that and are only tested with the simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/bb6bff2cc7849685674309e35ed8eca68d31f3d7/gui/26-radio-log.png" alt="Radio log" width="640">
+
+### D4. Real product names
+
+"D2-01-01" means nothing to most people. The device page now shows the product name as well, so you know what is behind the wall without opening it. The technical code stays next to it.
+
+*Tested:* real gateway, the names come from its own product list, in the language of the gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/bb6bff2cc7849685674309e35ed8eca68d31f3d7/gui/27-product-name.png" alt="Product name on the device page" width="420">
+
+### D5. Successor for a discontinued dimmer
+
+Your 563.035 dimmer breaks and is no longer sold? Put in its successor, the 563.076, and name, links and Home Assistant entities move over. The new one has different settings, so the page lists the old values and tells you what to set yourself.
+
+*Tested:* simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/bb6bff2cc7849685674309e35ed8eca68d31f3d7/gui/28-successor-dimmer.png" alt="The successor takes over" width="640">
+
+### D6. A note for every actuator
+
+"Behind the fridge, feeds the freezer too." The kind of thing you know today and have forgotten in two years. Write it down where it belongs. The note is also on the emergency sheet and in the Home Assistant backup, and it moves along when you replace the device.
+
+*Tested:* my own Home Assistant: written, still there after loading the page again, removed. Emergency sheet, backup and replacing: simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/bb6bff2cc7849685674309e35ed8eca68d31f3d7/gui/29-note.png" alt="A note about a socket" width="640">
+
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices. The test branch with all features also passes about 5,600 automated tests.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices. The test branch with all features also passes about 5,750 automated tests.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only. Finding an actuator and taking over rooms are on the integration page.
-- **Suggested order:** A1 (#242); B4 and B5, which need no other part; B1, which adds the tabs; A2; A3 with A5; B2; A4; A6; A7; A8 with A9. The rest in whatever order you like.
-- **What needs what:** A2 needs A1, A3 with A5 needs A2, then A4, A6, A7 and A8 one after the other. A10 and A11 need A8; A12, C2 and C5 need A7; C3 needs C2, C4 needs C3. B1 needs A1, B2 and C1 need B1, B3 needs B2.
+- **Suggested order:** A1 (#242); B4 and B5, which need no other part; B1, which adds the tabs; A2; A3 with A5; B2; A4; A6; A7; A8 with A9. The rest in whatever order you like. D2 and D4 need no other part and can come at any time.
+- **What needs what:** A2 needs A1, A3 with A5 needs A2, then A4, A6, A7 and A8 one after the other. A10 and A11 need A8; A12, C2 and C5 need A7; C3 needs C2, C4 needs C3. B1 needs A1, B2 and C1 need B1, B3 needs B2. D1 needs B1 and B2, D3 needs D1, D5 needs A12, D6 needs B1 and A12.
 - **Pictures:** they show all features together with an invented installation, so a single pull request looks a little different.
-
-## Your turn
 
 @kegelmeier
 
 1. Which of these would you like to have in the integration, and which not?
 2. Does the suggested order suit you, or is something more important to you?
-
----
-_Generated by [Claude Code](https://claude.ai/code)_
