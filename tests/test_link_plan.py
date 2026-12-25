@@ -516,7 +516,11 @@ async def test_a_broken_page_does_not_stop_the_gateways(
     assert entry.state is ConfigEntryState.LOADED
     assert "could not be set up" in caplog.text
     # The other tabs are there.
-    assert [tab.path for tab in hass.data[DATA_TABS]] == ["backup", "devices"]
+    assert [tab.path for tab in hass.data[DATA_TABS]] == [
+        "backup",
+        "devices",
+        "blind-times",
+    ]
     assert async_panel_exists(hass, PANEL_URL_PATH)
 
 

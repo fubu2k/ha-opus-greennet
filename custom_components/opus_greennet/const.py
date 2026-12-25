@@ -269,6 +269,8 @@ KEY_VERTICAL_MOVEMENT_TIME: Final = "verticalMovementTime"
 # Longest run of a D2-05-02 blind in seconds, a configuration parameter. Not a
 # state key: a command of another controller carrying it is not applied.
 KEY_MAX_HOLDING_TIME: Final = "maxHoldingTime"
+# Blinds whose parameter catalog lists these times (read from a D2-05-02).
+BLIND_TIME_EEPS: Final = frozenset({"D2-05-02"})
 # Configuration parameters of D2-01 dimmers (seconds) and switches (seconds, lux).
 KEY_RAMPING_TIME: Final = "rampingTime"
 KEY_SHORT_PRESS: Final = "shortPress"
