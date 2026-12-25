@@ -58,6 +58,7 @@ from .api import (
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
     RECOM_TIMEOUT,
+    REQUEST_TIMEOUT,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
@@ -799,7 +800,7 @@ class OpusGreenNetCoordinator:
         # Entities are created after setup returns, so their type and channel
         # count can follow the gateway profiles read here.
         await self._async_load_profiles()
-        await self._async_load_product_names()
+        await self._async_load_product_names(PRODUCT_NAMES_TIMEOUT)
         # Name resolution can take seconds on a slow network: not part of setup.
         self._create_task(self._async_refresh_gateway_address(), "address lookup")
         _LOGGER.debug(
@@ -1318,7 +1319,7 @@ class OpusGreenNetCoordinator:
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
 
-    async def _async_load_product_names(self) -> bool:
+    async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
         """Read the names of the products the gateway knows (no radio telegram).
 
         Without them the devices show their EEP only, as before, until the next
@@ -1326,9 +1327,7 @@ class OpusGreenNetCoordinator:
         login itself was accepted before. Returns whether they were read.
         """
         try:
-            document = await self.client.async_get(
-                "/productIds", timeout=PRODUCT_NAMES_TIMEOUT
-            )
+            document = await self.client.async_get("/productIds", timeout=timeout)
         except OpusApiError as err:
             _LOGGER.debug(
                 "Could not read the OPUS product names: %s",
