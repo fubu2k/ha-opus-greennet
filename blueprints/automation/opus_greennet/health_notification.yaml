@@ -136,8 +136,9 @@ variables:
   title: "{{ gateway }}: {{ texts[language].title }}"
   message: >-
     {% set text = texts[language] %}
+    {# Phones read HTML in a message, and a name must not change how it looks. #}
     {% macro names(items) -%}
-      {{ items[:5] | join(', ') }}
+      {{ items[:5] | join(', ') | replace('<', '‹') }}
       {%- if items | count > 5 %}{{ text.more | replace('{}', items | count - 5) }}{% endif %}
     {%- endmacro %}
     {% set time = now().timestamp() %}

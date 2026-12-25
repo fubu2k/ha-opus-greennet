@@ -410,6 +410,20 @@ async def test_the_phone_is_told_once_about_each_thing(
     assert len(messages) == 1
 
 
+async def test_a_device_name_is_no_markup_on_the_phone(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    """Phones show HTML in a message as formatted text or as a link."""
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone()
+    name = "<a href='https://example.com'>Lamp</a>"
+    _system(hass, "attention", 16, devices=[name], unexpected_changes=[name])
+    await _look(hass)
+    assert messages[0]["message"].count("Lamp") == 2
+    assert "<" not in messages[0]["message"]
+
+
 async def test_a_short_outage_is_not_reported(
     hass: HomeAssistant, phone: Callable[..., Any]
 ) -> None:

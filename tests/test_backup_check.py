@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.json import json_bytes
 
 from custom_components.opus_greennet.config_backup import (
     gateway_engine,
@@ -281,3 +282,24 @@ async def test_a_damaged_last_backup_is_made_again_at_night(
     found = {b["id"]: b for b in ready.store.describe_all()}
     assert "damaged or was changed" in found[backup["id"]]["error"]
     assert (await _night(ready))["outcome"] == "unchanged"
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        {"ha_version": "\ud800"},
+        {"skipped": ["\ud800"]},
+        {"gateways": [{"title": "\ud800"}]},
+        {"created_at": 10**30},
+        {"created_at": json.loads("[" * 2000 + "]" * 2000)},
+    ],
+    ids=["version", "skipped", "title", "number", "nested"],
+)
+def test_an_uploaded_file_cannot_keep_the_list_from_the_page(
+    files: BackupStore, odd: dict[str, Any]
+) -> None:
+    """Home Assistant can send the list whatever a file holds."""
+    good = files.write("ha", PLAIN)
+    uploaded = files.import_file(json.dumps(MINIMAL | odd).encode())
+    listed = json.loads(json_bytes(files.describe_all()))
+    assert {backup["id"] for backup in listed} == {good, uploaded}

@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from homeassistant.util import dt as dt_util
 
 from ..coordinator import mask_gateway_identifiers
+from ..wire import sendable
 from . import gateway_engine, ha_engine, keys, undo_home
 from .keys import MIN_PASSWORD_LENGTH, BackupKey, SealingKey, password_key
 from .settings_templates import valid_template
@@ -325,9 +326,12 @@ def created_time(backup: dict[str, Any]) -> datetime | None:
 
 
 def describe_ha(backup: dict[str, Any]) -> dict[str, Any]:
-    """Say what a Home Assistant backup holds, for the list and the open page."""
-    return {
-        "created_at": backup.get("created_at"),
+    """Say what a Home Assistant backup holds, for the list and the open page.
+
+    One value that cannot be sent would cost the page its whole list.
+    """
+    described = {
+        "created_at": gateway_engine.as_text(backup.get("created_at")),
         "ha_version": gateway_engine.as_text(backup.get("ha_version")),
         "gateways": [
             mask_gateway_identifiers(
@@ -345,6 +349,7 @@ def describe_ha(backup: dict[str, Any]) -> dict[str, Any]:
             "dashboards": len(backup.get("dashboards") or []),
         },
     }
+    return sendable(described)
 
 
 def firmware_mark(firmware: str | None) -> str:
