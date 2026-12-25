@@ -123,7 +123,7 @@
       "abort": {
         "device_added": "The gateway added the device {friendly_id}. It appears in Home Assistant once the gateway reports it.",
         "entry_not_loaded": "The gateway is not connected. Try again once it is.",
-        "write_access_disabled": "Adding a device writes to the gateway. Enable write access first under Configure."
+        "write_access_disabled": "Adding a device writes to the gateway. Enable write access first under Configure → Write access to device settings."
       }
     },
     "find_actuator": {
@@ -202,6 +202,14 @@
   "options": {
     "step": {
       "init": {
+        "title": "Opus GreenNet",
+        "description": "What do you want to do?",
+        "menu_options": {
+          "write_access": "Write access to device settings",
+          "rooms": "Gateway rooms as areas"
+        }
+      },
+      "write_access": {
         "title": "Write access to device settings",
         "description": "**Caution: These settings are written directly to the actuator.**\n\nIncorrect values can:\n\n- cause malfunctions or device failure\n- damage the actuator or connected equipment\n\nOnly enable write access if you understand the effects of the changes.",
         "data": {
@@ -210,7 +218,42 @@
         "data_description": {
           "allow_setting_writes": "Applies to all devices of this gateway. Reading settings is not affected."
         }
+      },
+      "room": {
+        "title": "Which area is this room?",
+        "description": "The gateway has a room named **{room}**. No area has exactly this name. Which one is meant? The choices are the areas its devices are already in, and areas with a similar name. An area is only preselected when most devices of the room are already in it.\n\nDevices of this room per area today (– = no area): {areas}\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
+        "data": {
+          "area": "Area for this room"
+        },
+        "data_description": {
+          "area": "This only sets the suggestion. You choose the devices in the last step."
+        }
+      },
+      "room_devices": {
+        "title": "Rooms as areas",
+        "description": "Only the devices you select get a new area. Nothing is changed on the gateway. Automations, dashboards and voice commands that use an area include its devices.\n\n| Device | Gateway room | Area today | Suggestion |\n| --- | --- | --- | --- |\n{devices}\n\n✓ already matches, + new area, – none",
+        "data": {
+          "all_without_area": "Assign all devices that have no area yet",
+          "devices_without_area": "Devices without an area",
+          "devices_with_area": "Replace an existing area"
+        },
+        "data_description": {
+          "all_without_area": "Takes every suggestion of the next list. Devices that already have an area stay as they are.",
+          "devices_without_area": "Or select single devices.",
+          "devices_with_area": "These devices are in a different area today. Select only the ones you want to move."
+        }
       }
+    },
+    "error": {
+      "room_area_required": "Choose an area, a new area or leave the room out."
+    },
+    "abort": {
+      "entry_not_loaded": "The gateway is not connected. Try again when the integration is running.",
+      "rooms_without_device": "The gateway stores rooms, but only for devices that Home Assistant does not have. If you have just added a device, try again in a moment.",
+      "no_rooms": "The gateway stores no room for any of its devices, so there is nothing to suggest.",
+      "rooms_unavailable": "The rooms could not be read from the gateway. Nothing was changed. Check that it is reachable, and try again later.",
+      "rooms_unchanged": "No device was selected. Nothing was changed.",
+      "rooms_applied": "Done. Devices assigned: {assigned}. New areas: {created}. Skipped because something changed in the meantime: {skipped}."
     }
   },
   "entity": {
@@ -1083,13 +1126,13 @@
       "message": "This heat area reports heating or cooling but cannot be switched from Home Assistant."
     },
     "write_access_disabled": {
-      "message": "{device_id}: Not written. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure."
+      "message": "{device_id}: Not written. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure → Write access to device settings."
     },
     "learn_mode_not_supported": {
       "message": "Learn mode is only available from gateway firmware 1.21 on."
     },
     "learn_mode_write_access_disabled": {
-      "message": "Learn mode not changed. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure."
+      "message": "Learn mode not changed. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure → Write access to device settings."
     },
     "learn_mode_rejected": {
       "message": "The gateway did not change the learn mode: {reason}"
@@ -1274,7 +1317,7 @@
     },
     "write_access_off": {
       "title": "Write access to device settings is not enabled",
-      "description": "An entity that changes a device setting of {name} is enabled, but write access is not. Changes are refused until you enable write access: open Settings → Devices & services → Opus GreenNet, choose Configure and confirm the warning.\n\nWrite access allows device configuration to be written directly to the actuator. Incorrect settings may cause malfunctions, device failure, or damage to connected equipment. The notice disappears when write access is enabled or the entity is disabled again."
+      "description": "An entity that changes a device setting of {name} is enabled, but write access is not. Changes are refused until you enable write access: open Settings → Devices & services → Opus GreenNet, choose Configure and then Write access to device settings, and confirm the warning.\n\nWrite access allows device configuration to be written directly to the actuator. Incorrect settings may cause malfunctions, device failure, or damage to connected equipment. The notice disappears when write access is enabled or the entity is disabled again."
     },
     "device_deleted_on_gateway": {
       "title": "Device deleted at the gateway: {device_name}",
@@ -1303,7 +1346,7 @@
           "invalid_friendly_id": "Use 1 to 60 characters: letters a-z and A-Z, digits, _ and -."
         },
         "abort": {
-          "write_access_disabled": "Enable write access under Configure before taking over a device.",
+          "write_access_disabled": "Enable write access under Configure → Write access to device settings before taking over a device.",
           "no_longer_pending": "The device is no longer awaiting adoption. Nothing was sent.",
           "adoption_failed": "The device was not taken over: {error}",
           "adoption_outcome_unknown": "The gateway did not confirm the takeover, and it may have taken place anyway: {error}\n\nCheck the device list in the gateway's web interface before submitting again. If the device was taken over, the notice disappears with the next device list.",
@@ -1382,6 +1425,12 @@
         "direct": "Direct",
         "first_up": "First up (top end position)",
         "first_down": "First down (bottom end position)"
+      }
+    },
+    "room_area": {
+      "options": {
+        "new_area": "Create a new area with the name of the room",
+        "leave_out": "Leave this room out"
       }
     }
   }

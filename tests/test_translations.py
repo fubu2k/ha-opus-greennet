@@ -121,7 +121,7 @@ def test_raised_exception_keys_are_translated() -> None:
     # Entity translation keys are also passed as translation_key=; restrict to
     # keys that are not entity names.
     entity_keys = {key for platform in STRINGS["entity"].values() for key in platform}
-    exception_keys = used - entity_keys
+    exception_keys = used - entity_keys - {"room_area"}
     assert exception_keys
     assert exception_keys <= set(STRINGS["exceptions"]), exception_keys - set(
         STRINGS["exceptions"]
@@ -191,19 +191,20 @@ def _flow_keys(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
 
 def test_config_flow_errors_and_aborts_are_translated() -> None:
     tree = ast.parse((INTEGRATION / "config_flow.py").read_text(encoding="utf-8"))
-    # The subentry flows have their own strings, checked below.
-    subentry = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == "AddDeviceSubentryFlow"
-    ]
-    finding = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == "FindActuatorSubentryFlow"
-    ]
+
+    def _class(name: str) -> list[ast.AST]:
+        return [
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == name
+        ]
+
+    # The subentry flows and the options flow have their own strings, checked below.
+    subentry = _class("AddDeviceSubentryFlow")
+    finding = _class("FindActuatorSubentryFlow")
+    options = _class("OpusGreenNetOptionsFlow")
     errors, aborts = _flow_keys(
-        [node for node in tree.body if node not in (*subentry, *finding)]
+        [node for node in tree.body if node not in (*subentry, *finding, *options)]
     )
     # _abort_if_unique_id_configured() and async_update_reload_and_abort()
     # use the standard reasons.
@@ -223,7 +224,8 @@ def test_config_flow_errors_and_aborts_are_translated() -> None:
             if isinstance(node, ast.AsyncFunctionDef)
             and node.name.startswith("async_step_")
             # These steps only route to a step with a form.
-            and node.name not in {"async_step_reauth", "async_step_zeroconf"}
+            and node.name
+            not in {"async_step_reauth", "async_step_zeroconf", "async_step_rooms"}
         }
 
     steps = _steps("OpusGreenNetConfigFlow")
@@ -231,7 +233,8 @@ def test_config_flow_errors_and_aborts_are_translated() -> None:
     # The options flow has its own strings.
     assert _steps("OpusGreenNetOptionsFlow") == set(STRINGS["options"]["step"])
     for texts in STRINGS["options"]["step"].values():
-        assert set(texts["data"]) == set(texts["data_description"])
+        # The menu has no fields.
+        assert set(texts.get("data", {})) == set(texts.get("data_description", {}))
     for step in steps:
         texts = STRINGS["config"]["step"][step]
         # A step without input fields (the certificate confirmation) has no
@@ -239,6 +242,8 @@ def test_config_flow_errors_and_aborts_are_translated() -> None:
         assert set(texts.get("data", {})) == set(texts.get("data_description", {})), (
             step
         )
+
+    assert _flow_keys(options) == (set(), set(STRINGS["options"]["abort"]))
 
     sub_errors, sub_aborts = _flow_keys(subentry)
     sub_errors |= {error for _, error in config_flow._ADD_DEVICE_ERRORS.values()}

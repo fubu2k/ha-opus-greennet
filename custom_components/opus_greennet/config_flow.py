@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 import probatio as vol
@@ -68,6 +68,16 @@ from .discovery import (
     parse_host_literal,
 )
 from .find_actuator import ActuatorFinder, FindResult, Output, name_placeholders
+from .rooms import (
+    RoomChange,
+    RoomQuestion,
+    RoomTarget,
+    area_name,
+    async_apply_changes,
+    async_plan_rooms,
+    async_room_devices,
+    escape_markdown,
+)
 from .write_access import async_update_write_access_issue, setting_writes_allowed
 
 if TYPE_CHECKING:
@@ -83,6 +93,14 @@ CONF_ACTUATOR: Final = "actuator"
 CONF_EXCLUDED: Final = "excluded"
 CONF_IOT_LABEL: Final = "iot_label"
 CONF_FRIENDLY_ID: Final = "friendly_id"
+# Rooms of the gateway as areas (options dialog).
+CONF_ROOM_AREA: Final = "area"
+CONF_ALL_WITHOUT_AREA: Final = "all_without_area"
+CONF_DEVICES_WITHOUT_AREA: Final = "devices_without_area"
+CONF_DEVICES_WITH_AREA: Final = "devices_with_area"
+_ROOM_NEW_AREA: Final = "new_area"
+_ROOM_LEAVE_OUT: Final = "leave_out"
+_CANDIDATE: Final = "candidate_"
 # 1 to 60 characters from a-z, A-Z, 0-9, "_" and "-" (REST API 5.4).
 _FRIENDLY_ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{1,60}")
 # The REST API names no length; this only refuses an obviously wrong paste.
@@ -196,7 +214,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OpusGreenNetOptionsFlow:
-        """Return the options flow (write access to device settings)."""
+        """Return the options flow (write access, gateway rooms as areas)."""
         return OpusGreenNetOptionsFlow()
 
     @classmethod
@@ -693,17 +711,35 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class OpusGreenNetOptionsFlow(OptionsFlow):
-    """Allow or forbid writing device settings to the actuators.
+    """Set the write access, or take the gateway's rooms over as areas.
 
-    The step shows a warning; the checkbox is the confirmation. Ticking it
-    enables write access, clearing it disables it again. Nothing is sent to the
-    gateway or a device.
+    Nothing is written to the gateway or a device. The rooms are only suggested:
+    a device gets a new area only if the user selects it.
     """
+
+    def __init__(self) -> None:
+        """Start without an answered question about a room."""
+        self._room_answers: dict[str, RoomTarget | None] = {}
+        self._question: RoomQuestion | None = None
+        # The suggestions of the form, by device; only these can be selected.
+        self._changes: dict[str, RoomChange] = {}
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the confirmation to write device settings."""
+        """Offer the two dialogs."""
+        return self.async_show_menu(
+            step_id="init", menu_options=["write_access", "rooms"]
+        )
+
+    async def async_step_write_access(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the confirmation to write device settings.
+
+        The step shows a warning; the checkbox is the confirmation. Ticking it
+        enables write access, clearing it disables it again.
+        """
         if user_input is not None:
             allowed = user_input[CONF_ALLOW_SETTING_WRITES]
             async_update_write_access_issue(
@@ -713,7 +749,7 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
                 data={**self.config_entry.options, CONF_ALLOW_SETTING_WRITES: allowed}
             )
         return self.async_show_form(
-            step_id="init",
+            step_id="write_access",
             data_schema=vol.Schema(
                 {
                     vol.Required(
@@ -723,6 +759,177 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
                 }
             ),
         )
+
+    async def async_step_rooms(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Read the rooms from the gateway's device list."""
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+        stored = await coordinator.async_refresh_rooms()
+        if (
+            entry.state is not ConfigEntryState.LOADED
+            or entry.runtime_data.coordinator is not coordinator
+        ):
+            # Unloaded or reloaded while the gateway was answering.
+            return self.async_abort(reason="entry_not_loaded")
+        if stored is None:
+            return self.async_abort(reason="rooms_unavailable")
+        if not stored:
+            return self.async_abort(reason="no_rooms")
+        if not any(
+            device.room for device in async_room_devices(self.hass, entry, coordinator)
+        ):
+            return self.async_abort(reason="rooms_without_device")
+        return self._next_room_step()
+
+    def _next_room_step(self) -> ConfigFlowResult:
+        """Ask about the next unclear room, or show the suggestions."""
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        plan = async_plan_rooms(
+            self.hass,
+            async_room_devices(self.hass, entry, entry.runtime_data.coordinator),
+            self._room_answers,
+        )
+        self._question = plan.question
+        if plan.question is not None:
+            return self._show_room_question(plan.question)
+        self._changes = {change.device.registry_id: change for change in plan.changes}
+        unassigned = [c for c in plan.changes if c.device.area_id is None]
+        assigned = [c for c in plan.changes if c.device.area_id is not None]
+        fields: dict[vol.Marker, object] = {}
+        if unassigned:
+            fields[vol.Required(CONF_ALL_WITHOUT_AREA, default=False)] = bool
+            fields[vol.Optional(CONF_DEVICES_WITHOUT_AREA, default=[])] = (
+                _change_selector(
+                    (c.device.registry_id, f"{c.device.name} → {c.target.label}")
+                    for c in unassigned
+                )
+            )
+        if assigned:
+            fields[vol.Optional(CONF_DEVICES_WITH_AREA, default=[])] = _change_selector(
+                (
+                    c.device.registry_id,
+                    f"{c.device.name}: {area_name(self.hass, c.device.area_id)}"
+                    f" → {c.target.label}",
+                )
+                for c in assigned
+            )
+        return self.async_show_form(
+            step_id="room_devices",
+            data_schema=vol.Schema(fields),
+            description_placeholders={"devices": plan.rows},
+            last_step=True,
+        )
+
+    def _show_room_question(
+        self, question: RoomQuestion, errors: dict[str, str] | None = None
+    ) -> ConfigFlowResult:
+        """Ask which area is meant by a room that has no area of its name."""
+        options = [
+            SelectOptionDict(value=f"{_CANDIDATE}{index}", label=candidate.label)
+            for index, candidate in enumerate(question.candidates)
+        ]
+        # The frontend shows the translated text of these two.
+        options += [
+            SelectOptionDict(value=choice, label=choice)
+            for choice in (_ROOM_NEW_AREA, _ROOM_LEAVE_OUT)
+        ]
+        # The frontend ticks the first option of a required list that has no
+        # default. Without a preselection the field is optional instead, and an
+        # empty answer is asked about again.
+        field: vol.Marker = (
+            vol.Optional(CONF_ROOM_AREA)
+            if question.preselected is None
+            else vol.Required(
+                CONF_ROOM_AREA, default=f"{_CANDIDATE}{question.preselected}"
+            )
+        )
+        return self.async_show_form(
+            step_id="room",
+            data_schema=vol.Schema(
+                {
+                    field: SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            mode=SelectSelectorMode.LIST,
+                            translation_key="room_area",
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "room": escape_markdown(question.room),
+                "areas": question.areas_today,
+            },
+            errors=errors,
+            last_step=False,
+        )
+
+    async def async_step_room(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Take the answer for one room."""
+        question = self._question
+        if user_input is not None and question is not None:
+            if CONF_ROOM_AREA not in user_input:
+                return self._show_room_question(
+                    question, {CONF_ROOM_AREA: "room_area_required"}
+                )
+            choice = str(user_input[CONF_ROOM_AREA])
+            answer: RoomTarget | None = None
+            if choice == _ROOM_NEW_AREA:
+                answer = RoomTarget(None, question.room)
+            elif choice != _ROOM_LEAVE_OUT:
+                index = int(choice.removeprefix(_CANDIDATE))
+                answer = question.candidates[index]
+            self._room_answers[question.key] = answer
+        return self._next_room_step()
+
+    async def async_step_room_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the area of the selected devices and of no other one."""
+        if user_input is None:
+            return self._next_room_step()
+        selected = {
+            *user_input.get(CONF_DEVICES_WITHOUT_AREA, []),
+            *user_input.get(CONF_DEVICES_WITH_AREA, []),
+        }
+        every = user_input.get(CONF_ALL_WITHOUT_AREA, False)
+        changes = [
+            change
+            for registry_id, change in self._changes.items()
+            if registry_id in selected or (every and change.device.area_id is None)
+        ]
+        if not changes:
+            return self.async_abort(reason="rooms_unchanged")
+        result = async_apply_changes(self.hass, changes)
+        return self.async_abort(
+            reason="rooms_applied",
+            description_placeholders={
+                "assigned": str(result.assigned),
+                "created": str(result.created),
+                "skipped": str(result.skipped),
+            },
+        )
+
+
+def _change_selector(options: Iterable[tuple[str, str]]) -> SelectSelector:
+    """Return a list of checkboxes, one per suggested change."""
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(value=value, label=label) for value, label in options
+            ],
+            multiple=True,
+            mode=SelectSelectorMode.LIST,
+        )
+    )
 
 
 def _label_problem(label: str) -> bool:

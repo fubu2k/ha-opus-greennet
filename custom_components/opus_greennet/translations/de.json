@@ -123,7 +123,7 @@
       "abort": {
         "device_added": "Das Gateway hat das Gerät {friendly_id} angelegt. Es erscheint in Home Assistant, sobald das Gateway es meldet.",
         "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
-        "write_access_disabled": "Ein Gerät hinzuzufügen schreibt auf das Gateway. Aktiviere zuerst den Schreibzugriff unter Konfigurieren."
+        "write_access_disabled": "Ein Gerät hinzuzufügen schreibt auf das Gateway. Aktiviere zuerst den Schreibzugriff unter Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
       }
     },
     "find_actuator": {
@@ -202,6 +202,14 @@
   "options": {
     "step": {
       "init": {
+        "title": "Opus GreenNet",
+        "description": "Was möchtest du tun?",
+        "menu_options": {
+          "write_access": "Schreibzugriff auf Geräteeinstellungen",
+          "rooms": "Gateway-Räume als Bereiche"
+        }
+      },
+      "write_access": {
         "title": "Schreibzugriff auf Geräteeinstellungen",
         "description": "**Achtung: Diese Einstellungen werden direkt auf den Aktor geschrieben.**\n\nFehlerhafte Werte können:\n\n- Fehlfunktionen oder den Ausfall des Geräts verursachen\n- den Aktor oder angeschlossene Geräte beschädigen\n\nAktiviere den Schreibzugriff nur, wenn du die Auswirkungen der Änderungen kennst.",
         "data": {
@@ -210,7 +218,42 @@
         "data_description": {
           "allow_setting_writes": "Gilt für alle Geräte dieses Gateways. Das Lesen der Einstellungen bleibt davon unberührt."
         }
+      },
+      "room": {
+        "title": "Welcher Bereich ist dieser Raum?",
+        "description": "Im Gateway gibt es den Raum **{room}**. Kein Bereich heißt genau so. Welcher ist gemeint? Zur Wahl stehen die Bereiche, in denen seine Geräte schon sind, und Bereiche mit ähnlichem Namen. Vorausgewählt ist ein Bereich nur, wenn die meisten Geräte des Raums schon darin sind.\n\nGeräte dieses Raums je Bereich heute (– = ohne Bereich): {areas}\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
+        "data": {
+          "area": "Bereich für diesen Raum"
+        },
+        "data_description": {
+          "area": "Das legt nur den Vorschlag fest. Die Geräte wählst du im letzten Schritt aus."
+        }
+      },
+      "room_devices": {
+        "title": "Räume als Bereiche",
+        "description": "Nur die Geräte, die du auswählst, bekommen einen neuen Bereich. Am Gateway wird nichts geändert. Automationen, Dashboards und Sprachbefehle, die einen Bereich verwenden, schließen seine Geräte ein.\n\n| Gerät | Raum im Gateway | Bereich heute | Vorschlag |\n| --- | --- | --- | --- |\n{devices}\n\n✓ passt schon, + neuer Bereich, – keiner",
+        "data": {
+          "all_without_area": "Alle Geräte zuordnen, die noch keinen Bereich haben",
+          "devices_without_area": "Geräte ohne Bereich",
+          "devices_with_area": "Vorhandenen Bereich ersetzen"
+        },
+        "data_description": {
+          "all_without_area": "Übernimmt jeden Vorschlag der nächsten Liste. Geräte, die schon einen Bereich haben, bleiben unverändert.",
+          "devices_without_area": "Oder wähle einzelne Geräte aus.",
+          "devices_with_area": "Diese Geräte sind heute in einem anderen Bereich. Wähle nur die aus, die du verschieben möchtest."
+        }
       }
+    },
+    "error": {
+      "room_area_required": "Wähle einen Bereich, einen neuen Bereich oder lass den Raum aus."
+    },
+    "abort": {
+      "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es noch einmal, wenn die Integration läuft.",
+      "rooms_without_device": "Im Gateway sind Räume hinterlegt, aber nur bei Geräten, die Home Assistant nicht hat. Wenn du gerade ein Gerät hinzugefügt hast, versuche es gleich noch einmal.",
+      "no_rooms": "Im Gateway ist bei keinem Gerät ein Raum hinterlegt. Es gibt also nichts vorzuschlagen.",
+      "rooms_unavailable": "Die Räume ließen sich nicht vom Gateway lesen. Es wurde nichts geändert. Prüfe, ob es erreichbar ist, und versuche es später noch einmal.",
+      "rooms_unchanged": "Es wurde kein Gerät ausgewählt. Nichts wurde geändert.",
+      "rooms_applied": "Fertig. Zugeordnete Geräte: {assigned}. Neue Bereiche: {created}. Übersprungen, weil sich inzwischen etwas geändert hat: {skipped}."
     }
   },
   "entity": {
@@ -1083,13 +1126,13 @@
       "message": "Diese Heizzone meldet Heizen oder Kühlen, lässt sich aber nicht von Home Assistant umschalten."
     },
     "write_access_disabled": {
-      "message": "{device_id}: Nicht geschrieben. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren."
+      "message": "{device_id}: Nicht geschrieben. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
     },
     "learn_mode_not_supported": {
       "message": "Der Lernmodus ist erst ab Gateway-Firmware 1.21 verfügbar."
     },
     "learn_mode_write_access_disabled": {
-      "message": "Lernmodus nicht geändert. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren."
+      "message": "Lernmodus nicht geändert. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
     },
     "learn_mode_rejected": {
       "message": "Das Gateway hat den Lernmodus nicht geändert: {reason}"
@@ -1274,7 +1317,7 @@
     },
     "write_access_off": {
       "title": "Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert",
-      "description": "Eine Entität, die eine Geräteeinstellung von {name} ändert, ist aktiviert, der Schreibzugriff aber nicht. Änderungen werden abgelehnt, bis du den Schreibzugriff aktivierst: Öffne Einstellungen → Geräte & Dienste → Opus GreenNet, wähle Konfigurieren und bestätige den Warnhinweis.\n\nDer Schreibzugriff ermöglicht das direkte Schreiben der Gerätekonfiguration auf den Aktor. Fehlerhafte Einstellungen können zu Fehlfunktionen, Geräteausfällen oder Schäden an angeschlossenen Geräten führen. Der Hinweis verschwindet, wenn der Schreibzugriff aktiviert oder die Entität wieder deaktiviert wird."
+      "description": "Eine Entität, die eine Geräteeinstellung von {name} ändert, ist aktiviert, der Schreibzugriff aber nicht. Änderungen werden abgelehnt, bis du den Schreibzugriff aktivierst: Öffne Einstellungen → Geräte & Dienste → Opus GreenNet, wähle Konfigurieren und dann Schreibzugriff auf Geräteeinstellungen, und bestätige den Warnhinweis.\n\nDer Schreibzugriff ermöglicht das direkte Schreiben der Gerätekonfiguration auf den Aktor. Fehlerhafte Einstellungen können zu Fehlfunktionen, Geräteausfällen oder Schäden an angeschlossenen Geräten führen. Der Hinweis verschwindet, wenn der Schreibzugriff aktiviert oder die Entität wieder deaktiviert wird."
     },
     "device_deleted_on_gateway": {
       "title": "Gerät am Gateway gelöscht: {device_name}",
@@ -1303,7 +1346,7 @@
           "invalid_friendly_id": "Verwende 1 bis 60 Zeichen: Buchstaben a-z und A-Z, Ziffern, _ und -."
         },
         "abort": {
-          "write_access_disabled": "Aktiviere zuerst den Schreibzugriff unter Konfigurieren, um ein Gerät zu übernehmen.",
+          "write_access_disabled": "Aktiviere zuerst den Schreibzugriff unter Konfigurieren → Schreibzugriff auf Geräteeinstellungen, um ein Gerät zu übernehmen.",
           "no_longer_pending": "Das Gerät wartet nicht mehr auf die Übernahme. Es wurde nichts gesendet.",
           "adoption_failed": "Das Gerät wurde nicht übernommen: {error}",
           "adoption_outcome_unknown": "Das Gateway hat die Übernahme nicht bestätigt; sie kann trotzdem stattgefunden haben: {error}\n\nPrüfe die Geräteliste in der Weboberfläche des Gateways, bevor du erneut absendest. Wurde das Gerät übernommen, verschwindet der Hinweis mit der nächsten Geräteliste.",
@@ -1382,6 +1425,12 @@
         "direct": "Direkt",
         "first_up": "Zuerst nach oben (obere Endlage)",
         "first_down": "Zuerst nach unten (untere Endlage)"
+      }
+    },
+    "room_area": {
+      "options": {
+        "new_area": "Neuen Bereich mit dem Namen des Raums anlegen",
+        "leave_out": "Diesen Raum auslassen"
       }
     }
   }

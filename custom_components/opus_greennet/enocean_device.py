@@ -333,6 +333,9 @@ class EnOceanDevice:
     hardware_revision: str = ""
     first_seen: str = ""
     last_seen: str = ""
+    # Room the gateway stores for the device (free text); None until a list
+    # named one, empty when the gateway says there is none.
+    location: str | None = None
     # Remote management state of the device as an option key of REMAN_STATES;
     # None while the gateway lists none or a value that is not known.
     reman_state: str | None = None
@@ -391,6 +394,7 @@ class EnOceanDevice:
         "hardware_revision",
         "first_seen",
         "last_seen",
+        "location",
         "reman_state",
         "dbm",
         "read_only",
@@ -420,6 +424,8 @@ class EnOceanDevice:
         self.product_id = listed.product_id or self.product_id
         self.software_revision = listed.software_revision or self.software_revision
         self.hardware_revision = listed.hardware_revision or self.hardware_revision
+        if listed.location is not None:
+            self.location = listed.location
         self.first_seen = listed.first_seen
         self.read_only = listed.read_only
         if listed.last_seen and not keep_signal:
@@ -1535,5 +1541,6 @@ class EnOceanDevice:
             hardware_revision=text("hardwareRevision"),
             first_seen=text("firstSeen"),
             last_seen=text("lastSeen"),
+            location=string_key(device, "location"),
             dbm=dbm,
         )
