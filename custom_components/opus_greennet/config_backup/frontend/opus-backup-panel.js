@@ -68,6 +68,34 @@ const GERMAN = {
     "Was das Gateway über jedes Gerät weiß. Brauchst du, wenn ein Gerät dort gelöscht wurde. Zurück kommen Name, Einstellungen und Taster. Raum, Heizkalender und Repeater stellst du von Hand ein.",
   "It is there as long as a gateway is set up. If you deleted the gateway, add it again. Your backups are kept.":
     "Sie ist da, solange ein Gateway eingerichtet ist. Hast du das Gateway gelöscht, füge es wieder hinzu. Deine Sicherungen bleiben erhalten.",
+  "The backup is encrypted. You only need your password to open it.":
+    "Die Sicherung wird verschlüsselt. Dein Passwort brauchst du erst zum Öffnen.",
+  "Current password": "Aktuelles Passwort",
+  "I have written the password down": "Ich habe mir das Passwort notiert",
+  "Change password": "Passwort ändern",
+  "Set password": "Passwort festlegen",
+  "Enter the current password.": "Gib das aktuelle Passwort ein.",
+  "Write the password down first.": "Notier dir zuerst das Passwort.",
+  "The password is set.": "Das Passwort ist festgelegt.",
+  "The password is changed.": "Das Passwort ist geändert.",
+  "Backups with the new password: {number}.": "Sicherungen mit dem neuen Passwort: {number}.",
+  "Backups that keep another password: {number}.": "Sicherungen, die ein anderes Passwort behalten: {number}.",
+  "Set a password": "Passwort festlegen",
+  "Start over with a new password": "Mit neuem Passwort neu anfangen",
+  "You set this password once. After that backups run without it. You need it to open a backup or to write one back.":
+    "Dieses Passwort legst du einmal fest. Danach laufen Sicherungen ohne Passwort. Du brauchst es, um eine Sicherung zu öffnen oder zurückzuspielen.",
+  "The backups stored here get the new password. Files you downloaded keep the old one.":
+    "Die hier gespeicherten Sicherungen bekommen das neue Passwort. Heruntergeladene Dateien behalten das alte.",
+  "The backups made so far keep the old password. Without it they cannot be opened again.":
+    "Die bisherigen Sicherungen behalten das alte Passwort. Ohne es lassen sie sich nicht mehr öffnen.",
+  "Without this password no backup can be opened again. Nobody can reset it, and it is not stored anywhere. Write it down or keep it in a password manager.":
+    "Ohne dieses Passwort lässt sich keine Sicherung mehr öffnen. Niemand kann es zurücksetzen, und es wird nirgends gespeichert. Schreib es auf oder leg es in einen Passwortmanager.",
+  "Forgot the password?": "Passwort vergessen?",
+  "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.": "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues Passwort fest. Frühere Sicherungen behalten das alte.",
+  "Set a new password": "Neues Passwort festlegen",
+  "Genuine: signed by your Home Assistant and unchanged.": "Echt: von deinem Home Assistant unterschrieben und unverändert.",
+  "This backup has a password of its own: the one you typed when you made it.":
+    "Diese Sicherung hat ein eigenes Passwort: das, das du beim Sichern eingegeben hast.",
   "Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.":
     "Ohne HTTPS geht das Passwort unverschlüsselt durch dein Netz. Nimm eins, das du sonst nirgends nutzt.",
   "Stored in: {folder}": "Speicherort: {folder}",
@@ -172,6 +200,10 @@ const GERMAN = {
   "Back up now": "Jetzt sichern",
   "Name, room, settings, button links and keys of every device.":
     "Name, Raum, Einstellungen, Taster-Verknüpfungen und Schlüssel jedes Geräts.",
+  "Encrypted. You only need your password to open a backup. Nothing is changed on the gateway.":
+    "Verschlüsselt. Dein Passwort brauchst du erst zum Öffnen. Am Gateway wird nichts geändert.",
+  "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.":
+    "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
   "Upload": "Hochladen",
   "Uploaded {when}": "Hochgeladen {when}",
@@ -282,14 +314,10 @@ const GERMAN = {
   "unknown": "unbekannt",
   "Today, {time}": "Heute, {time}",
   "Yesterday, {time}": "Gestern, {time}",
-  "The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.":
-    "Die Sicherung wird verschlüsselt. Heb das Passwort gut auf, ohne es lässt sie sich nicht mehr öffnen.",
   "Turn on write access first: Settings > Devices & services > {title} > Configure.":
     "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > {title} > Konfigurieren.",
   "This only works with the same device, not with a replacement.":
     "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.",
-  "Encrypted with your password. Nothing is changed on the gateway.":
-    "Mit deinem Passwort verschlüsselt. Am Gateway wird nichts geändert.",
 };
 
 const STYLE = `
@@ -609,7 +637,9 @@ class OpusBackupPanel extends HTMLElement {
     this._message = null;
     if (this._info) this._loadContents();
     this._render();
-    if (next?.id === id) this._request("_opening", id, next.password);
+    // With the key pair the state before writing opens with the one password, which
+    // an older backup may not have: then the page just asks for it.
+    if (next?.id === id) this._request("_opening", id, next.password, true);
     window.scrollTo(0, 0);
   }
 
@@ -823,9 +853,64 @@ class OpusBackupPanel extends HTMLElement {
     ], this._button(t("Close"), () => this._dialog.close(), { primary: true }));
   }
 
-  _gatewayDialog() {
+  /**
+   * Set the password once ("set"), change it ("change") or start over after
+   * it was forgotten ("reset"). Nothing typed here is kept after the dialog.
+   */
+  _passwordDialog(mode, then) {
+    const current = mode === "change" && this._passwordField(t("Current password"), "current-password");
     const first = this._passwordField(t("New password"), "new-password");
     const second = this._passwordField(t("Repeat password"), "new-password");
+    const kept = mode !== "change" && this._switch(t("I have written the password down"), null, false);
+    const error = el("div", { className: "note bad", role: "alert", hidden: true }, icon(ICONS.bad), el("div"));
+    const complain = (text) => { error.lastChild.textContent = text; error.hidden = false; };
+    const save = this._button(t(mode === "change" ? "Change password" : "Set password"), async () => {
+      const password = first.value;
+      if (current && !current.value) return complain(t("Enter the current password."));
+      if (password.length < this._info.min_password_length) {
+        return complain(t("At least {number} characters, please.", { number: this._info.min_password_length }));
+      }
+      if (password !== second.value) return complain(t("The passwords do not match."));
+      if (kept && !kept.querySelector("input").checked) return complain(t("Write the password down first."));
+      save.disabled = true;
+      try {
+        const result = current
+          ? await this._ws("key_change", { current_password: current.value, new_password: password })
+          : await this._ws("key_set", { password, replace: mode === "reset" });
+        const text = !result ? t("The password is set.")
+          : [t("The password is changed."),
+            result.changed && t("Backups with the new password: {number}.", { number: result.changed }),
+            result.kept && t("Backups that keep another password: {number}.", { number: result.kept }),
+          ].filter(Boolean).join(" ");
+        // It may have been closed meanwhile, or show something else.
+        if (save.isConnected) this._dialog.close();
+        await this._refresh();
+        this._message = { tone: "good", text };
+        if (then && this._info.key) then();
+        else this._render();
+      } catch (err) {
+        if (!save.isConnected) return this._fail(err);
+        save.disabled = false;
+        complain(err.message || t("Unknown error"));
+      }
+      return undefined;
+    }, { primary: mode !== "reset", danger: mode === "reset" });
+    const title = { set: t("Set a password"), change: t("Change password"), reset: t("Start over with a new password") }[mode];
+    this._show(title, [
+      mode === "set" && el("p", {}, t("You set this password once. After that backups run without it. You need it to open a backup or to write one back.")),
+      mode === "change" && el("p", {}, t("The backups stored here get the new password. Files you downloaded keep the old one.")),
+      mode === "reset" && this._note("bad", t("The backups made so far keep the old password. Without it they cannot be opened again.")),
+      current, first, second,
+      mode !== "change" && this._note("warn", t("Without this password no backup can be opened again. Nobody can reset it, and it is not stored anywhere. Write it down or keep it in a password manager.")),
+      !window.isSecureContext && this._note("warn", t("Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.")),
+      kept, error,
+      mode === "change" && this._button(t("Forgot the password?"), () => this._passwordDialog("reset"), { plain: true }),
+    ], this._button(t("Cancel"), () => this._dialog.close(), { plain: true }), save);
+    (current || first).focus();
+  }
+
+  _gatewayDialog() {
+    if (!this._info.key) return this._passwordDialog("set", () => this._gatewayDialog());
     const radio = this._switch(t("Thorough backup"),
       t("Queries actuators and heating zones by radio, including repeaters and heating calendars. Takes a few minutes."), false);
     const gateways = this._loaded;
@@ -833,15 +918,10 @@ class OpusBackupPanel extends HTMLElement {
     const error = el("div", { className: "note bad", role: "alert", hidden: true }, icon(ICONS.bad), el("div"));
     const complain = (text) => { error.lastChild.textContent = text; error.hidden = false; };
     const save = this._button(t("Back up"), async () => {
-      const password = first.value;
-      if (password.length < this._info.min_password_length) {
-        return complain(t("At least {number} characters, please.", { number: this._info.min_password_length }));
-      }
-      if (password !== second.value) return complain(t("The passwords do not match."));
       save.disabled = true;
       try {
         await this._ws("gateway_create", { entry_id: target ? target.value : gateways[0].entry_id,
-          password, radio: radio.querySelector("input").checked });
+          radio: radio.querySelector("input").checked });
         this._message = null;
         // It may have been closed meanwhile, or show something else.
         if (save.isConnected) this._dialog.close();
@@ -856,12 +936,10 @@ class OpusBackupPanel extends HTMLElement {
       target,
       !target && this._info.gateways.length > 1
         && el("p", {}, t("Only {gateway} is loaded in Home Assistant and will be backed up.", { gateway: gateways[0].title })),
-      el("p", { className: "muted" }, t("The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.")),
-      first, second,
-      !window.isSecureContext && this._note("warn", t("Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.")),
+      el("p", { className: "muted" }, t("The backup is encrypted. You only need your password to open it.")),
       radio, error,
     ], this._button(t("Cancel"), () => this._dialog.close(), { plain: true }), save);
-    first.focus();
+    return undefined;
   }
 
   // -- actions --------------------------------------------------------------
@@ -899,7 +977,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   /** Open or compare; leaving the backup or asking again drops the answer. */
-  _request(kind, id, password) {
+  _request(kind, id, password, quiet = false) {
     const request = {};
     const current = () => this[kind] === request;
     this[kind] = request;
@@ -908,7 +986,7 @@ class OpusBackupPanel extends HTMLElement {
       try {
         await this._load(id, password, current);
       } catch (err) {
-        if (current()) throw err;
+        if (current() && !quiet) throw err;
       } finally {
         if (current()) {
           this[kind] = null;
@@ -1222,9 +1300,17 @@ class OpusBackupPanel extends HTMLElement {
       el("div", { className: "head" }, badge("mdi:router-wireless"),
         el("div", { className: "tight" }, el("h2", {}, "Gateway"), this._last(last))),
       el("p", {}, t("Name, room, settings, button links and keys of every device.")),
-      el("p", { className: "muted" }, t("Encrypted with your password. Nothing is changed on the gateway.")),
-      el("div", { className: "push" }, this._button(t("Back up gateway"), () => this._gatewayDialog(),
-        { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
+      el("p", { className: "muted" }, t(this._info.key
+        ? "Encrypted. You only need your password to open a backup. Nothing is changed on the gateway."
+        : "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.")),
+      this._info.key?.unreadable && this._note("warn", t("The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.")),
+      el("div", { className: "push row" },
+        this._info.key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"),
+          { plain: true, disabled: this._busy })
+        : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
+          { plain: true, disabled: this._busy }),
+        this._button(t("Back up gateway"), () => this._gatewayDialog(),
+          { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
   }
 
   _list() {
@@ -1526,7 +1612,9 @@ class OpusBackupPanel extends HTMLElement {
     if (!this._opened) {
       return [el("section", { className: "card stack" }, el("h2", {}, t("Open backup")),
         undo && el("p", {}, t("The page made this backup right before it wrote to the gateway. It holds only the devices that were written to.")),
-        undo && el("p", { className: "muted" }, t("The password is that of the backup you wrote back.")),
+        this._backup?.encryption === "password" && el("p", { className: "muted" }, t(undo
+          ? "The password is that of the backup you wrote back."
+          : "This backup has a password of its own: the one you typed when you made it.")),
         el("div", { className: "row" }, el("div", { className: "field" }, this._openField),
           this._button(t(this._opening ? "Opening …" : "Open"), () => this._open(), { primary: true, disabled: this._opening, name: "mdi:lock-open-variant" })))];
     }
@@ -1541,6 +1629,7 @@ class OpusBackupPanel extends HTMLElement {
     return [
       this._openDevices(missing),
       el("section", { className: "card stack" }, el("h2", {}, title), steps,
+        this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         el("p", {}, t("Name, settings and links are set back, but only what the page wrote. Links it added are removed again. The check first shows you what would change and what you have to do yourself.")),
         el("ul", { style: "padding-left: 20px" }, ...devices.map((device) => el("li", {}, placed(device)))),
         ...missing.map((device) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name: placed(device) }))),
@@ -1581,6 +1670,7 @@ class OpusBackupPanel extends HTMLElement {
       this._openDevices(missing),
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         el("p", {}, t("Select the devices to bring back, then press “Check”. That only compares, nothing is written yet.")),
+        this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),
         !this._target && !this._comparing && this._note("warn",
           el("p", {}, t("No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.")),
           this._loaded.length > 0 && el("p", {}, t("To compare with another gateway and write back to it, choose it below."))),

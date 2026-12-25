@@ -7,6 +7,19 @@ GERMAN: dict[str, str] = {
     "The file is too large.": "Die Datei ist zu groß.",
     "The password needs at least {min_password_length} characters.": "Das Passwort braucht mindestens {min_password_length} Zeichen.",
     "This is not an encrypted gateway backup.": "Das ist keine verschlüsselte Gateway-Sicherung.",
+    "Wrong password, or the backup is damaged or not genuine.": "Falsches Passwort, oder die Sicherung ist beschädigt oder nicht echt.",
+    "Set a password for your gateway backups first.": "Leg zuerst ein Passwort für deine Gateway-Sicherungen fest.",
+    "A password is already set. Change it instead.": "Es ist schon ein Passwort festgelegt. Ändere es stattdessen.",
+    "The current password is wrong.": "Das aktuelle Passwort ist falsch.",
+    (
+        "The key for gateway backups cannot be read. Set a new password. "
+        "Backups made before keep the old one."
+    ): (
+        "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues "
+        "Passwort fest. Frühere Sicherungen behalten das alte."
+    ),
+    "Please check again first.": "Bitte prüf zuerst noch einmal.",
+    "The password could not be stored completely. Nothing is lost: try again with the same passwords.": "Das Passwort ließ sich nicht vollständig speichern. Verloren ist nichts: Versuch es mit denselben Passwörtern noch einmal.",
     "The file is not valid JSON.": "Die Datei ist kein gültiges JSON.",
     "The file is not an OPUS backup.": "Die Datei ist keine OPUS-Sicherung.",
     "The backup comes from a newer version.": "Die Sicherung stammt von einer neueren Version.",
@@ -635,7 +648,6 @@ GERMAN: dict[str, str] = {
     "{entity_id} is not created: there is another helper named '{name}' with other values, please check.": "{entity_id} wird nicht angelegt: Es gibt einen anderen Helfer namens '{name}' mit anderen Werten, bitte prüfen.",
     "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
     "{label}: set {names}": "{label}: {names} setzen",
-    "Wrong password, or the file is damaged.": "Falsches Passwort, oder die Datei ist beschädigt.",
     (
         "Write access to devices is off. Turn it on under Settings > Devices & "
         "services > Opus GreenNet Bridge > Configure."
