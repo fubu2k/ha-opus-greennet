@@ -100,7 +100,7 @@ Trying things out should not be scary. Before the page writes anything, it saves
 
 A sheet of paper for the fuse box. It lists every actuator by room and says step by step what to do after a total failure, so your family or an electrician can cope when nothing else works. It also names the article number of your OPUS actuators, so you know what to reorder, and says when a model is no longer made. There is a CSV list as well, and neither holds keys or passwords.
 
-*Tested:* sheet and list made from a backup of my real gateway. Article numbers: simulated gateway so far. Printing in Firefox, Safari and the app not tried.
+*Tested:* sheet and list made from a backup of my real gateway. The sheet with the article numbers is checked there as well; the article numbers in the list: simulated gateway so far. Printing in Firefox, Safari and the app not tried.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/47c5c9b1fd967a9696331d6076898908ba099506/gui/30-emergency-sheet.png" alt="Emergency sheet" width="520">
 
