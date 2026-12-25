@@ -42,6 +42,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
+- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
+  two seconds and restores its previous state, after a confirmation that names it.
+  See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices

@@ -319,6 +319,8 @@ Details, with the source of each statement, are in
   the next request. A 409 asks you to complete setup in the gateway WebUI.
   A 429 delays login across setup retries for the same host and port. A 503
   signals that the gateway is starting. Failed commands are never replayed.
+  The one exception is restoring an actuator after a
+  [search](devices.md#finding-an-actuator).
   The integration tries to log out after validation, on entry unload and at
   shutdown.
 - **Roles.** The REST description guarantees all calls only for `admin`. The

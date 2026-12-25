@@ -14,6 +14,7 @@ profiles see [Supported devices](../README.md#supported-devices).
 - [Sensor values](#sensor-values)
 - [Newly found devices](#newly-found-devices)
 - [Removing or replacing a device](#removing-or-replacing-a-device)
+- [Finding an actuator](#finding-an-actuator)
 - [Actions](#actions)
 
 ## Settings entities by device type
@@ -896,6 +897,56 @@ way; remove the integration entry instead.
 - When replacing a device, first remove the old one in the OPUS app, then
   delete it in Home Assistant. Automations that reference the old entities are
   not migrated.
+
+## Finding an actuator
+
+*Settings → Devices & services → Opus GreenNet Bridge → Find actuator* shows which
+actuator belongs to a name: it is switched over for about two seconds and then
+back. Only administrators can open the dialog, and it asks before every
+switching and names the actuator, because a connected device may not tolerate
+being switched off or on briefly. **Tested on hardware** (firmware 1.21.30) with a
+one-channel switch, one output of a two-channel switch and a dimmer, also with
+the dialog closed, the connection cut and Home Assistant stopped while the
+actuator was switched over.
+
+- **What can be chosen.** Switches, sockets and dimmers with a D2-01 profile,
+  each channel on its own. Not offered are blinds, heating (including the pilot
+  wire controller D2-01-0C), the gateway profiles A5-38-08 and A5-38-09, and
+  locked actuators: local control reported as off, or listed as read-only by
+  the gateway.
+- **Excluding actuators.** *Exclude actuators* in the same dialog keeps single
+  outputs out of the search; this changes nothing else. Do this before the first
+  search for everything that must not be switched even for a moment. Example: an
+  actuator with an alarm siren is an ordinary switch for the integration, so it is
+  listed like any other, and a search would sound the siren. A freezer, a server
+  or a machine are further examples.
+- **The state before.** The actuator is asked for its state first. If it does
+  not answer within a few seconds, nothing is switched, even if Home Assistant
+  shows a state: that state could be outdated. Nothing is switched either if
+  somebody uses the actuator before the command goes out.
+- **Restoring.** A switch gets its on or off state back, a dimmer its
+  brightness (a dimmer that is on is switched off for the search, one that is
+  off to 100 %). Restoring goes on if the dialog is closed, the integration is
+  reloaded or Home Assistant is stopped. Unlike other commands it is repeated,
+  up to three times within about a minute, until the actuator confirms the state. If it
+  does not, a notice under *Settings → System → Repairs* names the actuator and
+  the state it had.
+  Until you dismiss it, this actuator cannot be searched again. While the
+  gateway is not reachable, no attempt is used up: the search waits up to five
+  minutes for it. After such a wait a dimmer that was on is asked first; if
+  somebody set another brightness meanwhile, it is left like that. Settings
+  reads and writes wait until the search is over and status queries during its
+  first seconds, so they do not delay the way back.
+- **Limits.** A power failure or crash of Home Assistant within these two seconds
+  leaves the actuator switched over. A command from elsewhere within these
+  seconds is overwritten by the restored state. If restoring has to be repeated,
+  a later command from Home Assistant for another state ends it; one from a wall
+  button or another system cannot be told apart from a lost telegram and is
+  overwritten. A switch with a timer starts its time again when it is switched
+  back on.
+- **Radio.** One search at a time per gateway, and a pause of five seconds after
+  each. A search normally sends three telegrams: status query, over, back.
+- **Automations** see the switching like any other and can react to it.
 
 ## Actions
 

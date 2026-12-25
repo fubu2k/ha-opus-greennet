@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import MappingProxyType
 from typing import Final
 
@@ -34,6 +35,18 @@ def log_text(value: object) -> str:
     return "".join(char if char.isprintable() else " " for char in str(value))
 
 
+_MARKDOWN: Final = re.compile(r"([!-/:-@\[-`{-~])")
+
+
+def markdown_text(value: object) -> str:
+    """Return gateway text for a dialog description, which is Markdown.
+
+    A name cannot add a link, a picture or formatting there. Titles and field
+    labels are plain text and take the name as it is.
+    """
+    return _MARKDOWN.sub(r"\\\1", log_text(value))
+
+
 DEFAULT_PORT: Final = 8080
 DEFAULT_USERNAME: Final = "admin"
 
@@ -57,6 +70,8 @@ ISSUE_NEW_DEVICE: Final = "new_device"
 # Keys of a repair issue's data.
 ISSUE_DATA_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ISSUE_DATA_DEVICE_ID: Final = "device_id"
+# Outputs that "Find actuator" never switches: "<device ID>_<channel>".
+CONF_FIND_EXCLUDED: Final = "find_actuator_excluded"
 CONF_CERTIFICATE_FINGERPRINT: Final = "certificate_fingerprint"
 WEBUI_2026_PORT: Final = 443
 

@@ -125,6 +125,78 @@
         "entry_not_loaded": "The gateway is not connected. Try again once it is.",
         "write_access_disabled": "Adding a device writes to the gateway. Enable write access first under Configure."
       }
+    },
+    "find_actuator": {
+      "initiate_flow": {
+        "user": "Find actuator"
+      },
+      "entry_type": "Actuator search",
+      "step": {
+        "user": {
+          "title": "Find actuator",
+          "description": "Home Assistant switches one actuator over for about two seconds and then restores its previous state, so you can see or hear which one it is.",
+          "menu_options": {
+            "select": "Find an actuator",
+            "exclude": "Exclude actuators"
+          }
+        },
+        "select": {
+          "title": "Choose the actuator",
+          "description": "Switches, sockets and dimmers are listed. Excluded actuators and actuators with locked operation are missing here. Nothing is switched yet.",
+          "data": {
+            "actuator": "Actuator"
+          },
+          "data_description": {
+            "actuator": "The room is shown in parentheses."
+          }
+        },
+        "confirm": {
+          "title": "Switch {name}?",
+          "description": "**{name_markdown}** is switched over for about two seconds and then back.\n\n- Check first what is connected. An alarm siren would sound. A freezer, a server or a machine may not tolerate being switched off or on briefly.\n- Automations can react to the switching.\n- If the actuator does not report its current state, nothing is switched."
+        },
+        "done": {
+          "title": "Actuator switched",
+          "description": "{name_markdown} was switched over briefly and has confirmed its previous state.",
+          "menu_options": {
+            "confirm": "Switch it again",
+            "select": "Choose another actuator",
+            "finish": "Finish"
+          }
+        },
+        "exclude": {
+          "title": "Exclude actuators",
+          "description": "Excluded actuators are never switched by the search. Exclude every actuator that must not be switched even for a moment, for example one with an alarm siren, a freezer or a server. Everything else keeps working as before.",
+          "data": {
+            "excluded": "Excluded actuators"
+          },
+          "data_description": {
+            "excluded": "Tick every actuator the search must never switch."
+          }
+        }
+      },
+      "error": {
+        "find_unsupported": "This actuator is no longer available for the search. Nothing was switched.",
+        "find_locked": "The actuator is locked. Nothing was switched.",
+        "find_excluded": "The actuator is excluded from the search. Nothing was switched.",
+        "find_busy": "A search is still running or has only just ended. Wait a few seconds. Nothing was switched.",
+        "find_unavailable": "The gateway is not reachable. Nothing was switched.",
+        "find_state_unknown": "The actuator did not report its current state. Nothing was switched, because the state to restore would be unknown.",
+        "find_state_changed": "Somebody or something used the actuator just now. Nothing was switched. Try again.",
+        "find_not_sent": "The radio is busy with another request. Nothing was switched. Try again in a moment.",
+        "find_refused": "The gateway refused the command. Nothing was switched.",
+        "find_unconfirmed": "The actuator did not confirm the switching, so it may not have reacted. Its previous state is confirmed.",
+        "find_superseded": "Home Assistant sent this actuator another command while the search was restoring its previous state. That command counts, so the previous state was not restored any further.",
+        "find_changed": "The gateway was not reachable for a while. Meanwhile somebody set the actuator to another brightness. It was left like that; the previous state was not restored.",
+        "find_notice_open": "A notice under Repairs is still open for this actuator, because an earlier search could not confirm its previous state. Check the actuator and dismiss the notice first. Nothing was switched."
+      },
+      "abort": {
+        "entry_not_loaded": "The gateway is not connected. Try again once it is.",
+        "no_actuators": "There is no actuator to search for. Only switches, sockets and dimmers that are neither excluded nor locked can be searched.",
+        "find_running": "{name_markdown} has not confirmed its previous state yet. Home Assistant keeps trying for a moment. If it does not succeed, a notice appears under Repairs.",
+        "find_not_restored": "{name_markdown} did not confirm its previous state. Check the actuator; the notice under Repairs names the state it had.",
+        "exclusions_saved": "The excluded actuators were saved.",
+        "finished": "The search is finished."
+      }
     }
   },
   "options": {
@@ -1267,6 +1339,39 @@
         },
         "error": {
           "confirmation_required": "Confirm deletion or close the dialog to keep the devices."
+        }
+      }
+    },
+    "actuator_not_restored_on": {
+      "title": "Check {name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} may still be switched over",
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_off": {
+      "title": "Check {name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} may still be switched over",
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **off**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_dimmed": {
+      "title": "Check {name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} may still be switched over",
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on at {level} %**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+          }
         }
       }
     }

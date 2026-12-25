@@ -18,6 +18,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import (
     Event,
+    HassJob,
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
@@ -81,6 +82,7 @@ from .entity import (
     async_set_legacy_port_sunset_issue,
     async_set_non_local_address_issue,
 )
+from .find_actuator import ActuatorFinder
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
 from .travel_time import async_store_travel_times, local_travel_times
@@ -170,6 +172,7 @@ class OpusGreenNetRuntimeData:
 
     coordinator: OpusGreenNetCoordinator
     gateway_device_id: str
+    finder: ActuatorFinder
 
 
 type OpusGreenNetConfigEntry = ConfigEntry[OpusGreenNetRuntimeData]
@@ -458,9 +461,18 @@ async def async_setup_entry(
             serial_number=serial if isinstance(serial, str) and serial else None,
             sw_version=version if isinstance(version, str) else None,
         )
+        finder = ActuatorFinder(hass, entry, coordinator)
         entry.runtime_data = OpusGreenNetRuntimeData(
             coordinator=coordinator,
             gateway_device_id=gateway_device.id,
+            finder=finder,
+        )
+        # Runs before Home Assistant cancels background tasks and before the
+        # logout of a WebUI 2026 gateway: a running search switches back first.
+        entry.async_on_unload(
+            hass.async_add_shutdown_job(
+                HassJob(finder.async_shutdown, "OPUS find actuator shutdown")
+            )
         )
         _remove_daily_read_entities(hass, eag_id)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -527,6 +539,8 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> bool:
     """Unload a config entry."""
+    # A running search switches the actuator back while the gateway is connected.
+    await entry.runtime_data.finder.async_shutdown()
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
 

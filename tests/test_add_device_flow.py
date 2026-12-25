@@ -77,13 +77,16 @@ async def test_only_a_webui_2026_gateway_offers_the_step(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
     entry = await setup_bridge(hass, gateway)
-    assert OpusGreenNetConfigFlow.async_get_supported_subentry_types(entry) == {}
+    assert OpusGreenNetConfigFlow.async_get_supported_subentry_types(entry).keys() == {
+        "find_actuator"
+    }
 
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, CONF_GENERATION: GENERATION_WEBUI_2026}
     )
     assert set(OpusGreenNetConfigFlow.async_get_supported_subentry_types(entry)) == {
-        "device"
+        "device",
+        "find_actuator",
     }
 
 

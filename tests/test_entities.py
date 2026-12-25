@@ -116,6 +116,7 @@ def _entry(coordinator: MagicMock) -> SimpleNamespace:
     return SimpleNamespace(
         data={"eag_id": EAG_ID},
         runtime_data=OpusGreenNetRuntimeData(
+            finder=MagicMock(),
             coordinator=coordinator,
             gateway_device_id=GATEWAY_DEVICE_ID,
         ),
