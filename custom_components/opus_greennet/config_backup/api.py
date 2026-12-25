@@ -205,6 +205,9 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     async def gateway_restore(_: Any, msg: dict[str, Any]) -> Any:
         return manager.async_gateway_restore(msg["check_id"])
 
+    async def open_forget(_: Any, msg: dict[str, Any]) -> Any:
+        await manager.async_open_forget(msg["backup_id"], msg["devices"])
+
     async def copy_devices(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_copy_devices(msg["entry_id"])
 
@@ -319,6 +322,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         restore,
     )
     command("delete", backup_id, delete)
+    command("open_forget", {**backup_id, vol.Required("devices"): [str]}, open_forget)
     command(
         "gateway_create",
         {

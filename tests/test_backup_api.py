@@ -127,6 +127,8 @@ async def test_the_page_saves_compares_restores_and_deletes(
         job = await _finish(manager)
         assert (job["kind"], job["state"]) == ("restore", "done"), job
 
+        forget = {"backup_id": backup_id, "devices": ["0511A001"]}
+        assert (await call("open_forget", **forget))["success"]
         assert (await call("delete", backup_id=backup_id))["success"]
         error = (await call("show", backup_id=backup_id))["error"]
         assert error == {
@@ -315,6 +317,7 @@ async def test_only_administrators_reach_the_backups(
             ("compare", {"backup_id": backup_id}),
             ("restore", {"backup_id": backup_id, "apply": True}),
             ("delete", {"backup_id": backup_id}),
+            ("open_forget", {"backup_id": backup_id, "devices": []}),
             ("gateway_create", {"entry_id": "x", "password": PASSWORD}),
             ("gateway_show", {"backup_id": backup_id, "password": PASSWORD}),
             (

@@ -165,6 +165,7 @@ type GatewayCheck = tuple[
     list[str],  # chosen devices that are missing on the gateway
     str,  # language of the texts in the plans
     str,  # the backup
+    str | None,  # the backup whose writing is taken back as a whole
     Callable[[str], str],  # hides the IDs of the gateways
     # Encrypts the state before writing with the password of the backup, as
     # long as no password for gateway backups is set: then its keys are used.
@@ -1406,6 +1407,9 @@ class BackupManager:
                 home = self._home_plan(entry_id, new, old, back=True)
                 replacement = Replacement(home, {}, undo=True)
                 _say_home(lambda line: say(mask(line)), home)
+            # Some of the devices only: the others are still to be brought back.
+            whole = saved.keys() <= {key.upper() for key in devices}
+            undone = undo.is_undo(backup, backup_id) and whole
             assert self.job is not None
             self._async_hold(
                 self.job["id"],
@@ -1415,6 +1419,7 @@ class BackupManager:
                 missing,
                 LANGUAGE.get(),
                 backup_id,
+                undo.restored(backup) if undone else None,
                 mask,
                 seal,
                 replacement,
@@ -1432,6 +1437,14 @@ class BackupManager:
 
         return self._start("gateway_check", work, backup_id)
 
+    async def async_open_forget(self, backup_id: str, devices: list[str]) -> None:
+        """Stop reminding of what is open for these devices; nothing is written."""
+        if self.running:
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
+        await self.open_parts.async_forget(backup_id, devices)
+
     @callback
     def async_gateway_restore(self, check_id: str) -> str:
         """Write what the check with this ID showed, and read it back.
@@ -1447,8 +1460,8 @@ class BackupManager:
             or monotonic() - check[2] > CHECK_SECONDS
         ):
             raise JobError(tr("Please check first, then write back."))
-        _, entry_id, _, planned, missing, language, backup_id = check[:7]
-        mask, seal, replacement, copies = check[7:]
+        _, entry_id, _, planned, missing, language, backup_id, undone = check[:8]
+        mask, seal, replacement, copies = check[8:]
         home = replacement.home if replacement else None
         coordinator = self._coordinator(entry_id)
         entry = self.hass.config_entries.async_get_entry(entry_id)
@@ -1473,6 +1486,8 @@ class BackupManager:
             seal_state = await self._async_seal(seal) if changed or moving else bytes
             if changed or moving:
                 before = undo.document(coordinator, changed, backup_id)
+                if copies is None and (replacement is None or replacement.undo):
+                    before[undo.KEY][undo.RESTORED] = backup_id
                 if home is not None and moving:
                     before[undo.KEY][undo.HOME] = {"old": home.old, "new": home.new}
                 mark = firmware_mark(gateway_engine.firmware(before))
@@ -1490,6 +1505,19 @@ class BackupManager:
                     ]
                     await self.open_copies.async_add(
                         entry_id, {k: copies[k] for k in copies if k in waiting}
+                    )
+                elif replacement is None or replacement.undo:
+                    # For the same reason.
+                    await self.open_parts.async_add(
+                        backup_id,
+                        entry_id,
+                        {
+                            plan.device_id.upper(): {
+                                *map(gateway_restore.part_of, plan.changes),
+                                *plan.open,
+                            }
+                            for plan in changed
+                        },
                     )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
@@ -1541,6 +1569,10 @@ class BackupManager:
                             undo_id, before, changed, seal_state, say, moved=moved
                         )
                     )
+            if undone and not missing:
+                left_over = any(d["errors"] or d["open"] for d in results)
+                if not left_over:
+                    await self.open_parts.async_taken_back(undone, entry_id)
             return {
                 **_shown(replacement, mask),
                 "home": _masked(shown_home, mask),
@@ -1991,6 +2023,7 @@ class BackupManager:
                 missing,
                 LANGUAGE.get(),
                 "",
+                None,
                 mask,
                 None,
                 None,
@@ -2027,7 +2060,7 @@ class BackupManager:
             result["errors"] = list(dict.fromkeys((*errors, nothing)))
             for line in result["errors"]:
                 say(f"  {BAD}{line}")
-            return result, set(now.open), {"settings", "links"}
+            return result, set(now.open), set(gateway_restore.PARTS)
         if not shown.changes:
             result["changes"], result["open"] = [], list(now.open.values())
             for line in _open_lines(now):
@@ -2035,13 +2068,15 @@ class BackupManager:
             return result, set(now.open), set()
         # Shared, so that it is also known if this ends in an error.
         now.sent = plan.sent
+        # Links that turn out to be unreadable are taken out of the plan.
+        unsure = {gateway_restore.part_of(key) for key in now.changes}
+        gateway = self._entry_of(coordinator.eag_id), coordinator.eag_id
+        await self.deviations.async_sending(*gateway, now)
         errors = await gateway_restore.async_apply(coordinator, now, say)
         after = await self._async_replan(
             coordinator, device, plan, now.parameters, skip=now.open
         )
-        await self.deviations.async_written(
-            self._entry_of(coordinator.eag_id), coordinator.eag_id, now, after
-        )
+        await self.deviations.async_written(*gateway, now, after)
         # Written, but it could not be read back.
         unread = after.open.keys() - now.open.keys()
         unread &= {gateway_restore.part_of(key) for key in now.changes}
@@ -2052,7 +2087,6 @@ class BackupManager:
         # The links can have fallen silent right before they were sent.
         result["open"] = list(now.open.values())
         left = now.open.keys() | unread
-        unsure = {gateway_restore.part_of(key) for key in now.changes}
         if after.errors:
             # Sent is not the same as arrived: claim nothing.
             result["changes"] = []

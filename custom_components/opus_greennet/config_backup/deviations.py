@@ -15,6 +15,7 @@ import copy
 import logging
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +27,7 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN
 from .errors import JobError
 from .fingerprint import OWN, Fingerprint, fingerprint, hashed, merge
-from .gateway_restore import DevicePlan, unexpected_links
+from .gateway_restore import DevicePlan, part_of, unexpected_links
 from .saved_device import SIDES, parameter_name
 from .texts import LANGUAGE, set_language, tr
 
@@ -253,6 +254,8 @@ class DeviationWarning:
         """Prepare the file; it is only written once this is switched on."""
         self._manager = manager
         self._hass = manager.hass
+        # What was waited for before the present writing, by gateway and device.
+        self._before_sending: dict[tuple[str, str], dict[str, Any]] = {}
         self._store: Store[dict[str, Any]] = Store(
             manager.hass, 1, f"{DOMAIN}.deviations", private=True
         )
@@ -482,6 +485,28 @@ class DeviationWarning:
             known["pending"].get(key, {}).get(OWN, {}).pop("name", None)
         await self._store.async_save(data)
 
+    async def async_sending(
+        self, entry_id: str | None, eurid: str, plan: DevicePlan
+    ) -> None:
+        """Note what is about to be sent, until ``async_written`` knows more.
+
+        A restart can cut off the writing. What has arrived by then would be reported
+        as a change nobody wanted.
+        """
+        key = plan.device_id.upper()
+        self._before_sending.pop((entry_id or "", key), None)
+        try:
+            data = await self._async_load()
+            if (known := data["gateways"].get(entry_id or "")) is None:
+                return
+            before = copy.deepcopy(known["pending"].get(key, {}))
+            parts = {part_of(change) for change in plan.changes}
+            unread = DevicePlan(plan.device_id, plan.label)
+            await self._async_note(entry_id, eurid, replace(plan, sent=parts), unread)
+            self._before_sending[(entry_id or "", key)] = before
+        except Exception:
+            _LOGGER.exception("What is written can be reported as a change")
+
     async def async_written(
         self, entry_id: str | None, eurid: str, plan: DevicePlan, after: DevicePlan
     ) -> None:
@@ -506,6 +531,14 @@ class DeviationWarning:
         """
         data = await self._async_load()
         known = data["gateways"].get(entry_id or "")
+        waited = self._before_sending.pop(
+            (entry_id or "", plan.device_id.upper()), None
+        )
+        if known is not None and waited is not None:
+            # Now it is known what was sent, and what became of it.
+            known["pending"][plan.device_id.upper()] = waited
+            if not plan.sent:
+                await self._store.async_save(data)
         present = plan.read.get("device")
         if known is None or present is None or not plan.sent:
             return

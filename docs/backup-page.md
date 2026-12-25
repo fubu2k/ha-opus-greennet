@@ -474,8 +474,15 @@ Rules for writing back:
   remembers what is open for each backup, also after a restart. Once the device
   answers again, open the backup and press **Check what is open**. Only the device ID,
   the gateway entry and the open parts are kept in Home Assistant, no saved values.
-  A check alone is enough to note a part as open. If the gateway itself fails or
-  refuses access, that is an error and nothing is written to the device.
+  A check alone is enough to note a part as open.
+- Before the first write, the page notes everything it is about to write as open, and
+  takes a part off once it is read back. So after a restart, a power cut or a gateway
+  that went away in the middle, the backup names what has not been confirmed. The same
+  goes for a value a device refused. **Start** points to it as well. If you do not want
+  a device to be named any more, press the cross next to it. Once you have undone all
+  that a run has written, the page does not remind you of its backup any more.
+- If the gateway itself fails or refuses access, that is an error and nothing is
+  written to the device.
 - If the answer of a device does not name a list of links, it counts as empty only if
   the gateway has none stored either. Otherwise the links stay open.
 - Every request is sent once and read back. What did not arrive is reported.
@@ -805,8 +812,13 @@ written and set back. Everything else was tested with the simulated gateway only
 - A saved helper is created only if Home Assistant lists its integration as a
   helper. The check already names any other integration, or one that is not
   installed. Its entry is left out, the rest is restored.
-- Power or network loss during a write or restore: check again and run it once
-  more. What already arrived is left alone, the rest is completed.
+- Power or network loss during a write or restore: open the backup again. For a gateway
+  backup press **Check what is open**, for a Home Assistant backup check all of it, and
+  write once more. What already arrived is left alone, the rest is completed. Each run
+  has its own undo; to get back to the very start, undo the newest one first.
+- The gateway takes each name only once. A device whose name another one still has is
+  reported and stays open; write it back once more when the other one has its own name
+  again. If two devices have swapped their names, change one by hand first.
 - If the gateway goes offline before it has delivered the device list, there is no
   backup. After that an incomplete one is saved, see above. A gateway that has
   restarted and is back already counts as gone offline too.
