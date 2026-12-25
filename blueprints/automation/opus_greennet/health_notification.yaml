@@ -1,0 +1,192 @@
+blueprint:
+  name: "Opus GreenNet: message to the phone when something is wrong"
+  description: >-
+    Sends a message to a phone when the gateway cannot be reached, devices stand
+    out, something was changed unexpectedly or a backup did not work.
+
+    Each thing is reported once, also after a restart of Home Assistant. Short
+    dropouts are not reported, and neither is what was ticked off as fine on the
+    page of the integration. A tap on the message opens that page.
+  domain: automation
+  author: Opus GreenNet Bridge
+  source_url: https://github.com/kegelmeier/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/health_notification.yaml
+  homeassistant:
+    min_version: 2026.11.0
+  input:
+    phone:
+      name: Phone
+      description: A phone or tablet with the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    system_state:
+      name: System state
+      description: The sensor "System state" of the gateway (German "Zustand der Anlage").
+      selector:
+        entity:
+          filter:
+            - integration: opus_greennet
+              domain: sensor
+              device_class: enum
+    backup_state:
+      name: Backup state
+      description: The sensor "Backup state" of the gateway (German "Zustand der Sicherung").
+      selector:
+        entity:
+          filter:
+            - integration: opus_greennet
+              domain: sensor
+              device_class: enum
+    language:
+      name: Language of the message
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Deutsch
+              value: de
+    attention:
+      name: Also report what is only worth a look
+      description: >-
+        For example a weak reception, a low battery or an unexpected change.
+        Switched off, only problems, a lost connection and backups are reported.
+      default: true
+      selector:
+        boolean:
+    wait_minutes:
+      name: Wait before reporting (minutes)
+      description: What is over by then is not reported. The gateway restarts every night.
+      default: 15
+      selector:
+        number:
+          min: 5
+          max: 240
+          step: 5
+          unit_of_measurement: min
+          mode: box
+    more_actions:
+      name: More actions
+      description: >-
+        Runs after the message, for example to tell a second phone. The variables
+        title and message hold the text.
+      default: []
+      selector:
+        action:
+
+mode: queued
+max: 5
+
+trigger_variables:
+  system_state: !input system_state
+  backup_state: !input backup_state
+  attention: !input attention
+  wait_minutes: !input wait_minutes
+
+variables:
+  language: !input language
+  # Since when each part has been reported long enough, 0 if there is nothing.
+  system_due: >-
+    {% set state = states(system_state) %}
+    {% if state in ['offline', 'unavailable'] %}
+      {{ as_timestamp(states[system_state].last_changed) + wait_minutes * 60 }}
+    {% elif state == 'problem' or (state == 'attention' and attention) %}
+      {{ as_timestamp(state_attr(system_state, 'since' if attention else 'problem_since'), 0) + wait_minutes * 60 }}
+    {% else %}
+      0
+    {% endif %}
+  backup_due: >-
+    {% if states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied'] %}
+      {{ as_timestamp(state_attr(backup_state, 'since'), 0) + wait_minutes * 60 }}
+    {% else %}
+      0
+    {% endif %}
+  told: "{{ as_timestamp(this.attributes.last_triggered, 0) }}"
+  texts:
+    en:
+      title: "OPUS: please have a look"
+      offline: Home Assistant has no connection to the gateway.
+      devices: "These devices stand out: "
+      changes: "Changed unexpectedly: "
+      more: " and {} more"
+      damaged: The last backup is damaged.
+      failed: The automatic backup of the gateway did not work.
+      incomplete: The last automatic backup of the gateway is incomplete.
+      not_copied: The backups are not copied to the network storage.
+    de:
+      title: "OPUS: bitte ansehen"
+      offline: Home Assistant hat keine Verbindung zum Gateway.
+      devices: "Diese Geräte fallen auf: "
+      changes: "Unerwartet geändert: "
+      more: " und {} weitere"
+      damaged: Die letzte Sicherung ist beschädigt.
+      failed: Die automatische Sicherung des Gateways hat nicht geklappt.
+      incomplete: Die letzte automatische Sicherung des Gateways ist unvollständig.
+      not_copied: Die Sicherungen werden nicht auf den Netzwerkspeicher kopiert.
+  title: "{{ texts[language].title }}"
+  message: >-
+    {% set text = texts[language] %}
+    {% macro names(items) -%}
+      {{ items[:5] | join(', ') }}
+      {%- if items | count > 5 %}{{ text.more | replace('{}', items | count - 5) }}{% endif %}
+    {%- endmacro %}
+    {% set state = states(system_state) %}
+    {% set lines = namespace(all=[]) %}
+    {% if state in ['offline', 'unavailable'] and system_due > 0 %}
+      {% set lines.all = lines.all + [text.offline] %}
+    {% elif system_due > 0 %}
+      {% set devices = state_attr(system_state, 'devices' if attention else 'problems') or [] %}
+      {% set changes = state_attr(system_state, 'unexpected_changes') or [] %}
+      {% if devices %}
+        {% set lines.all = lines.all + [text.devices ~ names(devices)] %}
+      {% endif %}
+      {% if changes and attention %}
+        {% set lines.all = lines.all + [text.changes ~ names(changes)] %}
+      {% endif %}
+    {% endif %}
+    {% if backup_due > 0 %}
+      {% set lines.all = lines.all + [text[states(backup_state)]] %}
+    {% endif %}
+    {{ lines.all | join('\n') }}
+
+triggers:
+  # Reported long enough: the same as system_due and backup_due below now.
+  - trigger: template
+    value_template: >-
+      {% set state = states(system_state) %}
+      {% if state in ['offline', 'unavailable'] %}
+        {{ now().timestamp() >= as_timestamp(states[system_state].last_changed) + wait_minutes * 60 }}
+      {% else %}
+        {{ (state == 'problem' or (state == 'attention' and attention))
+           and now().timestamp() >= as_timestamp(state_attr(system_state, 'since' if attention else 'problem_since'), 0) + wait_minutes * 60 }}
+      {% endif %}
+  - trigger: template
+    value_template: >-
+      {{ states(backup_state) in ['damaged', 'failed', 'incomplete', 'not_copied']
+         and now().timestamp() >= as_timestamp(state_attr(backup_state, 'since'), 0) + wait_minutes * 60 }}
+  # What became due while Home Assistant was off.
+  - trigger: homeassistant
+    event: start
+
+conditions:
+  - alias: Something is due that was not told yet
+    condition: template
+    value_template: >-
+      {{ told < system_due <= now().timestamp() or told < backup_due <= now().timestamp() }}
+
+actions:
+  - alias: Tell the phone
+    domain: mobile_app
+    type: notify
+    device_id: !input phone
+    title: "{{ title }}"
+    message: "{{ message }}"
+    data:
+      # One message that is replaced, not a pile of them.
+      tag: opus_greennet_health
+      url: /opus-backup/start
+      clickAction: /opus-backup/start
+  - alias: More actions
+    sequence: !input more_actions

@@ -502,6 +502,56 @@
       "last_run_time": {
         "name": "Last run time"
       },
+      "system_state": {
+        "name": "System state",
+        "state": {
+          "ok": "All right",
+          "attention": "Worth a look",
+          "problem": "Problem",
+          "offline": "No connection to the gateway"
+        },
+        "state_attributes": {
+          "devices": {
+            "name": "Devices that stand out"
+          },
+          "unexpected_changes": {
+            "name": "Changed unexpectedly"
+          },
+          "problems": {
+            "name": "Problems"
+          },
+          "problem_since": {
+            "name": "Last new problem"
+          },
+          "since": {
+            "name": "Last addition"
+          }
+        }
+      },
+      "backup_state": {
+        "name": "Backup state",
+        "state": {
+          "ok": "All right",
+          "not_copied": "Not copied to the network storage",
+          "missing": "No backup yet",
+          "incomplete": "Last backup incomplete",
+          "failed": "Automatic backup failed",
+          "damaged": "Last backup damaged"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Since"
+          }
+        }
+      },
+      "last_backup": {
+        "name": "Last backup",
+        "state_attributes": {
+          "home_assistant": {
+            "name": "Home Assistant"
+          }
+        }
+      },
       "gateway_uptime": {
         "name": "Uptime"
       },

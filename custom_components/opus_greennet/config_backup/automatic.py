@@ -243,6 +243,16 @@ class AutomaticBackup:
         self, enabled: bool, *, at: str, keep_last: int, keep_months: int
     ) -> None:
         """Switch it on or off; switching on makes a first backup if needed."""
+        try:
+            await self._async_set(
+                enabled, at=at, keep_last=keep_last, keep_months=keep_months
+            )
+        finally:
+            self._manager.async_state_changed()
+
+    async def _async_set(
+        self, enabled: bool, *, at: str, keep_last: int, keep_months: int
+    ) -> None:
         data = await self._async_load()
         if time.fromisoformat(at).hour == BUSY_HOUR:
             raise JobError(
@@ -351,6 +361,23 @@ class AutomaticBackup:
                 known["backup_id"] = None
             await self._store.async_save(data)
 
+    async def async_outcome(self, entry_id: str) -> str | None:
+        """Return how the last look at a gateway ended: ok, failed or incomplete.
+
+        None while it is not over: a look is running or is repeated soon.
+        """
+        data = await self._async_load()
+        if not data["enabled"]:
+            return "ok"
+        if self._lock.locked() or self._stop_retry is not None:
+            return None
+        for result in (data["last"] or {}).get("results", []):
+            if result["entry_id"] == entry_id:
+                if result["outcome"] == "failed":
+                    return "failed"
+                return "incomplete" if result.get("incomplete") else "ok"
+        return "ok"
+
     async def async_made_here(self) -> dict[str, tuple[str, bool]]:
         """Return the gateway of each automatic backup, and whether it lacks something.
 
@@ -383,6 +410,13 @@ class AutomaticBackup:
         )
 
     async def _async_night(self, entries: list[str] | None, attempt: int) -> None:
+        """Look at all gateways, then let the sensors follow."""
+        try:
+            await self._async_look(entries, attempt)
+        finally:
+            self._manager.async_state_changed()
+
+    async def _async_look(self, entries: list[str] | None, attempt: int) -> None:
         """Look at all gateways, later again at those that did not work."""
         if self._stop_retry is not None:
             self._stop_retry()

@@ -1,0 +1,363 @@
+"""Sensors that tell whether the installation and its backups are all right.
+
+They are there for automations, above all for a message to a phone: see the
+blueprint ``health_notification.yaml``. A check reads the device list from the
+gateway's memory every 30 minutes. No radio telegram is sent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import Any, Final
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+)
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.restore_state import (
+    ExtraStoredData,
+    RestoredExtraData,
+    RestoreEntity,
+)
+from homeassistant.util import dt as dt_util
+
+from . import OpusGreenNetConfigEntry
+from .config_backup import DATA_MANAGER
+from .config_backup.health import BackupHealth, BackupState, async_backup_health
+from .config_backup.manager import SIGNAL_BACKUP_STATE, BackupManager
+from .const import CONF_EAG_ID, DOMAIN
+from .coordinator import SIGNAL_AVAILABILITY_UPDATE
+from .system_check import async_check_gateway
+from .system_check.accepted import is_accepted, signal_accepted
+from .system_check.checks import Status, parse_time
+from .system_check.standing import CHECK_EVERY, Standing, findings
+
+_LOGGER = logging.getLogger(__name__)
+
+# The entry is set up completely by then and the first telegrams are in.
+FIRST_LOOK_SECONDS: Final = 60
+OFFLINE: Final = "offline"
+
+
+@callback
+def health_sensors(
+    hass: HomeAssistant, entry: OpusGreenNetConfigEntry
+) -> list[SensorEntity]:
+    """Return the sensors of a gateway; without the page there are no backups."""
+    manager = hass.data.get(DATA_MANAGER)
+    sensors: list[SensorEntity] = [OpusGreenNetSystemStateSensor(entry, manager)]
+    if manager is not None:
+        sensors += [
+            OpusGreenNetBackupStateSensor(entry, manager),
+            OpusGreenNetLastBackupSensor(entry, manager),
+        ]
+    return sensors
+
+
+class _HealthSensor(SensorEntity):
+    """A sensor of the gateway's device that looks again when something changed."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry: OpusGreenNetConfigEntry, key: str) -> None:
+        """Initialize the sensor ``key``."""
+        eag_id = entry.data[CONF_EAG_ID]
+        self._entry = entry
+        self._look_lock = asyncio.Lock()
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{eag_id}_{key}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, eag_id)})
+
+    async def _async_look(self) -> None:
+        """Find out what the sensor shows."""
+        raise NotImplementedError
+
+    async def _async_safely(self, look: Callable[[], Awaitable[None]]) -> None:
+        async with self._look_lock:
+            try:
+                await look()
+            except Exception:
+                # The state stays as it is and the next look follows.
+                _LOGGER.exception("The state of the installation is not known")
+                return
+        self.async_write_ha_state()
+
+    @callback
+    def _start(self, look: Callable[[], Awaitable[None]]) -> None:
+        # Ends with the entry, so nothing is written after a reload.
+        self._entry.async_create_background_task(
+            self.hass, self._async_safely(look), f"{DOMAIN} {self.translation_key}"
+        )
+
+    @callback
+    def _look(self, _now: datetime | None = None) -> None:
+        self._start(self._async_look)
+
+    @callback
+    def _follow(self) -> None:
+        """Look again from time to time."""
+        self.async_on_remove(
+            async_track_time_interval(self.hass, self._look, CHECK_EVERY)
+        )
+
+
+class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
+    """The worst that stands out on this gateway and its devices.
+
+    What the user ticked off on the page does not count.
+    """
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [Status.OK, Status.ATTENTION, Status.PROBLEM, OFFLINE]
+
+    def __init__(
+        self, entry: OpusGreenNetConfigEntry, manager: BackupManager | None
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(entry, "system_state")
+        self._coordinator = entry.runtime_data.coordinator
+        self._manager = manager
+        self._devices = Standing()
+        # Name and time of each unexpected change that is not confirmed yet.
+        self._changes: dict[str, tuple[str, datetime]] = {}
+        # The devices as the last check found them.
+        self._checked: list[dict[str, Any]] = []
+        # Whether anything is known at all.
+        self._known = False
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the state; None before the first check."""
+        if not self._coordinator.available:
+            return OFFLINE
+        if not self._known:
+            return None
+        if self._devices.status is Status.OK and self._changes:
+            return Status.ATTENTION
+        return self._devices.status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what stands out, and since when there is something new."""
+        times = [time for _, time in self._changes.values()]
+        if (since := self._devices.since()) is not None:
+            times.append(since)
+        problem_since = self._devices.since(Status.PROBLEM)
+        return {
+            "devices": self._devices.names(),
+            "unexpected_changes": sorted(
+                {name for name, _ in self._changes.values()}, key=str.casefold
+            ),
+            "since": max(times).isoformat() if times else None,
+            # The same for problems alone.
+            "problems": self._devices.names(Status.PROBLEM),
+            "problem_since": problem_since.isoformat() if problem_since else None,
+        }
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        """Return what is kept over a restart."""
+        return RestoredExtraData(
+            {
+                "known": self._known,
+                "devices": self._devices.as_dict(),
+                "changes": {
+                    key: [name, time.isoformat()]
+                    for key, (name, time) in self._changes.items()
+                },
+            }
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """Take over the last state, then follow what can change it."""
+        await super().async_added_to_hass()
+        if (extra := await self.async_get_last_extra_data()) is not None:
+            self._restore(extra.as_dict())
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                f"{SIGNAL_AVAILABILITY_UPDATE}_{self._coordinator.eag_id}",
+                self.async_write_ha_state,
+            )
+        )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_BACKUP_STATE, self._look_at_changes
+            )
+        )
+        self._follow()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, signal_accepted(self._entry.entry_id), self._look_at_ticks
+            )
+        )
+        self.async_on_remove(
+            async_call_later(self.hass, FIRST_LOOK_SECONDS, self._look)
+        )
+
+    def _restore(self, saved: dict[str, Any]) -> None:
+        self._known = saved.get("known") is True
+        self._devices.restore(saved.get("devices"))
+        changes = saved.get("changes")
+        for key, value in changes.items() if isinstance(changes, dict) else ():
+            match value:
+                case [str(name), time] if (noted := parse_time(time)) is not None:
+                    self._changes[key] = (name, noted)
+
+    @callback
+    def _look_at_ticks(self) -> None:
+        self._start(self._async_ticks)
+
+    async def _async_ticks(self) -> None:
+        """Apply what was ticked off to the last check; the gateway is not asked."""
+        accepted = self._coordinator.accepted_findings
+        if accepted is None or not self._checked:
+            return
+        for device in self._checked:
+            known = accepted.get(device["device_id"].upper(), ())
+            for finding in device["findings"]:
+                finding["accepted"] = finding["acceptable"] and is_accepted(
+                    finding, known
+                )
+        self._devices.update(findings(self._checked), dt_util.utcnow())
+
+    @callback
+    def _look_at_changes(self) -> None:
+        self._start(self._async_changes)
+
+    async def _async_changes(self) -> None:
+        """Take over the unexpected changes; the gateway is not asked."""
+        if self._manager is None:
+            return
+        info = await self._manager.deviations.async_info()
+        now = dt_util.utcnow()
+        self._changes = {
+            found["mark"]: (
+                found["name"],
+                self._changes.get(found["mark"], (None, now))[1],
+            )
+            for found in info["found"]
+            if found["entry_id"] == self._entry.entry_id
+        }
+
+    async def _async_look(self) -> None:
+        await self._async_changes()
+        if self._coordinator.accepted_findings is None:
+            # What the user ticked off is not known, so it would be reported.
+            return
+        result = await async_check_gateway(self.hass, self._entry)
+        devices = result["devices"]
+        if not isinstance(devices, list):
+            # Not asked or no usable answer: that says nothing about the devices.
+            return
+        self._checked = devices
+        self._devices.update(findings(devices), dt_util.utcnow())
+        self._known = True
+
+
+class _BackupSensor(_HealthSensor):
+    """A sensor about the backups; Home Assistant keeps them, not the gateway."""
+
+    def __init__(
+        self, entry: OpusGreenNetConfigEntry, manager: BackupManager, key: str
+    ) -> None:
+        """Initialize the sensor ``key``."""
+        super().__init__(entry, key)
+        self._manager = manager
+
+    async def _async_health(self) -> BackupHealth:
+        return await async_backup_health(self._manager, self._entry.entry_id)
+
+
+class OpusGreenNetBackupStateSensor(_BackupSensor, RestoreEntity):
+    """Whether the backups of this gateway are all right."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [state.value for state in reversed(BackupState)]
+
+    def __init__(self, entry: OpusGreenNetConfigEntry, manager: BackupManager) -> None:
+        """Initialize the sensor."""
+        super().__init__(entry, manager, "backup_state")
+        self._state: BackupState | None = None
+        self._since: datetime | None = None
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the state; None before the first look."""
+        return self._state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return since when the backups are not all right."""
+        return {"since": self._since.isoformat() if self._since else None}
+
+    async def async_added_to_hass(self) -> None:
+        """Take over the last state, then follow the backups."""
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None and (
+            last.state in self._attr_options
+        ):
+            self._state = BackupState(last.state)
+            self._since = parse_time(last.attributes.get("since"))
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_BACKUP_STATE, self._look)
+        )
+        self._follow()
+        self._look()
+
+    async def _async_look(self) -> None:
+        health = await self._async_health()
+        state = health.state
+        if self._state in health.undecided and (
+            list(BackupState).index(self._state) < list(BackupState).index(state)
+        ):
+            # Neither solved nor new: the next attempt will tell.
+            return
+        if state is self._state:
+            return
+        self._state = state
+        self._since = None if state is BackupState.OK else dt_util.utcnow()
+
+
+class OpusGreenNetLastBackupSensor(_BackupSensor):
+    """When the last complete backup of the gateway was made."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, entry: OpusGreenNetConfigEntry, manager: BackupManager) -> None:
+        """Initialize the sensor."""
+        super().__init__(entry, manager, "last_backup")
+        self._health: BackupHealth | None = None
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the time; None if there is no backup."""
+        return self._health.gateway if self._health else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return when the last backup of Home Assistant was made."""
+        made = self._health.home_assistant if self._health else None
+        return {"home_assistant": made.isoformat() if made else None}
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the backups."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_BACKUP_STATE, self._look)
+        )
+        self._follow()
+        self._look()
+
+    async def _async_look(self) -> None:
+        self._health = await self._async_health()

@@ -146,6 +146,19 @@ class StorageCopies:
         copies: dict[str, dict[str, Any]] = self._data["copies"].setdefault(name, {})
         return copies
 
+    @property
+    def failing(self) -> bool | None:
+        """Return whether copying does not work, also after several attempts.
+
+        None if that is not known yet: the storage may only be off for a moment.
+        """
+        if self._chosen is None:
+            return False
+        if self._failures >= len(RETRY_SECONDS):
+            return True
+        # The first attempt after a start is still to come.
+        return None if self._failures or self._starting else False
+
     async def async_info(self) -> dict[str, Any]:
         """Return what the page shows; this never waits for the storage."""
         await self._async_load()
@@ -353,6 +366,7 @@ class StorageCopies:
         self._error = self._told = None
         self._failures = 0
         persistent_notification.async_dismiss(self._hass, NOTIFICATION)
+        self._manager.async_state_changed()
 
     @callback
     def _async_failed(self, error: str) -> None:
@@ -386,6 +400,7 @@ class StorageCopies:
             self.async_soon()
 
         self._stop_retry = async_call_later(self._hass, delay, again)
+        self._manager.async_state_changed()
 
     async def _async_sync(self, name: str) -> str | None:
         """Copy what is missing and tidy up; return what did not work."""
