@@ -49,7 +49,7 @@ class Actuator:
     def __init__(self, listed: list[dict]) -> None:
         self.tracker = ChangeTracker()
         self.tracker.connected(0.0)
-        self.tracker.listed(DEVICE, listed)
+        self.tracker.listed(DEVICE, listed, 0.0, NOW)
 
     def report(self, now: float, functions: list[dict], **options: bool) -> None:
         self.tracker.reported(DEVICE, functions, now, NOW, **options)
@@ -179,7 +179,7 @@ def test_what_is_no_state_changes_nothing(lamp: Actuator, value: object) -> None
     """The next real state is then compared with the last real one."""
     lamp.command(1000.0, _state("on"))
     lamp.report(1000.1, _state("on"))
-    lamp.tracker.listed(DEVICE, _state(value))
+    lamp.tracker.listed(DEVICE, _state(value), 1050.0, NOW)
     lamp.report(1100.0, _state(value))
     lamp.report(1200.0, _state("on"))
     assert lamp.source() is HOME
@@ -190,7 +190,7 @@ def test_slats_that_turn_keep_the_cause(blind: Actuator) -> None:
     blind.command(1000.0, _state(100, "angle"))
     moving = _state("unknown", "position") + _state(100, "angle")
     blind.report(1000.5, moving, telegram=False)
-    blind.tracker.listed(DEVICE, moving)
+    blind.tracker.listed(DEVICE, moving, 1000.6, NOW)
     assert blind.source() is None
     blind.report(1002.0, _state(0, "position") + _state(100, "angle"))
     assert blind.source() is HOME
@@ -286,10 +286,50 @@ def test_a_run_from_before_the_connection_is_unknown(blind: Actuator) -> None:
 def test_a_change_during_an_interruption_is_unknown(lamp: Actuator) -> None:
     lamp.press(1000.0)
     lamp.report(1000.1, _state("on"))
-    lamp.tracker.listed(DEVICE, _state("on"))
+    lamp.tracker.listed(DEVICE, _state("on"), 1100.0, NOW)
     assert lamp.source() is BUTTON
-    lamp.tracker.listed(DEVICE, _state("off"))
+    lamp.tracker.listed(DEVICE, _state("off"), 1100.0, NOW)
     assert lamp.tracker.changes[DEVICE, 0] == LastChange(UNKNOWN, None)
+
+
+@pytest.mark.parametrize(
+    ("target", "listed", "found"),
+    [
+        ("on", 1050.0, LastChange(HOME, NOW - timedelta(seconds=30))),
+        # It asked for something else, or it is too long ago.
+        ("off", 1050.0, LastChange(UNKNOWN, None)),
+        ("on", 1400.0, LastChange(UNKNOWN, None)),
+    ],
+)
+def test_a_command_during_an_interruption(
+    lamp: Actuator, target: str, listed: float, found: LastChange
+) -> None:
+    lamp.command(1020.0, _state(target))
+    lamp.tracker.connected(listed)
+    lamp.tracker.listed(DEVICE, _state("on"), listed, NOW)
+    assert lamp.tracker.changes[DEVICE, 0] == found
+
+
+def test_a_blind_started_during_an_interruption(blind: Actuator) -> None:
+    blind.command(1000.0, _state(100, "position"))
+    blind.tracker.connected(1020.0)
+    blind.tracker.listed(DEVICE, _state("unknown", "position"), 1020.0, NOW)
+    blind.report(1021.0, _state("unknown", "position"))
+    blind.report(1035.0, _state(100, "position"))
+    assert blind.source() is HOME
+
+
+def test_a_blind_that_starts_again_at_once(blind: Actuator) -> None:
+    blind.command(1000.0, _state(100, "position"))
+    blind.report(1000.5, _state("unknown", "position"))
+    blind.report(1030.0, _state(100, "position"))
+    # An old state the gateway passes on is no new run.
+    blind.report(1030.2, _state("unknown", "position"), telegram=False)
+    blind.report(1030.4, _state(100, "position"))
+    assert blind.source() is HOME
+    blind.report(1032.0, _state("unknown", "position"))
+    blind.report(1034.0, _state(80, "position"))
+    assert blind.source() is WALL
 
 
 def test_a_stop_and_malformed_functions_are_accepted(blind: Actuator) -> None:

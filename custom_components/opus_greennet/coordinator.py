@@ -1622,7 +1622,9 @@ class OpusGreenNetCoordinator:
         if functions:
             device.update_from_telegram({"functions": functions})
             if authoritative or existing is None:
-                self.last_changes.listed(device_id, functions)
+                self.last_changes.listed(
+                    device_id, functions, monotonic(), dt_util.utcnow()
+                )
                 # The latency log measures from here, not from the device's
                 # last telegram.
                 device.last_update_source = "device list"

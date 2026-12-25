@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from math import inf
 from typing import Any, Final
@@ -250,7 +250,13 @@ class ChangeTracker:
             if values := _readings(values):
                 self._settled(output, values, now, at, telegram=telegram, fading=fading)
 
-    def listed(self, device_id: str, functions: Sequence[WireFunction]) -> None:
+    def listed(
+        self,
+        device_id: str,
+        functions: Sequence[WireFunction],
+        now: float,
+        at: datetime,
+    ) -> None:
         """Take the state at the start of a connection."""
         for channel, values in _by_channel(functions).items():
             if not isinstance(values.get(KEY_POSITION, 0.0), float):
@@ -259,19 +265,51 @@ class ChangeTracker:
             output = (device_id, channel)
             known = self._values.setdefault(output, {})
             usable = _readings(values)
-            if _changed(known, usable):
-                self.changes[output] = LastChange(ChangeSource.UNKNOWN, None)
+            if changed := _changed(known, usable):
+                self.changes[output] = self._missed(output, changed, now, at)
             known.update(usable)
+
+    def _missed(
+        self,
+        output: OutputKey,
+        changed: Mapping[str, OutputValue],
+        now: float,
+        at: datetime,
+    ) -> LastChange:
+        """Return a change from an interruption; only a command can explain it."""
+        command = self._commands.get(output)
+        if (
+            command is None
+            or now > command.until
+            or now - command.at > RUN_SECONDS
+            or not all(
+                key in command.targets and _near(value, command.targets[key])
+                for key, value in changed.items()
+            )
+        ):
+            return LastChange(ChangeSource.UNKNOWN, None)
+        del self._commands[output]
+        self._replaced.pop(output, None)
+        return LastChange(command.source, at - timedelta(seconds=now - command.at))
 
     def _started(
         self, output: OutputKey, now: float, seconds: float, *, telegram: bool
     ) -> None:
         cause = self._newest_cause(output, now, START_SECONDS, START_SECONDS, {}, {})
         if cause is None:
-            if (run := self._runs.get(output)) is not None and now <= run.until:
-                # Another report of a run that is known already.
+            run = self._runs.get(output)
+            if (
+                run is not None
+                and now <= run.until
+                and (run.moving or not telegram or output in self._commands)
+            ):
+                # Another report of a run that is known already, or its next part.
                 return
-            cause = (self._unseen(output, now, COMMAND_SECONDS, telegram=telegram), now)
+            source = self._unseen(output, now, COMMAND_SECONDS, telegram=telegram)
+            cause = (source, now)
+            if source is ChangeSource.UNKNOWN:
+                # The start was missed; a command from before may be behind it.
+                cause = self._newest_cause(output, now, seconds, 0.0, {}, {}) or cause
         self._runs[output] = _Run(*cause, until=now + seconds)
 
     def _settled(
