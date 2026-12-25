@@ -1,14 +1,19 @@
-"""The state saved before writing works with the keys and with older backups."""
+"""The parts of the backup page work with the keys and with older backups."""
 
 from __future__ import annotations
 
 import hashlib
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.opus_greennet.config_backup import keys, store, undo
+from custom_components.opus_greennet.config_backup.history import (
+    Choice,
+    async_history,
+)
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
@@ -142,6 +147,19 @@ async def test_without_keys_the_state_gets_the_password_of_the_backup(
     assert (shown["undo"], shown["signed"]) == (True, False)
     (info,) = [b for b in jobs.store.describe_all() if b["id"] == undo_id]
     assert info["encryption"] == "password"
+
+
+async def test_the_history_opens_both_kinds(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A backup for the keys is read like one with a password of its own."""
+    jobs, _, own_id, sealed_id = await _own_and_sealed(hass, gateway)
+    choices = (Choice(own_id, PASSWORD), Choice(sealed_id, KEY_PASSWORD))
+    result: dict[str, Any] = await async_history(jobs, choices)
+    assert {result["older"], result["newer"]} == {own_id, sealed_id}
+    assert result["items"]
+    with pytest.raises(Exception, match="Wrong password"):
+        await async_history(jobs, (choices[0], Choice(sealed_id, PASSWORD)))
 
 
 async def test_nothing_is_deleted_or_uploaded_while_the_password_changes(

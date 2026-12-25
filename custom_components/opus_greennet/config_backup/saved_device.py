@@ -147,6 +147,11 @@ def parameter_values(document: Any) -> dict[str, Any]:
     }
 
 
+def parameters_without_value(document: Any) -> set[str]:
+    """Return the keys a ``configuration`` block lists without a usable value."""
+    return {key for key, _ in _parameters(document)} - parameter_values(document).keys()
+
+
 def parameter_units(document: Any) -> dict[str, str]:
     """Return the units a ``configuration`` block names, by key."""
     return {
