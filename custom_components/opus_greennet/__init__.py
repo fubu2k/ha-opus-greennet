@@ -100,8 +100,11 @@ from .reception_days import reception_store
 from .repairs import async_offer_gateway_removal
 from .start_page import async_setup_start_page
 from .system_check import async_setup_system_check
-from .system_check.accepted import async_load_accepted, async_set_accepted
-from .system_check.accepted import store as accepted_store
+from .system_check.accepted import (
+    async_load_accepted,
+    async_remove_accepted,
+    async_set_accepted,
+)
 from .travel_time import async_store_travel_times, local_travel_times
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
@@ -651,7 +654,7 @@ async def async_remove_entry(
     async_delete_config_entry_issues(hass, entry.entry_id)
     await switch_name_store(hass, entry.entry_id).async_remove()
     await reception_store(hass, entry.entry_id).async_remove()
-    await accepted_store(hass, entry.entry_id).async_remove()
+    await async_remove_accepted(hass, entry.entry_id)
     await async_blind_times(hass).async_entry_removed(entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()

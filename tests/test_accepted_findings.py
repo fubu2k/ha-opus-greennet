@@ -69,7 +69,9 @@ def _finding(code: str, **values: Any) -> dict[str, Any]:
         ),
         (("link_unknown", {"id_end": "1"}), ("link_unknown", {"id_end": "1"}), True),
         (("link_unknown", {"id_end": "1"}), ("link_unknown", {"id_end": "2"}), False),
-        (("link_unknown", {"id_end": "1"}), ("link_deleted", {"id_end": "1"}), True),
+        (("link_deleted", {"id_end": "1"}), ("link_unknown", {"id_end": "1"}), True),
+        # Learned in and deleted since: nobody has seen that yet.
+        (("link_unknown", {"id_end": "1"}), ("link_deleted", {"id_end": "1"}), False),
         (("max_travel", {"larger": 1}), ("max_travel", {"larger": 1}), True),
         (("max_travel", {"larger": 1}), ("max_travel", {"larger": 2}), False),
     ],
@@ -100,8 +102,17 @@ def test_what_does_not_show_now_stays_accepted() -> None:
     weak = _finding("reception_weak", dbm=-83)
     link = _finding("link_unknown", id_end="1234")
     assert merged([weak], [link]) == [weak, link]
-    weaker = _finding("reception_weak", dbm=-90)
+    weaker = _finding("reception_weak", dbm=-95)
     assert merged([weak, link], [weaker]) == [link, weaker]
+
+
+def test_ticking_off_again_does_not_move_the_line() -> None:
+    """A device ticked off once more for something new keeps its old values."""
+    weak = _finding("reception_weak", dbm=-84, typical=True)
+    # Still within what one telegram can differ by, so it counts as ticked off.
+    single = _finding("reception_weak", dbm=-90)
+    silent = _finding("silent", days=8, since="2026-12-01T10:00:00+00:00")
+    assert merged([weak], [single, silent]) == [weak, silent]
 
 
 async def _shown(call: Any) -> dict[str, Any]:
@@ -257,6 +268,31 @@ async def test_deleting_the_device_or_the_gateway_deletes_it(
     assert disk == {"0581AB02": kept["0581AB02"]}
     await hass.config_entries.async_remove(entry.entry_id)
     assert await accepted.store(hass, entry.entry_id).async_load() is None
+
+
+@pytest.mark.parametrize("error", [OSError, NotImplementedError])
+async def test_a_device_can_be_deleted_when_the_file_cannot_be_read(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+) -> None:
+    """A file of a newer version, as after a downgrade, must not be in the way."""
+    gateway.devices = [_device()]
+    load = Store.async_load
+
+    async def broken(self: Store[Any]) -> Any:
+        if self.key.startswith(accepted.STORE_KEY):
+            raise error
+        return await load(self)
+
+    monkeypatch.setattr(Store, "async_load", broken)
+    entry = await setup_bridge(hass, gateway)
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, f"{EURID}_{DEVICE}"), entry.entry_id
+    )
+    assert device is not None
+    assert await async_remove_config_entry_device(hass, entry, device)
 
 
 async def test_the_gateway_works_when_the_file_cannot_be_read(

@@ -123,14 +123,19 @@ def _same(finding: Mapping[str, object], known: AcceptedFinding) -> bool:
         return (
             began is not None and noted is not None and began <= noted + CLOCK_TOLERANCE
         )
-    return known["code"] in LINKS or bool(now == then)
+    if known["code"] in LINKS:
+        # A deleted device becomes an unknown one once Home Assistant forgets it.
+        # The other way round it was learned in and deleted since: that is news.
+        return finding["code"] == known["code"] or finding["code"] == "link_unknown"
+    return bool(now == then)
 
 
 def _subject(finding: Mapping[str, object]) -> object:
     """Return what a finding is about; a later one replaces the accepted one."""
     code, values = finding["code"], finding["values"]
     if code in LINKS and isinstance(values, Mapping):
-        # A deleted device becomes an unknown one once Home Assistant forgets it.
+        # Only the end of an address is ever shown or kept: a whole one can be the
+        # ID of another gateway, which is its password.
         return ("link", values.get("id_end"))
     return code
 
@@ -141,8 +146,11 @@ def merged(
     """Add newly accepted findings; the newest say of a subject counts.
 
     What does not show at the moment stays accepted: a reception near the limit
-    comes and goes.
+    comes and goes. What still counts as accepted keeps its old values, or each
+    tick would move the line a little further.
     """
+    known = list(before)
+    new = [finding for finding in new if not is_accepted(finding, known)]
     subjects = {_subject(finding) for finding in new}
     kept = [finding for finding in before if _subject(finding) not in subjects]
     return [*kept, *new][-MAX_FINDINGS:]
@@ -150,9 +158,17 @@ def merged(
 
 async def async_load_accepted(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
     """Load the accepted findings of a gateway. Until then none can be added."""
-    stored = await store(hass, entry.entry_id).async_load()
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
-    coordinator.accepted_findings = valid_accepted(stored)
+    # Not in the middle of a change that an earlier load of the entry began.
+    async with hass.data.setdefault(DATA_LOCK, asyncio.Lock()):
+        stored = await store(hass, entry.entry_id).async_load()
+        coordinator.accepted_findings = valid_accepted(stored)
+
+
+async def async_remove_accepted(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete what was accepted for a gateway that is removed."""
+    async with hass.data.setdefault(DATA_LOCK, asyncio.Lock()):
+        await store(hass, entry_id).async_remove()
 
 
 async def async_set_accepted(
@@ -184,7 +200,8 @@ async def async_set_accepted(
             # Home Assistant only logs it when a file cannot be written.
             if await store(hass, entry_id).async_load() != accepted:
                 return False
-        except OSError, HomeAssistantError:
+        except OSError, HomeAssistantError, NotImplementedError:
+            # The last one: a file of a newer version, after a downgrade.
             return False
         if coordinator is not None:
             coordinator.accepted_findings = accepted

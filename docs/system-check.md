@@ -92,6 +92,9 @@ device then counts as *All right* and no longer waits on the start tab. The filt
   device in the links, other contradictory settings, a new silence after the device was
   heard again, or a clearly weaker reception than when it was ticked off: 5 dB between
   two medians of several telegrams, 11 dB while only a single telegram is known.
+  The comparison is always with the values of the first tick: ticking off something else
+  at the same device later does not move that line. A wall switch that was unknown when
+  ticked off comes back if it was learned in and deleted since.
 - Problems, low batteries and messages of the device itself cannot be ticked off. If a
   device has one of these too, nothing can be ticked off there until it is solved.
 - It is kept in Home Assistant only (`.storage`), survives a restart and holds for all
