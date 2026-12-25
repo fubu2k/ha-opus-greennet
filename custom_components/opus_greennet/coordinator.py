@@ -120,6 +120,7 @@ from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
 from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
+from .reception_days import ReceptionDays, StoredDays
 from .wire import (
     JsonObject,
     WireFunction,
@@ -647,6 +648,7 @@ class OpusGreenNetCoordinator:
         write_access_allowed: Callable[[], bool] | None = None,
         config_entry_id: str | None = None,
         local_travel_times: Callable[[str], dict[int, float]] | None = None,
+        reception_days_store: Store[StoredDays] | None = None,
     ) -> None:
         """Initialize the coordinator.
 
@@ -668,6 +670,7 @@ class OpusGreenNetCoordinator:
         self.eag_id = eag_id
         self._config_entry_id = config_entry_id
         self._local_travel_times = local_travel_times
+        self._reception_days_store = reception_days_store
         self.devices: dict[str, EnOceanDevice] = {}
         self.gateway_info: JsonObject = {}
         self.gateway_uptime: str | None = None
@@ -806,6 +809,7 @@ class OpusGreenNetCoordinator:
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
         self.last_changes = ChangeTracker()
+        self.reception_days = ReceptionDays()
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
@@ -842,6 +846,9 @@ class OpusGreenNetCoordinator:
         ``OpusTimeoutError`` when no device list arrives within
         ``FIRST_DEVICE_LIST_TIMEOUT``.
         """
+        if self._reception_days_store is not None:
+            # Before the first telegram, which would be counted for nothing.
+            await self.reception_days.async_restore(self._reception_days_store)
         info = await self.client.async_get("/system/info")
         self._apply_system_info(info)
         try:
@@ -935,6 +942,7 @@ class OpusGreenNetCoordinator:
                 _LOGGER.warning(
                     "The protection of confirmed settings could not be saved: %s", err
                 )
+        await self.reception_days.async_close(dt_util.now().date())
 
     def _apply_system_info(self, document: JsonObject) -> None:
         """Store the gateway information and verify its identity."""
@@ -1713,6 +1721,9 @@ class OpusGreenNetCoordinator:
                 log_text(device_id),
             )
         self._cancel_device_commands(device_id)
+        # Taught in again it may hang elsewhere. A device that is only missing
+        # from a list keeps its days: that is no deletion.
+        self.reception_days.forget(device_id, dt_util.now().date())
         self._deleted_devices[device_id] = monotonic()
         ir.async_create_issue(
             self.hass,
@@ -1939,6 +1950,7 @@ class OpusGreenNetCoordinator:
         self._cancel_device_commands(device_id)
         self.devices.pop(device_id, None)
         self.last_changes.forget(device_id)
+        self.reception_days.forget(device_id, dt_util.now().date())
         for key in list(self.last_cover_runs):
             if key[0] == device_id:
                 del self.last_cover_runs[key]
@@ -2151,6 +2163,9 @@ class OpusGreenNetCoordinator:
             update["telegramInfo"] = telegram.get("telegramInfo")
             self._telegram_metadata_at[device_id] = received_at
             device.reception.add(telegram.get("telegramInfo"), dt_util.utcnow())
+            self.reception_days.add(
+                device_id, telegram.get("telegramInfo"), dt_util.now().date()
+            )
         device.update_from_telegram(update, outbound=is_outbound)
         # A foreign command is applied optimistically; a device report is
         # feedback (diagnostics only).

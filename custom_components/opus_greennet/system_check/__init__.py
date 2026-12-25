@@ -48,6 +48,7 @@ from .checks import (
     new_device,
     usable_dbm,
 )
+from .reception import reception_of
 from .telegrams import telegram_log
 
 if TYPE_CHECKING:
@@ -60,8 +61,11 @@ DATA_SETUP: HassKey[bool] = HassKey(f"{DOMAIN}_system_check")
 COMMAND = f"{DOMAIN}/system_check"
 COMMAND_TELEGRAMS = f"{COMMAND}/telegrams"
 COMMAND_NOTE = f"{COMMAND}/note"
+COMMAND_RECEPTION = f"{COMMAND}/reception"
 PANEL_ELEMENT = "opus-system-check-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
+RECEPTION_FILE = PANEL_FILE.with_name("opus-reception-days.js")
+DATA_RECEPTION_URL: HassKey[str] = HassKey(f"{DOMAIN}_reception_days_url")
 STATUS_ORDER = list(Status)
 
 
@@ -79,6 +83,8 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _handle_check)
     websocket_api.async_register_command(hass, _handle_telegrams)
     websocket_api.async_register_command(hass, _handle_note)
+    hass.data[DATA_RECEPTION_URL] = await async_serve_module(hass, RECEPTION_FILE)
+    websocket_api.async_register_command(hass, _handle_reception)
     async_register_accept(hass)
     async_add_tab(
         hass,
@@ -201,6 +207,41 @@ def _handle_note(
         return
     async_set_note(hass, entry, device_id, note)
     connection.send_result(msg["id"], {"note": note})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): COMMAND_RECEPTION})
+@callback
+def _handle_reception(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send how the devices were received on the last days, without any request."""
+    entries: list[OpusGreenNetConfigEntry] = hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    )
+    gateways = [
+        {
+            "entry_id": entry.entry_id,
+            "title": entry.title,
+            **reception_of(
+                hass, entry, entry.runtime_data.coordinator, _gateway_ids(hass)
+            ),
+        }
+        for entry in entries
+        if entry.state is ConfigEntryState.LOADED
+    ]
+    # The page says that they are missing and asks again.
+    missing = [
+        entry.title for entry in entries if entry.state is not ConfigEntryState.LOADED
+    ]
+    # The script that draws this answer, in the version that goes with it.
+    module_url = hass.data[DATA_RECEPTION_URL]
+    connection.send_result(
+        msg["id"],
+        sendable({"module_url": module_url, "gateways": gateways, "missing": missing}),
+    )
 
 
 async def async_check_gateway(

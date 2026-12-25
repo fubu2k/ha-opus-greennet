@@ -81,6 +81,10 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **A message when something is wrong.** Sensors tell how the installation and its backups are doing,
   and a ready-made blueprint sends a message to your phone; see
   [Sensors for automations](docs/system-check.md#sensors-for-automations).
+- **Reception over the last days.** The same tab shows how strongly each device was received
+  on each day, directly and through a repeater, and suggests where a repeater may be worth it.
+  It counts the telegrams that arrive anyway and sends nothing;
+  see [Reception over the last days](docs/system-check.md#reception-over-the-last-days).
 - **Who controls what.** Another tab shows which wall switch or sensor directly controls
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
