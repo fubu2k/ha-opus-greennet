@@ -277,6 +277,11 @@ const GERMAN = {
   "What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
     "Was offen ist, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
   "Check what is open": "Offenes prüfen",
+  "This has not been confirmed yet. The check first shows what is still different.":
+    "Das ist noch nicht bestätigt. Die Prüfung zeigt zuerst, was noch abweicht.",
+  "Do not remind me again: {name}": "Nicht mehr daran erinnern: {name}",
+  "What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.":
+    "Was nicht angekommen ist, steht bei dieser Sicherung unter „Noch offen“, auch nach einem Neustart. Dort kannst du es noch einmal prüfen und schreiben.",
   "links": "Verknüpfungen",
   "in Home Assistant: {name}": "in Home Assistant: {name}",
   "Saved values": "Gesicherte Werte",
@@ -2473,10 +2478,10 @@ class OpusBackupPanel extends HTMLElement {
       backup_id: this._selected, entry_id: this._target, password: this._password, devices }));
   }
 
-  /** What could not be read when these devices were brought back. */
+  /** What has not arrived yet when these devices were brought back. */
   _openDevices(missing) {
     const has = (list, id) => list.some((gateway) => gateway.entry_id === id);
-    const names = { settings: t("Settings"), links: t("links") };
+    const names = { name: "Name", settings: t("Settings"), links: t("links") };
     // By gateway. One that is gone stands for the same one, added again.
     const open = Object.entries(this._info.open?.[this._selected] || {});
     const devices = this._opened.devices.map((device) => {
@@ -2488,8 +2493,14 @@ class OpusBackupPanel extends HTMLElement {
     return devices.length > 0 && el("section", { className: "card stack" },
       el("div", { className: "head" }, badge("mdi:progress-wrench", "warn"),
         el("div", { className: "tight" }, el("h2", {}, t("Still open")),
-          ...devices.map(({ device, parts }) => el("p", { className: "muted" },
-            `${placed(device)}: ${parts.map((part) => names[part]).join(", ")}`)))),
+          el("p", { className: "muted" }, t("This has not been confirmed yet. The check first shows what is still different.")))),
+      el("div", { className: "list" }, ...devices.map(({ device, parts }) => el("div", { className: "head" },
+        el("div", { className: "tight" }, el("span", {}, placed(device)),
+          el("span", { className: "muted" }, parts.map((part) => names[part]).join(", "))),
+        this._iconButton("mdi:close", t("Do not remind me again: {name}", { name: placed(device) }), () => this._run(async () => {
+          await this._ws("open_forget", { backup_id: this._selected, devices: [device.id] });
+          await this._refresh();
+        }), this._busy)))),
       here.length > 0 && el("div", {}, this._button(t("Check what is open"), () => this._checkDevices(here),
         { disabled: this._busy, name: "mdi:magnify" })));
   }
@@ -2551,6 +2562,8 @@ class OpusBackupPanel extends HTMLElement {
       ...missing.map((name) => this._note("warn", t("{name} is missing on the gateway. Learn the device in first.", { name }))),
       ...devices.map((device) => this._deviceResult(device, check, undo ? t("There is nothing to undo.") : same)),
       home && this._homeResult(home, list, undo),
+      !check && !replace && job.kind === "gateway_restore" && this._info.open?.[job.backup_id] && devices.some((device) => device.errors.length) && this._note("info",
+        t("What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.")),
       open && this._note("info", replace ? t("What is open is not written. Replace the same devices again later: only what is missing is written then.")
         : openHint),
       replace && !check && (devices.some((device) => device.changes.length) || home?.moved) &&

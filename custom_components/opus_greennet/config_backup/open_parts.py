@@ -1,14 +1,15 @@
-"""Remembers which parts of a device could not be read when it was brought back.
+"""Remembers which parts of a device have not arrived when it was brought back.
 
-An actuator at the edge of the radio range often answers hours later. Until then
-the page names what is still to be written, also after a restart. Only the ID of
-the device and the parts are kept, no value of the backup.
+An actuator at the edge of the radio range often answers hours later, and a restart
+can cut off the writing. Until then the page names what is still to be written, also
+after a restart. Only the ID of the device and the parts are kept, no value of the
+backup.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -88,6 +89,37 @@ class OpenParts:
             return
         if devices:
             data[backup_id] = devices
+        else:
+            del data[backup_id]
+        await self._store.async_save(data)
+
+    async def async_add(
+        self, backup_id: str, entry_id: str, waiting: Mapping[str, Iterable[str]]
+    ) -> None:
+        """Remember what is about to be written, by device ID.
+
+        Before the first write: what a restart or a power cut leaves out would
+        otherwise be named nowhere.
+        """
+        data = await self._async_load()
+        if waiting := {key: parts for key, parts in waiting.items() if parts}:
+            devices = data.setdefault(backup_id, {}).setdefault(entry_id, {})
+            for key, parts in waiting.items():
+                devices[key] = sorted({*devices.get(key, ()), *parts})
+            await self._store.async_save(data)
+
+    async def async_forget(self, backup_id: str, devices: Iterable[str]) -> None:
+        """Give up on these devices of a backup, whatever gateway they are on."""
+        data = await self._async_load()
+        given_up = set(devices)
+        if backup_id not in data:
+            return
+        left = {
+            entry_id: {k: v for k, v in parts.items() if k not in given_up}
+            for entry_id, parts in data[backup_id].items()
+        }
+        if left := {key: value for key, value in left.items() if value}:
+            data[backup_id] = left
         else:
             del data[backup_id]
         await self._store.async_save(data)
