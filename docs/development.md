@@ -20,6 +20,7 @@ custom_components/opus_greennet/
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers
+├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
