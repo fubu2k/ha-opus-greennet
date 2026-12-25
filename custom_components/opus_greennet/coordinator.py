@@ -736,6 +736,8 @@ class OpusGreenNetCoordinator:
         # same EEPs share one profile. None marks a profile that could not be
         # read; such devices use the EEP tables.
         self.profiles: dict[tuple[str, ...], DeviceProfile | None] = {}
+        # Names of the gateway's product catalog by product ID, read at setup.
+        self._product_names: dict[str, str] = {}
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
@@ -795,6 +797,7 @@ class OpusGreenNetCoordinator:
         # Entities are created after setup returns, so their type and channel
         # count can follow the gateway profiles read here.
         await self._async_load_profiles()
+        await self._async_load_product_names()
         # Name resolution can take seconds on a slow network: not part of setup.
         self._create_task(self._async_refresh_gateway_address(), "address lookup")
         _LOGGER.debug(
@@ -1311,6 +1314,30 @@ class OpusGreenNetCoordinator:
             self.profiles[signature] = profile
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
+
+    async def _async_load_product_names(self) -> None:
+        """Read the names of the products the gateway knows (no radio telegram).
+
+        Without them the devices show their EEP only, as before.
+        """
+        try:
+            document = await self.client.async_get("/productIds")
+        except OpusAuthError:
+            raise
+        except OpusApiError as err:
+            _LOGGER.debug(
+                "Could not read the OPUS product names: %s",
+                self.mask_gateway_identifiers(str(err)),
+            )
+            return
+        self._product_names = protocol.product_names(document)
+
+    def device_model(self, device: EnOceanDevice) -> str | None:
+        """Return the product name with the EEP, or what is known of both."""
+        name = self._product_names.get(device.product_id.upper())
+        if name and device.primary_eep:
+            return f"{name} ({device.primary_eep})"
+        return name or device.primary_eep
 
     async def _async_refresh_device_list(self) -> None:
         """Refresh metadata and discover newly paired devices."""

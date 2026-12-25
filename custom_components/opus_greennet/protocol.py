@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from .const import (
     BUTTON_KEYS,
@@ -53,7 +53,7 @@ from .enocean_device import (
     LinkTables,
     TransmitMode,
 )
-from .wire import WireFunction, WireMapping, as_object, object_items
+from .wire import WireFunction, WireMapping, as_object, object_items, string_key
 
 if TYPE_CHECKING:
     from .wire import JsonObject, JsonValue
@@ -89,6 +89,10 @@ RWM_TRANSMIT_MODE_KEYS = ("smokeAlarm", "batteryLow")
 # time>" (seen on hardware) or "OPUS-GW 2.1.002" (assumed). The major part is
 # bounded so gateway text cannot ask for a huge integer.
 _FIRMWARE_VERSION = re.compile(r"(?<![\d.])(\d{1,4})\.\d")
+
+
+# Longer names do not fit into the device page.
+MAX_PRODUCT_NAME: Final = 60
 
 
 def firmware_major_version(value: object) -> int | None:
@@ -137,6 +141,45 @@ def metadata_text(value: object) -> str:
     if isinstance(value, int | float) and not isinstance(value, bool):
         return str(value)
     return ""
+
+
+def product_names(document: WireMapping) -> dict[str, str]:
+    """Return the names of the gateway's product catalog by product ID.
+
+    Firmware 1.21.30 lists the products under ``parameters``, the documentation
+    1.0 under ``productIds``.
+    """
+    products = document.get("productIds")
+    if not isinstance(products, list):
+        products = document.get("parameters")
+    names: dict[str, str] = {}
+    for product in object_items(products):
+        product_id = string_key(product, "productId")
+        if product_id and (name := _product_name(product)):
+            names[product_id.upper()] = name
+    return names
+
+
+def _product_name(product: WireMapping) -> str:
+    """Return for example "ViACT-1C, 1-Kanal Schaltaktor"."""
+    title, description = (
+        clean_text(metadata_text(product.get(key))) for key in ("title", "description")
+    )
+    # A note in brackets behind it only repeats the title of the EEP.
+    description = description.split(" (")[0]
+    if description.casefold().startswith(title.casefold()):
+        name = description
+    else:
+        name = f"{title}, {description}" if description else title
+    # A long description is a sentence, not a name.
+    return name if len(name) <= MAX_PRODUCT_NAME else title[:MAX_PRODUCT_NAME]
+
+
+def clean_text(text: str) -> str:
+    """Return a text on one line without control characters."""
+    return " ".join(
+        "".join(char if char.isprintable() else " " for char in text).split()
+    )
 
 
 def telegram_timestamp(value: object) -> float | None:
