@@ -120,7 +120,7 @@ from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
 from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
-from .reception_days import ReceptionDays
+from .reception_days import ReceptionDays, StoredDays
 from .wire import (
     JsonObject,
     WireFunction,
@@ -648,6 +648,7 @@ class OpusGreenNetCoordinator:
         write_access_allowed: Callable[[], bool] | None = None,
         config_entry_id: str | None = None,
         local_travel_times: Callable[[str], dict[int, float]] | None = None,
+        reception_days_store: Store[StoredDays] | None = None,
     ) -> None:
         """Initialize the coordinator.
 
@@ -669,6 +670,7 @@ class OpusGreenNetCoordinator:
         self.eag_id = eag_id
         self._config_entry_id = config_entry_id
         self._local_travel_times = local_travel_times
+        self._reception_days_store = reception_days_store
         self.devices: dict[str, EnOceanDevice] = {}
         self.gateway_info: JsonObject = {}
         self.gateway_uptime: str | None = None
@@ -844,6 +846,9 @@ class OpusGreenNetCoordinator:
         ``OpusTimeoutError`` when no device list arrives within
         ``FIRST_DEVICE_LIST_TIMEOUT``.
         """
+        if self._reception_days_store is not None:
+            # Before the first telegram, which would be counted for nothing.
+            await self.reception_days.async_restore(self._reception_days_store)
         info = await self.client.async_get("/system/info")
         self._apply_system_info(info)
         try:

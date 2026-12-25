@@ -84,22 +84,31 @@ def _code(
     values: Mapping[str, int | None],
 ) -> str:
     alone, passed_on = values["direct_dbm"], values["repeater_dbm"]
+    telegrams, repeated = values["telegrams"] or 0, values["repeated"] or 0
     through = passed_on is not None and not is_weak(device, passed_on)
-    if alone is None:
-        return "repeater_helps" if through else "repeater_weak"
     # A repeater that has been switched off in the meantime helps nobody.
     repeated_on = [day for day, readings in rated.items() if readings.repeater]
     heard_on = [day for day, readings in rated.items() if readings.direct]
     active = len(repeated_on) >= DAYS_TO_COUNT and (
-        max(heard_on) - max(repeated_on) < timedelta(days=DAYS_TO_COUNT)
+        not heard_on or max(heard_on) - max(repeated_on) < timedelta(days=DAYS_TO_COUNT)
     )
-    if is_weak(device, alone):
-        if not active:
+    if not active:
+        if telegrams - repeated < FEWEST_TELEGRAMS:
+            # What a repeater passed on before says nothing about today.
+            return "too_little"
+        if alone is not None and is_weak(device, alone):
             return "weak"
-        return "repeater_helps" if through else "repeater_weak"
-    if (values["weak_days"] or 0) >= DAYS_TO_COUNT and not (active and through):
-        return "varies"
-    return "good"
+    elif through and (
+        alone is None
+        or is_weak(device, alone)
+        # A few direct telegrams do not make up for all the others.
+        or 2 * repeated >= telegrams
+        or (values["weak_days"] or 0) >= DAYS_TO_COUNT
+    ):
+        return "repeater_helps"
+    elif alone is None or is_weak(device, alone):
+        return "repeater_weak"
+    return "varies" if (values["weak_days"] or 0) >= DAYS_TO_COUNT else "good"
 
 
 def _strengths(readings: Mapping[int, int]) -> dict[str, int | None] | None:
@@ -134,6 +143,8 @@ def reception_of(
         device_id: device
         for device_id, device in coordinator.devices.items()
         if device_id.upper() not in gateway_ids
+        # Home Assistant keeps a deleted device until somebody removes it.
+        and device_id not in coordinator.deleted_device_ids
     }
     places = {
         device_id: _place(hass, entry, coordinator.eag_id, device)

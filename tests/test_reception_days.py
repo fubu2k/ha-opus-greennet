@@ -204,13 +204,24 @@ def _every_day(direct: list[int], repeated: list[int]) -> list[Any]:
         # Once is no proof, and one that is off by now helps nobody.
         ([*_every_day([-86, -84], [])[1:], (0, [-86], [-64])], "weak"),
         (
-            [(0, [-86], []), (1, [-86], []), (4, [-86], [-64]), (5, [-86], [-64])],
+            [
+                (0, [-86, -87], []),
+                (1, [-86], []),
+                (4, [-86], [-64]),
+                (5, [-86], [-64]),
+            ],
             "weak",
         ),
         # Good most of the time.
         ([(0, [-86], []), (1, [-86], []), (2, [-70] * 9, [])], "varies"),
         ([(0, [-86], []), (1, [-70] * 9, []), (2, [-70], [])], "good"),
-        ([(0, [-86], [-64]), (1, [-86], [-64]), (2, [-70] * 9, [])], "good"),
+        ([(0, [-86], [-64]), (1, [-86], [-64]), (2, [-70] * 9, [])], "repeater_helps"),
+        # One direct telegram does not outweigh what a repeater brings.
+        ([*_every_day([], [-64] * 9), (5, [-80], [])], "repeater_helps"),
+        ([*_every_day([-60, -61], [-64])], "good"),
+        ([*_every_day([-60, -61], [-90])], "good"),
+        # A repeater that is silent now, and hardly a direct telegram.
+        ([(0, [-60], []), (4, [], [-64] * 9), (5, [], [-64] * 9)], "too_little"),
         # Few days, few telegrams, or only old ones.
         ([(0, [-86] * 20, []), (1, [-86] * 20, [])], "too_little"),
         ([(0, [-86], []), (1, [-86], []), (2, [-86], [])], "too_little"),
@@ -262,6 +273,7 @@ async def test_the_page_gets_the_days_without_a_request(
         device_object("0581AA04", switch, friendly_id="Else", repeaterState="off"),
         # The gateway lists itself; its ID is a password.
         device_object(EURID, switch, friendly_id="Gateway"),
+        device_object("0581AA05", switch, friendly_id="Gone", repeaterState="level_1"),
     ]
     entry = await setup_bridge(hass, gateway)
     await gateway.wait_for_stream()
@@ -284,6 +296,14 @@ async def test_the_page_gets_the_days_without_a_request(
     message["telegram"]["telegramInfo"] = {"rorg": "D2", "status": "1", "dbm": -65}
     await gateway.push(message)
     await wait_until(lambda: today in days.of(DEVICE, today))
+    await gateway.push(
+        {
+            "header": {"content": "device"},
+            "device": {"deviceId": "0581AA05", "deleted": True},
+        }
+    )
+    coordinator = entry.runtime_data.coordinator
+    await wait_until(lambda: "0581AA05" in coordinator.deleted_device_ids)
     gateway.request_queries.clear()
 
     async with page() as call:

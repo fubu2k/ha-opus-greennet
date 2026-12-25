@@ -58,12 +58,12 @@ shows this in two places:
 
 | Hint | When, over the last 7 days |
 |------|----------------------------|
-| A repeater may be worth it | The median of the direct telegrams is weak, and no repeater passed on telegrams of the device on at least 2 days, or none has lately |
-| A repeater closer to the gateway may be worth it | As above, or never heard directly, and what the repeater passes on arrives weakly too |
-| Reception varies | The median is fine, but on at least 2 days it was weak |
-| A repeater helps | Weak directly or never heard directly, but good through a repeater |
+| A repeater may be worth it | The median of the direct telegrams is weak, and no repeater passes its telegrams on: not on at least 2 days, or not any more |
+| A repeater closer to the gateway may be worth it | Weak directly or never heard directly, and what a repeater passes on arrives weakly too |
+| Reception varies | The median is fine, but on at least 2 days it was weak, and no repeater helped |
+| A repeater helps | Good through a repeater, and one of these: weak directly, never heard directly, weak on at least 2 days, or at least half of the telegrams came through the repeater |
 | No repeater needed | None of the above |
-| Not enough data yet | Fewer than 5 telegrams, or fewer than 3 days with a telegram |
+| Not enough data yet | Fewer than 5 telegrams, or fewer than 3 days with a telegram. Without a repeater that is still active only direct telegrams count |
 
 *Weak* means the same as in the system check. The hints are suggestions. The gateway
 does not say which repeater passed a telegram on, and the integration does not know

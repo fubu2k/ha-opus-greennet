@@ -456,14 +456,12 @@ async def async_setup_entry(
         write_access_allowed=lambda: setting_writes_allowed(entry),
         config_entry_id=entry.entry_id,
         local_travel_times=partial(local_travel_times, entry),
+        reception_days_store=reception_store(hass, entry.entry_id),
     )
 
     try:
         await coordinator.async_restore_setting_guards(
             _setting_guard_store(hass, eag_id)
-        )
-        await coordinator.reception_days.async_restore(
-            reception_store(hass, entry.entry_id)
         )
         await coordinator.async_setup()
     except OpusAuthError as err:

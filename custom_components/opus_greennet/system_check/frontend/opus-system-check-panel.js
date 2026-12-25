@@ -26,7 +26,7 @@ const TEXTS = {
     add_device: "Set up a new device",
     no_room: "No room yet",
     days: { title: "Reception over the last days", loading: "Loading …",
-      failed: "The last days could not be loaded. Close this part and open it again to retry." },
+      no_answer: "The last days could not be loaded. Close this part and open it again to retry." },
     reception_failed: "The reception could not be loaded. Reload the page to try again.",
     kinds: { light: "Lights", switch: "Sockets and switches", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
@@ -153,7 +153,7 @@ const TEXTS = {
     add_device: "Neues Gerät einrichten",
     no_room: "Noch ohne Raum",
     days: { title: "Empfang der letzten Tage", loading: "Lade …",
-      failed: "Die letzten Tage ließen sich nicht laden. Schließe diesen Teil und öffne ihn noch einmal." },
+      no_answer: "Die letzten Tage ließen sich nicht laden. Schließe diesen Teil und öffne ihn noch einmal." },
     reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
     kinds: { light: "Licht", switch: "Steckdosen und Schalter", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
@@ -643,6 +643,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (check !== this._latest) return;
       if (fresh.size) {
         this._gateways = this._gateways.map((gateway) => fresh.get(gateway.entry_id) || gateway);
+        this._days = null;
         this._render();
       }
       this._follow(check, attempt + 1);
@@ -991,7 +992,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._drawDays(this._overview, gateways);
     } catch (err) {
       console.error("Opus GreenNet: last days not loaded", err);
-      box.replaceChildren(el("p", { className: "muted", role: "status" }, this._texts.days.failed));
+      box.replaceChildren(el("p", { className: "muted", role: "status" }, this._texts.days.no_answer));
     }
   }
 
@@ -1009,7 +1010,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         content.replaceChildren(node);
       } catch (err) {
         console.error("Opus GreenNet: last days not loaded", err);
-        content.replaceChildren(el("p", { role: "status" }, texts.failed));
+        content.replaceChildren(el("p", { role: "status" }, texts.no_answer));
       }
     };
     const details = el("details", { open: this._daysOpen.has(key) }, el("summary", {}, texts.title), content);
