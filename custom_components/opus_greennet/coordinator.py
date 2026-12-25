@@ -98,6 +98,7 @@ from .const import (
     KEY_SWITCH,
     KEY_UNLOCK,
     KEY_VERTICAL_MOVEMENT_TIME,
+    LINKABLE_ENTITY_TYPES,
     RAMPING_MODE_FADE,
     RAMPING_MODE_SWITCH,
     REPOSITIONING_FIRST_DOWN,
@@ -116,6 +117,7 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
 from .wire import (
     JsonObject,
@@ -762,6 +764,8 @@ class OpusGreenNetCoordinator:
         # Devices whose settings are being read on request right now.
         self._settings_reading: set[str] = set()
         self._command_waiters: dict[str, int] = {}
+        # The last command sent to each device and until when it can have an echo.
+        self._last_sent: dict[str, tuple[Sequence[WireFunction], float]] = {}
         self._sent_commands: dict[str, list[tuple[float, frozenset[object]]]] = {}
         self._cover_movements: dict[tuple[str, int], CoverMovement] = {}
         # Last vertical run duration per device and channel from the device
@@ -793,6 +797,7 @@ class OpusGreenNetCoordinator:
         self.profiles: dict[tuple[str, ...], DeviceProfile | None] = {}
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
+        self.last_changes = ChangeTracker()
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
@@ -1076,6 +1081,7 @@ class OpusGreenNetCoordinator:
                             self._stream_connected = True
                             self._stream_limited = False
                             self.stream_connects += 1
+                            self.last_changes.connected(connected_at)
                             _LOGGER.debug(
                                 "OPUS event stream connected for %s",
                                 log_eurid(self.eag_id),
@@ -1183,8 +1189,10 @@ class OpusGreenNetCoordinator:
                     return
                 # A single changed device is live feedback, unlike a list.
                 if isinstance(device_id := data.get("deviceId"), str):
-                    self._record_confirmed_feedback(
-                        device_id, protocol.device_state_functions(data)
+                    states = protocol.device_state_functions(data)
+                    self._record_confirmed_feedback(device_id, states)
+                    self.last_changes.reported(
+                        device_id, states, monotonic(), dt_util.utcnow(), telegram=False
                     )
                 self._apply_device_object(
                     data, authoritative=True, position_origin="reported"
@@ -1570,6 +1578,7 @@ class OpusGreenNetCoordinator:
                 # a metadata refresh. Missing readings must start unknown.
                 device.channels.clear()
                 device.reception = Reception()
+                self.last_changes.forget(device_id)
                 authoritative = True
             device.apply_listed_metadata(listed, keep_signal=newer_telegram)
             if device.profile is None:
@@ -1587,6 +1596,9 @@ class OpusGreenNetCoordinator:
         if functions:
             device.update_from_telegram({"functions": functions})
             if authoritative or existing is None:
+                self.last_changes.listed(
+                    device_id, functions, monotonic(), dt_util.utcnow()
+                )
                 # The latency log measures from here, not from the device's
                 # last telegram.
                 device.last_update_source = "device list"
@@ -1877,6 +1889,7 @@ class OpusGreenNetCoordinator:
             ir.async_delete_issue(self.hass, DOMAIN, self._deleted_issue_id(device_id))
         self._cancel_device_commands(device_id)
         self.devices.pop(device_id, None)
+        self.last_changes.forget(device_id)
         for key in list(self.last_cover_runs):
             if key[0] == device_id:
                 del self.last_cover_runs[key]
@@ -2020,9 +2033,6 @@ class OpusGreenNetCoordinator:
         is_outbound = direction == "to"
         if not is_outbound:
             self._report_telegram(telegram)
-        if is_outbound and self._command_waiters.get(device_id):
-            return
-
         raw_functions = telegram.get("functions")
         single = as_object(raw_functions)
         functions: list[WireFunction] = [
@@ -2031,12 +2041,16 @@ class OpusGreenNetCoordinator:
             if isinstance(function.get("key"), str)
             and function.get("value") is not None
         ]
+        if is_outbound and self._command_waiters.get(device_id):
+            self._note_foreign_command(device_id, functions, received_at)
+            return
         if is_outbound:
             if any(function.get("key") == KEY_QUERY for function in functions):
                 # Whoever asked: the answer is no arrival time.
                 queried = protocol.channel_from_functions(functions)
                 if queried is not None:
                     self._mark_cover_runs_queried(device_id, queried)
+                    self.last_changes.queried(device_id, queried, received_at)
             functions = protocol.outbound_state_functions(functions)
             if not protocol.has_target_state(functions):
                 return
@@ -2050,6 +2064,13 @@ class OpusGreenNetCoordinator:
             self._lookup_unknown_device(device_id)
             return
 
+        if device.entity_type in LINKABLE_ENTITY_TYPES:
+            if is_outbound:
+                self._note_other_controller(device_id, functions, received_at)
+            else:
+                self.last_changes.reported(
+                    device_id, functions, received_at, dt_util.utcnow()
+                )
         if not is_outbound:
             self._record_confirmed_feedback(device_id, functions)
         applied = functions
@@ -2104,6 +2125,41 @@ class OpusGreenNetCoordinator:
                 self._schedule_reconciliation_queries(
                     device_id, channel_id, fields=fields
                 )
+
+    def _note_foreign_command(
+        self, device_id: str, received: Sequence[WireFunction], now: float
+    ) -> None:
+        """Note a request from elsewhere while one of ours is waiting."""
+        device = self.devices.get(device_id)
+        if device is None or device.entity_type not in LINKABLE_ENTITY_TYPES:
+            return
+        if (
+            any(function.get("key") == KEY_QUERY for function in received)
+            and (channel := protocol.channel_from_functions(received)) is not None
+        ):
+            self.last_changes.queried(device_id, channel, now)
+        functions = protocol.outbound_state_functions(received)
+        if protocol.has_target_state(functions) and not self._is_own_echo(
+            device_id, functions, now
+        ):
+            self._note_other_controller(device_id, functions, now)
+
+    def _note_other_controller(
+        self, device_id: str, functions: Sequence[WireFunction], now: float
+    ) -> None:
+        """Note a command of another controller.
+
+        A command of ours was noted when it was sent. A telegram that asks for the
+        same is taken for its echo, also if the gateway writes it in another way.
+        """
+        own, until = self._last_sent.get(device_id, ((), 0.0))
+        if now > until or not same_targets(own, functions):
+            if until != math.inf:
+                # Ours is over; the same once more is no echo of it.
+                self._last_sent.pop(device_id, None)
+            self.last_changes.commanded(
+                device_id, functions, ChangeSource.OTHER_CONTROLLER, now
+            )
 
     def _apply_reman_session_end(
         self, device_id: str, session_end: protocol.RemanSessionEnd
@@ -2995,6 +3051,12 @@ class OpusGreenNetCoordinator:
                 default = protocol.channel_from_functions(functions)
                 if default is not None:
                     self._mark_cover_runs_queried(device_id, default)
+                    self.last_changes.queried(device_id, default, sent_at[0])
+            else:
+                self._last_sent[device_id] = (functions, math.inf)
+                self.last_changes.commanded(
+                    device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
+                )
             started_movements.update(self._start_cover_commands(device, functions))
             for movement in started_movements.values():
                 movement.accepted = False
@@ -3029,9 +3091,10 @@ class OpusGreenNetCoordinator:
                     before_send=snapshot_feedback,
                 )
             except HomeAssistantError as err:
-                if certainly_refused(err):
+                if sent_at and certainly_refused(err):
                     # The device never got it. The radio slot was held since
                     # the entry was made, so no newer one can be lost.
+                    self.last_changes.refused(device_id, functions, sent_at[0])
                     for channel_id, previous in previous_commands.items():
                         self._last_commands[device_id, channel_id] = previous
                 if err.translation_key in REQUEST_REJECTED_KEYS and device is not None:
@@ -3103,6 +3166,11 @@ class OpusGreenNetCoordinator:
                     protocol.command_signature(functions),
                 )
             )
+            if sent_at and not is_query:
+                self._last_sent[device_id] = (
+                    functions,
+                    monotonic() + OWN_COMMAND_ECHO_SECONDS,
+                )
             remaining = self._command_waiters[device_id] - 1
             if remaining:
                 self._command_waiters[device_id] = remaining

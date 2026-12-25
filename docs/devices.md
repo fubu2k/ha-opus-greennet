@@ -707,6 +707,22 @@ battery percentage is invented when the gateway publishes none.
   two devices in that installation with a repeater switched on (about -68 and
   -69 dBm). This suggests that one of them forwarded the telegrams; it is
   **not verified**, and the report does not name the forwarding device.
+- Every output of a switch, dimmer or blind has a diagnostic **Last changed by**
+  sensor. The integration works it out from the order of the telegrams, without
+  sending anything:
+  - *Button on the device*: the rocker of the actuator itself.
+  - *Home Assistant*: an action or automation of this Home Assistant.
+  - *Another controller through the gateway*: for example HomeKit or the OPUS app.
+  - *Wall switch or timer*: a wall switch linked directly to the actuator or a timer
+    inside it. The gateway does not tell these two apart.
+  - Unknown: the change happened while the connection was down and was no command of
+    Home Assistant, or only a status query found it.
+
+  Only a real change counts, not a report of the same state. A blind keeps the
+  cause for the whole run; a button that stops it counts as the last change. A run
+  that ends where it started counts as well. The attribute `changed_at` holds the time. The last value is kept over a restart of
+  Home Assistant if the output still has the same state. The order was observed on
+  switches with one and two channels, dimmers and blinds with firmware 1.21.30.
 - Every device also has a diagnostic **Last seen** sensor (enabled by
   default for new installations; an entity that was disabled before stays
   disabled until you enable it): the time of its newest report, from the telegram timestamp or the

@@ -105,6 +105,11 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 | Rocker switches | F6-02-01, -02, -03; F6-03-01, -02 | Button events |
 
 Signal strength and battery level are available where the gateway reports them.
+Every output of a switch, dimmer or blind has a diagnostic **Last changed by**
+sensor: the button on the device, Home Assistant, another controller, or a wall
+switch or timer. It is worked out from the telegrams, without sending anything; see
+[docs/devices.md](docs/devices.md).
+
 Every device also has a diagnostic **Last seen** time, and the gateway's own
 device shows when it started (**Uptime**). Signal strength and Last seen are
 disabled by default because they change with every telegram; enable them where

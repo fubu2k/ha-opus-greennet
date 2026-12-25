@@ -17,7 +17,9 @@ custom_components/opus_greennet/
 ├── api.py                # REST client: requests, error mapping, event stream splitting, gateway generations (HTTP/basic, HTTPS/token)
 ├── protocol.py           # Pure helpers that read gateway documents
 ├── device_notes.py       # Notes about devices, kept in the config entry
+├── last_change.py        # Works out who switched an output last
 ├── radio_path.py         # Signal strength directly and through a repeater
+├── last_change.py        # Works out who switched an output last
 ├── coordinator.py        # Event stream, health check, device state and commands
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
