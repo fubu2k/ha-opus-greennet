@@ -61,7 +61,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   was changed on the gateway that you have not confirmed.
 - **System check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
-  see [System check](docs/system-check.md).
+  see [System check](docs/system-check.md). You can keep a note about each actuator there.
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
   Two backups of the same kind can be compared to see what changed.

@@ -2,6 +2,7 @@
 
 The tab asks for a check when it is opened. A check reads the device list the
 gateway keeps in memory: no radio telegram is sent and nothing is written.
+Notes about devices are kept in Home Assistant only.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
@@ -22,6 +23,12 @@ from homeassistant.util.hass_dict import HassKey
 from ..api import OpusApiError
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
+from ..device_notes import (
+    MAX_NOTE_LENGTH,
+    async_set_note,
+    clean_note,
+    device_notes,
+)
 from ..protocol import metadata_text
 from ..wire import JsonObject, sendable
 from .checks import (
@@ -51,6 +58,7 @@ _LOGGER = logging.getLogger(__name__)
 DATA_SETUP: HassKey[bool] = HassKey(f"{DOMAIN}_system_check")
 COMMAND = f"{DOMAIN}/system_check"
 COMMAND_TELEGRAMS = f"{COMMAND}/telegrams"
+COMMAND_NOTE = f"{COMMAND}/note"
 PANEL_ELEMENT = "opus-system-check-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
 STATUS_ORDER = list(Status)
@@ -69,6 +77,7 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
 
     websocket_api.async_register_command(hass, _handle_check)
     websocket_api.async_register_command(hass, _handle_telegrams)
+    websocket_api.async_register_command(hass, _handle_note)
     async_add_tab(
         hass,
         Tab(
@@ -148,6 +157,48 @@ async def _handle_telegrams(
         connection.send_error(msg["id"], "unavailable", "No answer from the gateway")
         return
     connection.send_result(msg["id"], sendable(log))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): COMMAND_NOTE,
+        vol.Required("entry_id"): str,
+        vol.Required("device_id"): str,
+        # Its length is checked below: Home Assistant logs what a schema refuses.
+        vol.Required("note"): str,
+    }
+)
+@callback
+def _handle_note(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Keep a note about a device in Home Assistant; an empty one removes it."""
+    entry: OpusGreenNetConfigEntry | None = hass.config_entries.async_get_entry(
+        msg["entry_id"]
+    )
+    device_id = msg["device_id"]
+    if (
+        entry is None
+        or entry.domain != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+        or (
+            entry.runtime_data.coordinator.get_device(device_id) is None
+            and device_id.upper() not in device_notes(entry)
+        )
+    ):
+        connection.send_error(
+            msg["id"], websocket_api.const.ERR_NOT_FOUND, "Unknown device"
+        )
+        return
+    note = clean_note(msg["note"])
+    if len(note) > MAX_NOTE_LENGTH:
+        connection.send_error(msg["id"], "too_long", "The note is too long")
+        return
+    async_set_note(hass, entry, device_id, note)
+    connection.send_result(msg["id"], {"note": note})
 
 
 async def _async_check_safely(
@@ -315,6 +366,7 @@ def _device_result(
         "registry_id": registered.id if registered else None,
         "name": name or gateway_name or device_id,
         "gateway_name": gateway_name,
+        "note": device_notes(entry).get(device_id.upper(), ""),
         "room": area.name if area else metadata_text(data.get("location")),
         "status": check.status,
         "findings": [finding.as_dict() for finding in check.findings],

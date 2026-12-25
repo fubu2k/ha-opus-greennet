@@ -129,11 +129,14 @@ def device_csv(
     places: Places,
     gateways: Collection[str],
     mask: Callable[[str], str],
+    notes: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """Return the content of the file, in the language of the request.
 
-    ``mask`` hides whole gateway IDs in texts such as names.
+    ``mask`` hides whole gateway IDs in texts such as names. ``notes`` are those of
+    today in Home Assistant, by upper-case device ID.
     """
+    notes = notes or {}
     german = LANGUAGE.get() == "de"
     found = saved_devices(backup)
     labels = device_labels(found, places)
@@ -163,6 +166,7 @@ def device_csv(
             _signal_cell(raw[key], german=german),
             settings,
             linked,
+            text_cell(mask(notes.get(key.upper(), ""))),
         ]
         rows.append(((not room, natural_key(room), natural_key(name)), cells))
     rows.sort(key=lambda row: row[0])
@@ -183,6 +187,7 @@ def device_csv(
             tr("Signal (dBm)"),
             tr("Settings"),
             tr("Links"),
+            tr("Your note"),
         ]
     )
     writer.writerows(cells for _, cells in rows)

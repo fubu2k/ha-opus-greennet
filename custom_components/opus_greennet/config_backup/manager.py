@@ -37,6 +37,7 @@ from ..api import (
 )
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
+from ..device_notes import device_notes
 from ..write_access import setting_writes_allowed
 from . import (
     gateway_engine,
@@ -2271,7 +2272,9 @@ class BackupManager:
             backup_id,
             password,
             tr("Emergency-sheet"),
-            lambda *args, mask: masked_texts(emergency_sheet(*args), mask),
+            lambda backup, places, gateways, *, mask, notes: masked_texts(
+                emergency_sheet(backup, places, gateways, notes), mask
+            ),
         )
 
     async def async_gateway_csv(self, backup_id: str, password: str) -> dict[str, Any]:
@@ -2307,6 +2310,7 @@ class BackupManager:
         ids = [*gateways, *gateway_secrets(backup)]
         entry = self.hass.config_entries.async_get_entry(entry_id or "")
         title = entry.title if entry else f"Gateway {eurid or ''}"
+        notes = device_notes(entry) if entry else {}
 
         def mask(text: str) -> str:
             return mask_gateway_identifiers(text, *ids)
@@ -2314,7 +2318,7 @@ class BackupManager:
         try:
             name = file_name(backup.get("created"), title, kind, ids)
             result = await self.async_executor(
-                lambda: build(backup, places, gateways, mask=mask)
+                lambda: build(backup, places, gateways, mask=mask, notes=notes)
             )
         except (AttributeError, LookupError, TypeError, ValueError) as err:
             # Encrypted properly, but not written by this page.

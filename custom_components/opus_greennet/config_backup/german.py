@@ -447,6 +447,11 @@ GERMAN: dict[str, str] = {
     "Reports to": "Meldet an",
     "In Home Assistant": "In Home Assistant",
     "Note": "Hinweis",
+    "The replacement has a note of its own. That of the old device takes its place; an undo brings it back.": "Der Ersatz hat eine eigene Notiz. An ihre Stelle tritt die des alten Geräts, ein Rückgängig holt sie zurück.",
+    "Your note": "Deine Notiz",
+    "Notes about devices": "Notizen zu Geräten",
+    "{label}: notes about devices: {n}": "{label}: Notizen zu Geräten: {n}",
+    "{label}: the notes cannot be stored.": "{label}: Die Notizen lassen sich nicht speichern.",
     "This backup is incomplete: the gateway stopped answering meanwhile.": "Diese Sicherung ist unvollständig: Das Gateway hat währenddessen nicht mehr geantwortet.",
     (
         "The values are what the gateway had stored. They were not read from "

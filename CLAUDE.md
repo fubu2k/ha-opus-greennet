@@ -19,6 +19,7 @@ Repository: https://github.com/kegelmeier/ha-opus-greennet
 - `const.py` — all constants and EEP mappings
 - `api.py` — REST client (requests, error mapping, event stream splitting, request priority lock)
 - `protocol.py` — pure helpers that read gateway documents (state functions, feedback fields)
+- `device_notes.py` — notes about devices, kept in the options of the config entry
 - `radio_path.py` — signal strength of direct and of repeated telegrams
 - `coordinator.py` — connection lifecycle (event stream, health probe), device state, commands
 - `enocean_device.py` — device/channel data model
