@@ -65,6 +65,8 @@ def test_an_unusable_catalog(document: dict) -> None:
         (200, "", "D2-01-01"),
         # Without the catalog everything works as before.
         (500, PRODUCT, "D2-01-01"),
+        (401, PRODUCT, "D2-01-01"),
+        (403, PRODUCT, "D2-01-01"),
     ],
 )
 async def test_model_of_a_device(
@@ -85,3 +87,33 @@ async def test_model_of_a_device(
     assert device.model == model
     assert device.model_id == (product or None)
     assert len(gateway.requests_to("GET", "/productIds")) == 1
+
+
+async def test_the_names_are_read_again_after_a_failure(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [device_object(DEVICE, "D2-01-01", productId=PRODUCT)]
+    gateway.responses["/productIds"] = {
+        "header": {"httpStatus": 200},
+        "parameters": [SWITCH],
+    }
+    gateway.status["/productIds"] = 503
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+
+    def model() -> str | None:
+        device = dr.async_get(hass).async_get_device_by_identifier(
+            (DOMAIN, f"{EURID}_{DEVICE}"), entry.entry_id
+        )
+        assert device is not None
+        return device.model
+
+    await coordinator._async_periodic_refresh()  # noqa: SLF001
+    assert model() == "D2-01-01"
+    del gateway.status["/productIds"]
+    await coordinator._async_periodic_refresh()  # noqa: SLF001
+    assert model() == "ViACT-1C, 1-Kanal Schaltaktor (D2-01-01)"
+    # Once is enough.
+    asked = len(gateway.requests_to("GET", "/productIds"))
+    await coordinator._async_periodic_refresh()  # noqa: SLF001
+    assert len(gateway.requests_to("GET", "/productIds")) == asked

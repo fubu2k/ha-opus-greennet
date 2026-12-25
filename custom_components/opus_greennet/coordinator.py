@@ -30,7 +30,7 @@ import logging
 import math
 import random
 import re
-from collections import Counter, deque
+from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -59,6 +59,7 @@ from .api import (
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
     RECOM_TIMEOUT,
+    REQUEST_TIMEOUT,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
@@ -117,7 +118,7 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
-from .last_change import ChangeSource, ChangeTracker
+from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
 from .wire import (
     JsonObject,
@@ -223,6 +224,8 @@ COVER_ESTIMATE_TIMEOUT_UNKNOWN_TRAVEL = 120.0
 # acknowledgement; within this time an echo with the same content is not
 # mistaken for a command from another controller.
 OWN_COMMAND_ECHO_SECONDS = 2.0
+# Setup waits for the product names, which are for display only.
+PRODUCT_NAMES_TIMEOUT = 3.0
 # Internal reason for a background status check dropped before sending.
 SUPERSEDED = "superseded"
 # Radio requests (and the feedback that confirmed a command) kept for the
@@ -764,8 +767,8 @@ class OpusGreenNetCoordinator:
         # Devices whose settings are being read on request right now.
         self._settings_reading: set[str] = set()
         self._command_waiters: dict[str, int] = {}
-        # Those of them that are commands, not status queries.
-        self._waiting_commands: Counter[str] = Counter()
+        # The last command sent to each device and until when it can have an echo.
+        self._last_sent: dict[str, tuple[Sequence[WireFunction], float]] = {}
         self._sent_commands: dict[str, list[tuple[float, frozenset[object]]]] = {}
         self._cover_movements: dict[tuple[str, int], CoverMovement] = {}
         # Last vertical run duration per device and channel from the device
@@ -795,8 +798,8 @@ class OpusGreenNetCoordinator:
         # same EEPs share one profile. None marks a profile that could not be
         # read; such devices use the EEP tables.
         self.profiles: dict[tuple[str, ...], DeviceProfile | None] = {}
-        # Names of the gateway's product catalog by product ID, read at setup.
-        self._product_names: dict[str, str] = {}
+        # Names of the gateway's product catalog by product ID, None until read.
+        self._product_names: dict[str, str] | None = None
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
         self.last_changes = ChangeTracker()
@@ -872,7 +875,7 @@ class OpusGreenNetCoordinator:
         # Entities are created after setup returns, so their type and channel
         # count can follow the gateway profiles read here.
         await self._async_load_profiles()
-        await self._async_load_product_names()
+        await self._async_load_product_names(PRODUCT_NAMES_TIMEOUT)
         # Name resolution can take seconds on a slow network: not part of setup.
         self._create_task(self._async_refresh_gateway_address(), "address lookup")
         _LOGGER.debug(
@@ -1305,6 +1308,7 @@ class OpusGreenNetCoordinator:
         """Run the 30 min reads: gateway information, then the device list."""
         await self._async_refresh_system_info()
         await self._async_refresh_gateway_address()
+        await self._async_retry_product_names()
         await self._async_refresh_device_list()
 
     async def _async_refresh_gateway_address(self) -> None:
@@ -1394,26 +1398,41 @@ class OpusGreenNetCoordinator:
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
 
-    async def _async_load_product_names(self) -> None:
+    async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
         """Read the names of the products the gateway knows (no radio telegram).
 
-        Without them the devices show their EEP only, as before.
+        Without them the devices show their EEP only, as before, until the next
+        periodic refresh. That includes a gateway that refuses just this list: the
+        login itself was accepted before. Returns whether they were read.
         """
         try:
-            document = await self.client.async_get("/productIds")
-        except OpusAuthError:
-            raise
+            document = await self.client.async_get("/productIds", timeout=timeout)
         except OpusApiError as err:
             _LOGGER.debug(
                 "Could not read the OPUS product names: %s",
                 self.mask_gateway_identifiers(str(err)),
             )
-            return
+            return False
         self._product_names = protocol.product_names(document)
+        return True
+
+    async def _async_retry_product_names(self) -> None:
+        """Read the names again if that failed, and show them."""
+        if self._product_names is not None or not self.available:
+            return
+        if not await self._async_load_product_names() or self._config_entry_id is None:
+            return
+        registry = dr.async_get(self.hass)
+        for device in self.devices.values():
+            entry = registry.async_get_device_by_identifier(
+                (DOMAIN, f"{self.eag_id}_{device.device_id}"), self._config_entry_id
+            )
+            if entry is not None and (model := self.device_model(device)):
+                registry.async_update_device(entry.id, model=model)
 
     def device_model(self, device: EnOceanDevice) -> str | None:
         """Return the product name with the EEP, or what is known of both."""
-        name = self._product_names.get(device.product_id.upper())
+        name = (self._product_names or {}).get(device.product_id.upper())
         if name and device.primary_eep:
             return f"{name} ({device.primary_eep})"
         return name or device.primary_eep
@@ -1623,7 +1642,9 @@ class OpusGreenNetCoordinator:
         if functions:
             device.update_from_telegram({"functions": functions})
             if authoritative or existing is None:
-                self.last_changes.listed(device_id, functions)
+                self.last_changes.listed(
+                    device_id, functions, monotonic(), dt_util.utcnow()
+                )
                 # The latency log measures from here, not from the device's
                 # last telegram.
                 device.last_update_source = "device list"
@@ -2058,10 +2079,6 @@ class OpusGreenNetCoordinator:
         is_outbound = direction == "to"
         if not is_outbound:
             self._report_telegram(telegram)
-        if is_outbound and self._command_waiters.get(device_id):
-            self._note_foreign_command(device_id, telegram, received_at)
-            return
-
         raw_functions = telegram.get("functions")
         single = as_object(raw_functions)
         functions: list[WireFunction] = [
@@ -2070,13 +2087,16 @@ class OpusGreenNetCoordinator:
             if isinstance(function.get("key"), str)
             and function.get("value") is not None
         ]
+        if is_outbound and self._command_waiters.get(device_id):
+            self._note_foreign_command(device_id, functions, received_at)
+            return
         if is_outbound:
             if any(function.get("key") == KEY_QUERY for function in functions):
                 # Whoever asked: the answer is no arrival time.
                 queried = protocol.channel_from_functions(functions)
                 if queried is not None:
                     self._mark_cover_runs_queried(device_id, queried)
-                self.last_changes.queried(device_id, received_at)
+                    self.last_changes.queried(device_id, queried, received_at)
             functions = protocol.outbound_state_functions(functions)
             if not protocol.has_target_state(functions):
                 return
@@ -2092,9 +2112,7 @@ class OpusGreenNetCoordinator:
 
         if device.entity_type in LINKABLE_ENTITY_TYPES:
             if is_outbound:
-                self.last_changes.commanded(
-                    device_id, functions, ChangeSource.OTHER_CONTROLLER, received_at
-                )
+                self._note_other_controller(device_id, functions, received_at)
             else:
                 self.last_changes.reported(
                     device_id, functions, received_at, dt_util.utcnow()
@@ -2155,26 +2173,36 @@ class OpusGreenNetCoordinator:
                 )
 
     def _note_foreign_command(
-        self, device_id: str, telegram: WireMapping, now: float
+        self, device_id: str, received: Sequence[WireFunction], now: float
     ) -> None:
-        """Note a command from elsewhere while a request of ours is waiting.
-
-        A command of ours was noted when it was sent, and its echo cannot be told
-        from another one yet. A waiting status query hides nobody's command.
-        """
+        """Note a request from elsewhere while one of ours is waiting."""
         device = self.devices.get(device_id)
-        if (
-            device is None
-            or device.entity_type not in LINKABLE_ENTITY_TYPES
-            or self._waiting_commands.get(device_id)
-        ):
+        if device is None or device.entity_type not in LINKABLE_ENTITY_TYPES:
             return
-        functions = protocol.outbound_state_functions(
-            object_items(telegram.get("functions"))
-        )
+        if (
+            any(function.get("key") == KEY_QUERY for function in received)
+            and (channel := protocol.channel_from_functions(received)) is not None
+        ):
+            self.last_changes.queried(device_id, channel, now)
+        functions = protocol.outbound_state_functions(received)
         if protocol.has_target_state(functions) and not self._is_own_echo(
             device_id, functions, now
         ):
+            self._note_other_controller(device_id, functions, now)
+
+    def _note_other_controller(
+        self, device_id: str, functions: Sequence[WireFunction], now: float
+    ) -> None:
+        """Note a command of another controller.
+
+        A command of ours was noted when it was sent. A telegram that asks for the
+        same is taken for its echo, also if the gateway writes it in another way.
+        """
+        own, until = self._last_sent.get(device_id, ((), 0.0))
+        if now > until or not same_targets(own, functions):
+            if until != math.inf:
+                # Ours is over; the same once more is no echo of it.
+                self._last_sent.pop(device_id, None)
             self.last_changes.commanded(
                 device_id, functions, ChangeSource.OTHER_CONTROLLER, now
             )
@@ -3069,9 +3097,9 @@ class OpusGreenNetCoordinator:
                 default = protocol.channel_from_functions(functions)
                 if default is not None:
                     self._mark_cover_runs_queried(device_id, default)
-                self.last_changes.queried(device_id, sent_at[0])
+                    self.last_changes.queried(device_id, default, sent_at[0])
             else:
-                self._waiting_commands[device_id] += 1
+                self._last_sent[device_id] = (functions, math.inf)
                 self.last_changes.commanded(
                     device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
                 )
@@ -3109,10 +3137,10 @@ class OpusGreenNetCoordinator:
                     before_send=snapshot_feedback,
                 )
             except HomeAssistantError as err:
-                if certainly_refused(err):
+                if sent_at and certainly_refused(err):
                     # The device never got it. The radio slot was held since
                     # the entry was made, so no newer one can be lost.
-                    self.last_changes.refused(device_id, functions)
+                    self.last_changes.refused(device_id, functions, sent_at[0])
                     for channel_id, previous in previous_commands.items():
                         self._last_commands[device_id, channel_id] = previous
                 if err.translation_key in REQUEST_REJECTED_KEYS and device is not None:
@@ -3184,8 +3212,11 @@ class OpusGreenNetCoordinator:
                     protocol.command_signature(functions),
                 )
             )
-            # Only one that was really sent has been counted.
-            self._waiting_commands[device_id] -= bool(sent_at) and not is_query
+            if sent_at and not is_query:
+                self._last_sent[device_id] = (
+                    functions,
+                    monotonic() + OWN_COMMAND_ECHO_SECONDS,
+                )
             remaining = self._command_waiters[device_id] - 1
             if remaining:
                 self._command_waiters[device_id] = remaining
