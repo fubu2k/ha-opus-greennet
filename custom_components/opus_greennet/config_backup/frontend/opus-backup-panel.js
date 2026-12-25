@@ -55,8 +55,18 @@ const PARTS = {
   dashboards: "Dashboards",
 };
 
+/** What a check without the password can tell: whether that is good, and the text. */
+const CHECKS = {
+  signed: [true, "The content is undamaged. Whether your password opens it only shows when you open it."],
+  readable: [true, "The file can be read and its structure is right. It is not signed, so a changed value would not be noticed."],
+  unknown: [false, "Whether this file is undamaged only shows when you open it: it has a password of its own and no signature."],
+};
+
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "The content is undamaged. Whether your password opens it only shows when you open it.": "Der Inhalt ist unbeschädigt. Ob dein Passwort sie öffnet, zeigt sich erst beim Öffnen.",
+  "The file can be read and its structure is right. It is not signed, so a changed value would not be noticed.": "Die Datei ist lesbar und richtig aufgebaut. Sie hat keine Unterschrift, ein veränderter Wert würde also nicht auffallen.",
+  "Whether this file is undamaged only shows when you open it: it has a password of its own and no signature.": "Ob diese Datei unbeschädigt ist, zeigt sich erst beim Öffnen: Sie hat ein eigenes Passwort und keine Unterschrift.",
   "Encrypted. You need your password to open it.": "Verschlüsselt. Zum Öffnen brauchst du dein Passwort.",
   "Not encrypted, because no password is set yet.": "Nicht verschlüsselt, weil noch kein Passwort festgelegt ist.",
   "A copy on the network storage stays there.": "Eine Kopie auf dem Netzwerkspeicher bleibt dort.",
@@ -67,7 +77,7 @@ const GERMAN = {
   "Not everything is on {storage}: {error}": "Auf {storage} fehlt noch etwas: {error}",
   "Not on {storage} yet: {number}": "Noch nicht auf {storage}: {number}",
   "All encrypted backups are on {storage}.": "Alle verschlüsselten Sicherungen liegen auf {storage}.",
-  "Your backups here are not affected. The page tries again on its own.": "Deine Sicherungen hier sind davon nicht betroffen. Die Seite versucht es von selbst wieder.",
+  "Nothing was changed in your backups here. The page tries again on its own.": "An deinen Sicherungen hier wurde nichts geändert. Die Seite versucht es von selbst wieder.",
   "Older backups that are not encrypted are not copied.": "Ältere, unverschlüsselte Sicherungen werden nicht kopiert.",
   "Backups of Home Assistant are not copied, because they are not encrypted without a password.": "Sicherungen von Home Assistant werden nicht kopiert, weil sie ohne Passwort nicht verschlüsselt sind.",
   "Change storage": "Speicher ändern",
@@ -1806,7 +1816,7 @@ class OpusBackupPanel extends HTMLElement {
     return el("section", { className: "card stack" },
       el("div", { className: "head" }, badge(name, tone), el("div", { className: "tight" },
         el("h2", {}, t("Copy on a network storage")), el("p", { className: "muted", role: "status" }, text))),
-      error && storage && el("p", { className: "muted" }, t("Your backups here are not affected. The page tries again on its own.")),
+      error && storage && el("p", { className: "muted" }, t("Nothing was changed in your backups here. The page tries again on its own.")),
       copies.supported && storage && plain && el("p", { className: "muted" }, t(key
         ? "Older backups that are not encrypted are not copied."
         : "Backups of Home Assistant are not copied, because they are not encrypted without a password.")),
@@ -1935,6 +1945,12 @@ class OpusBackupPanel extends HTMLElement {
       `${count(configs, "automation or script", "automations and scripts")}${left}`;
   }
 
+  /** What was checked in the file without its password, and what was not. */
+  _checkLine({ check }) {
+    const [good, text] = CHECKS[check?.result] || [];
+    return text && el("p", { className: "muted" }, good && el("strong", {}, `${t("Checked")} (${inText(when(check.at))}): `), t(text));
+  }
+
   _item(backup, toReplace = false) {
     const open = () => {
       this._replaceWanted = toReplace;
@@ -1951,7 +1967,7 @@ class OpusBackupPanel extends HTMLElement {
       el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: open },
         badge(backup.safety ? "mdi:undo" : backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
-          el("span", { className: "muted" }, this._summary(backup))),
+          el("span", { className: "muted" }, this._summary(backup), CHECKS[backup.check?.result]?.[0] && ` · ${t("Checked")}`)),
         backup.safety && el("span", { className: "tag" }, t("before writing")),
         backup.automatic && el("span", { className: "tag" }, t("automatic")),
         this._info.open?.[backup.id] && el("span", { className: "tag" }, t("still open")),
@@ -2105,7 +2121,7 @@ class OpusBackupPanel extends HTMLElement {
     const head = el("div", { className: "head" },
       badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless"),
       el("div", { className: "tight" }, el("h1", {}, made(backup)),
-        el("p", { className: "muted" }, this._summary(backup))),
+        el("p", { className: "muted" }, this._summary(backup)), !(backup.encryption && (this._opened || this._details)) && this._checkLine(backup)),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
     if (backup.error) return [head, this._note("bad", backup.error)];

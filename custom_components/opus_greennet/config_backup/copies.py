@@ -36,6 +36,7 @@ from .store import (
     AUTOMATIC,
     UPLOADED,
     BackupFileError,
+    check_encrypted,
     is_encrypted_name,
     kind_of,
     made_at,
@@ -56,6 +57,9 @@ PATIENCE = 120
 LOOK_AGAIN = timedelta(hours=24)
 # What is noted of each copy; other notes are from an older version.
 NOTED = {"content", "sha256", "file", "made"}
+# Counts the password changes here, and tells of each copy up to which one it is known
+# to be in step. Notes from an older version lack it and count as not in step.
+CHANGES = "password_changes"
 
 
 class StorageCopies:
@@ -68,8 +72,9 @@ class StorageCopies:
         self._store: Store[dict[str, Any]] = Store(
             manager.hass, 1, f"{DOMAIN}.backup_copies", private=True
         )
-        self._data: dict[str, Any] = {"storage": None, "copies": {}}
+        self._data: dict[str, Any] = {"storage": None, "copies": {}, CHANGES: 0}
         self._loaded = False
+        self._unreadable = False
         self._error: str | None = None
         # Held for one file at a time, so that the page never waits for all of them.
         self._lock = asyncio.Lock()
@@ -111,8 +116,10 @@ class StorageCopies:
                 err,
             )
             loaded = None
+            self._unreadable = True
         if not self._loaded and isinstance(loaded, dict):
             chosen, copies = loaded.get("storage"), loaded.get("copies")
+            changes = loaded.get(CHANGES)
             self._data = {
                 "storage": chosen if isinstance(chosen, str) else None,
                 "copies": {
@@ -126,6 +133,7 @@ class StorageCopies:
                     ).items()
                     if isinstance(noted, dict)
                 },
+                CHANGES: changes if isinstance(changes, int) else 0,
             }
         self._loaded = True
 
@@ -215,9 +223,21 @@ class StorageCopies:
                 raise JobError(str(err)) from err
         # A copy that is running notices this after the file it is at.
         self._data["storage"] = name
+        self._unreadable = False
         await self._store.async_save(self._data)
         self._async_settled()
         self.async_soon()
+
+    async def async_password_changes(self) -> None:
+        """Let the copies follow the backups that get a new password.
+
+        Called before, in case Home Assistant stops halfway, and after: a copy that
+        was made in between may still be of the backup with the password before.
+        """
+        await self._async_load()
+        self._data[CHANGES] += 1
+        if any(self._data["copies"].values()) and not self._unreadable:
+            await self._store.async_save(self._data)
 
     async def async_list(self) -> list[dict[str, Any]]:
         """Return the backups on the storage that are not here any more."""
@@ -350,8 +370,9 @@ class StorageCopies:
                 self._hass,
                 tr(
                     "The copy on the network storage {name} is not complete: "
-                    "{error}\n\nYour backups in Home Assistant are not affected. The "
-                    "copy is made up for on its own once the storage works again.",
+                    "{error}\n\nNothing was changed in your backups in Home "
+                    "Assistant. The copy is made up for on its own once the "
+                    "storage works again.",
                     name=self._chosen,
                     error=error,
                 ),
@@ -373,6 +394,8 @@ class StorageCopies:
         store = self._manager.store
         copies = self._copies(name)
         made = await self._manager.automatic.async_made_here()
+        # First this: a password that changes from here on makes another round.
+        changes = self._data[CHANGES]
         local = await self._manager.async_executor(store.encrypted_files)
         problems: list[str] = []
         for backup_id in copies.keys() & made.keys():
@@ -388,6 +411,8 @@ class StorageCopies:
                 self._is_copied(copy, local[backup_id])
                 and there.get(file) == local[backup_id][1]
             ):
+                if copy:
+                    copy[CHANGES] = changes
                 continue
             try:
                 data = await self._manager.async_executor(store.read, backup_id)
@@ -402,6 +427,27 @@ class StorageCopies:
                 problems.append(
                     tr("{file} is not encrypted and is not copied.", file=file)
                 )
+                continue
+            try:
+                check_encrypted(
+                    "ha" if backup_id.startswith("ha-") else "gateway", data
+                )
+            except BackupFileError:
+                # It must not take the place of a good copy.
+                problems.append(
+                    tr("{file} is damaged here and is not copied.", file=file)
+                )
+                continue
+            if (
+                copy
+                and there.get(file) == len(data)
+                and copy["content"] == storage.content_digest(data)
+                and copy["sha256"] != storage.digest_of(data)
+                and copy.get(CHANGES) == self._data[CHANGES]
+            ):
+                # Only the locked key is another one, but no password was changed here.
+                # The signature does not cover it, so it can be damaged: keep the copy.
+                copy["file"] = list(local[backup_id])
                 continue
             known = copy["sha256"] if copy else None
 
@@ -424,6 +470,7 @@ class StorageCopies:
                 "content": storage.content_digest(data),
                 "file": list(local[backup_id]),
                 "made": list(made[backup_id]) if backup_id in made else known_made,
+                CHANGES: changes,
             }
             there[file] = len(data)
             await self._store.async_save(self._data)

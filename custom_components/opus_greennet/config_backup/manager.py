@@ -114,6 +114,7 @@ from .store import (
     BackupKind,
     BackupStore,
     Seal,
+    check_plain,
     created_time,
     describe_ha,
     encrypt,
@@ -359,6 +360,17 @@ def _not_saved(err: Exception) -> JobError:
             err=text,
         )
     )
+
+
+def _say_checked(say: Say, *, encrypted: bool) -> None:
+    """Say what is known about a new file, and what is not.
+
+    ``BackupStore.write`` has compared it with what was to be written.
+    """
+    text = tr("Read back from the disk and checked: the content is undamaged.")
+    say(f"{GOOD}{text}")
+    if encrypted:
+        say(tr("Not checked: whether your password opens it. That needs the password."))
 
 
 def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
@@ -743,6 +755,7 @@ class BackupManager:
 
         def save() -> str:
             data = json.dumps(document, ensure_ascii=False).encode(errors="replace")
+            check_plain(kind, data)
             sealed = seal(data)
             backup_id = self.store.write(kind, sealed, mark=mark + SAFETY)
             if self.store.read(backup_id) != sealed:
@@ -883,9 +896,11 @@ class BackupManager:
                 data = json.dumps(backup, ensure_ascii=False, indent=1).encode(
                     errors="replace"
                 )
+                check_plain("ha", data)
                 return self.store.write("ha", seal(data))
 
             backup_id = await self.async_executor(save)
+            _say_checked(say, encrypted=seal is not bytes)
             warnings = [mask(line) for line in backup["warnings"]]
             for line in warnings:
                 say(WARN + tr("Note: {line}", line=line))
@@ -1139,16 +1154,18 @@ class BackupManager:
                     raise JobError(tr("The current password is wrong.")) from err
                 try:
                     changed, kept = self.store.relock_all(current, new)
-                except OSError as err:
+                except (BackupFileError, OSError) as err:
                     raise JobError(_not_stored()) from err
                 return keys.create_key(new), changed, kept
 
+            await self.copies.async_password_changes()
             fresh, changed, kept = await self.async_executor(work)
             await self.keys.async_set(fresh)
         except keys.KeyNotStoredError as err:
             raise JobError(_not_stored()) from err
         finally:
             self._rekeying = False
+            await self.copies.async_password_changes()
             # Every file with the new password is another one now.
             self.copies.async_soon()
         _LOGGER.info(
@@ -1215,6 +1232,7 @@ class BackupManager:
         def save() -> str:
             # Half of an emoji in a name must not cost the whole backup.
             data = json.dumps(backup, ensure_ascii=False).encode(errors="replace")
+            check_plain("gateway", data)
             firmware = firmware_mark(gateway_engine.firmware(backup))
             return self.store.write(
                 "gateway",
@@ -1234,6 +1252,7 @@ class BackupManager:
             say(f"{WARN}{raised}")
             if outcome == "successful":
                 outcome = "note"
+        _say_checked(say, encrypted=True)
         say(f"{OUTCOME_MARKS[outcome]}{result}")
         return {
             "backup_id": backup_id,

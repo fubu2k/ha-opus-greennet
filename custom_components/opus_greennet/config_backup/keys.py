@@ -224,6 +224,24 @@ def is_sealed(data: bytes) -> bool:
     return data.startswith(MAGIC) and len(data) >= MIN_BYTES
 
 
+def is_intact(data: bytes) -> bool:
+    """Return whether the signature in a sealed backup fits its content.
+
+    This needs no password, so it says less than opening the backup: the locked
+    private key is not covered, and whether the signer is the right one is only
+    known with the password.
+    """
+    key = key_of(data)
+    try:
+        Ed25519PublicKey.from_public_bytes(key.signer).verify(
+            data[KEYS_BYTES + LOCKED_BYTES : HEADER_BYTES],
+            key.bound + data[HEADER_BYTES:],
+        )
+    except InvalidSignature, ValueError:
+        return False
+    return True
+
+
 def key_of(data: bytes) -> BackupKey:
     """Return the key that a sealed backup carries."""
     start = len(MAGIC)
@@ -256,19 +274,13 @@ def unseal(data: bytes, password: str) -> bytes:
     alike: none of them opens.
     """
     key = key_of(data)
-    signature = data[KEYS_BYTES + LOCKED_BYTES : HEADER_BYTES]
-    body = data[HEADER_BYTES:]
-    try:
-        # Cheap, so a damaged file is refused before the slow password check.
-        Ed25519PublicKey.from_public_bytes(key.signer).verify(
-            signature, key.bound + body
-        )
-    except (InvalidSignature, ValueError) as err:
-        raise WrongPasswordError from err
+    # Cheap, so a damaged file is refused before the slow password check.
+    if not is_intact(data):
+        raise WrongPasswordError
     # Only now is the signer known to be the one the password confirmed.
     private = _unlock(key, password)
     try:
-        return _SUITE.decrypt(body, private, info=key.bound)
+        return _SUITE.decrypt(data[HEADER_BYTES:], private, info=key.bound)
     except (InvalidTag, ValueError) as err:
         raise WrongPasswordError from err
 
