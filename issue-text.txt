@@ -97,11 +97,13 @@ Trying things out should not be scary. Before the page writes anything, it saves
 
 ### A7. Emergency sheet and device list
 
-A sheet of paper for the fuse box. It lists every actuator by room and says step by step what to do after a total failure, so your family or an electrician can cope when nothing else works. There is a CSV list as well, and neither holds keys or passwords.
+A sheet of paper for the fuse box. It lists every actuator by room and says step by step what to do after a total failure, so your family or an electrician can cope when nothing else works. It also names the article number of your OPUS actuators, so you know what to reorder, and says when a model is no longer made. There is a CSV list as well, and neither holds keys or passwords.
 
-*Tested:* sheet and list made from a backup of my real gateway. Printing in Firefox, Safari and the app not tried.
+*Tested:* sheet and list made from a backup of my real gateway. Article numbers: simulated gateway so far. Printing in Firefox, Safari and the app not tried.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/07-emergency-sheet.png" alt="Emergency sheet" width="520">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/47c5c9b1fd967a9696331d6076898908ba099506/gui/30-emergency-sheet.png" alt="Emergency sheet" width="520">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/47c5c9b1fd967a9696331d6076898908ba099506/gui/31-article-number.png" alt="Article number of a discontinued dimmer" width="520">
 
 ### A8. Automatic backups
 
