@@ -45,6 +45,22 @@ hidden until you switch them on. The usual values of a blind (not blocked, no
 reference run, angle unchanged) are left out next to other content. A sent telegram has no signal strength. A value of a
 function the integration does not know is not shown, only its name.
 
+## Ticking off what is fine
+
+**Fine for me** on the start tab or below a device ticks off what stands out there. The
+device then counts as *All right* and no longer waits on the start tab. The filter
+**Ticked off** on this tab shows these devices; **Do not tick off any more** takes it back.
+
+- It comes back by itself when something changes there: another unknown or deleted
+  device in the links, other contradictory settings, a new silence after the device was
+  heard again, or a reception that is weaker by 5 dB or more than when it was ticked off.
+- Problems, low batteries and messages of the device itself cannot be ticked off. If a
+  device has one of these too, nothing can be ticked off there until it is solved.
+- It is kept in Home Assistant only (`.storage`), survives a restart and holds for all
+  administrators. It is not part of the backup of the page. Deleting the device or the
+  gateway entry in Home Assistant deletes it as well.
+- Nothing is sent to the gateway or the device.
+
 ## Notes about actuators
 
 **Add a note** below an actuator keeps up to 500 characters about it, for example
@@ -89,7 +105,7 @@ function the integration does not know is not shown, only its name.
 - Some devices always list an empty table of receivers. An empty table counts
   as a missing link only if another device of the same type names the gateway.
 - A wall switch that was linked directly to an actuator may be unknown to the
-  gateway. If it is in use, the finding can be ignored.
+  gateway. If it is in use, [tick the finding off](#ticking-off-what-is-fine).
 - The gateway is recognised by its EURID and by the addresses of its base ID.
   While the base ID is not known, a table with other receivers is not rated.
 - A link from an address in the range EnOcean keeps for base IDs (FF800000 and

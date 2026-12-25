@@ -344,7 +344,11 @@ def _check_contact(device: EnOceanDevice, facts: GatewayFacts) -> list[Finding] 
         return None
     if (silence := facts.now - seen) <= SILENT_AFTER:
         return []
-    return [Finding("silent", Status.ATTENTION, {"days": silence.days})]
+    values: dict[str, float | str | None] = {
+        "days": silence.days,
+        "since": seen.isoformat(),
+    }
+    return [Finding("silent", Status.ATTENTION, values)]
 
 
 def _check_gateway_link(
