@@ -709,6 +709,10 @@ ID the gateway reports, and says what the OPUS ConfigTool 3.0.5.54 (October 2026
 | discontinued | No product with this number is made any more. |
 | discontinued, successor 563.076 | The same, for the 1 channel dimmer 563.035, which can be [replaced with the universal dimmer](#replacing-an-actuator). |
 
+A newer version with the same number reports another product ID. *Replacing an actuator*
+takes only the same product or the successor above, so it does not offer the newer version
+for the older one: set that one up by hand with the values on the sheet.
+
 The status may have changed since, and it does not tell what is in stock. The list holds the
 flush-mounted and plug-in actuators of OPUS and three valve drives. For any other device,
 such as buttons, sensors and DIN rail modules, the number stays empty rather than guessed.
