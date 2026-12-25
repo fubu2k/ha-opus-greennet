@@ -16,6 +16,7 @@ import probatio as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
@@ -64,6 +65,11 @@ _FINDING = vol.Schema(
     }
 )
 _FINDINGS = vol.All([_FINDING], vol.Length(max=MAX_FINDINGS))
+
+
+def signal_accepted(entry_id: str) -> str:
+    """Return the dispatcher signal sent after something was ticked off or back."""
+    return f"{DOMAIN}_accepted_findings_{entry_id}"
 
 
 def store(hass: HomeAssistant, entry_id: str) -> Store[AcceptedFindings]:
@@ -182,6 +188,7 @@ async def async_set_accepted(
             return False
         if coordinator is not None:
             coordinator.accepted_findings = accepted
+    async_dispatcher_send(hass, signal_accepted(entry_id))
     return True
 
 

@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 
 from custom_components.opus_greennet import async_remove_config_entry_device
@@ -131,7 +132,12 @@ async def test_what_is_ticked_off_stays_until_something_changes(
         assert all(f["acceptable"] and not f["accepted"] for f in device["findings"])
         shown = [_finding(f["code"], **f["values"]) for f in device["findings"]]
         gateway.request_queries.clear()
+        heard: list[bool] = []
+        async_dispatcher_connect(
+            hass, accepted.signal_accepted(entry.entry_id), lambda: heard.append(True)
+        )
         assert (await call(**target, findings=shown))["success"]
+        assert heard == [True]
         assert gateway.request_queries == []
 
         device = await _shown(call)

@@ -108,7 +108,7 @@ async def _handle_check(
     )
     wanted = msg.get("entry_ids")
     gateways = [
-        await _async_check_safely(hass, entry)
+        await async_check_gateway(hass, entry)
         for entry in entries
         if wanted is None or entry.entry_id in wanted
     ]
@@ -203,10 +203,15 @@ def _handle_note(
     connection.send_result(msg["id"], {"note": note})
 
 
-async def _async_check_safely(
+async def async_check_gateway(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> dict[str, object]:
-    """Check one gateway; an error there leaves the others their result."""
+    """Check one gateway as the page shows it; an error gives no result either.
+
+    Reads the device list the gateway keeps in memory. Findings the user ticked
+    off are marked and do not count for the status of their device; see
+    ``accepted.signal_accepted`` for when that changes.
+    """
     try:
         return await _async_check_gateway(hass, entry)
     except Exception:
