@@ -393,6 +393,7 @@ def _device_result(
         "gateway_name": gateway_name,
         "note": device_notes(entry).get(device_id.upper(), ""),
         "room": area.name if area else metadata_text(data.get("location")),
+        "has_area": area is not None,
         "status": status,
         "findings": findings,
         "unknown": list(check.unknown),

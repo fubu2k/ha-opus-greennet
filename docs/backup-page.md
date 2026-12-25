@@ -4,9 +4,18 @@ Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sideb
 opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
 (set up a new device, replace a broken one, copy settings, calibrate a blind, look
-at the reception, find a device, back up). The other tabs are **Devices** with the
+at the reception, find a device, back up, print the emergency sheet). The other tabs are **Devices** with the
 [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
+
+What you can do is there at once. The line at the top says **Still checking** until the
+gateway and Home Assistant have answered, and tells you if an answer takes long, does
+not come or the check fails.
+
+Whoever begins finds **First steps** on **Start**: set a password, make the first
+backup, switch on the automatic one, assign the devices to rooms. What is done gets a
+tick. The list is gone for good once everything is done or you press **Hide**; Home
+Assistant keeps that for each user.
 
 The tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
 without a separate program and without an access token. Below the two backups and
@@ -25,6 +34,10 @@ The entry is there as long as a gateway is set up, whether or not **write access
 to device settings** is enabled. The page and its commands always need an
 administrator.
 
+- **Back up everything now**: Home Assistant and then every gateway in one go, with the
+  choices of the Home Assistant card and without asking a device by radio. It asks for a
+  password first if none is set. If one part fails, the others are saved and the page
+  names what is missing. For a thorough gateway backup use the button on its card.
 - **Save**: gateway entry, devices, entities, floors, areas and labels, and
   optionally helpers, automations/scripts/scenes (with blueprints) and
   dashboards. Templates for settings are always in it. Each optional part can be left out. The page shows what a backup
@@ -682,7 +695,9 @@ Home Assistant ended it was not told apart. Not tried there: taking over a found
 
 ## Emergency sheet
 
-Open a gateway backup and press **Show** at **Emergency sheet**, then **Print or save
+Choose **Print the emergency sheet** on **Start** or open **Emergency sheet** in the tab
+**Backup**, pick a gateway backup (the newest one is chosen already) and enter its
+password. It is also in every opened gateway backup. Press **Show**, then **Print or save
 as PDF**. It is laid out for A4 in black and white and holds:
 
 - date of the backup, firmware of the gateway and the last four characters of its ID

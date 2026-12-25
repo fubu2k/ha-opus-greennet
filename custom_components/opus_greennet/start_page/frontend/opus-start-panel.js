@@ -11,16 +11,21 @@ const INFO = "opus_greennet/config_backup/info";
 const CHECK = "opus_greennet/system_check";
 const ACCEPT = `${CHECK}/accept`;
 const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
+// Whether the first steps are over is kept by Home Assistant for each user.
+const STEPS_KEY = "opus_greennet_first_steps";
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
 const RETRY_MS = 3000;
+// After this time the page says that the answer takes longer than usual.
+const SLOW_MS = 8000;
+// How long the page takes no taps after an answer has moved what is on it.
+const SETTLE_MS = 500;
 // How many devices are named one by one before the rest is counted.
 const NAMED = 5;
 
 const TEXTS = {
   en: {
-    loading: "Loading …",
-    failed: "This page could not be loaded. Please try again.",
+    failed: ["The check did not work", "Whether everything is all right is not known now. Please try again."],
     again: "Try again",
     all_good: "Everything is all right",
     one_waits: "One thing waits for you.",
@@ -28,6 +33,10 @@ const TEXTS = {
     almost: "Almost everything is all right",
     nothing_waits: "Nothing waits for you.",
     checking: "Still checking", checking_text: "Home Assistant is still connecting to the gateway.",
+    asking: "In a moment you will see here whether everything is all right.",
+    slow: "This takes longer than usual.",
+    slow_gateway: "This takes longer than usual. The gateway may not be answering right now.",
+    parts: { gateway: "Gateway", devices: "Devices", backup: "Backup" }, unknown: "Not checked",
     not_all: "Not everything could be checked", not_all_text: "The state of the backups could not be read.",
     connected: "Connected", not_connected: "Not connected", starting: "Connecting …",
     no_gateway: "No gateway", add_gateway: "Add gateway",
@@ -65,6 +74,14 @@ const TEXTS = {
       no_ha_backup: ["Home Assistant is not backed up yet", "Names, areas and automations of your OPUS devices."],
       no_gateway_backup: ["The gateway is not backed up yet", "Settings and wall switches of every device."],
     },
+    steps: {
+      title: "First steps", progress: "{done} of {all} done", hide: "Hide", done: "Done",
+      headline: "Welcome", text: "A few steps are left until everything is set up.",
+      password: ["Set a password", "It protects your backups. Write it down, nobody can reset it."],
+      backup: ["Make the first backup", "It brings back names, settings and links after a failure."],
+      automatic: ["Switch on the automatic backup", "It runs at night when something has changed."],
+      rooms: ["Assign the devices to rooms", "{number} without a room. The gateway can suggest them: Configure > Gateway rooms as areas."],
+    },
     task: {
       setup: ["Set up a new device", "Step by step, with learning in"],
       replace: ["Replace a broken device", "The new one takes over everything from the old one"],
@@ -74,11 +91,11 @@ const TEXTS = {
       find: ["Find a device", "Switches it briefly, so you see which one it is"],
       links: ["Who controls what?", "Wall switches and the devices they control"],
       backup: ["Back up now", "Home Assistant and the gateway"],
+      sheet: ["Print the emergency sheet", "All devices by room, for the day nothing works"],
     },
   },
   de: {
-    loading: "Lädt …",
-    failed: "Diese Seite ließ sich nicht laden. Bitte versuche es noch einmal.",
+    failed: ["Die Prüfung hat nicht geklappt", "Ob alles in Ordnung ist, lässt sich gerade nicht sagen. Bitte versuche es noch einmal."],
     again: "Noch einmal versuchen",
     all_good: "Alles in Ordnung",
     one_waits: "Eine Sache wartet auf dich.",
@@ -86,6 +103,10 @@ const TEXTS = {
     almost: "Fast alles in Ordnung",
     nothing_waits: "Nichts wartet auf dich.",
     checking: "Wird noch geprüft", checking_text: "Home Assistant verbindet sich noch mit dem Gateway.",
+    asking: "Gleich siehst du hier, ob alles in Ordnung ist.",
+    slow: "Das dauert länger als sonst.",
+    slow_gateway: "Das dauert länger als sonst. Vielleicht antwortet das Gateway gerade nicht.",
+    parts: { gateway: "Gateway", devices: "Geräte", backup: "Sicherung" }, unknown: "Nicht geprüft",
     not_all: "Nicht alles ließ sich prüfen", not_all_text: "Der Stand der Sicherungen ließ sich nicht lesen.",
     connected: "Verbunden", not_connected: "Nicht verbunden", starting: "Verbindet …",
     no_gateway: "Kein Gateway", add_gateway: "Gateway hinzufügen",
@@ -123,6 +144,14 @@ const TEXTS = {
       no_ha_backup: ["Home Assistant ist noch nicht gesichert", "Namen, Bereiche und Automationen deiner OPUS-Geräte."],
       no_gateway_backup: ["Das Gateway ist noch nicht gesichert", "Einstellungen und Taster jedes Geräts."],
     },
+    steps: {
+      title: "Erste Schritte", progress: "{done} von {all} erledigt", hide: "Ausblenden", done: "Erledigt",
+      headline: "Willkommen", text: "Ein paar Schritte fehlen noch, dann ist alles eingerichtet.",
+      password: ["Passwort festlegen", "Es schützt deine Sicherungen. Schreib es auf, niemand kann es zurücksetzen."],
+      backup: ["Zum ersten Mal sichern", "Bringt nach einem Ausfall Namen, Einstellungen und Verknüpfungen zurück."],
+      automatic: ["Automatische Sicherung einschalten", "Sie läuft nachts, wenn sich etwas geändert hat."],
+      rooms: ["Geräte Räumen zuordnen", "{number} ohne Raum. Das Gateway kann sie vorschlagen: Konfigurieren > Gateway-Räume als Bereiche."],
+    },
     task: {
       setup: ["Neues Gerät einrichten", "Schritt für Schritt, mit Anlernen"],
       replace: ["Defektes Gerät austauschen", "Der Ersatz übernimmt alles vom alten"],
@@ -132,6 +161,7 @@ const TEXTS = {
       find: ["Gerät finden", "Schaltet es kurz, damit du siehst, welches es ist"],
       links: ["Wer schaltet was?", "Taster und die Geräte, die sie schalten"],
       backup: ["Jetzt sichern", "Home Assistant und das Gateway"],
+      sheet: ["Notfallblatt drucken", "Alle Geräte nach Raum, für den Tag, an dem nichts mehr geht"],
     },
   },
 };
@@ -176,6 +206,7 @@ const STYLE = `
   .name { font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
   .task .name { font-size: 17px; }
   .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); }
+  .settling { pointer-events: none; }
   .list { padding: 6px 20px; }
   .hint { margin: -8px 4px 0; }
   .hint a { display: inline-block; padding: 8px 4px; color: var(--primary-color); }
@@ -222,10 +253,15 @@ class OpusStartPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._info = null;
     this._gateways = null;
+    // What was read, whether it worked or not. Until then its place says that it is being checked.
+    this._read = new Set();
     this._failed = false;
+    this._slow = false;
     // Devices that are being ticked off, and the one where it did not work.
     this._saving = new Set();
     this._notSaved = null;
+    // Unknown until it was read; then nothing is shown too early.
+    this._stepsOver = true;
     // The latest reading; the answer to an older one has no say any more.
     this._latest = 0;
   }
@@ -266,8 +302,10 @@ class OpusStartPanel extends HTMLElement {
   disconnectedCallback() {
     // Coming back shows the state of that moment, never an old one.
     clearTimeout(this._retry);
+    clearTimeout(this._slowTimer);
     this._latest += 1;
     this._info = this._gateways = null;
+    this._read.clear();
   }
 
   get _texts() {
@@ -293,35 +331,77 @@ class OpusStartPanel extends HTMLElement {
     this._render();
   }
 
-  async _load(attempt = 0) {
+  /** Read all parts at once. Each is shown as soon as it is there, the gateway can take its time. */
+  async _load() {
     clearTimeout(this._retry);
+    clearTimeout(this._slowTimer);
     const reading = ++this._latest;
-    this._failed = false;
-    const ask = (message) => this._hass.connection.sendMessagePromise(message);
+    this._failed = this._slow = false;
+    if (!this._info) this._read.delete("info");
+    if (!this._gateways) this._read.delete("check");
+    this._render();
+    this._slowTimer = setTimeout(() => {
+      this._slow = true;
+      this._render();
+    }, SLOW_MS);
+    const part = async (name, message, take, fail) => {
+      let answer;
+      let error = null;
+      try {
+        answer = message && await this._ask(reading, message);
+      } catch (err) {
+        error = err;
+      }
+      if (reading !== this._latest) return;
+      if (error) fail();
+      else take(answer);
+      this._read.add(name);
+      this._render();
+    };
     // Without the backup part of the page its command never comes. The rest is still worth showing.
     const backup = !this._pages || this._pages.tabs.some((tab) => tab.path === "backup");
-    try {
-      const [info, check] = await Promise.all([
-        backup ? ask({ type: INFO, language: this._language }).catch((err) => {
-          if (err?.code === "unknown_command" && attempt < RETRIES) throw err;
-          return null;
-        }) : null,
-        ask({ type: CHECK }),
-      ]);
-      if (reading !== this._latest) return;
-      this._info = info;
-      this._gateways = check.gateways;
-    } catch (err) {
-      if (reading !== this._latest) return;
-      // While Home Assistant starts, the commands do not exist yet.
-      if (err?.code === "unknown_command" && attempt < RETRIES && this.isConnected) {
-        this._retry = setTimeout(() => this._load(attempt + 1), RETRY_MS);
-        return;
+    await Promise.all([
+      part("info", backup && { type: INFO, language: this._language },
+        (info) => { this._info = info || null; }, () => { this._info = null; }),
+      part("check", { type: CHECK }, ({ gateways }) => {
+        this._gateways = gateways;
+        this._follow(reading, 0);
+      }, () => {
+        // What was known before says nothing about now.
+        this._gateways = null;
+        this._failed = true;
+      }),
+      part("steps", { type: "frontend/get_user_data", key: STEPS_KEY },
+        (steps) => { this._stepsOver = Boolean(steps?.value); }, () => { this._stepsOver = true; }),
+    ]);
+    if (reading !== this._latest) return;
+    clearTimeout(this._slowTimer);
+    // Once everything was set up, a new device without a room does not bring them back.
+    if (!this._stepsOver && this._steps()?.every((step) => step.done)) this._endSteps();
+  }
+
+  /** Whether the state of the backups was asked for, but could not be read. */
+  get _backupsUnread() {
+    return this._read.has("info") && !this._info && Boolean(this._url("backup"));
+  }
+
+  /** Send a command. While Home Assistant starts, it does not exist yet and is tried again. */
+  async _ask(reading, message) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this._hass.connection.sendMessagePromise(message);
+      } catch (err) {
+        if (err?.code !== "unknown_command" || attempt >= RETRIES || reading !== this._latest) throw err;
       }
-      this._failed = true;
+      await new Promise((resolve) => { setTimeout(resolve, RETRY_MS); });
+      // The page was left or is being read again.
+      if (reading !== this._latest) return null;
     }
-    this._render();
-    this._follow(reading, 0);
+  }
+
+  /** Whether something is still being read, so that nothing can be said about the whole yet. */
+  get _pending() {
+    return ["info", "check", "steps"].some((name) => !this._read.has(name));
   }
 
   /** After a restart the gateways follow later than the page. Only they are asked again. */
@@ -378,8 +458,51 @@ class OpusStartPanel extends HTMLElement {
       .map((backup) => backup.stored_at).sort((a, b) => new Date(b) - new Date(a))[0];
   }
 
+  /** What a new user still has to set up; null if that cannot be told. */
+  _steps() {
+    const info = this._info;
+    const gateways = this._gateways || [];
+    if (!info || !gateways.length || gateways.some((gateway) => gateway.reason)) return null;
+    const texts = this._texts.steps;
+    const backup = this._url("backup");
+    const bare = gateways.flatMap((gateway) => gateway.devices || [])
+      .filter((device) => device.registry_id && !device.has_area).length;
+    return [
+      { name: "mdi:lock-outline", text: texts.password, href: backup, done: Boolean(info.key && !info.key.unreadable) },
+      { name: "mdi:shield-plus-outline", text: texts.backup, href: backup,
+        done: Boolean(this._latestBackup("ha") && this._latestBackup("gateway")) },
+      { name: "mdi:calendar-clock", text: texts.automatic, href: backup, done: Boolean(info.automatic?.enabled) },
+      { name: "mdi:floor-plan", text: texts.rooms, href: INTEGRATION_URL, done: !bare,
+        values: { number: bare === 1 ? this._texts.one_device : this._fill(this._texts.devices, { number: bare }) } },
+    ];
+  }
+
+  /** Keep in Home Assistant that the first steps are done or not wanted. */
+  async _endSteps() {
+    this._stepsOver = true;
+    this._render();
+    try {
+      await this._hass.connection.sendMessagePromise({ type: "frontend/set_user_data", key: STEPS_KEY, value: true });
+    } catch (err) {
+      // Then they are back with the next visit.
+    }
+  }
+
+  _stepsCard(steps) {
+    const texts = this._texts.steps;
+    const done = steps.filter((step) => step.done).length;
+    return [el("h2", {}, texts.title), el("div", { className: "card list" },
+      ...steps.map(({ name, text: [title, text], values, href, done: ready }) => el("div", { className: "item" },
+        badge(ready ? "mdi:check" : name, ready ? "good" : "", true),
+        el("div", { className: "tight" }, el("span", { className: "name" }, title),
+          el("span", { className: "muted" }, ready ? texts.done : this._fill(text, values))),
+        !ready && this._link(href, { className: "btn" }, this._texts.open))),
+      el("div", { className: "item" }, el("p", { className: "muted tight" }, this._fill(texts.progress, { done, all: steps.length })),
+        el("button", { className: "btn plain", type: "button", onclick: () => this._endSteps() }, texts.hide)))];
+  }
+
   /** What waits for the user: [tone, icon, title, text, button, address]. */
-  _waiting() {
+  _waiting(steps = null) {
     const texts = this._texts;
     const found = [];
     const add = (tone, name, [title, text], values, button, href, more = {}) => {
@@ -432,7 +555,8 @@ class OpusStartPanel extends HTMLElement {
     } else if (changed.length) {
       add("warn", "mdi:alert-outline", texts.wait.changed, { number: changed.length }, texts.look, this._url("backup"));
     }
-    if (info.gateways.length) {
+    // The first steps name the first backup already.
+    if (info.gateways.length && !steps) {
       const ha = this._latestBackup("ha");
       const gateway = this._latestBackup("gateway");
       const missing = !ha && !gateway ? "no_backup" : !ha ? "no_ha_backup" : !gateway ? "no_gateway_backup" : null;
@@ -471,7 +595,7 @@ class OpusStartPanel extends HTMLElement {
     const tile = (tone, name, title, text, href) => {
       const content = [badge(name, tone), el("div", { className: "tight" },
         el("span", { className: "name" }, title), text && el("span", { className: "muted" }, text))];
-      return href ? this._link(href, { className: "card" }, ...content)
+      return href ? this._link(href, { className: "card", "data-key": `tile ${href}` }, ...content)
         : el("div", { className: "card head" }, ...content);
     };
     const offline = gateways.filter((gateway) => gateway.reason && gateway.reason !== "empty");
@@ -489,8 +613,15 @@ class OpusStartPanel extends HTMLElement {
     const device = tile(odd ? "warn" : devices.length ? "good" : "", odd ? "mdi:alert" : "mdi:devices", count,
       devices.length ? (odd === 1 ? texts.one_stands_out : odd ? this._fill(texts.stand_out, { number: odd }) : texts.none_stand_out) : "",
       this._url("devices"));
-    const tiles = [connection, device];
-    if (this._info) {
+    // Neither good nor bad: not answered yet, or not answered at all.
+    const open = (name, href) => tile("", this._failed ? "mdi:help-circle-outline" : "mdi:progress-clock",
+      texts.parts[name], this._failed ? texts.unknown : texts.checking, href);
+    const tiles = this._gateways ? [connection, device] : [open("gateway", null), open("devices", this._url("devices"))];
+    if (!this._read.has("info") && this._url("backup")) {
+      tiles.push(tile("", "mdi:progress-clock", texts.parts.backup, texts.checking, this._url("backup")));
+    } else if (this._backupsUnread) {
+      tiles.push(tile("", "mdi:help-circle-outline", texts.parts.backup, texts.unknown, this._url("backup")));
+    } else if (this._info) {
       const ha = this._latestBackup("ha");
       const gateway = this._latestBackup("gateway");
       const newest = [ha, gateway].filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0];
@@ -506,7 +637,8 @@ class OpusStartPanel extends HTMLElement {
 
   _tasks() {
     const texts = this._texts.task;
-    const hasGateway = (this._gateways || []).length > 0;
+    // The page is only there while a gateway is set up.
+    const hasGateway = !this._gateways || this._gateways.length > 0;
     const tasks = [
       hasGateway && ["mdi:plus-circle-outline", texts.setup, this._url("backup", "/setup")],
       hasGateway && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
@@ -516,45 +648,54 @@ class OpusStartPanel extends HTMLElement {
       hasGateway && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
       ["mdi:gesture-tap-button", texts.links, this._url("links")],
       ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
+      hasGateway && ["mdi:printer", texts.sheet, this._url("backup", "/sheet")],
     ].filter((task) => task && task[2]);
-    return el("div", { className: "two" }, ...tasks.map(([name, [title, text], href]) =>
-      this._link(href, { className: "card task" }, badge(name),
+    return el("div", { className: "two tasks" }, ...tasks.map(([name, [title, text], href]) =>
+      this._link(href, { className: "card task", "data-key": `task ${href}` }, badge(name),
         el("div", { className: "tight" }, el("span", { className: "name" }, title), el("span", { className: "muted" }, text)),
         icon("mdi:chevron-right"))));
   }
 
   /** The first line: [tone, icon, title, text]. Green only if everything was read. */
-  _headline(waiting) {
+  _headline(waiting, steps = null) {
     const texts = this._texts;
+    if (this._failed) return ["bad", "mdi:alert-circle-outline", ...texts.failed];
+    if (this._pending) {
+      return ["", "mdi:progress-clock", texts.checking,
+        !this._slow ? texts.asking : this._read.has("check") ? texts.slow : texts.slow_gateway];
+    }
+    const reasons = this._gateways.map((gateway) => gateway.reason).filter(Boolean);
+    // A fault that is known already does not wait for a gateway that is just starting.
+    const bad = waiting.some((item) => item.tone === "bad");
+    if (reasons.length && !bad && reasons.every((reason) => reason === "starting")) return ["", "mdi:progress-clock", texts.checking, texts.checking_text];
     if (waiting.length) {
-      return [waiting.some((item) => item.tone === "bad") ? "bad" : "warn", "mdi:alert-circle-outline", texts.almost,
-        waiting.length === 1 ? texts.one_waits : this._fill(texts.waits, { number: waiting.length })];
+      return [bad ? "bad" : "warn", "mdi:alert-circle-outline",
+        // Nothing is known about the devices of a gateway that did not answer.
+        reasons.length || this._backupsUnread ? texts.not_all : texts.almost,
+        [this._backupsUnread && texts.not_all_text,
+          waiting.length === 1 ? texts.one_waits : this._fill(texts.waits, { number: waiting.length })].filter(Boolean).join(" ")];
     }
     if (!this._gateways.length) return ["warn", "mdi:alert-circle-outline", texts.no_gateway, ""];
-    if (this._gateways.some((gateway) => gateway.reason === "starting")) {
-      return ["", "mdi:progress-clock", texts.checking, texts.checking_text];
-    }
     if (!this._info) return ["", "mdi:help-circle-outline", texts.not_all, texts.not_all_text];
+    if (steps) return ["", "mdi:flag-checkered", texts.steps.headline, texts.steps.text];
     return ["good", "mdi:check-circle-outline", texts.all_good, texts.nothing_waits];
   }
 
   _render() {
     if (!this._main) return;
     const texts = this._texts;
-    if (this._failed) {
-      this._main.replaceChildren(el("div", { className: "card" }, el("p", { role: "alert" }, texts.failed)),
-        el("div", {}, el("button", { className: "btn primary", type: "button", onclick: () => this._load() }, texts.again)));
-      return;
-    }
-    if (!this._gateways) {
-      this._main.replaceChildren(el("p", { className: "muted", role: "status" }, texts.loading));
-      return;
-    }
-    const waiting = this._waiting();
-    const [tone, name, title, text] = this._headline(waiting);
-    const head = el("div", { className: "head" }, badge(name, tone),
+    // Tiles can have the focus before everything was read.
+    const focused = this.shadowRoot.activeElement?.dataset.key;
+    const before = this._main.querySelector(".tasks")?.offsetTop;
+    const open = this._pending || this._stepsOver ? null : this._steps();
+    const steps = open?.some((step) => !step.done) && open.every((step) => step.href) ? open : null;
+    // Shown in one go, so that the list does not keep growing. What is known is not held back for long.
+    const waiting = this._pending && !this._slow ? [] : this._waiting(steps);
+    const [tone, name, title, text] = this._headline(waiting, steps);
+    const head = el("div", { className: "head", role: this._failed ? "alert" : "status" }, badge(name, tone),
       el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
-    const parts = [head, this._status()];
+    const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button",
+      onclick: () => this._load() }, texts.again)), this._status()].filter(Boolean);
     if (waiting.length) {
       parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
         el("div", { className: "item" }, badge(item.name, item.tone, true),
@@ -563,10 +704,10 @@ class OpusStartPanel extends HTMLElement {
             item.key && item.key === this._notSaved && el("span", { role: "alert" }, texts.not_saved)),
           item.accept && el("button", { className: "btn plain", type: "button", disabled: this._saving.has(item.key),
             "aria-label": this._fill(texts.accept_label, { name: item.device }), onclick: item.accept }, icon("mdi:check"), texts.accept),
-          this._link(item.href, { className: "btn" }, item.button)))));
+          this._link(item.href, { className: "btn", "data-key": `look ${item.key || item.title}` }, item.button)))));
       if (waiting.some((item) => item.accept)) parts.push(el("p", { className: "muted hint" }, texts.accept_hint));
     }
-    const accepted = this._gateways.flatMap((gateway) => gateway.devices || [])
+    const accepted = (this._gateways || []).flatMap((gateway) => gateway.devices || [])
       .filter((device) => device.findings.some((finding) => finding.accepted)).length;
     const list = this._url("devices", "/accepted");
     if (accepted && list) {
@@ -574,8 +715,19 @@ class OpusStartPanel extends HTMLElement {
         accepted === 1 ? texts.accepted_one : this._fill(texts.accepted, { number: accepted }), " · ",
         this._link(list, {}, texts.show)));
     }
+    if (steps) parts.push(...this._stepsCard(steps));
     parts.push(el("h2", {}, texts.tasks), this._tasks());
     this._main.replaceChildren(...parts);
+    if (focused) {
+      [...this._main.querySelectorAll("[data-key]")].find((link) => link.dataset.key === focused)
+        ?.focus({ preventScroll: true });
+    }
+    // A tap meant for what was there a moment ago must not hit what moved under the finger.
+    if (before !== undefined && before !== this._main.querySelector(".tasks").offsetTop) {
+      clearTimeout(this._settling);
+      this._main.classList.add("settling");
+      this._settling = setTimeout(() => this._main.classList.remove("settling"), SETTLE_MS);
+    }
   }
 }
 

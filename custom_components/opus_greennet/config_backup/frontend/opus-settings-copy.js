@@ -9,10 +9,10 @@
 /** German texts; the English ones are in the code. */
 export const GERMAN = {
   "Source": "Quelle",
-  "Read from an actuator": "Von einem Aktor lesen",
+  "Read from an actuator": "Von einem Gerät lesen",
   "Select the actuator that is set up the way you want it, then press “Read settings”. That changes nothing.":
-    "Wähle den Aktor aus, der so eingestellt ist, wie du es willst, und drücke dann „Einstellungen lesen“. Das ändert nichts.",
-  "Select an actuator first": "Wähle zuerst einen Aktor",
+    "Wähle das Gerät aus, das so eingestellt ist, wie du es willst, und drücke dann „Einstellungen lesen“. Das ändert nichts.",
+  "Select an actuator first": "Wähle zuerst ein Gerät",
   "Read settings": "Einstellungen lesen",
   "Read again": "Neu lesen",
   "Another source": "Andere Quelle",
@@ -20,9 +20,9 @@ export const GERMAN = {
   "{number} of the same type": "{number} vom gleichen Typ",
   "No other device of this type": "Kein anderes Gerät von diesem Typ",
   "Saved templates": "Gespeicherte Vorlagen",
-  "Settings under a name, for all actuators of one type.": "Einstellungen unter einem Namen, für alle Aktoren von einem Typ.",
+  "Settings under a name, for all actuators of one type.": "Einstellungen unter einem Namen, für alle Geräte von einem Typ.",
   "No template yet. Read the settings of an actuator, then press “Save as template”.":
-    "Noch keine Vorlage. Lies die Einstellungen eines Aktors und drücke dann „Als Vorlage speichern“.",
+    "Noch keine Vorlage. Lies die Einstellungen eines Geräts und drücke dann „Als Vorlage speichern“.",
   "The templates cannot be read. The Home Assistant log says why.":
     "Die Vorlagen lassen sich nicht lesen. Warum, steht im Home-Assistant-Protokoll.",
   "for {devices} here": "hier für {devices}",
@@ -84,7 +84,7 @@ export const GERMAN = {
     "Diese Geräte haben noch nicht alle übertragenen Einstellungen bestätigt. Prüfen zeigt dir zuerst, was noch abweicht.",
   "Do not try again: {name}": "Nicht mehr nachholen: {name}",
   "Loading the devices …": "Geräte werden geladen …",
-  "There is no actuator on this gateway.": "An diesem Gateway gibt es keinen Aktor.",
+  "There is no actuator on this gateway.": "An diesem Gateway gibt es kein Gerät mit lesbaren Einstellungen.",
   "No gateway is connected right now.": "Gerade ist kein Gateway verbunden.",
 };
 

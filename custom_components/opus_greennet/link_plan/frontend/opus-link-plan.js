@@ -65,7 +65,7 @@ const GERMAN = {
   "Links from {when} or later": "Verknüpfungen vom {when} oder später",
   "without automations from Home Assistant": "ohne Automationen aus Home Assistant",
   "Wall switches and sensors": "Taster und Sensoren",
-  "Actuators": "Aktoren",
+  "Actuators": "Geschaltete Geräte",
   "Wall switch": "Taster",
   "Sensor": "Sensor",
   "Motion detector": "Bewegungsmelder",
@@ -104,7 +104,7 @@ const GERMAN = {
   "Selected link": "Gewählte Verknüpfung",
   "Linked to one more device": "Noch mit einem Gerät verknüpft",
   "Linked to {number} more devices": "Noch mit {number} Geräten verknüpft",
-  "Actuators without a wall switch or sensor": "Aktoren ohne Taster oder Sensor",
+  "Actuators without a wall switch or sensor": "Geräte ohne Taster oder Sensor",
   "Wall switches and sensors without links": "Taster und Sensoren ohne Verknüpfung",
   "Clear selection": "Auswahl aufheben",
   "{device}, show in the plan": "{device}, im Plan zeigen",
@@ -116,17 +116,17 @@ const GERMAN = {
   "The gateway has no links stored for this device. It may still be linked.":
     "Das Gateway hat für dieses Gerät keine Verknüpfungen gespeichert. Es kann trotzdem welche haben.",
   "Not included: automations in Home Assistant, buttons on the actuator itself and the connection to the gateway.":
-    "Nicht enthalten: Automationen aus Home Assistant, Tasten direkt am Aktor und die Verbindung zum Gateway.",
+    "Nicht enthalten: Automationen aus Home Assistant, Tasten direkt am Gerät und die Verbindung zum Gateway.",
   "Age unknown: the gateway does not say when it last read the links from the actuators. Recent changes may be missing.":
-    "Alter unbekannt: Das Gateway sagt nicht, wann es die Verknüpfungen zuletzt aus den Aktoren gelesen hat. Neue Änderungen können fehlen.",
+    "Alter unbekannt: Das Gateway sagt nicht, wann es die Verknüpfungen zuletzt aus den Geräten gelesen hat. Neue Änderungen können fehlen.",
   "Age unknown for {number} of {total} actuators. Recent changes may be missing there.":
-    "Bei {number} von {total} Aktoren ist das Alter unbekannt. Dort können neue Änderungen fehlen.",
+    "Bei {number} von {total} Geräten ist das Alter unbekannt. Dort können neue Änderungen fehlen.",
   "The links were read from the actuators on {when} or later.":
-    "Die Verknüpfungen wurden am {when} oder später aus den Aktoren gelesen.",
+    "Die Verknüpfungen wurden am {when} oder später aus den Geräten gelesen.",
   "Links are missing for {number} actuators. The gateway has none stored for them.":
-    "Bei {number} Aktoren fehlen die Verknüpfungen. Das Gateway hat für sie keine gespeichert.",
+    "Bei {number} Geräten fehlen die Verknüpfungen. Das Gateway hat für sie keine gespeichert.",
   "Links are missing for one actuator. The gateway has none stored for it.":
-    "Bei einem Aktor fehlen die Verknüpfungen. Das Gateway hat für ihn keine gespeichert.",
+    "Bei einem Gerät fehlen die Verknüpfungen. Das Gateway hat für dieses Gerät keine gespeichert.",
   "{number} links lead to unknown or deleted devices.":
     "{number} Verknüpfungen führen zu unbekannten oder gelöschten Geräten.",
   "One link leads to an unknown or deleted device.":
@@ -171,13 +171,13 @@ const GERMAN = {
   "The other rockers of this switch": "Die anderen Wippen dieses Tasters",
   "This rocker controls nothing directly.": "Diese Wippe schaltet nichts direkt.",
   "No actuator is linked to it directly. Automations can still use it.":
-    "Mit ihm ist kein Aktor direkt verknüpft. Automationen können ihn trotzdem nutzen.",
+    "Mit ihm ist kein Gerät direkt verknüpft. Automationen können ihn trotzdem nutzen.",
   "The gateway has no links stored for some actuators, so there may be more.":
-    "Bei manchen Aktoren hat das Gateway keine Verknüpfungen gespeichert, es können also mehr sein.",
+    "Bei manchen Geräten hat das Gateway keine Verknüpfungen gespeichert, es können also mehr sein.",
   "The actuator reported this press: a button of its own, or a wall switch linked to it. The gateway named no other sender.":
-    "Gemeldet hat das der Aktor: eine eigene Taste oder ein Taster, der mit ihm verknüpft ist. Einen anderen Absender nennt das Gateway nicht.",
-  "Wall switches linked to this rocker of the actuator": "Mit dieser Wippe des Aktors verknüpfte Taster",
-  "Wall switches linked to the actuator": "Mit dem Aktor verknüpfte Taster",
+    "Das kam vom geschalteten Gerät: eine eigene Taste oder ein Taster, der mit ihm verknüpft ist. Einen anderen Absender nennt das Gateway nicht.",
+  "Wall switches linked to this rocker of the actuator": "Mit dieser Wippe des Geräts verknüpfte Taster",
+  "Wall switches linked to the actuator": "Mit dem Gerät verknüpfte Taster",
   "Only the end of the address is shown: it may belong to another gateway, whose address is its password.":
     "Von der Adresse siehst du nur das Ende: Sie kann zu einem anderen Gateway gehören, und dort ist sie das Passwort.",
   "Show in the plan": "Im Plan zeigen",
