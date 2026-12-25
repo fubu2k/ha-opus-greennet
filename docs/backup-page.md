@@ -8,6 +8,10 @@ at the reception, find a device, back up, print the emergency sheet). The other 
 [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
+What you can do is there at once. The line at the top says **Still checking** until the
+gateway and Home Assistant have answered, and tells you if an answer takes long, does
+not come or the check fails.
+
 Whoever begins finds **First steps** on **Start**: set a password, make the first
 backup, switch on the automatic one, assign the devices to rooms. What is done gets a
 tick. The list is gone for good once everything is done or you press **Hide**; Home
