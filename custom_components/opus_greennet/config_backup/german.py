@@ -421,6 +421,15 @@ GERMAN: dict[str, str] = {
         "Verknüpfungen zurück."
     ),
     (
+        "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
+        "calendars anew, and everything the page names as open. For a new "
+        "actuator in place of a broken one, use “Replace an actuator” on that page."
+    ): (
+        "Von Hand einstellen: Räume, Repeater und Sensoren wie auf diesem Blatt, "
+        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Für einen neuen "
+        "Aktor anstelle eines defekten dort „Aktor ersetzen“ nehmen."
+    ),
+    (
         "Last, check the Home Assistant backup on the same page and restore it. "
         "This brings back areas, helpers, automations and dashboards."
     ): (
@@ -883,13 +892,29 @@ GERMAN: dict[str, str] = {
     "{entity_id} is not created: there is another helper named '{name}' with other values, please check.": "{entity_id} wird nicht angelegt: Es gibt einen anderen Helfer namens '{name}' mit anderen Werten, bitte prüfen.",
     "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
     "{label}: set {names}": "{label}: {names} setzen",
-    (
-        "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
-        "calendars anew, and everything the page names as open. A replacement "
-        "device has another ID: set its values by hand as well."
-    ): (
-        "Von Hand einstellen: Räume, Repeater und Sensoren wie auf diesem Blatt, "
-        "Heizkalender neu, dazu alles, was die Seite als offen nennt. Ein Ersatzgerät "
-        "hat eine andere ID: auch seine Werte von Hand einstellen."
-    ),
+    "Choose another device as the replacement.": "Wähle ein anderes Gerät als Ersatz.",
+    "Left alone, because nothing could be written to the replacement.": "Nicht angefasst, weil auf den Ersatz nichts geschrieben werden konnte.",
+    "Only actuators can be replaced here.": "Hier lassen sich nur Aktoren ersetzen.",
+    "Set the repeater mode by hand: {value}.": "Repeater-Modus von Hand einstellen: {value}.",
+    "The devices have different firmware (old: {old}, new: {new}). Settings can have another meaning. Look at the values closely.": "Die Geräte haben unterschiedliche Firmware (alt: {old}, neu: {new}). Einstellungen können etwas anderes bedeuten. Sieh dir die Werte genau an.",
+    "The entities were already taken over.": "Die Entitäten wurden schon übernommen.",
+    "{count} entity IDs stay as they are, with name, area, history and automations": "{count} Entity-IDs bleiben, mit Name, Bereich, Verlauf und Automationen",
+    "The entities in Home Assistant are taken over.": "Die Entitäten in Home Assistant werden übernommen.",
+    "The gateway could not be loaded again right away. Home Assistant keeps trying; if it stays like this, reload the integration.": "Das Gateway ließ sich nicht sofort wieder laden. Home Assistant versucht es weiter. Bleibt es so, lade die Integration neu.",
+    "The gateway could not be unloaded in Home Assistant.": "Das Gateway ließ sich in Home Assistant nicht entladen.",
+    "The helper “{name}” is built on an entity of the replacement that would go. Change or delete it first, then check again.": "Der Helfer „{name}“ baut auf einer Entität des Ersatzes auf, die wegfallen würde. Ändere oder lösche ihn zuerst und prüfe dann neu.",
+    "The old device is not in Home Assistant, so there are no entity IDs to take over.": "Das alte Gerät ist nicht in Home Assistant, deshalb gibt es keine Entity-IDs zu übernehmen.",
+    "The old device is still at the gateway. Delete it there once everything works, else it gets new entities in Home Assistant.": "Das alte Gerät ist noch im Gateway. Lösche es dort, sobald alles läuft, sonst bekommt es in Home Assistant neue Entitäten.",
+    "The replacement is not at the gateway. Learn it in first.": "Der Ersatz ist nicht im Gateway. Lerne ihn zuerst an.",
+    "The replacement is of another type. Nothing can be transferred.": "Der Ersatz ist ein anderer Gerätetyp. Es lässt sich nichts übertragen.",
+    "The replacement was already there when the backup was made. Its name and settings are overwritten, its links stay.": "Der Ersatz war beim Sichern schon da. Sein Name und seine Einstellungen werden überschrieben, seine Verknüpfungen bleiben.",
+    "{describe_link} has unknown details. Please link the replacement by hand.": "{describe_link} enthält unbekannte Angaben. Bitte verknüpfe den Ersatz von Hand.",
+    "The old device was linked with the replacement itself. That link is not transferred.": "Das alte Gerät war mit dem Ersatz selbst verknüpft. Diese Verknüpfung wird nicht übertragen.",
+    "The name “{name}” still belongs to the old device, and the gateway allows each name only once. Delete the old device at the gateway, then choose the same two actuators here again: the name is written then.": "Den Namen „{name}“ hat noch das alte Gerät, und das Gateway lässt jeden Namen nur einmal zu. Lösche das alte Gerät im Gateway und wähle hier dann dieselben zwei Aktoren noch einmal: Dann wird der Name geschrieben.",
+    "The name “{name}” belongs to {device}, and the gateway allows each name only once. Rename that device, then choose the same two actuators here again.": "Den Namen „{name}“ hat schon {device}, und das Gateway lässt jeden Namen nur einmal zu. Benenne dieses Gerät um und wähle hier dann dieselben zwei Aktoren noch einmal.",
+    "The replacement is still linked with the old device. Remove that link by hand.": "Der Ersatz ist noch mit dem alten Gerät verknüpft. Entferne diese Verknüpfung von Hand.",
+    "{entity_id} comes from an earlier version and has no counterpart at the replacement. Delete it in Home Assistant, then check again.": "{entity_id} stammt aus einer früheren Version und hat beim Ersatz kein Gegenstück. Lösche die Entität in Home Assistant und prüfe dann noch einmal.",
+    "{entity_id} already has the ID that {other} would get. Nothing was changed.": "{entity_id} hat schon die ID, die {other} bekäme. Es wurde nichts geändert.",
+    "{describe_link}: now {name}": "{describe_link}: jetzt {name}",
+    "{name} already uses the replacement under its present ID. Please adjust it afterwards.": "{name} nutzt den Ersatz schon unter seiner jetzigen ID. Bitte passe das danach an.",
 }

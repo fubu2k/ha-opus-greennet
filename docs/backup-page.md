@@ -431,8 +431,8 @@ Rules for writing back:
   in) is left alone, with a notice to check again.
 - An actuator can keep its settings and links while it is deleted on the gateway.
   The check then shows nothing to write for them.
-- Another profile under the same device ID stops the device. A replacement
-  device has another ID and is not covered.
+- Another profile under the same device ID stops the device. For a new device in
+  place of a broken one, see [Replacing an actuator](#replacing-an-actuator).
 
 On real hardware (firmware 1.21.30), the name and one setting (LED colour) were
 written back to one switch, also with the connection cut in the middle and
@@ -440,6 +440,68 @@ finished afterwards. Room, other settings and links stayed as they were. A wall
 switch entry was added to the link table of another switch in the same way, also
 with the connection cut before and after the write. The entries for the two
 gateways stayed. Other kinds of links and devices were not tried.
+
+## Replacing an actuator
+
+For a broken actuator with a new one in its place:
+
+1. Install the new actuator and learn it in at the gateway.
+2. Open a gateway backup that still holds the old one, press **Choose** at **Replace
+   an actuator**, and select the old and the new actuator.
+3. **Check** (only reads) and look at what would change.
+4. **Replace**. The state before is saved first, and everything is read back.
+5. Make a new gateway backup. The opened one still holds the old actuator.
+
+Only an actuator of the same type is offered: all profiles have to be the same, and
+the product as far as both devices name it. Another firmware, a replacement that was
+already in use when the backup was made, and an old actuator that is still at the
+gateway each give a warning.
+
+**What is transferred.** Name, settings and links go to the new actuator by the rules
+[above](#a-device-was-deleted-on-the-gateway). Room and repeater mode are named for
+you to set by hand. The device ID, keys and the learn-in code stay with the old one.
+
+**Links of other actuators.** The check looks for actuators that may be linked to the
+old one: as the gateway has stored it, as the backup has it, and those the old one was
+linked to. It reads their links by radio and changes only the ones to the old device.
+A link with unknown details, or one the new actuator already has with other values, is
+left to you.
+
+**Home Assistant.** The registry entries of the old actuator go on with the new one.
+Entity IDs, names, areas, history, automations and helpers stay as they are, and so do
+values set for it in the options, such as blind travel times. The entries made for the
+new actuator in the meantime are removed. The gateway is loaded again for this, so its
+entities are unavailable for a moment. You can switch this part off in the dialog.
+
+- If a helper is built on an entity that would go, nothing is taken over: Home
+  Assistant would delete the helper as well. Change it first, then check again.
+- Automations and scripts that already use the new actuator are named; adjust them
+  afterwards.
+- Delete the old actuator at the gateway in the end. As long as it is there, it gets
+  new entities.
+- A switch or light entry from an earlier version gets the ID the new actuator
+  uses. If it has no counterpart there, nothing is taken over until you delete it.
+- If old and new actuator were linked with each other, that link is not transferred,
+  and a link of the new one to the old one is named for you to remove.
+
+**The name.** The gateway allows each name only once (seen on firmware 1.21.30:
+"duplicated ID", status 400). As long as the old actuator, or another device, has the
+name, the check says so and the rest is written without it. Delete the old actuator at
+the gateway, then choose the same two actuators again: only the name is written then.
+
+What cannot be read is **open** and not written. Choose the same two actuators again
+later and only the rest is written. If nothing can be written to the new actuator, the
+others and Home Assistant are left alone.
+
+On real hardware (firmware 1.21.30) this was tried with two working switches: the LED
+colour and all 36 entities went to the replacement, and an undo brought both back as
+they were. The gateway refused the name, because the old switch still had it; the
+check now says so before. Replacing a device that is really gone, links and other
+types were tested with the simulated gateway only.
+
+After an undo the replacement is a new device in Home Assistant, with its former
+entity IDs, names, area and labels. A device automation made for it has to be chosen
+again.
 
 ## Emergency sheet
 
@@ -493,8 +555,9 @@ ID the gateway reports, and says what the OPUS ConfigTool 3.0.5.54 (October 2026
 | discontinued | No product with this number is made any more. |
 | discontinued, successor 563.076 | The same, for the 1 channel dimmer 563.035. |
 
-A newer version with the same number reports another product ID. Set it up by hand with
-the values on the sheet.
+A newer version with the same number reports another product ID. *Replacing an actuator*
+takes only the same product, so it does not offer the newer version
+for the older one: set that one up by hand with the values on the sheet.
 
 The status may have changed since, and it does not tell what is in stock. The list holds the
 flush-mounted and plug-in actuators of OPUS and three valve drives. For any other device,
@@ -530,6 +593,10 @@ says so. These stay with you, and the check names them:
 - the added links of a list that would be empty without them, see below
 - a setting that is different now although the page did not write it
 - a setting the device no longer accepts
+
+After [replacing an actuator](#replacing-an-actuator), an undo also changes the links of
+the other actuators back and gives the old one its entities in Home Assistant back. The
+replacement gets new ones, with the names, area and labels it had before.
 
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is
