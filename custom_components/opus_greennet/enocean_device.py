@@ -283,11 +283,13 @@ class LinkTableCapacity:
 class LinkTables:
     """What a device listens to (inbound) and reports to (outbound).
 
-    Read only: the integration never writes link tables.
+    Read only: the integration never writes link tables. ``read_at`` is when
+    the gateway read them from the device; None where it does not say so.
     """
 
     inbound: tuple[LinkedDevice, ...] = ()
     outbound: tuple[LinkedDevice, ...] = ()
+    read_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

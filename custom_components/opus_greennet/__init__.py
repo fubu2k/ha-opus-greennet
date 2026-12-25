@@ -85,6 +85,7 @@ from .entity import (
     async_set_non_local_address_issue,
 )
 from .find_actuator import ActuatorFinder
+from .link_plan import async_setup_link_plan
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
 from .system_check import async_setup_system_check
@@ -188,6 +189,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     for set_up in (
         async_setup_backup_page,
         async_setup_system_check,
+        async_setup_link_plan,
         async_setup_bridge_page,
     ):
         try:

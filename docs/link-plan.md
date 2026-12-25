@@ -1,0 +1,74 @@
+# Link plan
+
+Wall switches and sensors can control an actuator directly, without the gateway
+and without Home Assistant. The tab **Who controls what** of the **Opus GreenNet Bridge** page
+in the sidebar shows these links. It is for administrators.
+
+- **Plan:** a tree from left to right: room, wall switch or sensor, rocker and
+  the actuators it controls. An actuator with several wall switches appears at
+  each of them. Tap a device or a line to highlight only what belongs to it;
+  the channel and functions such as *central off* are named next to it.
+- **List:** the same links as text, per actuator.
+- **Filter** by room, search for a name, a room or an address, or show only what
+  needs a look. A filter also keeps the other end of each link.
+
+Names and rooms are those of Home Assistant (the areas of the devices).
+
+## What it does not show
+
+- Automations in Home Assistant.
+- Buttons on the actuator itself. What they do is a setting of the actuator, see
+  [Devices](devices.md#switches-and-dimmers-d2-01).
+- The link between each actuator and the gateway.
+
+## How current it is
+
+The page uses the link tables in the device list the integration reads anyway,
+at the start of every event stream and every 30 minutes. Opening or refreshing
+it sends nothing to the gateway and causes no radio traffic.
+
+The gateway reads the tables from the actuators itself, typically at night, and
+usually does not say when. The page then shows the age as unknown: a link changed
+a moment ago can still be missing. The action
+[`get_device_link_tables`](devices.md#actions) reads one actuator over the radio.
+
+*Links unknown* means that the gateway has no table for an actuator. It may still
+be linked. *No direct link* means that there is a table and it names no device.
+
+## Reception
+
+The reception is shown in the tab **Devices**, behind **Reception** at its top.
+
+The gateway, the rooms and their devices, weakest first. Colour, line style, icon
+and text show the rating: *Good* above -75 dBm, *Close to the limit* from -75 dBm
+and *Weak*, where messages can get lost. A switch, dimmer or blind is weak from
+-82 dBm, any other device below -85 dBm. A device without a value is grey.
+
+Switches, dimmers and blinds have the stricter limit because they also have to
+answer the gateway. On one installation every failed radio read came from those
+with an average of -82 dBm or weaker. The *Signal quality* sensor uses -85 dBm for
+all devices, so it can still say *Sufficient* where this page says *Weak*.
+
+The value belongs to the last message the gateway received from the device; next
+to it stands how long ago that was. The lines are no radio paths: the gateway does
+not say whether a repeater is in between.
+
+## Unknown and deleted devices
+
+A dashed frame and line mark a link to a device the gateway does not list. It may
+have been deleted, or it was never added to this gateway. If Home Assistant still
+knows the device, its name is shown and it is marked as deleted.
+
+Three cases need no look and are not marked. An address from FF800000 on belongs
+to a gateway or a radio stick, for example that of the configuration tool, never
+to a wall switch. A device that only receives status
+reports can be a second or former gateway or a service tool. It is one card below
+the plan instead of a line from every actuator; tap it to see which devices
+report to it. A device the gateway has found
+but nobody has added yet is named as such; add it under **Settings > Repairs**.
+
+Unknown addresses are shortened to their last four characters, because one may be
+that of another gateway, whose address is its factory password.
+
+The page only shows links. Change them with the OPUS app or the configuration
+tool.

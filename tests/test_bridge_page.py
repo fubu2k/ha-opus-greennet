@@ -20,6 +20,7 @@ from custom_components.opus_greennet.bridge_page import (
     async_setup_bridge_page,
 )
 from custom_components.opus_greennet.config_backup import PANEL_FILE as BACKUP_FILE
+from custom_components.opus_greennet.link_plan import PANEL_FILE as LINKS_FILE
 from custom_components.opus_greennet.system_check import PANEL_FILE as CHECK_FILE
 from tests.fake_gateway import FakeGateway
 from tests.ha_helpers import configure_bridge, setup_bridge
@@ -53,11 +54,12 @@ async def test_one_page_with_all_tabs(
     assert [(tab["path"], tab["english"], tab["german"]) for tab in config["tabs"]] == [
         ("backup", "Backup", "Sicherung"),
         ("devices", "Devices", "Geräte"),
+        ("links", "Who controls what", "Wer schaltet was"),
     ]
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 2
+    assert len(hass.data[DATA_TABS]) == 3
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -95,7 +97,12 @@ async def test_every_script_of_the_page_is_served(
 
 @pytest.mark.parametrize(
     "part",
-    ["async_setup_backup_page", "async_setup_system_check", "async_setup_bridge_page"],
+    [
+        "async_setup_backup_page",
+        "async_setup_system_check",
+        "async_setup_link_plan",
+        "async_setup_bridge_page",
+    ],
 )
 async def test_the_gateway_works_when_a_part_of_the_page_fails(
     hass: HomeAssistant,
@@ -116,7 +123,7 @@ async def test_the_gateway_works_when_a_part_of_the_page_fails(
     assert async_panel_exists(hass, PANEL_URL_PATH) is shown
 
 
-@pytest.mark.parametrize("file", [BACKUP_FILE, CHECK_FILE])
+@pytest.mark.parametrize("file", [BACKUP_FILE, CHECK_FILE, LINKS_FILE])
 def test_every_tab_has_a_place_for_the_tabs(file: Any) -> None:
     assert 'el("slot", { name: "tabs" })' in file.read_text(encoding="utf-8")
 

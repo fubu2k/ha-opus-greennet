@@ -105,6 +105,10 @@ model, `protocol.link_tables`). An empty object or a missing block means
 a table with an `outbound` side and no `inbound` list is a read table with no
 wall switch (0 links). That the gateway omits an empty `inbound` list is
 inferred from the recorded list, not from documentation **[HW][Test]**. The
+block of the device list has no time of its own in the recorded list; a
+`lastUpdateTime` in it is taken over where a gateway sends one **[Code][Test]**.
+The link plan page is built from this block alone and sends no request; links
+to a configured gateway are left out of it **[Code][Test]**. The
 gateway's own address is masked (`gateway`) in the service response, and the
 diagnostics download redacts all device addresses **[Code][Test]**.
 
