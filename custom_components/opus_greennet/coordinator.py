@@ -115,6 +115,7 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .radio_path import Reception
 from .wire import (
     JsonObject,
     WireFunction,
@@ -1557,6 +1558,7 @@ class OpusGreenNetCoordinator:
                 # This is the first snapshot of a re-added device, even during
                 # a metadata refresh. Missing readings must start unknown.
                 device.channels.clear()
+                device.reception = Reception()
                 authoritative = True
             device.apply_listed_metadata(listed, keep_signal=newer_telegram)
             if device.profile is None:
@@ -2066,6 +2068,7 @@ class OpusGreenNetCoordinator:
             update["timestamp"] = telegram.get("timestamp")
             update["telegramInfo"] = telegram.get("telegramInfo")
             self._telegram_metadata_at[device_id] = received_at
+            device.reception.add(telegram.get("telegramInfo"), dt_util.utcnow())
         device.update_from_telegram(update, outbound=is_outbound)
         # A foreign command is applied optimistically; a device report is
         # feedback (diagnostics only).

@@ -36,9 +36,11 @@ from ..system_check.checks import (
     WEAK_ACTUATOR_DBM,
     device_kind,
     gateway_addresses,
+    helped_by_repeater,
     is_actuator,
     is_base_address,
-    usable_dbm,
+    is_weak,
+    rated_dbm,
 )
 
 # Random keys standing for unknown addresses. They stay the same while Home
@@ -61,12 +63,13 @@ UNUSED_VALUES = frozenset({"", "0", "false"})
 
 def _reception(device: EnOceanDevice) -> tuple[int | None, str | None]:
     """Return the signal strength and how to rate it, like the system check."""
-    if (dbm := usable_dbm(device)) is None:
+    if (dbm := rated_dbm(device)) is None:
         return None, None
     if dbm > SIGNAL_GOOD_DBM:
         return dbm, "good"
-    weak = dbm <= WEAK_ACTUATOR_DBM if is_actuator(device) else dbm < SIGNAL_POOR_DBM
-    return dbm, "weak" if weak else "close"
+    if helped_by_repeater(device):
+        return dbm, "relayed"
+    return dbm, "weak" if is_weak(device, dbm) else "close"
 
 
 def _sender_kind(eep: str) -> str:
@@ -232,6 +235,8 @@ class _GatewayPlan:
             ),
             "dbm": dbm,
             "signal": signal,
+            "direct_dbm": device.reception.direct.median,
+            "repeater_dbm": device.reception.repeated.median,
             "last_seen": None if last_seen is None else last_seen.isoformat(),
         }
 
@@ -279,6 +284,8 @@ class _GatewayPlan:
             "tables_read_at": None,
             "dbm": None,
             "signal": None,
+            "direct_dbm": None,
+            "repeater_dbm": None,
             "last_seen": None,
         }
         return key

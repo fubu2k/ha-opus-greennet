@@ -140,7 +140,10 @@ pretty-printed JSON documents back to back without delimiters
    `telegram.deviceId`, `friendlyId`, `timestamp`, `direction` (`from` = device
    report, `to` = command sent by the gateway), `functions` (list; per-function
    `channel` on multi-channel actuators) and `telegramInfo` (`dbm`, `rorg`,
-   `data`, `status`). **[HW]**
+   `data`, `status`). **[HW]** The lower four bits of `status` (hexadecimal
+   text) count the repeaters: 0 is direct, 1 and 2 are repeated (list of
+   telegrams on firmware 1.21.30). Any other value is treated as unknown.
+   **[HW][Code][Test]**
    **Framing (phase 3).** The client requests
    `?delimited=newLine&output=singleLine&duplicates=true` (`duplicates`: see
    section 13.2). `delimited=newLine` alone was
