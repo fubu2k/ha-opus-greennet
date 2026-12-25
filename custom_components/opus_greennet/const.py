@@ -413,6 +413,8 @@ UNIVERSAL_DIMMER_PRODUCT_IDS: Final = frozenset({"00400000001B", "00400000001E"}
 SUCCESSOR_PRODUCT_IDS: Final = MappingProxyType(
     {"004000000003": UNIVERSAL_DIMMER_PRODUCT_IDS}
 )
+# The profile that switches and dims both of them.
+SUCCESSOR_EEP: Final = "D2-01-03"
 # Article numbers to reorder an actuator, by product ID; single facts looked up in
 # the OPUS config tool 3.0.5.54 (October 2026). A product that is not here has no
 # number: it is never guessed. Left out on purpose are the DIN rail modules, which

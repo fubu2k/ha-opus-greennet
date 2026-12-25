@@ -335,9 +335,11 @@ def swap_links(
     new: str,
     labels: Labels | None = None,
     side: str = "inbound",
+    not_with: frozenset[str] = frozenset(),
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Let links to the device ``old`` lead to ``new``; all others stay as they are.
 
+    Links with a profile in ``not_with`` stay as well: ``new`` does not have it.
     Returns the links, what was changed and what is left to the user. The key of a
     change is that of the new link, as if it was added.
     """
@@ -356,6 +358,14 @@ def swap_links(
             manual[link_key(link)] = tr(
                 "{describe_link} has unknown details. Please link the replacement "
                 "by hand.",
+                describe_link=name,
+            )
+            continue
+        if str(clean["eep"]).upper() in not_with:
+            left.append(link)
+            manual[link_key(link)] = tr(
+                "{describe_link}: the replacement does not use this profile. "
+                "Please link it by hand.",
                 describe_link=name,
             )
             continue
@@ -755,8 +765,11 @@ async def _plan_links(
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
         if saved.swap is not None:
+            # A link names the profile of its sender, which is the replaced device
+            # on this side only.
+            lost = saved.swap_not if side == "inbound" else frozenset()
             left, changes, manual = swap_links(
-                current[side], *saved.swap, plan.labels, side
+                current[side], *saved.swap, plan.labels, side, lost
             )
         else:
             left, changes, manual = remove_links(

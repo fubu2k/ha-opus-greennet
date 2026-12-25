@@ -504,6 +504,16 @@ the product as far as both devices name it. Another firmware, a replacement that
 already in use when the backup was made, and an old actuator that is still at the
 gateway each give a warning.
 
+**A dimmer that is no longer made.** The 1 channel dimmer from 2017 (563.035) can also be
+replaced with its successor, the universal dimmer 563.076. It is marked as successor
+model in the list. Name, links and the entities in Home Assistant go to it. Settings do
+not, because it has other ones: the check lists the old values, and you set what fits.
+Check its dimming principle and load limits against your lamps before you switch it on.
+The rocker at the new dimmer uses another profile (F6-02-01 instead of F6-03-01), so
+links that start from the old dimmer's own rocker are named for you to make by hand.
+Entities for settings the new dimmer does not have are named, too. This was only tested
+with the simulated gateway.
+
 **What is transferred.** Name, settings and links go to the new actuator by the rules
 [above](#a-device-was-deleted-on-the-gateway). Room and repeater mode are named for
 you to set by hand. The device ID, keys and the learn-in code stay with the old one.
@@ -698,10 +708,10 @@ ID the gateway reports, and says what the OPUS ConfigTool 3.0.5.54 (October 2026
 | current | The product is still made. On the emergency sheet only the number is printed. |
 | older version, the newer one has the same number and is set up by hand | Your version is no longer made, for example the 563.010 from 2016. Order the same number. |
 | discontinued | No product with this number is made any more. |
-| discontinued, successor 563.076 | The same, for the 1 channel dimmer 563.035. |
+| discontinued, successor 563.076 | The same, for the 1 channel dimmer 563.035, which can be [replaced with the universal dimmer](#replacing-an-actuator). |
 
 A newer version with the same number reports another product ID. *Replacing an actuator*
-takes only the same product, so it does not offer the newer version
+takes only the same product or the successor above, so it does not offer the newer version
 for the older one: set that one up by hand with the values on the sheet.
 
 The status may have changed since, and it does not tell what is in stock. The list holds the

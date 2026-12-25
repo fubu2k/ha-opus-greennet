@@ -52,6 +52,8 @@ class HomePlan:
     # The entities have been taken over before.
     done: bool = False
     undo: bool = False
+    # The new device is a newer model with other settings.
+    successor: bool = False
 
     @property
     def ready(self) -> bool:
@@ -215,11 +217,19 @@ def _helpers_with(hass: HomeAssistant, dropped: list[er.RegistryEntry]) -> list[
 
 @callback
 def async_plan(
-    hass: HomeAssistant, entry: ConfigEntry, old: str, new: str, *, undo: bool = False
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    old: str,
+    new: str,
+    *,
+    undo: bool = False,
+    successor: bool = False,
 ) -> HomePlan:
     """Say what ``new`` would take over from ``old``; changes nothing.
 
-    An undo only goes back from a device that has taken over before.
+    A ``successor`` has other settings, so some entities have no use any more. They
+    are moved as well: an undo then finds them again. An undo only goes back from a
+    device that has taken over before.
     """
     source = _device(hass, entry, old)
     if undo and not _moved(hass, entry, old, new, back=True):
@@ -247,6 +257,7 @@ def async_plan(
         kept=sorted(item.entity_id for item in theirs.values()),
         dropped=sorted(item.entity_id for item in dropped),
         undo=undo,
+        successor=successor,
     )
     outputs = any(key[0] in OUTPUT_DOMAINS for key in own)
     plan.blocked.extend(
@@ -283,6 +294,16 @@ def async_plan(
         )
         for name in sorted(users)
     )
+    unused = sorted(item.entity_id for key, item in theirs.items() if key not in own)
+    if successor and unused:
+        plan.manual.append(
+            tr(
+                "The successor model has no counterpart for these entities so far: "
+                "{entities}. If they stay unavailable and you do not want to go "
+                "back, delete them in Home Assistant.",
+                entities=", ".join(unused),
+            )
+        )
     return plan
 
 

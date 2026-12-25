@@ -118,6 +118,8 @@ class SavedDevice:
     undo: Undo | None = None
     # The IDs of a replaced device and its replacement, which takes over its links.
     swap: tuple[str, str] | None = None
+    # Profiles only the replaced device sends with. Its links with them stay.
+    swap_not: frozenset[str] = frozenset()
     product_id: str | None = None
 
 
