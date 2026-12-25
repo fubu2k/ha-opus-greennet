@@ -488,7 +488,8 @@ Rules for writing back:
   takes a part off once it is read back. So after a restart, a power cut or a gateway
   that went away in the middle, the backup names what has not been confirmed. The same
   goes for a value a device refused. **Start** points to it as well. If you do not want
-  a device to be named any more, press the cross next to it.
+  a device to be named any more, press the cross next to it. Once you have undone all
+  that a run has written, the page does not remind you of its backup any more.
 - If the gateway itself fails or refuses access, that is an error and nothing is
   written to the device.
 - If the answer of a device does not name a list of links, it counts as empty only if

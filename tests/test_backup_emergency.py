@@ -400,3 +400,33 @@ async def test_a_restart_during_the_undo(house: House) -> None:
     job = await house.write(undo_id, named)
     assert not any(d["errors"] for d in job["result"]["devices"])
     assert house.differs(house.new) == {} == await house.open(undo_id)
+
+
+@pytest.mark.parametrize("whole", [True, False])
+async def test_the_backup_is_not_open_any_more_after_the_undo(
+    house: House, whole: bool
+) -> None:
+    """Only if all of it was taken back, and not while the undo is unfinished."""
+    silent = f"/devices/{IDS[0]}/configuration"
+    house.gateway.status[silent] = 504
+    undo_id = _undo_id(await house.write())
+    assert await house.open() == {IDS[0]: {"settings"}}
+    house.gateway.status.clear()
+    if not whole:
+        await house.write(undo_id, IDS[1:])
+        assert await house.open() == {IDS[0]: {"settings"}}
+        return
+    refused = f"/devices/{IDS[1]}/configuration"
+
+    async def refuse(method: str, path: str, body: Any) -> None:
+        house.gateway.status.pop(refused, None)
+        if (method, path) == ("PUT", refused):
+            house.gateway.status[refused] = 502
+
+    house.gateway.on_request = refuse
+    await house.undo(undo_id)
+    assert await house.open() == {IDS[0]: {"settings"}}
+    house.gateway.on_request = None
+    house.gateway.status.clear()
+    await house.undo(undo_id)
+    assert house.differs(house.new) == {} == await house.open()

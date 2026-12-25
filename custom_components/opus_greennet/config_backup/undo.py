@@ -26,7 +26,9 @@ from .saved_device import SIDES, Link, SavedDevice, Undo, name_text, saved_devic
 from .store import SAFETY
 
 KEY = "undo"
-# In it: which device has taken over the entities of which one in Home Assistant.
+# In it: the backup that was written back.
+RESTORED = "restored"
+# And which device has taken over the entities of which one in Home Assistant.
 HOME = "home"
 
 
@@ -137,6 +139,15 @@ def is_undo(backup: Mapping[str, Any], backup_id: str = SAFETY) -> bool:
     is marked in the list if its name says that it is one.
     """
     return SAFETY in backup_id and isinstance(backup.get(KEY), dict)
+
+
+def restored(backup: Mapping[str, Any]) -> str | None:
+    """Return the backup that was written back and is taken back with this one.
+
+    Not the one a replacement got its values from: what is open there stays open.
+    """
+    found = as_object(backup.get(KEY)).get(RESTORED)
+    return found if isinstance(found, str) else None
 
 
 def labels(backup: Mapping[str, Any]) -> dict[str, str]:
