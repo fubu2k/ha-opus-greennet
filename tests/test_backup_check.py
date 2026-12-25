@@ -303,3 +303,27 @@ def test_an_uploaded_file_cannot_keep_the_list_from_the_page(
     uploaded = files.import_file(json.dumps(MINIMAL | odd).encode())
     listed = json.loads(json_bytes(files.describe_all()))
     assert {backup["id"] for backup in listed} == {good, uploaded}
+
+
+def test_a_file_with_an_extreme_date_does_not_cost_the_list(
+    files: BackupStore,
+) -> None:
+    good = files.write("ha", PLAIN)
+    (files.folder / "ha-99991231-000000-abcd-before.json").write_bytes(PLAIN)
+    assert [backup["id"] for backup in files.describe_all()] == [good]
+
+
+def test_many_short_ids_do_not_blow_up_a_title(files: BackupStore) -> None:
+    """What stands for one ID is not searched for the next one."""
+    title = "gateway-id"
+    gateways = [{"title": title, "prefix": letter} for letter in title]
+    files.import_file(json.dumps(MINIMAL | {"gateways": gateways}).encode())
+    (backup,) = files.describe_all()
+    assert backup["gateways"] == ["<gateway-id>" * len(title)] * len(title)
+
+
+async def test_a_backup_with_half_an_emoji_can_be_opened(ready: BackupManager) -> None:
+    odd = MINIMAL | {"skipped": ["\ud83d"]}
+    backup_id = ready.store.import_file(json.dumps(odd).encode())
+    shown = await ready.async_show(backup_id)
+    assert json.loads(json_bytes(shown))["skipped"] == ["?"]

@@ -2324,7 +2324,7 @@ class BackupManager:
                 "undo": undo_home.KEY in saved,
             },
         }
-        return _masked(shown, self._ha_mask(saved))
+        return sendable(_masked(shown, self._ha_mask(saved)))
 
     async def async_gateway_show(
         self, backup_id: str, password: str, entry_id: str | None = None

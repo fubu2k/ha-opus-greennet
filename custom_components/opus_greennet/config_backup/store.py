@@ -668,7 +668,7 @@ class BackupStore:
             if path != self.path(path.stem):
                 continue
             # An impossible date, or deleted just now: the others still count.
-            with suppress(ValueError, OSError):
+            with suppress(ValueError, OverflowError, OSError):
                 stat = path.stat()
                 key = (path.stem, stat.st_mtime_ns, stat.st_size, LANGUAGE.get())
                 known = self._described.get(key)
