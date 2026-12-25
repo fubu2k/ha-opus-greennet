@@ -138,7 +138,13 @@ PRIORITY_BACKGROUND: Final = 20
 
 
 class OpusApiError(Exception):
-    """Base class for gateway API failures."""
+    """Base class for gateway API failures.
+
+    ``not_sent`` is set when the request certainly never left: the login before
+    it or the connection failed.
+    """
+
+    not_sent = False
 
 
 class OpusConnectionError(OpusApiError):
@@ -861,7 +867,11 @@ class OpusGatewayClient:
         body: Mapping[str, object] | None,
         timeout: float,
     ) -> JsonObject:
-        headers = await self._async_auth_headers()
+        try:
+            headers = await self._async_auth_headers()
+        except OpusApiError as err:
+            err.not_sent = True
+            raise
         # A command or a radio read is never sent again by aiohttp if the
         # connection breaks after the gateway may have taken it.
         radio = method != "GET" or timeout > REQUEST_TIMEOUT
@@ -876,13 +886,21 @@ class OpusGatewayClient:
                 # The gateway never redirects. Following one could send the
                 # Authorization header to another host.
                 allow_redirects=False,
-                timeout=aiohttp.ClientTimeout(total=timeout, connect=CONNECT_TIMEOUT),
+                # The connection gets a little less time than the request:
+                # only then does a failed connection show that nothing was
+                # sent. aiohttp rounds long timeouts to whole seconds.
+                timeout=aiohttp.ClientTimeout(
+                    total=timeout,
+                    connect=min(CONNECT_TIMEOUT, max(timeout - 1.0, timeout / 2)),
+                ),
                 ssl=tls,
             ) as response:
                 self._check_auth(response)
                 text = await _read_bounded_text(response)
         except TimeoutError as err:
-            raise OpusTimeoutError(f"{method} {path} timed out") from err
+            error = OpusTimeoutError(f"{method} {path} timed out")
+            error.not_sent = isinstance(err, aiohttp.ConnectionTimeoutError)
+            raise error from err
         except aiohttp.ServerFingerprintMismatch as err:
             raise OpusCertificateError("The gateway certificate changed") from err
         except _NotRepeated as err:
@@ -890,7 +908,9 @@ class OpusGatewayClient:
                 f"{method} {path} lost its connection and is not sent again"
             ) from err
         except aiohttp.ClientError as err:
-            raise OpusConnectionError(f"{method} {path} failed: {err}") from err
+            failure = OpusConnectionError(f"{method} {path} failed: {err}")
+            failure.not_sent = isinstance(err, aiohttp.ClientConnectorError)
+            raise failure from err
         # Transport success (2xx) and gateway success (document status 200 or
         # 201) are separate conditions; both must hold (B-1). The request is
         # never repeated, whatever the outcome.
