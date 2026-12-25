@@ -7,7 +7,9 @@
 
 const PREFIX = "opus_greennet/config_backup";
 const VIEW_URL = "/api/opus_greennet/config_backup";
-const PAGE_URL = "/opus-backup";
+// The page, and this tab on it.
+const BRIDGE_URL = "/opus-backup";
+const PAGE_URL = `${BRIDGE_URL}/backup`;
 const TITLE = "Opus GreenNet Bridge";
 // The view with the changes between two backups has a file and an address of its own.
 const HISTORY = "history";
@@ -20,6 +22,8 @@ const PROJECT = "project";
 const PROJECT_URL = new URL(`opus-project-file.js${new URL(import.meta.url).search}`, import.meta.url);
 // And the one that guides through setting up a new actuator.
 const SETUP = "setup";
+// The way to replacing a device starts with choosing a backup.
+const REPLACE = "replace";
 const SETUP_URL = new URL(`opus-device-setup.js${new URL(import.meta.url).search}`, import.meta.url);
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
@@ -127,7 +131,7 @@ const GERMAN = {
   "firmware {old}, now {new}": "Firmware {old}, jetzt {new}",
   "{number} more": "{number} weitere",
   "automatic": "automatisch",
-  "Replace an actuator": "Aktor ersetzen",
+  "Replace an actuator": "Defektes Gerät austauschen",
   "For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs.":
     "Für einen defekten Aktor, an dessen Stelle ein neuer sitzt: überträgt Name, Einstellungen und Verknüpfungen, in Home Assistant auch die Entity-IDs.",
   "Choose": "Auswählen",
@@ -155,12 +159,8 @@ const GERMAN = {
   "Writing the settings": "Einstellungen werden geschrieben",
   "The settings are written": "Die Einstellungen sind geschrieben",
   "Writing failed": "Schreiben fehlgeschlagen",
-  "Set up a new actuator": "Neuen Aktor einrichten",
-  "Learn it in, give it a name and a room, set it, check reception and back up. You can skip steps and do them later.":
-    "Anlernen, Name und Raum vergeben, einstellen, Empfang prüfen und sichern. Schritte kannst du überspringen und später nachholen.",
-  "Settings and templates": "Einstellungen und Vorlagen",
-  "Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first.":
-    "Einstellungen von einem Aktor oder aus einer gespeicherten Vorlage auf andere vom gleichen Typ übertragen. Du siehst vorher jeden alten und neuen Wert.",
+  "Set up a new actuator": "Neues Gerät einrichten",
+  "Settings and templates": "Einstellungen übertragen",
   "Backing up Home Assistant": "Home Assistant wird gesichert",
   "Home Assistant is backed up": "Home Assistant ist gesichert",
   "Refresh": "Aktualisieren",
@@ -174,15 +174,15 @@ const GERMAN = {
   "Checking": "Wird geprüft",
   "Checked": "Geprüft",
   "Check failed": "Prüfen fehlgeschlagen",
-  "Restoring": "Wird wiederhergestellt",
-  "Restored": "Wiederhergestellt",
-  "Restore failed": "Wiederherstellen fehlgeschlagen",
+  "Restoring": "Wird zurückgespielt",
+  "Restored": "Zurückgespielt",
+  "Restore failed": "Zurückspielen fehlgeschlagen",
   "Backing up the gateway": "Gateway wird gesichert",
   "The gateway is backed up": "Gateway ist gesichert",
   "Checking the devices": "Geräte werden geprüft",
   "Writing to the gateway": "Wird ins Gateway geschrieben",
-  "Written back": "Zurückgeschrieben",
-  "Writing back failed": "Zurückschreiben fehlgeschlagen",
+  "Written back": "Zurückgespielt",
+  "Writing back failed": "Zurückspielen fehlgeschlagen",
   "Helpers": "Helfer",
   "Automations, scripts, scenes": "Automationen, Skripte, Szenen",
   "Names, areas, helpers, automations and dashboards around your OPUS devices. You need it when the gateway was deleted or replaced in Home Assistant.":
@@ -206,7 +206,7 @@ const GERMAN = {
   "Set a password": "Passwort festlegen",
   "Start over with a new password": "Mit neuem Passwort neu anfangen",
   "You set this password once. After that backups run without it. You need it to open a backup or to write one back.":
-    "Dieses Passwort legst du einmal fest. Danach laufen Sicherungen ohne Passwort. Du brauchst es, um eine Sicherung zu öffnen oder zurückzuschreiben.",
+    "Dieses Passwort legst du einmal fest. Danach laufen Sicherungen ohne Passwort. Du brauchst es, um eine Sicherung zu öffnen oder zurückzuspielen.",
   "The backups stored here get the new password. Files you downloaded keep the old one.":
     "Die hier gespeicherten Sicherungen bekommen das neue Passwort. Heruntergeladene Dateien behalten das alte.",
   "The backups made so far keep the old password. Without it they cannot be opened again.":
@@ -259,7 +259,7 @@ const GERMAN = {
   "still open": "noch offen",
   "Still open, because it could not be read:": "Noch offen, weil es sich nicht lesen ließ:",
   "Not everything can be written.": "Nicht alles lässt sich schreiben.",
-  "Not everything can be written back.": "Nicht alles lässt sich zurückschreiben.",
+  "Not everything can be written back.": "Nicht alles lässt sich zurückspielen.",
   "Something is still open.": "Es ist noch etwas offen.",
   "What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
     "Was offen ist, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
@@ -285,10 +285,10 @@ const GERMAN = {
   "Learn it in again: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.":
     "Neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken.",
   "Open the gateway backup, select the device, check it and write it back.":
-    "Gateway-Sicherung öffnen, Gerät auswählen, prüfen und zurückschreiben.",
-  "Restore the Home Assistant backup.": "Home-Assistant-Sicherung wiederherstellen.",
+    "Gateway-Sicherung öffnen, Gerät auswählen, prüfen und zurückspielen.",
+  "Restore the Home Assistant backup.": "Home-Assistant-Sicherung zurückspielen.",
   "For another device in its place, use “Replace an actuator” in the opened backup.":
-    "Für ein anderes Gerät an seiner Stelle nimm in der geöffneten Sicherung „Aktor ersetzen“.",
+    "Für ein anderes Gerät an seiner Stelle nimm in der geöffneten Sicherung „Defektes Gerät austauschen“.",
   "Page gone?": "Seite weg?",
   "Close": "Schließen",
   "New password": "Neues Passwort",
@@ -299,16 +299,16 @@ const GERMAN = {
   "Back up": "Sichern",
   "The passwords do not match.": "Die Passwörter sind verschieden.",
   "Back up gateway": "Gateway sichern",
-  "Restore now?": "Jetzt wiederherstellen?",
+  "Restore now?": "Jetzt zurückspielen?",
   "Home Assistant will be changed as the check has shown.":
     "Home Assistant wird so geändert, wie es die Prüfung gezeigt hat.",
   "It is best to create a full Home Assistant backup first.":
     "Leg vorher am besten ein volles Home-Assistant-Backup an.",
-  "Restore": "Wiederherstellen",
+  "Restore": "Zurückspielen",
   "Write to the gateway now?": "Jetzt ins Gateway schreiben?",
   "The checked values go to these devices by radio. Wrong values can change how they behave.":
     "Die geprüften Werte gehen per Funk an diese Geräte. Falsche Werte können ihr Verhalten ändern.",
-  "Write back": "Zurückschreiben",
+  "Write back": "Zurückspielen",
   "Delete the backup?": "Sicherung löschen?",
   "This cannot be undone.": "Das lässt sich nicht rückgängig machen.",
   "Delete": "Löschen",
@@ -337,7 +337,26 @@ const GERMAN = {
   "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.":
     "Verschlüsselt. Du legst einmal ein Passwort fest, danach brauchen Sicherungen keins. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
-  "What changed": "Was sich geändert hat",
+  "What changed": "Änderungen ansehen",
+  "How backups are made": "So wird gesichert",
+  "Automatic": "Automatisch",
+  "Password": "Passwort",
+  "Set. You only need it to open a backup or to play it back.": "Gesetzt. Du brauchst es nur, um eine Sicherung zu öffnen oder zurückzuspielen.",
+  "Not set yet. You set it with the first gateway backup.": "Noch nicht gesetzt. Du legst es bei der ersten Gateway-Sicherung fest.",
+  "Change": "Ändern",
+  "For advanced users": "Für Fortgeschrittene",
+  "Upload a backup": "Sicherung hochladen",
+  "A backup file you downloaded from this page before.": "Eine Sicherungsdatei, die du früher von dieser Seite heruntergeladen hast.",
+  "Shows what differs between the gateway and a project file of the OPUS ConfigTool.": "Zeigt, was sich zwischen dem Gateway und einer Projektdatei des OPUS ConfigTool unterscheidet.",
+  "Replace a broken device": "Defektes Gerät austauschen",
+  "The new device takes over name, settings and links of the old one, and in Home Assistant its place.": "Das neue Gerät übernimmt Name, Einstellungen und Verknüpfungen des alten und in Home Assistant seinen Platz.",
+  "Learn the new device in at the gateway.": "Lerne das neue Gerät am Gateway an.",
+  "Open a gateway backup that still holds the old device. You need your password for it.": "Öffne eine Gateway-Sicherung, in der das alte Gerät noch steckt. Dafür brauchst du dein Passwort.",
+  "There, under “Replace an actuator”, choose the old and the new device.": "Wähle dort unter „Defektes Gerät austauschen“ das alte und das neue Gerät.",
+  "Choose a gateway backup": "Gateway-Sicherung wählen",
+  "There is no gateway backup yet. Without one the page does not know the settings of the old device.": "Es gibt noch keine Gateway-Sicherung. Ohne sie kennt die Seite die Einstellungen des alten Geräts nicht.",
+  "To the backups": "Zu den Sicherungen",
+  "New here": "Neu einrichten",
   "Compare with ConfigTool project": "Mit ConfigTool-Projekt vergleichen",
   "Loading …": "Wird geladen …",
   "Upload": "Hochladen",
@@ -393,7 +412,7 @@ const GERMAN = {
   "No comparison: the gateway of this backup is not set up here, so the page cannot tell which devices are missing.":
     "Kein Vergleich möglich: Das Gateway dieser Sicherung ist hier nicht eingerichtet. Welche Geräte fehlen, lässt sich darum nicht sagen.",
   "To compare with another gateway and write back to it, choose it below.":
-    "Um mit einem anderen Gateway zu vergleichen und dort zurückzuschreiben, wähle es unten aus.",
+    "Um mit einem anderen Gateway zu vergleichen und dort zurückzuspielen, wähle es unten aus.",
   "Learn in again first: at the gateway in Home Assistant press “Start learn mode”, then press the learn button on the device.":
     "Erst neu anlernen: beim Gateway in Home Assistant „Lernmodus starten“, dann die Lerntaste am Gerät drücken.",
   "It is learned in": "Ist angelernt",
@@ -419,7 +438,7 @@ const GERMAN = {
   "Nothing is written yet. Look at the values below, then press “Replace”.":
     "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Ersetzen“.",
   "Nothing is written yet. Look at the values below, then press “Write back”.":
-    "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Zurückschreiben“.",
+    "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Zurückspielen“.",
   "Everything has arrived and was read back.": "Alles ist angekommen und wurde zurückgelesen.",
   "This would be written:": "Das würde geschrieben:",
   "Written and read back:": "Geschrieben und zurückgelesen:",
@@ -442,17 +461,17 @@ const GERMAN = {
     "Diese Sicherung hat die Seite gemacht, kurz bevor sie ins Gateway geschrieben hat. Sie enthält nur die Geräte, an die geschrieben wurde.",
   "Name, settings and links are set back, but only what the page wrote. Links it added are removed again. The check first shows you what would change and what you have to do yourself.":
     "Name, Einstellungen und Verknüpfungen werden zurückgesetzt, aber nur, was die Seite geschrieben hat. Ergänzte Verknüpfungen werden wieder entfernt. Prüfen zeigt dir zuerst, was sich ändern würde und was du selbst machen musst.",
-  "The password is that of the backup you wrote back.": "Das Passwort ist das der Sicherung, die du zurückgeschrieben hast.",
+  "The password is that of the backup you wrote back.": "Das Passwort ist das der Sicherung, die du zurückgespielt hast.",
   "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is.":
-    "Diese Sicherung hat die Seite direkt vor einem Wiederherstellen gemacht. Rückgängig machen setzt zurück, was dabei geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
+    "Diese Sicherung hat die Seite direkt vor einem Zurückspielen gemacht. Rückgängig machen setzt zurück, was dabei geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
   "What the restore created is not deleted. What it changed is set back, also if you changed it again since.":
-    "Was beim Wiederherstellen neu angelegt wurde, wird nicht gelöscht. Was dabei geändert wurde, wird zurückgesetzt, auch wenn du es seitdem noch einmal geändert hast.",
+    "Was beim Zurückspielen neu angelegt wurde, wird nicht gelöscht. Was dabei geändert wurde, wird zurückgesetzt, auch wenn du es seitdem noch einmal geändert hast.",
   "The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.":
-    "Das Wiederherstellen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
+    "Das Zurückspielen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
   "This was added since and stays. Delete it by hand if you do not need it:":
     "Das kam seitdem dazu und bleibt. Lösche es von Hand, wenn du es nicht brauchst:",
   "This file was uploaded. Undo it only if you downloaded it from this page yourself: unlike a restore, an undo also removes links and overwrites what exists.":
-    "Diese Datei wurde hochgeladen. Mach sie nur rückgängig, wenn du sie selbst von dieser Seite heruntergeladen hast: Anders als ein Wiederherstellen entfernt Rückgängig machen auch Verknüpfungen und überschreibt Vorhandenes.",
+    "Diese Datei wurde hochgeladen. Mach sie nur rückgängig, wenn du sie selbst von dieser Seite heruntergeladen hast: Anders als ein Zurückspielen entfernt Rückgängig machen auch Verknüpfungen und überschreibt Vorhandenes.",
   "There is nothing to undo.": "Es gibt nichts rückgängig zu machen.",
   "Without it, what was written can no longer be undone.": "Ohne sie lässt sich das Geschriebene nicht mehr rückgängig machen.",
   "Firmware {version}": "Firmware {version}",
@@ -1559,7 +1578,7 @@ class OpusBackupPanel extends HTMLElement {
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
     this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare with ConfigTool project")
-      : this._selected === SETUP ? t("Set up a new actuator") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
+      : this._selected === SETUP ? t("Set up a new actuator") : this._selected === REPLACE ? t("Replace a broken device") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
@@ -1575,6 +1594,7 @@ class OpusBackupPanel extends HTMLElement {
       else if (this._selected === SETUP) {
         parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
       }
+      else if (this._selected === REPLACE) parts.push(...this._replaceStart());
       else if (!backup) {
         parts.push(this._note("warn", t("This backup no longer exists.")),
           el("div", {}, this._button(t("To the overview"), () => this._go(), { primary: true })));
@@ -1600,9 +1620,55 @@ class OpusBackupPanel extends HTMLElement {
     const gateway = latest("gateway");
     return [this._status(ha, gateway), this._homeJob(),
       gateways.length > 0 && el("div", { className: "cards" }, this._haCard(ha), this._gatewayCard(gateway)),
-      gateways.length > 0 && this._setupCard(),
-      gateways.length > 0 && this._copyCard(),
-      this._storageCard(), this._list()];
+      this._list(), gateways.length > 0 && this._howCard(), this._storageCard(), this._advanced()];
+  }
+
+  /** The settings of the backups in one place. */
+  _howCard() {
+    const { key } = this._info;
+    const line = (name, title, text, button) => el("div", { className: "head", style: "flex-wrap: wrap" }, badge(name, "", true),
+      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h3", {}, title), text), button);
+    return el("section", { className: "card stack" }, el("h2", {}, t("How backups are made")),
+      line("mdi:calendar-clock", t("Automatic"), this._automatic(),
+        this._button(t("Change"), () => this._automaticDialog(), { plain: true, disabled: this._busy })),
+      line("mdi:lock-outline", t("Password"),
+        el("p", { className: "muted" }, t(key && !key.unreadable ? "Set. You only need it to open a backup or to play it back."
+          : key ? "The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one."
+            : "Not set yet. You set it with the first gateway backup.")),
+        key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"), { plain: true, disabled: this._busy })
+          : key && this._button(t("Change"), () => this._passwordDialog("change"), { plain: true, disabled: this._busy })));
+  }
+
+  /** What is rarely needed, folded away. */
+  _advanced() {
+    const line = (name, title, text, button) => el("div", { className: "head", style: "flex-wrap: wrap" }, badge(name, "", true),
+      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h3", {}, title), el("p", { className: "muted" }, text)), button);
+    return this._fold("advanced", t("For advanced users"), el("div", { className: "card stack", style: "margin-top: 12px" },
+      line("mdi:upload", t("Upload a backup"), t("A backup file you downloaded from this page before."),
+        this._button(t("Upload"), () => this._file.click(), { disabled: this._busy })),
+      this._info.gateways.length > 0 && line("mdi:file-compare", t("Compare with ConfigTool project"),
+        t("Shows what differs between the gateway and a project file of the OPUS ConfigTool."),
+        this._button(t("Open"), () => this._go(PROJECT)))));
+  }
+
+  /** Replacing a device needs a gateway backup that knows the old one. */
+  _replaceStart() {
+    const backups = this._info.backups.filter((backup) => backup.kind === "gateway" && !backup.error && !backup.safety);
+    return [
+      el("section", { className: "card stack" },
+        el("div", { className: "head" }, badge("mdi:swap-horizontal"), el("div", { className: "tight" },
+          el("h2", {}, t("Replace a broken device")),
+          el("p", { className: "muted" }, t("The new device takes over name, settings and links of the old one, and in Home Assistant its place.")))),
+        el("ol", { style: "padding-left: 20px; display: grid; gap: 6px" },
+          el("li", {}, t("Learn the new device in at the gateway."), " ",
+            this._button(t("New here"), () => this._go(SETUP), { plain: true })),
+          el("li", {}, t("Open a gateway backup that still holds the old device. You need your password for it.")),
+          el("li", {}, t("There, under “Replace an actuator”, choose the old and the new device.")))),
+      el("section", { className: "card stack" }, el("h2", {}, t("Choose a gateway backup")),
+        backups.length ? el("div", { className: "list" }, ...backups.slice(0, LIST_LENGTH).map((backup) => this._item(backup, true)))
+          : this._note("warn", t("There is no gateway backup yet. Without one the page does not know the settings of the old device.")),
+        el("div", {}, this._button(t("To the backups"), () => this._go(), { plain: true }))),
+    ];
   }
 
   _status(ha, gateway) {
@@ -1719,33 +1785,10 @@ class OpusBackupPanel extends HTMLElement {
         ? "Encrypted. You only need your password to open a backup. Nothing is changed on the gateway."
         : "Encrypted. You set a password once, after that backups need none. Nothing is changed on the gateway.")),
       this._info.key?.unreadable && this._note("warn", t("The key for gateway backups cannot be read. Set a new password. Backups made before keep the old one.")),
-      this._automatic(),
       this._deviations(),
       el("div", { className: "push row" },
-        this._info.key?.unreadable ? this._button(t("Set a new password"), () => this._passwordDialog("reset"),
-          { plain: true, disabled: this._busy })
-        : this._info.key && this._button(t("Change password"), () => this._passwordDialog("change"),
-          { plain: true, disabled: this._busy }),
-        this._button(t("Automatic backup"), () => this._automaticDialog(), { plain: true, disabled: this._busy }),
-        this._button(t("Compare with ConfigTool project"), () => this._go(PROJECT), { plain: true }),
         this._button(t("Back up gateway"), () => this._gatewayDialog(),
           { primary: true, disabled: this._busy || !this._loaded.length, name: "mdi:lock" })));
-  }
-
-  _setupCard() {
-    return el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:plus-network"),
-      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Set up a new actuator")),
-        el("p", { className: "muted" }, t("Learn it in, give it a name and a room, set it, check reception and back up. You can skip steps and do them later."))),
-      this._info.setups > 0 && el("span", { className: "tag" }, t("still open")),
-      this._button(t("Open"), () => this._go(SETUP), { name: "mdi:arrow-right" })));
-  }
-
-  _copyCard() {
-    return el("section", { className: "card" }, el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:content-copy"),
-      el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Settings and templates")),
-        el("p", { className: "muted" }, t("Copy settings from an actuator or a saved template to others of the same type. You see every old and new value first."))),
-      Object.keys(this._info.copies || {}).length > 0 && el("span", { className: "tag" }, t("still open")),
-      this._button(t("Open"), () => this._go(COPY), { name: "mdi:arrow-right" })));
   }
 
   /** The copies on a network storage of Home Assistant. */
@@ -1870,8 +1913,7 @@ class OpusBackupPanel extends HTMLElement {
     const comparable = ["ha", "gateway"].some((kind) => backups.filter((b) => b.kind === kind && !b.error && !b.safety).length > 1);
     return el("section", { className: "card stack" },
       el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Backups")),
-        comparable && this._button(t("What changed"), () => this._go(HISTORY), { name: "mdi:history" }),
-        this._button(t("Upload"), () => this._file.click(), { disabled: this._busy, name: "mdi:upload" })),
+        comparable && this._button(t("What changed"), () => this._go(HISTORY), { name: "mdi:history" })),
       backups.length ? el("div", { className: "list" }, ...shown.map((backup) => this._item(backup)))
         : el("p", { className: "muted" }, t("Your backups will appear here.")),
       backups.length > shown.length && el("div", {}, this._button(t("Show all {number}", { number: backups.length }),
@@ -1893,9 +1935,20 @@ class OpusBackupPanel extends HTMLElement {
       `${count(configs, "automation or script", "automations and scripts")}${left}`;
   }
 
-  _item(backup) {
+  _item(backup, toReplace = false) {
+    const open = () => {
+      this._replaceWanted = toReplace;
+      this._go(backup.id);
+    };
+    if (toReplace) {
+      return el("div", { className: "item", "data-key": backup.id },
+        el("button", { type: "button", className: "open", onclick: open }, badge("mdi:router-wireless", "", true),
+          el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
+            el("span", { className: "muted" }, this._summary(backup))),
+          backup.automatic && el("span", { className: "tag" }, t("automatic"))));
+    }
     return el("div", { className: "item", "data-key": backup.id },
-      el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: () => this._go(backup.id) },
+      el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: open },
         badge(backup.safety ? "mdi:undo" : backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup))),
@@ -2232,7 +2285,14 @@ class OpusBackupPanel extends HTMLElement {
     { primary: true, name: "mdi:magnify" });
     this._rows = [...missing, ...devices.filter((device) => !missing.includes(device))]
       .map((device) => this._device(device, missing.includes(device)));
+    // Who came here to replace a device finds that first.
+    const replace = devices.some((device) => device.actuator) && el("section", { className: "card" },
+        el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:swap-horizontal"),
+          el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Replace an actuator")),
+            el("p", { className: "muted" }, t("For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs."))),
+          this._button(t("Choose"), () => this._replaceDialog(), { disabled: this._busy || !this._target })));
     return [
+      this._replaceWanted && replace,
       missing.length > 0 && el("section", { className: "card stack" },
         el("div", { className: "head" }, badge("mdi:access-point-plus", "warn"),
           el("div", { className: "tight" },
@@ -2248,11 +2308,7 @@ class OpusBackupPanel extends HTMLElement {
         el("div", { className: "row" },
           this._button(t("Device list (CSV)"), (event) => this._deviceList(event.currentTarget), { plain: true, name: "mdi:download" }),
           this._button(t("Show"), (event) => this._emergencySheet(event.currentTarget))))),
-      devices.some((device) => device.actuator) && el("section", { className: "card" },
-        el("div", { className: "head", style: "flex-wrap: wrap" }, badge("mdi:swap-horizontal"),
-          el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Replace an actuator")),
-            el("p", { className: "muted" }, t("For a broken actuator with a new one in its place: transfers name, settings and links, and in Home Assistant the entity IDs."))),
-          this._button(t("Choose"), () => this._replaceDialog(), { disabled: this._busy || !this._target }))),
+      !this._replaceWanted && replace,
       el("section", { className: "card stack" }, el("h2", {}, t("Bring back devices")), steps,
         el("p", {}, t("Select the devices to bring back, then press “Check”. That only compares, nothing is written yet.")),
         this._opened.signed && el("p", { className: "muted" }, t("Genuine: signed by your Home Assistant and unchanged.")),

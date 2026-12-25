@@ -565,6 +565,7 @@ async def test_a_check_reads_the_device_list_once_and_nothing_else(
         "link_deleted",
     ]
     assert lamp_["status"] == "ok"
+    assert lamp_["kind"] in {"light", "switch"}
     assert lamp_["name"] == "Deckenlampe"
     assert lamp_["gateway_name"] == "Lampe"
     assert lamp_["room"] == "Küche"

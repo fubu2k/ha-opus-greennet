@@ -101,9 +101,12 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
             path="blind-times",
             element=PANEL_ELEMENT,
             module_url=await async_serve_module(hass, PANEL_FILE),
-            english="Travel times",
-            german="Fahrzeiten",
+            english="Calibrate blinds",
+            german="Jalousie einmessen",
             wanted=async_tab_wanted,
+            # Reached from the start page and from each blind in the devices.
+            nav=False,
+            parent="devices",
         ),
     )
 

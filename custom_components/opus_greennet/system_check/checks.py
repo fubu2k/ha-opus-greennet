@@ -23,6 +23,7 @@ from ..const import (
     KEY_TIMER,
     KEY_TIMER_LONG,
     KEY_VERTICAL_MOVEMENT_TIME,
+    LINKABLE_ENTITY_TYPES,
     SETTING_CONSTRAINTS,
     SIGNAL_POOR_DBM,
 )
@@ -229,6 +230,22 @@ def is_base_address(address: str) -> bool:
 def is_actuator(device: EnOceanDevice) -> bool:
     """Return whether the device is a mains powered actuator."""
     return (device.primary_eep or "").startswith(ACTUATOR_EEP_PREFIXES)
+
+
+# Heating zones are actuators too, but the gateway may keep no table for them.
+ACTUATOR_TYPES = LINKABLE_ENTITY_TYPES | {"climate"}
+
+
+def device_kind(device: EnOceanDevice) -> str:
+    """Return what the device is, as a code the page has a word for."""
+    if device.is_opus_motion_detector or device.is_presence_detector:
+        return "motion"
+    entity_type = device.entity_type
+    if entity_type == "event":
+        return "button"
+    if entity_type in ACTUATOR_TYPES:
+        return str(entity_type)
+    return "sensor"
 
 
 def usable_dbm(device: EnOceanDevice) -> int | None:

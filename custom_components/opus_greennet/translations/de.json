@@ -1358,7 +1358,7 @@
     },
     "blind_times_not_restored": {
       "title": "Fahrzeit der Jalousie {name} ist noch verlängert",
-      "description": "Beim Einmessen wurde die Fahrzeit der Jalousie vorübergehend verlängert. Die früheren Werte ließen sich nicht zurückschreiben: Fahrzeit {travel} s, maximale Haltezeit {holding} s. Bis dahin stimmen Zwischenpositionen nicht.\n\nÖffne **Opus GreenNet Bridge** in der Seitenleiste, dort den Reiter **Fahrzeiten**, und tippe auf **Jetzt zurückschreiben**. Beim nächsten Start von Home Assistant wird es ebenfalls noch einmal versucht."
+      "description": "Beim Einmessen wurde die Fahrzeit der Jalousie vorübergehend verlängert. Die früheren Werte ließen sich nicht zurückschreiben: Fahrzeit {travel} s, maximale Haltezeit {holding} s. Bis dahin stimmen Zwischenpositionen nicht.\n\nÖffne **Opus GreenNet Bridge** in der Seitenleiste, wähle dort auf der Startseite **Jalousie einmessen** und tippe auf **Jetzt zurückschreiben**. Beim nächsten Start von Home Assistant wird es ebenfalls noch einmal versucht."
     },
     "write_access_off": {
       "title": "Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert",
