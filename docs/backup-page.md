@@ -775,7 +775,8 @@ took an empty list without trouble. So if an actuator had no button before and t
 added one, the undo leaves that link in place and names it. The actuator keeps following
 that button until you remove the link by hand, for example with the ConfigTool. The same
 goes for a replacement that had no links of its own: after an undo it still follows the
-buttons of the old actuator, so with both in place one press moves both. A list that is empty and stays empty is not sent.
+buttons of the old actuator, so with both in place one press moves both. A list that is
+empty and stays empty is not sent.
 
 **Home Assistant.** The page first saves everything, and once the restore is done
 notes what it changed. An undo sets back exactly that, also if you changed it again
