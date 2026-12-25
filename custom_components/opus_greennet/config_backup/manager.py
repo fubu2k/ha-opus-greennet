@@ -136,9 +136,18 @@ OUTCOME_MARKS = {"successful": GOOD, "note": WARN, "incomplete": BAD}
 NOTIFY_SECONDS = 0.2
 # A check is only good for writing this long.
 CHECK_SECONDS = 900
+# What is told as it is; everything else is unexpected and only logged.
+ENGINE_ERRORS = (
+    JobError,
+    BackupFileError,
+    ha_engine.HAError,
+    gateway_engine.GatewayError,
+    gateway_engine.GatewayOfflineError,
+)
 # After these there can be a new backup to copy.
 STORING_JOBS = (
     "create",
+    "create_all",
     "gateway_create",
     "restore",
     "gateway_restore",
@@ -640,13 +649,7 @@ class BackupManager:
         try:
             job["result"] = sendable(await work(say))
             job["state"] = "done"
-        except (
-            JobError,
-            BackupFileError,
-            ha_engine.HAError,
-            gateway_engine.GatewayError,
-            gateway_engine.GatewayOfflineError,
-        ) as err:
+        except ENGINE_ERRORS as err:
             job["error"] = mask(sendable(str(err)))
             job["state"] = "failed"
         except Exception:
@@ -876,6 +879,68 @@ class BackupManager:
         self, user: User, *, everything: bool, skip: list[str] | None = None
     ) -> str:
         """Back up what Home Assistant keeps around the gateways."""
+        return self._start(
+            "create", self._ha_work(user, everything=everything, skip=skip)
+        )
+
+    @callback
+    def async_create_all(
+        self, user: User, key: SealingKey, *, everything: bool, skip: list[str]
+    ) -> str:
+        """Back up Home Assistant and then every gateway, without radio requests.
+
+        What fails does not keep the rest from being saved; the result names it.
+        """
+        entries = self.hass.config_entries.async_entries(
+            DOMAIN, include_ignore=False, include_disabled=False
+        )
+        ha_work = self._ha_work(user, everything=everything, skip=skip)
+
+        async def gateway(say: Say, entry_id: str) -> JobResult:
+            return await self._gateway_work(entry_id, key, radio=False)(say)
+
+        parts: list[tuple[str, Callable[[Say], Awaitable[JobResult]]]] = [
+            ("Home Assistant", ha_work),
+            *(
+                (entry.title, partial(gateway, entry_id=entry.entry_id))
+                for entry in entries
+            ),
+        ]
+
+        async def work(say: Say) -> JobResult:
+            failed: list[str] = []
+            noted: list[str] = []
+            for title, part in parts:
+                say(f"== {title}")
+                try:
+                    result = await part(say)
+                except ENGINE_ERRORS as err:
+                    say(f"{BAD}{err}")
+                    failed.append(title)
+                    continue
+                except Exception:
+                    _LOGGER.exception("Backing up %s failed", title)
+                    say(
+                        BAD
+                        + tr(
+                            "Unexpected error, see the Home Assistant log for details."
+                        )
+                    )
+                    failed.append(title)
+                    continue
+                if result.get("warnings") or result.get("outcome") == "incomplete":
+                    noted.append(title)
+            if len(failed) == len(parts):
+                raise JobError(tr("Nothing could be backed up, see the log."))
+            outcome = "incomplete" if failed or noted else "successful"
+            return {"failed": failed, "noted": noted, "outcome": outcome}
+
+        return self._start("create_all", work)
+
+    def _ha_work(
+        self, user: User, *, everything: bool, skip: list[str] | None
+    ) -> Callable[[Say], Awaitable[JobResult]]:
+        """Return the work that backs up the side of Home Assistant."""
         client: Any = InternalClient(self.hass, user)
 
         async def work(say: Say) -> JobResult:
@@ -906,7 +971,7 @@ class BackupManager:
                 say(WARN + tr("Note: {line}", line=line))
             return {"backup_id": backup_id, "warnings": warnings}
 
-        return self._start("create", work)
+        return work
 
     @callback
     def async_compare(
@@ -1189,6 +1254,14 @@ class BackupManager:
         With the key of ``async_backup_key`` no password is needed. A password
         of its own, as before the key pair, still works.
         """
+        return self._start(
+            "gateway_create", self._gateway_work(entry_id, password, radio=radio)
+        )
+
+    def _gateway_work(
+        self, entry_id: str, password: str | SealingKey, *, radio: bool
+    ) -> Callable[[Say], Awaitable[JobResult]]:
+        """Return the work that reads one gateway and stores the result."""
         if isinstance(password, str) and len(password) < MIN_PASSWORD_LENGTH:
             raise JobError(too_short())
         coordinator = self._coordinator(entry_id)
@@ -1215,7 +1288,7 @@ class BackupManager:
                 )
             return result
 
-        return self._start("gateway_create", work)
+        return work
 
     async def _async_store_gateway(
         self,
