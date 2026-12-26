@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from ..api import GENERATION_LEGACY, OpusApiError, OpusGatewayClient
+from ..api import (
+    GENERATION_LEGACY,
+    OpusApiError,
+    OpusGatewayClient,
+    OpusResponseError,
+)
 from ..config_backup.emergency_sheet import RAMP, article, id_ending, natural_key
 from ..config_backup.gateway_engine import as_object, as_objects
 from ..config_backup.saved_device import (
@@ -29,7 +34,7 @@ from ..config_backup.saved_device import (
     value_text,
 )
 from ..const import CONF_EAG_ID, CONF_GENERATION, DOMAIN
-from ..coordinator import OpusGreenNetCoordinator
+from ..coordinator import JOURNAL_TEXT_LENGTH, OpusGreenNetCoordinator
 from ..link_plan.plan import async_build_plan
 from ..protocol import metadata_text
 from ..reception_days import median
@@ -89,6 +94,9 @@ LINK_PARAMETERS: Final = frozenset(
     }
 )
 CONTROL_RE: Final = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+ADDRESS_RE: Final = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# What is left of an address at the end of a text that was cut.
+ADDRESS_START_RE: Final = re.compile(r"\b(?:\d{1,3}\.){1,3}\d{0,3}$")
 
 
 def short(value: object, longest: int = LONGEST_VALUE) -> str:
@@ -357,7 +365,8 @@ def request_results(coordinator: OpusGreenNetCoordinator | None) -> dict[str, An
         "failures": [
             {
                 **{field: entry.get(field) for field in fields},
-                "message": _without_host(short(entry.get("message")), host),
+                # Before it is cut: half an address would no longer be found.
+                "message": short(_without_host(str(entry.get("message") or ""), host)),
             }
             for entry in reversed(failed)
         ],
@@ -394,9 +403,14 @@ def _by_device(
 
 
 def _without_host(text: str, host: str) -> str:
-    return (
-        re.sub(re.escape(host), "<host>", text, flags=re.IGNORECASE) if host else text
-    )
+    """Return a message without where the gateway is, also where it was cut."""
+    if host:
+        text = re.sub(re.escape(host), "<host>", text, flags=re.IGNORECASE)
+    text = ADDRESS_RE.sub("<host>", text)
+    # The journal cuts its texts as well, so an address can end in the middle.
+    if len(text) >= JOURNAL_TEXT_LENGTH:
+        text = ADDRESS_START_RE.sub("<host>", text)
+    return text
 
 
 async def async_affected(
@@ -404,8 +418,14 @@ async def async_affected(
     entry: OpusGreenNetConfigEntry,
     coordinator: OpusGreenNetCoordinator,
     row: Row,
-) -> dict[str, Any]:
-    """Read what the gateway keeps about one device; nothing is sent by radio."""
+    *,
+    ask: bool,
+) -> tuple[dict[str, Any], bool]:
+    """Read what the gateway keeps about one device; nothing is sent by radio.
+
+    The second value says whether the gateway can still be asked: one that does
+    not answer would take a timeout for each request and each device.
+    """
     device_id: str = row["device_id"]
     today = dt_util.now().date()
     result: dict[str, Any] = {
@@ -425,17 +445,22 @@ async def async_affected(
             if today - day < timedelta(days=2 * RATED_DAYS)
         ],
     }
-    # Asking a gateway that does not answer would take a timeout for each device.
-    if not coordinator.available:
-        return result
-    with suppress(OpusApiError):
-        document = await coordinator.client.async_get(
-            OpusGatewayClient.device_path(device_id)
-        )
-        result |= _settings_and_links(hass, entry, coordinator, document)
-    with suppress(OpusApiError):
-        result["log"] = telegram_log(await coordinator.async_read_telegrams(device_id))
-    return result
+    if not (ask and coordinator.available):
+        return result, False
+    try:
+        with suppress(OpusResponseError):
+            document = await coordinator.client.async_get(
+                OpusGatewayClient.device_path(device_id)
+            )
+            result |= _settings_and_links(hass, entry, coordinator, document)
+        with suppress(OpusResponseError):
+            result["log"] = telegram_log(
+                await coordinator.async_read_telegrams(device_id)
+            )
+    except OpusApiError:
+        # No answer, or none for this session: the next device fares no better.
+        return result, False
+    return result, True
 
 
 def _settings_and_links(
@@ -445,9 +470,8 @@ def _settings_and_links(
     document: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Return what is on the emergency sheet as well, read right now."""
-    found = saved_devices(
-        {"devices": [as_object(document.get("device"))], "eurid": coordinator.eag_id}
-    )
+    # Without the ID of the gateway: the link to it is kept and named as such.
+    found = saved_devices({"devices": [as_object(document.get("device"))]})
     if not found:
         return {}
     device = next(iter(found.values()))
