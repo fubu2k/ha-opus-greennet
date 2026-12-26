@@ -322,13 +322,15 @@ def remove_links(
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Take links away that a restore has added; all others stay as they are.
 
-    As many stay as there were ``before``. Returns the links, what was removed and
-    what is left to the user.
+    As many stay as there were ``before``. One from before with other values, such as
+    the function a rocker had, is what an undo brings back and no change to report.
+    Returns the links, what was removed and what is left to the user.
     """
     left = list(current)
     added = list(added)
+    old = Counter(map(link_key, before))
     count = Counter(map(link_key, left))
-    count.subtract(map(link_key, before))
+    count.subtract(old)
     # One that is there more often than that was linked by hand since.
     more = count - Counter(map(link_key, added))
     changes: dict[str, str] = {}
@@ -341,7 +343,9 @@ def remove_links(
             count[key] -= 1
             changes[f"remove {key}"] = tr("{describe_link}: remove", describe_link=name)
         elif key in more or any(
-            _link_identity(m) == _link_identity(link) and link_key(m) != key
+            _link_identity(m) == _link_identity(link)
+            and link_key(m) != key
+            and link_key(m) not in old
             for m in left
         ):
             manual[f"remove {key}"] = tr(

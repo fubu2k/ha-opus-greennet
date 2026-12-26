@@ -289,6 +289,30 @@ async def test_a_new_link_is_checked_written_and_undone(
     ]
 
 
+async def test_the_undo_of_another_function_leaves_nothing_open(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """The function from before is back, so there is nothing to do by hand."""
+    jobs, entry = setup
+    before = _inbound(gateway, LAMP)
+    check_id, _ = await _check(
+        setup, _key(setup, HALL), roles=["centralOff"], add=[Output(LAMP, None)]
+    )
+    undo_id = (await _write(jobs, check_id))["undo_id"]
+    assert _inbound(gateway, LAMP) != before
+
+    for changes in (2, 0):
+        # The second time everything is as it was.
+        undo_check = jobs.async_gateway_check(entry.entry_id, undo_id, PASSWORD, [LAMP])
+        (device,) = (await _result(jobs))["devices"]
+        assert len(device["changes"]) == changes
+        assert not device["manual"] and not device["open"]
+        if changes:
+            (device,) = (await _write(jobs, undo_check))["devices"]
+            assert not device["errors"] and not device["open"] and not device["manual"]
+            assert _inbound(gateway, LAMP) == before
+
+
 async def test_all_off_for_several_devices_at_once(
     gateway: FakeGateway, setup: Setup
 ) -> None:
