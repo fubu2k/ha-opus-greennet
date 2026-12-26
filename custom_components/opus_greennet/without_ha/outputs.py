@@ -220,7 +220,9 @@ def _status(ways: list[Way], *, complete: bool, blocked: bool) -> tuple[str, lis
     if any(way["kind"] == "own" for way in known):
         return "device", []
     if known:
-        return "partly", sorted({effect for way in known for effect in way["effects"]})
+        effects = {effect for way in known for effect in way["effects"]}
+        # That only a sensor switches it is not true next to a button.
+        return "partly", sorted(effects - {AUTOMATIC}) or [AUTOMATIC]
     return ("unsure" if ways or not complete else "none"), []
 
 

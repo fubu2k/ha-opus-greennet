@@ -6,7 +6,7 @@ from homeassistant.components.automation import (
     automations_with_device,
     automations_with_entity,
 )
-from homeassistant.const import ATTR_ENTITY_ID, STATE_ON
+from homeassistant.const import ATTR_ENTITY_ID, CONF_ENTITIES, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -29,9 +29,15 @@ class Automations:
             if isinstance(members, (list, tuple, set)):
                 for member in members:
                     self._stand_ins.setdefault(str(member), set()).add(state.entity_id)
+        # A group does not name its members while none of them is available.
+        registry = er.async_get(hass)
+        for entry in hass.config_entries.async_entries("group"):
+            for member in entry.options.get(CONF_ENTITIES) or ():
+                if entity_id := er.async_resolve_entity_id(registry, str(member)):
+                    self.add_helper(entity_id, entry.entry_id)
 
     def add_helper(self, entity_id: str, entry_id: str) -> None:
-        """Add the entities of a helper that shows the output as something else."""
+        """Add the entities of a helper that stands for the output."""
         for helper in er.async_entries_for_config_entry(
             er.async_get(self._hass), entry_id
         ):
