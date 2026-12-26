@@ -6,7 +6,7 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/45-start.png" alt="The start page" width="760">
 
-**All 34 features on this list are built, and with that I am taking a break from new ones.** Nearly all of them already run in my own Home Assistant with my real gateway (firmware 1.21.30). Below each feature it says exactly what was tested and what was not.
+**All 34 features on this list are built, and with that I am taking a break from new ones.** They now all run together in my own Home Assistant with my real gateway (firmware 1.21.30). Below each feature it says exactly what was tested and what was not.
 
 It follows on from #238, and the first part is already in #242. **You decide what you want, and in which order.** 34 points are a lot, so nobody expects you to take them all.
 
@@ -29,7 +29,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | A5 | Safety copy and undo | 🟡 | A2 | with A3 |
 | A6 | What changed between two backups | 🟡 | A4 | – |
 | A7 | Emergency sheet and device list | ✅ | A6 | – |
-| A8 | Automatic backups | 🟡 | A7 | – |
+| A8 | Automatic backups | ✅ | A7 | – |
 | A9 | Clean up old backups | ⬜ | A7 | with A8 |
 | A10 | Copy to network storage | 🟡 | A8 | – |
 | A11 | Warn about unexpected changes | ⬜ | A8, A13 | – |
@@ -57,9 +57,9 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | E3 | First steps, and everything saved with one button | ⬜ | E1, E2 | – |
 | E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 
-**Tried for real:** ✅ yes (15) · 🟡 partly, see below (11) · ⬜ simulated gateway only so far (8)
+**Tried for real:** ✅ yes (16) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (8)
 
-**New since yesterday:** D1 to D7, E1 to E4 and A13. E2, E3, E4 and D7 are fresh and not in my own Home Assistant yet.
+**The newest ones:** E2, E3, E4 and D7 have been in my own Home Assistant since December 26. Their pages open there without errors, but the functions themselves still have to prove themselves in everyday use.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -80,7 +80,7 @@ One click, and everything the gateway knows is safe: names, rooms, settings, lin
 
 A device was deleted by accident? Learn it in again, tick it in the backup, done: its name, settings and wall switches come back. You see every old and new value before anything is sent, and the page tells you honestly what is left to do by hand. If the power fails half way, nothing is forgotten: the page remembers which devices are still missing, reminds you on the start page, and you simply carry on.
 
-*Tested:* real gateway with two switches of the same type, one of them really deleted and learned in again, also with the connection cut in between. Other device types: simulated gateway. An emergency was rehearsed there as well, with six devices of four types and Home Assistant killed in the middle of writing and of undoing. Remembering what is still missing is new and not yet in my own Home Assistant.
+*Tested:* real gateway with two switches of the same type, one of them really deleted and learned in again, also with the connection cut in between. Other device types: simulated gateway. An emergency was rehearsed there as well, with six devices of four types and Home Assistant killed in the middle of writing and of undoing. Remembering what is still missing is now in my own Home Assistant too, but was only tried in that rehearsal.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/02-write-back.png" alt="Written back and confirmed" width="640">
 
@@ -130,7 +130,7 @@ A sheet of paper for the fuse box. It lists every actuator by room and says step
 
 The best backup is the one you do not have to think of. At night the page looks whether anything changed: a new or removed device, a different setting or new gateway firmware. Only then does it make a backup, so the gateway is not kept busy for nothing.
 
-*Tested:* switched on with my real gateway. The first backup was made, and in the first night it looked, found nothing changed and rightly made no new one. A night with a real change: simulated gateway so far.
+*Tested:* switched on with my real gateway. The first backup was made, and in the first night it looked, found nothing changed and rightly made no new one. Before the second night I changed four devices on purpose: it made exactly one new backup and named all four, plus a fifth whose value the gateway had read again itself.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/08-automatic.png" alt="Automatic backup" width="420">
 
@@ -327,7 +327,7 @@ Your 563.035 dimmer breaks and is no longer sold? Put in its successor, the 563.
 
 One good value says little, because reception changes from day to day. Home Assistant now counts what each device sends anyway and draws it for up to 30 days, directly and through a repeater. After three days it also tells you where a repeater may be worth it. That is a suggestion, and nothing extra is sent by radio.
 
-*Tested:* simulated gateway. The gateway does not say which repeater passed a message on.
+*Tested:* simulated gateway. In my own Home Assistant it has been collecting since December 26, so the first hints there are still to come. The gateway does not say which repeater passed a message on.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/48-reception-last-days.png" alt="Where a repeater may be worth it" width="640">
 
@@ -368,7 +368,7 @@ New here? Four small steps on the start page get you going: set a password, make
 
 You should not have to open a page to find out that a backup failed. Three sensors tell you how the installation is doing, how the backups are doing and when the last one was made. A ready-made blueprint turns them into a message on your phone. Each thing is reported once, and short dropouts and what you ticked off stay quiet.
 
-*Tested:* simulated gateway. No message has been sent to a real phone yet.
+*Tested:* simulated gateway. The sensors are in my own Home Assistant since December 26. No message has been sent to a real phone yet.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/51-sensors.png" alt="The three sensors" width="460">
 
