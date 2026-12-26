@@ -378,6 +378,24 @@ const STYLE = `
   .views a { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; }
   .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  /* The chosen view is marked by a field that moves over to it. */
+  .views.slide { position: relative; }
+  .views.slide a { position: relative; z-index: 1; background: none; transition: color .22s; }
+  .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
+    transform: translateX(var(--field-left, 0)); border-radius: 20px; background: var(--primary-color); }
+  .views.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
+  details.device { transition: box-shadow .2s, border-color .2s; }
+  details.device[open] { box-shadow: 0 4px 18px rgba(0, 0, 0, .08); }
+  details.device.opening[open] > .body { animation: unfold .24s cubic-bezier(.2, .8, .2, 1); }
+  details.device .body details.opening[open] > :not(summary) { animation: unfold .2s ease-out; }
+  .filters button, .actions a, .actions button { transition: transform .12s, background-color .2s, border-color .2s; }
+  .filters button:active, .actions a:active, .actions button:active, a.run:active { transform: scale(.96); }
+  @keyframes unfold { from { opacity: 0; transform: translateY(-8px); } }
+  @media (prefers-reduced-motion: reduce) {
+    .views.slide.moving::before, .views.slide a, details.device, .filters button, .actions a, .actions button { transition: none; }
+    details.device.opening[open] > .body, details.device .body details.opening[open] > :not(summary) { animation: none; }
+    .filters button:active, .actions a:active, .actions button:active, a.run:active { transform: none; }
+  }
   a.run { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; --mdc-icon-size: 20px; }
   h3 { margin: 8px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
     color: var(--secondary-text-color); }
@@ -590,6 +608,12 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._daysBox = el("div", { className: "days" });
     // The reception is drawn by the element of the tab with the links.
     this._receptionBox = el("div");
+    // Only a tap opens a fold softly, not a list that is drawn again.
+    this._result.addEventListener("click", (event) => {
+      const summary = event.target.closest?.("summary");
+      const fold = summary?.parentElement;
+      if (fold?.localName === "details") fold.classList.toggle("opening", !fold.open);
+    });
     this._main = el("main", {},
       el("div", { className: "top" }, this._views,
         setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
@@ -684,12 +708,27 @@ class OpusSystemCheckPanel extends HTMLElement {
     return (this._gateways || []).flatMap((gateway) => gateway.devices || []);
   }
 
+  /** Put the field behind the chosen view; from the second time on it moves there. */
+  _slideViews() {
+    const open = this._views.querySelector("[aria-current]");
+    if (!open || !open.offsetWidth) {
+      this._views.classList.remove("slide", "moving");
+      return;
+    }
+    this._views.style.setProperty("--field-left", `${open.offsetLeft}px`);
+    this._views.style.setProperty("--field-width", `${open.offsetWidth}px`);
+    const placed = this._views.classList.contains("slide");
+    this._views.classList.add("slide");
+    if (placed) this._views.classList.add("moving");
+  }
+
   _render() {
     const texts = this._texts;
     const reception = this._view === RECEPTION && !this._views.hidden;
     const [list, signal] = this._views.children;
     if (reception) { signal.setAttribute("aria-current", "page"); list.removeAttribute("aria-current"); }
     else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
+    requestAnimationFrame(() => this._slideViews());
     this._list.hidden = reception;
     this._receptionBox.hidden = this._daysBox.hidden = !reception;
     if (reception) this._showDays();

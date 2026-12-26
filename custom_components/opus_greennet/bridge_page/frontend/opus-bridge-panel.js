@@ -31,6 +31,13 @@ const STYLE = `
     font-weight: 500; color: inherit; text-decoration: none; opacity: .75; border-bottom: 3px solid transparent; }
   a:hover { opacity: 1; }
   a[aria-current] { opacity: 1; border-bottom-color: currentColor; }
+  a { transition: opacity .2s; }
+  /* The line under the open tab moves to the next one. */
+  nav.slide a[aria-current] { border-bottom-color: transparent; }
+  nav.slide::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--line-width, 0);
+    transform: translateX(var(--line-left, 0)); background: currentColor; border-radius: 3px 3px 0 0; }
+  nav.slide.moving::after { transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1); }
+  @media (prefers-reduced-motion: reduce) { nav.slide.moving::after, a { transition: none; } }
   a:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
   .bar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px;
     background: var(--app-header-background-color, var(--primary-color));
@@ -238,6 +245,22 @@ class OpusBridgePanel extends HTMLElement {
       if (item.path === marked) this._nav.children[index].setAttribute("aria-current", "page");
       else this._nav.children[index].removeAttribute("aria-current");
     });
+    requestAnimationFrame(() => this._slide());
+  }
+
+  /** Put the line under the open tab; from the second time on it moves there. */
+  _slide() {
+    const open = this._nav.querySelector("[aria-current]");
+    if (!open || !open.offsetWidth) {
+      this._nav.classList.remove("slide", "moving");
+      return;
+    }
+    this._nav.style.setProperty("--line-left", `${open.offsetLeft}px`);
+    this._nav.style.setProperty("--line-width", `${open.offsetWidth}px`);
+    const placed = this._nav.classList.contains("slide");
+    this._nav.classList.add("slide");
+    // The first place is taken without a move.
+    if (placed) this._nav.classList.add("moving");
   }
 
   async _open(tab) {

@@ -237,7 +237,31 @@ const STYLE = `
   .more > summary ha-icon { transition: transform .15s; }
   .more[open] > summary ha-icon { transform: rotate(180deg); }
   .more h3 { margin: 18px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
-  .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); }
+  .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); transition: transform .2s; }
+  a.card { transition: transform .14s, box-shadow .2s, border-color .2s; }
+  a.card:hover { box-shadow: 0 4px 18px rgba(0, 0, 0, .08); }
+  a.card:hover > ha-icon:last-child { transform: translateX(4px); color: var(--primary-color); }
+  a.card:active { transform: scale(.98); box-shadow: none; }
+  a.card .badge { transition: transform .2s; }
+  a.card:hover .badge { transform: scale(1.06); }
+  .btn { transition: transform .12s; }
+  .btn:active { transform: scale(.96); }
+  .more.opening[open] > :not(summary) { animation: come .26s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .more.opening[open] > :nth-child(n+4) { animation-delay: .04s; }
+  .more.opening[open] > :nth-child(n+7) { animation-delay: .08s; }
+  /* Once, when the page is opened. */
+  main.first > * { animation: come .32s cubic-bezier(.2, .8, .2, 1) backwards; }
+  main.first > :nth-child(2) { animation-delay: .04s; }
+  main.first > :nth-child(3) { animation-delay: .08s; }
+  main.first > :nth-child(n+4) { animation-delay: .12s; }
+  main.first .head .badge { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) .1s backwards; }
+  @keyframes come { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.6); } }
+  @media (prefers-reduced-motion: reduce) {
+    a.card, a.card .badge, .btn, .task > ha-icon:last-child { transition: none; }
+    a.card:active, .btn:active, a.card:hover .badge, a.card:hover > ha-icon:last-child { transform: none; }
+    .more.opening[open] > :not(summary), main.first > *, main.first .head .badge { animation: none; }
+  }
   .settling { pointer-events: none; }
   .list { padding: 6px 20px; }
   .hint { margin: -8px 4px 0; }
@@ -745,6 +769,8 @@ class OpusStartPanel extends HTMLElement {
         this._fill(texts.more, { number: groups.reduce((sum, [, tasks]) => sum + tasks.length, 0) }));
       const more = el("details", { className: "more", open: this._moreOpen }, summary,
         ...groups.flatMap(([title, tasks]) => [el("h3", {}, title), el("div", { className: "two" }, ...tasks.map(tile(true)))]));
+      // Only a tap opens it softly, not a page that is drawn again.
+      summary.addEventListener("click", () => more.classList.toggle("opening", !more.open));
       more.addEventListener("toggle", () => {
         this._moreOpen = more.open;
         remember(MORE_KEY, more.open ? "open" : "");
@@ -816,6 +842,12 @@ class OpusStartPanel extends HTMLElement {
     if (steps) parts.push(...this._stepsCard(steps));
     parts.push(el("h2", {}, texts.tasks), this._tasks());
     this._main.replaceChildren(...parts);
+    if (!this._cameIn && !this._pending) {
+      // The page comes in once; what is drawn again later just stands there.
+      this._cameIn = true;
+      this._main.classList.add("first");
+      setTimeout(() => this._main.classList.remove("first"), 700);
+    }
     if (focused) {
       [...this._main.querySelectorAll("[data-key]")].find((link) => link.dataset.key === focused)
         ?.focus({ preventScroll: true });
