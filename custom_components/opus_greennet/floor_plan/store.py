@@ -566,7 +566,10 @@ async def async_import(
                 "name": saved["name"],
                 "unit": saved["unit"],
                 "image": image,
-                "ratio": saved["ratio"],
+                # A picture decides it, whatever the file says.
+                "ratio": saved["ratio"]
+                if image is None
+                else _valid_ratio(image["width"] / image["height"]),
                 # Without rooms there would be nothing to see.
                 "image_hidden": saved["image_hidden"] and bool(saved["rooms"]),
                 "rooms": saved["rooms"],

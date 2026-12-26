@@ -296,6 +296,12 @@ async def _import_floor(
     """Take one floor from a file. One at a time: a message has a largest size."""
     if (saved := valid_saved(msg["floor"])) is None:
         raise FloorPlanError("bad_file")
+    if (
+        saved["places"].keys() - {GATEWAY}
+        and entry.state is not ConfigEntryState.LOADED
+    ):
+        # Which devices there are is not known yet; all would lose their place.
+        raise FloorPlanError("not_ready")
     floor_id, left_out = await async_import(
         hass,
         entry.entry_id,

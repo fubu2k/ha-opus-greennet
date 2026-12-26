@@ -104,7 +104,8 @@ const TEXTS = {
     errors: { too_large: "The picture is too large, even after making it smaller. Please choose another one.",
       no_image: "This file cannot be read as a picture. JPG and PNG work, a PDF does not.",
       too_many: "There can be no more floors.", too_many_rooms: "There can be no more rooms on this floor.", bad_name: "Please give the floor a name.",
-      bad_file: "This file holds no plans of this page, or it is from a newer version.",
+      bad_file: "This file holds no plans of this page, or it is from a newer version. Nothing was loaded.",
+      not_ready: "Home Assistant is still connecting to the gateway. Please try again in a moment.",
       not_found: "This no longer exists. The page was read again.", other: "This could not be saved. Please try again." },
     gateway: "Gateway", gateway_text: "All values are how well the gateway hears a device here.",
     levels: { good: "Good", close: "Close to the limit", relayed: "Weak, good through a repeater", weak: "Weak", none: "No value" },
@@ -186,7 +187,8 @@ const TEXTS = {
     errors: { too_large: "Das Bild ist auch verkleinert noch zu groß. Bitte nimm ein anderes.",
       no_image: "Diese Datei lässt sich nicht als Bild lesen. JPG und PNG gehen, ein PDF nicht.",
       too_many: "Mehr Stockwerke gehen nicht.", too_many_rooms: "Mehr Räume gehen auf diesem Stockwerk nicht.", bad_name: "Bitte gib dem Stockwerk einen Namen.",
-      bad_file: "Diese Datei enthält keine Pläne dieser Seite, oder sie stammt aus einer neueren Version.",
+      bad_file: "Diese Datei enthält keine Pläne dieser Seite, oder sie stammt aus einer neueren Version. Es wurde nichts geladen.",
+      not_ready: "Home Assistant verbindet sich noch mit dem Gateway. Bitte versuche es gleich noch einmal.",
       not_found: "Das gibt es nicht mehr. Die Seite wurde neu gelesen.", other: "Das ließ sich nicht speichern. Bitte versuche es noch einmal." },
     gateway: "Gateway", gateway_text: "Alle Werte zeigen, wie gut das Gateway ein Gerät hier hört.",
     levels: { good: "Gut", close: "Knapp", relayed: "Schwach, über Repeater gut", weak: "Schwach", none: "Kein Wert" },
@@ -221,6 +223,8 @@ const FILE_FORMAT = "opus-greennet-floor-plan";
 const FILE_VERSION = 1;
 // More than all plans with their pictures can be.
 const FILE_BYTES = 90e6;
+// One plan goes in one message, and Home Assistant closes the connection on a larger one.
+const MESSAGE_BYTES = 3500000;
 // An icon next to the colour, so it never stands alone; the same as in the reception.
 const LEVEL_ICONS = {
   weak: "mdi:signal-cellular-1", relayed: "mdi:access-point-network", close: "mdi:signal-cellular-2",
@@ -1963,6 +1967,33 @@ class OpusFloorPlanPanel extends HTMLElement {
     await this._import(floors, false);
   }
 
+  /**
+   * Return a plan of a file with only what a plan has. The file can come from anywhere, so its
+   * picture is drawn again like one that is uploaded: that proves it is a picture, gives its
+   * real size and leaves out what a photo tells about its place.
+   */
+  async _checked(floor) {
+    const bad = { code: "bad_file" };
+    if (!floor || typeof floor !== "object") throw bad;
+    let picture = null;
+    if (floor.picture !== null && floor.picture !== undefined) {
+      const data = floor.picture?.data;
+      if (typeof data !== "string" || data.length > IMAGE_BYTES * 4 / 3 + 4) throw bad;
+      try {
+        const bytes = Uint8Array.from(atob(data), (sign) => sign.charCodeAt(0));
+        const drawn = await shrink(new Blob([bytes], { type: "image/jpeg" }));
+        picture = { data: drawn.data, width: drawn.canvas.width, height: drawn.canvas.height };
+      } catch {
+        throw bad;
+      }
+    }
+    const { name, unit, ratio, rooms, places } = floor;
+    const checked = { name, unit, ratio, image_hidden: floor.image_hidden === true,
+      rooms: Array.isArray(rooms) ? rooms.map((room) => ({ name: room?.name, box: room?.box })) : rooms, places, picture };
+    if (JSON.stringify(checked).length > MESSAGE_BYTES) throw bad;
+    return checked;
+  }
+
   /** Send the plans of a file one by one: a message has a largest size. */
   async _import(floors, replace) {
     const texts = this._texts.files;
@@ -1973,9 +2004,16 @@ class OpusFloorPlanPanel extends HTMLElement {
     let first = null;
     let done = 0;
     let leftOut = 0;
+    const key = (floor) => `${String(floor.unit ?? "").toLowerCase()}\n${String(floor.name ?? "").toLowerCase()}`;
+    const taken = new Set();
     try {
-      for (const floor of floors) {
-        const answer = await this._send({ type: `${COMMAND}/import_floor`, entry_id: entryId, floor, replace });
+      // All of them first: a file with one broken plan loads nothing.
+      const checked = [];
+      for (const floor of floors) checked.push(await this._checked(floor));
+      for (const floor of checked) {
+        // Two plans of the file with the same name both stay.
+        const answer = await this._send({ type: `${COMMAND}/import_floor`, entry_id: entryId, floor, replace: replace && !taken.has(key(floor)) });
+        taken.add(key(floor));
         first ||= answer.floor_id;
         done += 1;
         leftOut += answer.left_out;

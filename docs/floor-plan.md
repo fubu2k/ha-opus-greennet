@@ -68,7 +68,8 @@ gets a neutral one.
 - **Save as a file** under **Edit** downloads all plans of the gateway with rooms, places and
   pictures. **Load from a file** brings them back, also in another Home Assistant. A plan with
   the same name in the same apartment is replaced or added as one more, as you choose. Devices
-  that the gateway there does not know get no place. The file holds your pictures, so pass it
+  that the gateway there does not know get no place. A picture from a file is drawn again like one
+  you upload, and a file with a broken plan loads nothing. The file holds your pictures, so pass it
   on only if that is fine with you.
 - The [backup of Home Assistant](backup-page.md) holds the plans of each gateway with their
   pictures. A restore puts back plans that are missing; one that differs stays unless you choose
