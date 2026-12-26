@@ -671,9 +671,10 @@ the gateway.
    1.21.30 often only reports the actuator that reacts; the page then offers the
    switches linked to that actuator. The address of a switch nothing is linked to yet is
    typed in from its label. The address of a gateway is refused.
-2. Choose the rocker and the function: switch or move, *central on*, *central off* or, for
-   blinds, *central up* and *central down*. A motion detector has no rocker; it can use the
-   motion detector function of the actuator and decide on its brightness threshold.
+2. Choose the rocker and the function: use it as usual, *all on*, *all off* or, for
+   blinds, *all blinds up* and *all blinds down* (the gateway calls these central on, off, up
+   and down). A motion detector has no rocker; it can switch the devices on at motion and
+   decide whether it is dark enough for that.
 3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
    link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
    for example a siren.

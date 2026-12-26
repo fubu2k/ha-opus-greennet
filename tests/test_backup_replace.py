@@ -208,7 +208,7 @@ async def test_replacing_and_taking_it_back(setup: Setup) -> None:
     assert first["changes"] == [
         "Name: Neu → Rollo Süd",
         "Travel time: 12.0 → 25.5",
-        f"Button/sensor {BUTTON} (F6-02-01, rocker A0AI): add",
+        f"Button/sensor {BUTTON} (F6-02-01, rocker A): add",
     ]
     assert [line.split()[0:3] for line in first["manual"]] == [
         ["Set", "the", "room"],
@@ -216,7 +216,7 @@ async def test_replacing_and_taking_it_back(setup: Setup) -> None:
     ]
     assert (other["id"], other["changes"]) == (
         OTHER,
-        [f"Button/sensor Rollo Süd, {OLD} (F6-02-01, rocker B0BI): now Neu, {NEW}"],
+        [f"Button/sensor Rollo Süd, {OLD} (F6-02-01, rocker B): now Neu, {NEW}"],
     )
     assert "cover.bad" in result["home"]["kept"]
     assert own in result["home"]["dropped"] and not result["home"]["blocked"]

@@ -28,6 +28,7 @@ from .saved_device import (
     device_labels,
     link_parameters,
     parameter_name,
+    rocker_text,
     saved_devices,
     setting_text,
     source_eurid,
@@ -207,12 +208,14 @@ def link_text(
     if (channel := link.get("channel", parameters.get("channel"))) is not None:
         details.append(tr("channel {channel}", channel=channel))
     if (rocker := parameters.get("rocker")) is not None:
-        details.append(tr("rocker {value}", value=rocker))
+        details.append(rocker_text(rocker))
     for key, text in (
-        ("centralOn", tr("central on")),
-        ("centralOff", tr("central off")),
-        ("illuminationThreshold", tr("brightness")),
-        ("smartMotionSensor", tr("motion sensor")),
+        ("centralOn", tr("all on")),
+        ("centralOff", tr("all off")),
+        ("centralUp", tr("all blinds up")),
+        ("centralDown", tr("all blinds down")),
+        ("illuminationThreshold", tr("only when dark")),
+        ("smartMotionSensor", tr("on at motion")),
     ):
         if value_text(parameters.pop(key, None)).lower() == "true":
             details.append(text)
@@ -308,10 +311,10 @@ def _by_hand(output: Mapping[str, Any]) -> str:
         if (rocker := way["rocker"]) not in (None, "all"):
             details.append(tr("rocker {value}", value=rocker))
         for effect, words in (
-            ("on", tr("central on")),
-            ("off", tr("central off")),
-            ("up", tr("central up")),
-            ("down", tr("central down")),
+            ("on", tr("all on")),
+            ("off", tr("all off")),
+            ("up", tr("all blinds up")),
+            ("down", tr("all blinds down")),
         ):
             if effect in way["effects"]:
                 details.append(words)

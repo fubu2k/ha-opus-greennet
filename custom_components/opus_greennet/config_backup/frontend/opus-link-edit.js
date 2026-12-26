@@ -51,24 +51,27 @@ export const GERMAN = {
   "A double switch has the rockers A and B, a single one only one of them. If it controls something already, “Find it by pressing” shows which.":
     "Ein Doppeltaster hat die Wippen A und B, ein einfacher nur eine davon. Steuert sie schon etwas, zeigt „Durch Drücken finden“, welche es ist.",
   "What should it do?": "Was soll passieren?",
-  "Switch or move": "Schalten oder fahren",
-  "The normal function: lamps on, off and dimmed, blinds up and down.":
-    "Die normale Funktion: Lampen an, aus und dimmen, Jalousien auf und ab.",
-  "All off": "Zentral aus",
-  "One press switches everything you select off, for example at the front door.":
-    "Ein Druck schaltet alles aus, was du auswählst, zum Beispiel an der Haustür.",
-  "All on": "Zentral ein",
-  "One press switches everything you select on.": "Ein Druck schaltet alles ein, was du auswählst.",
-  "All up": "Zentral auf",
-  "One press moves all blinds you select up.": "Ein Druck fährt alle Jalousien hoch, die du auswählst.",
-  "All down": "Zentral ab",
-  "One press moves all blinds you select down.": "Ein Druck fährt alle Jalousien runter, die du auswählst.",
-  "React to motion": "Auf Bewegung reagieren",
-  "The device uses the motion detector function that is built into it.":
-    "Das Gerät nutzt seine eingebaute Bewegungsmelder-Funktion.",
-  "Only when it is dark": "Nur wenn es dunkel ist",
-  "This sensor also decides on the brightness. A device can have only one sensor for that, its threshold is in its settings.":
-    "Dieser Sensor entscheidet auch über die Helligkeit. Dafür kann ein Gerät nur einen Sensor haben, die Schwelle steht in seinen Einstellungen.",
+  "Use it as usual": "Normal bedienen",
+  "Like any light switch: the lamps you tick go on and off and can be dimmed, blinds go up and down.":
+    "Wie ein gewöhnlicher Lichtschalter: Die angehakten Lampen gehen an und aus und lassen sich dimmen, Jalousien fahren hoch und runter.",
+  "All off": "Alles ausschalten",
+  "One press switches off every device you tick below, for example at the front door. Devices you do not tick stay as they are.":
+    "Ein Druck schaltet alle Geräte aus, die du unten anhakst, zum Beispiel an der Haustür. Was keinen Haken hat, bleibt, wie es ist.",
+  "All on": "Alles einschalten",
+  "One press switches on every device you tick below. Devices you do not tick stay as they are.":
+    "Ein Druck schaltet alle Geräte ein, die du unten anhakst. Was keinen Haken hat, bleibt, wie es ist.",
+  "All blinds up": "Alle Jalousien hoch",
+  "One press moves every blind you tick below up. Blinds you do not tick stay where they are.":
+    "Ein Druck fährt alle Jalousien hoch, die du unten anhakst. Was keinen Haken hat, bleibt stehen.",
+  "All blinds down": "Alle Jalousien runter",
+  "One press moves every blind you tick below down. Blinds you do not tick stay where they are.":
+    "Ein Druck fährt alle Jalousien runter, die du unten anhakst. Was keinen Haken hat, bleibt stehen.",
+  "On at motion": "Bei Bewegung einschalten",
+  "The devices you tick switch on when this detector reports motion. Each device decides itself when it switches off again.":
+    "Die angehakten Geräte schalten ein, wenn dieser Melder eine Bewegung meldet. Wann sie wieder ausschalten, regelt jedes Gerät selbst.",
+  "Only when dark": "Nur wenn es dunkel ist",
+  "The devices only switch on when this sensor reports that it is dark enough. A device takes that from one sensor only; how dark is in the settings of the device.":
+    "Die Geräte schalten nur ein, wenn dieser Sensor meldet, dass es dunkel genug ist. Ein Gerät hört dafür nur auf einen Sensor; ab welcher Helligkeit, steht in den Einstellungen des Geräts.",
   "Which devices?": "Welche Geräte?",
   "Ticked devices are linked. Untick one to remove its link.":
     "Geräte mit Haken sind verknüpft. Nimm einen Haken weg, um die Verknüpfung zu entfernen.",
@@ -110,11 +113,11 @@ const SEARCH_FROM = 8;
 
 /** What a rocker can do: [name, role, kinds of devices or null for all, explanation]. */
 const FUNCTIONS = [
-  ["Switch or move", null, null, "The normal function: lamps on, off and dimmed, blinds up and down."],
-  ["All off", "centralOff", ["light", "switch"], "One press switches everything you select off, for example at the front door."],
-  ["All on", "centralOn", ["light", "switch"], "One press switches everything you select on."],
-  ["All up", "centralUp", ["cover"], "One press moves all blinds you select up."],
-  ["All down", "centralDown", ["cover"], "One press moves all blinds you select down."],
+  ["Use it as usual", null, null, "Like any light switch: the lamps you tick go on and off and can be dimmed, blinds go up and down."],
+  ["All off", "centralOff", ["light", "switch"], "One press switches off every device you tick below, for example at the front door. Devices you do not tick stay as they are."],
+  ["All on", "centralOn", ["light", "switch"], "One press switches on every device you tick below. Devices you do not tick stay as they are."],
+  ["All blinds up", "centralUp", ["cover"], "One press moves every blind you tick below up. Blinds you do not tick stay where they are."],
+  ["All blinds down", "centralDown", ["cover"], "One press moves every blind you tick below down. Blinds you do not tick stay where they are."],
 ];
 
 const same = (one, other) => one.length === other.length && one.every((role) => other.includes(role));
@@ -228,9 +231,9 @@ export class LinkEditView {
   _functionName(roles) {
     const { t } = this._kit;
     const known = FUNCTIONS.filter(([, role]) => role && roles.includes(role)).map(([name]) => t(name));
-    if (roles.includes("smartMotionSensor")) known.push(t("React to motion"));
-    if (roles.includes("illuminationThreshold")) known.push(t("Only when it is dark"));
-    return known.join(", ") || t("Switch or move");
+    if (roles.includes("smartMotionSensor")) known.push(t("On at motion"));
+    if (roles.includes("illuminationThreshold")) known.push(t("Only when dark"));
+    return known.join(", ") || t("Use it as usual");
   }
 
   // -- choosing -----------------------------------------------------------------
@@ -455,8 +458,8 @@ export class LinkEditView {
         page._render();
       }, page._busy);
       return [el("section", { className: "card stack" }, el("h2", {}, t("What should it do?")),
-        role("smartMotionSensor", "React to motion", "The device uses the motion detector function that is built into it."),
-        role("illuminationThreshold", "Only when it is dark", "This sensor also decides on the brightness. A device can have only one sensor for that, its threshold is in its settings."))];
+        role("smartMotionSensor", "On at motion", "The devices you tick switch on when this detector reports motion. Each device decides itself when it switches off again."),
+        role("illuminationThreshold", "Only when dark", "The devices only switch on when this sensor reports that it is dark enough. A device takes that from one sensor only; how dark is in the settings of the device."))];
     }
     const used = new Set(this._choice.links.filter((link) => link.source === this._sender.key).map((link) => link.rocker));
     const rockers = ROCKERS.filter(([name]) => four || !["C", "D"].includes(name) || used.has(name));

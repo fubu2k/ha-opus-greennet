@@ -235,7 +235,7 @@ async def test_gateway_check_and_restore_in_different_languages(
     assert plan["changes"] == [
         "Name: Neues Gerät → Rollo Süd",
         "Travel time: 12.0 → 25.5",
-        "Button/sensor FEF00001 (F6-02-01, rocker A0AI): add",
+        "Button/sensor FEF00001 (F6-02-01, rocker A): add",
     ]
 
     async def refuse(method: str, path: str, body: Any) -> None:

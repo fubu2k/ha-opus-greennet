@@ -7,7 +7,7 @@ in the sidebar shows these links. It is for administrators.
 - **Plan:** a tree from left to right: room, wall switch or sensor, rocker and
   the actuators it controls. An actuator with several wall switches appears at
   each of them. Tap a device or a line to highlight only what belongs to it;
-  the channel and functions such as *central off* are named next to it.
+  the channel and functions such as *all off* are named next to it.
 - **List:** the same links as text, per actuator.
 - **Filter** by room, search for a name, a room or an address, or show only what
   needs a look. A filter also keeps the other end of each link.

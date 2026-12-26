@@ -179,7 +179,7 @@ def test_every_kind_of_change_has_old_and_new_value() -> None:
     )
     old_backup = _backup(MONDAY, old, reads=_all_read(old))
     found = _compare(old_backup, _backup(TUESDAY, new, reads=_all_read(new)))
-    taster = "F6-02-01, Wippe A0AI"
+    taster = "F6-02-01, Wippe A"
     assert _lines(found) == [
         ("Name", "changed", "Rollo Süd", "Rollo Süd 2", None),
         ("Raum", "removed", "Bad", None, None),
