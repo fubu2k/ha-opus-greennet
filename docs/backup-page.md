@@ -686,9 +686,11 @@ the gateway.
    a wall switch that switches on and off, holds the warning before going off and the own
    rocker of the device: uncoupled (*inactive*), it no longer switches the device, only
    linked senders and Home Assistant do. An empty field changes nothing. All of these are
-   settings of the switched device, so everything linked to it shares them. The gateway
-   describes the time for the mode *timer* only, and in that mode the wall switch follows
-   it too. Dimmers and blinds do not have these settings on the page. Dimmers accept no motion detector. A smoke or
+   settings of the switched device, so everything linked to it shares them. The time
+   applies in the mode *timer* only, and in that mode the wall switch follows it too.
+   A linked motion detector needs that mode: a double switch did not react to motion in the
+   mode *toggle*, but did in the mode *timer*. The page warns if a chosen device is in
+   another mode. Dimmers and blinds do not have these settings on the page. Dimmers accept no motion detector. A smoke or
    heat detector or a wind sensor can switch on or off or move the blinds up or down; the
    gateway accepts this. A link cannot lock
    the blinds at the top after a fire alarm; that takes an automation with the *Blockage*
