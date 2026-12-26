@@ -29,7 +29,7 @@ from .const import DOMAIN, KEY_ANGLE, KEY_POSITION
 from .last_change import (
     AFTERMATH_SECONDS,
     COVER_KEYS,
-    RUN_SECONDS,
+    QUERY_SECONDS,
     OutputValue,
     by_channel,
     is_on,
@@ -42,6 +42,10 @@ STORE_KEY: Final = f"{DOMAIN}.usage"
 STORE_VERSION: Final = 1
 # Outputs switch all the time; the file is written at most this often.
 SAVE_DELAY: Final = 15 * 60
+
+# Longer than any run of a blind, there and back; the travel time can be set up to
+# 655 s. After that the report of its end was missed.
+LONGEST_RUN_SECONDS: Final = 1400.0
 
 type StoredUsage = dict[str, dict[str, dict[str, Any]]]
 
@@ -62,6 +66,11 @@ class Usage:
     running_since: float | None = None
     # When the last run of a blind ended; its aftermath is no new run.
     ended_at: float | None = None
+    # The connection was lost during a run that is counted already.
+    cut_off: bool = False
+    # When a blind was asked for its position, and when it answered during a run.
+    queried_at: float | None = None
+    answered_at: float | None = None
 
     def total(self, now: float) -> float:
         """Return the counted seconds, including those under way."""
@@ -71,13 +80,21 @@ class Usage:
         if self.running_since is None:
             return 0.0
         elapsed = max(0.0, now - self.running_since)
-        # The end of a blind's run was missed: nobody knows how long it took.
-        return 0.0 if self.cover and elapsed > RUN_SECONDS else elapsed
+        if not self.cover or elapsed <= LONGEST_RUN_SECONDS:
+            return elapsed
+        # Nobody knows how long the run took, except that it lasted until here.
+        return (self.answered_at or self.running_since) - self.running_since
 
     def stop(self, now: float) -> None:
         """Take the time under way into the total."""
         self.seconds += self._current(now)
-        self.running_since = None
+        self.running_since = self.answered_at = None
+
+    def interrupt(self, now: float) -> None:
+        """Stop the clock, because the connection is gone."""
+        if self.cover and self.running_since is not None:
+            self.cut_off = True
+        self.stop(now)
 
     def switch(self, on: bool, now: float) -> None:
         """Take the reported state of a light or switch."""
@@ -91,9 +108,16 @@ class Usage:
 
     def start_run(self, now: float) -> None:
         """Take the report that a blind moves."""
-        if self.running_since is not None and now - self.running_since <= RUN_SECONDS:
-            return
+        if self.running_since is not None:
+            if (
+                self.answered_at is None
+                and now - self.running_since <= LONGEST_RUN_SECONDS
+            ):
+                return
+            # The end of the last run was missed; it was over at the answer.
+            self.stop(now if self.answered_at is None else self.answered_at)
         self.running_since = now
+        self.cut_off = False
         self.switched += 1
 
     def settle(
@@ -104,12 +128,23 @@ class Usage:
             before is not None and after is not None and before != after
             for before, after in ((self.position, position), (self.angle, angle))
         )
+        queried = self.queried_at is not None and now - self.queried_at <= QUERY_SECONDS
+        if telegram:
+            self.queried_at = None
         if self.running_since is not None:
             if position is None or (not moved and not telegram):
                 # Only the slats, or the gateway passed on where the blind was
                 # before it started.
-                return
-            self.stop(now)
+                pass
+            elif queried:
+                # Some motors answer with their target long before they arrive.
+                self.answered_at = now
+            else:
+                self.stop(now)
+                self.ended_at = now
+        elif self.cut_off:
+            # The end of a run that is counted already.
+            self.cut_off = False
             self.ended_at = now
         elif moved and (
             self.ended_at is None or now - self.ended_at > AFTERMATH_SECONDS
@@ -236,19 +271,30 @@ class UsageCounter:
         for key, outputs in self._devices.items():
             if device_id is None or key == device_id:
                 for usage in outputs.values():
-                    usage.stop(now)
+                    usage.interrupt(now)
+
+    @callback
+    def queried(self, device_id: str, channel: int) -> None:
+        """Note a status query: its answer does not mean that a blind arrived."""
+        if (usage := self._devices.get(device_id, {}).get(channel)) is not None:
+            usage.queried_at = self._clock()
 
     @callback
     def forget(self, device_id: str) -> None:
         """Drop the usage of a device that was removed."""
         if self._devices.pop(device_id, None) is not None:
-            self.save_later()
+            self._schedule_save()
 
     @callback
     def save_later(self) -> None:
         """Save soon; also called regularly for what stays on for days."""
+        if self._devices:
+            self._schedule_save()
+
+    @callback
+    def _schedule_save(self) -> None:
         # Asking again would put the save off, with every report once more.
-        if self._store is None or self._unsaved or not self._devices:
+        if self._store is None or self._unsaved:
             return
         self._unsaved = True
 
@@ -284,6 +330,8 @@ class UsageCounter:
                     "on": usage.on,
                     "position": usage.position,
                     "angle": usage.angle,
+                    "cut_off": usage.cut_off
+                    or (usage.cover and usage.running_since is not None),
                 }
                 for channel, usage in outputs.items()
             }
@@ -319,6 +367,7 @@ def _usage(stored: object) -> Usage | None:
         on=on if isinstance(on, bool) else None,
         position=_number(values.get("position")),
         angle=_number(values.get("angle")),
+        cut_off=values.get("cut_off") is True,
     )
 
 

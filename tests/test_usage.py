@@ -185,6 +185,65 @@ def test_a_blind_that_moves_at_the_connection_counts_once(
     assert _result(counter) == (1, 0)
 
 
+def test_an_interrupted_run_counts_once(counter: UsageCounter, clock: Clock) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 5
+    counter.interrupted()
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="100"), AT, listed=True)
+    assert _result(counter) == (1, 5)
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    assert _result(counter) == (2, 5)
+
+
+def test_slats_reported_during_a_run_are_no_later_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0", angle="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    counter.reported(DEVICE, _functions(angle="30"), AT)
+    counter.reported(DEVICE, _functions(position="70"), AT)
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="70", angle="30"), AT)
+    assert _result(counter) == (1, 0)
+
+
+def test_the_answer_to_a_query_does_not_end_a_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 5
+    counter.queried(DEVICE, 0)
+    clock.now += 1
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    counter.reported(DEVICE, _functions(position="100"), AT, telegram=False)
+    clock.now += 34
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 40)
+    # Without a report of its end the run lasted at least until the answer.
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 6
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    clock.now += 2000
+    assert _result(counter) == (2, 46)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    assert _result(counter) == (3, 46)
+
+
+def test_a_long_run_counts_completely(counter: UsageCounter, clock: Clock) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 655
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 655)
+
+
 # -- the file ---------------------------------------------------------------------
 
 
@@ -229,6 +288,38 @@ async def test_what_stays_on_is_saved_again(
         clock.now += 60
         # Saving does not count anything twice.
         assert save.call_args[0][0]()[DEVICE]["0"]["seconds"] == 120
+
+
+async def test_a_run_cut_off_by_a_restart_counts_once(
+    hass: HomeAssistant, counter: UsageCounter, clock: Clock
+) -> None:
+    store = usage_store(hass, "entry")
+    await counter.async_restore(store)
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 7
+    # Home Assistant stops without unloading.
+    with patch.object(store, "async_delay_save") as save:
+        counter.forget("nobody")
+        assert not save.called
+    await store.async_save(counter._for_storage())
+    again = UsageCounter(clock)
+    await again.async_restore(usage_store(hass, "entry"))
+    again.reported(DEVICE, _functions(position="100"), AT, listed=True)
+    assert _result(again) == (1, 7)
+
+
+async def test_removing_the_last_device_is_saved(
+    hass: HomeAssistant, counter: UsageCounter
+) -> None:
+    store = usage_store(hass, "entry")
+    await store.async_save(
+        {DEVICE: {"0": {"since": AT.isoformat(), "switched": 3, "seconds": 5}}}
+    )
+    await counter.async_restore(store)
+    counter.forget(DEVICE)
+    await counter.async_close()
+    assert await usage_store(hass, "entry").async_load() == {}
 
 
 async def test_unusable_parts_of_the_file_are_left_out(

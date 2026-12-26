@@ -2137,6 +2137,7 @@ class OpusGreenNetCoordinator:
                 if queried is not None:
                     self._mark_cover_runs_queried(device_id, queried)
                     self.last_changes.queried(device_id, queried, received_at)
+                    self.usage.queried(device_id, queried)
             functions = protocol.outbound_state_functions(functions)
             if not protocol.has_target_state(functions):
                 return
@@ -2248,6 +2249,7 @@ class OpusGreenNetCoordinator:
             and (channel := protocol.channel_from_functions(received)) is not None
         ):
             self.last_changes.queried(device_id, channel, now)
+            self.usage.queried(device_id, channel)
         functions = protocol.outbound_state_functions(received)
         if protocol.has_target_state(functions) and not self._is_own_echo(
             device_id, functions, now
@@ -3162,6 +3164,7 @@ class OpusGreenNetCoordinator:
                 if default is not None:
                     self._mark_cover_runs_queried(device_id, default)
                     self.last_changes.queried(device_id, default, sent_at[0])
+                    self.usage.queried(device_id, default)
             else:
                 self._last_sent[device_id] = (functions, math.inf)
                 self.last_changes.commanded(
