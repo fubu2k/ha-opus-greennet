@@ -296,7 +296,7 @@ Does the project file from your installer still match your house? Choose it, and
 
 One press at the front door, and every lamp in the house goes off, even when Home Assistant and the gateway are down. Until now you needed the ConfigTool for that. The page asks one question after the other: which switch, what should it do, which devices. Then it shows what it would write, makes a safety copy, writes and reads it back. Motion detectors can be linked as well.
 
-*Tested:* real gateway with one socket: switching on and off, "all off" worked with presses on the real button, and undo brought back what was there before. The message after the undo was wrong; that is fixed, but not tried on the real gateway again. Blinds, dimmers, motion detectors and several devices at once: simulated gateway. The very first link of a device cannot be taken back completely on the page, and it says so beforehand.
+*Tested:* real gateway with one socket: switching on and off and "all off" worked with presses on the real button, and undo brought back what was there before. The message after the undo was wrong; that is fixed, but not tried on the real gateway again. Blinds, dimmers, motion detectors and several devices at once: simulated gateway. The very first link of a device cannot be taken back completely on the page, and it says so beforehand.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/54-link-function.png" alt="What should the switch do?" width="640">
 
