@@ -156,6 +156,7 @@ const TEXTS = {
       checked: "Nothing is written yet. This would change:", unchanged: "There is nothing to change.", back: "Back",
       access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.",
       password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.",
+      test: "Now test it: use the button or sensor once and see whether every device does what it should.",
       written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
       lost: "The connection was lost. Please look at the links before you try again.", gone: "This device can no longer be linked.",
     },
@@ -278,6 +279,7 @@ const TEXTS = {
       checked: "Noch ist nichts geschrieben. Das würde sich ändern:", unchanged: "Es gibt nichts zu ändern.", back: "Zurück",
       access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
       password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.",
+      test: "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
       written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
       lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
     },
@@ -2933,8 +2935,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       times.length > 1 ? el("div", { className: "row" }, ...times.map((task) =>
         chip(`when ${task.when}`, task === chosen, null, this._words(task.when), () => this._setTask(task))))
         : chosen?.when && el("p", {}, this._fill(this._words("When: {when}"), { when: this._words(chosen.when) })),
-      view._alarm && adding.length > 0 && this._warn(this._words("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
-      view._contact && adding.length > 0 && this._warn(this._words("This was tried with a window handle and a blind that was all the way up, not with a contact. Open it once after linking and see whether the blind stays up.")),
+      view._alarm && adding.length > 0 && this._warn(this._words("Test every link after setting it up: trigger the detector once and see whether every device does what it should.")),
+      view._contact && adding.length > 0 && this._warn(this._words("Test every link after setting it up: open the window or door, press down at the wall switch and see whether the blind stays up.")),
       chosen?.text && el("p", { className: "muted" }, this._words(chosen.text)),
       planned.length > 0 && el("div", { className: "row" }, this._button("run", "mdi:magnify", texts.check, () => this._check()),
         this._button("btn", null, texts.discard, () => this._setRocker(link.rocker))),
@@ -2977,7 +2979,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
     const again = this._button("run", "mdi:check", this._texts.done, () => { this._stopLinking(); this._render(); });
     return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
-      ...this._results(this._link.job), el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
+      ...this._results(this._link.job), this._warn(texts.test),
+      el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
   }
 
   async _check() {
