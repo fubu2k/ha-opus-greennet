@@ -15,8 +15,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
+from ..floor_plan.store import same_floor
 from .gateway_engine import as_object
 from .ha_engine import (
+    FLOOR_PLANS,
     NOTES_BEFORE,
     OVERVIEW,
     PLACE_FIELDS,
@@ -27,6 +29,7 @@ from .ha_engine import (
     blueprint_name,
     custom_title,
     device_owners,
+    plan_name,
     unread_before,
 )
 from .texts import tr
@@ -108,6 +111,13 @@ def _names(backup: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
     for items in _categories(backup).values():
         for key, item in items.items():
             yield key, str(item["name"])
+    for key, gateway in _by_key(backup, "gateways").items():
+        for plan in gateway.get(FLOOR_PLANS) or []:
+            name = plan_name(plan)
+            yield (
+                f"{FLOOR_PLANS} {key}|{name.casefold()}",
+                tr("floor plan '{name}'", name=name),
+            )
 
 
 def _entity_ids(item: Item) -> set[str]:
@@ -216,6 +226,13 @@ def leave_out(
         kept[name] = [item for key, item in items.items() if not _unread(key, failed)]
         label_of = ITEMS[name][1]
         names += [str(label_of(i)) for key, i in items.items() if _unread(key, failed)]
+    gateways = saved.get("gateways") or []
+    if FLOOR_PLANS in failed and any(g.get(FLOOR_PLANS) for g in gateways):
+        kept["gateways"] = [
+            {field: value for field, value in g.items() if field != FLOOR_PLANS}
+            for g in gateways
+        ]
+        names.append(tr("Floor plans"))
     return kept, names
 
 
@@ -250,6 +267,23 @@ def _changed_notes(then: Item, now: Item | None) -> dict[str, Any]:
         for device in sorted(before.keys() | after.keys())
         if before.get(device) != after.get(device)
     }
+
+
+def _changed_plans(then: Item, now: Item | None) -> list[Item]:
+    """Return the floor plans the restore has changed, as they were."""
+    if now is None:
+        return []
+    changed: list[Item] = []
+    seen: list[Item] = []
+    for plan in then.get(FLOOR_PLANS) or []:
+        # Only the first of two with the same name can be put back.
+        if any(same_floor(plan, other) for other in seen):
+            continue
+        seen.append(plan)
+        found = (p for p in now.get(FLOOR_PLANS) or [] if same_floor(p, plan))
+        if next(found, None) != plan:
+            changed.append(plan)
+    return changed
 
 
 def unanswered(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
@@ -292,20 +326,22 @@ def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
         if owner or key in changed or entity["entity_id"] in needed:
             kept["entities"].append(entity)
     safety = before[KEY]
+    there = {key for key, _ in _names(before)}
     created = {
         key
         for key, _ in _names(after)
-        if key not in then and not _unread(key, safety["unread"])
+        if key not in there and not _unread(key, safety["unread"])
     }
     kept["gateways"] = [
         {
             field: value
             for field, value in item.items()
-            if field not in ("travel_times", "device_notes")
+            if field not in ("travel_times", "device_notes", FLOOR_PLANS)
         }
         | {
             TIMES_BEFORE: _changed_times(item, now.get(key)),
             NOTES_BEFORE: _changed_notes(item, now.get(key)),
+            FLOOR_PLANS: _changed_plans(item, now.get(key)),
         }
         for key, item in _by_key(before, "gateways").items()
     ]

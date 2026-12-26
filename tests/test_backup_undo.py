@@ -41,6 +41,7 @@ from custom_components.opus_greennet.config_backup.store import (
     sealer,
 )
 from custom_components.opus_greennet.device_notes import async_set_note, device_notes
+from custom_components.opus_greennet.floor_plan import store
 from tests.fake_gateway import FakeGateway
 from tests.test_backup_restore_home import _furnish, _Home, _settings, home
 from tests.test_backup_restore_races import Checked, _check, _restore, checked
@@ -589,6 +590,60 @@ async def test_notes_about_devices_come_back_and_can_be_undone(home: _Home) -> N
     assert undo_home._changed_notes({"device_notes": {DEVICE: "x"}}, None) == {}
     assert await home._call(lambda: home.client.gateway_notes("gone")) == {}
     assert not await home._call(lambda: home.client.set_gateway_notes("gone", {}))
+
+
+async def test_floor_plans_come_back_and_can_be_undone(home: _Home) -> None:  # noqa: F811
+    """Only the plans the restore has changed; one it has made is named."""
+    (entry,) = home.hass.config_entries.async_entries("opus_greennet")
+    device = DEVICE.upper()
+
+    async def add(name: str) -> str:
+        return await store.async_save_floor(home.hass, entry.entry_id, None, name)
+
+    async def places() -> dict[str, Any]:
+        floors = await store.async_floors(home.hass, entry.entry_id)
+        return {floor["name"]: floor["places"] for floor in floors}
+
+    ground, other = await add("EG"), await add("Garage")
+    await store.async_place(home.hass, entry.entry_id, ground, device, [0.1, 0.1])
+    backup_id = await home.backup()
+    await store.async_save_floor(home.hass, entry.entry_id, ground, "Erdgeschoss")
+    await store.async_place(home.hass, entry.entry_id, other, "gateway", [0.5, 0.5])
+
+    # Without overwriting the renamed plan keeps its device.
+    undo_id = (await home.restore(backup_id, overwrite=False))["undo_id"]
+    before = {"Erdgeschoss": {device: [0.1, 0.1]}, "Garage": {"gateway": [0.5, 0.5]}}
+    assert await places() == {**before, "EG": {}}
+    assert (await home.restore(undo_id, overwrite=True))["stays"] == ["floor plan 'EG'"]
+    assert await places() == {**before, "EG": {}}
+
+    # With it the device moves, and an undo brings it back.
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    moved = {"Erdgeschoss": {}, "Garage": {}, "EG": {device: [0.1, 0.1]}}
+    assert await places() == moved
+    (saved,) = json.loads(home.manager.store.read(undo_id))["gateways"]
+    assert {plan["name"] for plan in saved["floor_plans"]} == {*before, "EG"}
+    # What was drawn after the restore is left alone.
+    later = await add("Later")
+    await store.async_save_floor(home.hass, entry.entry_id, later, "Later on")
+    await home.restore(undo_id, overwrite=True)
+    assert await places() == {**before, "EG": {}, "Later on": {}}
+
+
+def test_only_changed_floor_plans_are_kept_for_an_undo() -> None:
+    """Of two with the same name only the first can be put back."""
+    one = {"name": "EG", "unit": "", "places": {}}
+    two = {**one, "name": "eg", "places": {"A": [0, 0]}}
+    roof = {**one, "name": "Roof"}
+    then = {"floor_plans": [one, two, roof]}
+    now = {"floor_plans": [one, {**roof, "places": {"A": [0, 0]}}]}
+    assert undo_home._changed_plans(then, now) == [roof]
+    assert undo_home._changed_plans(then, None) == []
+    # Without a safe copy of the plans none is written.
+    saved = {"gateways": [{"title": "GW", "floor_plans": [one]}, {"title": "B"}]}
+    kept, names = undo_home.leave_out(saved, ["floor_plans"])
+    assert kept["gateways"] == [{"title": "GW"}, {"title": "B"}]
+    assert names == ["Floor plans"]
 
 
 def test_a_gateway_that_went_away_meanwhile_has_no_changed_travel_times() -> None:
