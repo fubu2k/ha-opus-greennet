@@ -75,6 +75,7 @@ export const GERMAN = {
   "Only tell whether it is dark": "Nur melden, ob es dunkel ist",
   "For a device that another detector switches on.": "Für ein Gerät, das ein anderer Melder einschaltet.",
   "Without a function": "Ohne Funktion",
+  "Some devices are linked with several functions at once.": "Manche Geräte sind mit mehreren Funktionen zugleich verknüpft.",
   "Some links have no function set. What the device does then is not known.":
     "Bei manchen Verknüpfungen ist keine Funktion eingestellt. Was das Gerät dann tut, ist nicht bekannt.",
   "Now: {devices}": "Jetzt: {devices}",
@@ -253,11 +254,30 @@ export class LinkEditView {
     return !output.eeps || eeps.some((eep) => output.eeps.includes(eep));
   }
 
+  /** What a function is called; a link can have several at once. */
+  _title(task) {
+    return (task.names || [task.name]).map((name) => this._kit.t(name)).join(" + ");
+  }
+
+  /** The functions of a link that has more than one, set with the ConfigTool. */
+  _mixed(link, output) {
+    const parts = [...BUTTON_TASKS, ...MOTION_TASKS].filter(({ roles }) => roles.length === 1 && link.roles.includes(roles[0]));
+    return { names: parts.map(({ name }) => name), roles: link.roles, blinds: output.kind === "cover", icon: "mdi:link-variant",
+      text: "Some devices are linked with several functions at once." };
+  }
+
   /** The functions the chosen sender can have with the devices there are. */
   _tasks() {
     const { buttons, kind } = this._sender;
     const { outputs } = this._choice;
-    if (buttons) return BUTTON_TASKS.filter((task) => outputs.some((output) => this._suits(task, output)));
+    if (buttons) {
+      const tasks = BUTTON_TASKS.filter((task) => outputs.some((output) => this._suits(task, output)));
+      for (const output of outputs) {
+        const link = this._linkOf(output);
+        if (link && !tasks.some((task) => this._suits(task, output) && same(link.roles, task.roles))) tasks.push(this._mixed(link, output));
+      }
+      return tasks;
+    }
     if (kind !== "motion") return [PLAIN_TASK];
     const bare = outputs.some((output) => this._linkOf(output)?.roles.length === 0);
     return bare ? [...MOTION_TASKS, BARE_TASK] : MOTION_TASKS;
@@ -283,9 +303,7 @@ export class LinkEditView {
   }
 
   _functionName(link, output) {
-    const { t } = this._kit;
-    const task = this._tasks().find((entry) => this._suits(entry, output) && same(link.roles, entry.roles));
-    return task ? t(task.name) : link.roles.join(", ") || t("Without a function");
+    return this._title(this._tasks().find((task) => this._suits(task, output) && same(link.roles, task.roles)) || this._mixed(link, output));
   }
 
   // -- choosing -----------------------------------------------------------------
@@ -526,12 +544,12 @@ export class LinkEditView {
         this._search.value = "";
         window.scrollTo(0, 0);
         page._render();
-      } }, badge(task.icon, "", true), el("span", { className: "tight" }, el("span", {}, t(task.name)),
+      } }, badge(task.icon, "", true), el("span", { className: "tight" }, el("span", {}, this._title(task)),
         el("span", { className: "muted" }, t(task.text)),
         now.length > 0 && el("strong", { className: "muted" }, t("Now: {devices}", { devices: this._short(now) }))),
       el("ha-icon", { icon: "mdi:chevron-right" }));
       const row = el("div", { className: "item" }, open);
-      row.dataset.key = `task-${task.name}`;
+      row.dataset.key = `task-${task.roles.join(" ")} ${Boolean(task.blinds)}`;
       return row;
     });
     const what = [t(SENDER_KINDS[kind] || (buttons ? "Buttons on the device itself" : "Sensor")), area].filter(Boolean).join(" · ");
@@ -608,7 +626,7 @@ export class LinkEditView {
     const listed = this._groups.length ? this._groups.flatMap(({ title, rows }) => [title, ...rows]) : this._rows;
     const single = this._tasks().length === 1;
     return [
-      this._head(2, !this._task.any && t(this._task.name), single ? "Another button or sensor" : "Change function",
+      this._head(2, !this._task.any && this._title(this._task), single ? "Another button or sensor" : "Change function",
         () => { if (single) this._leave(); else { this._task = null; this._changed = new Map(); } }),
       el("section", { className: "card stack" },
         el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Which devices?")), outputs.length > 0 && all),
