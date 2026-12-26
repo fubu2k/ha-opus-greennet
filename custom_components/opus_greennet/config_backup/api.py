@@ -23,7 +23,7 @@ from .device_setup import DeviceSetup
 from .errors import JobError
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
-from .link_edit import ROCKERS, ROLES, Output
+from .link_edit import MOTION_SETTINGS, ROCKERS, ROLES, Output
 from .manager import BackupManager
 from .project_file import async_compare_project
 from .replace import async_candidates, async_replace_check
@@ -255,6 +255,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             roles=msg["roles"],
             add=add,
             remove=remove,
+            settings=msg["settings"],
+            tune=msg["tune"],
         )
 
     async def template_save(_: Any, msg: dict[str, Any]) -> Any:
@@ -498,6 +500,11 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             vol.Required("roles"): vol.All([vol.In(ROLES)], vol.Unique()),
             vol.Required("add"): outputs,
             vol.Required("remove"): outputs,
+            vol.Optional("settings", default=dict): {
+                vol.Optional(key): vol.All(int, vol.Range(min=low, max=high))
+                for key, (low, high) in MOTION_SETTINGS.items()
+            },
+            vol.Optional("tune", default=list): [str],
         },
         link_check,
     )

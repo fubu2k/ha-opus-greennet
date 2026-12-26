@@ -82,6 +82,35 @@ def _rules(
     }
 
 
+SETTINGS = {
+    "illuminationThreshold": (80, "lx", 0, 1500),
+    "timer": (300, "s", 60, 7200),
+    "timerLong": (3600, "s", 60, 18000),
+}
+
+
+def _with_settings(gateway: FakeGateway, device_id: str) -> None:
+    """Let an actuator have the settings a motion detector goes by."""
+    _device(gateway, device_id)["configuration"] = {
+        "parameters": [
+            {"key": key, "value": value, "unit": unit}
+            for key, (value, unit, _, _) in SETTINGS.items()
+        ]
+    }
+    gateway.responses[f"/devices/{device_id}/parameters"] = {
+        "header": {"httpStatus": 200, "content": "parameters"},
+        "parameters": [
+            {"key": key, "values": [{"range": {"min": low, "max": high, "step": 1}}]}
+            for key, (_, _, low, high) in SETTINGS.items()
+        ],
+    }
+
+
+def _stored(gateway: FakeGateway, device_id: str) -> dict[str, Any]:
+    parameters = _device(gateway, device_id)["configuration"]["parameters"]
+    return {parameter["key"]: parameter["value"] for parameter in parameters}
+
+
 def _actuator(
     device_id: str, eep: str, name: str, *links: dict[str, Any], **fields: Any
 ) -> dict[str, Any]:
@@ -414,6 +443,67 @@ async def test_a_motion_detector_has_no_rocker(
     # A blind has no use for a motion detector.
     _, check = await _check(setup, MOTION, rocker=None, add=[Output(BLIND, None)])
     assert check["devices"][0]["errors"]
+
+
+async def test_a_motion_link_can_bring_its_brightness_and_time(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Both are written with the link, only where wanted, and an undo sets them back."""
+    jobs, entry = setup
+    for device_id in (LAMP, SOCKET):
+        _with_settings(gateway, device_id)
+    await entry.runtime_data.coordinator.async_read_device_list()
+    outputs = {o["key"]: o for o in jobs.async_link_choice(entry.entry_id)["outputs"]}
+    assert outputs[LAMP]["settings"] == {"illuminationThreshold": 80, "timer": 300}
+    assert outputs[BLIND]["settings"] == {}
+
+    before = _stored(gateway, LAMP)
+    wanted = {"illuminationThreshold": 40, "timer": 120}
+    check_id, check = await _check(
+        setup,
+        MOTION,
+        rocker=None,
+        roles=SENSOR,
+        add=[Output(LAMP, None), Output(SOCKET, None)],
+        settings=wanted,
+        tune=[LAMP],
+    )
+    lamp, socket = check["devices"]
+    assert len(lamp["changes"]) == 3 and not lamp["manual"] and not lamp["errors"]
+    assert len(socket["changes"]) == 1
+    assert _stored(gateway, LAMP) == before
+    result = await _write(jobs, check_id)
+    assert not any(device["errors"] for device in result["devices"])
+    assert _stored(gateway, LAMP) == {**before, **wanted}
+    assert _stored(gateway, SOCKET) == before
+    assert len(_inbound(gateway, LAMP)) == 2
+
+    undo_check = jobs.async_gateway_check(
+        entry.entry_id, result["undo_id"], PASSWORD, [LAMP]
+    )
+    await _result(jobs)
+    await _write(jobs, undo_check)
+    assert _stored(gateway, LAMP) == before
+    assert len(_inbound(gateway, LAMP)) == 1
+
+
+async def test_the_time_of_a_linked_device_can_be_changed_alone(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """The links stay untouched, and a time above the long one is left to the user."""
+    jobs, _ = setup
+    _with_settings(gateway, LAMP)
+    chosen: dict[str, Any] = {"rocker": None, "roles": SENSOR, "tune": [LAMP]}
+    check_id, check = await _check(setup, MOTION, settings={"timer": 600}, **chosen)
+    (device,) = check["devices"]
+    assert len(device["changes"]) == 1 and not device["manual"]
+    await _write(jobs, check_id)
+    assert _stored(gateway, LAMP)["timer"] == 600
+    assert not gateway.requests_to("PUT", _tables(LAMP))
+
+    _, check = await _check(setup, MOTION, settings={"timer": 7200}, **chosen)
+    (device,) = check["devices"]
+    assert not device["changes"] and device["manual"]
 
 
 @pytest.mark.parametrize(

@@ -81,6 +81,7 @@ DEVICE_FIELDS: Final = frozenset(
         "sender",
         "source",
         "targets",
+        "tune",
         "watched",
     }
 )
