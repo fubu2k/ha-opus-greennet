@@ -16,14 +16,14 @@ from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView, require_admin
 from homeassistant.core import HomeAssistant, callback
 
-from ..const import DOMAIN
+from ..const import DOMAIN, KEY_OPERATION_MODE
 from ..page_log import logged, logged_async, safe_text
 from .automatic import MAX_KEEP_LAST, MAX_KEEP_MONTHS
 from .device_setup import DeviceSetup
 from .errors import JobError
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
-from .link_edit import MOTION_SETTINGS, ROCKERS, ROLES, Output
+from .link_edit import OPERATION_MODES, ROCKERS, ROLES, SWITCH_SETTINGS, Output
 from .manager import BackupManager
 from .project_file import async_compare_project
 from .replace import async_candidates, async_replace_check
@@ -243,9 +243,9 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         return manager.async_link_choice(msg["entry_id"])
 
     async def link_check(_: Any, msg: dict[str, Any]) -> Any:
-        add, remove = (
+        add, remove, uncouple, couple = (
             [Output(chosen["device"], chosen["channel"]) for chosen in msg[side]]
-            for side in ("add", "remove")
+            for side in ("add", "remove", "uncouple", "couple")
         )
         return manager.async_link_check(
             msg["entry_id"],
@@ -257,6 +257,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             remove=remove,
             settings=msg["settings"],
             tune=msg["tune"],
+            uncouple=uncouple,
+            couple=couple,
         )
 
     async def template_save(_: Any, msg: dict[str, Any]) -> Any:
@@ -502,9 +504,12 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             vol.Required("remove"): outputs,
             vol.Optional("settings", default=dict): {
                 vol.Optional(key): vol.All(int, vol.Range(min=low, max=high))
-                for key, (low, high) in MOTION_SETTINGS.items()
-            },
+                for key, (low, high) in SWITCH_SETTINGS.items()
+            }
+            | {vol.Optional(KEY_OPERATION_MODE): vol.In(OPERATION_MODES)},
             vol.Optional("tune", default=list): [str],
+            vol.Optional("uncouple", default=list): outputs,
+            vol.Optional("couple", default=list): outputs,
         },
         link_check,
     )

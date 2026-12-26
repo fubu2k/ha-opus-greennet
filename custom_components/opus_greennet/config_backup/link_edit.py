@@ -24,7 +24,11 @@ from ..const import (
     DEVICE_SETTINGS,
     DOMAIN,
     KEY_CHANNEL,
+    KEY_FUNCTION_ROCKER_A,
+    KEY_FUNCTION_ROCKER_B,
     KEY_ILLUMINATION_THRESHOLD,
+    KEY_OPERATION_MODE,
+    KEY_SWITCH_OFF_WARNING,
     KEY_TIMER,
 )
 from ..coordinator import OpusGreenNetCoordinator
@@ -63,11 +67,17 @@ ROLES = (
     "illuminationThreshold",
     "smartMotionSensor",
 )
-# What a linked motion detector goes by. It is a setting of the switch, not of the
-# link, so all its detectors and channels share it. With the lowest and highest value.
-MOTION_SETTINGS = {
-    key: DEVICE_SETTINGS[key][1:] for key in (KEY_ILLUMINATION_THRESHOLD, KEY_TIMER)
+# What can be set along with a link. These are settings of the switch, not of the
+# link, so all its senders and channels share them. With the lowest and highest value.
+SWITCH_SETTINGS = {
+    key: DEVICE_SETTINGS[key][1:]
+    for key in (KEY_ILLUMINATION_THRESHOLD, KEY_TIMER, KEY_SWITCH_OFF_WARNING)
 }
+OPERATION_MODES = ("timer", "toggle")
+# The profiles of the switches that have them.
+SWITCH_EEPS = ("D2-01-01", "D2-01-11")
+OWN_ROCKERS = (KEY_FUNCTION_ROCKER_A, KEY_FUNCTION_ROCKER_B)
+INACTIVE, BOTH_CHANNELS = "inactive", "channelsAll"
 ADDRESS_RE = re.compile(r"[0-9A-F]{8}", re.IGNORECASE)
 # States of a device in the link plan that can be a sender.
 SENDER_STATES = ("known", "unknown", "named", "waiting", "deleted")
@@ -103,6 +113,51 @@ def _plan(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
         if plan["entry_id"] == entry_id and plan["loaded"]:
             return plan
     raise JobError(tr("The gateway is not connected."))
+
+
+def _home_rocker(channel: int, several: bool) -> str:
+    """Return the rocker that belongs to a channel; a single switch has only B."""
+    return OWN_ROCKERS[0] if several and channel == 0 else OWN_ROCKERS[1]
+
+
+def own_rocker(
+    values: Mapping[str, Any], channel: int | None, several: bool
+) -> str | None:
+    """Return whether its own rocker switches a channel: on, off or not known."""
+    number = channel or 0
+    if any(
+        values.get(k) in (f"channel{number + 1}", BOTH_CHANNELS) for k in OWN_ROCKERS
+    ):
+        return "on"
+    return "off" if values.get(_home_rocker(number, several)) == INACTIVE else None
+
+
+def rocker_settings(
+    values: Mapping[str, Any],
+    uncouple: Iterable[int | None],
+    couple: Iterable[int | None],
+    several: bool,
+) -> dict[str, str]:
+    """Return what to write so that the own rockers let go of channels or take them.
+
+    A rocker that does so already is left as it is.
+    """
+    after = {key: values.get(key) for key in OWN_ROCKERS}
+    for channel in (number or 0 for number in uncouple):
+        name, other = f"channel{channel + 1}", f"channel{2 - channel}"
+        for key, value in after.items():
+            if value == name:
+                after[key] = INACTIVE
+            elif value == BOTH_CHANNELS:
+                after[key] = other if several else INACTIVE
+    for channel in (number or 0 for number in couple):
+        if own_rocker(after, channel, several) == "off":
+            after[_home_rocker(channel, several)] = f"channel{channel + 1}"
+    return {
+        key: value
+        for key, value in after.items()
+        if isinstance(value, str) and value != values.get(key)
+    }
 
 
 def _own_eeps(device: EnOceanDevice) -> list[str]:
@@ -144,6 +199,13 @@ def async_choice(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]
             continue
         accepted = ACCEPTED.get((device.primary_eep or "").upper())
         several = device.channel_count > 1
+        # Dimmers have other settings, and blinds are left alone.
+        switch = (device.primary_eep or "").upper() in SWITCH_EEPS
+        readings = {
+            key: value
+            for key in (*SWITCH_SETTINGS, KEY_OPERATION_MODE, *OWN_ROCKERS)
+            if switch and (value := device.setting_reading(key)) is not None
+        }
         outputs.extend(
             {
                 **shown,
@@ -155,11 +217,15 @@ def async_choice(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]
                 "eeps": sorted(accepted) if accepted is not None else None,
                 # Never chosen together with all others, a siren for example.
                 "excluded": f"{device.device_id}_{channel}" in excluded,
+                "switch": switch,
                 "settings": {
                     key: value
-                    for key in MOTION_SETTINGS
-                    if (value := device.setting_reading(key)) is not None
+                    for key, value in readings.items()
+                    if key not in OWN_ROCKERS
                 },
+                "own_rocker": own_rocker(readings, channel, several)
+                if switch
+                else None,
             }
             for channel in range(device.channel_count)
         )
