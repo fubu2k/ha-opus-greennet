@@ -31,19 +31,20 @@ from .texts import tr
 # What actuators listen to, as three types of them name it with firmware 1.21.30.
 # Only for the choice on the page: each actuator is asked again before writing.
 WALL_SWITCHES = ("F6-02-01", "F6-03-01")
-# F6-05-02 is a smoke detector.
+# F6-05-02 is a smoke detector, F6-05-00 a wind sensor.
 _WITH_SMOKE = (*WALL_SWITCHES, "F6-05-02")
-_CONTACTS = ("F6-05-00", "D5-00-01", "F6-10-00")
 _MOTION = (
     *("A5-07-01", "A5-07-02", "A5-07-03"),
     *("A5-08-01", "A5-08-02", "A5-08-03"),
 )
-LINKABLE = frozenset({*_WITH_SMOKE, *_CONTACTS, *_MOTION})
+# Blinds also accept contacts and window handles (D5-00-01, F6-10-00). They are left
+# out, as nothing says what a blind does then; such a link can only be taken away.
+LINKABLE = frozenset({*_WITH_SMOKE, "F6-05-00", *_MOTION})
 ACCEPTED = {
     "D2-01-01": frozenset({*_WITH_SMOKE, *_MOTION}),
     "D2-01-11": frozenset({*_WITH_SMOKE, *_MOTION}),
     "D2-01-03": frozenset(_WITH_SMOKE),
-    "D2-05-02": frozenset({*_WITH_SMOKE, *_CONTACTS}),
+    "D2-05-02": frozenset({*_WITH_SMOKE, "F6-05-00"}),
 }
 ROCKERS = ("A0AI", "B0BI", "C0CI", "D0DI", "all")
 # Only a switch with four rockers has these.

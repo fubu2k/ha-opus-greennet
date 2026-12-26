@@ -680,8 +680,10 @@ the gateway.
    with it now. A motion detector has no rocker; it can switch the devices on at motion and
    decide whether it is dark enough for that. Dimmers accept no motion detector. A smoke or
    heat detector or a wind sensor can switch on or off or move the blinds up or down; the
-   gateway accepts this, but it has not been tried with a real detector. Blinds also accept
-   contacts and window handles, without a function to choose and without a documented effect.
+   gateway accepts this, but it has not been tried with a real detector. The page says what
+   happens and when, and only offers what the gateway can write. Blinds also accept contacts
+   and window handles, but nothing says what they do then: these are not offered, and a link
+   of this kind that exists can only be removed.
 3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
    link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
    for example a siren.
