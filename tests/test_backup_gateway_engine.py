@@ -587,7 +587,7 @@ def test_saved_values_are_shown_for_setting_them_by_hand() -> None:
     }
     assert saved_values(saved_devices(backup)[ACTUATOR]) == {
         "settings": ["LED-Farbe: Grün", "unknownKey: 3 s", "Repeater: off"],
-        "inbound": ["FEF00001 (F6-02-01, Kanal 1, Wippe A0AI, centralOn = false)"],
+        "inbound": ["FEF00001 (F6-02-01, Kanal 1, Wippe A0AI)"],
         "outbound": ["…DD04"],
     }
 

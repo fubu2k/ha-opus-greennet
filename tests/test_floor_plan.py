@@ -1,0 +1,403 @@
+"""Floor plans: kept in Home Assistant, only for administrators."""
+
+from __future__ import annotations
+
+import base64
+import re
+import stat
+from pathlib import Path
+from typing import Any
+
+import pytest
+from homeassistant.auth.models import User
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
+
+from custom_components.opus_greennet import async_remove_config_entry_device
+from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.floor_plan import (
+    COMMAND,
+    PANEL_FILE,
+    async_setup_floor_plan,
+    store,
+)
+from tests.fake_gateway import EURID, FakeGateway, device_object
+from tests.ha_helpers import setup_bridge
+from tests.test_system_check import admin, page  # noqa: F401
+
+DEVICE = "0581AB01"
+OTHER = "0581AB02"
+JPEG = base64.b64encode(store.JPEG_START + b"picture").decode()
+PICTURE = {"data": JPEG, "width": 800, "height": 600}
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, gateway: FakeGateway, admin: User) -> Any:  # noqa: F811
+    gateway.devices = [
+        device_object(DEVICE, "D2-01-01", friendly_id="Dose", dbm=-60),
+        device_object(OTHER, "D2-01-01", friendly_id="Licht", dbm=-84),
+    ]
+    return await setup_bridge(hass, gateway)
+
+
+@pytest.fixture
+async def ask(entry: Any, page: Any) -> Any:  # noqa: F811
+    """Send a command about the gateway as an administrator."""
+    async with page() as call:
+
+        async def send(command: str, /, **fields: Any) -> Any:
+            if command != "get":
+                fields = {"entry_id": entry.entry_id, **fields}
+            answer = await call(type=f"{COMMAND}/{command}", **fields)
+            return answer["result"] if answer["success"] else answer["error"]["code"]
+
+        yield send
+
+
+def _files(hass: HomeAssistant) -> list[Path]:
+    return sorted(Path(hass.config.path(".storage")).glob("*floor_plan*"))
+
+
+async def _floors(ask: Any) -> Any:
+    return (await ask("get"))["gateways"][0]["floors"]
+
+
+async def test_a_floor_with_a_picture_and_devices(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    entry: Any,
+    ask: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gateway.requests.clear()
+    assert await _floors(ask) == []
+    saved = await ask("save_floor", name="  Ground\n floor ")
+    assert saved["name"] == "Ground floor"
+    floor = saved["floor_id"]
+    image = (await ask("set_image", floor_id=floor, image=PICTURE))["image"]
+    assert (image["width"], image["height"]) == (800, 600)
+    await ask("place", floor_id=floor, device_id=DEVICE.lower(), at=[0.123456, 1])
+    await ask("place", floor_id=floor, device_id="gateway", at=[0, 0])
+
+    # It is still there after a restart.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert await _floors(ask) == [
+        {
+            "id": floor,
+            "name": "Ground floor",
+            "image": image,
+            "ratio": 1.3333,
+            "image_hidden": False,
+            "rooms": [],
+            "places": {DEVICE: [0.1235, 1.0], "gateway": [0.0, 0.0]},
+        }
+    ]
+    assert await ask("image", image_id=image["id"]) == {"data": JPEG}
+
+    # Only the owner of the files can read them, and no name tells the gateway.
+    files = _files(hass)
+    assert len(files) == 2
+    assert all(stat.S_IMODE(file.stat().st_mode) == 0o600 for file in files)
+    assert not any(EURID.lower() in file.name.lower() for file in files)
+    assert JPEG not in caplog.text
+    # Nothing was written to the gateway.
+    assert {method for method, _, _ in gateway.requests} == {"GET"}
+
+    # A new picture replaces the old one, the places stay.
+    newer = (await ask("set_image", floor_id=floor, image=PICTURE))["image"]
+    assert newer["id"] != image["id"]
+    assert await ask("image", image_id=image["id"]) == "not_found"
+    assert (await _floors(ask))[0]["places"]
+    assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+    assert len(_files(hass)) == 1
+    assert (await _floors(ask))[0]["image"] is None
+
+    assert (await ask("save_floor", floor_id=floor, name="Cellar"))["floor_id"] == floor
+    assert (await _floors(ask))[0]["name"] == "Cellar"
+
+
+async def test_rooms_are_drawn(ask: Any) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    rooms = [
+        {"name": " Living  room", "box": [0, 0.1, 0.5, 0.60004]},
+        # The second part of an L has the same name.
+        {"name": "Living room", "box": [0.5, 0.1, 1, 0.3]},
+        {"name": "", "box": [0, 0.6, 0.5, 1]},
+    ]
+    fields = {"floor_id": floor, "image_hidden": True}
+    await ask("set_rooms", rooms=rooms, **fields)
+    [saved] = await _floors(ask)
+    assert saved["image_hidden"] is True
+    assert saved["rooms"] == [
+        {"name": "Living room", "box": [0.0, 0.1, 0.5, 0.6]},
+        {"name": "Living room", "box": [0.5, 0.1, 1.0, 0.3]},
+        {"name": "", "box": [0.0, 0.6, 0.5, 1.0]},
+    ]
+    good = rooms[0]
+    for bad in (
+        "x",
+        ["x"],
+        [{"name": "A"}],
+        [{**good, "name": "x" * 61}],
+        [{**good, "box": [0.5, 0, 0.5, 1]}],
+        [{**good, "box": [0, 1, 1, 0]}],
+        [{**good, "box": [0, 0, 1]}],
+        [good] * (store.MAX_ROOMS + 1),
+    ):
+        assert await ask("set_rooms", rooms=bad, **fields) == "bad_room"
+    assert await _floors(ask) == [saved]
+    # Over a new picture everybody has to see whether the rooms still fit.
+    await ask("set_image", floor_id=floor, image=PICTURE)
+    [newer] = await _floors(ask)
+    assert (newer["image_hidden"], newer["rooms"]) == (False, saved["rooms"])
+    # Without the picture the rooms keep their shape.
+    await ask("set_image", floor_id=floor, image={**PICTURE, "width": 300})
+    await ask("set_image", floor_id=floor, image=None)
+    assert (await _floors(ask))[0]["ratio"] == 0.5
+
+
+async def test_a_device_is_in_one_place_only(ask: Any) -> None:
+    first = (await ask("save_floor", name="A"))["floor_id"]
+    second = (await ask("save_floor", name="B"))["floor_id"]
+    await ask("place", floor_id=first, device_id=DEVICE, at=[0.1, 0.1])
+    await ask("place", floor_id=first, device_id=OTHER, at=[0.2, 0.2])
+    await ask("place", floor_id=second, device_id=DEVICE, at=[0.3, 0.3])
+    assert [floor["places"] for floor in await _floors(ask)] == [
+        {OTHER: [0.2, 0.2]},
+        {DEVICE: [0.3, 0.3]},
+    ]
+    # Taking it off a floor it has left does not take it off the other one.
+    await ask("place", floor_id=first, device_id=DEVICE, at=None)
+    assert (await _floors(ask))[1]["places"] == {DEVICE: [0.3, 0.3]}
+    await ask("place", floor_id=second, device_id=DEVICE, at=None)
+    assert (await _floors(ask))[1]["places"] == {}
+
+
+async def test_what_is_refused(ask: Any) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    for name in ("", " \n ", "x" * 61):
+        assert await ask("save_floor", name=name) == "bad_name"
+    for at in ([0.5], [0.5, 1.1], [-0.1, 0], [True, 0], "0,0", {"x": 1}):
+        assert (
+            await ask("place", floor_id=floor, device_id=DEVICE, at=at) == "bad_place"
+        )
+    # The ID of a gateway is its first password.
+    for device in ("0581AB99", EURID, "nonsense"):
+        assert (
+            await ask("place", floor_id=floor, device_id=device, at=[0, 0])
+            == "not_found"
+        )
+    png = base64.b64encode(b"\x89PNG").decode()
+    for image in (
+        "x",
+        {},
+        {**PICTURE, "data": 1},
+        {**PICTURE, "data": "%%%"},
+        {**PICTURE, "data": png},
+        {**PICTURE, "width": 0},
+        {**PICTURE, "height": "600"},
+    ):
+        assert await ask("set_image", floor_id=floor, image=image) == "no_image"
+    large = {**PICTURE, "data": "/9j/" + "A" * (store.MAX_IMAGE_BYTES * 4 // 3 + 4)}
+    assert await ask("set_image", floor_id=floor, image=large) == "too_large"
+    for image_id in ("../../auth", "0" * 16):
+        assert await ask("image", image_id=image_id) == "not_found"
+    unknown = "0" * 16
+    assert await ask("save_floor", floor_id=unknown, name="B") == "not_found"
+    assert await ask("remove_floor", floor_id=unknown) == "not_found"
+    assert await ask("set_image", floor_id=unknown, image=PICTURE) == "not_found"
+    assert await ask("remove_floor", entry_id="x", floor_id=floor) == "not_found"
+    for _ in range(store.MAX_FLOORS - 1):
+        await ask("save_floor", name="More")
+    assert await ask("save_floor", name="Too many") == "too_many"
+
+
+async def test_only_administrators(
+    hass: HomeAssistant,
+    entry: Any,
+    page: Any,  # noqa: F811
+) -> None:
+    user = await hass.auth.async_create_user("User", group_ids=["system-users"])
+    fields = {"entry_id": entry.entry_id, "floor_id": "x"}
+    async with page(user) as call:
+        for name, more in (
+            ("get", {}),
+            ("image", {"entry_id": entry.entry_id, "image_id": "x"}),
+            ("save_floor", {"entry_id": entry.entry_id, "name": "x"}),
+            ("remove_floor", fields),
+            ("set_image", {**fields, "image": None}),
+            ("set_rooms", {**fields, "rooms": [], "image_hidden": False}),
+            ("place", {**fields, "device_id": "gateway", "at": None}),
+        ):
+            answer = await call(type=f"{COMMAND}/{name}", **more)
+            assert answer["error"]["code"] == "unauthorized", name
+
+
+async def test_everything_goes_with_the_floor_and_the_gateway(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    first = (await ask("save_floor", name="A"))["floor_id"]
+    second = (await ask("save_floor", name="B"))["floor_id"]
+    for floor in (first, second):
+        await ask("set_image", floor_id=floor, image=PICTURE)
+    assert len(_files(hass)) == 3
+    await ask("remove_floor", floor_id=first)
+    assert [floor["id"] for floor in await _floors(ask)] == [second]
+    assert len(_files(hass)) == 2
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert _files(hass) == []
+    # A change that comes too late leaves no file behind.
+    with pytest.raises(store.FloorPlanError, match="not_found"):
+        await store.async_save_floor(hass, entry.entry_id, None, "late")
+    assert _files(hass) == []
+
+
+async def test_a_removed_device_leaves_the_plan(
+    hass: HomeAssistant, entry: Any, ask: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    for device in (DEVICE, OTHER):
+        await ask("place", floor_id=floor, device_id=device, at=[0.5, 0.5])
+    registered = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, f"{EURID}_{DEVICE}"), entry.entry_id
+    )
+    assert registered is not None
+    assert await async_remove_config_entry_device(hass, entry, registered)
+    assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}
+    await store.async_forget_device(hass, entry.entry_id, DEVICE)
+
+    async def fail(self: Any) -> None:
+        raise HomeAssistantError
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Store, "async_load", fail)
+        await store.async_forget_device(hass, entry.entry_id, OTHER)
+    assert "could not be changed: unreadable" in caplog.text
+
+
+async def test_places_wait_for_the_gateway(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    """Without the gateway the plan is there, but no device can be placed."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    await hass.config_entries.async_unload(entry.entry_id)
+    answer = await ask("get")
+    assert answer["gateways"][0]["repeaters"] == []
+    assert answer["gateways"][0]["floors"][0]["id"] == floor
+    assert (
+        await ask("place", floor_id=floor, device_id=DEVICE, at=[0, 0]) == "not_found"
+    )
+
+
+async def test_the_devices_that_repeat_are_named(entry: Any, ask: Any) -> None:
+    devices = entry.runtime_data.coordinator.devices
+    assert (await ask("get"))["gateways"][0]["repeaters"] == []
+    devices[DEVICE].get_or_create_channel(0).repeater = "level_1"
+    devices[OTHER].get_or_create_channel(0).repeater = "off"
+    assert (await ask("get"))["gateways"][0]["repeaters"] == [DEVICE]
+
+
+async def test_a_file_that_cannot_be_read_or_written(
+    hass: HomeAssistant,
+    entry: Any,
+    ask: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    image = (await ask("set_image", floor_id=floor, image=PICTURE))["image"]
+    files = _files(hass)
+
+    async def fail(self: Any, *_args: Any) -> None:
+        raise OSError
+
+    async def nothing(self: Any, *_args: Any) -> None:
+        return None
+
+    with monkeypatch.context() as patch:
+        # A file of a newer version must stay as it is.
+        patch.setattr(Store, "async_load", fail)
+        assert await _floors(ask) is None
+        assert await ask("save_floor", name="B") == "unreadable"
+        assert await ask("image", image_id=image["id"]) == "not_found"
+    for broken in (fail, nothing):
+        with monkeypatch.context() as patch:
+            patch.setattr(Store, "async_save", broken)
+            assert await ask("save_floor", name="B") == "save_failed"
+            answer = await ask("set_image", floor_id=floor, image=PICTURE)
+            assert answer == "save_failed"
+    assert _files(hass) == files
+    assert (await _floors(ask))[0]["image"] == image
+    with monkeypatch.context() as patch:
+        patch.setattr(Store, "async_remove", fail)
+        assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+    assert "could not be deleted: OSError" in caplog.text
+
+
+async def test_removing_a_gateway_with_an_unreadable_file(
+    hass: HomeAssistant, entry: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await store.async_save_floor(hass, entry.entry_id, None, "A")
+
+    async def fail(self: Any) -> None:
+        raise NotImplementedError
+
+    monkeypatch.setattr(Store, "async_load", fail)
+    await store.async_remove_plans(hass, entry.entry_id)
+    assert _files(hass) == []
+
+
+def test_a_file_can_hold_anything() -> None:
+    good = {
+        "id": "0" * 16,
+        "name": "A",
+        "image": None,
+        "ratio": 0.7,
+        "image_hidden": False,
+        "rooms": [],
+        "places": {DEVICE: [0.5, 1]},
+    }
+    odd = [
+        good,
+        7,
+        {**good, "id": "../x"},
+        {**good, "name": None},
+        {**good, "places": [1], "image": {"id": "x", "width": 1, "height": 1}},
+        {**good, "places": {"x": [0, 0], OTHER: [0, float("nan")], 7: [0, 0]}},
+        {**good, "rooms": [{"name": 1}], "image_hidden": 1},
+        {**good, "ratio": "1"},
+        {**good, "ratio": 100},
+    ]
+    empty = {**good, "places": {}}
+    assert store.valid_floors({"floors": odd}) == [
+        good,
+        empty,
+        empty,
+        good,
+        {**good, "ratio": store.SHEET_RATIO},
+        {**good, "ratio": store.SHEET_RATIO},
+    ]
+    for value in (None, [], {"floors": {}}):
+        assert store.valid_floors(value) == []
+
+
+async def test_no_commands_without_the_frontend(hass: HomeAssistant) -> None:
+    await async_setup_floor_plan(hass)
+    assert not hass.data.get("websocket_api")
+
+
+def test_the_page_and_the_storage_agree() -> None:
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    for name, value in (
+        ("IMAGE_BYTES", store.MAX_IMAGE_BYTES),
+        ("NAME_LENGTH", store.MAX_NAME_LENGTH),
+        ("MOST_ROOMS", store.MAX_ROOMS),
+    ):
+        found = re.search(rf"const {name} = (\d+);", script)
+        assert found and int(found[1]) == value
+    sides = re.search(r"const IMAGE_SIDES = \[([\d, ]+)\];", script)
+    assert sides and all(int(side) in store.IMAGE_SIDES for side in sides[1].split(","))
+    # What the gateway cannot tell is said on the page.
+    assert "does not say which repeater" in script

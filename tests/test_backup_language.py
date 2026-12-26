@@ -50,7 +50,7 @@ FOLDER = (
     Path(__file__).resolve().parents[1]
     / "custom_components/opus_greennet/config_backup"
 )
-PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP = (
+PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP, LINKS = (
     (FOLDER / "frontend" / name).read_text(encoding="utf-8")
     for name in (
         "opus-backup-panel.js",
@@ -59,6 +59,7 @@ PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP = (
         "opus-settings-copy.js",
         "opus-project-file.js",
         "opus-device-setup.js",
+        "opus-link-edit.js",
     )
 )
 GERMAN_LETTERS = re.compile("[äöüßÄÖÜ„]")
@@ -133,8 +134,8 @@ def test_every_message_has_both_languages() -> None:
 
 @pytest.mark.parametrize(
     "script",
-    [PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP],
-    ids=["page", "history", "replace", "copy", "project", "setup"],
+    [PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP, LINKS],
+    ids=["page", "history", "replace", "copy", "project", "setup", "links"],
 )
 def test_every_text_of_the_page_has_both_languages(script: str) -> None:
     """The table fits the code of the page."""
@@ -143,7 +144,7 @@ def test_every_text_of_the_page_has_both_languages(script: str) -> None:
     used = set(re.findall(r'\bt\("([^"]+)"', code))
     literals = set(re.findall(r'"([^"\n]*)"', code))
     # The page merges the tables: a view only needs what the page does not have.
-    loaded = {COPY: (PANEL,), SETUP: (PANEL, COPY)}.get(script, ())
+    loaded = {COPY: (PANEL,), LINKS: (PANEL,), SETUP: (PANEL, COPY)}.get(script, ())
     shared = {text for other in loaded for text in _panel_parts(other)[0]}
     assert used <= set(table) | shared
     assert set(table) <= literals and not set(table) & shared

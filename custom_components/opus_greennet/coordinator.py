@@ -816,6 +816,11 @@ class OpusGreenNetCoordinator:
         self.last_changes = ChangeTracker()
         self.reception_days = ReceptionDays()
         self.usage = UsageCounter()
+        # What devices reported whose type only their profile tells, until the
+        # profiles are read during setup.
+        self._uncounted: (
+            list[tuple[str, Sequence[WireFunction], bool, bool]] | None
+        ) = []
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
@@ -1064,6 +1069,9 @@ class OpusGreenNetCoordinator:
         """Note that no telegrams arrive until the stream is open again."""
         self._stream_connected = False
         self.usage.interrupted()
+        if self._uncounted is not None:
+            # The next device list tells the state anew.
+            self._uncounted.clear()
 
     def stream_diagnostics(self) -> dict[str, object]:
         """Return cached stream facts for diagnostics.
@@ -1426,6 +1434,9 @@ class OpusGreenNetCoordinator:
             self.profiles[signature] = profile
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
+        uncounted, self._uncounted = self._uncounted or [], None
+        for device_id, functions, telegram, listed in uncounted:
+            self._count_usage(device_id, functions, telegram=telegram, listed=listed)
 
     async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
         """Read the names of the products the gateway knows (no radio telegram).
@@ -2158,8 +2169,8 @@ class OpusGreenNetCoordinator:
                 self.last_changes.reported(
                     device_id, functions, received_at, dt_util.utcnow()
                 )
-                self._count_usage(device_id, functions)
         if not is_outbound:
+            self._count_usage(device_id, functions)
             self._record_confirmed_feedback(device_id, functions)
         applied = functions
         if is_outbound:
@@ -2228,13 +2239,18 @@ class OpusGreenNetCoordinator:
     ) -> None:
         """Count what an actuator reports towards its usage."""
         device = self.devices.get(device_id)
-        if device is not None and device.entity_type in LINKABLE_ENTITY_TYPES:
+        if device is None:
+            return
+        if device.entity_type is None and self._uncounted is not None:
+            self._uncounted.append((device_id, functions, telegram, listed))
+        if device.entity_type in LINKABLE_ENTITY_TYPES:
             self.usage.reported(
                 device_id,
                 functions,
                 dt_util.utcnow(),
                 telegram=telegram,
                 listed=listed,
+                travel_time=device.travel_time,
             )
 
     def _note_foreign_command(
@@ -2944,6 +2960,7 @@ class OpusGreenNetCoordinator:
         """
         http_status: int | None = None
         gateway_status: int | None = None
+        gateway_code: int | None = None
         message: str | None = None
         if error is None:
             outcome = "ok"
@@ -2965,6 +2982,7 @@ class OpusGreenNetCoordinator:
             outcome = "rejected"
             http_status = error.http_status
             gateway_status = error.gateway_status
+            gateway_code = error.gateway_code
             message = self.mask_gateway_identifiers(error.reason)[:JOURNAL_TEXT_LENGTH]
         else:
             outcome = "error"
@@ -2982,6 +3000,7 @@ class OpusGreenNetCoordinator:
             outcome=outcome,
             http_status=http_status,
             gateway_status=gateway_status,
+            gateway_code=gateway_code,
             message=message,
             duration_ms=duration_ms,
             waited_ms=waited_ms,
@@ -4326,7 +4345,7 @@ class OpusGreenNetCoordinator:
         Each list in ``tables`` has to be complete and unmasked: the gateway
         replaces the lists it gets and keeps one that is left out. An empty list
         is refused: some actuators may answer wrongly after it. Only used by the
-        gateway restore of the backup page.
+        backup page, for a restore and for links chosen there.
         """
         self._require_write_access(device_id)
         if not all(tables.values()):
@@ -4360,11 +4379,32 @@ class OpusGreenNetCoordinator:
             priority=PRIORITY_QUERY,
             kind="link_tables_read",
         )
+        # Read from the device itself, so newer than the list of the gateway. An
+        # answer without the inbound links says nothing about them.
+        device = self.get_device(device_id)
+        block = as_object(document.get("linkTables")) or {}
+        if device is not None and isinstance(block.get("inbound"), list):
+            device.link_tables = protocol.link_tables(document)
+            self._dispatch_state(device)
         if not mask:
             return document
         masked = protocol.mask_gateway_id(document, self.eag_id)
         # mask_gateway_id keeps the type of a JSON object.
         return masked if isinstance(masked, dict) else document
+
+    async def async_get_link_rules(self, device_id: str) -> JsonObject:
+        """Read which links a device accepts (``GET .../linkTablesMetadata``).
+
+        Documented from firmware 2.1.002 on; 1.21.30 answered it as well for a
+        switch, a dimmer and a blind. Older firmware refuses the request.
+        """
+        path = OpusGatewayClient.device_path(device_id, "linkTablesMetadata")
+        return await self._async_radio_request(
+            device_id,
+            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
+            priority=PRIORITY_QUERY,
+            kind="link_rules_read",
+        )
 
     async def async_get_device_link_table_capacity(self, device_id: str) -> JsonObject:
         """Read how many entries the link tables of a device hold (read only).

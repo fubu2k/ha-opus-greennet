@@ -449,6 +449,10 @@ def _linked_devices(value: object) -> tuple[LinkedDevice, ...]:
             text = _text_value(parameter.get("value"))
             if isinstance(key, str) and key and text is not None:
                 parameters.append((key, text))
+        # Some entries name the channel next to the device instead.
+        channel = _text_value(entry.get("channel"))
+        if channel is not None and "channel" not in dict(parameters):
+            parameters.append(("channel", channel))
         linked.append(
             LinkedDevice(
                 device_id=device_id,

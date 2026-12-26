@@ -10,7 +10,8 @@ Link tables are merged, never replaced: what the device holds now stays exactly
 as it is, saved links are added. The gateway replaces each list that is sent, so
 a list always has to be complete (measured with firmware 1.21.30). Only an undo
 takes links away, namely those that a restore has added, and a replacement: links
-to the old device then lead to the new one.
+to the old device then lead to the new one. So do links that were chosen on the
+page, see ``LinkEdit``.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from typing import Any
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from ..api import OpusApiError, OpusGatewayClient
-from ..const import SETTING_CONSTRAINTS
+from ..const import KEY_CHANNEL, SETTING_CONSTRAINTS
 from ..coordinator import OpusGreenNetCoordinator
 from .errors import async_error_text, async_only_device_failed
 from .gateway_engine import (
@@ -39,9 +40,11 @@ from .saved_device import (
     READ_ONLY_PARAMETERS,
     SIDES,
     Link,
+    LinkEdit,
     SavedDevice,
     Undo,
     describe_link,
+    is_unused,
     link_name,
     link_parameters,
     name_text,
@@ -65,6 +68,10 @@ LINK_FIELDS = frozenset({"deviceId", "eep", "channel", "parameters"})
 LINK_NOTES = frozenset({"friendlyId"})
 LINK_PARAMETER_FIELDS = frozenset({"key", "value"})
 LINK_PARAMETER_NOTES = frozenset({"description", "meaning", "unit"})
+# Profiles of wall switches: only their links have a rocker.
+ROCKER_EEPS = ("F6-02-", "F6-03-")
+# Only one link of an actuator can have this function.
+ONLY_ONCE = "illuminationThreshold"
 
 
 @dataclass
@@ -86,6 +93,8 @@ class DevicePlan:
     changes: dict[str, str] = field(default_factory=dict)
     manual: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    # What to know before writing.
+    notes: list[str] = field(default_factory=list)
     # "settings" or "links" that could not be read, with the reason. Nothing of
     # them is known, so nothing of them is written or claimed.
     open: dict[str, str] = field(default_factory=dict)
@@ -155,6 +164,7 @@ class DevicePlan:
             "changes": list(self.changes.values()),
             "manual": list(self.manual.values()),
             "errors": self.errors,
+            "notes": self.notes,
             "open": list(self.open.values()),
         }
 
@@ -187,21 +197,50 @@ def _link_identity(link: Any) -> tuple[Any, ...] | None:
     """Tell links apart: a wall switch may be linked once per rocker."""
     if not isinstance(link, dict) or not isinstance(link.get("deviceId"), str):
         return None
-    channel, rocker = link.get("channel"), link_parameters(link).get("rocker")
+    parameters = link_parameters(link)
+    # The gateway names the channel among the parameters. One button can be linked
+    # to both channels of an actuator.
+    channel = link.get("channel", parameters.get(KEY_CHANNEL))
+    eep = str(link.get("eep")).casefold()
+    rocker = parameters.get("rocker")
+    if not eep.upper().startswith(ROCKER_EEPS):
+        rocker = None
     # Written in another way it is still the same link, not a second one.
     return (
         link["deviceId"].casefold(),
-        str(link.get("eep")).casefold(),
+        eep,
         "0" if channel is None else str(channel).casefold(),
         rocker.casefold() if isinstance(rocker, str) else rocker,
     )
+
+
+def _functions(link: Link) -> list[tuple[str, str]]:
+    """Return what a link does, without what is part of its identity.
+
+    A function that is off can be missing: the gateway stores it as off then.
+    """
+    return sorted(
+        (key, str(value).casefold())
+        for key, value in link_parameters(link).items()
+        if key not in ("rocker", KEY_CHANNEL) and not is_unused(value)
+    )
+
+
+def _slot(link: Any) -> tuple[Any, ...] | None:
+    """Return button and channel of a link: whatever else it holds, only one counts.
+
+    One wall switch can be linked with either of two profiles.
+    """
+    if (identity := _link_identity(link)) is None:
+        return None
+    return identity[0], *identity[2:]
 
 
 def link_key(link: Any) -> str:
     """Name a link with all its values, for comparing whole tables."""
     if (identity := _link_identity(link)) is None:
         return repr(link)
-    return f"{identity} {sorted(link_parameters(link).items(), key=str)}"
+    return f"{identity} {_functions(link)}"
 
 
 def _clean_link(link: Link) -> Link | None:
@@ -250,7 +289,7 @@ def merge_links(
     for link in saved:
         key = link_key(link)
         same = [m for m in merged if _link_identity(m) == _link_identity(link)]
-        if any(link_parameters(m) == link_parameters(link) for m in same):
+        if any(_functions(m) == _functions(link) for m in same):
             continue
         if (clean := _clean_link(link)) is None:
             manual[key] = tr(
@@ -308,6 +347,45 @@ def remove_links(
                 describe_link=name,
             )
     return left, changes, manual
+
+
+def edited_links(
+    current: Iterable[Any], edit: LinkEdit
+) -> tuple[list[Link], list[Link]]:
+    """Return the links to take away and those to add, by what the device has now.
+
+    Both are empty once the device has what is wanted.
+    """
+    current = list(current)
+    gone = {_slot(link) for link in edit.remove}
+    remove = [link for link in current if _slot(link) in gone]
+    add = []
+    for link in edit.add:
+        same = [m for m in current if _slot(m) == _slot(link)]
+        if len(same) == 1 and _functions(same[0]) == _functions(link):
+            continue
+        if same:
+            # Known to work with this device and this button.
+            link = {**link, "eep": same[0]["eep"]}
+        remove += same
+        add.append(link)
+    return remove, add
+
+
+def _refused(links: list[Any], edit: LinkEdit) -> str | None:
+    """Say why the actuator cannot hold these links, None if it can."""
+    if edit.size is not None and len(links) > edit.size:
+        return tr(
+            "All {number} places for buttons and sensors are taken. Remove a link "
+            "first.",
+            number=edit.size,
+        )
+    if sum(ONLY_ONCE in dict(_functions(m)) for m in links if _link_identity(m)) > 1:
+        return tr(
+            "Another sensor is already responsible for the brightness threshold. "
+            "Only one can be."
+        )
+    return None
 
 
 def _last_links(
@@ -373,7 +451,7 @@ def swap_links(
             continue
         moved = {**clean, "deviceId": new}
         same = [m for m in current if _link_identity(m) == _link_identity(moved)]
-        if any(link_parameters(m) != link_parameters(moved) for m in same):
+        if any(_functions(m) != _functions(moved) for m in same):
             left.append(link)
             manual[link_key(link)] = tr(
                 "{describe_link} is already linked with other values, "
@@ -745,7 +823,7 @@ async def _plan_links(
 ) -> None:
     remove = saved.undo.remove if saved.undo else {}
     before = saved.undo.links if saved.undo else {}
-    wanted = (*saved.links.values(), *remove.values(), saved.swap)
+    wanted = (*saved.links.values(), *remove.values(), saved.swap, saved.edit)
     if not any(wanted):
         return
     try:
@@ -763,6 +841,10 @@ async def _plan_links(
     plan.links = read
     plan.read["linkTables"] = {"linkTables": read}
     current = {side: read.get(side, []) for side in SIDES}
+    add = saved.links
+    if saved.edit is not None:
+        gone, new = edited_links(current["inbound"], saved.edit)
+        remove, add = {"inbound": gone}, {**saved.links, "inbound": new}
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
@@ -781,9 +863,26 @@ async def _plan_links(
                 plan.labels,
                 side,
             )
-        links, added, unclear = merge_links(left, saved.links[side], plan.labels, side)
+        links, added, unclear = merge_links(left, add[side], plan.labels, side)
         changes |= added
         manual |= unclear
+        if (
+            saved.edit is not None
+            and changes
+            and (reason := _refused(links, saved.edit)) is not None
+        ):
+            plan.manual[f"{side} refused"] = reason
+            links, changes = current[side], {}
+        elif saved.edit is not None and changes and not current[side]:
+            # Said before writing: this cannot be taken back completely.
+            plan.notes.append(
+                tr(
+                    "This is the first link of this device. The page cannot take it "
+                    "back completely: it writes no empty list, because some devices "
+                    "may answer wrongly after that. Only the OPUS ConfigTool can "
+                    "remove the last link."
+                )
+            )
         if current[side] and not links:
             links, changes = current[side], {}
             manual |= _last_links(links, plan.labels, side)
@@ -797,7 +896,9 @@ async def _plan_links(
             plan.open["links"] = tr("Links cannot be read: {err}", err=text)
             _drop_links(plan)
             return
-        if links and (side in read or changes):
+        # Links chosen on the page only touch the list they are in.
+        needed = side in read and saved.edit is None
+        if links and (needed or changes):
             # A side the device did not name is only sent if a link is added. An
             # empty one is left out: the gateway keeps a list it does not get.
             tables[side] = links
