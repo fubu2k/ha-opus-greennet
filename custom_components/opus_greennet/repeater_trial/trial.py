@@ -552,7 +552,9 @@ class RepeaterTrial:
 
     async def _async_due(self, trial: Trial) -> None:
         # Whatever else has to wait: a trial that is over must not go on.
-        if trial["state"] == RUNNING and self._day(trial) >= len(trial["plan"]):
+        # The day is looked at once: asking takes a while, and it can end meanwhile.
+        day = self._day(trial)
+        if trial["state"] == RUNNING and day >= len(trial["plan"]):
             await self._async_end(trial, "finished")
         entry, coordinator = self._loaded(trial["entry_id"])
         if self._radio_is_needed(coordinator) or self._stream_leaves_out(
@@ -575,7 +577,7 @@ class RepeaterTrial:
         last = trial["asked_at"]
         # A little early is better than ten minutes late every time.
         due = last is None or dt_util.utcnow() - _time(last) >= ROUND - TICK / 2
-        look = due or trial["state"] == RESTORING or trial["day"] != self._day(trial)
+        look = due or trial["state"] == RESTORING or trial["day"] != day
         mode = await self._async_mode_of_somebody(trial, coordinator, device, look)
         if mode is not None:
             if trial["outcome"] != "finished":
@@ -587,7 +589,6 @@ class RepeaterTrial:
         if trial["state"] == RESTORING:
             await self._async_restore(trial, entry, coordinator)
             return
-        day = self._day(trial)
         if trial["day"] != day and not await self._async_set_for(
             trial, entry, coordinator, day
         ):
@@ -733,8 +734,9 @@ class RepeaterTrial:
         coordinator: OpusGreenNetCoordinator,
     ) -> None:
         """Set the repeater to what it was before the trial."""
-        if trial["problem"] or (
-            self._wanted(trial, trial["day"] or 0) != trial["original"]
+        if not self._is_untouched(trial) and (
+            trial["problem"]
+            or self._wanted(trial, trial["day"] or 0) != trial["original"]
         ):
             if not setting_writes_allowed(entry):
                 self._raise_issue(trial)
