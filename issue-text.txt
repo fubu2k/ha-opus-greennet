@@ -41,8 +41,8 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | B4 | Find an actuator | ✅ | – | – |
 | B5 | Gateway rooms as areas | ✅ | – | – |
 | C1 | Measure blind travel times | 🟡 | B1, C4 | – |
-| C2 | Copy settings to several actuators | 🟡 | A7, A12 | – |
-| C3 | Templates for settings | ⬜ | C2 | – |
+| C2 | Copy settings to several actuators | ✅ | A7, A12 | – |
+| C3 | Templates for settings | ✅ | C2 | – |
 | C4 | Assistant for new actuators | 🟡 | B1, C3 | – |
 | C5 | Compare with the ConfigTool project file | ✅ | A7 | – |
 | D1 | Direct or through a repeater? | ✅ | B1, B2 | – |
@@ -54,12 +54,12 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | D7 | Reception over the last days | ⬜ | B2, D1 | – |
 | E1 | A start page that begins with what you want to do | ✅ | B1, B2, B4, A12, C1, C2, C4 | – |
 | E2 | Tick off what is fine | ✅ | B1, E1 | – |
-| E3 | First steps, and everything saved with one button | ⬜ | E1, E2 | – |
+| E3 | First steps, and everything saved with one button | 🟡 | E1, E2 | – |
 | E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 
-**Tried for real:** ✅ yes (19) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (7)
+**Tried for real:** ✅ yes (21) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (5)
 
-**The newest ones:** E2, E3, E4 and D7 have been in my own Home Assistant since December 26. Ticking off (E2) already works there. The other three are installed, but still have to prove themselves in everyday use.
+**The newest ones:** E2, E3, E4 and D7 have been in my own Home Assistant since December 26. Ticking off (E2) and backing up everything with one button (E3) already work there. The reception over several days (D7) and the message on the phone (E4) are installed, but still have to prove themselves.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -146,7 +146,7 @@ The page tidies up after itself. It keeps the last ten automatic backups and one
 
 A backup on the same SD card that just died does not help anyone. Choose a network storage you already use in Home Assistant, and every encrypted backup is copied there and checked. If the storage is off, the copy is made up for later.
 
-*Tested:* my Home Assistant with a Synology NAS over SMB, all copies checked. The copy after a nightly backup arrived there by itself as well. Not yet tried there: bringing one back.
+*Tested:* my Home Assistant with a Synology NAS over SMB, all copies checked. The copy after a nightly backup arrived there by itself as well. I also deleted a backup in Home Assistant and brought it back from the NAS, undamaged.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/44-network-storage.png" alt="Copy on a network storage" width="640">
 
@@ -240,7 +240,7 @@ You already sorted your devices into rooms once, at the gateway. Home Assistant 
 
 Set up one socket the way you like it and give the other nine the same settings in one go. You see every change beforehand, and it can be undone.
 
-*Tested:* real gateway: the LED colour copied to one switch and undone. Several at once: simulated gateway.
+*Tested:* real gateway: the LED colour copied to two switches at once, confirmed and read again at the gateway, everything else unchanged. Undo was tried with one switch. Undoing several at once, other settings and a device that does not answer: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/20-copy-settings.png" alt="Check before copying" width="640">
 
@@ -248,7 +248,7 @@ Set up one socket the way you like it and give the other nine the same settings 
 
 Save your favourite settings under a name, such as "Socket standard". The next device you buy gets them with two clicks, even a year from now when you have forgotten all the values.
 
-*Tested:* simulated gateway.
+*Tested:* real gateway: a template made from one switch and applied to two others of the same type, only the LED colour, confirmed and read again at the gateway. Renaming a template or changing its values: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/21-templates.png" alt="A saved template" width="640">
 
@@ -360,7 +360,7 @@ A socket in the garage has weak reception, but it works and you know about it? P
 
 New here? Four small steps on the start page get you going: set a password, make the first backup, switch on the automatic one, sort the devices into rooms. When they are done, the list disappears. "Back up everything now" saves Home Assistant and every gateway in one go. If one part fails, the others are still saved and the page says what is missing. The emergency sheet can now be opened directly, too, and the start page no longer keeps you waiting when the gateway is slow.
 
-*Tested:* simulated gateway.
+*Tested:* "Back up everything now" ran in my own Home Assistant with the real gateway, and both backups were checked right after. The first steps, and what happens when one part fails: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/50-first-steps.png" alt="First steps" width="640">
 
