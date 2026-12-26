@@ -2,9 +2,13 @@
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 opens with **Start**: whether the gateway is connected, whether a device stands
-out, when the last backup was made, what waits for you, and the things you can do
-(set up a new device, replace a broken one, copy settings, calibrate a blind, look
-at the reception, find a device, back up, print the emergency sheet, make a [service package](service-package.md)). The other
+out, when the last backup was made, what waits for you, and the things you can do.
+Six of them are in sight: set up a new device, replace a broken one, link wall switches,
+find a device, look at the reception, back up. **More tasks** folds out the others in
+groups: devices and radio (copy settings, calibrate a blind, test a repeater, floor plan),
+wall switches (who controls what, what works without Home Assistant), emergency and help
+(emergency sheet, [service package](service-package.md)). A task whose part is not
+installed is left out. The other
 tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
