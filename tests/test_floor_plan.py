@@ -557,6 +557,24 @@ def test_the_gateway_shows_only_jobs_there_are() -> None:
         assert [f'{doing}: "' in line for line in words] == [True, True], doing
 
 
+def test_the_page_knows_when_the_gateway_is_gone() -> None:
+    """All other states of the gateway go, the one of the system says so."""
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    assert 'translation_key === "system_state"' in text
+    assert '?.state === "offline" ? "offline"' in text
+    strings = json.loads((PANEL_FILE.parents[2] / "strings.json").read_text("utf-8"))
+    assert "offline" in strings["entity"]["sensor"]["system_state"]["state"]
+
+
+def test_the_page_sends_all_that_a_file_holds() -> None:
+    """The page picks what it takes from a file; nothing of a plan may be missing."""
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    start = text.index("  async _checked(floor) {")
+    body = text[start : text.index("  async _import(floors", start)]
+    for key in store.SavedFloor.__annotations__:
+        assert re.search(rf"\b{key}\b", body), key
+
+
 def test_the_plan_keeps_still_if_movements_are_off() -> None:
     text = PANEL_FILE.read_text(encoding="utf-8")
     # The switch on the page “Start” reaches the styles and the script.

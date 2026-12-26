@@ -1855,6 +1855,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._following = this._job = null;
     // A job goes on without the page; what it did shows in the lines.
     this._stopLinking();
+    this._stopTuning();
     this._reading += 1;
     clearTimeout(this._timer);
     for (const picture of this._pictures.values()) if (picture.url) URL.revokeObjectURL(picture.url);
@@ -1866,7 +1867,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._started = true;
     // How much room there is decides which rooms are too full.
     this._resized ??= new ResizeObserver(() => {
-      if (this._drawnFor && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging && !this._editing) this._render();
+      if (this._drawnFor && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
+        // While editing only when the cards move beside the plan or below it, as on a tablet that is turned.
+        && (!this._editing || this._wide !== this._content.classList.contains("wide"))) this._render();
     });
     this._resized.observe(this);
     this._followJobs();
@@ -1944,9 +1947,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._daysFailed = answer === null;
     if (answer) this._days = new Map(answer.gateways.map((gateway) => [gateway.entry_id,
       new Map(gateway.devices.map((device) => [device.device_id.toUpperCase(), device]))]));
-    // Not under somebody's finger.
+    // Not under somebody's finger, and not while a name is being typed.
+    const typed = this.shadowRoot.activeElement;
     if (this._dragging) this._stale = true;
-    else this._render();
+    else if (typed?._was === undefined || typed.value === typed._was) this._render();
     this._timer = setTimeout(() => this._read(), wait);
   }
 
@@ -2143,7 +2147,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._leave();
         this._entry = choice.value;
         this._stopLinking();
-        this._floorId = this._open = this._selected = null;
+        this._floorId = this._open = this._selected = this._listed = null;
+        this._house = false;
         this._render();
       } }, ...this._gateways.map((item) => el("option", { value: item.entry_id }, item.title)));
       choice.value = gateway.entry_id;
@@ -2288,7 +2293,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         const node = this._button("chip", "mdi:home-outline", name || texts.main_unit, () => {
           const house = this._house;
           go(floors.find((floor) => floor.unit === name))();
-          if (house) this._showHouse();
+          if (house && floors.filter((floor) => floor.unit === name).length > 1) this._showHouse();
         },
           { "aria-pressed": String(name === unit) });
         node.dataset.focus = `unit ${name}`;
@@ -2892,7 +2897,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         return;
       }
       this._room = chosen ? null : index;
-      this._piece = null;
+      this._piece = this._marking = null;
       this._denting = false;
       this._asking = null;
       if (chosen) this._render();
@@ -3304,7 +3309,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._frame.scrollTop = (top + bottom) / 2 * this._frame.scrollHeight - this._frame.clientHeight / 2;
   }
 
-  _saveRooms(floor, rooms, hidden = floor.image_hidden) {
+  /** The floor as it was read last: a reading can end while a room is dragged or named. */
+  _newest(floor) {
+    return this._gateway.floors.find(({ id }) => id === floor.id) || floor;
+  }
+
+  _saveRooms(old, rooms, hidden = old.image_hidden) {
+    const floor = this._newest(old);
     // What was changed here is finished when the rooms are left.
     if (this._editing && this._mode === "rooms" && !this._drawn.has(floor.id)) this._drawn.set(floor.id, !floor.rooms.length);
     floor.rooms = rooms;
@@ -3369,6 +3380,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const floor = this._gateway?.floors?.find((item) => item.id === floorId);
     if (!floor || !this.isConnected) return;
     this._nothing = !found.length;
+    signs = this._freeSigns(floor, signs);
     if (signs.length || floor.signs) this._saveSigns(floor, signs);
     const rooms = [];
     if (garden) {
@@ -3410,8 +3422,15 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
   }
 
-  _saveSigns(floor, signs) {
+  /** Where a device stands already, the sign has done its work. */
+  _freeSigns(floor, signs) {
+    const ratio = this._ratio(floor);
+    return signs.filter(({ at }) => !Object.values(floor.places).some((place) => Math.hypot((place[0] - at[0]) * ratio, place[1] - at[1]) < ON_SIGN));
+  }
+
+  _saveSigns(old, signs) {
     const { entry_id: entryId } = this._gateway;
+    const floor = this._newest(old);
     if (signs.length) floor.signs = signs;
     else delete floor.signs;
     this._sign = null;
@@ -3527,9 +3546,12 @@ class OpusFloorPlanPanel extends HTMLElement {
       const clean = name.trim().replace(/\s+/g, " ") || this._freshName(floor.rooms);
       const named = floor.rooms.map((other) => (other === room || (room.name && other.name === room.name) ? { ...other, name: clean } : other));
       const whole = this._oneShape(named.filter((other) => other.name === clean));
-      const rooms = whole.length > 1 ? named : [...named.filter((other) => other.name !== clean), whole[0]];
-      this._room = whole.length > 1 ? index : rooms.length - 1;
-      this._piece = null;
+      // Its place in the list stays, and with it the colours of all rooms.
+      const first = named.findIndex((other) => other.name === clean);
+      const rooms = whole.length > 1 ? named : named.filter((other, at) => at === first || other.name !== clean)
+        .map((other) => (other.name === clean ? whole[0] : other));
+      this._room = whole.length > 1 ? index : first;
+      this._piece = this._marking = null;
       this._saveRooms(floor, rooms);
     };
     const unnamed = UNNAMED.test(room.name);
@@ -3546,6 +3568,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const own = el("input", { type: "text", value: names.includes(room.name) || unnamed ? "" : room.name, maxLength: NAME_LENGTH, placeholder: texts.own,
       "aria-label": texts.own, onchange: () => { if (own.value.trim() || !(names.includes(room.name) || unnamed)) setName(own.value); } });
     own.dataset.focus = `own ${index}`;
+    own._was = own.value;
     const chip = (name) => {
       const node = this._button("chip", used.has(name) ? "mdi:check" : null, name, () => setName(name === room.name ? "" : name),
         { "aria-pressed": String(name === room.name) });
@@ -3565,7 +3588,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         part && this._button("btn", "mdi:vector-difference", texts.apart,
           () => this._setRoom(floor, index, { ...room, name: this._freshName(floor.rooms) })),
         this._button("btn danger", "mdi:delete-outline", texts.remove, () => {
-          this._room = null;
+          this._room = this._marking = null;
           this._saveRooms(floor, floor.rooms.filter((other) => other !== room));
         })));
   }
@@ -3618,8 +3641,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     // The name somebody gave wins over one that was only counted.
     const gone = others.map((at) => floor.rooms[at]);
     const name = [room, ...gone].map((one) => one.name).find((one) => one && !UNNAMED.test(one)) || room.name;
-    const rooms = [...floor.rooms.filter((one) => one !== room && !gone.includes(one)), { ...whole, name }];
-    this._room = rooms.length - 1;
+    const joint = { ...whole, name };
+    const rooms = floor.rooms.filter((one) => !gone.includes(one)).map((one) => (one === room ? joint : one));
+    this._room = rooms.indexOf(joint);
     this._saveRooms(floor, rooms);
   }
 
@@ -4036,12 +4060,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     const id = this._gateway?.live_gateway;
     this._outputs();
     const own = id && this._ownOf.get(id) || [];
-    const lost = own.map((entity) => this._hass.states?.[entity.entity_id]).filter(Boolean);
+    // The state of the system stays available, to be able to say so.
+    const system = own.find((entity) => entity.translation_key === "system_state");
     const ends = own.find((entity) => entity.translation_key === "learn_mode_end");
     const learn = ends && this._hass.states?.[ends.entity_id];
     // The job does not name its gateway, so with several of them it is not shown.
     const job = this._job?.state === "running" && this._gateways.length === 1 ? GATEWAY_JOBS[this._job.kind] : null;
-    const doing = lost.length && lost.every(({ state }) => state === "unavailable") ? "offline" : job || (learn && Date.parse(learn.state) > Date.now() ? "learning" : null);
+    const doing = system && this._hass.states?.[system.entity_id]?.state === "offline" ? "offline" : job || (learn && Date.parse(learn.state) > Date.now() ? "learning" : null);
     return doing ? { tone: `busy ${doing}`, level: 1, text: texts[doing], icon: GATEWAY_ICONS[doing], on: true } : { tone: "", level: 1, text: texts.listening, icon: "mdi:router-wireless" };
   }
 
@@ -5344,6 +5369,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       || !places || typeof places !== "object" || Array.isArray(places)) throw bad;
     const checked = { name, unit, ratio, image_hidden: floor.image_hidden === true,
       rooms: rooms.map((room) => ({ name: room.name, box: room.box, ...(room.corners === undefined ? {} : { corners: room.corners }) })), places, picture };
+    const signs = (Array.isArray(floor.signs) ? floor.signs : []).filter((sign) => Object.hasOwn(SIGN_ICONS, sign?.kind) && pointed(sign.at) && sign.at.length === 2);
+    if (signs.length) checked.signs = signs.slice(0, MOST_SIGNS).map(({ kind, at }) => ({ kind, at }));
     if (JSON.stringify(checked).length > MESSAGE_BYTES) throw bad;
     return checked;
   }
@@ -5655,9 +5682,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const { signs } = await this._readSigns(canvas);
       this._busy = false;
       const now = this._gateway?.floors?.find((item) => item.id === floorId);
-      // Where a device stands already, the sign has done its work.
-      const ratio = now && this._ratio(now);
-      const free = now && signs.filter(({ at }) => !Object.values(now.places).some((place) => Math.hypot((place[0] - at[0]) * ratio, place[1] - at[1]) < ON_SIGN));
+      const free = now && this._freeSigns(now, signs);
       if (now && (free.length || now.signs)) this._saveSigns(now, free);
       this._render();
     }
