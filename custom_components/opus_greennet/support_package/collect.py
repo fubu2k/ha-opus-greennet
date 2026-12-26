@@ -1,4 +1,4 @@
-"""Collect what the service report says, as codes and values.
+"""Collect what the support package says, as codes and values.
 
 Only fields that are named here are read from the answers of the gateway, never a
 whole block: they hold keys and passwords, and a new firmware can add more.
@@ -30,11 +30,13 @@ from ..config_backup.saved_device import (
 )
 from ..const import CONF_EAG_ID, CONF_GENERATION, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
+from ..link_plan.plan import async_build_plan
 from ..protocol import metadata_text
 from ..reception_days import median
 from ..system_check.checks import (
     BROADCAST_ID,
     gateway_addresses,
+    is_actuator,
     last_contact,
     usable_dbm,
 )
@@ -223,6 +225,11 @@ def _device_row(
         "hardware": "",
         "manufacturer": "",
         "repeater": None,
+        "actuator": False,
+        "outputs": None,
+        "remote_management": None,
+        "settings_read_at": None,
+        "blind_times": [],
     }
     if (device := coordinator.get_device(device_id)) is None:
         return row
@@ -253,7 +260,73 @@ def _device_row(
         "software": short(device.software_revision),
         "hardware": short(device.hardware_revision),
         "manufacturer": short(device.manufacturer),
+        "actuator": is_actuator(device),
+        "outputs": device.channel_count,
+        "remote_management": device.reman_state,
+        "settings_read_at": (
+            device.settings_read_at.isoformat() if device.settings_read_at else None
+        ),
+        # A wrong travel time is the usual reason for a wrong position.
+        "blind_times": [
+            {
+                "output": number + 1,
+                "travel": output.vertical_movement_time,
+                "holding": output.max_holding_time,
+                "rotation": output.rotation_time,
+            }
+            for number, output in sorted(device.channels.items())
+        ]
+        if device.entity_type == "cover"
+        else [],
         "repeater": channel.repeater if channel else None,
+    }
+
+
+def device_links(
+    hass: HomeAssistant, entry: OpusGreenNetConfigEntry, rows: Mapping[str, Row]
+) -> Row:
+    """Return which device controls which, as the gateway last read it.
+
+    The link plan shortens the addresses of whatever nobody knows, and leaves out
+    the gateways.
+    """
+    plan = next(
+        (each for each in async_build_plan(hass) if each["entry_id"] == entry.entry_id),
+        None,
+    )
+    if plan is None:
+        return {"links": [], "unread": []}
+    nodes = {
+        node["key"]: {
+            "id": node["id"],
+            # The same as everywhere else in the report.
+            "name": rows.get(node["id"], node)["name"] or "",
+            "room": rows[node["id"]]["room"] if node["id"] in rows else node["area"],
+            "state": node["state"],
+        }
+        for node in plan["devices"]
+    }
+    return {
+        "links": [
+            {
+                "from": nodes[link["source"]],
+                "to": nodes[link["target"]],
+                # Whose table holds it: the one that is controlled, or the sender.
+                "held_by": "to" if link["direction"] == "listens" else "from",
+                "eep": short(link["eep"]),
+                "rocker": short(link["rocker"]),
+                "channel": short(link["channel"]),
+                "roles": link["roles"],
+                # Named without their value: it could be a code.
+                "other": [short(key) for key, _ in link["other"]],
+            }
+            for link in plan["links"]
+        ],
+        "unread": [
+            node["key"]
+            for node in plan["devices"]
+            if node["tables_expected"] and not node["tables_known"]
+        ],
     }
 
 
@@ -278,6 +351,7 @@ def request_results(coordinator: OpusGreenNetCoordinator | None) -> dict[str, An
         "total": len(asked),
         "failed": len(failed),
         "outcomes": dict(Counter(str(entry.get("outcome")) for entry in asked)),
+        "by_device": _by_device(asked, failed),
         # Newest first. What was sent is left out: it could be a code.
         "failures": [
             {
@@ -287,6 +361,30 @@ def request_results(coordinator: OpusGreenNetCoordinator | None) -> dict[str, An
             for entry in reversed(failed)
         ],
     }
+
+
+def _by_device(
+    asked: list[dict[str, object]], failed: list[dict[str, object]]
+) -> list[Row]:
+    """Return the devices with failed requests, the worst first."""
+    total = Counter(str(entry["device_id"]) for entry in asked)
+    return [
+        {
+            "device_id": device_id,
+            "failed": count,
+            "total": total[device_id],
+            "answers": dict(
+                Counter(
+                    str(entry.get("gateway_status") or entry.get("outcome"))
+                    for entry in failed
+                    if entry["device_id"] == device_id
+                )
+            ),
+        }
+        for device_id, count in Counter(
+            str(entry["device_id"]) for entry in failed
+        ).most_common()
+    ]
 
 
 def _without_host(text: str, host: str) -> str:

@@ -1,4 +1,4 @@
-"""Texts of the service report, in English and German.
+"""Texts of the support package, in English and German.
 
 They are written for somebody who does not know this installation: the support of
 the manufacturer, an electrician or a developer of the gateway.
@@ -12,9 +12,9 @@ from typing import Final
 from ..config_backup.texts import LANGUAGE
 
 ENGLISH: Final[Mapping[str, str]] = {
-    "file": "Service-package",
-    "title": "Service package OPUS GreenNet",
-    "page_line": "Service package of {date}",
+    "file": "Support-package",
+    "title": "Support package OPUS GreenNet",
+    "page_line": "Support package of {date}",
     "part_overview": "Part 1: Overview for support and electricians",
     "part_technical": "Part 2: Technical details for the developers of the gateway",
     "problem": "What it is about",
@@ -48,13 +48,8 @@ ENGLISH: Final[Mapping[str, str]] = {
     "affected": "Affected devices",
     "stands_out": "What stands out",
     "nothing": "Nothing stands out at any device.",
-    "rated_by": (
-        "Rated by the Home Assistant integration “Opus GreenNet Bridge”, not by the "
-        "manufacturer. Actuators count as weak from {actuator} dBm on, everything "
-        "else below {sensor} dBm."
-    ),
     "ticked_off": "The owner called {count} more notes fine, see part 2.",
-    "products": "Installed products",
+    "products": "Installed products and firmware",
     "repeaters": "Devices working as repeater",
     "none": "None known",
     "unknown": "unknown",
@@ -64,8 +59,6 @@ ENGLISH: Final[Mapping[str, str]] = {
     "article": "Article number",
     "product": "Product",
     "count": "Number",
-    "software": "Software",
-    "hardware": "Hardware",
     "device_id": "Device ID",
     "product_id": "Product ID",
     "profile": "Profile (EEP)",
@@ -193,12 +186,87 @@ ENGLISH: Final[Mapping[str, str]] = {
     "find_device_notice": (
         "The device reports something unusual, for example a power failure"
     ),
+    "since": "Since when",
+    "by_hand": "Works with the wall switch or directly at the device",
+    "by_hand_yes": "yes",
+    "by_hand_sometimes": "sometimes",
+    "by_hand_no": "no",
+    "by_hand_untested": "not tried",
+    "tried": "Already tried",
+    "glance": "At a glance",
+    "actuators": "Actuators among them",
+    "standing_out": "Devices that stand out",
+    "weak": "Actuators with weak reception",
+    "failed": "Failed radio operations of Home Assistant",
+    "of": "{part} of {total}",
+    "signal_good": "good",
+    "signal_close": "sufficient",
+    "signal_weak": "weak",
+    "trouble": "Failed radio operations by device",
+    "locked": "Devices that cannot be read or set by radio",
+    "locked_note": (
+        "Switching can work all the same. This is the state of remote management "
+        "as the gateway last named it."
+    ),
+    "answer_502": "no valid answer",
+    "answer_504": "no answer from the device",
+    "answer_timeout": "the gateway did not answer in time",
+    "answer_4000": "no valid answer",
+    "answer_4001": "no answer from the device",
+    "answer_4002": "signal too weak",
+    "reman": "Remote management",
+    "reman_not_seen": "not seen",
+    "reman_no_response": "no response",
+    "reman_learned_in": "learned in",
+    "reman_unsupported_eep": "EEP not supported",
+    "reman_query_starting": "query starting",
+    "reman_query_in_progress": "query in progress",
+    "reman_queried": "queried",
+    "reman_unsupported_product_id": "product ID not supported",
+    "reman_invalid_product_id": "invalid product ID",
+    "reman_unlock_failed": "unlock failed",
+    "reman_wrong_secure_code": "wrong security code",
+    "mixed": "Different firmware on the same product: {products}",
+    "signal": "Signal strength and firmware of the actuators",
+    "signal_note": (
+        "The weakest first. Good: {good}, sufficient: {close}, weak: {weak}, "
+        "unknown: {unknown}. Good is above {good_dbm} dBm, weak is {weak_dbm} dBm "
+        "or less. Rated by the Home Assistant integration “Opus GreenNet Bridge”, "
+        "not by the manufacturer."
+    ),
+    "blinds": "Travel times of the blinds",
+    "blinds_note": (
+        "As stored in the actuator. If the travel time does not match the real "
+        "one, the blind stops in the wrong place."
+    ),
+    "travel": "Travel time",
+    "holding": "Maximum holding time",
+    "rotation": "Rotation time of the slats",
+    "links": "Linked devices",
+    "no_links": "The gateway lists no direct links between devices.",
+    "links_unread": "The gateway has not read the links of these devices: {names}",
+    "link_tables": "All links",
+    "from": "From",
+    "to": "To",
+    "link": "Link",
+    "held_by": "Stored in",
+    "held_to": "receiver",
+    "held_from": "sender",
+    "rocker": "rocker {rocker}",
+    "role_centralOn": "central on",
+    "role_centralOff": "central off",
+    "role_illuminationThreshold": "illumination threshold",
+    "role_smartMotionSensor": "motion detector",
+    "end_unknown": "unknown device",
+    "end_receiver": "unknown receiver",
+    "end_base": "other gateway or radio stick",
+    "end_deleted": "deleted",
 }
 
 GERMAN: Final[Mapping[str, str]] = {
-    "file": "Servicepaket",
-    "title": "Servicepaket OPUS GreenNet",
-    "page_line": "Servicepaket vom {date}",
+    "file": "Supportpaket",
+    "title": "Supportpaket OPUS GreenNet",
+    "page_line": "Supportpaket vom {date}",
     "part_overview": "Teil 1: Übersicht für Support und Elektriker",
     "part_technical": "Teil 2: Technische Details für die Entwickler des Gateways",
     "problem": "Worum es geht",
@@ -233,15 +301,10 @@ GERMAN: Final[Mapping[str, str]] = {
     "affected": "Betroffene Geräte",
     "stands_out": "Was auffällt",
     "nothing": "Bei keinem Gerät fällt etwas auf.",
-    "rated_by": (
-        "Bewertet von der Home-Assistant-Integration „Opus GreenNet Bridge“, nicht "
-        "vom Hersteller. Aktoren gelten ab {actuator} dBm als schwach, alles andere "
-        "unter {sensor} dBm."
-    ),
     "ticked_off": (
         "{count} weitere Hinweise hat der Betreiber als ok abgehakt, siehe Teil 2."
     ),
-    "products": "Verbaute Produkte",
+    "products": "Verbaute Produkte und Firmware",
     "repeaters": "Geräte, die als Repeater arbeiten",
     "none": "Keine bekannt",
     "unknown": "unbekannt",
@@ -251,8 +314,6 @@ GERMAN: Final[Mapping[str, str]] = {
     "article": "Artikelnummer",
     "product": "Produkt",
     "count": "Anzahl",
-    "software": "Software",
-    "hardware": "Hardware",
     "device_id": "Geräte-ID",
     "product_id": "Produkt-ID",
     "profile": "Profil (EEP)",
@@ -388,6 +449,83 @@ GERMAN: Final[Mapping[str, str]] = {
     "find_device_notice": (
         "Das Gerät meldet etwas Ungewöhnliches, zum Beispiel einen Stromausfall"
     ),
+    "since": "Seit wann",
+    "by_hand": "Geht es am Taster oder direkt am Gerät?",
+    "by_hand_yes": "ja",
+    "by_hand_sometimes": "manchmal",
+    "by_hand_no": "nein",
+    "by_hand_untested": "nicht ausprobiert",
+    "tried": "Schon versucht",
+    "glance": "Auf einen Blick",
+    "actuators": "Davon Aktoren",
+    "standing_out": "Auffällige Geräte",
+    "weak": "Aktoren mit schwachem Empfang",
+    "failed": "Fehlgeschlagene Funk-Vorgänge",
+    "of": "{part} von {total}",
+    "signal_good": "gut",
+    "signal_close": "ausreichend",
+    "signal_weak": "schwach",
+    "trouble": "Fehlgeschlagene Funk-Vorgänge je Gerät",
+    "locked": "Geräte, die sich nicht per Funk auslesen oder einstellen lassen",
+    "locked_note": (
+        "Schalten kann trotzdem gehen. Es ist der Zustand der Fernverwaltung, den "
+        "das Gateway zuletzt genannt hat."
+    ),
+    "answer_502": "keine gültige Antwort",
+    "answer_504": "Gerät antwortet nicht",
+    "answer_timeout": "Gateway hat nicht rechtzeitig geantwortet",
+    "answer_4000": "keine gültige Antwort",
+    "answer_4001": "Gerät antwortet nicht",
+    "answer_4002": "Signal zu schwach",
+    "reman": "Fernverwaltung",
+    "reman_not_seen": "nicht gesehen",
+    "reman_no_response": "keine Antwort",
+    "reman_learned_in": "eingelernt",
+    "reman_unsupported_eep": "EEP nicht unterstützt",
+    "reman_query_starting": "Abfrage startet",
+    "reman_query_in_progress": "Abfrage läuft",
+    "reman_queried": "abgefragt",
+    "reman_unsupported_product_id": "Produkt-ID nicht unterstützt",
+    "reman_invalid_product_id": "ungültige Produkt-ID",
+    "reman_unlock_failed": "Entsperren fehlgeschlagen",
+    "reman_wrong_secure_code": "falscher Sicherheitscode",
+    "mixed": "Unterschiedliche Firmware beim gleichen Produkt: {products}",
+    "signal": "Funkstärke und Firmware der Aktoren",
+    "signal_note": (
+        "Die schwächsten zuerst. Gut: {good}, ausreichend: {close}, schwach: "
+        "{weak}, unbekannt: {unknown}. Gut ist über {good_dbm} dBm, schwach ab "
+        "{weak_dbm} dBm abwärts. Bewertet von der Home-Assistant-Integration „Opus "
+        "GreenNet Bridge“, nicht vom Hersteller."
+    ),
+    "blinds": "Fahrzeiten der Jalousien",
+    "blinds_note": (
+        "So sind sie im Aktor gespeichert. Passt die Fahrzeit nicht zur echten, "
+        "bleibt die Jalousie an der falschen Stelle stehen."
+    ),
+    "travel": "Fahrzeit",
+    "holding": "Maximale Haltezeit",
+    "rotation": "Drehzeit der Lamellen",
+    "links": "Verknüpfte Geräte",
+    "no_links": "Das Gateway nennt keine direkten Verknüpfungen zwischen Geräten.",
+    "links_unread": (
+        "Von diesen Geräten hat das Gateway die Verknüpfungen nicht gelesen: {names}"
+    ),
+    "link_tables": "Alle Verknüpfungen",
+    "from": "Von",
+    "to": "An",
+    "link": "Verknüpfung",
+    "held_by": "Gespeichert im",
+    "held_to": "Empfänger",
+    "held_from": "Sender",
+    "rocker": "Wippe {rocker}",
+    "role_centralOn": "Zentral ein",
+    "role_centralOff": "Zentral aus",
+    "role_illuminationThreshold": "Helligkeitsschwelle",
+    "role_smartMotionSensor": "Bewegungsmelder",
+    "end_unknown": "unbekanntes Gerät",
+    "end_receiver": "unbekannter Empfänger",
+    "end_base": "anderes Gateway oder Funkstick",
+    "end_deleted": "gelöscht",
 }
 
 

@@ -96,7 +96,7 @@ const TEXTS = {
       links: ["Who controls what?", "Wall switches and the devices they control"],
       backup: ["Back up now", "Home Assistant and the gateway"],
       sheet: ["Print the emergency sheet", "All devices by room, for the day nothing works"],
-      service: ["Make a service package", "One report for Jäger Direkt or your electrician, without passwords"],
+      support: ["Make a support package", "One report for Jäger Direkt or your electrician, without passwords"],
     },
   },
   de: {
@@ -171,7 +171,7 @@ const TEXTS = {
       links: ["Wer schaltet was?", "Taster und die Geräte, die sie schalten"],
       backup: ["Jetzt sichern", "Home Assistant und das Gateway"],
       sheet: ["Notfallblatt drucken", "Alle Geräte nach Raum, für den Tag, an dem nichts mehr geht"],
-      service: ["Servicepaket erstellen", "Ein Bericht für Jäger Direkt oder deinen Elektriker, ohne Passwörter"],
+      support: ["Supportpaket erstellen", "Ein Bericht für Jäger Direkt oder deinen Elektriker, ohne Passwörter"],
     },
   },
 };
@@ -665,7 +665,7 @@ class OpusStartPanel extends HTMLElement {
       ["mdi:gesture-tap-button", texts.links, this._url("links")],
       ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
       hasGateway && ["mdi:printer", texts.sheet, this._url("backup", "/sheet")],
-      hasGateway && ["mdi:face-agent", texts.service, this._url("service")],
+      hasGateway && ["mdi:face-agent", texts.support, this._url("support")],
     ].filter((task) => task && task[2]);
     return el("div", { className: "two tasks" }, ...tasks.map(([name, [title, text], href]) =>
       this._link(href, { className: "card task", "data-key": `task ${href}` }, badge(name),
