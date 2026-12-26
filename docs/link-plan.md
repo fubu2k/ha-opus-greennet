@@ -16,7 +16,7 @@ Names and rooms are those of Home Assistant (the areas of the devices).
 
 ## When Home Assistant is down
 
-**What works without Home Assistant?** on **Start**, also linked from this tab, tells for every
+**What works without Home Assistant?** under **More tasks** on **Start**, also linked from this tab, tells for every
 lamp, socket and blind how it can still be switched. Choose **Home Assistant is down** or **The
 gateway is down too**. Each one is marked:
 

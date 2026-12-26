@@ -210,3 +210,23 @@ def test_a_page_says_everything_in_both_languages(file: Any) -> None:
         assert sorted(re.findall(r"\{\w+\}", text)) == sorted(
             re.findall(r"\{\w+\}", german[key])
         ), key
+
+
+def test_the_start_page_keeps_few_tasks_in_sight() -> None:
+    """A new task goes into a group of the fold, not next to the six."""
+    import re
+
+    page = START_FILE.read_text(encoding="utf-8")
+    tasks = page[page.index("  _tasks() {") :]
+    tasks = tasks[: tasks.index("\n  }\n")]
+    main, groups = tasks.split("const groups = [", 1)
+    assert len(re.findall(r'^\s+\["mdi:', main, re.MULTILINE)) == 6
+    # Each task is offered once, and each one has its texts in the table.
+    used = re.findall(r'\["mdi:[\w-]+", texts\.(\w+),', tasks)
+    assert len(used) == len(set(used))
+    table = page[page.index("const TEXTS = ") : page.index("const STYLE")]
+    known = set(re.findall(r"^      (\w+): \[", table, re.MULTILINE))
+    # What another part of the page adds later may still be missing here.
+    later = {"link", "without", "repeater", "plan"}
+    assert set(used) - later <= known
+    assert len(re.findall(r"\[texts\.group_\w+, shown\(", groups)) == 3
