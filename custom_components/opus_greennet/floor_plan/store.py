@@ -546,11 +546,13 @@ async def async_import(
     *,
     replace: bool,
     known: Callable[[str], bool],
+    move: bool = True,
 ) -> tuple[str, int]:
     """Add a floor from a file or a backup; return its ID and the devices left out.
 
     With ``replace`` it takes the place of the floor with the same name in the same
-    apartment. A device that is not ``known`` here gets no place.
+    apartment. A device that is not ``known`` here gets no place. Without ``move``
+    one that is on another floor stays there.
     """
     places = {
         device: at
@@ -585,8 +587,12 @@ async def async_import(
                     raise FloorPlanError("save_failed")
             for other in floors:
                 # A device is on one floor only.
-                for device in places:
-                    other["places"].pop(device, None)
+                if move or other is present:
+                    for device in places:
+                        other["places"].pop(device, None)
+                else:
+                    for device in other["places"]:
+                        places.pop(device, None)
             floor: Floor = {
                 "id": present["id"] if present else secrets.token_hex(8),
                 "name": saved["name"],

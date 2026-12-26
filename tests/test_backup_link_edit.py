@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.opus_greennet.config_backup.link_edit import (
     ROLES,
     Output,
+    async_choice,
     read_rules,
 )
 from custom_components.opus_greennet.config_backup.manager import (
@@ -413,6 +415,51 @@ async def test_a_motion_detector_has_no_rocker(
     # A blind has no use for a motion detector.
     _, check = await _check(setup, MOTION, rocker=None, add=[Output(BLIND, None)])
     assert check["devices"][0]["errors"]
+
+
+@pytest.mark.parametrize(
+    ("target", "role"), [(LAMP, "centralOff"), (BLIND, "centralUp")]
+)
+async def test_a_smoke_detector_has_a_function_but_no_rocker(
+    gateway: FakeGateway, setup: Setup, target: str, role: str
+) -> None:
+    """The page offers it to switch, or to move blinds, at an alarm."""
+    jobs, entry = setup
+    entry.runtime_data.coordinator.devices[MOTION].eeps = [
+        {"eep": "F6-05-02", "direction": "from"}
+    ]
+    check_id, _ = await _check(
+        setup, MOTION, rocker=None, roles=[role], add=[Output(target, None)]
+    )
+    await _write(jobs, check_id)
+    link = _inbound(gateway, target)[-1]
+    assert (link["deviceId"], link["eep"], link[role]) == (MOTION, "F6-05-02", "true")
+    assert "rocker" not in link
+
+
+async def test_a_window_handle_is_only_listed_with_a_link(
+    hass: HomeAssistant, gateway: FakeGateway, setup: Setup
+) -> None:
+    """Nothing says what a blind does with it, so it can only be taken away."""
+    _, entry = setup
+    device = entry.runtime_data.coordinator.devices[MOTION]
+    device.eeps = [{"eep": "F6-10-00", "direction": "from"}]
+    assert MOTION not in {
+        sender["key"] for sender in async_choice(hass, entry)["senders"]
+    }
+    blind = entry.runtime_data.coordinator.devices[BLIND]
+    known = blind.link_tables.inbound[0]
+    blind.link_tables = replace(
+        blind.link_tables,
+        inbound=(
+            *blind.link_tables.inbound,
+            replace(known, device_id=MOTION, eep="F6-10-00", parameters=()),
+        ),
+    )
+    choice = async_choice(hass, entry)
+    (sender,) = (one for one in choice["senders"] if one["key"] == MOTION)
+    assert sender["eeps"] == ["F6-10-00"]
+    assert not any("F6-10-00" in (out["eeps"] or ()) for out in choice["outputs"])
 
 
 async def test_a_wall_switch_needs_a_rocker_and_a_channel_has_to_exist(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -104,8 +105,13 @@ class _Home:
         found: list[dict[str, Any]] = self._answer(self.plans, None)
         return [dict(plan) for plan in found]
 
-    async def set_floor_plan(self, entry_id: str, plan: Any) -> bool:
+    async def floor_devices(self, entry_id: str) -> set[str] | None:
+        """Return the devices that can have a place."""
+        return {"0000AA01", "0000AA02"}
+
+    async def set_floor_plan(self, entry_id: str, plan: Any, *, move: bool) -> bool:
         """Put one back in the place of the one with its name, unless it fails."""
+        self.moved = move
         if self.times_kept:
             self.plans = [
                 p
@@ -2716,8 +2722,17 @@ async def test_floor_plans_come_back() -> None:
     assert not _plan_counts(await _set_times(home, saved))
     assert len(home.plans) == 3
     # A device that is gone since the backup has no place; that is no difference.
+    gone = {**PLAN, "places": {**PLAN["places"], "0000AA09": [0.1, 0.1]}}
+    assert not _plan_counts(
+        await _set_times(home, {"floor_plans": [gone], "entry_id": "gw"})
+    )
+    # One that is still there and was taken off the plan comes back to its place.
     home.plans[0] = {**PLAN, "places": {}}
-    assert not _plan_counts(await _set_times(home, {**saved, "entry_id": "gw"}))
+    put_back = {"floor_plans": [PLAN], "entry_id": "gw"}
+    assert not _plan_counts(await _set_times(home, put_back))
+    restorer = await _set_times(home, put_back, overwrite=True)
+    assert _plan_counts(restorer) == {"Floor plans overwritten": 1}
+    home.plans = [PLAN, flat, {**PLAN, "name": "Garage"}]
     home.plans[0] = {**PLAN, "name": "attic", "rooms": []}
     # The gateway is the one of the backup, so somebody has chosen what it has.
     same = {**saved, "entry_id": "gw"}
@@ -2745,6 +2760,50 @@ async def test_floor_plans_come_back() -> None:
     home.plans = HAError("unreadable")
     restorer = await _set_times(home, saved)
     assert "unreadable" in restorer.report.errors[0]
+
+
+async def test_a_plan_that_comes_back_leaves_the_others_alone() -> None:
+    """Only with overwriting it takes the devices of a renamed one with it."""
+    home = _Home()
+    home.plans = [{**PLAN, "name": "Renamed"}]
+    restorer = await _set_times(home, {"floor_plans": [PLAN]})
+    assert not home.moved
+    assert "devices that stay on another plan: 1" in restorer.report.steps[-1]
+    home.plans = [{**PLAN, "name": "Renamed"}]
+    restorer = await _set_times(home, {"floor_plans": [PLAN]}, overwrite=True)
+    assert home.moved
+    assert "devices moved there from other plans: 1" in restorer.report.steps[-1]
+
+
+async def test_pictures_that_do_not_fit_are_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The backup must still be made; the picture of today is then kept."""
+    monkeypatch.setattr(ha_engine, "MAX_PICTURES", 60)
+    data = base64.b64encode(b"\xff\xd8\xff" + b"x" * 30).decode()
+    large = {"data": data, "width": 800, "height": 600}
+    small = {**large, "data": data[:8]}
+    plans: list[dict[str, Any]] = [
+        {**PLAN, "ratio": 1.3333, "picture": large},
+        {**PLAN, "name": "Garage", "unit": "Flat", "picture": {**large}},
+        {**PLAN, "name": "Cellar", "picture": small},
+        {**PLAN, "name": "Shed"},
+    ]
+    kept = [dict(plan) for plan in plans]
+    assert ha_engine.limit_pictures([{"floor_plans": kept}, {}]) == ["Flat · Garage"]
+    assert [plan["picture"] for plan in kept] == [large, "left out", small, None]
+    home = _Home()
+    home.plans = plans
+    saved = {"floor_plans": [{**plans[0], "picture": "left out"}], "entry_id": "gw"}
+    assert not _plan_counts(await _set_times(home, saved, overwrite=True))
+    saved["floor_plans"][0]["rooms"] = []
+    await _set_times(home, saved, overwrite=True)
+    assert home.plans[-1]["rooms"] == [] and home.plans[-1]["picture"] == large
+    # Without one here the plan comes back without a picture; damage is left out.
+    home.plans = []
+    broken = {**PLAN, "name": "", "picture": "left out"}
+    await _set_times(home, {"floor_plans": [*saved["floor_plans"], broken]})
+    assert [plan["picture"] for plan in home.plans] == [None]
 
 
 async def test_an_undo_of_a_stopped_restore_removes_notes_it_added() -> None:
