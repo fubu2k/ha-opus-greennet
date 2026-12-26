@@ -378,6 +378,7 @@ GERMAN: dict[str, str] = {
     "Removed: {link}": "Entfernt: {link}",
     "on and off": "ein und aus",
     "up and down": "hoch und runter",
+    "does not move down while open": "fährt nicht runter, solange offen ist",
     "all on": "Alles einschalten",
     "all off": "Alles ausschalten",
     (
@@ -608,7 +609,7 @@ GERMAN: dict[str, str] = {
     ),
     "Settings cannot be read: {err}": "Einstellungen nicht lesbar: {err}",
     "{name} = {value}: the device does not accept this, please check by hand.": "{name} = {value}: nimmt das Gerät so nicht an, bitte von Hand prüfen.",
-    "Still open: {reason}": "Noch offen: {reason}",
+    "Not confirmed yet: {reason}": "Noch nicht bestätigt: {reason}",
     "{reason} Sent, but not confirmed.": "{reason} Gesendet, aber nicht bestätigt.",
     "in Home Assistant: {name}": "in Home Assistant: {name}",
     "Links cannot be read: {err}": "Verknüpfungen nicht lesbar: {err}",

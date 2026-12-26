@@ -164,8 +164,8 @@ const GERMAN = {
   "The gateway is loaded again in Home Assistant for this. Its entities are unavailable for a moment.":
     "Dafür wird das Gateway in Home Assistant neu geladen. Seine Entitäten sind kurz nicht verfügbar.",
   "The entities were already taken over.": "Die Entitäten wurden schon übernommen.",
-  "What is open is not written. Replace the same devices again later: only what is missing is written then.":
-    "Was offen ist, wurde nicht geschrieben. Ersetze später noch einmal dieselben Geräte, dann wird nur geschrieben, was noch fehlt.",
+  "What could not be read is not written. Replace the same devices again later: only what is missing is written then.":
+    "Was sich nicht lesen ließ, wurde nicht geschrieben. Ersetze später noch einmal dieselben Geräte, dann wird nur geschrieben, was noch fehlt.",
   "Make a new gateway backup now: this one still holds the old device.": "Sichere das Gateway jetzt neu: Diese Sicherung enthält noch das alte Gerät.",
   "In Home Assistant the old device gets its entities back.": "In Home Assistant bekommt das alte Gerät seine Entitäten zurück.",
   "Reading the settings": "Einstellungen werden gelesen",
@@ -277,20 +277,30 @@ const GERMAN = {
   "automations and scripts": "Automationen und Skripte",
   "error": "Fehler",
   "errors": "Fehler",
-  "Still open": "Noch offen",
-  "still open": "noch offen",
-  "Still open, because it could not be read:": "Noch offen, weil es sich nicht lesen ließ:",
+  "Not confirmed yet": "Noch nicht bestätigt",
+  "Not confirmed yet: {what}": "Noch nicht bestätigt: {what}",
+  "This was to go from the backup to the device. The device has not confirmed it, for example because it was out of reach.":
+    "Das sollte aus der Sicherung zurück zum Gerät. Das Gerät hat es nicht bestätigt, zum Beispiel weil es per Funk nicht erreichbar war.",
+  "This was to be undone. The device has not confirmed it, for example because it was out of reach.":
+    "Das sollte rückgängig gemacht werden. Das Gerät hat es nicht bestätigt, zum Beispiel weil es per Funk nicht erreichbar war.",
+  "The page can look what is really still missing. Nothing is written for that.":
+    "Die Seite kann nachsehen, was wirklich noch fehlt. Dabei wird nichts geschrieben.",
+  "Do not remind me": "Nicht mehr erinnern",
+  "Stop reminding you?": "Nicht mehr daran erinnern?",
+  "Nothing changes on the device. The page only forgets that something was not confirmed. The backup stays.":
+    "Am Gerät ändert sich nichts. Die Seite vergisst nur, dass etwas nicht bestätigt wurde. Die Sicherung bleibt.",
+  "Not taken over yet:": "Noch nicht übernommen:",
+  "Not written, because it could not be read:": "Nicht geschrieben, weil es sich nicht lesen ließ:",
   "Not everything can be written.": "Nicht alles lässt sich schreiben.",
   "Not everything can be written back.": "Nicht alles lässt sich zurückspielen.",
-  "Something is still open.": "Es ist noch etwas offen.",
-  "What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
-    "Was offen ist, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
-  "Check what is open": "Offenes prüfen",
-  "This has not been confirmed yet. The check first shows what is still different.":
-    "Das ist noch nicht bestätigt. Die Prüfung zeigt zuerst, was noch abweicht.",
+  "Not everything is confirmed yet.": "Noch ist nicht alles bestätigt.",
+  "Not everything could be read.": "Nicht alles ließ sich lesen.",
+  "What could not be read is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
+    "Was sich nicht lesen ließ, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
+  "See what is missing": "Nachsehen, was fehlt",
   "Do not remind me again: {name}": "Nicht mehr daran erinnern: {name}",
-  "What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.":
-    "Was nicht angekommen ist, steht bei dieser Sicherung unter „Noch offen“, auch nach einem Neustart. Dort kannst du es noch einmal prüfen und schreiben.",
+  "What has not arrived is remembered with this backup under “Not confirmed yet”, also after a restart. You can check and write it again there.":
+    "Was nicht angekommen ist, steht bei dieser Sicherung unter „Noch nicht bestätigt“, auch nach einem Neustart. Dort kannst du es noch einmal prüfen und schreiben.",
   "links": "Verknüpfungen",
   "in Home Assistant: {name}": "in Home Assistant: {name}",
   "Saved values": "Gesicherte Werte",
@@ -2080,18 +2090,55 @@ class OpusBackupPanel extends HTMLElement {
             el("span", { className: "muted" }, this._summary(backup))),
           backup.automatic && el("span", { className: "tag" }, t("automatic"))));
     }
-    return el("div", { className: "item", "data-key": backup.id },
+    const row = el("div", { className: "item", "data-key": backup.id },
       el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: open },
         badge(backup.safety ? "mdi:undo" : backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup), CHECKS[backup.check?.result]?.[0] && ` · ${t("Checked")}`)),
         backup.safety && el("span", { className: "tag" }, t("before writing")),
         backup.automatic && el("span", { className: "tag" }, t("automatic")),
-        this._info.open?.[backup.id] && el("span", { className: "tag" }, t("still open")),
         backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       backup.safety && !backup.error && this._button(t("Undo"), () => this._go(backup.id), { plain: true }),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
+    const missing = this._unconfirmed(backup);
+    return missing ? el("div", {}, row, missing) : row;
+  }
+
+  /** Why something of a backup was to reach a device and is not known to have. */
+  _openText(undo) {
+    return undo ? "This was to be undone. The device has not confirmed it, for example because it was out of reach."
+      : "This was to go from the backup to the device. The device has not confirmed it, for example because it was out of reach.";
+  }
+
+  /** Below a backup in the list: what is not confirmed, without opening the backup. */
+  _unconfirmed(backup) {
+    const parts = {};
+    for (const devices of Object.values(this._info.open?.[backup.id] || {})) {
+      for (const [id, list] of Object.entries(devices)) parts[id] = [...new Set([...(parts[id] || []), ...list])];
+    }
+    const ids = Object.keys(parts);
+    if (!ids.length) return null;
+    const names = { name: "Name", settings: t("Settings"), links: t("links") };
+    const what = ids.map((id) => `${this._info.open_names?.[id] || id} (${parts[id].map((part) => names[part] || part).join(", ")})`).join(", ");
+    const box = this._note("warn", el("strong", {}, t("Not confirmed yet: {what}", { what })),
+      el("p", {}, t(this._openText(backup.safety)), " ", t("The page can look what is really still missing. Nothing is written for that.")),
+      el("div", { className: "row", style: "margin-top: 8px" },
+        this._button(t("See what is missing"), () => this._go(backup.id), { name: "mdi:magnify" }),
+        this._button(t("Do not remind me"), () => this._forgetOpen(backup.id, ids, what), { plain: true, disabled: this._busy })));
+    box.dataset.key = `open-${backup.id}`;
+    box.style.margin = "4px 0 12px";
+    return box;
+  }
+
+  /** Only the reminder goes: nothing is written to a device. */
+  _forgetOpen(id, devices, what) {
+    this._confirm(t("Stop reminding you?"), [what,
+      t("Nothing changes on the device. The page only forgets that something was not confirmed. The backup stays.")],
+    t("Do not remind me"), () => this._run(async () => {
+      await this._ws("open_forget", { backup_id: id, devices });
+      await this._refresh();
+    }));
   }
 
   // -- jobs -----------------------------------------------------------------
@@ -2205,7 +2252,7 @@ class OpusBackupPanel extends HTMLElement {
     if (!parts && ["gateway_check", "copy_check", "link_check"].includes(job.kind)) {
       const wrong = this._wrong(job);
       if (wrong || job.result.devices.some((device) => device.open?.length)) {
-        parts = [this._jobHead(job, "warn", "mdi:alert", t(wrong ? (copy ? "Not everything can be written." : "Not everything can be written back.") : "Something is still open."), view, close)];
+        parts = [this._jobHead(job, "warn", "mdi:alert", t(wrong ? (copy ? "Not everything can be written." : "Not everything can be written back.") : "Not everything could be read."), view, close)];
       }
     }
     if (!parts && ["gateway_restore", "copy_restore", "link_restore"].includes(job.kind)) {
@@ -2236,7 +2283,7 @@ class OpusBackupPanel extends HTMLElement {
     const wrong = this._wrong(job);
     const open = job.result.devices.some((device) => device.open?.length);
     return this._jobHead(job, wrong || open ? "warn" : "good", wrong || open ? "mdi:alert" : "mdi:check",
-      t(wrong ? "Not everything worked." : open ? "Something is still open." : "Everything has arrived and was read back."), ...actions);
+      t(wrong ? "Not everything worked." : open ? "Not everything is confirmed yet." : "Everything has arrived and was read back."), ...actions);
   }
 
   // -- one backup -----------------------------------------------------------
@@ -2533,8 +2580,8 @@ class OpusBackupPanel extends HTMLElement {
     const here = devices.filter((entry) => entry.here).map(({ device }) => device.id);
     return devices.length > 0 && el("section", { className: "card stack" },
       el("div", { className: "head" }, badge("mdi:progress-wrench", "warn"),
-        el("div", { className: "tight" }, el("h2", {}, t("Still open")),
-          el("p", { className: "muted" }, t("This has not been confirmed yet. The check first shows what is still different.")))),
+        el("div", { className: "tight" }, el("h2", {}, t("Not confirmed yet")),
+          el("p", { className: "muted" }, t(this._openText(this._opened.undo)), " ", t("The page can look what is really still missing. Nothing is written for that.")))),
       el("div", { className: "list" }, ...devices.map(({ device, parts }) => el("div", { className: "head" },
         el("div", { className: "tight" }, el("span", {}, placed(device)),
           el("span", { className: "muted" }, parts.map((part) => names[part]).join(", "))),
@@ -2542,7 +2589,7 @@ class OpusBackupPanel extends HTMLElement {
           await this._ws("open_forget", { backup_id: this._selected, devices: [device.id] });
           await this._refresh();
         }), this._busy)))),
-      here.length > 0 && el("div", {}, this._button(t("Check what is open"), () => this._checkDevices(here),
+      here.length > 0 && el("div", {}, this._button(t("See what is missing"), () => this._checkDevices(here),
         { disabled: this._busy, name: "mdi:magnify" })));
   }
 
@@ -2590,7 +2637,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _gatewayResult(job, undo = false, same = t("Already matches the backup."),
-    openHint = t("What is open is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")) {
+    openHint = t("What could not be read is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")) {
     const { devices, missing, replace, home } = job.result;
     const check = job.kind.endsWith("_check");
     const list = (title, lines) => lines.length > 0 && el("div", { className: "tight" },
@@ -2604,8 +2651,8 @@ class OpusBackupPanel extends HTMLElement {
       ...devices.map((device) => this._deviceResult(device, check, undo ? t("There is nothing to undo.") : same)),
       home && this._homeResult(home, list, undo),
       !check && !replace && job.kind === "gateway_restore" && this._info.open?.[job.backup_id] && devices.some((device) => device.errors.length) && this._note("info",
-        t("What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.")),
-      open && this._note("info", replace ? t("What is open is not written. Replace the same devices again later: only what is missing is written then.")
+        t("What has not arrived is remembered with this backup under “Not confirmed yet”, also after a restart. You can check and write it again there.")),
+      open && this._note("info", replace ? t("What could not be read is not written. Replace the same devices again later: only what is missing is written then.")
         : openHint),
       replace && !check && (devices.some((device) => device.changes.length) || home?.moved) &&
         this._note("info", t("Make a new gateway backup now: this one still holds the old device.")),
@@ -2626,7 +2673,7 @@ class OpusBackupPanel extends HTMLElement {
       !failed && fold("home-kept", "{count} entity IDs stay as they are, with name, area, history and automations", kept),
       !failed && fold("home-dropped", "{count} entities made for the other device in the meantime go", dropped),
       !failed && list(t("You do this yourself:"), manual),
-      list(t("Still open"), blocked),
+      list(t("Not taken over yet:"), blocked),
       error && this._note("bad", error),
       done && this._note("good", t("The entities were already taken over.")));
   }
@@ -2635,7 +2682,7 @@ class OpusBackupPanel extends HTMLElement {
   _deviceResult(device, check, same) {
     const { changes, manual, errors, open = [], values = [], notes = [] } = device;
     const [tone, state] = errors.length ? ["bad", check ? "Not possible" : "Not everything worked"]
-      : open.length ? ["warn", "Still open"]
+      : open.length ? ["warn", "Not confirmed yet"]
       : changes.length ? (check ? ["", "Ready"] : ["good", "Confirmed"])
       : manual.length ? ["warn", "By hand"] : ["good", "Matches"];
     const row = (line) => {
@@ -2654,7 +2701,7 @@ class OpusBackupPanel extends HTMLElement {
         el("span", { className: `tag ${tone || "info"}` }, t(state))),
       list(check ? t("This would be written:") : t("Written and read back:"), changes),
       check && notes.length > 0 && this._note("warn", ...notes.map((line) => el("p", {}, line))),
-      list(t("Still open, because it could not be read:"), open),
+      list(t("Not written, because it could not be read:"), open),
       list(t("You do this yourself:"), manual),
       errors.length > 0 && this._note("bad", ...errors.map((line) => el("p", {}, line))),
       !errors.length && !changes.length && !manual.length && !open.length &&
