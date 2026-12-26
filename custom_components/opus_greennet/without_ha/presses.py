@@ -9,7 +9,7 @@ the telegrams the coordinator receives anyway and sends nothing.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -31,8 +31,6 @@ _LOGGER = logging.getLogger(__name__)
 STORE_KEY = f"{DOMAIN}.button_presses"
 STORE_VERSION = 1
 SAVE_DELAY = 60
-# The page shows the day; so many presses a day need no writing.
-WORTH_SAVING = timedelta(days=1)
 ROCKERS = frozenset("ABCD")
 
 type StoredPresses = dict[str, dict[str, str]]
@@ -86,7 +84,8 @@ class ButtonPresses:
         if before is not None and at <= before:
             return
         rockers[rocker] = at
-        if before is None or at - before >= WORTH_SAVING:
+        # The page shows the day; more presses on one day need no writing.
+        if before is None or at.date() != before.date():
             self._save_later()
 
     @callback
@@ -170,6 +169,22 @@ async def async_watch_presses(hass: HomeAssistant, entry: ConfigEntry[Any]) -> N
 def async_forget_presses(hass: HomeAssistant, entry_id: str, device_id: str) -> None:
     """Drop the presses of a device that is removed from Home Assistant."""
     async_presses(hass, entry_id).forget(device_id)
+
+
+async def async_forget_saved_presses(
+    hass: HomeAssistant, entry_id: str, device_id: str
+) -> None:
+    """Drop the saved presses of a device while its gateway is not loaded."""
+    saved_in = store(hass, entry_id)
+    try:
+        saved = await saved_in.async_load()
+        if isinstance(saved, dict) and saved.pop(device_id, None) is not None:
+            await saved_in.async_save(saved)
+    except (HomeAssistantError, OSError, NotImplementedError) as err:
+        _LOGGER.warning(
+            "The button presses of a removed device could not be deleted: %s",
+            type(err).__name__,
+        )
 
 
 async def async_remove_presses(hass: HomeAssistant, entry_id: str) -> None:

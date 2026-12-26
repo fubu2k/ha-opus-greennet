@@ -149,7 +149,9 @@ def _linked(
     if source["state"] == "base":
         # A gateway or a radio stick, so no button to press.
         return None
-    sensor = source["kind"] in ("sensor", "motion")
+    effects = _effects(link, sensor=source["kind"] in ("sensor", "motion"))
+    # A motion detector can send like a wall switch; its role tells.
+    sensor = AUTOMATIC in effects
     button = not sensor and (
         source["kind"] == "button" or str(link["eep"]).startswith(ROCKER_EEP_PREFIXES)
     )
@@ -168,7 +170,7 @@ def _linked(
     return _way(
         kind,
         sure=sure and kind != "other",
-        effects=_effects(link, sensor=sensor),
+        effects=effects,
         rocker=link["rocker"],
         source={key: source[key] for key in ("name", "id", "area", "kind", "state")},
         # The gateway does not hear a switch it does not list, even a named one.

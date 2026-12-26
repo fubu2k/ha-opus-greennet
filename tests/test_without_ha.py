@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import patch
@@ -29,6 +29,7 @@ from custom_components.opus_greennet.without_ha.outputs import async_outputs
 from custom_components.opus_greennet.without_ha.presses import (
     ButtonPresses,
     async_forget_presses,
+    async_forget_saved_presses,
     async_presses,
     async_remove_presses,
     store,
@@ -247,6 +248,8 @@ async def test_a_wired_button_is_only_a_possibility(
         ),
         ([_entry(WALL, rocker="A0AI", centralDown="true")], "partly", ["down"]),
         ([_entry("0181AA01", "A5-07-03")], "partly", ["automatic"]),
+        # A motion detector that sends like a wall switch.
+        ([_entry(WALL, smartMotionSensor="true")], "partly", ["automatic"]),
         # Neither a button nor a sensor.
         ([_entry(FOUR, "D2-01-01")], "unsure", []),
         # Not listed by the gateway, like many wall switches.
@@ -416,6 +419,16 @@ async def test_the_last_press_is_named_and_survives_a_restart(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert pressed() == [True, False]
+
+    # Removed while the gateway is not loaded.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await async_forget_saved_presses(hass, entry.entry_id, ONE)
+    assert await store(hass, entry.entry_id).async_load() == {}
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert pressed() == [False, False]
+    entry.runtime_data.coordinator._report_telegram(_press(ONE, "buttonA0"))
+    assert pressed() == [True, False]
     async_forget_presses(hass, entry.entry_id, ONE)
     assert async_presses(hass, entry.entry_id).of(ONE) == {}
     await async_remove_presses(hass, entry.entry_id)
@@ -453,7 +466,7 @@ async def test_odd_or_unreadable_files_do_no_harm(
     await presses.async_restore(saved)
     assert list(presses.of(ONE)) == ["A"]
     assert presses.of(TWO) == {}
-    # An older press changes nothing, and one an hour later is not worth saving.
+    # An older press changes nothing, and one on the same day is not worth saving.
     at = presses.of(ONE)["A"]
     presses.add(ONE, "A", at - timedelta(days=3))
     assert presses.of(ONE)["A"] == at
@@ -466,6 +479,32 @@ async def test_odd_or_unreadable_files_do_no_harm(
     assert "could not be saved: OSError" in caplog.text
     # Nothing is left to save, and nothing to save it in.
     await presses.async_close()
+
+
+async def test_a_button_pressed_all_the_time_is_saved_every_day(
+    hass: HomeAssistant,
+) -> None:
+    saved = store(hass, "often")
+    presses = ButtonPresses()
+    await presses.async_restore(saved)
+    start = datetime(2026, 12, 1, 8, tzinfo=UTC)
+    with patch.object(saved, "async_delay_save") as delay:
+        for hour in range(0, 72, 6):
+            presses.add(ONE, "A", start + timedelta(hours=hour))
+            if presses._unsaved:
+                delay.call_args.args[0]()
+    assert delay.call_count == 4
+
+
+async def test_presses_that_cannot_be_deleted_are_reported(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    with patch(
+        "custom_components.opus_greennet.without_ha.presses.Store.async_load",
+        side_effect=NotImplementedError,
+    ):
+        await async_forget_saved_presses(hass, "entry", ONE)
+    assert "could not be deleted: NotImplementedError" in caplog.text
 
 
 async def test_a_press_is_saved_after_a_while(hass: HomeAssistant) -> None:

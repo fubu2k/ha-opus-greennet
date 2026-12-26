@@ -27,8 +27,8 @@ const TEXTS = {
     no_gateway: "No gateway is set up.",
     offline: "{name} is not connected yet, so its devices are missing here.",
     empty: "There are no lamps, sockets or blinds.",
-    all_work: "All {all} devices can still be switched",
-    some_work: "{number} of {all} devices can still be switched",
+    all_work: "All {all} devices can still be switched by hand",
+    some_work: "{number} of {all} devices can still be switched by hand",
     all: "All", no_room: "Without room",
     channel: "{name}, channel {channel}",
     status: { works: "Goes on working", device: "Only at the device", app: "Only by app", partly: "Only partly", unsure: "Not certain",
@@ -74,8 +74,8 @@ const TEXTS = {
     no_gateway: "Es ist kein Gateway eingerichtet.",
     offline: "{name} ist noch nicht verbunden, darum fehlen seine Geräte hier.",
     empty: "Es gibt keine Lampen, Steckdosen oder Jalousien.",
-    all_work: "Alle {all} Geräte lassen sich noch schalten",
-    some_work: "{number} von {all} Geräten lassen sich noch schalten",
+    all_work: "Alle {all} Geräte lassen sich noch von Hand schalten",
+    some_work: "{number} von {all} Geräten lassen sich noch von Hand schalten",
     all: "Alle", no_room: "Ohne Raum",
     channel: "{name}, Kanal {channel}",
     status: { works: "Geht weiter", device: "Nur am Gerät", app: "Nur per App", partly: "Geht nur zum Teil", unsure: "Nicht sicher",
@@ -113,7 +113,8 @@ const TEXTS = {
 const MODES = ["ha", "gateway"];
 // What does not work comes first.
 const STATUSES = ["none", "unsure", "partly", "app", "device", "works"];
-const USABLE = ["works", "device", "app"];
+// With a button in reach; whether the app is set up is not known.
+const USABLE = ["works", "device"];
 // Icon and text next to the colour, so it never stands alone.
 const STATUS_ICONS = { works: "mdi:check-circle", device: "mdi:gesture-tap-button", app: "mdi:cellphone", partly: "mdi:circle-half-full",
   unsure: "mdi:help-circle", none: "mdi:close-circle" };

@@ -112,6 +112,7 @@ from .wire import json_body_problem
 from .without_ha import async_setup_without_ha
 from .without_ha.presses import (
     async_forget_presses,
+    async_forget_saved_presses,
     async_remove_presses,
     async_watch_presses,
 )
@@ -710,12 +711,12 @@ async def async_remove_config_entry_device(
     loaded = entry.state is ConfigEntryState.LOADED
     coordinator = entry.runtime_data.coordinator if loaded else None
     await async_set_accepted(hass, entry.entry_id, child_ids[0], [], coordinator)
-    async_forget_presses(hass, entry.entry_id, child_ids[0])
     # Registry-only stale devices can also be removed when this entry is unloaded.
     if coordinator is not None:
         # Read before forgetting: forgetting clears the gateway's deletion mark.
         deleted_on_gateway = coordinator.device_deleted_on_gateway(child_ids[0])
         coordinator.async_forget_device(child_ids[0])
+        async_forget_presses(hass, entry.entry_id, child_ids[0])
         if deleted_on_gateway:
             # The gateway already deleted it; there is nothing left to offer.
             return True
@@ -729,6 +730,7 @@ async def async_remove_config_entry_device(
     else:
         await async_forget_saved(hass, entry.entry_id, child_ids[0])
         await async_forget_saved_usage(hass, entry.entry_id, child_ids[0])
+        await async_forget_saved_presses(hass, entry.entry_id, child_ids[0])
     return True
 
 

@@ -455,6 +455,7 @@ GERMAN: dict[str, str] = {
         "Stand vom Tag des Drucks. Ob eine Taste wirklich geht, zeigt erst ein Druck darauf."
     ),
     "Switch it here": "Hier schalten",
+    "was locked on the day of printing": "war am Tag des Drucks blockiert",
     "Last message": "Letzte Meldung",
     "Signal (dBm)": "Funkstärke (dBm)",
     "Device-list": "Geräteliste",

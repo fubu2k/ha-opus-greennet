@@ -369,7 +369,7 @@ def test_the_table_for_the_family_says_where_to_press(
 
     def output(name: str, status: str, *ways: Any, **details: Any) -> dict[str, Any]:
         base = {"name": name, "channel": None, "area": "Bad", "status": status}
-        return {**base, "ways": list(ways), **details}
+        return {**base, "blocked": False, "ways": list(ways), **details}
 
     hall = {"name": "Flur", "id": "FE001001"}
     outputs = [
@@ -389,6 +389,7 @@ def test_the_table_for_the_family_says_where_to_press(
             area=None,
             channel=2,
         ),
+        output("Rollo", "unsure", way("own", rocker="B"), blocked=True),
         output("Markise", "partly", way("sensor", source=hall, effects=["automatic"])),
     ]
     table = emergency_sheet(_backup(), {}, [], outputs=outputs)["by_hand"]
@@ -402,6 +403,7 @@ def test_the_table_for_the_family_says_where_to_press(
         ],
         ["Bad", "Licht 10", "Nicht sicher oder gar nicht"],
         ["Bad", "Markise", "Nicht sicher oder gar nicht"],
+        ["Bad", "Rollo", "Taste am Gerät (Wippe B); war am Tag des Drucks blockiert"],
         ["Ohne Raum", "Tor, Kanal 2", "Wandtaster „Flur“ (Zentral Aus)"],
     ]
     assert emergency_sheet(_backup(), {}, [])["by_hand"]["rows"] == []

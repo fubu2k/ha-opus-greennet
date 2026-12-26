@@ -287,7 +287,9 @@ def _steps() -> list[str]:
 def _by_hand(output: Mapping[str, Any]) -> str:
     """Tell which buttons switch an output that needs no Home Assistant."""
     unsure = tr("Not certain, or not at all")
-    if output["status"] not in ("works", "device", "partly"):
+    # A lock is lifted some day, but the paper stays.
+    blocked = output["blocked"]
+    if not blocked and output["status"] not in ("works", "device", "partly"):
         return unsure
     texts = []
     # Wall switches first: people reach them first.
@@ -316,6 +318,8 @@ def _by_hand(output: Mapping[str, Any]) -> str:
         if not way["proof"]:
             details.append(tr("no press seen yet"))
         texts.append(f"{text} ({', '.join(details)})" if details else text)
+    if texts and blocked:
+        texts.append(tr("was locked on the day of printing"))
     text = "; ".join(texts) or unsure
     return text[:1].upper() + text[1:]
 
