@@ -38,7 +38,7 @@ custom_components/opus_greennet/
 │                         # checks.py rates the devices, reception.py the last days, the texts are at the top of the page's JS file
 ├── blind_times/          # Travel times tab (see docs/blind-times.md)
 │                         # measuring.py owns the measuring and puts values back, the texts are at the top of the page's JS file
-├── service_report/       # Service package tab (see docs/service-package.md)
+├── support_package/       # Support package tab (see docs/support-package.md)
 │                         # collect.py picks the fields one by one, layout.py puts them into words,
 │                         # report.py joins both and masks the IDs of the gateways in the last step
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)

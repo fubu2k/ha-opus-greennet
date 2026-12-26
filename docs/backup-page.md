@@ -7,7 +7,7 @@ Six of them are in sight: set up a new device, replace a broken one, link wall s
 find a device, look at the reception, back up. **More tasks** folds out the others in
 groups: devices and radio (copy settings, calibrate a blind, test a repeater, floor plan),
 wall switches (who controls what, what works without Home Assistant), emergency and help
-(emergency sheet, [service package](service-package.md)). A task whose part is not
+(emergency sheet, [support package](support-package.md)). A task whose part is not
 installed is left out. The other
 tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
@@ -606,7 +606,7 @@ again.
 
 ## Copying settings to other actuators
 
-**Settings and templates** on the start page takes settings from one actuator to others on the
+**Copy settings** under **More tasks** on the start page takes settings from one actuator to others on the
 same gateway. A target must have the same profile, product ID and manufacturer.
 
 1. Choose the actuator that is set up the way you want it. The page reads its settings
@@ -704,7 +704,7 @@ Home Assistant ended it was not told apart. Not tried there: taking over a found
 
 ## Emergency sheet
 
-Choose **Print the emergency sheet** on **Start** or open **Emergency sheet** in the tab
+Choose **Print the emergency sheet** under **More tasks** on **Start** or open **Emergency sheet** in the tab
 **Backup**, pick a gateway backup (the newest one is chosen already) and enter its
 password. It is also in every opened gateway backup. Press **Show**, then **Print or save
 as PDF**. It is laid out for A4 in black and white and holds:

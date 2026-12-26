@@ -98,7 +98,7 @@ const TEXTS = {
       links: ["Who controls what?", "Wall switches and the devices they control"],
       backup: ["Back up now", "Home Assistant and the gateway"],
       sheet: ["Print the emergency sheet", "All devices by room, for the day nothing works"],
-      service: ["Make a service package", "One report for Jäger Direkt or your electrician, without passwords"],
+      support: ["Make a support package", "One report for Jäger Direkt or your electrician, without passwords"],
     },
   },
   de: {
@@ -175,7 +175,7 @@ const TEXTS = {
       links: ["Wer schaltet was?", "Taster und die Geräte, die sie schalten"],
       backup: ["Jetzt sichern", "Home Assistant und das Gateway"],
       sheet: ["Notfallblatt drucken", "Alle Geräte nach Raum, für den Tag, an dem nichts mehr geht"],
-      service: ["Servicepaket erstellen", "Ein Bericht für Jäger Direkt oder deinen Elektriker, ohne Passwörter"],
+      support: ["Supportpaket erstellen", "Ein Bericht für Jäger Direkt oder deinen Elektriker, ohne Passwörter"],
     },
   },
 };
@@ -693,6 +693,9 @@ class OpusStartPanel extends HTMLElement {
    */
   _tasks() {
     const texts = this._texts.task;
+    // The fold says so a moment after a tap. What is on the page counts until then.
+    const fold = this._main?.querySelector("details.more");
+    if (fold) this._moreOpen = fold.open;
     // The page is only there while a gateway is set up.
     const hasGateway = !this._gateways || this._gateways.length > 0;
     const backup = (rest) => hasGateway && this._url("backup", rest);
@@ -719,7 +722,7 @@ class OpusStartPanel extends HTMLElement {
       ])],
       [texts.group_help, shown([
         ["mdi:printer", texts.sheet, backup("/sheet")],
-        ["mdi:face-agent", texts.service, hasGateway && this._url("service")],
+        ["mdi:face-agent", texts.support, hasGateway && this._url("support")],
       ])],
     ].filter(([, tasks]) => tasks.length);
     const tile = (small) => ([name, [title, text], href]) =>

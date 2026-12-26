@@ -58,10 +58,10 @@ async def test_one_page_with_all_tabs(
         ("devices", "Devices", "Geräte"),
         ("links", "Who controls what", "Wer schaltet was"),
         ("backup", "Backup", "Sicherung"),
-        ("service", "Service package", "Servicepaket"),
+        ("support", "Support package", "Supportpaket"),
     ]
-    # The service package is reached from the start page.
-    assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == ["service"]
+    # The support package is reached from the start page.
+    assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == ["support"]
     # The travel times are known, but not shown: this gateway has no blind.
     assert "blind-times" in [tab.path for tab in hass.data[DATA_TABS]]
 
