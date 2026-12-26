@@ -16,6 +16,7 @@ from custom_components.opus_greennet.config_backup.link_edit import (
     Output,
     async_choice,
     read_rules,
+    rocker_settings,
 )
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
@@ -86,6 +87,14 @@ SETTINGS = {
     "illuminationThreshold": (80, "lx", 0, 1500),
     "timer": (300, "s", 60, 7200),
     "timerLong": (3600, "s", 60, 18000),
+    "switchOffWarning": (30, "s", 0, 45),
+}
+CHANNELS = ["channel1", "channel2", "channelsAll", "inactive"]
+CHOICES = {
+    "operationMode": ("toggle", ["bottomOn", "timer", "toggle", "topOn"]),
+    # As a single switch reports a rocker that is linked to no output.
+    "functionRockerA": (0, CHANNELS),
+    "functionRockerB": ("channel1", CHANNELS),
 }
 
 
@@ -96,12 +105,17 @@ def _with_settings(gateway: FakeGateway, device_id: str) -> None:
             {"key": key, "value": value, "unit": unit}
             for key, (value, unit, _, _) in SETTINGS.items()
         ]
+        + [{"key": key, "value": value} for key, (value, _) in CHOICES.items()]
     }
     gateway.responses[f"/devices/{device_id}/parameters"] = {
         "header": {"httpStatus": 200, "content": "parameters"},
         "parameters": [
             {"key": key, "values": [{"range": {"min": low, "max": high, "step": 1}}]}
             for key, (_, _, low, high) in SETTINGS.items()
+        ]
+        + [
+            {"key": key, "values": [{"value": value} for value in values]}
+            for key, (_, values) in CHOICES.items()
         ],
     }
 
@@ -454,8 +468,14 @@ async def test_a_motion_link_can_bring_its_brightness_and_time(
         _with_settings(gateway, device_id)
     await entry.runtime_data.coordinator.async_read_device_list()
     outputs = {o["key"]: o for o in jobs.async_link_choice(entry.entry_id)["outputs"]}
-    assert outputs[LAMP]["settings"] == {"illuminationThreshold": 80, "timer": 300}
-    assert outputs[BLIND]["settings"] == {}
+    assert outputs[LAMP]["settings"] == {
+        "illuminationThreshold": 80,
+        "timer": 300,
+        "switchOffWarning": 30,
+        "operationMode": "toggle",
+    }
+    assert (outputs[LAMP]["switch"], outputs[LAMP]["own_rocker"]) == (True, "on")
+    assert outputs[BLIND]["settings"] == {} and outputs[BLIND]["own_rocker"] is None
 
     before = _stored(gateway, LAMP)
     wanted = {"illuminationThreshold": 40, "timer": 120}
@@ -504,6 +524,87 @@ async def test_the_time_of_a_linked_device_can_be_changed_alone(
     _, check = await _check(setup, MOTION, settings={"timer": 7200}, **chosen)
     (device,) = check["devices"]
     assert not device["changes"] and device["manual"]
+
+
+async def test_a_switch_can_go_off_by_itself_and_let_go_of_its_rocker(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """The mode, the warning and the own rocker come with a link and are undone."""
+    jobs, entry = setup
+    _with_settings(gateway, LAMP)
+    before = _stored(gateway, LAMP)
+    wanted = {"operationMode": "timer", "timer": 120, "switchOffWarning": 10}
+    lamp = Output(LAMP, None)
+    check_id, check = await _check(
+        setup, add=[lamp], settings=wanted, tune=[LAMP], uncouple=[lamp]
+    )
+    (device,) = check["devices"]
+    assert len(device["changes"]) == 5 and not device["manual"]
+    result = await _write(jobs, check_id)
+    after = {**before, **wanted, "functionRockerB": "inactive"}
+    assert _stored(gateway, LAMP) == after
+
+    # The rocker alone, there and back; doing it twice changes nothing.
+    _, check = await _check(setup, uncouple=[lamp])
+    assert not check["devices"][0]["changes"]
+    check_id, _ = await _check(setup, couple=[lamp])
+    await _write(jobs, check_id)
+    assert _stored(gateway, LAMP) == {**after, "functionRockerB": "channel1"}
+
+    undo_check = jobs.async_gateway_check(
+        entry.entry_id, result["undo_id"], PASSWORD, [LAMP]
+    )
+    await _result(jobs)
+    await _write(jobs, undo_check)
+    assert _stored(gateway, LAMP) == before
+
+
+async def test_a_blind_keeps_its_rocker(gateway: FakeGateway, setup: Setup) -> None:
+    """These settings are for switches and sockets only."""
+    blind = Output(BLIND, None)
+    for fields in ({"uncouple": [blind]}, {"settings": {"timer": 60}, "tune": [BLIND]}):
+        _, check = await _check(setup, **fields)
+        assert "nur Schalter und Steckdosen" in str(check["devices"][0]["errors"])
+
+
+@pytest.mark.parametrize(
+    ("rockers", "several", "uncouple", "couple", "expected"),
+    [
+        ((0, "channel1"), False, [None], [], {"B": "inactive"}),
+        ((0, "inactive"), False, [], [None], {"B": "channel1"}),
+        ((0, 0), False, [None], [None], {}),
+        (
+            ("channel1", "channel2"),
+            True,
+            [0, 1],
+            [],
+            {"A": "inactive", "B": "inactive"},
+        ),
+        (("channel1", "channel2"), True, [1], [], {"B": "inactive"}),
+        (("channelsAll", "inactive"), True, [0], [], {"A": "channel2"}),
+        (("channelsAll", "inactive"), True, [0, 1], [], {"A": "inactive"}),
+        (
+            ("inactive", "inactive"),
+            True,
+            [],
+            [0, 1],
+            {"A": "channel1", "B": "channel2"},
+        ),
+        # The rocker of channel 1 switches channel 2: nothing is guessed.
+        (("channel2", "inactive"), True, [], [0], {}),
+    ],
+)
+def test_which_rocker_lets_go_of_a_channel(
+    rockers: tuple[Any, Any],
+    several: bool,
+    uncouple: list[int | None],
+    couple: list[int | None],
+    expected: dict[str, str],
+) -> None:
+    """A rocker the switch reports as not assigned is never written."""
+    values = dict(zip(("functionRockerA", "functionRockerB"), rockers, strict=True))
+    changes = rocker_settings(values, uncouple, couple, several)
+    assert changes == {f"functionRocker{key}": value for key, value in expected.items()}
 
 
 @pytest.mark.parametrize(
@@ -766,6 +867,9 @@ async def test_the_commands_are_only_for_administrators(
         assert (await call("link_choice", entry_id=entry.entry_id))["success"]
         assert not (await call("link_check", **chosen | {"rocker": "E"}))["success"]
         assert not (await call("link_check", **chosen, sender="x"))["success"]
+        for settings in ({"timer": 1}, {"operationMode": "topOn"}, {"ledColor": "red"}):
+            answer = await call("link_check", **chosen, settings=settings, tune=[LAMP])
+            assert not answer["success"]
         assert (await call("link_check", **chosen))["success"]
         job = await _finish(manager)
         assert (job["kind"], job["state"]) == ("link_check", "done"), job["error"]

@@ -1109,6 +1109,7 @@ GERMAN: dict[str, str] = {
     "This device cannot be linked to a wall switch or sensor.": "Dieses Gerät lässt sich nicht mit einem Taster oder Sensor verknüpfen.",
     "A device was selected twice.": "Ein Gerät ist doppelt ausgewählt.",
     "A device cannot be linked to its own buttons.": "Ein Gerät lässt sich nicht mit seinen eigenen Tasten verknüpfen.",
+    "Only switches and sockets have these settings.": "Diese Einstellungen haben nur Schalter und Steckdosen.",
     "This device cannot be written to.": "Auf dieses Gerät lässt sich nicht schreiben.",
     "What this device accepts cannot be read: {err}": "Was dieses Gerät annimmt, lässt sich nicht lesen: {err}",
 }

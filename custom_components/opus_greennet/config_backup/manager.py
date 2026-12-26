@@ -75,7 +75,15 @@ from .gateway_history import created_at
 from .gateway_restore import accepts, same_value
 from .health import async_backup_troubles
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
-from .link_edit import Output, async_choice, async_sender, link_edit, read_rules
+from .link_edit import (
+    SWITCH_EEPS,
+    Output,
+    async_choice,
+    async_sender,
+    link_edit,
+    read_rules,
+    rocker_settings,
+)
 from .open_parts import OpenDevices, OpenParts
 from .saved_device import (
     SavedDevice,
@@ -1994,18 +2002,27 @@ class BackupManager:
         roles: list[str],
         add: list[Output],
         remove: list[Output],
-        settings: dict[str, int] | None = None,
+        settings: dict[str, int | str] | None = None,
         tune: Iterable[str] = (),
+        uncouple: Iterable[Output] = (),
+        couple: Iterable[Output] = (),
     ) -> str:
         """Compare actuators with the links chosen for one button; writes nothing.
 
         The devices in ``tune`` are to get the ``settings``, linked before or not.
+        The own rockers of a switch are to let go of the outputs in ``uncouple`` and
+        to switch those in ``couple`` again.
         """
         coordinator = self._coordinator(entry_id)
         chosen = async_sender(self.hass, self._entry(entry_id), sender, address)
         tuned = [device_id.upper() for device_id in tune] if settings else []
         targets = list(
-            dict.fromkeys([*(o.device_id.upper() for o in (*add, *remove)), *tuned])
+            dict.fromkeys(
+                [
+                    *(o.device_id.upper() for o in (*add, *remove, *uncouple, *couple)),
+                    *tuned,
+                ]
+            )
         )
         if not targets:
             raise JobError(tr("Select at least one device."))
@@ -2021,9 +2038,9 @@ class BackupManager:
             label: str,
             labels: dict[str, str],
         ) -> tuple[SavedDevice, gateway_restore.DevicePlan]:
-            new, old = (
+            new, old, free, bound = (
                 [o.channel for o in side if o.device_id.upper() == key]
-                for side in (add, remove)
+                for side in (add, remove, uncouple, couple)
             )
             raw_id = str(now["deviceId"])
             try:
@@ -2035,6 +2052,13 @@ class BackupManager:
                 edit = None
                 if new or old:
                     edit = link_edit(chosen, rocker, roles, new, old, rules)
+                values = dict(settings or {}) if key in tuned else {}
+                eep = (target.device.eep or "").upper()
+                if (values or free or bound) and eep not in SWITCH_EEPS:
+                    raise JobError(tr("Only switches and sockets have these settings."))
+                values |= rocker_settings(
+                    target.device.parameters, free, bound, eep == SWITCH_EEPS[1]
+                )
             except (JobError, HomeAssistantError, OpusApiError) as err:
                 text = str(err)
                 if not isinstance(err, JobError):
@@ -2045,7 +2069,6 @@ class BackupManager:
                 nothing = saved_devices({"devices": [now]})[key]
                 refused = gateway_restore.DevicePlan(raw_id, label, errors=[text])
                 return wanted_device(nothing, None, {}), refused
-            values = dict(settings or {}) if key in tuned else {}
             device = replace(
                 wanted_device(target.device, target.device.eep, values), edit=edit
             )
