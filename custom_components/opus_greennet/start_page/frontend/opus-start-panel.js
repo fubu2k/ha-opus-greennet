@@ -842,8 +842,8 @@ class OpusStartPanel extends HTMLElement {
     if (steps) parts.push(...this._stepsCard(steps));
     parts.push(el("h2", {}, texts.tasks), this._tasks());
     this._main.replaceChildren(...parts);
-    if (!this._cameIn && !this._pending) {
-      // The page comes in once; what is drawn again later just stands there.
+    if (!this._cameIn) {
+      // The page comes in once, with its first drawing; what is drawn again later just stands there.
       this._cameIn = true;
       this._main.classList.add("first");
       setTimeout(() => this._main.classList.remove("first"), 700);

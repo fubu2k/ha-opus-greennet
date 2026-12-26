@@ -229,6 +229,10 @@ class OpusBridgePanel extends HTMLElement {
       }));
       this._mark();
       if (focused) this._nav.querySelector("[aria-current]")?.focus();
+      // Other names or another width move the tabs, and the line with them.
+      this._sizes?.disconnect();
+      this._sizes = new ResizeObserver(() => this._slide(true));
+      for (const link of this._nav.children) this._sizes.observe(link);
     }
     if (this._nav.ariaLabel !== this._texts.tabs) this._nav.ariaLabel = this._texts.tabs;
     tabs.forEach((tab, index) => {
@@ -249,18 +253,23 @@ class OpusBridgePanel extends HTMLElement {
   }
 
   /** Put the line under the open tab; from the second time on it moves there. */
-  _slide() {
-    const open = this._nav.querySelector("[aria-current]");
+  _slide(still = false) {
+    const nav = this._nav;
+    const open = nav.querySelector("[aria-current]");
     if (!open || !open.offsetWidth) {
-      this._nav.classList.remove("slide", "moving");
+      nav.classList.remove("slide", "moving");
+      delete nav.dataset.line;
       return;
     }
-    this._nav.style.setProperty("--line-left", `${open.offsetLeft}px`);
-    this._nav.style.setProperty("--line-width", `${open.offsetWidth}px`);
-    const placed = this._nav.classList.contains("slide");
-    this._nav.classList.add("slide");
-    // The first place is taken without a move.
-    if (placed) this._nav.classList.add("moving");
+    const at = `${open.offsetLeft} ${open.offsetWidth}`;
+    if (nav.dataset.line === at) return;
+    nav.dataset.line = at;
+    const placed = nav.classList.contains("slide");
+    nav.classList.add("slide");
+    // The first place is taken without a move, and so is one after other names or another width.
+    nav.classList.toggle("moving", placed && !still);
+    nav.style.setProperty("--line-left", `${open.offsetLeft}px`);
+    nav.style.setProperty("--line-width", `${open.offsetWidth}px`);
   }
 
   async _open(tab) {

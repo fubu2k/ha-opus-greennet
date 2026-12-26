@@ -499,17 +499,26 @@ function el(tag, props = {}, ...children) {
 }
 
 /** Put the field behind the chosen entry of a switch; from the second time on it moves there. */
-function slideField(box) {
+function slideField(box, still = false) {
   const open = box.querySelector("[aria-pressed=true]");
   if (!open || !open.offsetWidth) {
     box.classList.remove("slide", "moving");
+    box.dataset.field = "";
     return;
   }
-  box.style.setProperty("--field-left", `${open.offsetLeft}px`);
-  box.style.setProperty("--field-width", `${open.offsetWidth}px`);
+  const at = `${open.offsetLeft} ${open.offsetWidth}`;
+  if (box.dataset.field === at) return;
+  if (!box.dataset.watched) {
+    box.dataset.watched = "yes";
+    // A box that changes its width takes the field along, without a move.
+    new ResizeObserver(() => slideField(box, true)).observe(box);
+  }
+  box.dataset.field = at;
   const placed = box.classList.contains("slide");
   box.classList.add("slide");
-  if (placed) box.classList.add("moving");
+  box.classList.toggle("moving", placed && !still);
+  box.style.setProperty("--field-left", `${open.offsetLeft}px`);
+  box.style.setProperty("--field-width", `${open.offsetWidth}px`);
 }
 
 function svg(tag, attributes = {}, ...children) {

@@ -165,7 +165,7 @@ const STYLE = `
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
   /* The chosen answer is marked by a field that moves over to it. */
   .modes { position: relative; }
-  .modes.slide button { position: relative; z-index: 1; background: none; transition: color .22s; }
+  .modes.slide button, .modes.slide button[aria-pressed=true] { position: relative; z-index: 1; background: none; transition: color .22s; }
   .modes.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
     transform: translateX(var(--field-left, 0)); border-radius: 22px; background: var(--primary-color); }
   .modes.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
@@ -334,12 +334,23 @@ class OpusWithoutHa extends HTMLElement {
     box.style.setProperty("--field-left", `${left}px`);
     box.style.setProperty("--field-width", `${width}px`);
     box.classList.add("slide");
+    const place = ([x, w]) => {
+      box.style.setProperty("--field-left", `${x}px`);
+      box.style.setProperty("--field-width", `${w}px`);
+    };
+    // A box that changes its width takes the field along, without a move.
+    new ResizeObserver(() => {
+      const now = [open.offsetLeft, open.offsetWidth];
+      if (!now[1] || (now[0] === this._modeAt[0] && now[1] === this._modeAt[1])) return;
+      this._modeAt = now;
+      box.classList.remove("moving");
+      place(now);
+    }).observe(box);
     if (left === at[0] && width === at[1]) return;
-    requestAnimationFrame(() => {
-      box.classList.add("moving");
-      box.style.setProperty("--field-left", `${at[0]}px`);
-      box.style.setProperty("--field-width", `${at[1]}px`);
-    });
+    // The browser has to see the old place before the move starts.
+    box.getBoundingClientRect();
+    box.classList.add("moving");
+    place(at);
   }
 
   _intro() {

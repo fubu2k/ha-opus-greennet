@@ -731,17 +731,27 @@ class OpusSystemCheckPanel extends HTMLElement {
   }
 
   /** Put the field behind the chosen view; from the second time on it moves there. */
-  _slideViews() {
-    const open = this._views.querySelector("[aria-current]");
+  _slideViews(still = false) {
+    const box = this._views;
+    const open = box.querySelector("[aria-current]");
     if (!open || !open.offsetWidth) {
-      this._views.classList.remove("slide", "moving");
+      box.classList.remove("slide", "moving");
+      box.dataset.field = "";
       return;
     }
-    this._views.style.setProperty("--field-left", `${open.offsetLeft}px`);
-    this._views.style.setProperty("--field-width", `${open.offsetWidth}px`);
-    const placed = this._views.classList.contains("slide");
-    this._views.classList.add("slide");
-    if (placed) this._views.classList.add("moving");
+    const at = `${open.offsetLeft} ${open.offsetWidth}`;
+    if (box.dataset.field === at) return;
+    if (!box.dataset.watched) {
+      box.dataset.watched = "yes";
+      // A box that changes its width takes the field along, without a move.
+      new ResizeObserver(() => this._slideViews(true)).observe(box);
+    }
+    box.dataset.field = at;
+    const placed = box.classList.contains("slide");
+    box.classList.add("slide");
+    box.classList.toggle("moving", placed && !still);
+    box.style.setProperty("--field-left", `${open.offsetLeft}px`);
+    box.style.setProperty("--field-width", `${open.offsetWidth}px`);
   }
 
   _render() {
