@@ -13,7 +13,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.opus_greennet.api import OpusResponseError, OpusTimeoutError
+from custom_components.opus_greennet.const import REMAN_STATES
 from custom_components.opus_greennet.coordinator import JOURNAL_TEXT_LENGTH
+from custom_components.opus_greennet.link_plan.plan import ROLES
 from custom_components.opus_greennet.support_package import (
     COMMAND,
     DATA_SETUP,
@@ -24,6 +26,7 @@ from custom_components.opus_greennet.support_package import (
 )
 from custom_components.opus_greennet.support_package.report import (
     BY_HAND,
+    LONGEST_CONTACT,
     LONGEST_PROBLEM,
     MOST_AFFECTED,
 )
@@ -788,3 +791,70 @@ async def test_no_part_of_an_address_is_left_in_a_message(
     text = json.dumps(await _report(page, entry.entry_id))
     assert "Cannot connect to host <host>:8080" in text
     assert "192." not in text
+
+
+def test_every_key_that_is_put_together_has_a_text() -> None:
+    """One that is missing would keep the whole package from being made."""
+    keys = {
+        *(f"role_{role}" for role in ROLES),
+        *(f"reman_{state}" for state in REMAN_STATES.values()),
+        *(f"status_{status}" for status in checks.Status),
+    }
+    assert keys <= ENGLISH.keys()
+    assert keys <= GERMAN.keys()
+
+
+async def test_a_switch_for_all_blinds(
+    hass: HomeAssistant,
+    installation: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    """Every role a link can have is named, in both languages."""
+    installation.devices[1]["linkTables"]["inbound"] = [
+        {
+            "deviceId": OLD_GATEWAY,
+            "eep": "F6-02-01",
+            "parameters": [{"key": role, "value": "true"} for role in ROLES],
+        }
+    ]
+    entry = await setup_bridge(hass, installation)
+    report = await _report(page, entry.entry_id, language="de", device_ids=[BLIND])
+    text = json.dumps(_section(report, "Verknüpfte Geräte"), ensure_ascii=False)
+    assert "Alle Jalousien hoch [centralUp]" in text
+    assert "Alle Jalousien runter [centralDown]" in text
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("failed ('2003:e5:1234:5600::17', 8080)", "failed ('<host>', 8080)"),
+        ("host fe80::1 at 10.1.2.3:8080", "host <host> at <host>:8080"),
+        # Cut by the journal, in the middle of an address.
+        ("x" * 193 + " 2003:e", "x" * 193 + " <host>"),
+        ("x" * 190 + " 2003:e5:1", "x" * 190 + " <host>"),
+        ("PUT /devices/0511A001/state failed: 502", None),
+    ],
+)
+def test_no_address_in_a_message(message: str, expected: str | None) -> None:
+    assert collect._without_host(message, "") == (expected or message)
+
+
+async def test_no_part_of_an_id_is_left_where_a_text_is_cut(
+    hass: HomeAssistant,
+    installation: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    """Neither here nor in what the page cut when it was pasted."""
+    entry = await setup_bridge(hass, installation)
+    report = await _report(
+        page,
+        entry.entry_id,
+        problem="-" * (LONGEST_PROBLEM - 7) + EURID,
+        tried="-" * (LONGEST_PROBLEM - 7) + EURID[:7],
+        contact="-" * (LONGEST_CONTACT - 5) + EURID[:5].lower(),
+    )
+    text = json.dumps(report).casefold()
+    assert EURID[:5].casefold() not in text
+    # A short text stays as it is.
+    report = await _report(page, entry.entry_id, contact=f"Tel. {EURID[:4]}")
+    assert report["data"]["contact"] == f"Tel. {EURID[:4]}"
