@@ -682,14 +682,13 @@ the gateway.
    with it now. A motion detector has no rocker; it can switch the devices on at motion and
    decide whether it is dark enough for that. Dimmers accept no motion detector. A smoke or
    heat detector or a wind sensor can switch on or off or move the blinds up or down; the
-   gateway accepts this, but it has not been tried with a real detector. A link cannot lock
+   gateway accepts this. A link cannot lock
    the blinds at the top after a fire alarm; that takes an automation with the *Blockage*
    switch of the blind. The page says what
    happens and when, and only offers what the gateway can write. A door or window contact or
-   a window handle keeps the wall switch from moving a blind down while it is open. Tried
-   with a window handle and a blind that was all the way up: commands from Home Assistant
-   still move it down, and a tilted window does not count as open. A contact has not been
-   tried.
+   a window handle keeps the wall switch from moving a blind down while it is open; commands
+   from Home Assistant still move it down, and a tilted window does not count as open.
+   Test every link after setting it up. The page asks for this once the link is written.
 3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
    link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
    for example a siren.

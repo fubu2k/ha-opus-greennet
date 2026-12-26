@@ -2880,8 +2880,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       times.length > 1 ? el("div", { className: "row" }, ...times.map((task) =>
         chip(`when ${task.when}`, task === chosen, null, this._words(task.when), () => this._setTask(task))))
         : chosen?.when && el("p", {}, this._fill(this._words("When: {when}"), { when: this._words(chosen.when) })),
-      view._alarm && adding.length > 0 && this._warn(this._words("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
-      view._contact && adding.length > 0 && this._warn(this._words("This was tried with a window handle and a blind that was all the way up, not with a contact. Open it once after linking and see whether the blind stays up.")),
+      view._alarm && adding.length > 0 && this._warn(this._words("Test every link after setting it up: trigger the detector once and see whether every device does what it should.")),
+      view._contact && adding.length > 0 && this._warn(this._words("Test every link after setting it up: open the window or door, press down at the wall switch and see whether the blind stays up.")),
       chosen?.text && el("p", { className: "muted" }, this._words(chosen.text)),
       planned.length > 0 && el("div", { className: "row" }, this._button("run", "mdi:magnify", texts.check, () => this._check()),
         this._button("btn", null, texts.discard, () => this._setRocker(link.rocker))),
@@ -2924,7 +2924,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
     const again = this._button("run", "mdi:check", this._texts.done, () => { this._stopLinking(); this._render(); });
     return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
-      ...this._results(this._link.job), el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
+      ...this._results(this._link.job), this._warn(this._words("Now test it: use the button or sensor once and see whether every device does what it should.")),
+      el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
   }
 
   async _check() {

@@ -2256,7 +2256,8 @@ class OpusBackupPanel extends HTMLElement {
       }
     }
     if (!parts && ["gateway_restore", "copy_restore", "link_restore"].includes(job.kind)) {
-      parts = [this._writtenHead(job, close), ...this._gatewayResult(job), this._log(job)];
+      parts = [this._writtenHead(job, close), job.kind === "link_restore" && this._note("info", t("Now test it: use the button or sensor once and see whether every device does what it should.")),
+        ...this._gatewayResult(job), this._log(job)];
     }
     if (!parts && ["create", "check", "restore"].includes(job.kind)) {
       const { errors = [], manual = [], warnings = [] } = job.result;
