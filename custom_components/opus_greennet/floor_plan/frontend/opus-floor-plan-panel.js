@@ -37,6 +37,9 @@ const SEEN_ROOMS = 1400;
 // What a room is called until somebody chooses its name, in either language.
 const UNNAMED = /^(?:Raum|Room) \d+$|^$/;
 // The colours of the floors, mixed into the background.
+// What the name of a file tells about its floor, in the order of the suggested names.
+const NAME_HINTS = [/erdgeschoss|ground|(?:^|[^a-z])eg(?![a-z])/i, /obergeschoss|upper|(?:^|[^a-z])og(?![a-z])/i,
+  /dach|attic|(?:^|[^a-z])dg(?![a-z])/i, /keller|basement|cellar|(?:^|[^a-z])[ku]g(?![a-z])/i, /garage|carport/i];
 const TINTS = ["#4aa3df", "#f0a429", "#8e6ad8", "#4cae7c", "#23a9b8", "#e0719a"];
 
 const TEXTS = {
@@ -55,8 +58,9 @@ const TEXTS = {
       privacy: "The picture stays in your Home Assistant. Only administrators see it.",
       picture: "Choose a picture", blank: "Start without a picture" },
     floor_names: ["Ground floor", "Upper floor", "Attic", "Basement", "Garage"], next_name: "Floor {number}",
-    floors: "Floors", add_floor: "Add a plan",
-    add: { title: "Another floor, a garage or an annexe", which: "What is it?", several: "You can choose several pictures at once. Each becomes a floor of its own." },
+    floors: "Floors", add_floor: "Add a plan", units: "Apartments", main_unit: "House",
+    add: { title: "Another floor, a garage or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
+      new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a floor of its own." },
     basis: { label: "Show reception", last: "Now", days: "Last 7 days" },
     names: "Names", picture: "Picture",
     modes: { label: "What to edit", devices: "Devices", rooms: "Rooms" },
@@ -65,7 +69,7 @@ const TEXTS = {
       chosen: "Choose the name. Is a wall in the wrong place? Drag it by its handle.",
       looking: "Looking for the rooms in the picture …", nothing: "The page could not make out any rooms in this picture. Tap into each room to draw it.",
       start: "Name the rooms", next: "Next room", ready: "Arrange the devices",
-      name: "Name of the room", own: "Another name", remove: "Delete", split: "Split", none: "Room", fresh: "Room {number}",
+      name: "Name of the room", own: "Another name", remove: "Delete", split: "Split", apart: "Make it a room of its own", none: "Room", fresh: "Room {number}",
       none_yet: "No room is drawn yet. Rooms turn your picture into a plain drawing.",
       count_one: "1 room is drawn.", count: "{number} rooms are drawn.",
       corner: "For an L-shaped room, draw two and give both the same name. A small room can lie on top of a large one.",
@@ -84,7 +88,8 @@ const TEXTS = {
     take_off: "Take off the plan", cancel: "Cancel",
     list: "Not on a plan yet", search: "Search for a device or room", no_match: "No device matches.",
     no_room: "No room yet",
-    floor: { title: "This floor", name: "Name", save: "Save name", picture: "Choose a picture", other_picture: "Choose another picture",
+    floor: { title: "This floor", name: "Name", save: "Save name", suggest: "Suggestions", earlier: "Move forward", later: "Move back",
+      unit: "Name of the apartment", save_unit: "Save", picture: "Choose a picture", other_picture: "Choose another picture",
       no_picture: "Remove the picture", remove: "Delete this floor",
       sure: "Delete “{name}” with its picture and all places?", sure_picture: "Remove the picture? The devices keep their places.", yes: "Yes, delete", yes_picture: "Yes, remove" },
     plan_label: "Plan of {name}",
@@ -125,8 +130,9 @@ const TEXTS = {
       privacy: "Das Bild bleibt in deinem Home Assistant. Nur Administratoren sehen es.",
       picture: "Bild wählen", blank: "Ohne Bild beginnen" },
     floor_names: ["Erdgeschoss", "Obergeschoss", "Dachgeschoss", "Keller", "Garage"], next_name: "Stockwerk {number}",
-    floors: "Stockwerke", add_floor: "Plan hinzufügen",
-    add: { title: "Noch ein Stockwerk, eine Garage oder ein Anbau", which: "Was ist es?", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigenes Stockwerk." },
+    floors: "Stockwerke", add_floor: "Plan hinzufügen", units: "Wohnungen", main_unit: "Haus",
+    add: { title: "Noch ein Stockwerk, eine Garage oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
+      new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigenes Stockwerk." },
     basis: { label: "Empfang zeigen", last: "Jetzt", days: "Letzte 7 Tage" },
     names: "Namen", picture: "Bild",
     modes: { label: "Was du bearbeitest", devices: "Geräte", rooms: "Räume" },
@@ -135,7 +141,7 @@ const TEXTS = {
       chosen: "Wähle den Namen. Sitzt eine Wand falsch? Zieh sie am Griff.",
       looking: "Suche die Räume im Bild …", nothing: "Auf diesem Bild konnte die Seite keine Räume erkennen. Tippe in jeden Raum, um ihn zu zeichnen.",
       start: "Räume benennen", next: "Nächster Raum", ready: "Geräte anordnen",
-      name: "Name des Raums", own: "Anderer Name", remove: "Löschen", split: "Teilen", none: "Raum", fresh: "Raum {number}",
+      name: "Name des Raums", own: "Anderer Name", remove: "Löschen", split: "Teilen", apart: "Eigener Raum", none: "Raum", fresh: "Raum {number}",
       none_yet: "Noch ist kein Raum gezeichnet. Mit den Räumen wird aus deinem Bild eine einheitliche Grafik.",
       count_one: "1 Raum ist gezeichnet.", count: "{number} Räume sind gezeichnet.",
       corner: "Einen L-förmigen Raum zeichnest du aus zweien mit demselben Namen. Ein kleiner Raum darf auf einem großen liegen.",
@@ -154,7 +160,8 @@ const TEXTS = {
     take_off: "Vom Plan nehmen", cancel: "Abbrechen",
     list: "Noch auf keinem Plan", search: "Gerät oder Raum suchen", no_match: "Kein Gerät passt dazu.",
     no_room: "Noch ohne Raum",
-    floor: { title: "Dieses Stockwerk", name: "Name", save: "Name speichern", picture: "Bild wählen", other_picture: "Anderes Bild wählen",
+    floor: { title: "Dieses Stockwerk", name: "Name", save: "Name speichern", suggest: "Vorschläge", earlier: "Nach vorn", later: "Nach hinten",
+      unit: "Name der Wohnung", save_unit: "Speichern", picture: "Bild wählen", other_picture: "Anderes Bild wählen",
       no_picture: "Bild entfernen", remove: "Stockwerk löschen",
       sure: "„{name}“ mit Bild und allen Plätzen löschen?", sure_picture: "Bild entfernen? Die Geräte behalten ihre Plätze.", yes: "Ja, löschen", yes_picture: "Ja, entfernen" },
     plan_label: "Plan von {name}",
@@ -235,6 +242,8 @@ const STYLE = `
   .views a, .views button { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border: 0; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; background: transparent; }
   .views [aria-current], .views [aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .units .chip { border-radius: 12px; }
+  .empty input { width: min(100%, 320px); }
   .empty { display: grid; gap: 12px; padding: 28px 24px; justify-items: start; }
   .alert { display: flex; gap: 10px; align-items: center; border-color: var(--bad); }
   .alert ha-icon { flex: none; color: var(--bad); }
@@ -324,6 +333,7 @@ const STYLE = `
     .intro { display: none; }
     .tools { flex-wrap: nowrap; } .tools .views button { padding: 0 11px; } .tools > button { padding: 0 14px; }
     /* One line however many floors there are. */
+    .plans { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
     .floors-row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 3px 16px; } .floors-row .chip { flex: none; }
   }
 `;
@@ -615,13 +625,14 @@ function filledBox(far, width, height, x, y) {
   return [(left - away) / width, (top - away) / height, (right + away) / width, (bottom + away) / height].map(share);
 }
 
-/** How much of the smaller one of two rooms lies in the other. */
-function overlap(one, other) {
+/** Whether a new room is one that is drawn already: most of the smaller one lies in the other, and they are about as large. */
+function same(one, other) {
   const width = Math.min(one[2], other[2]) - Math.max(one[0], other[0]);
   const height = Math.min(one[3], other[3]) - Math.max(one[1], other[1]);
-  if (width <= 0 || height <= 0) return 0;
-  const area = (box) => (box[2] - box[0]) * (box[3] - box[1]);
-  return width * height / Math.min(area(one), area(other));
+  if (width <= 0 || height <= 0) return false;
+  const [small, large] = [area({ box: one }), area({ box: other })].sort((a, b) => a - b);
+  // A small room may lie on a large one, like a toilet in a hall that was found as one room.
+  return width * height / small >= 0.25 && small / large > 0.5;
 }
 
 /** The room at a place in the picture, or null when no walls can be made out. */
@@ -632,7 +643,7 @@ function findRoom(seen, at, others) {
     // The whole home, or two rooms in one, is no room.
     if (box && (box[2] - box[0]) * (box[3] - box[1]) < 0.45 && box[2] - box[0] >= ROOM_SIDE && box[3] - box[1] >= ROOM_SIDE
       && box[0] <= at[0] && box[2] >= at[0] && box[1] <= at[1] && box[3] >= at[1]
-      && others.every((other) => overlap(box, other) < 0.25)) return box;
+      && !others.some((other) => same(box, other))) return box;
   }
   return null;
 }
@@ -900,6 +911,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const choice = el("select", { "aria-label": texts.gateway_choice, onchange: () => {
         this._leave();
         this._entry = choice.value;
+        this._floorId = null;
         this._render();
       } }, ...this._gateways.map((item) => el("option", { value: item.entry_id }, item.title)));
       choice.value = gateway.entry_id;
@@ -925,54 +937,116 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._files.click();
   }
 
-  /** Names for a new floor that no other one has. */
-  _floorNames() {
-    const used = new Set(this._gateway.floors.map(({ name }) => name));
+  /** The apartments in the order of their first floor. A home without any has one, which has no name. */
+  get _units() {
+    return [...new Set((this._gateway?.floors || []).map(({ unit }) => unit))];
+  }
+
+  /** Names for a new floor that no other one in its apartment has; null is a new apartment. */
+  _floorNames(unit) {
+    const used = new Set(this._gateway.floors.filter((floor) => floor.unit === unit).map(({ name }) => name));
     return this._texts.floor_names.filter((name) => !used.has(name));
+  }
+
+  /** The apartment a new floor goes to. */
+  _addUnit() {
+    const typed = this._unitOpen ? (this._newUnit || "").trim().replace(/\s+/g, " ") : "";
+    return typed || (this._units.includes(this._pickedUnit) ? this._pickedUnit : this._floor?.unit || "");
+  }
+
+  _forgetNew() {
+    this._unitOpen = false;
+    this._newUnit = this._ownName = "";
+    this._pickedUnit = undefined;
   }
 
   /** The way to the first floor or to another one. */
   _empty() {
     const { empty, add } = this._texts;
-    const names = this._floorNames();
+    const typing = Boolean(this._unitOpen);
+    const units = this._units;
+    const unit = this._addUnit();
+    // Every name is free in an apartment that is new.
+    const names = this._floorNames(typing ? null : unit);
     const chosen = names.includes(this._newName) ? this._newName : names[0];
     const disabled = Boolean(this._busy);
-    return el("div", { className: "card empty" }, el("h2", {}, this._adding ? add.title : empty.title), !this._adding && el("p", {}, empty.text),
-      names.length > 0 && el("p", {}, add.which),
-      names.length > 0 && el("div", { className: "row", role: "group", "aria-label": add.which }, ...names.map((name) => {
-        const node = this._button("chip", null, name, () => { this._newName = name; this._render(); }, { "aria-pressed": String(name === chosen) });
-        node.dataset.focus = `new ${name}`;
+    const chips = names.map((name) => {
+      const node = this._button("chip", null, name, () => { this._newName = name; this._ownName = ""; this._render(); },
+        { "aria-pressed": String(!this._ownName && name === chosen) });
+      node.dataset.focus = `new ${name}`;
+      return node;
+    });
+    const own = el("input", { type: "text", value: this._ownName || "", maxLength: NAME_LENGTH, placeholder: add.own, "aria-label": add.own, oninput: () => {
+      this._ownName = own.value;
+      chips.forEach((chip) => chip.setAttribute("aria-pressed", String(!own.value.trim() && chip.textContent === chosen)));
+    } });
+    own.dataset.focus = "own name";
+    const unitName = typing && el("input", { type: "text", value: this._newUnit || "", maxLength: NAME_LENGTH, placeholder: add.unit_name,
+      "aria-label": add.unit_name, oninput: () => { this._newUnit = unitName.value; } });
+    if (unitName) unitName.dataset.focus = "unit name";
+    // Only a home that has an apartment is asked about it.
+    const asked = units.length > 1 || typing;
+    const where = this._adding && el("div", { className: "row units", role: "group", "aria-label": add.unit },
+      ...(asked ? units.map((name) => {
+        const node = this._button("chip", null, name || this._texts.main_unit, () => {
+          this._pickedUnit = name;
+          this._unitOpen = false;
+          this._render();
+        }, { "aria-pressed": String(!typing && name === unit) });
+        node.dataset.focus = `to ${name}`;
         return node;
-      })),
+      }) : []),
+      unitName || this._button("chip", "mdi:home-plus-outline", add.new_unit, () => {
+        this._unitOpen = true;
+        this._render();
+        this._content.querySelector("[data-focus='unit name']")?.focus();
+      }));
+    return el("div", { className: "card empty" }, el("h2", {}, this._adding ? add.title : empty.title), !this._adding && el("p", {}, empty.text),
+      el("p", {}, add.which), el("div", { className: "row", role: "group", "aria-label": add.which }, ...chips, own),
+      asked && el("p", {}, add.unit), where,
       el("div", { className: "row" },
         this._button("run", "mdi:image-plus", empty.picture, () => this._choose(true), { disabled }),
         this._button("btn", null, empty.blank, () => this._addFloor(), { disabled }),
-        this._adding && this._button("btn", null, this._texts.cancel, () => { this._adding = false; this._render(); })),
+        this._adding && this._button("btn", null, this._texts.cancel, () => { this._adding = false; this._forgetNew(); this._render(); })),
       el("p", { className: "muted" }, add.several), el("p", { className: "muted" }, empty.pdf), el("p", { className: "muted" }, empty.privacy));
   }
 
   _floors() {
-    const add = this._button("chip", "mdi:plus", this._texts.add_floor, () => {
+    const texts = this._texts;
+    const units = this._units;
+    const { unit } = this._floor;
+    const go = (floor) => () => {
+      this._finishRooms();
+      this._floorId = floor.id;
+      this._adding = false;
+      this._forgetNew();
+      this._asking = this._room = null;
+      // What is being placed can go to any floor.
+      if (!this._editing) this._selected = null;
+      this._render();
+    };
+    const add = this._button("chip", "mdi:plus", texts.add_floor, () => {
       this._finishRooms();
       this._adding = true;
       this._selected = this._room = this._asking = null;
       this._render();
     }, { disabled: Boolean(this._busy), "aria-pressed": String(Boolean(this._adding)) });
     add.dataset.focus = "add";
-    return el("div", { className: "row floors-row", role: "group", "aria-label": this._texts.floors },
-      ...this._gateway.floors.map((floor) => {
-        const node = this._button("chip", null, floor.name, () => {
-          this._finishRooms();
-          this._floorId = floor.id;
-          this._adding = false;
-          this._asking = this._room = null;
-          // What is being placed can go to any floor.
-          if (!this._editing) this._selected = null;
-          this._render();
-        }, { "aria-pressed": String(!this._adding && floor === this._floor) });
-        node.dataset.focus = `floor ${floor.id}`;
+    const floors = this._gateway.floors;
+    return el("div", { className: "plans" },
+      // The apartments only show once there is more than one.
+      units.length > 1 && el("div", { className: "row floors-row units", role: "group", "aria-label": texts.units }, ...units.map((name) => {
+        const node = this._button("chip", "mdi:home-outline", name || texts.main_unit, go(floors.find((floor) => floor.unit === name)),
+          { "aria-pressed": String(name === unit) });
+        node.dataset.focus = `unit ${name}`;
         return node;
-      }), add);
+      })),
+      el("div", { className: "row floors-row", role: "group", "aria-label": texts.floors },
+        ...floors.filter((floor) => floor.unit === unit).map((floor) => {
+          const node = this._button("chip", null, floor.name, go(floor), { "aria-pressed": String(!this._adding && floor === this._floor) });
+          node.dataset.focus = `floor ${floor.id}`;
+          return node;
+        }), add));
   }
 
   _tools() {
@@ -1049,7 +1123,8 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   _leave() {
     if (this._gateway?.floors) this._finishRooms();
-    this._editing = false;
+    this._editing = this._adding = false;
+    this._forgetNew();
     this._selected = this._room = this._asking = null;
     this._error = null;
     this._query = "";
@@ -1412,6 +1487,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._saveRooms(floor, floor.rooms.map((other) => (other === room || (room.name && other.name === room.name) ? { ...other, name: clean } : other)));
     };
     const unnamed = UNNAMED.test(room.name);
+    // A part of an L may be a room of its own, like a toilet next to the hall.
+    const part = Boolean(room.name) && floor.rooms.some((other) => other !== room && other.name === room.name);
     const used = new Set(floor.rooms.filter((other) => other.name !== room.name).map(({ name }) => name));
     // Rooms that are drawn already come last: they are only wanted for an L.
     const names = [...new Set(this._gateway.devices.map((device) => this._roomOf(device)).filter((name) => name && name.length <= NAME_LENGTH))]
@@ -1428,6 +1505,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       })), own,
       el("div", { className: "row" }, this._nextButton(floor),
         this._button("btn", "mdi:arrow-split-vertical", texts.split, () => this._split(floor, index), { disabled: floor.rooms.length >= MOST_ROOMS }),
+        part && this._button("btn", "mdi:vector-difference", texts.apart,
+          () => this._setRoom(floor, index, { ...room, name: this._freshName(floor.rooms) })),
         this._button("btn danger", "mdi:delete-outline", texts.remove, () => {
           this._room = null;
           this._saveRooms(floor, floor.rooms.filter((other) => other !== room));
@@ -1740,18 +1819,40 @@ class OpusFloorPlanPanel extends HTMLElement {
   _floorCard() {
     const texts = this._texts.floor;
     const floor = this._floor;
+    const disabled = Boolean(this._busy);
     const draft = this._draft?.id === floor.id ? this._draft.name : floor.name;
-    const save = this._button("btn", null, texts.save, () => this._rename(floor), { disabled: draft.trim() === floor.name || !draft.trim() || Boolean(this._busy) });
+    const save = this._button("btn", null, texts.save, () => this._rename(floor), { disabled: draft.trim() === floor.name || !draft.trim() || disabled });
     const name = el("input", { type: "text", value: draft, maxLength: NAME_LENGTH, "aria-label": texts.name, oninput: () => {
       this._draft = { id: floor.id, name: name.value };
       save.disabled = name.value.trim() === floor.name || !name.value.trim();
     } });
     name.dataset.focus = "name";
     name.addEventListener("keydown", (event) => { if (event.key === "Enter" && !save.disabled) save.click(); });
+    // One tap for the usual names, for example when the second picture is the attic.
+    const usual = this._floorNames(floor.unit).map((title) => {
+      const node = this._button("chip", null, title, () => { this._draft = { id: floor.id, name: title }; this._rename(floor); }, { disabled });
+      node.dataset.focus = `usual ${title}`;
+      return node;
+    });
+    const beside = this._gateway.floors.filter((other) => other.unit === floor.unit);
+    const at = beside.indexOf(floor);
+    const move = (step, icon, text) => {
+      const node = this._button("btn", icon, text, () => this._move(floor, beside[at + step]), { disabled: disabled || !beside[at + step] });
+      node.dataset.focus = `move ${step}`;
+      return node;
+    };
+    const unitDraft = this._unitDraft?.unit === floor.unit ? this._unitDraft.name : floor.unit;
+    const unit = el("input", { type: "text", value: unitDraft, maxLength: NAME_LENGTH, placeholder: this._texts.main_unit, "aria-label": texts.unit,
+      oninput: () => { this._unitDraft = { unit: floor.unit, name: unit.value }; } });
+    unit.dataset.focus = "unit";
     const ask = (what) => () => { this._asking = what; this._render(); };
     const picture = this._asking === "picture";
-    const disabled = Boolean(this._busy);
-    return el("div", { className: "card" }, el("h2", {}, texts.title), name, el("div", {}, save),
+    return el("div", { className: "card" }, el("h2", {}, texts.title), name,
+      usual.length > 0 && el("div", { className: "choices", role: "group", "aria-label": texts.suggest }, ...usual),
+      el("div", {}, save),
+      beside.length > 1 && el("div", { className: "row" }, move(-1, "mdi:arrow-left", texts.earlier), move(1, "mdi:arrow-right", texts.later)),
+      this._units.length > 1 && el("h3", {}, texts.unit), this._units.length > 1 && unit,
+      this._units.length > 1 && el("div", {}, this._button("btn", null, texts.save_unit, () => this._renameUnit(floor.unit, unit.value), { disabled })),
       picture || this._asking === "floor" ? el("div", { className: "row" }, el("p", { role: "alert" }, picture ? texts.sure_picture : this._fill(texts.sure, { name: floor.name })),
         this._button("btn danger", null, picture ? texts.yes_picture : texts.yes, () => (picture ? this._setImage(floor.id, null) : this._removeFloor(floor)), { disabled }),
         this._button("btn", null, this._texts.cancel, ask(null)))
@@ -1832,19 +1933,38 @@ class OpusFloorPlanPanel extends HTMLElement {
     else this._timer = setTimeout(() => this._read(), REFRESH_MS);
   }
 
-  async _addFloor() {
+  /** Add a floor; the name and the apartment are those of the card unless they are given. */
+  async _addFloor({ name, unit = this._addUnit() } = {}) {
     const { entry_id: entryId, floors } = this._gateway;
-    const texts = this._texts;
-    const names = this._floorNames();
-    const name = names.includes(this._newName) ? this._newName : names[0] || this._fill(texts.next_name, { number: floors.length + 1 });
-    const answer = await this._change({ type: `${COMMAND}/save_floor`, entry_id: entryId, name });
+    const names = this._floorNames(unit);
+    const title = name || (this._ownName || "").trim() || (names.includes(this._newName) ? this._newName : names[0])
+      || this._fill(this._texts.next_name, { number: floors.filter((floor) => floor.unit === unit).length + 1 });
+    const answer = await this._change({ type: `${COMMAND}/save_floor`, entry_id: entryId, name: title, unit });
     if (!answer) return null;
     this._floorId = answer.floor_id;
     this._adding = false;
+    this._forgetNew();
     this._editing = true;
     this._mode = "rooms";
     this._selected = this._room = null;
     return answer.floor_id;
+  }
+
+  /** Put a floor where another one of its apartment is. */
+  async _move(floor, other) {
+    const { entry_id: entryId, floors } = this._gateway;
+    await this._change({ type: `${COMMAND}/move_floor`, entry_id: entryId, floor_id: floor.id, to: floors.indexOf(other) });
+  }
+
+  /** Give an apartment another name, on all of its floors. */
+  async _renameUnit(unit, name) {
+    const { entry_id: entryId, floors } = this._gateway;
+    const clean = name.trim().replace(/\s+/g, " ");
+    if (clean === unit) return;
+    for (const floor of floors.filter((other) => other.unit === unit)) {
+      if (!await this._change({ type: `${COMMAND}/save_floor`, entry_id: entryId, floor_id: floor.id, name: floor.name, unit: clean })) return;
+    }
+    this._unitDraft = null;
   }
 
   async _rename(floor) {
@@ -1866,9 +1986,15 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Use pictures: each for a new floor, or one for the floor that is shown. */
   async _take(files) {
     const more = this._more;
+    const unit = this._addUnit();
     let first = null;
     for (const file of files) {
-      const floorId = await this._takeOne(file, more ? null : this._floor.id);
+      // Several pictures are named after their files where these tell the floor.
+      const hint = files.length > 1 ? NAME_HINTS.findIndex((words) => words.test(file.name)) : -1;
+      // A guess would be wrong too often, so the others are counted and named with one tap later.
+      const name = files.length > 1 ? this._floorNames(unit).find((free) => free === this._texts.floor_names[hint])
+        || this._fill(this._texts.next_name, { number: this._gateway.floors.filter((floor) => floor.unit === unit).length + 1 }) : undefined;
+      const floorId = await this._takeOne(file, more ? null : this._floor.id, { name, unit });
       if (!floorId) break;
       first ||= floorId;
     }
@@ -1878,7 +2004,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Save a picture and look for its rooms; the floor it belongs to, or null. */
-  async _takeOne(file, known) {
+  async _takeOne(file, known, added) {
     this._error = null;
     this._busy = "picture";
     this._render();
@@ -1892,7 +2018,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       return null;
     }
     const { canvas, data } = image;
-    const floorId = known || await this._addFloor();
+    const floorId = known || await this._addFloor(added);
     if (!floorId || !await this._setImage(floorId, { data, width: canvas.width, height: canvas.height })) return null;
     // The rooms of the picture before this one may still be on their way.
     await this._saved;

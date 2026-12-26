@@ -16,14 +16,28 @@ sidebar, or at the top of the tab **Devices**. It is for administrators.
 
 The picture is hidden then and a plain drawing remains. **Picture** shows it again.
 
-You can also begin without a picture and draw the rooms yourself. **Add a plan** is
-for another floor, a garage or an annexe. An annexe that is on the same
+You can also begin without a picture and draw the rooms yourself. An annexe that is on the same
 picture can simply be drawn as a room next to the house.
+
+## Floors and apartments
+
+**Add a plan** is for another floor, a garage or an apartment.
+
+- **No floor is required.** Take one of the suggested names, such as ground floor, attic or
+  basement, or type your own. Several pictures chosen at once are named after their files where
+  these tell the floor, for example `EG`, `Dachgeschoss` or `Keller`; the others are numbered.
+- **Order:** under **Edit**, **Move forward** and **Move back** change the place of a floor.
+- **Apartments:** **Add an apartment** starts the plans of a granny flat or of a rented
+  apartment. Each apartment has its own floors, and two apartments may have a floor of the same
+  name. The row of apartments only shows once there is a second one; a home without one sees
+  nothing of this. The house and each apartment can be renamed under **Edit**.
 
 ### If a room is not right
 
 - **Two rooms became one**, for example an open kitchen: **Split** cuts it in two.
-- **A small room is missing** inside a large one: split the large one and give the parts their names.
+- **A small room belongs to a larger one**, for example a toilet to the hall: tap it and choose
+  **Make it a room of its own**.
+- **A small room is missing** inside a large one: tap into it. It may lie on top of the large one.
 - **An L-shaped room** consists of two or more parts with the same name.
 - **A room is missing:** tap where it is.
 
@@ -50,4 +64,4 @@ They are those of the [reception](link-plan.md#reception): now, or over the
 - The files are part of the backups of Home Assistant. They are deleted with the floor or with the
   gateway's entry.
 - After replacing an actuator, put the new one on the plan again.
-- Up to 12 floors with 60 rooms each.
+- Up to 40 plans with 60 rooms each.
