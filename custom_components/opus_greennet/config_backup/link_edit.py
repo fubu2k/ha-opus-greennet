@@ -281,15 +281,29 @@ def _new_link(
         for role in ROLES
         if role in rules.keys
     ]
-    if (KEY_CHANNEL in rules.keys) != (channel is not None):
-        raise JobError(tr("The channels of this device are not as expected."))
-    if channel is not None:
-        parameters.append({"key": KEY_CHANNEL, "value": channel})
-    return {
-        "deviceId": sender.address,
-        "eep": _choose_eep(sender, rocker, rules),
-        "parameters": parameters,
-    }
+    if channel is not None or KEY_CHANNEL in rules.keys:
+        # A device with one output has channel 0, if its links name a channel.
+        number = 0 if channel is None else channel
+        if not _is_channel(number, rules.keys.get(KEY_CHANNEL)):
+            raise JobError(tr("The channels of this device are not as expected."))
+        parameters.append({"key": KEY_CHANNEL, "value": number})
+    eep = _choose_eep(sender, rocker, rules)
+    if rocker is None and eep in WALL_SWITCHES:
+        # Without a rocker the gateway would decide which one is meant.
+        raise JobError(tr("Choose a rocker of the wall switch."))
+    return {"deviceId": sender.address, "eep": eep, "parameters": parameters}
+
+
+def _is_channel(number: int, values: list[dict[str, Any]] | None) -> bool:
+    """Tell whether an actuator lists this channel for its links."""
+    for entry in values or ():
+        span = as_object(entry.get("range"))
+        low, high = span.get("min"), span.get("max")
+        if isinstance(low, int) and isinstance(high, int) and low <= number <= high:
+            return True
+        if entry.get("value") == number:
+            return True
+    return False
 
 
 def link_edit(

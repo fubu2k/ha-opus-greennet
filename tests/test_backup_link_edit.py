@@ -62,7 +62,12 @@ def _rules(
     rockers = [{"value": name} for name in ("A0AI", "B0BI", "C0CI", "D0DI", "all")]
     keys.append({"key": "rocker", "values": rockers})
     if channels > 1:
-        keys.append({"key": "channel", "values": [{"min": 0, "max": channels - 1}]})
+        keys.append(
+            {
+                "key": "channel",
+                "values": [{"range": {"min": 0, "max": channels - 1, "step": 1}}],
+            }
+        )
     return {
         "header": {"httpStatus": 200, "content": "linkTablesMetadata"},
         "linkTablesMetadata": {
@@ -384,6 +389,34 @@ async def test_a_motion_detector_has_no_rocker(
     # A blind has no use for a motion detector.
     _, check = await _check(setup, MOTION, rocker=None, add=[Output(BLIND, None)])
     assert check["devices"][0]["errors"]
+
+
+async def test_a_wall_switch_needs_a_rocker_and_a_channel_has_to_exist(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """What the page would never send is refused all the same."""
+    _, check = await _check(setup, rocker=None, add=[Output(LAMP, None)])
+    assert "Wippe" in check["devices"][0]["errors"][0]
+    for output in (Output(DOUBLE, 2), Output(LAMP, 1)):
+        _, check = await _check(setup, add=[output])
+        assert "Kanäle" in check["devices"][0]["errors"][0]
+    assert gateway.requests_to("PUT", _tables(LAMP)) == []
+    assert gateway.requests_to("PUT", _tables(DOUBLE)) == []
+
+
+async def test_one_output_is_channel_0_where_the_links_name_a_channel(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Some devices with a single output list a channel for their links."""
+    jobs, _ = setup
+    gateway.responses[_rules_path(SOCKET)] = _rules(CENTRAL, SWITCHES, channels=1)
+    gateway.responses[_rules_path(SOCKET)]["linkTablesMetadata"]["inbound"][
+        "parameters"
+    ].append({"key": "channel", "values": [{"range": {"min": 0, "max": 0}}]})
+    check_id, _ = await _check(setup, add=[Output(SOCKET, None)])
+    await _write(jobs, check_id)
+    (link,) = _inbound(gateway, SOCKET)
+    assert link["channel"] == 0
 
 
 async def test_a_full_table_takes_nothing_more(
