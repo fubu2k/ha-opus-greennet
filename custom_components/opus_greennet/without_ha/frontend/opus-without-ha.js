@@ -118,7 +118,7 @@ const USABLE = ["works", "device"];
 // Icon and text next to the colour, so it never stands alone.
 const STATUS_ICONS = { works: "mdi:check-circle", device: "mdi:gesture-tap-button", app: "mdi:cellphone", partly: "mdi:circle-half-full",
   unsure: "mdi:help-circle", none: "mdi:close-circle" };
-const KIND_ICONS = { light: "mdi:lightbulb", switch: "mdi:power-socket-de", cover: "mdi:window-shutter" };
+const KIND_ICONS = { light: "mdi:lightbulb", switch: "mdi:power", cover: "mdi:window-shutter" };
 const WAY_ICONS = { own: "mdi:gesture-tap-button", switch: "mdi:light-switch", device: "mdi:gesture-tap-button",
   sensor: "mdi:motion-sensor", other: "mdi:link-variant", input: "mdi:cable-data" };
 const RUN_ICONS = { wall: "mdi:light-switch", own: "mdi:gesture-tap-button", app: "mdi:cellphone", home: "mdi:robot" };

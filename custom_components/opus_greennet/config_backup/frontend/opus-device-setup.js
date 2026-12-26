@@ -377,7 +377,7 @@ export class DeviceSetupView {
 
   _row(device, text, ...actions) {
     const { el, badge } = this._kit;
-    const icon = { switch: "mdi:power-socket-de", light: "mdi:lightbulb", cover: "mdi:window-shutter", climate: "mdi:radiator" }[device.kind] || "mdi:chip";
+    const icon = { switch: "mdi:power", light: "mdi:lightbulb", cover: "mdi:window-shutter", climate: "mdi:radiator" }[device.kind] || "mdi:chip";
     const row = el("div", { className: "item", style: "padding: 8px; gap: 12px; flex-wrap: wrap" }, badge(icon, "", true),
       el("div", { className: "tight", style: "flex: 1 1 200px" }, el("span", {}, device.name), ...text.filter(Boolean).map((line) =>
         el("span", { className: "muted" }, line))), ...actions.filter(Boolean));

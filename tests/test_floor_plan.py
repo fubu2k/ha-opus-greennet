@@ -608,6 +608,7 @@ def test_the_page_and_the_storage_agree() -> None:
     for name, value in (
         ("IMAGE_BYTES", store.MAX_IMAGE_BYTES),
         ("NAME_LENGTH", store.MAX_NAME_LENGTH),
+        ("MOST_FLOORS", store.MAX_FLOORS),
         ("MOST_ROOMS", store.MAX_ROOMS),
     ):
         found = re.search(rf"const {name} = (\d+);", script)
