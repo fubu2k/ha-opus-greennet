@@ -31,10 +31,10 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | A7 | Emergency sheet and device list | ✅ | A6 | – |
 | A8 | Automatic backups | ✅ | A7 | – |
 | A9 | Clean up old backups | ⬜ | A7 | with A8 |
-| A10 | Copy to network storage | 🟡 | A8 | – |
+| A10 | Copy to network storage | ✅ | A8 | – |
 | A11 | Warn about unexpected changes | ⬜ | A8, A13 | – |
 | A12 | Replace a broken actuator | 🟡 | A7, A11 | – |
-| A13 | Every backup is checked | 🟡 | A10 | – |
+| A13 | Every backup is checked | ✅ | A10 | – |
 | B1 | System check | ✅ | A1 | – |
 | B2 | Link plan and reception view | ✅ | B1, A3 | – |
 | B3 | Find a wall switch | 🟡 | B2 | – |
@@ -57,7 +57,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | E3 | First steps, and everything saved with one button | ⬜ | E1, E2 | – |
 | E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 
-**Tried for real:** ✅ yes (17) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (7)
+**Tried for real:** ✅ yes (19) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (7)
 
 **The newest ones:** E2, E3, E4 and D7 have been in my own Home Assistant since December 26. Ticking off (E2) already works there. The other three are installed, but still have to prove themselves in everyday use.
 
@@ -146,7 +146,7 @@ The page tidies up after itself. It keeps the last ten automatic backups and one
 
 A backup on the same SD card that just died does not help anyone. Choose a network storage you already use in Home Assistant, and every encrypted backup is copied there and checked. If the storage is off, the copy is made up for later.
 
-*Tested:* my Home Assistant with a Synology NAS over SMB, all copies checked. Not yet tried there: bringing one back and the copy after a nightly backup.
+*Tested:* my Home Assistant with a Synology NAS over SMB, all copies checked. The copy after a nightly backup arrived there by itself as well. Not yet tried there: bringing one back.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/44-network-storage.png" alt="Copy on a network storage" width="640">
 
@@ -170,7 +170,7 @@ An actuator breaks, you fit a new one, and it simply takes over: name, settings,
 
 A backup you cannot open is worse than none. Every backup is checked right after it is made and again in the list, so you see "Checked" next to it and do not find out about a damaged file when you need it most.
 
-*Tested:* the check in the list went through the 28 backups in my own Home Assistant and found none damaged; 9 older ones with a password of their own can only be checked by opening them. The check right after a backup is made, and what happens with a damaged file: simulated gateway so far. The picture at A1 shows the list.
+*Tested:* my own Home Assistant with the real gateway: new backups, by hand and at night, were read back from the disk and checked before they were kept. The check in the list went through the 28 backups there and found none damaged; 9 older ones with a password of their own can only be checked by opening them. A damaged file: simulated gateway only, luckily I have none. The picture at A1 shows the list.
 
 </details>
 
