@@ -3,7 +3,8 @@
  * switches, sockets and detectors, and the rooms between walls drawn as lines.
  *
  * Works on the pixels in the browser only; nothing leaves the page. What it finds
- * is a suggestion that the user confirms or changes. Loaded when a plan is read.
+ * is a suggestion that the user confirms or changes. Loaded when a plan is read,
+ * and then as a worker, so that the page stays usable and can stop it.
  */
 
 /** Long side of a sheet for reading its signs, in pixels. */
@@ -11,7 +12,7 @@ export const SHEET_SIDE = 2400;
 /** Fewer signs than this are no electrical plan. */
 const LEAST_SIGNS = 4;
 /** In black alone, furniture and letters look like signs now and then. */
-const LEAST_BLACK = 8;
+const LEAST_BLACK = 10;
 /** A drawing leaves most of the paper free; with more of one ink it is a photo or a painted plan. */
 const MOST_INK = 0.09;
 /** On a smaller picture, signs cannot be told from letters. */
@@ -27,6 +28,30 @@ const CIRCLE = Array.from({ length: TURNS }, (_, turn) => [Math.cos(2 * Math.PI 
 /** Layers of ink by hue: red, yellow, green, blue, violet; the last one is black. */
 const COLOURS = [1, 2, 3, 4, 5];
 const [RED, YELLOW, GREEN, BLACK] = [1, 2, 3, 6];
+
+/** Take filled walls and other thick areas out of the black ink: signs are drawn with lines. */
+function withoutFilled(ink, width, height) {
+  const reach = Math.max(3, Math.round(Math.max(width, height) * 0.0021));
+  const [dense, spread] = [new Uint8Array(ink.length), new Uint8Array(ink.length)];
+  // Whether all pixels, or any, within reach along a line are set; first across, then down.
+  const swept = (from, to, all) => {
+    const half = new Uint8Array(ink.length);
+    for (const [source, target, lines, length, line, along] of [[from, half, height, width, width, 1], [half, to, width, height, 1, width]]) {
+      for (let one = 0; one < lines; one += 1) {
+        let count = 0;
+        for (let at = -reach; at < length; at += 1) {
+          if (at + reach < length) count += source[one * line + (at + reach) * along];
+          if (at - reach > 0) count -= source[one * line + (at - reach - 1) * along];
+          if (at >= 0) target[one * line + at * along] = (all ? count === 2 * reach + 1 : count > 0) ? 1 : 0;
+        }
+      }
+    }
+  };
+  const black = ink.map((one) => (one === BLACK ? 1 : 0));
+  swept(black, dense, true);
+  swept(dense, spread, false);
+  for (let at = 0; at < ink.length; at += 1) if (spread[at] && ink[at] === BLACK) ink[at] = 0;
+}
 
 /** Which ink each pixel has; 0 is paper, grey or a pale filled area. */
 function inkOf({ data, width, height }) {
@@ -51,6 +76,7 @@ function inkOf({ data, width, height }) {
     return count >= 4;
   });
   // Lines on such an area take on its colour.
+  withoutFilled(ink, width, height);
   for (const at of areas) for (const off of [-2, -1, 1, 2, -width, width, -2 * width, 2 * width]) if (ink[at + off] === YELLOW) ink[at + off] = 0;
   return ink;
 }
@@ -77,7 +103,7 @@ function withoutWords(layer) {
       }
     }
     const [wide, high] = [right - left + 1, bottom - top + 1];
-    if (Math.max(wide, high) <= long * 0.0085 && Math.max(wide, high) >= long * 0.002) letters.push({ part, x: (left + right) / 2, y: (top + bottom) / 2, wide, high });
+    if (Math.max(wide, high) <= long * (layer.colour === BLACK ? 0.055 : 0.0085) && Math.max(wide, high) >= long * 0.002) letters.push({ part, x: (left + right) / 2, y: (top + bottom) / 2, wide, high });
   }
   for (const { part, x, y, wide, high } of letters) {
     const beside = (across) => letters.filter((other) => {
@@ -410,8 +436,11 @@ export function findSigns(pixels) {
   return signs.map(({ kind, x, y, radius }) => ({ kind, at: [x / width, y / height], radius: radius / height }));
 }
 
+/** Long side of the sheet on which walls are followed, in pixels. */
+const WALL_SIDE = 1400;
+
 /** Straight black lines that can be walls; lines for measures end in a slash and dashed ones mark no wall. */
-function wallLines({ data, width, height }, side) {
+export function wallLines({ data, width, height }, side = WALL_SIDE) {
   const long = Math.max(width, height);
   const scale = side / long;
   const [across, down] = [Math.round(width * scale), Math.round(height * scale)];
@@ -476,9 +505,8 @@ function wallLines({ data, width, height }, side) {
  * The rooms of an electrical plan as lists of boxes. `tools` are the functions of
  * the floor plan page that follow walls; `signs` tell rooms from other fields.
  */
-export function findPlanRooms(pixels, signs, tools) {
-  const side = 1400;
-  const { walls, width, height } = wallLines(pixels, side);
+export function findPlanRooms({ walls, width, height }, signs, tools) {
+  const side = WALL_SIDE;
   const pieces = tools.longParts(walls, width, height, side * 0.025);
   let rooms = tools.roomsBetween(tools.closed(pieces, width, height, side * 0.008, side * 0.09), width, height);
   // The frame of the sheet: what reaches it is the list of signs, a stamp or outside.
@@ -507,4 +535,11 @@ export function signsNear(signs, rooms) {
   const box = [0, 1, 2, 3].map((wall) => (wall < 2 ? Math.min : Math.max)(...rooms.flat().map((one) => one[wall])));
   const [across, down] = [(box[2] - box[0]) * 0.14, (box[3] - box[1]) * 0.16];
   return signs.filter(({ at: [x, y] }) => x > box[0] - across && x < box[2] + across && y > box[1] - down && y < box[3] + down);
+}
+
+if (typeof WorkerGlobalScope !== "undefined" && globalThis instanceof WorkerGlobalScope) {
+  globalThis.onmessage = ({ data: pixels }) => {
+    const signs = findSigns(pixels);
+    globalThis.postMessage({ signs, lines: signs.length ? wallLines(pixels) : null });
+  };
 }

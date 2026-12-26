@@ -382,6 +382,19 @@ const PDF_BYTES = 80e6;
 const PDF_PAGES = 30;
 /** Files of this page that are only loaded when somebody needs them, with the same mark of the version. */
 const partOfPage = (name) => { const url = new URL(name, import.meta.url); url.search = new URL(import.meta.url).search; return url.href; };
+/** How long signs are looked for; after that the picture is read like any other. */
+const READING_MS = 25000;
+/** Let a file of this page work on a picture beside the page, for a limited time. */
+function inWorker(name, pixels) {
+  const worker = new Worker(partOfPage(name), { type: "module" });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Reading the plan took too long")), READING_MS);
+    worker.onmessage = ({ data }) => { clearTimeout(timer); resolve(data); };
+    worker.onerror = (event) => { clearTimeout(timer); reject(new Error(event.message || "The plan could not be read")); };
+    const { data, width, height } = pixels;
+    worker.postMessage({ data, width, height }, [data.buffer]);
+  }).finally(() => worker.terminate());
+}
 // What a file with plans says it is.
 const FILE_FORMAT = "opus-greennet-floor-plan";
 const FILE_VERSION = 1;
@@ -3280,9 +3293,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     try {
       const reader = await import(partOfPage("opus-electric-plan.js"));
       const pixels = pixelsOf(picture, Math.min(reader.SHEET_SIDE, Math.max(picture.naturalWidth || picture.width, picture.naturalHeight || picture.height)));
-      const signs = reader.findSigns(pixels);
+      const { signs, lines } = await inWorker("opus-electric-plan.js", pixels);
       if (!signs.length) return none;
-      const rooms = reader.findPlanRooms(pixels, signs, { longParts, closed, roomsBetween, joined });
+      const rooms = reader.findPlanRooms(lines, signs, { longParts, closed, roomsBetween, joined });
       return { rooms, signs: reader.signsNear(signs, rooms).slice(0, MOST_SIGNS).map(({ kind, at }) => ({ kind, at: at.map(share) })) };
     } catch (err) {
       // The rooms can still be looked for as in any other picture.
