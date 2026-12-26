@@ -855,6 +855,17 @@ async def test_no_part_of_an_id_is_left_where_a_text_is_cut(
     )
     text = json.dumps(report).casefold()
     assert EURID[:5].casefold() not in text
+    # The page cut it, but it counts some characters twice and spaces are dropped.
+    for start in ("\n", "\U0001f600"):
+        report = await _report(
+            page,
+            entry.entry_id,
+            problem=start + "-" * (LONGEST_PROBLEM - 9) + EURID[:7],
+        )
+        assert EURID[:5].casefold() not in json.dumps(report).casefold()
+    # Most of an ID is never left at the end, however short the text.
+    report = await _report(page, entry.entry_id, tried=f"ID {EURID[:6]}")
+    assert report["data"]["tried"] == "ID"
     # A short text stays as it is.
     report = await _report(page, entry.entry_id, contact=f"Tel. {EURID[:4]}")
     assert report["data"]["contact"] == f"Tel. {EURID[:4]}"

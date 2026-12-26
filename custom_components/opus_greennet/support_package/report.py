@@ -48,6 +48,7 @@ FORMAT_VERSION: Final = 1
 MOST_AFFECTED: Final = 5
 LONGEST_PROBLEM: Final = 2000
 LONGEST_CONTACT: Final = 200
+MOST_OF_AN_ID: Final = 5
 # Whether the device works without the gateway: if not, it is not the gateway.
 BY_HAND: Final = frozenset({"yes", "sometimes", "no", "untested"})
 
@@ -78,7 +79,7 @@ async def async_support_package(
     mask = _mask(entry, coordinator, secrets)
 
     def written(text: str, longest: int) -> str:
-        return _written(text.strip(), longest, mask, secrets)
+        return _written(text, longest, mask, secrets)
 
     data: dict[str, Any] = {
         "format": FORMAT,
@@ -132,21 +133,25 @@ def _written(
 
     The page cuts a text that is pasted as well, so an ID can end in the middle.
     """
-    masked: str = mask(text)
-    cut = masked[:longest]
-    if len(text) < longest:
-        return cut
+    # The page counts as JavaScript does, where some characters count twice.
+    full = len(text.encode("utf-16-le")) // 2 >= longest
+    masked: str = mask(text.strip())
+    cut = masked[:longest].rstrip()
+    full = full or len(masked) > longest
     folded = cut.casefold()
+    # In a text that was not cut, a few characters at its end can be anything,
+    # such as the end of a phone number; most of an ID is not left there.
+    least = 1 if full else MOST_OF_AN_ID
     left = max(
         (
             length
             for secret in secrets
-            for length in range(1, len(secret))
+            for length in range(least, len(secret))
             if folded.endswith(secret[:length].casefold())
         ),
         default=0,
     )
-    return cut[: len(cut) - left]
+    return cut[: len(cut) - left].rstrip()
 
 
 def _secrets(
