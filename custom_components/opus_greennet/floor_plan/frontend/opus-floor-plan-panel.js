@@ -345,7 +345,7 @@ const STYLE = `
   .paper img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
   .sheet.drawn { background: var(--card-background-color); }
   .paper > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-  .home-walls { --wall: color-mix(in srgb, var(--primary-text-color) 74%, #4a7896); filter: drop-shadow(0 6px 9px rgb(0 0 0 / 26%)); }
+  .home-walls { --wall: color-mix(in srgb, color-mix(in srgb, var(--primary-text-color) 74%, #4a7896) 84%, var(--card-background-color)); filter: drop-shadow(0 6px 9px rgb(0 0 0 / 26%)); }
   .walls { fill: var(--wall); stroke: var(--wall); stroke-linejoin: round; }
   .floors { --floor: color-mix(in srgb, var(--room) 13%, var(--card-background-color)); fill: var(--floor); }
   .floors .shape { stroke: var(--wall); stroke-linejoin: round; } .floors .open { stroke: var(--floor); }
@@ -355,6 +355,10 @@ const STYLE = `
     pointer-events: none; font-size: clamp(11px, 2.3cqw, 20px); font-weight: 600;
     /* Still readable where a device is in the way. */
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
+  .sheet .label.far { display: none; }
+  /* An open room ends softly where its neighbours begin. */
+  .sheet.open::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    box-shadow: inset 0 0 clamp(10px, 3cqw, 26px) clamp(6px, 1.8cqw, 16px) var(--card-background-color); }
   .sheet .label.on { color: #04506b; text-shadow: 0 0 4px #fff, 0 0 4px #fff, 0 0 4px #fff; }
   .room { position: absolute; padding: 0; border: 0; background: none; border-radius: 0; }
   .room[aria-pressed=true] { z-index: 2; cursor: move; touch-action: none; }
@@ -391,6 +395,7 @@ const STYLE = `
   .mark .tag { position: absolute; top: calc(var(--size) / 2 + 2px); left: 0; width: max-content; transform: translateX(-50%); display: grid; justify-items: center;
     padding: 1px 7px; border-radius: 9px; background: rgb(33 33 33 / 86%); color: #fff; font-size: 12px; line-height: 1.35;
     white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mark.above .tag { top: auto; bottom: calc(var(--size) / 2 + 2px); }
   .mark .tag .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
   .mark:hover, .mark:focus-visible { z-index: 3; }
   .mark:focus-visible { outline: none; }
@@ -427,7 +432,8 @@ const STYLE = `
   .links .gone { stroke: var(--bad); stroke-width: 4; stroke-dasharray: 2 9; }
   @keyframes run { to { stroke-dashoffset: -52.1; } }
   .linking .mark, .linking .crowd { transition: opacity .25s; }
-  .linking .mark.off { opacity: .25; } .linking:not(.picking) .crowd { opacity: .4; }
+  .linking .mark.off { opacity: .25; } .linking:not(.picking) .crowd .ring { filter: grayscale(1) opacity(.55); }
+  .linking:not(.picking) .crowd .count { color: var(--secondary-text-color); }
   .linking .glow { opacity: .35; }
   .mark.source .dot { box-shadow: 0 0 0 5px #0b9bd6, 0 0 22px 6px rgb(11 155 214 / 55%); }
   .mark.linked .dot { box-shadow: 0 0 0 4px #0b9bd6; }
@@ -1631,7 +1637,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** The number of devices in a full room; a tap opens it. */
-  _crowd(key, { ids, parts }, shown, ratio) {
+  _crowd(key, { ids, parts }, shown, ratio, glow, wide, down) {
     const texts = this._texts;
     const levels = ids.map((id) => this._signal(this._device(id)).level);
     const found = LEVELS.map((level) => [level, levels.filter((other) => other === level).length]).filter(([, number]) => number);
@@ -1649,9 +1655,24 @@ class OpusFloorPlanPanel extends HTMLElement {
     node.dataset.focus = `crowd ${key}`;
     // In the middle, unless a device that is shown is there.
     const box = roomyBox(parts.reduce((a, b) => (area(b) > area(a) ? b : a)));
-    const spot = (x, y) => [box[0] + (box[2] - box[0]) * x, box[1] + (box[3] - box[1]) * y];
-    const near = (one) => Math.min(...shown.map((other) => Math.hypot((other[0] - one[0]) * ratio, other[1] - one[1])), 0.13);
-    const [x, y] = [spot(0.5, 0.55), spot(0.28, 0.6), spot(0.72, 0.6), spot(0.5, 0.75), spot(0.5, 0.35)].reduce((a, b) => (near(b) > near(a) + 0.001 ? b : a));
+    // Below the name of the room, as far as the room reaches.
+    const half = Math.min(88, Math.max(46, wide * 0.105)) / 2;
+    const least = box[1] + (Math.min(14, Math.max(5, wide * 0.014)) + Math.min(20, Math.max(11, wide * 0.023)) * 1.3 + half + 3) / down;
+    const largest = parts.reduce((a, b) => (area(b) > area(a) ? b : a));
+    const spot = (x, y) => {
+      const at = [box[0] + (box[2] - box[0]) * x, box[1] + (box[3] - box[1]) * y];
+      const lower = [at[0], Math.max(at[1], least)];
+      return inside(largest, [lower[0], lower[1] + half * 0.8 / down]) ? lower : at;
+    };
+    const near = (one) => Math.min(...shown.map((other) => Math.hypot((other[0] - one[0]) * ratio, other[1] - one[1])), 0.2);
+    const [x, y] = [spot(0.5, 0.55), spot(0.28, 0.6), spot(0.72, 0.6), spot(0.5, 0.75), spot(0.5, 0.35), spot(0.25, 0.75), spot(0.75, 0.75)]
+      .reduce((a, b) => (near(b) > near(a) + 0.001 ? b : a));
+    // One calm light for the room, in the colour that most of its devices have.
+    const [most] = found.filter(([level]) => level !== "none").reduce((a, b) => (b[1] > a[1] ? b : a), [null, 0]);
+    if (most) {
+      const [width, height] = sizeOf(ratio);
+      glow.append(svg("circle", { r: 230, fill: `url(#glow-${most})`, cx: x * width, cy: y * height, opacity: 0.75 }));
+    }
     node.style.left = `${x * 100}%`;
     node.style.top = `${y * 100}%`;
     node.addEventListener("click", (event) => { event.stopPropagation(); this._openRoom(key); });
@@ -1725,10 +1746,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     places.sort((a, b) => rank(b) - rank(a));
     const ends = this._ends();
     const hidden = new Set([...crowds.values()].flatMap(({ ids }) => ids.filter((id) => id !== this._selected && !ends.has(id))));
-    // Calmer than where each one is shown.
-    for (const [id, at] of places.filter(([other]) => hidden.has(other))) this._light(id, at, glow, whole)?.setAttribute("opacity", 0.6);
     const single = places.filter(([id]) => !hidden.has(id));
-    paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole)),
+    // A name goes above its device where another device is right below.
+    const [across, down] = [wide / (right - left), wide / ratio / (bottom - top)];
+    const next = ([id, at], way) => Math.min(76, ...single.filter(([other, there]) => other !== id && Math.abs(there[0] - at[0]) * across < 70
+      && (there[1] - at[1]) * way > 0).map(([, there]) => (there[1] - at[1]) * way * down));
+    // Not at the upper edge, where a name would be cut off.
+    this._above = new Set(single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
+    paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
       ...single.map(([id, at]) => this._mark(paper, id, at, glow, whole)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends);
     this._frame = el("div", { className: "frame" }, sheet);
@@ -1818,13 +1843,18 @@ class OpusFloorPlanPanel extends HTMLElement {
         const { name } = room;
         const box = [...roomyBox(room)];
         // Clear of a round corner.
-        const bend = room.corners?.find((corner) => corner[2] && together(corner, box))?.[2] || 0;
-        box[0] += 0.3 * bend / this._ratio(floor);
-        box[1] += 0.3 * bend;
-        const label = el("div", { className: `label${over ? " on" : ""}` }, name);
+        const ratio = this._ratio(floor);
+        const bend = room.corners?.find((corner) => corner[2] && Math.abs(corner[0] - box[0]) * ratio < corner[2]
+          && Math.abs(corner[1] - box[1]) < corner[2])?.[2] || 0;
+        box[0] += 0.38 * bend / ratio;
+        box[1] += 0.38 * bend;
+        const label = el("div", { className: `label${over ? " on" : ""}${this._open !== null && this._keyOf(floor, room) !== this._open ? " far" : ""}` }, name);
         label.style.left = `${box[0] * 100}%`;
         label.style.top = `${box[1] * 100}%`;
-        label.style.width = `${(box[2] - box[0]) * 100}%`;
+        // A name may run on beside a slanted wall, as far as it stays in the room.
+        const line = box[1] + 0.035;
+        const reach = [box[2], (box[2] + room.box[2]) / 2, room.box[2] - 0.02].filter((right) => right >= box[2] && inside(room, [right, line])).pop();
+        label.style.width = `${(reach - box[0]) * 100}%`;
         return label;
       });
   }
@@ -2328,6 +2358,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name)),
         this._names && !home && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
+    mark.classList.toggle("above", Boolean(this._above?.has(id)));
     const [width, height] = sizeOf(ratio);
     const light = this._light(id, at, glow, ratio);
     const show = (place) => {
