@@ -31,6 +31,8 @@ picture can simply be drawn as a room next to the house.
   move or delete it. A photo taken from the ground or without colours is only shown, and you can
   draw areas by hand. **Picture** switches between your picture and the drawing.
 - **Motion detectors outside** are placed and linked to lamps like anywhere else on the plan.
+  With the link you can set below how many lux and for how many minutes the lamp switches on. Both
+  are kept in the switched device and apply to all motion detectors linked to it.
 - **Sockets outside:** the catalogue of the OPUS config tool has no outdoor socket of its own. A
   fixed socket behind a flush-mounted actuator is shown like any other switching actuator, a
   plug-in socket as a plug-in socket.

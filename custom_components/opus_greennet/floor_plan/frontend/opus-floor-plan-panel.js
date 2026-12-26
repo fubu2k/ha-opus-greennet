@@ -534,6 +534,7 @@ const STYLE = `
   .linkcard i { flex: none; width: 26px; border-top: 4px solid #0b9bd6; border-radius: 2px; }
   .linkcard i.new { border-top: 4px dashed #ef8300; border-radius: 0; } .linkcard i.gone { border-top: 4px dotted var(--bad); border-radius: 0; }
   .linkcard .chip { font-size: 15px; }
+  .setting { display: grid; gap: 4px; } .setting input { width: 100%; box-sizing: border-box; } .setting input[aria-invalid=true] { border-color: var(--bad); }
   .linkcard .warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--near) 16%, transparent); }
   .linkcard .warn ha-icon { flex: none; color: var(--near); }
   .linkcard .good { display: flex; gap: 8px; align-items: center; font-weight: 500; } .linkcard .good ha-icon { color: var(--good); }
@@ -3073,7 +3074,39 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   _stopLinking() {
     this._unwatch();
+    this._forgetSettings();
     this._link = null;
+  }
+
+  /** How dark it has to be and how long the light stays on, with the fields of the view "Link wall switches". */
+  _motionParts(view, outputs, check) {
+    // Looking for functions that fit may have left another one there.
+    view._task = this._link.task;
+    const settings = outputs.length ? view._motionSettings : [];
+    if (!settings.length) return [];
+    const rows = settings.map((setting) => {
+      const field = view._fields.get(setting.key);
+      const hint = el("span", { className: "muted" });
+      field.dataset.focus = `setting ${setting.key}`;
+      const show = () => {
+        const wrong = Number.isNaN(view._typedValue(setting));
+        hint.textContent = wrong ? this._fill(this._words("Enter {low} to {high}."), setting) : view._presentSetting(setting, outputs);
+        field.setAttribute("aria-invalid", String(wrong));
+        check.disabled = view._typedSettings() === null;
+      };
+      field.oninput = show;
+      show();
+      return el("label", { className: "setting" }, el("span", {}, this._words(setting.label)), field, hint);
+    });
+    return [el("h3", {}, this._words(settings.length > 1 ? "How dark, and how long?" : settings[0].question)), ...rows,
+      el("p", { className: "muted" }, this._words("An empty field changes nothing."), " ",
+        this._words("This is kept in the device that is switched. It applies to all motion detectors linked to it, and to both channels of a double switch.")),
+      settings.some(({ key }) => key === "timer") && el("p", { className: "muted" },
+        this._words("The gateway describes this time for devices in the mode “Timer”. The mode also changes how the wall switch works, so the page leaves it alone. See after linking whether the light goes off by itself."))];
+  }
+
+  _forgetSettings() {
+    for (const view of this._choices.values()) view?._clearSettings();
   }
 
   /** The outputs of a device that the chosen one can control. */
@@ -3142,6 +3175,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   _setRocker(rocker) {
+    this._forgetSettings();
     Object.assign(this._link, { rocker, task: null, note: null, planned: new Map() });
     this._render();
   }
@@ -3198,6 +3232,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const tasks = adding.length ? this._tasksFor(adding[0]).filter((task) => !task.any) : [];
     const chosen = tasks.find((task) => this._sameTask(task, link.task));
     const what = (task) => (task.what ? this._words(task.what) : view._title(task));
+    const check = this._button("run", "mdi:magnify", texts.check, () => this._check());
+    check.dataset.focus = "check";
     // The same can happen at different times.
     const times = chosen ? tasks.filter((task) => task.when && what(task) === what(chosen)) : [];
     return [
@@ -3222,7 +3258,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       view._alarm && adding.length > 0 && this._warn(this._words("Test every link after setting it up: trigger the detector once and see whether every device does what it should.")),
       view._contact && adding.length > 0 && this._warn(this._words("Test every link after setting it up: open the window or door, press down at the wall switch and see whether the blind stays up.")),
       chosen?.text && el("p", { className: "muted" }, this._words(chosen.text)),
-      planned.length > 0 && el("div", { className: "row" }, this._button("run", "mdi:magnify", texts.check, () => this._check()),
+      ...this._motionParts(view, adding, check),
+      planned.length > 0 && el("div", { className: "row" }, check,
         this._button("btn", null, texts.discard, () => this._setRocker(link.rocker))),
     ];
   }
@@ -3271,9 +3308,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     const link = this._link;
     const { entry_id: entry } = this._gateway;
     const texts = this._texts.links;
-    const { _sender: sender } = this._senderView();
+    const view = this._senderView();
+    const { _sender: sender } = view;
     const target = (wanted) => [...link.planned.values()].filter(([, add]) => add === wanted)
       .map(([{ key, channel }]) => ({ device: key, channel: channel === null ? null : channel - 1 }));
+    const settings = view._typedSettings() || {};
+    const tune = Object.keys(settings).length ? [...new Set(target(true).map(({ device }) => device))] : [];
     Object.assign(link, { step: "checking", note: null });
     this._render();
     await this._run(link, async () => {
@@ -3282,7 +3322,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (!info.key || info.key.unreadable) throw new Error(texts.password);
       link.allowed = Boolean(info.gateways.find((gateway) => gateway.entry_id === entry)?.writes_allowed);
       return this._ask("link_check", { entry_id: entry, sender: sender.key, rocker: link.rocker && this._rockers.find(([name]) => name === link.rocker)[1],
-        roles: link.task?.roles || [], add: target(true), remove: target(false) });
+        roles: link.task?.roles || [], add: target(true), remove: target(false), ...(tune.length && { settings, tune }) });
     }, "checked", "pick");
   }
 
