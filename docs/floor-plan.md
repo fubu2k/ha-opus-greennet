@@ -57,9 +57,14 @@ They are those of the [reception](link-plan.md#reception): now, or over the
 
 ## Symbols
 
-Each device has the symbol of what it is: light, switch or socket, blind, radiator valve,
-heating, room panel, wall switch, motion detector, smoke detector, temperature sensor, window or
-door contact, window handle, water detector, input module, meter, multisensor and control unit.
+Each device has the symbol of what it is: light, switching actuator for a lamp or socket,
+plug-in socket, blind or shutter, radiator thermostat, heating control, room thermostat, wall
+switch, time switch, motion detector, smoke or heat detector, temperature and humidity sensor,
+window or door contact, window handle, water detector, wind sensor, module for contacts, current
+clamp, consumption meter, sensor for several values and control unit in the distribution board.
+A flush-mounted actuator does not tell whether it switches a lamp or a socket, so both have one
+symbol; only a plug-in socket is known by its product. The symbols cover every product of the
+OPUS config tool 3.0.5.54 that the gateway has a profile for.
 Every profile the integration supports has one of them; a device that announces nothing known
 gets a neutral one.
 

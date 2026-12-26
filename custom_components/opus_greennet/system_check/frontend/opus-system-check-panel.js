@@ -28,9 +28,9 @@ const TEXTS = {
     days: { title: "Reception over the last days", loading: "Loading …",
       no_answer: "The last days could not be loaded. Close this part and open it again to retry." },
     reception_failed: "The reception could not be loaded. Reload the page to try again.",
-    kinds: { light: "Lights", switch: "Sockets and switches", cover: "Blinds", climate: "Heating",
+    kinds: { light: "Lights", switch: "Switching actuators", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
-    kind: { light: "Light", switch: "Switch or socket", cover: "Blind", climate: "Heating",
+    kind: { light: "Light", switch: "Switching actuator for a lamp or socket", cover: "Blind or shutter", climate: "Heating",
       button: "Wall switch", sensor: "Sensor", motion: "Motion detector", unknown: "Device" },
     actions: { label: "What you can do", copy: "Copy settings", replace: "Replace", links: "Who controls this device?",
       blinds: "Calibrate", find: "Find (switches briefly)" },
@@ -163,9 +163,9 @@ const TEXTS = {
     days: { title: "Empfang der letzten Tage", loading: "Lade …",
       no_answer: "Die letzten Tage ließen sich nicht laden. Schließe diesen Teil und öffne ihn noch einmal." },
     reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
-    kinds: { light: "Licht", switch: "Steckdosen und Schalter", cover: "Jalousien", climate: "Heizung",
+    kinds: { light: "Licht", switch: "Schaltaktoren", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
-    kind: { light: "Licht", switch: "Schalter oder Steckdose", cover: "Jalousie", climate: "Heizung",
+    kind: { light: "Licht", switch: "Schaltaktor für Lampe oder Steckdose", cover: "Jalousie oder Rollladen", climate: "Heizung",
       button: "Taster", sensor: "Sensor", motion: "Bewegungsmelder", unknown: "Gerät" },
     actions: { label: "Was du tun kannst", copy: "Einstellungen übertragen", replace: "Austauschen", links: "Wer schaltet dieses Gerät?",
       blinds: "Einmessen", find: "Finden (kurz schalten)" },
@@ -297,7 +297,7 @@ const STATUS_ICONS = {
 };
 const STATUSES = Object.keys(STATUS_ICONS);
 const KIND_ICONS = {
-  light: "mdi:lightbulb", switch: "mdi:power-socket-de", cover: "mdi:window-shutter", climate: "mdi:thermostat",
+  light: "mdi:lightbulb", switch: "mdi:power", cover: "mdi:window-shutter", climate: "mdi:thermostat",
   button: "mdi:light-switch", sensor: "mdi:access-point", motion: "mdi:motion-sensor", unknown: "mdi:help-circle-outline",
 };
 const KINDS = Object.keys(KIND_ICONS);
