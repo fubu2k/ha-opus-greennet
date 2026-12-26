@@ -257,7 +257,7 @@ const STYLE = `
   main.first > :nth-child(3) { animation-delay: .08s; }
   main.first > :nth-child(n+4) { animation-delay: .12s; }
   main.first .head .badge { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) .1s backwards; }
-  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .setting { display: flex; align-items: center; gap: 16px; margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); cursor: pointer; }
   .setting .name { font-size: 15px; }
   .setting input { flex: none; appearance: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; cursor: pointer;

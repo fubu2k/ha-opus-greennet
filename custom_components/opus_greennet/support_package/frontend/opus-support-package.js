@@ -96,6 +96,8 @@ const TEXTS = {
 };
 
 const STYLE = `
+  /* Animations can be switched off on the start page. */
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
   * { box-sizing: border-box; }

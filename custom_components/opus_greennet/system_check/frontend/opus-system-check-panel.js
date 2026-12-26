@@ -380,6 +380,10 @@ const STYLE = `
   .tile.lit ha-icon { filter: drop-shadow(0 0 3px rgba(255, 193, 7, .75)); }
   .tile.on { background: var(--primary-color); color: var(--text-primary-color, #fff);
     box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 45%, transparent); }
+  .tile.on.red { background: #e53935; box-shadow: 0 0 14px rgba(229, 57, 53, .6); }
+  .tile.on.green { background: #43a047; box-shadow: 0 0 14px rgba(67, 160, 71, .6); }
+  .tile.on.red + .tight .live.active { background: rgba(229, 57, 53, .18); }
+  .tile.on.green + .tight .live.active { background: rgba(67, 160, 71, .2); }
   .tile.off { background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
   .tile.turned { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
   .tile.moving ha-icon { animation: moving 1.1s ease-in-out infinite; }
@@ -391,7 +395,7 @@ const STYLE = `
   .tile.on + .tight .live.active { background: color-mix(in srgb, var(--primary-color) 18%, transparent); }
   .live:empty { display: none; }
   @media (prefers-reduced-motion: reduce) { .tile, .tile.turned, .tile.moving ha-icon { transition: none; animation: none; } }
-  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .actions { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
   .actions a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
     background: var(--soft); color: inherit; text-decoration: none; font-weight: 500; font-size: 14px;
@@ -542,6 +546,21 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._build();
     }
     this._start();
+  }
+
+  static get observedAttributes() {
+    return ["calm"];
+  }
+
+  /** The parts this tab draws inside of it stand still with it. */
+  attributeChangedCallback() {
+    this._passCalm();
+  }
+
+  _passCalm() {
+    for (const part of this.shadowRoot?.querySelectorAll("opus-reception-days, opus-link-plan") || []) {
+      part.toggleAttribute("calm", this.hasAttribute("calm"));
+    }
   }
 
   set narrow(narrow) {
@@ -796,6 +815,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._main.classList.toggle("wide", reception);
     if (reception) this._showReception();
     else this._receptionBox.replaceChildren();
+    this._passCalm();
     this._button.textContent = this._running ? texts.checking : texts.again;
     this._button.disabled = this._running;
     this._state.textContent = this._error ? texts.failed : "";
@@ -875,17 +895,36 @@ class OpusSystemCheckPanel extends HTMLElement {
     field?.setSelectionRange(selectionStart, selectionEnd);
   }
 
-  /** The outputs of each device in Home Assistant, by the ID of the device there. */
+  /** The colour the device set for its LED when it was last checked, by its ID in Home Assistant. */
+  _ledOf(id) {
+    if (this._ledsOf !== this._gateways) {
+      this._ledsOf = this._gateways;
+      this._leds = new Map((this._gateways || []).flatMap((gateway) => gateway.devices || [])
+        .filter((device) => device.registry_id && device.led_color)
+        .map((device) => [device.registry_id, device.led_color]));
+    }
+    return this._leds.get(id);
+  }
+
+  /** What Home Assistant has for each device, by the ID of the device there: its outputs and the colour of its LED. */
   _outputs() {
     const entities = this._hass.entities || {};
     if (this._outputsOf !== entities) {
       this._outputsOf = entities;
       this._byDevice = new Map();
       for (const entity of Object.values(entities)) {
+        if (!entity.device_id) continue;
         const domain = entity.entity_id.split(".")[0];
-        if (!entity.device_id || !["light", "switch", "cover"].includes(domain)) continue;
-        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, []);
-        this._byDevice.get(entity.device_id).push(entity.entity_id);
+        const own = entity.platform === "opus_greennet";
+        // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
+        const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain))
+          || (domain === "light" && entity.platform === "switch_as_x"));
+        const led = own && domain === "select" && entity.translation_key === "led_color";
+        if (!output && !led) continue;
+        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], led: null });
+        const found = this._byDevice.get(entity.device_id);
+        if (led) found.led = entity.entity_id;
+        else found.outputs.push(entity.entity_id);
       }
     }
     return this._byDevice;
@@ -894,14 +933,17 @@ class OpusSystemCheckPanel extends HTMLElement {
   /** What a device is doing right now: [class of its tile, level, icon, text, lively]. */
   _liveOf(id, kind) {
     const texts = this._texts.live;
-    const states = (this._outputs().get(id) || []).map((entity) => this._hass.states[entity])
+    const found = this._outputs().get(id) || { outputs: [], led: null };
+    const states = found.outputs.map((entity) => this._hass.states[entity])
       .filter((state) => state && !["unavailable", "unknown"].includes(state.state));
     if (kind === "cover") {
-      const [cover] = states.filter((state) => state.entity_id.startsWith("cover."));
-      if (!cover) return null;
-      const position = cover.attributes.current_position;
+      const covers = states.filter((state) => state.entity_id.startsWith("cover."));
+      if (!covers.length) return null;
+      // Several blinds on one device: one that moves shows, and it is closed only if all are.
+      const cover = covers.find((state) => ["opening", "closing"].includes(state.state)) || covers[0];
+      const position = covers.length === 1 ? cover.attributes.current_position : undefined;
       const moving = ["opening", "closing"].includes(cover.state);
-      const shut = cover.state === "closed" || position === 0;
+      const shut = covers.every((state) => state.state === "closed" || state.attributes.current_position === 0);
       const text = moving ? texts[cover.state] : shut ? texts.closed
         : Number.isFinite(position) && position < 100 ? this._fill(texts.position, { percent: Math.round(position) }) : texts.open;
       return [moving ? "moving" : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving];
@@ -917,7 +959,11 @@ class OpusSystemCheckPanel extends HTMLElement {
     const percent = Math.max(1, Math.round(brightness / 2.55));
     const text = on.length < outputs.length ? this._fill(texts.some, { on: on.length, all: outputs.length })
       : lights.length && percent < 100 ? this._fill(texts.level, { percent }) : texts.on;
-    return [kind === "light" || lights.length ? "lit" : "on", Math.max(.25, brightness / 255), null, text, true];
+    // The LED of the device is red or green while it is on: then the page shows the same colour.
+    // The setting is read from its entity while that is enabled, else from the last check.
+    const led = this._hass.states[found.led]?.state ?? this._ledOf(id);
+    const tone = ["red", "green"].includes(led) ? `on ${led}` : kind === "light" || lights.length ? "lit" : "on";
+    return [tone, Math.max(.25, brightness / 255), null, text, true];
   }
 
   /** Show on each device what it is doing, without drawing the list again. */
@@ -931,15 +977,18 @@ class OpusSystemCheckPanel extends HTMLElement {
       const before = tile.dataset.live;
       tile.dataset.live = key;
       const [tone, level, name, text, lively] = now || ["", 1, null, "", false];
-      tile.classList.remove("lit", "on", "off", "moving", "turned");
-      if (tone) tile.classList.add(tone);
+      tile.classList.remove("lit", "on", "red", "green", "off", "moving", "turned");
+      if (tone) tile.classList.add(...tone.split(" "));
       tile.style.setProperty("--level", String(level));
       tile.firstElementChild.setAttribute("icon", name || KIND_ICONS[kind]);
       const word = tile.parentElement.querySelector(".live");
       word.textContent = text;
       word.classList.toggle("active", lively);
       // Only a change that happens while the user looks is shown with a little jump.
-      if (before !== undefined && now && tone !== "moving") {
+      const was = tile.dataset.tone;
+      tile.dataset.tone = tone;
+      // A lamp that gets brighter or a blind on its way does not jump again.
+      if (before !== undefined && now && tone !== "moving" && was !== tone) {
         void tile.offsetWidth;
         tile.classList.add("turned");
       }
