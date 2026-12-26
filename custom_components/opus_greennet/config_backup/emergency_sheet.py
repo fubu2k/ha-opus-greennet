@@ -350,6 +350,8 @@ def by_hand(outputs: Collection[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+# The trees of a garden are drawn, but not each of them is named.
+TREE = re.compile(r"(?:Baum|Tree)(?: \d+)?", re.I)
 # The place of the gateway on a floor plan, as the plans name it.
 PLAN_GATEWAY = "gateway"
 # A drawing is this wide; its height follows from the sheet of the plan.
@@ -413,9 +415,9 @@ def floor_plans(
     plans = []
     for floor in floors:
         height = PLAN_WIDTH / floor["ratio"]
-        rooms = [
+        rooms: list[dict[str, Any]] = [
             {
-                "name": room["name"],
+                "name": "" if TREE.fullmatch(room["name"]) else room["name"],
                 "label": _label(room, height),
                 "box": [
                     round(share * (PLAN_WIDTH, height)[index % 2], 1)

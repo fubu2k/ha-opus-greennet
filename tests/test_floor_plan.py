@@ -19,6 +19,7 @@ from homeassistant.helpers.storage import Store
 
 from custom_components.opus_greennet import async_remove_config_entry_device
 from custom_components.opus_greennet.config_backup.client import InternalClient
+from custom_components.opus_greennet.config_backup.emergency_sheet import floor_plans
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
@@ -810,3 +811,16 @@ async def test_the_repeater_is_switched_from_the_plan(
     await hass.async_block_till_done()
     assert await ask("set_repeater", device_id=DEVICE, on=True) == "write_access"
     assert len(written) == 2
+
+
+def test_the_trees_of_a_garden_are_drawn_without_a_name() -> None:
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    names = re.findall(r'^      found: \{.*?tree: "(\w+)"', script, re.M)
+    assert names == ["Tree", "Baum"]
+    rooms = [
+        {"name": name, "box": [0.1, 0.1, 0.2, 0.2]} for name in (*names, "Baumhaus")
+    ]
+    (plan,) = floor_plans(
+        [{"name": "Garten", "ratio": 1.5, "rooms": rooms, "places": {}}], {}
+    )
+    assert [room["name"] for room in plan["rooms"]] == ["", "", "Baumhaus"]

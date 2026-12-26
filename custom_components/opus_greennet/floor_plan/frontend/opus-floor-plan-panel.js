@@ -39,6 +39,8 @@ const SEEN = 700;
 const WALL_LENGTHS = [0.26, 0.1];
 // The same for looking for all rooms at once, where a wall may be drawn finer.
 const SEEN_ROOMS = 1400;
+// A garden is told by its colours, which takes fewer.
+const SEEN_GARDEN = 320;
 // What a room is called until somebody chooses its name, in either language.
 const UNNAMED = /^(?:Raum|Room|Bereich|Area) \d+$|^$/;
 // The colours of the floors, mixed into the background.
@@ -50,10 +52,13 @@ const NAME_HINTS = [/erdgeschoss|ground|(?:^|[^a-z])eg(?![a-z])/i, /obergeschoss
 // A plan of what is outside: it needs no rooms and is drawn as a garden, not as a house.
 // "Ground floor with garden" is still a floor.
 const isOutside = (name) => NAME_HINTS[5].test(name) && !NAME_HINTS.slice(0, 4).some((words) => words.test(name));
-// A lawn is green and a pool blue; the others take turns.
-const OUTSIDE_COLOURS = [[/rasen|wiese|lawn|grass/i, "#57b36c"], [/terrasse|patio|sand|deck/i, "#c99a5b"], [/pool|teich|pond|wasser|water/i, "#3f9fd0"],
-  [/beet|hecke|bed|hedge/i, "#9a7bc0"], [/carport|garage|einfahrt|weg|hof|drive|path/i, "#8b98a3"]];
-const OUTSIDE_TINTS = ["#57b36c", "#c2a15c", "#3fae9a", "#9dbb45", "#cf8f5e", "#6aa7cf"];
+// What an area of the garden is made of, from the ground up; anything else is paved.
+const MATERIALS = [["grass", /rasen|wiese|lawn|grass/i], ["bed", /beet|bed|hecke|strauch|hedge|bush/i], ["road", /garage|einfahrt|weg|hof|drive|path/i],
+  ["paving", /terrasse|patio|deck/i], ["water", /pool|teich|(?:^|[^a-z])see(?![a-z])|pond|lake|wasser|water/i],
+  ["roof", /haus|house|carport|dach|roof|schuppen|shed/i], ["tree", /^(?:baum|tree)(?: \d+)?$/i]];
+// Trees are drawn without a name, and what stands below one belongs to the ground around it.
+const materialOf = ({ name }) => MATERIALS.find(([, words]) => words.test(name))?.[0] || "paving";
+const isTree = (room) => materialOf(room) === "tree";
 const TINTS = ["#4aa3df", "#f0a429", "#8e6ad8", "#4cae7c", "#23a9b8", "#e0719a"];
 
 const TEXTS = {
@@ -104,7 +109,10 @@ const TEXTS = {
     },
     areas: {
       mode: "Areas", open: "Open the area", card: "This plan", delete_plan: "Delete the plan",
-      names: ["Patio", "Lawn", "Driveway", "Carport", "Flower bed", "Pool"],
+      names: ["Patio", "Lawn", "Path", "Driveway", "Carport", "Flower bed", "Pool", "Pond", "Tree", "House"],
+      found: { patio: "Patio", path: "Path", drive: "Driveway", pool: "Pool", pond: "Pond", tree: "Tree", house: "House" },
+      looking: "Looking for the patio, water, paths and trees in the picture …", sure: "This replaces all areas that are drawn now.",
+      again: "Look for areas in the picture", seen: "The page made this out. Is something wrong? Tap it to rename, move or delete it.",
       intro: "Tap an area to choose its name. Is one missing? Tap where it is.", blank: "Tap where an area is, then drag its edges.",
       chosen: "Choose the name. Is an edge or a corner in the wrong place? Drag it.",
       shape: "Drag an edge by its round handle, a corner by its square one. Tap one to bend an edge or to make a corner round.",
@@ -227,7 +235,10 @@ const TEXTS = {
     },
     areas: {
       mode: "Bereiche", open: "Bereich öffnen", card: "Dieser Plan", delete_plan: "Plan löschen",
-      names: ["Terrasse", "Rasen", "Einfahrt", "Carport", "Beet", "Pool"],
+      names: ["Terrasse", "Rasen", "Weg", "Einfahrt", "Carport", "Beet", "Pool", "Teich", "Baum", "Haus"],
+      found: { patio: "Terrasse", path: "Weg", drive: "Einfahrt", pool: "Pool", pond: "Teich", tree: "Baum", house: "Haus" },
+      looking: "Suche Terrasse, Wasser, Wege und Bäume im Bild …", sure: "Das ersetzt alle Bereiche, die jetzt gezeichnet sind.",
+      again: "Bereiche im Bild suchen", seen: "Das hat die Seite erkannt. Stimmt etwas nicht? Tippe es an, um es umzubenennen, zu verschieben oder zu löschen.",
       intro: "Tippe einen Bereich an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Tippe an, wo ein Bereich ist, und zieh dann seine Ränder zurecht.",
       chosen: "Wähle den Namen. Sitzt ein Rand oder eine Ecke falsch? Zieh sie zurecht.",
       shape: "Ränder ziehst du am runden Griff, Ecken am eckigen. Tippe einen Griff an, um den Rand zu teilen oder die Ecke rund zu machen.",
@@ -403,16 +414,32 @@ const STYLE = `
   .tone stop:first-child { stop-color: color-mix(in srgb, var(--room) 15%, var(--card-background-color)); }
   .tone stop:last-child { stop-color: color-mix(in srgb, var(--room) 34%, var(--card-background-color)); }
   .floors .shape { stroke: var(--wall); stroke-linejoin: round; }
-  /* The garden: a lawn with fine green edges, where the house has dark walls. */
-  .home-walls.garden { --wall: color-mix(in srgb, #2f8f4e 70%, var(--card-background-color)); filter: none; }
-  .garden .lawn { fill: color-mix(in srgb, #57b36c 13%, var(--card-background-color)); }
-  .garden pattern path { fill: none; stroke: color-mix(in srgb, #2f8f4e 30%, transparent); stroke-width: 1.4; stroke-linecap: round; }
+  /* The garden, like the plan of a landscape architect. */
+  .garden { --ink: color-mix(in srgb, var(--primary-text-color) 62%, var(--card-background-color)); stroke-linejoin: round; stroke-linecap: round; }
+  .garden .ground { fill: color-mix(in srgb, #8fa67f 24%, var(--card-background-color)); }
+  .garden .material { fill: color-mix(in srgb, var(--stuff) 46%, var(--card-background-color)); }
+  .garden .grass { --stuff: #9db389; }
+  .garden .bed { --stuff: #8d9f78; }
+  .garden .road { --stuff: #b3b2ae; }
+  .garden .paving { --stuff: #d3c4aa; }
+  .garden .water { --stuff: #6d9db4; }
+  .garden .roof { --stuff: #a9adb3; }
+  .garden .rim { fill: none; stroke: color-mix(in srgb, var(--ink) 55%, transparent); }
+  .garden .rim.grass, .garden .rim.bed { stroke: color-mix(in srgb, var(--ink) 26%, transparent); }
+  .garden .rim.roof { stroke: var(--ink); stroke-width: 5; }
+  .garden .structure path { fill: none; stroke: color-mix(in srgb, var(--ink) 20%, transparent); stroke-width: 1.1; }
+  .garden .depth path { fill: none; stroke: color-mix(in srgb, #ffffff 13%, transparent); }
+  .garden .shade { fill: rgb(20 28 24 / 15%); }
+  .garden .crown { fill: color-mix(in srgb, #7f9a70 62%, var(--card-background-color)); stroke: color-mix(in srgb, #3f5a3a 72%, var(--ink)); stroke-width: 1.8; }
+  .garden .branches { fill: none; stroke: color-mix(in srgb, #3f5a3a 55%, var(--ink)); stroke-width: 1.1; opacity: .6; }
+  .garden .trunk { fill: color-mix(in srgb, #3f5a3a 72%, var(--ink)); }
   .glow stop { stop-color: var(--tint); }
   .sheet .over { fill: color-mix(in srgb, var(--primary-color) 14%, transparent); stroke: var(--primary-color); }
   .sheet .label { position: absolute; padding: clamp(5px, 1.4cqw, 14px) 0 0 clamp(6px, 1.6cqw, 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     pointer-events: none; font-size: clamp(11px, 2.3cqw, 20px); font-weight: 600;
     /* Still readable where a device is in the way. */
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
+  .sheet .label.middle { padding: 0; transform: translate(-50%, -50%); }
   .sheet .label.far { display: none; }
   /* An open room ends softly where its neighbours begin. */
   .sheet.open::after { content: ""; position: absolute; inset: 0; pointer-events: none;
@@ -735,6 +762,19 @@ function curve(points, at, height) {
   return { from: [x + a * reach, y + b * reach], to: [x + c * reach, y + d * reach], radius: reach * Math.tan(angle / 2), sweep: a * d - b * c < 0 ? 1 : 0 };
 }
 
+/** The widest place in a shape without straight walls, for its name: from, to and how far down. */
+function widest(room) {
+  const [, top, , bottom] = room.box;
+  let best = [0, 0, top];
+  for (let step = 1; step < 12; step += 1) {
+    const y = top + (bottom - top) * step / 12;
+    const lines = wallsOf(room.corners).filter(([a, b]) => (a[1] > y) !== (b[1] > y))
+      .map(([a, b]) => a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])).sort((a, b) => a - b);
+    for (let at = 0; at + 1 < lines.length; at += 2) if (lines[at + 1] - lines[at] > best[1] - best[0]) best = [lines[at], lines[at + 1], y];
+  }
+  return best;
+}
+
 /** The outline of a room for a drawing of this size. */
 function outline(room, width, height) {
   const points = cornersOf(room).map(([x, y, round]) => [x * width, y * height, round]);
@@ -975,6 +1015,168 @@ function joined(rooms) {
   return result;
 }
 
+/** What a pixel of a garden shows, going by its colour alone. */
+function groundOf(red, green, blue) {
+  const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
+  const [light, strong] = [most / 255, most ? (most - least) / most : 0];
+  // Paper, and what is too dark to tell.
+  if (light < 0.12 || (light > 0.92 && strong < 0.12)) return null;
+  if (strong < 0.13) return "grey";
+  const span = most - least;
+  const hue = (most === red ? (green - blue) / span + (green < blue ? 6 : 0) : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) * 60;
+  if (hue >= 170 && hue < 240) return strong > 0.24 ? "water" : "grey";
+  if (hue >= 50 && hue < 170) return "green";
+  if (hue >= 24 && hue < 50) return strong < 0.55 && light > 0.45 ? "stone" : null;
+  return hue < 24 || hue >= 340 ? (strong > 0.3 ? "roof" : "stone") : null;
+}
+
+/** The outer line of a connected part, clockwise, as corners of its pixels. */
+function lineAround({ part, left, top }, width, height) {
+  const own = new Uint8Array(width * height);
+  for (const at of part) own[at] = 1;
+  const has = (x, y) => x >= 0 && y >= 0 && x < width && y < height && own[y * width + x] === 1;
+  let y = top;
+  let x = left;
+  while (!has(x, y)) x += 1;
+  const start = [x, y];
+  const line = [];
+  // Right, down, left, up; the part is always on the right.
+  const ways = [[1, 0, 0, 0, 0, -1], [0, 1, -1, 0, 0, 0], [-1, 0, -1, -1, -1, 0], [0, -1, 0, -1, -1, -1]];
+  let way = 0;
+  do {
+    line.push([x, y]);
+    x += ways[way][0];
+    y += ways[way][1];
+    for (let turn = 0; turn < 3; turn += 1) {
+      const [, , rightX, rightY, leftX, leftY] = ways[way];
+      if (!has(x + rightX, y + rightY)) { way = (way + 1) % 4; break; }
+      if (!has(x + leftX, y + leftY)) break;
+      way = (way + 3) % 4;
+    }
+  } while (x !== start[0] || y !== start[1] || way !== 0);
+  return line;
+}
+
+/** The same line with fewer corners, none of the others further off than this. */
+function simpler(line, off) {
+  const kept = (points) => {
+    const [a, b] = [points[0], points.at(-1)];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let [far, most] = [0, off];
+    for (let at = 1; at < points.length - 1; at += 1) {
+      const [x, y] = [points[at][0] - a[0], points[at][1] - a[1]];
+      const away = long ? Math.abs(x * (b[1] - a[1]) - y * (b[0] - a[0])) / long : Math.hypot(x, y);
+      if (away > most) [far, most] = [at, away];
+    }
+    return far ? [...kept(points.slice(0, far + 1)), ...kept(points.slice(far)).slice(1)] : [a, b];
+  };
+  const way = (point) => Math.hypot(point[0] - line[0][0], point[1] - line[0][1]);
+  const half = line.reduce((best, point, at) => (way(point) > way(line[best]) ? at : best), 0);
+  return [...kept(line.slice(0, half + 1)).slice(0, -1), ...kept([...line.slice(half), line[0]]).slice(0, -1)];
+}
+
+/** The largest circles that fit into a mask, one after the other: the trees of a garden. */
+function circles(spots, width, height, least, most) {
+  const free = spots.slice();
+  const found = [];
+  while (found.length < most) {
+    // How far it is to the next place without a tree, with slanted steps.
+    const far = new Float32Array(free.length);
+    const look = (x, y, steps) => {
+      const at = y * width + x;
+      if (!free[at]) return;
+      let near = far[at] || Infinity;
+      for (const [u, v, step] of steps) {
+        const [a, b] = [x + u, y + v];
+        near = Math.min(near, step + (a < 0 || b < 0 || a >= width || b >= height ? 0 : far[b * width + a]));
+      }
+      far[at] = near;
+    };
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) look(x, y, [[-1, 0, 1], [0, -1, 1], [-1, -1, 1.41], [1, -1, 1.41]]);
+    for (let y = height - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1) look(x, y, [[1, 0, 1], [0, 1, 1], [1, 1, 1.41], [-1, 1, 1.41]]);
+    let best = 0;
+    for (let at = 1; at < far.length; at += 1) if (far[at] > far[best]) best = at;
+    const reach = far[best];
+    if (reach < least) break;
+    const [x, y] = [best % width, Math.floor(best / width)];
+    found.push([x + 0.5, y + 0.5, reach]);
+    for (let v = 0; v < height; v += 1) for (let u = 0; u < width; u += 1) if (Math.hypot(u - x, v - y) < reach * 1.35) free[v * width + u] = 0;
+  }
+  return found;
+}
+
+/** What can be made out on a picture of a garden from above: its kind and its shape, the largest first. */
+function findGarden({ data, width, height }) {
+  const count = width * height;
+  // A little blurred, so that leaves, gravel and noise count as what they belong to.
+  const smooth = [0, 1, 2].map((channel) => {
+    const values = new Float32Array(count);
+    for (let at = 0; at < count; at += 1) values[at] = data[at * 4 + channel];
+    return squares(values, width, height);
+  });
+  const colour = (x, y) => smooth.map((sums) => { const [sum, places] = sums(x, y, 1); return sum / places; });
+  const grounds = new Array(count);
+  const lights = [];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [red, green, blue] = colour(x, y);
+      grounds[y * width + x] = groundOf(red, green, blue);
+      if (grounds[y * width + x] === "green") lights.push(green);
+    }
+  }
+  const lawn = lights.sort((a, b) => a - b)[Math.floor(lights.length * 0.65)] || 0;
+  const parts = (spots) => [...connected(spots, width, height, false)];
+  // Close small gaps, such as joints and shadows, and drop what is thin.
+  const tidy = (spots, reach) => {
+    const near = squares(spots, width, height);
+    const wide = mask(width, height, (x, y) => near(x, y, reach)[0] > 0);
+    const full = squares(wide, width, height);
+    return withoutThin(mask(width, height, (x, y) => { const [sum, places] = full(x, y, reach); return sum === places; }), width, height, 2);
+  };
+  const found = [];
+  for (const ground of ["water", "roof", "stone", "grey"]) {
+    for (const part of parts(tidy(mask(width, height, (x, y) => grounds[y * width + x] === ground), 2))) {
+      const size = part.part.length / count;
+      // Much blue along the upper edge is the sky: this is no picture from above.
+      if (ground === "water" && part.top <= 2 && part.right - part.left > 0.6 * width) return [];
+      if (size < 0.004 || size > 0.7) continue;
+      const line = lineAround(part, width, height);
+      let off = 0.008 * Math.max(width, height);
+      let corners = simpler(line, off);
+      while (corners.length > 20) { off *= 1.3; corners = simpler(line, off); }
+      const full = part.part.length / ((part.right - part.left + 1) * (part.bottom - part.top + 1));
+      const round = wallsOf(corners).reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+      const long = round ** 2 / 4 / part.part.length > 7.5;
+      const edge = part.left <= 2 || part.top <= 2 || part.right >= width - 3 || part.bottom >= height - 3;
+      const boxed = full > 0.86;
+      if (boxed) corners = [[part.left, part.top], [part.right + 1, part.top], [part.right + 1, part.bottom + 1], [part.left, part.bottom + 1]];
+      const kind = ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" ? "house" : long ? "path" : ground === "grey" && edge ? "drive" : "patio";
+      // A pool has soft corners, a pond or a winding path no corners at all.
+      const bend = kind === "pool" ? 0.15 * Math.min(part.right - part.left, part.bottom - part.top) : boxed || !["pond", "path"].includes(kind) ? 0 : height;
+      corners = corners.map(([x, y]) => [x / width, y / height, ...(bend ? [bend / height] : [])]);
+      if (possible(corners)) found.push({ kind, corners, size, grey: ground === "grey" });
+    }
+  }
+  // A grey roof can only be told from paving by its size.
+  if (!found.some(({ kind }) => kind === "house")) {
+    const roof = found.filter(({ grey, kind, size }) => grey && kind !== "path" && size > 0.07).sort((a, b) => b.size - a.size)[0];
+    if (roof) roof.kind = "house";
+  }
+  found.sort((a, b) => b.size - a.size).splice(16);
+  // Trees are darker than the lawn. Light leaves in the middle of one belong to it.
+  const dark = mask(width, height, (x, y) => grounds[y * width + x] === "green" && colour(x, y)[1] < lawn * 0.83);
+  for (const { part, left, right, top, bottom } of parts(mask(width, height, (x, y) => !dark[y * width + x]))) {
+    if (part.length < 0.01 * count && left > 0 && top > 0 && right < width - 1 && bottom < height - 1) for (const at of part) dark[at] = 1;
+  }
+  const trees = circles(withoutThin(dark, width, height, 2), width, height, 0.018 * Math.max(width, height), 24);
+  for (const [x, y, reach] of trees) {
+    const box = [Math.max(0, x - reach) / width, Math.max(0, y - reach) / height, Math.min(width, x + reach) / width, Math.min(height, y + reach) / height];
+    const corners = cornersOf({ box }).map((corner) => [...corner, reach / height]);
+    if (possible(corners)) found.push({ kind: "tree", corners, size: 0 });
+  }
+  return found;
+}
+
 /** The pixels of a picture, with the longer side brought to a size. */
 function pixelsOf(picture, side) {
   const [width, height] = [picture.naturalWidth || picture.width, picture.naturalHeight || picture.height];
@@ -1103,6 +1305,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._adding = false;
     // Floors whose rooms were changed since; true for one that had none before.
     this._drawn = new Map();
+    // Gardens whose areas the page made out itself.
+    this._recognised = new Set();
     // Addresses of the pictures that were loaded; null for one that is missing.
     this._pictures = new Map();
     this._reading = 0;
@@ -1589,8 +1793,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const first = this._drawn.get(floor.id);
     this._drawn.delete(floor.id);
     if (!floor.rooms.length) return;
-    // The photo of a garden shows more than any drawing of it.
-    if (first && floor.image && !this._outside) {
+    // The photo of a garden shows more than a few areas drawn by hand.
+    if (first && floor.image && (!this._outside || this._recognised.has(floor.id))) {
       this._saveRooms(floor, floor.rooms, true);
       this._drawn.delete(floor.id);
     }
@@ -1644,7 +1848,7 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   /** The room at a place; a small one may lie on a large one. */
   _roomAt(floor, at) {
-    const there = floor.rooms.filter((room) => inside(room, at));
+    const there = floor.rooms.filter((room) => inside(room, at) && !(isTree(room) && isOutside(floor.name)));
     return there.length ? this._keyOf(floor, there.reduce((a, b) => (area(b) < area(a) ? b : a))) : null;
   }
 
@@ -1879,15 +2083,15 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     const grow = (box, by) => [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
     // The walls towards the outside are thicker.
-    const home = svg("g", { class: outside ? "home-walls garden" : "home-walls" },
-      outside ? svg("g", {}, svg("pattern", { id: "lawn", width: 26, height: 26, patternUnits: "userSpaceOnUse", patternTransform: "rotate(35)" },
-        svg("path", { d: "M4 16l2-7 2 7M17 6l2-6 2 6" })), svg("rect", { class: "lawn", width, height }), svg("rect", { fill: "url(#lawn)", width, height }))
-        : svg("g", { class: "walls", "stroke-width": thick * 3.2 }, ...floor.rooms.map((room) => line(room))));
+    if (outside) {
+      drawing.append(this._garden(floor, line, thick, width, height), glow);
+      return drawing;
+    }
+    const home = svg("g", { class: "home-walls" }, svg("g", { class: "walls", "stroke-width": thick * 3.2 }, ...floor.rooms.map((room) => line(room))));
     const names = [...new Set(floor.rooms.map((room) => room.name || room))];
     const parts = names.map((name) => floor.rooms.filter((room) => room === name || room.name === name));
     const size = (rooms) => rooms.reduce((sum, room) => sum + area(room), 0);
-    const colours = new Map(parts.map((rooms, index) => [rooms, (outside && OUTSIDE_COLOURS.find(([words]) => words.test(rooms[0].name))?.[1])
-      || (outside ? OUTSIDE_TINTS : TINTS)[index % TINTS.length]]));
+    const colours = new Map(parts.map((rooms, index) => [rooms, TINTS[index % TINTS.length]]));
     // A small room may lie on a large one.
     const tones = svg("defs", {});
     home.append(tones);
@@ -1924,9 +2128,62 @@ class OpusFloorPlanPanel extends HTMLElement {
     return drawing;
   }
 
+  /** The garden like the plan of a landscape architect: quiet colours, fine lines, and each material with its own structure. */
+  _garden(floor, line, thick, width, height) {
+    const pattern = (id, size, lines, turn = 0) => svg("pattern", { id, class: "structure", width: size[0], height: size[1], patternUnits: "userSpaceOnUse", patternTransform: `rotate(${turn})` },
+      svg("path", { d: lines }));
+    // Slabs in a running bond, small stones, and the hatching of a house that is cut through.
+    const garden = svg("g", { class: "garden", "stroke-width": thick * 0.35 }, svg("defs", {}, pattern("slabs", [56, 56], "M0 0H56M0 28H56M0 0V28M28 28V56"),
+      pattern("stones", [18, 18], "M0 0H18M0 0V9M9 9V18M0 9H18"), pattern("hatching", [13, 13], "M0 0V13", 45), pattern("plants", [22, 22], "M7 5v4M5 7h4M18 15v4M16 17h4")),
+    svg("rect", { class: "ground", width, height }));
+    const layer = (room) => MATERIALS.findIndex(([name]) => name === materialOf(room));
+    const structures = { paving: "slabs", road: "stones", roof: "hatching", bed: "plants" };
+    // What stands up throws a shadow, all to the same side.
+    const shade = (room, by) => line(room, { class: "shade", transform: `translate(${by} ${by * 1.2})` });
+    for (const [number, room] of [...floor.rooms].sort((a, b) => layer(a) - layer(b) || area(b) - area(a)).entries()) {
+      const material = materialOf(room);
+      if (material === "tree") {
+        garden.append(shade(room, 9), this._crown(room, width, height, number));
+        continue;
+      }
+      if (material === "roof") garden.append(shade(room, 11));
+      garden.append(line(room, { class: `material ${material}` }));
+      if (structures[material]) garden.append(line(room, { fill: `url(#${structures[material]})` }));
+      if (material === "water") {
+        // Lines of depth along the shore.
+        const shore = `shore-${number}`;
+        garden.append(svg("clipPath", { id: shore }, line(room)), svg("g", { class: "depth", "clip-path": `url(#${shore})` },
+          ...[64, 34, 12].map((wide) => line(room, { "stroke-width": wide }))));
+      }
+      garden.append(line(room, { class: `rim ${material}` }));
+    }
+    return garden;
+  }
+
+  /** A tree as plans show it: a light crown with fine branches from the trunk. */
+  _crown({ box }, width, height, number) {
+    const [x, y] = [(box[0] + box[2]) / 2 * width, (box[1] + box[3]) / 2 * height];
+    const reach = Math.min((box[2] - box[0]) * width, (box[3] - box[1]) * height) / 2;
+    const point = (angle, far) => `${(x + Math.cos(angle) * far).toFixed(1)} ${(y + Math.sin(angle) * far).toFixed(1)}`;
+    const count = 18;
+    // Each tree is turned a little and has its own branches, but always the same ones.
+    const some = (at) => Math.abs(Math.sin((number + 1) * 12.9898 + at * 78.233) * 43758.5453) % 1;
+    const turn = some(count) * Math.PI;
+    const edge = Array.from({ length: count }, (_, at) => [turn + at * 2 * Math.PI / count, reach * (0.93 + 0.07 * some(at))]);
+    const bow = reach * Math.PI / count * 1.15;
+    const crown = `M${edge.map(([angle, far]) => point(angle, far)).join(`A${bow} ${bow} 0 0 1 `)}A${bow} ${bow} 0 0 1 ${point(...edge[0])}Z`;
+    const branches = edge.filter((_, at) => at % 2 === 0).map(([angle], at) => {
+      const far = reach * (0.62 + 0.26 * some(at + 40));
+      const fork = (way) => `M${point(angle, far * 0.58)}L${point(angle + way * 0.3, far * 0.88)}`;
+      return `M${point(angle, reach * 0.07)}L${point(angle, far)}${fork(1)}${fork(-1)}`;
+    }).join("");
+    return svg("g", { class: "tree" }, svg("path", { class: "crown", d: crown }), svg("path", { class: "branches", d: branches }),
+      svg("circle", { class: "trunk", cx: x, cy: y, r: Math.max(2, reach * 0.06) }));
+  }
+
   /** The name of each room, once, in its largest part. */
   _labels(floor, over) {
-    return floor.rooms.filter((room) => room.name && !floor.rooms.some((other) => other !== room && other.name === room.name
+    return floor.rooms.filter((room) => room.name && !(isTree(room) && isOutside(floor.name)) && !floor.rooms.some((other) => other !== room && other.name === room.name
       && (area(other) > area(room) || (area(other) === area(room) && floor.rooms.indexOf(other) < floor.rooms.indexOf(room)))))
       .map((room) => {
         const { name } = room;
@@ -1944,6 +2201,14 @@ class OpusFloorPlanPanel extends HTMLElement {
         const line = box[1] + 0.035;
         const reach = [box[2], (box[2] + room.box[2]) / 2, room.box[2] - 0.02].filter((right) => right >= box[2] && inside(room, [right, line])).pop();
         label.style.width = `${(reach - box[0]) * 100}%`;
+        // A pond or a winding path has no upper left corner: its name goes where it is widest.
+        if (isOutside(floor.name) && room.corners?.length > 4) {
+          const [from, to, y] = widest(room);
+          label.style.left = `${(from + to) / 2 * 100}%`;
+          label.style.top = `${y * 100}%`;
+          label.style.width = "";
+          label.classList.add("middle");
+        }
         return label;
       });
   }
@@ -2226,9 +2491,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._render();
     // Let the page say so first: a phone needs a moment for this.
     await new Promise((resolve) => { setTimeout(resolve, 50); });
+    const garden = this._outside;
     let found = [];
     try {
-      found = findRooms(pixelsOf(picture, SEEN_ROOMS));
+      found = garden ? findGarden(pixelsOf(picture, SEEN_GARDEN)) : findRooms(pixelsOf(picture, SEEN_ROOMS));
     } finally {
       this._busy = false;
     }
@@ -2236,6 +2502,18 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!floor || !this.isConnected) return;
     this._nothing = !found.length;
     const rooms = [];
+    if (garden) {
+      const used = new Map();
+      for (const { kind, corners } of found) {
+        const name = this._texts.areas.found[kind];
+        const number = (used.get(kind) || 0) + 1;
+        used.set(kind, number);
+        // Trees are one kind; two patios are two places.
+        rooms.push(shaped({ name: kind === "tree" || number === 1 ? name : `${name} ${number}` }, corners));
+      }
+      found = [];
+      if (rooms.length) this._recognised.add(floorId);
+    }
     // From the top left, like reading.
     found.sort(([a], [b]) => a[1] + a[0] / 2 - b[1] - b[0] / 2);
     for (const boxes of found) {
@@ -2286,8 +2564,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         size > 0 ? el("div", {}, this._nextButton(floor))
           : this._outside && el("div", {}, this._button("run", null, texts.ready, () => this._setMode("devices"))),
         el("p", { className: "muted" }, texts.corner),
-        // The photo of a garden has no walls to find.
-        loaded && !this._outside && (this._asking === "rooms"
+        loaded && (this._asking === "rooms"
           ? el("div", { className: "row" }, el("p", { role: "alert" }, texts.sure), this._button("btn danger", null, texts.yes, look(false), { disabled: Boolean(this._busy) }),
             this._button("btn", null, this._texts.cancel, () => { this._asking = null; this._render(); }))
           : el("div", {}, this._button("btn", "mdi:auto-fix", texts.again, look(size > 0), { disabled: Boolean(this._busy) }))));
@@ -3067,7 +3344,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const id = this._selected;
     if (this._mode === "rooms") {
       return el("div", { className: "prompt", role: "status" },
-        el("p", {}, this._room !== null ? this._roomTexts.chosen : this._floor.image && !this._floor.image_hidden ? this._roomTexts.intro : this._roomTexts.blank));
+        el("p", {}, this._room !== null ? this._roomTexts.chosen : this._recognised.has(this._floor.id) && this._floor.rooms.length ? this._texts.areas.seen : this._floor.image && !this._floor.image_hidden ? this._roomTexts.intro : this._roomTexts.blank));
     }
     if (id === null) {
       const done = this._gateway.loaded && !this._waiting.length;
@@ -3473,13 +3750,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!floor.rooms.length) {
       this._floorId = floorId;
       this._editing = true;
-      // A photo of the garden has no walls to look for.
-      this._mode = isOutside(floor.name) ? "devices" : "rooms";
-      if (this._mode === "rooms") await this._findRooms(canvas);
-      else {
-        this._render();
-        this._frame?.scrollIntoView({ block: "nearest" });
-      }
+      this._mode = "rooms";
+      await this._findRooms(canvas);
+      // Nothing made out in a garden: devices go straight onto the picture.
+      if (this._outside && this._floor.id === floorId && !this._floor.rooms.length) this._setMode("devices");
+      this._frame?.scrollIntoView({ block: "nearest" });
     }
     return floorId;
   }
