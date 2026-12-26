@@ -2935,10 +2935,13 @@ class Restorer:
         except HAError as err:
             self.report.error(f"{label}: {err}")
             return
+        seen: list[SavedFloor] = []
         for item in wanted:
             plan: SavedFloor | None = valid_saved(item)
-            if plan is None:
+            # Of two with the same name only one can be told apart again.
+            if plan is None or any(same_floor(plan, other) for other in seen):
                 continue
+            seen.append(plan)
             name = " · ".join(filter(None, (plan["unit"], plan["name"])))
             current = next((p for p in present if same_floor(p, plan)), None)
             if current is not None and same_plan(valid_saved(current), plan):

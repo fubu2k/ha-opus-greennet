@@ -487,6 +487,15 @@ async def test_plans_leave_as_a_file_and_come_back(
     monkeypatch.setattr(store, "MAX_FLOORS", 2)
     assert await ask("import_floor", floor=saved, replace=False) == "too_many"
     assert len(await _floors(ask)) == 2 and len(_files(hass)) == files
+    # The picture decides how wide the sheet is, whatever the file says.
+    tall = {**saved, "ratio": 5, "picture": {**PICTURE, "width": 300}, "places": {}}
+    await ask("import_floor", floor=tall, replace=True)
+    assert 0.5 in [floor["ratio"] for floor in await _floors(ask)]
+    # While the gateway is not connected, every device would lose its place.
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert await ask("import_floor", floor=saved, replace=True) == "not_ready"
+    assert "floor_id" in await ask("import_floor", floor=tall, replace=True)
 
 
 async def test_a_picture_that_cannot_be_written_leaves_no_floor(

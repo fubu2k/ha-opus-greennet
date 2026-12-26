@@ -2705,7 +2705,8 @@ async def test_floor_plans_come_back() -> None:
     """A missing one is made again; one that differs stays unless overwritten."""
     home = _Home()
     flat = {**PLAN, "unit": "Flat", "name": "Ground"}
-    saved = {"floor_plans": [PLAN, flat, {"name": 7}]}
+    # Of two with the same name the first one counts.
+    saved = {"floor_plans": [PLAN, flat, {"name": 7}, {**PLAN, "name": "ATTIC"}]}
     restorer = await _set_times(home, saved)
     assert home.plans == [PLAN, flat]
     assert _plan_counts(restorer) == {"Floor plans created": 2}
