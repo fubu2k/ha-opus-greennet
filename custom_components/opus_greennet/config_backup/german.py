@@ -97,6 +97,7 @@ GERMAN: dict[str, str] = {
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
     "The travel time of these blinds may still be too long from measuring, and the backup keeps it that way: {names}. Put the earlier values back under Calibrate blinds, then make a new backup.": "Die Fahrzeit dieser Jalousien ist vom Einmessen vielleicht noch zu lang, und so steht sie auch in der Sicherung: {names}. Setze die früheren Werte unter „Jalousie einmessen“ zurück und mach dann eine neue Sicherung.",
     "The travel time of this blind may still be too long from measuring. Put the earlier values back under Calibrate blinds first.": "Die Fahrzeit dieser Jalousie ist vom Einmessen vielleicht noch zu lang. Setze zuerst die früheren Werte unter „Jalousie einmessen“ zurück.",
+    "A repeater is being tested. This backup can hold the mode the test has set and not the one from before.": "Gerade wird ein Repeater getestet. In dieser Sicherung kann die Einstellung des Tests stehen und nicht die von vorher.",
     "A blind is being measured. Finish or cancel that first.": "Gerade wird eine Jalousie eingemessen. Beende das zuerst oder brich es ab.",
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
     "The gateway does not answer.": "Das Gateway antwortet nicht.",
@@ -372,10 +373,9 @@ GERMAN: dict[str, str] = {
     "Sensor": "Sensor",
     "{count} more only in the backup": "{count} weitere nur in der Sicherung",
     "another gateway ({ending})": "anderes Gateway ({ending})",
-    "central on": "Zentral Ein",
-    "central off": "Zentral Aus",
-    "brightness": "Helligkeit",
-    "motion sensor": "Bewegungsmelder",
+    "all rockers": "alle Wippen",
+    "all on": "Alles einschalten",
+    "all off": "Alles ausschalten",
     (
         "Check power, network and gateway. Wall switches and linked wireless "
         "buttons usually work even without gateway and Home Assistant."
@@ -441,6 +441,19 @@ GERMAN: dict[str, str] = {
         "zurück."
     ),
     "Switched by": "Geschaltet von",
+    "Not certain, or not at all": "Nicht sicher oder gar nicht",
+    "button on the device": "Taste am Gerät",
+    "button on “{name}”": "Taste an „{name}“",
+    "wall switch “{name}”": "Wandtaster „{name}“",
+    "no press seen yet": "noch kein Druck gesehen",
+    "How to switch without Home Assistant and gateway": (
+        "So schaltest du ohne Home Assistant und Gateway"
+    ),
+    "As set up on the day of printing. Whether a button really works shows when you press it.": (
+        "Stand vom Tag des Drucks. Ob eine Taste wirklich geht, zeigt erst ein Druck darauf."
+    ),
+    "Switch it here": "Hier schalten",
+    "was locked on the day of printing": "war am Tag des Drucks blockiert",
     "Last message": "Letzte Meldung",
     "Signal (dBm)": "Funkstärke (dBm)",
     "Device-list": "Geräteliste",
@@ -1057,4 +1070,24 @@ GERMAN: dict[str, str] = {
     "The gateway stopped answering after the request. Whether it took it over is unknown. Wait a moment, then open “Name and room” again.": (
         "Das Gateway hat nach der Anfrage nicht mehr geantwortet. Ob es sie übernommen hat, ist unklar. Warte einen Moment und öffne dann noch einmal „Name und Raum“."
     ),
+    "all blinds up": "Alle Jalousien hoch",
+    "all blinds down": "Alle Jalousien runter",
+    "only when dark": "Nur wenn es dunkel ist",
+    "on at motion": "Bei Bewegung einschalten",
+    "All {number} places for buttons and sensors are taken. Remove a link first.": "Alle {number} Plätze für Taster und Sensoren sind belegt. Entferne zuerst eine Verknüpfung.",
+    "Another sensor already decides whether it is dark enough. Only one can.": "Ob es dunkel genug ist, entscheidet bei diesem Gerät schon ein anderer Sensor. Das kann nur einer.",
+    "This is the first link of this device. The page cannot take it back completely: it writes no empty list, because some devices may answer wrongly after that. Only the OPUS ConfigTool can remove the last link.": "Das ist die erste Verknüpfung dieses Geräts. Die Seite kann sie nicht ganz zurücknehmen: Eine leere Liste schreibt sie nicht, weil manche Geräte danach falsch antworten könnten. Die letzte Verknüpfung entfernt nur das OPUS ConfigTool.",
+    "The wall switch or sensor is not known any more.": "Der Taster oder Sensor ist nicht mehr bekannt.",
+    "An address has eight characters, 0 to 9 and A to F, as on its label.": "Eine Adresse hat acht Zeichen, 0 bis 9 und A bis F, so wie auf dem Aufkleber.",
+    "This is the address of a gateway, not of a wall switch.": "Das ist die Adresse eines Gateways, nicht die eines Tasters.",
+    "This device cannot be linked to this wall switch or sensor.": "Dieses Gerät lässt sich mit diesem Taster oder Sensor nicht verknüpfen.",
+    "This device does not know this function: {name}": "Diese Funktion kennt das Gerät nicht: {name}",
+    "This device does not know this rocker.": "Diese Wippe kennt das Gerät nicht.",
+    "Choose a rocker of the wall switch.": "Wähle eine Wippe des Tasters.",
+    "The channels of this device are not as expected.": "Die Kanäle dieses Geräts sind anders als erwartet.",
+    "This device cannot be linked to a wall switch or sensor.": "Dieses Gerät lässt sich nicht mit einem Taster oder Sensor verknüpfen.",
+    "A device was selected twice.": "Ein Gerät ist doppelt ausgewählt.",
+    "A device cannot be linked to its own buttons.": "Ein Gerät lässt sich nicht mit seinen eigenen Tasten verknüpfen.",
+    "This device cannot be written to.": "Auf dieses Gerät lässt sich nicht schreiben.",
+    "What this device accepts cannot be read: {err}": "Was dieses Gerät annimmt, lässt sich nicht lesen: {err}",
 }

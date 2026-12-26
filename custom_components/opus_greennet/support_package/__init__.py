@@ -1,4 +1,4 @@
-"""Service package: one report about a gateway for the people who can help.
+"""Support package: one report about a gateway for the people who can help.
 
 It is made for the support of the manufacturer or an electrician, with technical
 details for the developers of the gateway behind it. The tab is for
@@ -20,18 +20,18 @@ from homeassistant.util.hass_dict import HassKey
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import DOMAIN
 from ..wire import sendable
-from .report import async_service_report
+from .report import async_support_package
 
 if TYPE_CHECKING:
     from .. import OpusGreenNetConfigEntry
 
-DATA_SETUP: HassKey[bool] = HassKey(f"{DOMAIN}_service_report")
-COMMAND = f"{DOMAIN}/service_report"
-PANEL_ELEMENT = "opus-service-report"
+DATA_SETUP: HassKey[bool] = HassKey(f"{DOMAIN}_support_package")
+COMMAND = f"{DOMAIN}/support_package"
+PANEL_ELEMENT = "opus-support-package"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
 
 
-async def async_setup_service_report(hass: HomeAssistant) -> None:
+async def async_setup_support_package(hass: HomeAssistant) -> None:
     """Register the command once and add the tab.
 
     Without the frontend there is no page.
@@ -45,11 +45,11 @@ async def async_setup_service_report(hass: HomeAssistant) -> None:
     async_add_tab(
         hass,
         Tab(
-            path="service",
+            path="support",
             element=PANEL_ELEMENT,
             module_url=await async_serve_module(hass, PANEL_FILE),
-            english="Service package",
-            german="Servicepaket",
+            english="Support package",
+            german="Supportpaket",
             # Reached from the start page.
             nav=False,
             parent="start",
@@ -66,6 +66,9 @@ async def async_setup_service_report(hass: HomeAssistant) -> None:
         # Lengths are cut in the report: Home Assistant logs what a schema refuses.
         vol.Optional("device_ids", default=list): [str],
         vol.Optional("problem", default=""): str,
+        vol.Optional("since", default=""): str,
+        vol.Optional("by_hand", default=""): str,
+        vol.Optional("tried", default=""): str,
         vol.Optional("contact", default=""): str,
     }
 )
@@ -84,12 +87,15 @@ async def _handle_report(
             msg["id"], websocket_api.const.ERR_NOT_FOUND, "Unknown gateway"
         )
         return
-    report = await async_service_report(
+    report = await async_support_package(
         hass,
         entry,
         language=msg.get("language"),
         device_ids=msg["device_ids"],
         problem=msg["problem"],
+        since=msg["since"],
+        by_hand=msg["by_hand"],
+        tried=msg["tried"],
         contact=msg["contact"],
     )
     connection.send_result(msg["id"], sendable(report))

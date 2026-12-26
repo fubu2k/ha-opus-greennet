@@ -113,7 +113,7 @@ async def test_writing_back_can_be_undone_and_redone(
     assert plan["changes"] == [
         "Name: Rollo Süd → Neues Gerät",
         "Travel time: 25.5 → 12.0",
-        "Button/sensor FEF00001 (F6-02-01, rocker A0AI): remove",
+        "Button/sensor FEF00001 (F6-02-01, rocker A): remove",
     ]
     assert not plan["manual"] and not plan["errors"]
     gateway.requests.clear()
@@ -152,7 +152,7 @@ async def test_the_last_link_is_left_to_the_user(
     assert not any("remove" in line for line in plan["changes"])
     (line,) = plan["manual"]
     assert line.startswith(
-        "Button/sensor FEF00001 (F6-02-01, rocker A0AI): please remove it by hand"
+        "Button/sensor FEF00001 (F6-02-01, rocker A): please remove it by hand"
     )
     linked = json.loads(json.dumps(gateway.devices[0]["linkTables"]))
     gateway.requests.clear()
@@ -313,7 +313,7 @@ async def test_a_gateway_that_keeps_a_removed_link_is_named(
     gateway.on_request = keep
     result = await _undo(manager)
     assert result["errors"] == [
-        "Not accepted: Button/sensor FEF00001 (F6-02-01, rocker A0AI): remove"
+        "Not accepted: Button/sensor FEF00001 (F6-02-01, rocker A): remove"
     ]
     assert len(result["changes"]) == 2
 

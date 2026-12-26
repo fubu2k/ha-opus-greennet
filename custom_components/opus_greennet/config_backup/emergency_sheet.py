@@ -28,6 +28,7 @@ from .saved_device import (
     device_labels,
     link_parameters,
     parameter_name,
+    rocker_text,
     saved_devices,
     setting_text,
     source_eurid,
@@ -207,12 +208,14 @@ def link_text(
     if (channel := link.get("channel", parameters.get("channel"))) is not None:
         details.append(tr("channel {channel}", channel=channel))
     if (rocker := parameters.get("rocker")) is not None:
-        details.append(tr("rocker {value}", value=rocker))
+        details.append(rocker_text(rocker))
     for key, text in (
-        ("centralOn", tr("central on")),
-        ("centralOff", tr("central off")),
-        ("illuminationThreshold", tr("brightness")),
-        ("smartMotionSensor", tr("motion sensor")),
+        ("centralOn", tr("all on")),
+        ("centralOff", tr("all off")),
+        ("centralUp", tr("all blinds up")),
+        ("centralDown", tr("all blinds down")),
+        ("illuminationThreshold", tr("only when dark")),
+        ("smartMotionSensor", tr("on at motion")),
     ):
         if value_text(parameters.pop(key, None)).lower() == "true":
             details.append(text)
@@ -284,16 +287,79 @@ def _steps() -> list[str]:
     ]
 
 
+def _by_hand(output: Mapping[str, Any]) -> str:
+    """Tell which buttons switch an output that needs no Home Assistant."""
+    unsure = tr("Not certain, or not at all")
+    # A lock is lifted some day, but the paper stays.
+    blocked = output["blocked"]
+    if not blocked and output["status"] not in ("works", "device", "partly"):
+        return unsure
+    texts = []
+    # Wall switches first: people reach them first.
+    for way in sorted(output["ways"], key=lambda way: way["kind"] == "own"):
+        if not way["sure"] or way["kind"] not in ("own", "switch", "device"):
+            continue
+        source = way.get("source") or {}
+        name = source.get("name") or source.get("id")
+        if way["kind"] == "own":
+            text = tr("button on the device")
+        elif way["kind"] == "device":
+            text = tr("button on “{name}”", name=name)
+        else:
+            text = tr("wall switch “{name}”", name=name)
+        details = []
+        if (rocker := way["rocker"]) not in (None, "all"):
+            details.append(tr("rocker {value}", value=rocker))
+        for effect, words in (
+            ("on", tr("all on")),
+            ("off", tr("all off")),
+            ("up", tr("all blinds up")),
+            ("down", tr("all blinds down")),
+        ):
+            if effect in way["effects"]:
+                details.append(words)
+        if not way["proof"]:
+            details.append(tr("no press seen yet"))
+        texts.append(f"{text} ({', '.join(details)})" if details else text)
+    if texts and blocked:
+        texts.append(tr("was locked on the day of printing"))
+    text = "; ".join(texts) or unsure
+    return text[:1].upper() + text[1:]
+
+
+def by_hand(outputs: Collection[Mapping[str, Any]]) -> dict[str, Any]:
+    """Return the table for the family: what works without Home Assistant."""
+    rows = []
+    for output in outputs:
+        name = str(output["name"])
+        if output["channel"] is not None:
+            channel = tr("channel {channel}", channel=output["channel"])
+            name = f"{name}, {channel}"
+        rows.append([output["area"] or tr("Without room"), name, _by_hand(output)])
+    rows.sort(key=lambda row: (natural_key(row[0]), natural_key(row[1])))
+    return {
+        "title": tr("How to switch without Home Assistant and gateway"),
+        "text": tr(
+            "As set up on the day of printing. Whether a button really works shows "
+            "when you press it."
+        ),
+        "columns": [tr("Room"), tr("Name"), tr("Switch it here")],
+        "rows": rows,
+    }
+
+
 def emergency_sheet(
     backup: Mapping[str, Any],
     places: Places,
     gateways: Collection[str],
     own_notes: Mapping[str, str] | None = None,
+    outputs: Collection[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Return the texts of the sheet, in the language of the request.
 
     ``gateways`` are the IDs of the gateways that are set up here, in upper case.
-    ``own_notes`` are the notes in Home Assistant, by upper-case device ID.
+    ``own_notes`` are the notes in Home Assistant, by upper-case device ID, and
+    ``outputs`` what the page about a failure lists for this gateway today.
     """
     found = saved_devices(backup)
     labels = device_labels(found, places)
@@ -370,6 +436,7 @@ def emergency_sheet(
             tr("The backup file is here:"),
             tr("The password of the backup is kept here (do not write it down here):"),
         ],
+        "by_hand": by_hand(outputs),
         "rooms_title": tr("Actuators by room"),
         "rooms": [
             {"name": room or tr("Without room"), "devices": rooms[room]}

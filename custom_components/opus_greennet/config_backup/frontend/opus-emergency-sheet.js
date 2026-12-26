@@ -47,6 +47,9 @@ const STYLE = `
   th, td { text-align: left; vertical-align: top; padding: 1.4mm 2mm; border-bottom: .5pt solid #999; }
   th { background: #e8e8e8; border-bottom: 1pt solid #000; }
   td:first-child { font-weight: 600; }
+  .hand { font-size: 10pt; margin-top: 3mm; }
+  .hand th:nth-child(-n+2) { width: 24%; }
+  .hand td:nth-child(2) { font-weight: 600; }
   td .line { font-weight: 400; margin-top: .4mm; }
   tr { break-inside: avoid; }
   thead { display: table-header-group; }
@@ -97,6 +100,12 @@ function fill(doc, sheet) {
     el("ol", "", ...sheet.steps.map((text) => el("li", "", text))),
     el("div", "blanks", ...sheet.blanks.map((text) => el("p", "", text))),
   );
+  if (sheet.by_hand.rows.length) {
+    const { title, text, columns, rows } = sheet.by_hand;
+    doc.body.append(el("div", "rooms", el("h2", "", title), el("p", "", text), el("table", "hand",
+      el("thead", "", el("tr", "", ...columns.map((name) => el("th", "", name)))),
+      el("tbody", "", ...rows.map((row) => el("tr", "", ...row.map((cell) => el("td", "", cell))))))));
+  }
   if (sheet.rooms.length) {
     doc.body.append(
       el("h2", "", sheet.rooms_title),

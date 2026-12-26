@@ -1,5 +1,5 @@
 /**
- * Service package tab of the page of the Opus GreenNet integration: the user says
+ * Support package tab of the page of the Opus GreenNet integration: the user says
  * what it is about, looks at the report and prints it or saves it as a PDF. For
  * developers there is the same content as a JSON file.
  *
@@ -8,7 +8,7 @@
  * page sends the report to nobody and keeps nothing.
  */
 
-const COMMAND = "opus_greennet/service_report";
+const COMMAND = "opus_greennet/support_package";
 const CHECK = "opus_greennet/system_check";
 const TITLE = "Opus GreenNet Bridge";
 // The same as in report.py.
@@ -20,11 +20,18 @@ const RETRY_MS = 3000;
 
 const TEXTS = {
   en: {
-    title: "Service package",
+    title: "Support package",
     intro: "A report for the support of Jäger Direkt or your electrician: an overview in front, technical details for the developers of the gateway behind it. It is sent to nobody. You look at it and pass it on yourself.",
     gateway: "Gateway",
     problem: "What is it about?",
     problem_hint: "For example: “Since Monday the blind in the study only reacts to every second command.” Do not write a password here.",
+    since: "Since when? (optional)",
+    since_hint: "Also what changed before that, for example an update, a new device or a move of the gateway.",
+    by_hand: "Does it work with the wall switch or directly at the device? (optional)",
+    by_hand_hint: "This tells support whether the radio link, the gateway or the device itself is the cause.",
+    by_hand_options: { "": "Please choose", yes: "Yes", sometimes: "Sometimes", no: "No", untested: "Not tried" },
+    tried: "What have you tried already? (optional)",
+    tried_hint: "For example: restarted the gateway, switched off the fuse, learned the device in again.",
     contact: "Contact for questions (optional)",
     contact_hint: "Name, phone or customer number. It is not kept.",
     affected: "Which devices are affected? (optional)",
@@ -36,22 +43,29 @@ const TEXTS = {
     no_devices: "The devices could not be read. You can still make the package, it then says so.",
     no_gateway: "The gateways could not be read. Check whether a gateway is set up in Home Assistant.",
     again: "Try again",
-    make: "Make service package",
+    make: "Make support package",
     making: "Making …",
     failed: "The package could not be made. Please try again.",
     back: "Change details",
-    ready: "Your service package",
+    ready: "Your support package",
     look: "Please look through it before you pass it on. It holds names and rooms of your devices, but no passwords, keys or security codes.",
     print: "Print or save as PDF",
     data: "Data for developers (JSON)",
     how: "The PDF is enough for support. Attach the JSON file as well if it goes to the developers of the gateway. If printing does nothing, open this page in the browser of a computer.",
   },
   de: {
-    title: "Servicepaket",
+    title: "Supportpaket",
     intro: "Ein Bericht für den Support von Jäger Direkt oder deinen Elektriker: vorn eine Übersicht, dahinter technische Details für die Entwickler des Gateways. Er wird nirgendwohin geschickt. Du siehst ihn dir an und gibst ihn selbst weiter.",
     gateway: "Gateway",
     problem: "Worum geht es?",
     problem_hint: "Zum Beispiel: „Seit Montag reagiert die Jalousie im Arbeitszimmer nur auf jeden zweiten Befehl.“ Schreib hier kein Passwort hinein.",
+    since: "Seit wann? (freiwillig)",
+    since_hint: "Auch, was sich davor geändert hat, zum Beispiel ein Update, ein neues Gerät oder ein neuer Platz fürs Gateway.",
+    by_hand: "Geht es am Taster oder direkt am Gerät? (freiwillig)",
+    by_hand_hint: "Daran erkennt der Support, ob es am Funk, am Gateway oder am Gerät selbst liegt.",
+    by_hand_options: { "": "Bitte wählen", yes: "Ja", sometimes: "Manchmal", no: "Nein", untested: "Nicht ausprobiert" },
+    tried: "Was hast du schon versucht? (freiwillig)",
+    tried_hint: "Zum Beispiel: Gateway neu gestartet, Sicherung kurz ausgeschaltet, Gerät neu angelernt.",
     contact: "Kontakt für Rückfragen (freiwillig)",
     contact_hint: "Name, Telefon oder Kundennummer. Das wird nicht gespeichert.",
     affected: "Welche Geräte sind betroffen? (freiwillig)",
@@ -63,11 +77,11 @@ const TEXTS = {
     no_devices: "Die Geräte ließen sich nicht lesen. Das Paket kannst du trotzdem erstellen, dann steht das darin.",
     no_gateway: "Die Gateways ließen sich nicht lesen. Prüfe, ob in Home Assistant ein Gateway eingerichtet ist.",
     again: "Noch einmal versuchen",
-    make: "Servicepaket erstellen",
+    make: "Supportpaket erstellen",
     making: "Wird erstellt …",
     failed: "Das Paket ließ sich nicht erstellen. Bitte versuche es noch einmal.",
     back: "Angaben ändern",
-    ready: "Dein Servicepaket",
+    ready: "Dein Supportpaket",
     look: "Bitte sieh es durch, bevor du es weitergibst. Es enthält Namen und Räume deiner Geräte, aber keine Passwörter, Schlüssel oder Sicherheitscodes.",
     print: "Drucken oder als PDF speichern",
     data: "Daten für Entwickler (JSON)",
@@ -100,6 +114,7 @@ const STYLE = `
     border: 1px solid var(--divider-color); background: var(--primary-background-color);
     color: inherit; font: inherit; font-size: 16px; }
   textarea { min-height: 120px; resize: vertical; }
+  textarea.low { min-height: 80px; }
   .devices { max-height: 320px; overflow-y: auto; margin-top: 4px; }
   .device { display: flex; gap: 12px; align-items: center; min-height: 48px; padding: 6px 4px;
     border-top: 1px solid var(--divider-color); cursor: pointer; }
@@ -207,7 +222,7 @@ function fill(doc, report) {
     make("footer", "", report.footer));
 }
 
-class OpusServiceReport extends HTMLElement {
+class OpusSupportPackage extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -255,7 +270,8 @@ class OpusServiceReport extends HTMLElement {
     this._failed = false;
     this._entry = null;
     this._chosen = new Set();
-    this._problem = this._contact = this._query = "";
+    this._query = "";
+    this._written = { problem: "", since: "", by_hand: "", tried: "", contact: "" };
     this._report = null;
     this._error = false;
     this._making = false;
@@ -331,14 +347,19 @@ class OpusServiceReport extends HTMLElement {
     this._makeButton = el("button", { type: "button", className: "primary", onclick: () => this._make() });
     this._state = el("p", { role: "alert" });
     this._drawn = null;
-    const problem = el("textarea", { value: this._problem, maxLength: LONGEST_PROBLEM,
-      oninput: () => { this._problem = problem.value; } });
-    const contact = el("input", { value: this._contact, maxLength: LONGEST_CONTACT, autocomplete: "off",
-      oninput: () => { this._contact = contact.value; } });
+    const write = (key, tag, props, ...children) => {
+      const input = el(tag, { ...props, oninput: () => { this._written[key] = input.value; } }, ...children);
+      input.value = this._written[key];
+      return field(texts[key], texts[`${key}_hint`], input);
+    };
+    const line = { maxLength: LONGEST_CONTACT, autocomplete: "off" };
     this._refresh();
     return [el("h1", {}, texts.title), el("p", {}, texts.intro), this._gatewayPlace,
-      field(texts.problem, texts.problem_hint, problem), this._devices,
-      field(texts.contact, texts.contact_hint, contact),
+      write("problem", "textarea", { maxLength: LONGEST_PROBLEM }), this._devices,
+      write("since", "input", line),
+      write("by_hand", "select", {}, ...Object.entries(texts.by_hand_options).map(([value, text]) => el("option", { value }, text))),
+      write("tried", "textarea", { maxLength: LONGEST_PROBLEM, className: "low" }),
+      write("contact", "input", line),
       this._state, el("div", { className: "row" }, this._makeButton)];
   }
 
@@ -424,7 +445,7 @@ class OpusServiceReport extends HTMLElement {
     let report = null;
     try {
       report = await this._hass.connection.sendMessagePromise({ type: COMMAND, entry_id: this._entry, language: this._language,
-        device_ids: [...this._chosen], problem: this._problem, contact: this._contact });
+        device_ids: [...this._chosen], ...this._written });
     } catch (err) {
       // Said on the page; the log of Home Assistant has the reason.
     }
@@ -485,6 +506,6 @@ class OpusServiceReport extends HTMLElement {
   }
 }
 
-if (!customElements.get("opus-service-report")) {
-  customElements.define("opus-service-report", OpusServiceReport);
+if (!customElements.get("opus-support-package")) {
+  customElements.define("opus-support-package", OpusSupportPackage);
 }

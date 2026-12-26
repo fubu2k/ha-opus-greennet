@@ -13,6 +13,7 @@ from homeassistant.helpers import device_registry as dr
 
 from custom_components.opus_greennet import async_remove_config_entry_device
 from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.enocean_device import DeviceProfile
 from custom_components.opus_greennet.system_check import COMMAND
 from custom_components.opus_greennet.usage import (
     UsageCounter,
@@ -163,6 +164,24 @@ def test_a_blind_counts_runs_and_motor_time(
     assert _result(counter) == (5, 44)
 
 
+def test_the_reports_of_a_real_blind(counter: UsageCounter, clock: Clock) -> None:
+    """Replay the reports of an actuator at firmware 1.21.30.
+
+    It repeats "unknown" about a second before it reports the end, and never
+    knows its angle.
+    """
+    start = clock.now
+    for at, position in ((0, 85.0), (100.0, "unknown"), (126.8, "unknown"), (127.9, 0)):
+        clock.now = start + at
+        functions = [
+            {"key": "position", "value": position},
+            {"key": "angle", "value": "unknown"},
+            {"key": "lockingMode", "value": "unblock"},
+        ]
+        counter.reported(DEVICE, functions, AT)
+    assert _result(counter) == (1, 28)
+
+
 def test_slats_alone_do_not_end_a_run(counter: UsageCounter, clock: Clock) -> None:
     counter.reported(DEVICE, _functions(position="0", angle="0"), AT)
     counter.reported(DEVICE, _functions(position="unknown"), AT)
@@ -234,6 +253,163 @@ def test_the_answer_to_a_query_does_not_end_a_run(
     assert _result(counter) == (2, 46)
     counter.reported(DEVICE, _functions(position="unknown"), AT)
     assert _result(counter) == (3, 46)
+
+
+def test_a_late_answer_adds_no_standstill(counter: UsageCounter, clock: Clock) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 40
+    for _ in range(2):
+        counter.queried(DEVICE, 0)
+        counter.reported(DEVICE, _functions(position="100"), AT)
+        # The page does not go on counting after the answer.
+        assert _result(counter) == (1, 40)
+        clock.now += 1000
+    clock.now += 34000
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 40)
+    # The run is over, so a move without a connection is a new one.
+    clock.now += 60
+    counter.interrupted()
+    counter.reported(DEVICE, _functions(position="0"), AT, listed=True)
+    assert _result(counter) == (2, 40)
+
+
+def test_a_run_that_was_answered_is_not_cut_off(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 40
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    clock.now += 300
+    counter.interrupted()
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="0"), AT, listed=True)
+    assert _result(counter) == (2, 40)
+
+
+def test_a_run_cut_off_right_after_an_answer_counts_once(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 10
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="50"), AT)
+    clock.now += 2
+    counter.interrupted()
+    clock.now += 30
+    # Neither text nor the slats alone are the end of the run.
+    counter.reported(DEVICE, _functions(position="noChange"), AT)
+    counter.reported(DEVICE, _functions(angle="20"), AT)
+    clock.now += 10
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 10)
+
+
+def test_a_lost_end_and_a_restart_later_count_once(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 20000
+    counter.interrupted()
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="100"), AT, listed=True)
+    assert _result(counter) == (1, 0)
+
+
+def test_a_later_answer_on_the_way_counts(counter: UsageCounter, clock: Clock) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    for position, after in (("20", 5), ("80", 15), ("80", 60)):
+        clock.now += after
+        counter.queried(DEVICE, 0)
+        counter.reported(DEVICE, _functions(position=position), AT)
+    assert _result(counter) == (1, 20)
+
+
+def test_slats_after_a_late_end_are_no_new_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0", angle="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 2000
+    counter.reported(DEVICE, _functions(position="100", angle="0"), AT)
+    clock.now += 2
+    counter.reported(DEVICE, _functions(position="100", angle="50"), AT)
+    assert _result(counter) == (1, 0)
+
+
+def test_a_travel_time_that_is_too_short_loses_no_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    for position in ("0", "unknown", "100"):
+        counter.reported(
+            DEVICE, _functions(position=position), AT, travel_time=lambda _: 5.0
+        )
+        clock.now += 60
+    assert _result(counter) == (1, 60)
+
+
+def test_an_old_state_passed_on_is_no_new_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 30
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    clock.now += 0.2
+    counter.reported(DEVICE, _functions(position="unknown"), AT, telegram=False)
+    clock.now += 100
+    assert _result(counter) == (1, 30)
+    # A telegram starts the next run at once.
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    assert _result(counter) == (2, 30)
+
+
+def test_a_run_goes_on_after_a_short_interruption(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 5
+    counter.interrupted()
+    clock.now += 5
+    counter.reported(DEVICE, _functions(position="unknown"), AT, listed=True)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 20
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 25)
+
+
+def test_the_travel_time_limits_a_run(counter: UsageCounter, clock: Clock) -> None:
+    def report(position: str) -> None:
+        counter.reported(
+            DEVICE, _functions(position=position), AT, travel_time=lambda _: 40.0
+        )
+
+    report("0")
+    report("unknown")
+    clock.now += 600
+    # The end of the first run was missed; this is another one.
+    report("unknown")
+    clock.now += 40
+    report("0")
+    assert _result(counter) == (2, 40)
+
+
+@pytest.mark.parametrize("position", ["noChange", "invalid"])
+def test_other_text_is_no_run(
+    counter: UsageCounter, clock: Clock, position: str
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position=position), AT)
+    clock.now += 60
+    assert _result(counter) == (0, 0)
 
 
 def test_a_long_run_counts_completely(counter: UsageCounter, clock: Clock) -> None:
@@ -471,3 +647,47 @@ async def test_a_lost_connection_stops_the_clock(
     await wait_until(
         lambda: coordinator.usage.of(DEVICE)[0].running_since is not None, timeout=20
     )
+
+
+async def test_a_type_only_the_profile_tells_counts_from_the_start(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    states = [{"key": "switch", "value": "on", "channel": "0"}]
+    gateway.devices = [device_object(DEVICE, "D2-01-14", states=states)]
+    group = {"functions": [{"key": "switch", "values": [{"value": "on"}]}]}
+    gateway.profiles[DEVICE] = {
+        "functionGroups": [{"direction": way, **group} for way in ("to", "from")]
+    }
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.devices[DEVICE].entity_type == "switch"
+    assert coordinator.usage.of(DEVICE)[0].running_since is not None
+
+
+async def test_what_waits_for_the_profiles(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    def switch(value: str) -> dict[str, Any]:
+        functions = [{"key": "switch", "value": value, "channel": "0"}]
+        return telegram(DEVICE, functions)
+
+    gateway.devices = [device_object(DEVICE, "D2-01-14")]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+    coordinator._uncounted = []
+    # Without a profile nobody knows its type.
+    await gateway.push(switch("on"))
+    await wait_until(lambda: len(coordinator._uncounted) == 1)
+    assert coordinator.usage.of(DEVICE) == {}
+    # What follows waits as well, so an old state never comes last.
+    device = coordinator.devices[DEVICE]
+    device.profile = DeviceProfile(to_keys=frozenset({"switch"}))
+    await gateway.push(switch("off"))
+    await wait_until(lambda: len(coordinator._uncounted) == 2)
+    # A lost connection and a deletion drop it.
+    waiting = list(coordinator._uncounted)
+    coordinator._stream_lost()
+    assert coordinator._uncounted == []
+    coordinator._uncounted = [*waiting, ("other", [], True, False)]
+    coordinator._mark_device_deleted({"deviceId": DEVICE})
+    assert [item[0] for item in coordinator._uncounted] == ["other"]

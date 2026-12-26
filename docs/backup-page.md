@@ -2,9 +2,13 @@
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 opens with **Start**: whether the gateway is connected, whether a device stands
-out, when the last backup was made, what waits for you, and the things you can do
-(set up a new device, replace a broken one, copy settings, calibrate a blind, look
-at the reception, find a device, back up, print the emergency sheet, make a [service package](service-package.md)). The other
+out, when the last backup was made, what waits for you, and the things you can do.
+Six of them are in sight: set up a new device, replace a broken one, link wall switches,
+find a device, look at the reception, back up. **More tasks** folds out the others in
+groups: devices and radio (copy settings, calibrate a blind, test a repeater, floor plan),
+wall switches (who controls what, what works without Home Assistant), emergency and help
+(emergency sheet, [support package](support-package.md)). A task whose part is not
+installed is left out. The other
 tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
@@ -55,6 +59,8 @@ administrator.
   file name of a gateway backup holds the firmware, because the content is encrypted.
 - **Settings and templates**: copy settings from one actuator to others of the same
   type, or keep them as a template, see below.
+- **Link wall switches**: which wall switch or sensor controls an actuator directly, see
+  below.
 - **Set up a new actuator**: from learning in to the backup, step by step, see below.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
@@ -602,7 +608,7 @@ again.
 
 ## Copying settings to other actuators
 
-**Settings and templates** on the start page takes settings from one actuator to others on the
+**Copy settings** under **More tasks** on the start page takes settings from one actuator to others on the
 same gateway. A target must have the same profile, product ID and manufacturer.
 
 1. Choose the actuator that is set up the way you want it. The page reads its settings
@@ -657,6 +663,41 @@ delete a template that a restore created.
 
 Copying and templates were tested with the simulated gateway only, not on real hardware.
 
+## Linking wall switches and sensors
+
+**Link wall switches** on the start page and in the tab **Who controls what** links a wall
+switch, a motion detector or another sensor directly to actuators, or takes such a link
+away. The link is stored in the actuator, so it works without Home Assistant and without
+the gateway.
+
+1. Choose the wall switch or sensor. **Find it by pressing** listens for a minute. Firmware
+   1.21.30 often only reports the actuator that reacts; the page then offers the
+   switches linked to that actuator. The address of a switch nothing is linked to yet is
+   typed in from its label. The address of a gateway is refused.
+2. Choose the rocker and the function: use it as usual, *all on*, *all off* or, for
+   blinds, *all blinds up* and *all blinds down* (the gateway calls these central on, off, up
+   and down). A motion detector has no rocker; it can switch the devices on at motion and
+   decide whether it is dark enough for that.
+3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
+   link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
+   for example a siren.
+4. **Check** reads the links of each device and what it accepts by radio, and shows what
+   would change. **Write** saves the present state, writes, and reads back. **Undo** works
+   as described below. The rules for writing are those of a restore.
+
+A rocker has one function for each output: another one replaces it. All other links stay as
+they are. The page says so if all places of a device are taken (14 on the devices
+read so far) or if another sensor already decides on the brightness.
+
+The page never writes an empty list, see [Undo](#undo). So it does not remove the
+last link of a device, and it cannot take back the very first one. It says so before
+writing.
+
+If a device is silent, nothing is written to it and nothing is remembered: choose it
+again later.
+
+This was tested with the simulated gateway only, not on real hardware.
+
 ## Setting up a new actuator
 
 **Set up a new actuator** on the start page leads through five steps. Only learning in
@@ -700,7 +741,7 @@ Home Assistant ended it was not told apart. Not tried there: taking over a found
 
 ## Emergency sheet
 
-Choose **Print the emergency sheet** on **Start** or open **Emergency sheet** in the tab
+Choose **Print the emergency sheet** under **More tasks** on **Start** or open **Emergency sheet** in the tab
 **Backup**, pick a gateway backup (the newest one is chosen already) and enter its
 password. It is also in every opened gateway backup. Press **Show**, then **Print or save
 as PDF**. It is laid out for A4 in black and white and holds:
@@ -708,6 +749,9 @@ as PDF**. It is laid out for A4 in black and white and holds:
 - date of the backup, firmware of the gateway and the last four characters of its ID
 - what to do after a total failure, in order, and two lines to note where the backup
   file and its password are kept
+- for the family: how to switch each lamp, socket and blind [without Home Assistant and
+  gateway](link-plan.md#when-home-assistant-is-down). This is not from the backup but as it is
+  today, and is left out if the gateway of the backup is not set up or not connected here
 - the rooms with the number of their actuators
 - every actuator by room with a box to tick off, name, type, device ID,
   [article number](#article-numbers), settings and links; what was not read by radio is

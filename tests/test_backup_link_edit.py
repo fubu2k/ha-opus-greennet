@@ -1,0 +1,599 @@
+"""Wall switches and sensors are linked directly to actuators on the page."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.opus_greennet.config_backup.link_edit import (
+    ROLES,
+    Output,
+    read_rules,
+)
+from custom_components.opus_greennet.config_backup.manager import (
+    BackupManager,
+    JobError,
+)
+from custom_components.opus_greennet.const import CONF_FIND_EXCLUDED
+from tests.fake_gateway import EURID, FakeGateway, device_object
+from tests.ha_helpers import setup_bridge
+from tests.test_backup_api import Login, login, manager
+from tests.test_config_backup import PASSWORD, _finish, _writes, admin
+
+__all__ = ["admin", "login", "manager"]
+
+LAMP, SOCKET, DOUBLE, BLIND = "0511B001", "0511B002", "0511B003", "0511C001"
+MOTION, KNOWN_BUTTON = "0511E001", "0511D001"
+# In link tables only: the gateway does not know these two itself.
+HALL, FOREIGN = "FEF00001", "FEF00002"
+NEW = "FEF0ABCD"
+SWITCHES = ["F6-02-01", "F6-03-01", "F6-05-02"]
+CENTRAL = ["centralOn", "centralOff"]
+SENSOR = ["illuminationThreshold", "smartMotionSensor"]
+
+type Setup = tuple[BackupManager, ConfigEntry]
+
+
+def _link(
+    sender: str, rocker: str = "A0AI", eep: str = "F6-02-01", **parameters: Any
+) -> dict[str, Any]:
+    rows = [{"key": key, "value": value} for key, value in parameters.items()]
+    return {
+        "deviceId": sender,
+        "eep": eep,
+        "parameters": [{"key": "rocker", "value": rocker}, *rows],
+    }
+
+
+def _rules(
+    roles: list[str], eeps: list[str], *, channels: int = 1, size: int = 14
+) -> dict[str, Any]:
+    """Return what a device accepts, in the form firmware 1.21.30 answers."""
+    keys: list[dict[str, Any]] = [
+        {"key": role, "values": [{"value": "true"}, {"value": "false"}]}
+        for role in roles
+    ]
+    rockers = [{"value": name} for name in ("A0AI", "B0BI", "C0CI", "D0DI", "all")]
+    keys.append({"key": "rocker", "values": rockers})
+    if channels > 1:
+        keys.append(
+            {
+                "key": "channel",
+                "values": [{"range": {"min": 0, "max": channels - 1, "step": 1}}],
+            }
+        )
+    return {
+        "header": {"httpStatus": 200, "content": "linkTablesMetadata"},
+        "linkTablesMetadata": {
+            "inbound": {
+                "linkTableSupported": True,
+                "maxSize": size,
+                "supportedEeps": eeps,
+                "parameters": keys,
+            }
+        },
+    }
+
+
+def _actuator(
+    device_id: str, eep: str, name: str, *links: dict[str, Any], **fields: Any
+) -> dict[str, Any]:
+    return device_object(
+        device_id,
+        eep,
+        friendly_id=name,
+        location="Flur",
+        remanCode="DEADBEEF",
+        linkTables={"inbound": list(links), "outbound": [{"deviceId": EURID}]},
+        **fields,
+    )
+
+
+@pytest.fixture
+async def setup(
+    hass: HomeAssistant, gateway: FakeGateway, german_backup_texts: None
+) -> Setup:
+    """Two switches, one with two channels, a blind and some senders."""
+    gateway.devices = [
+        _actuator(LAMP, "D2-01-01", "Lampe", _link(HALL, centralOn="false")),
+        _actuator(SOCKET, "D2-01-01", "Steckdose"),
+        _actuator(
+            DOUBLE,
+            "D2-01-11",
+            "Doppelt",
+            _link(HALL, channel=0),
+            _link(FOREIGN, "B0BI"),
+        ),
+        _actuator(BLIND, "D2-05-02", "Rollo", _link(FOREIGN)),
+        device_object(MOTION, "A5-07-01", friendly_id="Bewegung Flur"),
+        device_object(KNOWN_BUTTON, "F6-02-01", friendly_id="Taster Bad"),
+    ]
+    motion = [*SWITCHES, "A5-07-01"]
+    for key, rules in {
+        LAMP: _rules([*CENTRAL, *SENSOR], motion),
+        SOCKET: _rules([*CENTRAL, *SENSOR], motion),
+        DOUBLE: _rules([*CENTRAL, *SENSOR], motion, channels=2),
+        BLIND: _rules(["centralUp", "centralDown"], SWITCHES),
+    }.items():
+        gateway.responses[_rules_path(key)] = rules
+    entry = await setup_bridge(hass, gateway)
+    jobs = BackupManager(hass)
+    await jobs.async_key_set(PASSWORD)
+    gateway.requests.clear()
+    return jobs, entry
+
+
+def _rules_path(device_id: str) -> str:
+    return f"/devices/{device_id}/linkTablesMetadata"
+
+
+def _tables(device_id: str) -> str:
+    return f"/devices/{device_id}/linkTables"
+
+
+def _device(gateway: FakeGateway, device_id: str) -> dict[str, Any]:
+    (device,) = [d for d in gateway.devices if d["deviceId"] == device_id]
+    return device
+
+
+def _inbound(gateway: FakeGateway, device_id: str) -> list[dict[str, Any]]:
+    """Return the links as sender, profile and everything that is not off."""
+    return [
+        {
+            "deviceId": link["deviceId"],
+            "eep": link["eep"],
+            **{
+                p["key"]: p["value"]
+                for p in link["parameters"]
+                if p["value"] != "false"
+            },
+        }
+        for link in _device(gateway, device_id)["linkTables"]["inbound"]
+    ]
+
+
+async def _result(jobs: BackupManager) -> dict[str, Any]:
+    job = await _finish(jobs)
+    assert job["state"] == "done", job
+    result = job["result"]
+    assert isinstance(result, dict)
+    return result
+
+
+async def _check(setup: Setup, sender: str | None = None, **fields: Any) -> Any:
+    """Check a choice; the sender is given by its key on the page."""
+    jobs, entry = setup
+    chosen: dict[str, Any] = {
+        "address": None if sender else NEW,
+        "rocker": "A0AI",
+        "roles": [],
+        "add": [],
+        "remove": [],
+        **fields,
+    }
+    check_id = jobs.async_link_check(entry.entry_id, sender=sender, **chosen)
+    return check_id, await _result(jobs)
+
+
+async def _write(jobs: BackupManager, check_id: str) -> dict[str, Any]:
+    jobs.async_gateway_restore(check_id)
+    return await _result(jobs)
+
+
+def _key(setup: Setup, ending: str) -> str:
+    """Return the key the page has for a sender the gateway does not know."""
+    jobs, entry = setup
+    (found,) = [
+        sender["key"]
+        for sender in jobs.async_link_choice(entry.entry_id)["senders"]
+        if sender["id"].endswith(ending[-4:])
+    ]
+    assert isinstance(found, str)
+    return found
+
+
+async def test_the_choice_names_senders_outputs_and_links(
+    hass: HomeAssistant, gateway: FakeGateway, setup: Setup
+) -> None:
+    """It comes from what is known, without any request to the gateway."""
+    jobs, entry = setup
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_FIND_EXCLUDED: [f"{DOUBLE}_1"]}
+    )
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    (entity,) = [
+        item
+        for item in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if item.unique_id == f"{EURID}_{DOUBLE}_ch0"
+    ]
+    registry.async_update_entity(entity.entity_id, name="Terrasse")
+    _device(gateway, SOCKET)["readOnly"] = True
+    await entry.runtime_data.coordinator.async_read_device_list()
+    gateway.requests.clear()
+    choice = jobs.async_link_choice(entry.entry_id)
+    assert gateway.requests == []
+    # A sender the gateway does not know is only shown with the end of its address.
+    assert HALL not in json.dumps(choice) and "DEADBEEF" not in json.dumps(choice)
+
+    senders = {
+        sender["name"] or sender["id"][-4:]: sender for sender in choice["senders"]
+    }
+    assert {"Bewegung Flur", "Taster Bad", HALL[-4:], FOREIGN[-4:]} <= set(senders)
+    assert senders["Taster Bad"]["buttons"] and not senders["Bewegung Flur"]["buttons"]
+    assert senders["Bewegung Flur"]["kind"] == "motion"
+
+    outputs = {(o["key"], o["channel"]): o for o in choice["outputs"]}
+    assert set(outputs) == {
+        (LAMP, None),
+        (SOCKET, None),
+        (DOUBLE, 1),
+        (DOUBLE, 2),
+        (BLIND, None),
+    }
+    assert [key for key, o in outputs.items() if not o["writable"]] == [(SOCKET, None)]
+    assert [key for key, o in outputs.items() if o["excluded"]] == [(DOUBLE, 2)]
+    assert outputs[DOUBLE, 1]["output"] == "Terrasse"
+    assert outputs[DOUBLE, 2]["output"] is None
+    assert "A5-07-01" in outputs[LAMP, None]["eeps"]
+    assert "A5-07-01" not in outputs[BLIND, None]["eeps"]
+
+    hall = senders[HALL[-4:]]["key"]
+    assert [link for link in choice["links"] if link["source"] == hall] == [
+        {"source": hall, "target": LAMP, "rocker": "A", "channel": None, "roles": []},
+        {"source": hall, "target": DOUBLE, "rocker": "A", "channel": 1, "roles": []},
+    ]
+
+
+async def test_a_new_link_is_checked_written_and_undone(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """What was there stays, and an undo takes only the new link away."""
+    jobs, entry = setup
+    before = json.loads(json.dumps(gateway.devices))
+    check_id, check = await _check(setup, add=[Output(LAMP, None)])
+    (device,) = check["devices"]
+    assert device["changes"] and not device["manual"] and not device["errors"]
+    assert _writes(gateway) == [] and gateway.devices == before
+
+    result = await _write(jobs, check_id)
+    assert jobs.job is not None and jobs.job["kind"] == "link_restore"
+    assert _writes(gateway) == [("PUT", _tables(LAMP))]
+    (sent,) = gateway.requests_to("PUT", _tables(LAMP))
+    assert set(sent["linkTables"]) == {"inbound"}
+    assert _inbound(gateway, LAMP) == [
+        {"deviceId": HALL, "eep": "F6-02-01", "rocker": "A0AI"},
+        {"deviceId": NEW, "eep": "F6-02-01", "rocker": "A0AI"},
+    ]
+    # Every function is named: the gateway sets to 0 what is left out.
+    new = _device(gateway, LAMP)["linkTables"]["inbound"][1]
+    assert {p["key"]: p["value"] for p in new["parameters"]} == {
+        "rocker": "A0AI",
+        **dict.fromkeys([*CENTRAL, *SENSOR], "false"),
+    }
+    choice = jobs.async_link_choice(entry.entry_id)
+    assert len([k for k in choice["links"] if k["target"] == LAMP]) == 2
+
+    undo_id = result["undo_id"]
+    undo_check = jobs.async_gateway_check(entry.entry_id, undo_id, PASSWORD, [LAMP])
+    await _result(jobs)
+    await _write(jobs, undo_check)
+    assert _inbound(gateway, LAMP) == [
+        {"deviceId": HALL, "eep": "F6-02-01", "rocker": "A0AI"}
+    ]
+
+
+async def test_all_off_for_several_devices_at_once(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """One rocker, three outputs, two of them on the same device."""
+    jobs, _ = setup
+    outputs = [Output(LAMP, None), Output(DOUBLE, 0), Output(DOUBLE, 1)]
+    check_id, check = await _check(
+        setup, rocker="B0BI", roles=["centralOff"], add=outputs
+    )
+    assert [d["id"] for d in check["devices"]] == [LAMP, DOUBLE]
+    await _write(jobs, check_id)
+    wanted = {
+        "deviceId": NEW,
+        "eep": "F6-02-01",
+        "rocker": "B0BI",
+        "centralOff": "true",
+    }
+    assert _inbound(gateway, LAMP)[1:] == [wanted]
+    assert _inbound(gateway, DOUBLE)[2:] == [
+        {**wanted, "channel": 0},
+        {**wanted, "channel": 1},
+    ]
+    # The same choice again changes nothing.
+    _, check = await _check(setup, rocker="B0BI", roles=["centralOff"], add=outputs)
+    assert not any(d["changes"] or d["errors"] for d in check["devices"])
+
+
+async def test_another_function_replaces_the_link(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """The rocker does not end up with both functions."""
+    jobs, _ = setup
+    check_id, check = await _check(
+        setup, _key(setup, HALL), roles=["centralOn"], add=[Output(LAMP, None)]
+    )
+    assert len(check["devices"][0]["changes"]) == 2
+    await _write(jobs, check_id)
+    assert _inbound(gateway, LAMP) == [
+        {
+            "deviceId": HALL,
+            "eep": "F6-02-01",
+            "rocker": "A0AI",
+            "centralOn": "true",
+        }
+    ]
+
+
+async def test_a_link_is_removed_but_never_the_last_one(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """The page writes no empty list and says so."""
+    jobs, _ = setup
+    hall = _key(setup, HALL)
+    check_id, check = await _check(
+        setup, hall, remove=[Output(LAMP, None), Output(DOUBLE, 0)]
+    )
+    last, double = check["devices"]
+    assert not last["changes"] and last["manual"]
+    assert len(double["changes"]) == 1 and not double["manual"]
+    # Nothing has to be asked about what a device accepts.
+    assert gateway.requests_to("GET", _rules_path(DOUBLE)) == []
+    await _write(jobs, check_id)
+    assert _writes(gateway) == [("PUT", _tables(DOUBLE))]
+    assert [link["deviceId"] for link in _inbound(gateway, DOUBLE)] == [FOREIGN]
+    assert len(_inbound(gateway, LAMP)) == 1
+
+
+async def test_the_first_link_comes_with_a_warning(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """It cannot be taken back completely, so this is said before writing."""
+    jobs, _ = setup
+    check_id, check = await _check(setup, add=[Output(SOCKET, None)])
+    (device,) = check["devices"]
+    assert device["changes"] and not device["manual"]
+    assert len(device["notes"]) == 1 and "erste Verknüpfung" in device["notes"][0]
+    await _write(jobs, check_id)
+    assert len(_inbound(gateway, SOCKET)) == 1
+
+
+async def test_a_motion_detector_has_no_rocker(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Only one sensor of a device can decide on the brightness."""
+    jobs, _ = setup
+    check_id, _ = await _check(
+        setup, MOTION, rocker=None, roles=SENSOR, add=[Output(LAMP, None)]
+    )
+    await _write(jobs, check_id)
+    assert _inbound(gateway, LAMP)[1] == {
+        "deviceId": MOTION,
+        "eep": "A5-07-01",
+        **dict.fromkeys(SENSOR, "true"),
+    }
+    _, check = await _check(setup, roles=[SENSOR[0]], add=[Output(LAMP, None)])
+    (device,) = check["devices"]
+    assert not device["changes"] and "dunkel genug" in device["manual"][0]
+    # A blind has no use for a motion detector.
+    _, check = await _check(setup, MOTION, rocker=None, add=[Output(BLIND, None)])
+    assert check["devices"][0]["errors"]
+
+
+async def test_a_wall_switch_needs_a_rocker_and_a_channel_has_to_exist(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """What the page would never send is refused all the same."""
+    _, check = await _check(setup, rocker=None, add=[Output(LAMP, None)])
+    assert "Wippe" in check["devices"][0]["errors"][0]
+    for output in (Output(DOUBLE, 2), Output(LAMP, 1)):
+        _, check = await _check(setup, add=[output])
+        assert "Kanäle" in check["devices"][0]["errors"][0]
+    assert gateway.requests_to("PUT", _tables(LAMP)) == []
+    assert gateway.requests_to("PUT", _tables(DOUBLE)) == []
+
+
+async def test_one_output_is_channel_0_where_the_links_name_a_channel(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Some devices with a single output list a channel for their links."""
+    jobs, _ = setup
+    gateway.responses[_rules_path(SOCKET)] = _rules(CENTRAL, SWITCHES, channels=1)
+    gateway.responses[_rules_path(SOCKET)]["linkTablesMetadata"]["inbound"][
+        "parameters"
+    ].append({"key": "channel", "values": [{"range": {"min": 0, "max": 0}}]})
+    check_id, _ = await _check(setup, add=[Output(SOCKET, None)])
+    await _write(jobs, check_id)
+    (link,) = _inbound(gateway, SOCKET)
+    assert link["channel"] == 0
+
+
+async def test_a_full_table_takes_nothing_more(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Said by the check, not by a refusal of the gateway."""
+    gateway.responses[_rules_path(LAMP)] = _rules(CENTRAL, SWITCHES, size=1)
+    _, check = await _check(setup, add=[Output(LAMP, None)])
+    (device,) = check["devices"]
+    assert not device["changes"] and "Alle 1 Plätze" in device["manual"][0]
+
+
+@pytest.mark.parametrize(
+    ("fields", "rules", "message"),
+    [
+        ({"roles": ["centralUp"]}, None, "Funktion kennt das Gerät nicht"),
+        ({"rocker": "C0CI"}, {"rocker": []}, "Diese Wippe kennt das Gerät nicht"),
+        ({"add": [Output(LAMP, 1)]}, None, "Kanäle dieses Geräts"),
+        ({}, "eeps", "mit diesem Taster oder Sensor nicht verknüpfen"),
+        ({}, "unsupported", "nicht mit einem Taster oder Sensor"),
+        ({}, 504, "lässt sich nicht lesen"),
+    ],
+)
+async def test_what_a_device_does_not_accept_is_refused(
+    gateway: FakeGateway, setup: Setup, fields: Any, rules: Any, message: str
+) -> None:
+    """The others of the same choice are not affected."""
+    document = gateway.responses[_rules_path(LAMP)]
+    inbound = document["linkTablesMetadata"]["inbound"]
+    if rules == 504:
+        gateway.status[_rules_path(LAMP)] = 504
+    elif rules == "eeps":
+        inbound["supportedEeps"] = ["A5-07-01"]
+    elif rules == "unsupported":
+        inbound["linkTableSupported"] = False
+    elif rules:
+        inbound["parameters"] = [
+            entry for entry in inbound["parameters"] if entry["key"] != "rocker"
+        ]
+    _, check = await _check(setup, **{"add": [Output(LAMP, None)], **fields})
+    (device,) = check["devices"]
+    assert not device["changes"] and message in device["errors"][0]
+
+
+async def test_a_device_that_cannot_be_written_or_is_gone(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Both are said, and nothing is written."""
+    _device(gateway, LAMP)["readOnly"] = True
+    gateway.devices.remove(_device(gateway, SOCKET))
+    _, check = await _check(setup, add=[Output(LAMP, None), Output(SOCKET, None)])
+    (device,) = check["devices"]
+    assert device["errors"] and len(check["missing"]) == 1
+
+
+async def test_a_silent_device_does_not_stop_the_others(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Its links could not be read, so they are not written."""
+    jobs, _ = setup
+    gateway.status[_tables(LAMP)] = 504
+    check_id, check = await _check(setup, add=[Output(LAMP, None), Output(BLIND, None)])
+    silent, blind = check["devices"]
+    assert not silent["changes"] and silent["open"]
+    assert blind["changes"]
+    await _write(jobs, check_id)
+    assert _writes(gateway) == [("PUT", _tables(BLIND))]
+
+
+async def test_a_rocker_of_four_uses_the_matching_profile(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """C and D only exist with the profile for two double rockers."""
+    jobs, _ = setup
+    check_id, _ = await _check(setup, rocker="C0CI", add=[Output(LAMP, None)])
+    await _write(jobs, check_id)
+    assert _inbound(gateway, LAMP)[1]["eep"] == "F6-03-01"
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"add": []}, "mindestens ein Gerät"),
+        ({"remove": [Output(LAMP, None)]}, "doppelt"),
+        ({"address": LAMP}, "eigenen Tasten"),
+        ({"address": "FEF0"}, "acht Zeichen"),
+        ({"address": "00000000"}, "acht Zeichen"),
+        ({"address": EURID}, "eines Gateways"),
+        ({"address": "FF80 0001"}, "eines Gateways"),
+        ({"address": None, "sender": "weg"}, "nicht mehr bekannt"),
+        ({"address": None}, "nicht mehr bekannt"),
+    ],
+)
+async def test_a_choice_that_makes_no_sense_is_refused(
+    gateway: FakeGateway, setup: Setup, fields: dict[str, Any], message: str
+) -> None:
+    """No job starts."""
+    jobs, entry = setup
+    chosen = {
+        "sender": None,
+        "address": NEW,
+        "rocker": "A0AI",
+        "roles": [],
+        "add": [Output(LAMP, None)],
+        "remove": [],
+        **fields,
+    }
+    with pytest.raises(JobError, match=message):
+        jobs.async_link_check(entry.entry_id, **chosen)
+    assert jobs.job is None and gateway.requests == []
+
+
+async def test_an_address_may_be_typed_as_on_the_label(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """A sender that is linked already is recognised by its address."""
+    _, check = await _check(setup, address="fe:f0:00:01", add=[Output(LAMP, None)])
+    assert not check["devices"][0]["changes"]
+
+
+async def test_no_gateway_id_reaches_the_page(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """It is the password of the gateway on many devices."""
+    _device(gateway, LAMP)["linkTables"]["inbound"].append(_link(EURID))
+    jobs, entry = setup
+    await entry.runtime_data.coordinator.async_read_device_list()
+    assert EURID not in json.dumps(jobs.async_link_choice(entry.entry_id))
+    await _check(setup, add=[Output(LAMP, None)])
+    assert EURID not in json.dumps(jobs.job)
+
+
+def test_a_strange_answer_about_the_rules_accepts_nothing() -> None:
+    """Nothing is guessed."""
+    for document in (None, [], {}, {"linkTablesMetadata": {"inbound": []}}):
+        assert read_rules(document) is None
+    odd = {
+        "linkTableSupported": True,
+        "maxSize": True,
+        "supportedEeps": [1, "f6-02-01"],
+    }
+    rules = read_rules({"linkTablesMetadata": {"inbound": odd}})
+    assert rules is not None
+    assert (rules.size, rules.eeps, dict(rules.keys)) == (None, {"F6-02-01"}, {})
+
+
+async def test_the_commands_are_only_for_administrators(
+    hass: HomeAssistant,
+    setup: Setup,
+    manager: BackupManager,  # noqa: F811
+    login: Login,  # noqa: F811
+    admin: User,  # noqa: F811
+) -> None:
+    """The page sends what was chosen, everyone else is refused."""
+    _, entry = setup
+    chosen = {
+        "entry_id": entry.entry_id,
+        "address": NEW,
+        "rocker": "A0AI",
+        "roles": [ROLES[1]],
+        "add": [{"device": LAMP, "channel": None}],
+        "remove": [],
+    }
+    browser = await login(admin)
+    async with browser.connect() as call:
+        assert (await call("link_choice", entry_id=entry.entry_id))["success"]
+        assert not (await call("link_check", **chosen | {"rocker": "E"}))["success"]
+        assert not (await call("link_check", **chosen, sender="x"))["success"]
+        assert (await call("link_check", **chosen))["success"]
+        job = await _finish(manager)
+        assert (job["kind"], job["state"]) == ("link_check", "done"), job["error"]
+    user = await hass.auth.async_create_user("Gast", group_ids=["system-users"])
+    guest = await login(user)
+    async with guest.connect() as call:
+        for name, fields in (
+            ("link_choice", {"entry_id": entry.entry_id}),
+            ("link_check", chosen),
+        ):
+            answer = await call(name, **fields)
+            assert answer["error"]["code"] == "unauthorized"

@@ -25,6 +25,7 @@ from custom_components.opus_greennet.floor_plan import PANEL_FILE as PLAN_FILE
 from custom_components.opus_greennet.link_plan import PANEL_FILE as LINKS_FILE
 from custom_components.opus_greennet.start_page import PANEL_FILE as START_FILE
 from custom_components.opus_greennet.system_check import PANEL_FILE as CHECK_FILE
+from custom_components.opus_greennet.without_ha import PANEL_FILE as WITHOUT_FILE
 from tests.fake_gateway import FakeGateway
 from tests.ha_helpers import configure_bridge, setup_bridge
 from tests.test_system_check import admin
@@ -58,21 +59,25 @@ async def test_one_page_with_all_tabs(
         ("start", "Start", "Start"),
         ("devices", "Devices", "Geräte"),
         ("links", "Who controls what", "Wer schaltet was"),
+        ("without-ha", "Without Home Assistant", "Ohne Home Assistant"),
         ("floor-plan", "Floor plan", "Grundriss"),
         ("backup", "Backup", "Sicherung"),
-        ("service", "Service package", "Servicepaket"),
+        ("support", "Support package", "Supportpaket"),
+        ("repeater-trial", "Test a repeater", "Repeater testen"),
     ]
-    # Reached from the devices and from the start page.
+    # Those without an entry in the row of tabs are reached from other pages.
     assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == [
+        "without-ha",
         "floor-plan",
-        "service",
+        "support",
+        "repeater-trial",
     ]
     # The travel times are known, but not shown: this gateway has no blind.
     assert "blind-times" in [tab.path for tab in hass.data[DATA_TABS]]
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 7
+    assert len(hass.data[DATA_TABS]) == 9
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -115,6 +120,7 @@ async def test_every_script_of_the_page_is_served(
         "async_setup_backup_page",
         "async_setup_system_check",
         "async_setup_link_plan",
+        "async_setup_without_ha",
         "async_setup_floor_plan",
         "async_setup_bridge_page",
     ],
@@ -139,13 +145,13 @@ async def test_the_gateway_works_when_a_part_of_the_page_fails(
 
 
 @pytest.mark.parametrize(
-    "file", [START_FILE, BACKUP_FILE, CHECK_FILE, LINKS_FILE, PLAN_FILE]
+    "file", [START_FILE, BACKUP_FILE, CHECK_FILE, LINKS_FILE, WITHOUT_FILE, PLAN_FILE]
 )
 def test_every_tab_has_a_place_for_the_tabs(file: Any) -> None:
     assert 'el("slot", { name: "tabs" })' in file.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("file", [PANEL_FILE, START_FILE, PLAN_FILE])
+@pytest.mark.parametrize("file", [PANEL_FILE, START_FILE, WITHOUT_FILE, PLAN_FILE])
 def test_the_frame_and_the_start_never_write_html(file: Any) -> None:
     page = file.read_text(encoding="utf-8")
     for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval("):
@@ -175,7 +181,7 @@ def test_a_tab_without_an_entry_names_the_one_to_mark() -> None:
     assert Tab("start", "y-panel", "/y.js", "Start", "Start").as_config()["nav"]
 
 
-@pytest.mark.parametrize("file", [START_FILE, PLAN_FILE])
+@pytest.mark.parametrize("file", [START_FILE, WITHOUT_FILE, PLAN_FILE])
 def test_a_page_says_everything_in_both_languages(file: Any) -> None:
     """Both tables of texts have the same keys and the same placeholders."""
     import json
@@ -204,3 +210,23 @@ def test_a_page_says_everything_in_both_languages(file: Any) -> None:
         assert sorted(re.findall(r"\{\w+\}", text)) == sorted(
             re.findall(r"\{\w+\}", german[key])
         ), key
+
+
+def test_the_start_page_keeps_few_tasks_in_sight() -> None:
+    """A new task goes into a group of the fold, not next to the six."""
+    import re
+
+    page = START_FILE.read_text(encoding="utf-8")
+    tasks = page[page.index("  _tasks() {") :]
+    tasks = tasks[: tasks.index("\n  }\n")]
+    main, groups = tasks.split("const groups = [", 1)
+    assert len(re.findall(r'^\s+\["mdi:', main, re.MULTILINE)) == 6
+    # Each task is offered once, and each one has its texts in the table.
+    used = re.findall(r'\["mdi:[\w-]+", texts\.(\w+),', tasks)
+    assert len(used) == len(set(used))
+    table = page[page.index("const TEXTS = ") : page.index("const STYLE")]
+    known = set(re.findall(r"^      (\w+): \[", table, re.MULTILINE))
+    # What another part of the page adds later may still be missing here.
+    later = {"link", "without", "repeater", "plan"}
+    assert set(used) - later <= known
+    assert len(re.findall(r"\[texts\.group_\w+, shown\(", groups)) == 3

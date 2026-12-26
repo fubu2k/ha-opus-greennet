@@ -1411,7 +1411,11 @@
     },
     "blind_times_not_restored": {
       "title": "Fahrzeit der Jalousie {name} ist noch verlängert",
-      "description": "Beim Einmessen wurde die Fahrzeit der Jalousie vorübergehend verlängert. Die früheren Werte ließen sich nicht zurückschreiben: Fahrzeit {travel} s, maximale Haltezeit {holding} s. Bis dahin stimmen Zwischenpositionen nicht.\n\nÖffne **Opus GreenNet Bridge** in der Seitenleiste, wähle dort auf der Startseite **Jalousie einmessen** und tippe auf **Jetzt zurückschreiben**. Beim nächsten Start von Home Assistant wird es ebenfalls noch einmal versucht."
+      "description": "Beim Einmessen wurde die Fahrzeit der Jalousie vorübergehend verlängert. Die früheren Werte ließen sich nicht zurückschreiben: Fahrzeit {travel} s, maximale Haltezeit {holding} s. Bis dahin stimmen Zwischenpositionen nicht.\n\nÖffne **Opus GreenNet Bridge** in der Seitenleiste, klappe dort auf der Startseite **Weitere Aufgaben** auf, wähle **Jalousie einmessen** und tippe auf **Jetzt zurückschreiben**. Beim nächsten Start von Home Assistant wird es ebenfalls noch einmal versucht."
+    },
+    "repeater_trial_not_restored": {
+      "title": "Der Repeater von {name} ist noch nicht zurückgestellt",
+      "description": "Der Repeater von {name} wurde für einen Test ein- und ausgeschaltet. Das Zurückstellen auf *{mode}* hat noch nicht geklappt. Home Assistant versucht es alle 10 Minuten wieder.\n\nHilft das nicht, prüfe, ob das Gerät Strom hat und der Schreibzugriff auf Geräteeinstellungen eingeschaltet ist. Du kannst auch in der Seitenleiste **Opus GreenNet Bridge** öffnen, auf dem Start **Repeater testen** wählen und **Jetzt zurückstellen** drücken."
     },
     "write_access_off": {
       "title": "Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert",

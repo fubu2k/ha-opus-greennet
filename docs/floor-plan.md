@@ -1,7 +1,7 @@
 # Floor plan
 
 **Floor plan** shows your devices in their rooms, coloured by how well the gateway
-hears them. Open it from the start of the **Opus GreenNet Bridge** page in the
+hears them. Open it under **More tasks** on the start of the **Opus GreenNet Bridge** page in the
 sidebar, or at the top of the tab **Devices**. It is for administrators.
 
 ## From a picture to the plan

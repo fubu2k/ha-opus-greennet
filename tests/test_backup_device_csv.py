@@ -116,7 +116,7 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         "2026-12-24 07:12",
         "-70,5",
         "Timer: 300 s",
-        "Geschaltet von: FEF00001 (Wippe A0AI) · Meldet an: anderes Gateway (…0C0D)",
+        "Geschaltet von: FEF00001 (Wippe A) · Meldet an: anderes Gateway (…0C0D)",
         "'=1+1 hinter dem Schrank",
     ]
     assert rows[2][0] == '\'=HYPERLINK("x")' and rows[2][6:8] == ["", ""]

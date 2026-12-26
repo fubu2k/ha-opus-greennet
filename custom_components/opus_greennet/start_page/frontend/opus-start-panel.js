@@ -87,17 +87,22 @@ const TEXTS = {
       rooms: ["Assign the devices to rooms", "{number} without a room. The gateway can suggest them: Configure > Gateway rooms as areas."],
     },
     task: {
+      more: "More tasks ({number})", group_devices: "Devices and radio", group_switches: "Wall switches",
+      group_help: "Emergency and help",
       setup: ["Set up a new device", "Step by step, with learning in"],
       replace: ["Replace a broken device", "The new one takes over everything from the old one"],
+      link: ["Link wall switches", "What a button or sensor controls directly"],
       copy: ["Copy settings", "From one device to others of the same type"],
       blinds: ["Calibrate a blind", "So that its position is right"],
       reception: ["Look at the reception", "Signal strength of all devices at a glance"],
+      repeater: ["Test a repeater", "Shows after some days whether it helps"],
       plan: ["Floor plan", "Where the devices are and how well each is received"],
       find: ["Find a device", "Switches it briefly, so you see which one it is"],
       links: ["Who controls what?", "Wall switches and the devices they control"],
+      without: ["What works without Home Assistant?", "Which button still switches which lamp or blind"],
       backup: ["Back up now", "Home Assistant and the gateway"],
       sheet: ["Print the emergency sheet", "All devices by room, for the day nothing works"],
-      service: ["Make a service package", "One report for Jäger Direkt or your electrician, without passwords"],
+      support: ["Make a support package", "One report for Jäger Direkt or your electrician, without passwords"],
     },
   },
   de: {
@@ -163,17 +168,22 @@ const TEXTS = {
       rooms: ["Geräte Räumen zuordnen", "{number} ohne Raum. Das Gateway kann sie vorschlagen: Konfigurieren > Gateway-Räume als Bereiche."],
     },
     task: {
+      more: "Weitere Aufgaben ({number})", group_devices: "Geräte und Funk", group_switches: "Taster",
+      group_help: "Notfall und Hilfe",
       setup: ["Neues Gerät einrichten", "Schritt für Schritt, mit Anlernen"],
       replace: ["Defektes Gerät austauschen", "Der Ersatz übernimmt alles vom alten"],
+      link: ["Taster verknüpfen", "Was ein Taster oder Melder steuert"],
       copy: ["Einstellungen übertragen", "Von einem Gerät auf andere vom gleichen Typ"],
       blinds: ["Jalousie einmessen", "Damit die Position stimmt"],
       reception: ["Empfang ansehen", "Funkstärke aller Geräte auf einen Blick"],
+      repeater: ["Repeater testen", "Zeigt nach ein paar Tagen, ob er hilft"],
       plan: ["Grundriss", "Wo die Geräte sind und wie gut ihr Empfang ist"],
       find: ["Gerät finden", "Schaltet es kurz, damit du siehst, welches es ist"],
       links: ["Wer schaltet was?", "Taster und die Geräte, die sie schalten"],
+      without: ["Was geht ohne Home Assistant?", "Welche Taste dann noch welche Lampe oder Jalousie schaltet"],
       backup: ["Jetzt sichern", "Home Assistant und das Gateway"],
       sheet: ["Notfallblatt drucken", "Alle Geräte nach Raum, für den Tag, an dem nichts mehr geht"],
-      service: ["Servicepaket erstellen", "Ein Bericht für Jäger Direkt oder deinen Elektriker, ohne Passwörter"],
+      support: ["Supportpaket erstellen", "Ein Bericht für Jäger Direkt oder deinen Elektriker, ohne Passwörter"],
     },
   },
 };
@@ -217,6 +227,16 @@ const STYLE = `
   a:focus-visible, button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .name { font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
   .task .name { font-size: 17px; }
+  .tasks { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .task.small { padding: 12px 16px; border-radius: 16px; }
+  .task.small .name { font-size: 16px; }
+  .more > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px 0 10px;
+    border-radius: 22px; box-shadow: inset 0 0 0 1px var(--divider-color); font-weight: 500; cursor: pointer;
+    list-style: none; user-select: none; }
+  .more > summary::-webkit-details-marker { display: none; }
+  .more > summary ha-icon { transition: transform .15s; }
+  .more[open] > summary ha-icon { transform: rotate(180deg); }
+  .more h3 { margin: 18px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
   .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); }
   .settling { pointer-events: none; }
   .list { padding: 6px 20px; }
@@ -255,6 +275,26 @@ function el(tag, props = {}, ...children) {
 /** What still stands out at a device, without what the user called fine. */
 const openFindings = ({ findings }) => findings.filter((finding) => !finding.accepted && finding.status !== "ok");
 
+// The tab is built anew with every visit, so the browser tab keeps this.
+const MORE_KEY = "opus_greennet_more_tasks";
+
+/** Read from the storage of the browser tab; it can be switched off. */
+function remembered(key) {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch (err) {
+    return null;
+  }
+}
+
+function remember(key, value) {
+  try {
+    window.sessionStorage.setItem(key, value);
+  } catch (err) {
+    // Then the fold starts closed.
+  }
+}
+
 const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
 const badge = (name, tone = "", small = false) =>
   el("div", { className: `badge ${tone}${small ? " small" : ""}` }, icon(name));
@@ -274,6 +314,8 @@ class OpusStartPanel extends HTMLElement {
     this._notSaved = null;
     // Unknown until it was read; then nothing is shown too early.
     this._stepsOver = true;
+    // Whether the fold with the less common tasks is open; coming back from a task finds it as it was.
+    this._moreOpen = remembered(MORE_KEY) === "open";
     // The latest reading; the answer to an older one has no say any more.
     this._latest = 0;
   }
@@ -653,27 +695,61 @@ class OpusStartPanel extends HTMLElement {
     return el("div", { className: "three" }, ...tiles);
   }
 
+  /**
+   * What most people come for stays in sight; the rest waits in a fold, in groups.
+   * Every new task belongs to a group here, so the page does not grow with each one.
+   */
   _tasks() {
     const texts = this._texts.task;
+    // The fold says so a moment after a tap. What is on the page counts until then.
+    const fold = this._main?.querySelector("details.more");
+    if (fold) this._moreOpen = fold.open;
     // The page is only there while a gateway is set up.
     const hasGateway = !this._gateways || this._gateways.length > 0;
-    const tasks = [
-      hasGateway && ["mdi:plus-circle-outline", texts.setup, this._url("backup", "/setup")],
-      hasGateway && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
-      hasGateway && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
-      ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
+    const backup = (rest) => hasGateway && this._url("backup", rest);
+    // A task whose part of the page is missing has neither an address nor, perhaps, a text.
+    const shown = (tasks) => tasks.filter(([, text, href]) => text && href);
+    const main = shown([
+      ["mdi:plus-circle-outline", texts.setup, backup("/setup")],
+      ["mdi:swap-horizontal", texts.replace, backup("/replace")],
+      ["mdi:link-variant-plus", texts.link, backup("/link")],
+      ["mdi:lightbulb-on-outline", texts.find, hasGateway && INTEGRATION_URL],
       ["mdi:signal", texts.reception, this._url("devices", "/reception")],
-      ["mdi:floor-plan", texts.plan, this._url("floor-plan")],
-      hasGateway && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
-      ["mdi:gesture-tap-button", texts.links, this._url("links")],
       ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
-      hasGateway && ["mdi:printer", texts.sheet, this._url("backup", "/sheet")],
-      hasGateway && ["mdi:face-agent", texts.service, this._url("service")],
-    ].filter((task) => task && task[2]);
-    return el("div", { className: "two tasks" }, ...tasks.map(([name, [title, text], href]) =>
-      this._link(href, { className: "card task", "data-key": `task ${href}` }, badge(name),
+    ]);
+    const groups = [
+      [texts.group_devices, shown([
+        ["mdi:content-copy", texts.copy, backup("/copy")],
+        ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
+        ["mdi:access-point-network", texts.repeater, hasGateway && this._url("repeater-trial")],
+        ["mdi:floor-plan", texts.plan, this._url("floor-plan")],
+      ])],
+      [texts.group_switches, shown([
+        ["mdi:gesture-tap-button", texts.links, this._url("links")],
+        ["mdi:home-off-outline", texts.without, hasGateway && this._url("without-ha")],
+      ])],
+      [texts.group_help, shown([
+        ["mdi:printer", texts.sheet, backup("/sheet")],
+        ["mdi:face-agent", texts.support, hasGateway && this._url("support")],
+      ])],
+    ].filter(([, tasks]) => tasks.length);
+    const tile = (small) => ([name, [title, text], href]) =>
+      this._link(href, { className: `card task${small ? " small" : ""}`, "data-key": `task ${href}` }, badge(name, "", small),
         el("div", { className: "tight" }, el("span", { className: "name" }, title), el("span", { className: "muted" }, text)),
-        icon("mdi:chevron-right"))));
+        icon("mdi:chevron-right"));
+    const parts = [el("div", { className: "two" }, ...main.map(tile(false)))];
+    if (groups.length) {
+      const summary = el("summary", { "data-key": "more tasks" }, icon("mdi:chevron-down"),
+        this._fill(texts.more, { number: groups.reduce((sum, [, tasks]) => sum + tasks.length, 0) }));
+      const more = el("details", { className: "more", open: this._moreOpen }, summary,
+        ...groups.flatMap(([title, tasks]) => [el("h3", {}, title), el("div", { className: "two" }, ...tasks.map(tile(true)))]));
+      more.addEventListener("toggle", () => {
+        this._moreOpen = more.open;
+        remember(MORE_KEY, more.open ? "open" : "");
+      });
+      parts.push(more);
+    }
+    return el("div", { className: "tasks" }, ...parts);
   }
 
   /** The first line: [tone, icon, title, text]. Green only if everything was read. */

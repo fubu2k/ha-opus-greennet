@@ -992,8 +992,8 @@ def test_present_links_stay_exactly_as_they_are() -> None:
     saved = [LINK, _with(LINK, rocker="A0AI", centralOn=True), NEW_LINK]
     merged, changes, manual = merge_links(present, saved)
     assert merged == [*present, NEW_LINK]
-    assert list(changes.values()) == ["FEF00002 (F6-02-01, Wippe A0AI) ergänzen"]
-    assert len(manual) == 1 and "centralOn = true" in str(manual)
+    assert list(changes.values()) == ["FEF00002 (F6-02-01, Wippe A) ergänzen"]
+    assert len(manual) == 1 and "Alles einschalten" in str(manual)
 
 
 @pytest.mark.parametrize(
@@ -1054,9 +1054,7 @@ def test_a_saved_link_is_written_without_its_explanations() -> None:
     link = {**LINK, "channel": 1, "friendlyId": "Taster", "parameters": [noted]}
     merged, changes, _ = merge_links([], [link])
     assert merged == [{**LINK, "channel": 1}]
-    assert list(changes.values()) == [
-        "FEF00001 (F6-02-01, Kanal 1, Wippe A0AI) ergänzen"
-    ]
+    assert list(changes.values()) == ["FEF00001 (F6-02-01, Kanal 1, Wippe A) ergänzen"]
 
 
 def _saved_state(eurid: str) -> dict[str, Any]:
@@ -1146,7 +1144,7 @@ async def test_gateway_restore_after_learning_in_again(
     assert plan["changes"] == [
         "Name: Neues Gerät → Rollo Süd",
         "Laufzeit: 12.0 → 25.5",
-        "Taster/Sensor FEF00001 (F6-02-01, Wippe A0AI) ergänzen",
+        "Taster/Sensor FEF00001 (F6-02-01, Wippe A) ergänzen",
     ]
     assert len(plan["manual"]) == 2 and not plan["errors"]
     assert DEVICE_KEY not in json.dumps(job)
