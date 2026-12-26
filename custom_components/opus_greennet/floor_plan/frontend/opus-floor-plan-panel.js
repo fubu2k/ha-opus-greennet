@@ -381,6 +381,8 @@ const STYLE = `
     outline: 3px solid var(--primary-color); outline-offset: 2px; }
   .run, .btn, .chip { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
     padding: 0 18px; border-radius: 22px; font-weight: 500; --mdc-icon-size: 20px; }
+  .run, .btn, .chip { transition: transform .12s, background-color .2s, border-color .2s; }
+  .run:active, .btn:active, .chip:active { transform: scale(.96); }
   .run { border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .btn, .chip { border: 1px solid var(--divider-color); background: var(--card-background-color); }
   .chip { min-height: 40px; padding: 0 16px; font-weight: 400; }
@@ -436,6 +438,12 @@ const STYLE = `
   .garden .rim.roof { stroke: var(--ink); stroke-width: 5; }
   .garden .structure path { fill: none; stroke: color-mix(in srgb, var(--ink) 20%, transparent); stroke-width: 1.1; }
   .garden .depth path { fill: none; stroke: color-mix(in srgb, #ffffff 13%, transparent); }
+  .garden #waves path { stroke: color-mix(in srgb, #ffffff 42%, transparent); stroke-width: 1.6; }
+  .garden .waves { animation: drift 9s linear infinite; }
+  @keyframes drift { to { transform: translateX(60px); } }
+  .garden .tree, .chosen path { transform-box: fill-box; transform-origin: center; }
+  .pencil { opacity: 0; }
+  .pencil path { fill: none; stroke: var(--primary-color); stroke-width: 2; stroke-dasharray: 1; vector-effect: none; }
   .garden .shade { fill: rgb(20 28 24 / 15%); }
   .garden .crown { fill: color-mix(in srgb, #7f9a70 62%, var(--card-background-color)); stroke: color-mix(in srgb, #3f5a3a 72%, var(--ink)); stroke-width: 1.8; }
   .garden .branches { fill: none; stroke: color-mix(in srgb, #3f5a3a 55%, var(--ink)); stroke-width: 1.1; opacity: .6; }
@@ -548,7 +556,8 @@ const STYLE = `
   .linkcard .warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--near) 16%, transparent); }
   .linkcard .warn ha-icon { flex: none; color: var(--near); }
   .linkcard .good { display: flex; gap: 8px; align-items: center; font-weight: 500; } .linkcard .good ha-icon { color: var(--good); }
-  @media (prefers-reduced-motion: reduce) { .crowd .ring, .linking .mark, .linking .crowd { transition: none; } .links .run { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .crowd .ring, .linking .mark, .linking .crowd { transition: none; } .links .run { display: none; }
+    .run, .btn, .chip { transition: none; } .run:active, .btn:active, .chip:active { transform: none; } .garden .waves { animation: none; } }
 
   .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; --mdc-icon-size: 20px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -1454,6 +1463,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     // By gateway: its devices and its floors.
     this._gateways = null;
+    // What was on the screen last, and when something was put onto the plan.
+    this._shown = null;
+    this._fresh = null;
     this._days = null;
     this._daysFailed = false;
     this._lost = false;
@@ -1738,6 +1750,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     if (this._list) this._list.scrollTop = listTop;
     this._grow();
+    this._enter();
     if (!focus) return;
     const again = [...this._content.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focus);
     again?.focus({ preventScroll: true });
@@ -2072,6 +2085,60 @@ class OpusFloorPlanPanel extends HTMLElement {
       { duration: 340, easing: "cubic-bezier(.2, .8, .2, 1)" });
   }
 
+  /** A plan that is opened draws itself, what is put onto it pops up, and what is chosen nods. */
+  _enter() {
+    const floor = this._floor;
+    const before = this._shown;
+    if (!this._frame || !floor) { this._shown = null; return; }
+    const rooming = this._editing && this._mode === "rooms";
+    const now = performance.now();
+    const shown = { view: `${floor.id} ${rooming}`, rooms: floor.rooms.length, chosen: this._selected, card: `${this._selected} ${this._room} ${this._link?.step}`, start: -Infinity, nod: -Infinity, turn: -Infinity, ...(before && { start: before.start, nod: before.nod, turn: before.turn }) };
+    this._shown = shown;
+    // Rooms that were just made out appear one by one; those that are being changed stay calm.
+    const fresh = before?.view !== shown.view;
+    if (rooming ? !fresh && !before.rooms && shown.rooms > 1 : fresh) shown.start = now;
+    if (before && !fresh && shown.chosen && shown.chosen !== before.chosen) shown.nod = now;
+    if (before && shown.card !== before.card) shown.turn = now;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ease = "cubic-bezier(.2, .8, .2, 1)";
+    // The page is drawn anew at any time: a movement then goes on where it was.
+    const play = (node, since, frames, delay, duration) => {
+      if (!node || now - since >= delay + duration) return null;
+      const movement = node.animate(frames, { delay, duration, easing: ease, fill: "backwards" });
+      movement.currentTime = now - since;
+      return movement;
+    };
+    const paper = this._frame.querySelector(".paper");
+    const all = (selector) => [...paper.querySelectorAll(selector)];
+    const step = (nodes, most, whole) => Math.min(most, whole / Math.max(1, nodes.length));
+    const appear = [{ opacity: 0 }, { opacity: 1 }];
+    if (now - shown.start < 2000) {
+      const drawing = paper.querySelector("svg");
+      if (drawing && floor.rooms.length) {
+        // First the lines, as with a pencil, then the areas.
+        const [width, height] = sizeOf(this._ratio(floor));
+        const pencil = svg("g", { class: "pencil" }, ...floor.rooms.map((room) => svg("path", { d: outline(room, width, height), pathLength: 1 })));
+        const lines = [...pencil.children];
+        drawing.append(pencil);
+        lines.forEach((node, at) => play(node, shown.start, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], at * step(lines, 45, 300), 520));
+        const gone = play(pencil, shown.start, [{ opacity: 1 }, { opacity: 0 }], 700, 350);
+        if (gone) gone.onfinish = () => pencil.remove();
+        else pencil.remove();
+      }
+      const areas = all(".home-walls, .garden > :not(defs, .ground), .over path");
+      // A house as a whole: its walls lie below all of its rooms.
+      areas.forEach((node, at) => play(node, shown.start, node.classList.contains("tree") ? [{ opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1 }] : appear,
+        260 + at * step(areas, 40, 350), 420));
+      all("g.glow, .label").forEach((node) => play(node, shown.start, appear, 650, 500));
+      const dots = all(".mark, .crowd");
+      dots.forEach((node, at) => [...node.children].forEach((part) => play(part, shown.start,
+        part.matches(".tag") ? appear : [{ opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1.1, offset: 0.7 }, { opacity: 1, scale: 1 }], 600 + at * step(dots, 40, 450), 380)));
+    }
+    if (this._fresh !== null) all(".chosen path").forEach((node) => play(node, this._fresh, [{ opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1.05, offset: 0.7 }, { opacity: 1, scale: 1 }], 0, 380));
+    play(paper.querySelector(".mark[aria-pressed=true] .dot"), shown.nod, [{ scale: 1 }, { scale: 1.22, offset: 0.4 }, { scale: 1 }], 0, 360);
+    play(this._content.querySelector(".side > .card"), shown.turn, [{ opacity: 0, translate: "0 10px" }, { opacity: 1, translate: "0 0" }], 0, 260);
+  }
+
   /** The way back from an open room. */
   _crumb() {
     const texts = this._texts;
@@ -2312,7 +2379,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       svg("path", { d: lines }));
     // Slabs in a running bond, small stones, and the hatching of a house that is cut through.
     const garden = svg("g", { class: "garden", "stroke-width": thick * 0.35 }, svg("defs", {}, pattern("slabs", [56, 56], "M0 0H56M0 28H56M0 0V28M28 28V56"),
-      pattern("stones", [18, 18], "M0 0H18M0 0V9M9 9V18M0 9H18"), pattern("hatching", [13, 13], "M0 0V13", 45), pattern("plants", [22, 22], "M7 5v4M5 7h4M18 15v4M16 17h4")),
+      pattern("stones", [18, 18], "M0 0H18M0 0V9M9 9V18M0 9H18"), pattern("hatching", [13, 13], "M0 0V13", 45), pattern("plants", [22, 22], "M7 5v4M5 7h4M18 15v4M16 17h4"),
+      pattern("waves", [60, 34], "M0 10q15 -7 30 0t30 0M-30 27q15 -7 30 0t30 0t30 0")),
     svg("rect", { class: "ground", width, height }));
     const layer = (room) => MATERIALS.findIndex(([name]) => name === materialOf(room));
     const structures = { paving: "slabs", road: "stones", roof: "hatching", bed: "plants" };
@@ -2332,6 +2400,10 @@ class OpusFloorPlanPanel extends HTMLElement {
         const shore = `shore-${number}`;
         garden.append(svg("clipPath", { id: shore }, line(room)), svg("g", { class: "depth", "clip-path": `url(#${shore})` },
           ...[64, 34, 12].map((wide) => line(room, { "stroke-width": wide }))));
+        const waves = svg("rect", { class: "waves", x: -60, y: 0, width: width + 60, height, fill: "url(#waves)" });
+        // They go on where they were when the plan is drawn anew.
+        waves.style.animationDelay = `${-Math.round(performance.now() % 9000)}ms`;
+        garden.append(svg("g", { "clip-path": `url(#${shore})` }, waves));
       }
       garden.append(line(room, { class: `rim ${material}` }));
     }
@@ -2734,6 +2806,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._nothing = false;
     this._piece = null;
     this._room = floor.rooms.length;
+    this._fresh = performance.now();
     this._saveRooms(floor, [...floor.rooms, shaped({ name: title }, corners)]);
     // On a phone the list is far below the plan.
     requestAnimationFrame(() => this.shadowRoot.querySelector(".sheet")?.scrollIntoView({ block: "center" }));
