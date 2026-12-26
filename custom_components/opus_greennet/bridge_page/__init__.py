@@ -89,14 +89,24 @@ def async_tabs_changed(hass: HomeAssistant) -> None:
         update()
 
 
-async def async_serve_module(hass: HomeAssistant, file: Path) -> str:
-    """Serve a script and return its address, which changes with its content."""
+async def async_serve_module(hass: HomeAssistant, file: Path, *parts: Path) -> str:
+    """Serve a script and return its address, which changes with its content.
+
+    ``parts`` are files that the script loads itself, from the same address.
+    """
     from homeassistant.components.http import StaticPathConfig
 
-    content = await hass.async_add_executor_job(file.read_bytes)
+    content = await hass.async_add_executor_job(
+        lambda: b"".join(one.read_bytes() for one in (file, *parts))
+    )
     url = f"/{DOMAIN}_static/{file.name}"
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(url, str(file), cache_headers=False)]
+        [
+            StaticPathConfig(
+                f"/{DOMAIN}_static/{one.name}", str(one), cache_headers=False
+            )
+            for one in (file, *parts)
+        ]
     )
     return f"{url}?v={hashlib.sha256(content).hexdigest()[:12]}"
 

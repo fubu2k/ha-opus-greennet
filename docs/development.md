@@ -62,6 +62,8 @@ custom_components/opus_greennet/
 │                         # presses, automations.py finds the automations that are missing
 ├── floor_plan/           # Floor plan, reached from the devices (see docs/floor-plan.md)
 │                         # store.py keeps floors and pictures; the page's JS file finds the rooms in a picture
+│                         # opus-electric-plan.js reads the signs of electrical plans; opus-pdf*.js and the .wasm
+│                         # files are pdf.js 6.5.438 (Apache 2.0, see opus-pdf-LICENSE), unchanged
 ├── light.py, switch.py, cover.py, climate.py, lock.py
 ├── sensor.py, binary_sensor.py, binary_sensor_descriptions.py
 ├── event.py              # Rocker switches and actuator buttons

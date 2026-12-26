@@ -30,6 +30,7 @@ from custom_components.opus_greennet.enocean_device import LinkedDevice, LinkTab
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
     PANEL_FILE,
+    READER_FILES,
     async_setup_floor_plan,
     store,
     symbols,
@@ -206,6 +207,39 @@ async def test_rooms_have_any_shape(ask: Any) -> None:
     assert await _floors(ask) == [saved]
 
 
+async def test_the_signs_of_an_electrical_plan_wait_for_their_devices(
+    ask: Any,
+) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    assert "signs" not in (await _floors(ask))[0]
+    signs = [
+        {"kind": "light", "at": [0.5, 0.25]},
+        {"kind": "smoke", "at": [0.1, 0.9]},
+    ]
+    await ask("set_signs", floor_id=floor, signs=signs)
+    assert (await _floors(ask))[0]["signs"] == signs
+    for bad in (
+        "x",
+        ["x"],
+        [{"kind": "siren", "at": [0.5, 0.5]}],
+        [{"kind": ["light"], "at": [0.5, 0.5]}],
+        [{"kind": "light", "at": [0.5, 1.1]}],
+        [{"kind": "light"}],
+        signs * store.MAX_SIGNS,
+    ):
+        assert await ask("set_signs", floor_id=floor, signs=bad) == "bad_sign"
+    assert await ask("set_signs", floor_id="0" * 32, signs=signs) == "not_found"
+    # They go along with a file and come back.
+    saved = (await ask("export"))["floors"]
+    assert saved[0]["signs"] == signs
+    await ask("remove_floor", floor_id=floor)
+    await ask("import_floor", floor=saved[0], replace=False)
+    assert (await _floors(ask))[0]["signs"] == signs
+    [again] = await _floors(ask)
+    await ask("set_signs", floor_id=again["id"], signs=[])
+    assert "signs" not in (await _floors(ask))[0]
+
+
 async def test_rooms_are_drawn(ask: Any) -> None:
     floor = (await ask("save_floor", name="A"))["floor_id"]
     rooms = [
@@ -350,6 +384,7 @@ async def test_only_administrators(
             ("move_floor", {**fields, "to": 0}),
             ("set_image", {**fields, "image": None}),
             ("set_rooms", {**fields, "rooms": [], "image_hidden": False}),
+            ("set_signs", {**fields, "signs": []}),
             ("place", {**fields, "device_id": "gateway", "at": None}),
             ("export", {"entry_id": entry.entry_id}),
             (
@@ -826,3 +861,21 @@ def test_the_trees_of_a_garden_are_drawn_without_a_name() -> None:
         [{"name": "Garten", "ratio": 1.5, "rooms": rooms, "places": {}}], {}
     )
     assert [room["name"] for room in plan["rooms"]] == ["", "", "Baumhaus"]
+
+
+def test_the_page_and_the_reader_know_the_same_signs() -> None:
+    reader = PANEL_FILE.with_name("opus-electric-plan.js").read_text("utf-8")
+    script = PANEL_FILE.read_text("utf-8")
+    icons = script.split("const SIGN_ICONS = {", 1)[1].split("};", 1)[0]
+    assert set(re.findall(r"(\w+): \"mdi:", icons)) == store.SIGN_KINDS
+    assert f"const MOST_SIGNS = {store.MAX_SIGNS};" in script
+    for kind in store.SIGN_KINDS:
+        assert f'"{kind}"' in reader
+
+
+def test_what_the_page_loads_itself_is_served() -> None:
+    scripts = [file for file in READER_FILES if file.suffix == ".js"]
+    texts = "".join(file.read_text("utf-8") for file in (PANEL_FILE, *scripts))
+    for file in READER_FILES:
+        assert file.is_file()
+        assert file.name in texts, file.name

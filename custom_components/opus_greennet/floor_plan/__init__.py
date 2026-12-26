@@ -45,12 +45,14 @@ from .store import (
     async_save_floor,
     async_set_image,
     async_set_rooms,
+    async_set_signs,
     clean_name,
     placeable,
     valid_device,
     valid_place,
     valid_rooms,
     valid_saved,
+    valid_signs,
 )
 from .symbols import symbol
 
@@ -60,6 +62,19 @@ DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_floor_plan")
 COMMAND = f"{DOMAIN}/floor_plan"
 PANEL_ELEMENT = "opus-floor-plan-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
+# Loaded by the page itself when a plan is read, from the same address.
+READER_FILES = tuple(
+    PANEL_FILE.with_name(name)
+    for name in (
+        "opus-electric-plan.js",
+        "opus-pdf.js",
+        "opus-pdf-worker.js",
+        # Scanned pages in a PDF: fax and JPEG 2000 pictures, and their colours.
+        "jbig2.wasm",
+        "openjpeg.wasm",
+        "qcms_bg.wasm",
+    )
+)
 REPEATER_ACTIVE = ("level_1", "level_2")
 REPEATER_OFF = "off"
 
@@ -110,6 +125,7 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         },
         _set_rooms,
     )
+    _register(hass, "set_signs", {**_FLOOR, vol.Required("signs"): object}, _set_signs)
     _register(
         hass,
         "place",
@@ -134,7 +150,7 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         Tab(
             path="floor-plan",
             element=PANEL_ELEMENT,
-            module_url=await async_serve_module(hass, PANEL_FILE),
+            module_url=await async_serve_module(hass, PANEL_FILE, *READER_FILES),
             english="Floor plan",
             german="Grundriss",
             # Reached from the views of the devices.
@@ -430,6 +446,14 @@ async def _set_rooms(
     await async_set_rooms(
         hass, entry.entry_id, msg["floor_id"], rooms, msg["image_hidden"]
     )
+
+
+async def _set_signs(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    if (signs := valid_signs(msg["signs"])) is None:
+        raise FloorPlanError("bad_sign")
+    await async_set_signs(hass, entry.entry_id, msg["floor_id"], signs)
 
 
 async def _place(

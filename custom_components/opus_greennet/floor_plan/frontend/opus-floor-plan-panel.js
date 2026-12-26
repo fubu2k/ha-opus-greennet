@@ -28,6 +28,7 @@ const STICKY = 0.012;
 const WALL = 0.03;
 // Keep in step with store.py.
 const MOST_ROOMS = 60;
+const MOST_SIGNS = 300;
 // The same as in store.py.
 const MOST_CORNERS = 24;
 // MAX_FLOORS in store.py.
@@ -82,9 +83,9 @@ const TEXTS = {
     gateway_choice: "Gateway",
     empty: { title: "Put your devices on a floor plan",
       text: "Take a photo of your floor plan or choose a picture of it. The page suggests the rooms and puts the devices into them. You only correct what is wrong.",
-      pdf: "If you only have a PDF, take a screenshot of it.",
+      pdf: "A PDF works too, also an electrical plan: its signs for lamps, switches, sockets and detectors show where your devices belong.",
       privacy: "The picture stays in your Home Assistant. Only administrators see it.",
-      picture: "Choose a picture", blank: "Start without a picture" },
+      picture: "Choose a picture or PDF", blank: "Start without a picture" },
     floor_names: ["Ground floor", "Upper floor", "Attic", "Basement", "Garage", "Garden"], next_name: "Floor {number}",
     files: { title: "All plans", text: "Keep them as a file, or take them to another Home Assistant.", save: "Save as a file", load: "Load from a file",
       warning: "The file holds your pictures. Pass it on only if that is fine with you.",
@@ -156,11 +157,17 @@ const TEXTS = {
     picture_loading: "The picture is loading …", picture_missing: "The picture could not be loaded. Choose it again under “Edit”.",
     saving_picture: "Saving the picture …",
     errors: { too_large: "The picture is too large, even after making it smaller. Please choose another one.",
-      no_image: "This file cannot be read as a picture. JPG and PNG work, a PDF does not.",
+      no_image: "This file cannot be read. JPG, PNG and PDF work.", no_pdf: "This PDF cannot be read. If it has a password, save it without one first.",
+      bad_sign: "The signs could not be saved. Please try again.",
       too_many: "There can be no more floors.", too_many_rooms: "There can be no more rooms on this floor.", bad_name: "Please give the floor a name.",
       bad_file: "This file holds no plans of this page, or it is from a newer version. Nothing was loaded.",
       not_ready: "Home Assistant is still connecting to the gateway. Please try again in a moment.",
       not_found: "This no longer exists. The page was read again.", other: "This could not be saved. Please try again." },
+    pages: { title: "Which pages are floor plans?", one: "Which page is the plan?", text: "Each page becomes a plan of its own.", page: "Page {number}", take: "Use these pages", take_one: "Use this page",
+      more: "Only the first {number} pages are shown.", reading: "The PDF is being read ..." },
+    signs: { title: "Signs of the electrical plan", text: "Tap a sign on the plan and choose the device that is there.", found: "{number} signs of the electrical plan are waiting under Devices.",
+      which: "Which device is here?", nothing: "All devices are on a plan already.", others: "Other devices", wrong: "Is it something else?", remove: "Remove the sign", remove_all: "Remove all signs", label: "Sign: {kind}",
+      names: { light: "Lamp", button: "Wall switch", switch: "Wireless switch", socket: "Socket", cover: "Blind switch", motion: "Motion detector", smoke: "Smoke detector", handle: "Window handle or contact", panel: "Room thermostat" } },
     gateway: "Gateway", gateway_text: "All values are how well the gateway hears a device here.",
     levels: { good: "Good", close: "Close to the limit", relayed: "Weak, good through a repeater", weak: "Weak", none: "No value" },
     advice: { close: "It works, but there is little to spare.",
@@ -220,9 +227,9 @@ const TEXTS = {
     gateway_choice: "Gateway",
     empty: { title: "Setz deine Geräte auf einen Grundriss",
       text: "Fotografiere deinen Grundriss oder wähle ein Bild davon. Die Seite schlägt die Räume vor und setzt die Geräte hinein. Du rückst nur noch zurecht, was nicht passt.",
-      pdf: "Hast du nur ein PDF, mach davon ein Bildschirmfoto.",
+      pdf: "Ein PDF geht auch, ebenso ein Elektroplan: Seine Zeichen für Lampen, Schalter, Steckdosen und Melder zeigen, wo deine Geräte hingehören.",
       privacy: "Das Bild bleibt in deinem Home Assistant. Nur Administratoren sehen es.",
-      picture: "Bild wählen", blank: "Ohne Bild beginnen" },
+      picture: "Bild oder PDF wählen", blank: "Ohne Bild beginnen" },
     floor_names: ["Erdgeschoss", "Obergeschoss", "Dachgeschoss", "Keller", "Garage", "Garten"], next_name: "Stockwerk {number}",
     files: { title: "Alle Pläne", text: "Heb sie als Datei auf oder nimm sie in ein anderes Home Assistant mit.", save: "Als Datei speichern", load: "Aus Datei laden",
       warning: "Die Datei enthält deine Bilder. Gib sie nur weiter, wenn das für dich in Ordnung ist.",
@@ -294,11 +301,17 @@ const TEXTS = {
     picture_loading: "Das Bild lädt …", picture_missing: "Das Bild ließ sich nicht laden. Wähle es unter „Bearbeiten“ neu.",
     saving_picture: "Speichere das Bild …",
     errors: { too_large: "Das Bild ist auch verkleinert noch zu groß. Bitte nimm ein anderes.",
-      no_image: "Diese Datei lässt sich nicht als Bild lesen. JPG und PNG gehen, ein PDF nicht.",
+      no_image: "Diese Datei lässt sich nicht lesen. JPG, PNG und PDF gehen.", no_pdf: "Dieses PDF lässt sich nicht lesen. Hat es ein Passwort, speichere es vorher ohne.",
+      bad_sign: "Die Zeichen ließen sich nicht speichern. Bitte versuche es noch einmal.",
       too_many: "Mehr Stockwerke gehen nicht.", too_many_rooms: "Mehr Räume gehen auf diesem Stockwerk nicht.", bad_name: "Bitte gib dem Stockwerk einen Namen.",
       bad_file: "Diese Datei enthält keine Pläne dieser Seite, oder sie stammt aus einer neueren Version. Es wurde nichts geladen.",
       not_ready: "Home Assistant verbindet sich noch mit dem Gateway. Bitte versuche es gleich noch einmal.",
       not_found: "Das gibt es nicht mehr. Die Seite wurde neu gelesen.", other: "Das ließ sich nicht speichern. Bitte versuche es noch einmal." },
+    pages: { title: "Welche Seiten sind Grundrisse?", one: "Welche Seite ist der Plan?", text: "Aus jeder Seite wird ein eigener Plan.", page: "Seite {number}", take: "Diese Seiten nehmen", take_one: "Diese Seite nehmen",
+      more: "Es werden nur die ersten {number} Seiten gezeigt.", reading: "Das PDF wird gelesen ..." },
+    signs: { title: "Zeichen aus dem Elektroplan", text: "Tippe ein Zeichen im Plan an und wähle das Gerät, das dort ist.", found: "{number} Zeichen aus dem Elektroplan warten unter „Geräte“.",
+      which: "Welches Gerät ist hier?", nothing: "Alle Geräte sind schon auf einem Plan.", others: "Andere Geräte", wrong: "Ist es etwas anderes?", remove: "Zeichen entfernen", remove_all: "Alle Zeichen entfernen", label: "Zeichen: {kind}",
+      names: { light: "Lampe", button: "Wandtaster", switch: "Funktaster", socket: "Steckdose", cover: "Jalousietaster", motion: "Bewegungsmelder", smoke: "Rauchmelder", handle: "Fenstergriff oder Kontakt", panel: "Raumthermostat" } },
     gateway: "Gateway", gateway_text: "Alle Werte zeigen, wie gut das Gateway ein Gerät hier hört.",
     levels: { good: "Gut", close: "Knapp", relayed: "Schwach, über Repeater gut", weak: "Schwach", none: "Kein Wert" },
     advice: { close: "Es klappt, aber viel Reserve ist nicht.",
@@ -358,6 +371,17 @@ const KIND_ICONS = {
   contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
   meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
 };
+// Signs of an electrical plan: their icon, and which of them a device may stand on, the likeliest first.
+const SIGN_ICONS = { light: "mdi:lightbulb-outline", button: "mdi:light-switch", switch: "mdi:light-switch", socket: "mdi:power-socket-de", cover: "mdi:window-shutter",
+  motion: "mdi:motion-sensor", smoke: "mdi:smoke-detector-outline", handle: "mdi:window-closed-variant", panel: "mdi:thermostat" };
+const SIGNS_FOR = { light: ["light"], switch: ["light", "socket"], plug: ["socket"], clamp: ["socket"], button: ["button", "switch", "cover"], input: ["button", "switch"], cover: ["cover"],
+  motion: ["motion"], smoke: ["smoke"], contact: ["handle"], handle: ["handle"], panel: ["panel"], climate: ["panel"], heating: ["panel"], temperature: ["panel"] };
+/** How near a device has to come to a sign to take its place, in shares of the height. */
+const ON_SIGN = 0.014;
+const PDF_BYTES = 80e6;
+const PDF_PAGES = 30;
+/** Files of this page that are only loaded when somebody needs them, with the same mark of the version. */
+const partOfPage = (name) => { const url = new URL(name, import.meta.url); url.search = new URL(import.meta.url).search; return url.href; };
 // What a file with plans says it is.
 const FILE_FORMAT = "opus-greennet-floor-plan";
 const FILE_VERSION = 1;
@@ -643,6 +667,13 @@ const STYLE = `
   .side .card, .stage > .card { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .side input { width: 100%; }
   .more summary { cursor: pointer; min-height: 32px; font-weight: 500; } .more .choices { padding-top: 6px; }
+  .sign { position: absolute; z-index: 1; width: 26px; height: 26px; margin: -13px; padding: 0; display: grid; place-items: center; border: 1.5px dashed var(--secondary-text-color); border-radius: 50%;
+    background: color-mix(in srgb, var(--card-background-color) 82%, transparent); color: var(--secondary-text-color); --mdc-icon-size: 15px; }
+  .sign:hover, .sign[aria-pressed=true] { z-index: 3; border: 2px solid var(--primary-color); color: var(--primary-color); background: var(--card-background-color); }
+  .counts { list-style: none; padding: 0; display: grid; gap: 4px; --mdc-icon-size: 18px; } .counts li { display: flex; gap: 8px; align-items: center; } .counts ha-icon { color: var(--secondary-text-color); }
+  .pages { display: grid; gap: 12px; width: 100%; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .page { display: grid; gap: 6px; justify-items: center; align-content: end; padding: 8px; border: 2px solid var(--divider-color); border-radius: 12px; background: var(--card-background-color); }
+  .page canvas { max-width: 100%; height: auto; background: #fff; } .page[aria-pressed=true] { border-color: var(--primary-color); background: var(--soft); font-weight: 500; }
   .waiting { display: grid; gap: 6px; max-height: 60vh; overflow-y: auto; padding: 3px; }
   .waiting h3 { padding-top: 8px; }
   .waiting button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px; text-align: left;
@@ -971,17 +1002,20 @@ function common(one, other, width, height) {
 
 /** Turn any picture into a JPEG that fits into one message, without what a photo tells about its place. */
 async function shrink(file) {
-  const url = URL.createObjectURL(file);
+  const drawn = file instanceof HTMLCanvasElement;
+  const url = drawn ? "" : URL.createObjectURL(file);
   try {
-    const picture = new Image();
-    picture.src = url;
-    try {
-      await picture.decode();
-    } catch (err) {
-      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
-      throw { code: "no_image" };
+    const picture = drawn ? file : new Image();
+    if (!drawn) {
+      picture.src = url;
+      try {
+        await picture.decode();
+      } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+        throw { code: "no_image" };
+      }
     }
-    const { naturalWidth, naturalHeight } = picture;
+    const [naturalWidth, naturalHeight] = drawn ? [file.width, file.height] : [picture.naturalWidth, picture.naturalHeight];
     if (!naturalWidth || !naturalHeight) throw { code: "no_image" };
     for (const side of IMAGE_SIDES) {
       const scale = Math.min(1, side / Math.max(naturalWidth, naturalHeight));
@@ -997,8 +1031,27 @@ async function shrink(file) {
     }
     throw { code: "too_large" };
   } finally {
-    URL.revokeObjectURL(url);
+    if (url) URL.revokeObjectURL(url);
   }
+}
+
+/** Open a PDF in the browser; nothing of it leaves the page. */
+async function openPdf(file) {
+  if (file.size > PDF_BYTES) throw { code: "too_large" };
+  const reader = await import(partOfPage("opus-pdf.js"));
+  reader.GlobalWorkerOptions.workerSrc = partOfPage("opus-pdf-worker.js");
+  return reader.getDocument({ data: new Uint8Array(await file.arrayBuffer()), wasmUrl: new URL(".", import.meta.url).href, isEvalSupported: false, enableXfa: false, stopAtErrors: false }).promise;
+}
+
+/** One page of a PDF as a picture. */
+async function pageOf(pdf, number, side) {
+  const page = await pdf.getPage(number);
+  const size = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: side / Math.max(size.width, size.height) });
+  const canvas = el("canvas", { width: Math.max(1, Math.round(viewport.width)), height: Math.max(1, Math.round(viewport.height)) });
+  await page.render({ canvas, viewport, background: "#fff" }).promise;
+  page.cleanup();
+  return canvas;
 }
 
 // -- finding the walls of a room, in the browser only ---------------------------
@@ -1638,6 +1691,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     // Whether all floors are shown at once, and the full room whose devices are listed there.
     this._house = false;
     this._listed = null;
+    // The sign of an electrical plan that is chosen, and the PDF whose pages are being chosen.
+    this._sign = null;
+    this._sheets = null;
     // The settings of the chosen device while they are read, changed or written.
     this._tune = null;
     this._asking = null;
@@ -1851,7 +1907,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const views = [["devices", "", texts.views.list], ["links", "/reception", texts.views.reception], ["floor-plan", "", texts.views.plan]]
       .filter(([tab]) => this._url(tab)).map(([tab, rest, text]) =>
         this._anchor(this._url(tab === "links" ? "devices" : tab, rest) || "#", tab === "floor-plan" ? { "aria-current": "page" } : {}, text));
-    this._files = el("input", { type: "file", accept: "image/*", hidden: true, onchange: () => {
+    this._files = el("input", { type: "file", accept: "image/*,application/pdf,.pdf", hidden: true, onchange: () => {
       const files = [...this._files.files];
       this._files.value = "";
       if (files.length) this._take(files);
@@ -1984,9 +2040,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (this._note) parts.push(el("div", { className: "card", role: "status" }, ...this._note.map((line) => el("p", {}, line))));
     if (this._error) parts.push(el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"),
       el("p", {}, texts.errors[this._error] || texts.errors.other)));
+    if (this._busy === "pdf") parts.push(el("p", { role: "status" }, texts.pages.reading));
     if (this._busy === "picture") parts.push(el("p", { role: "status" }, texts.saving_picture));
     if (this._busy === "file") parts.push(el("p", { role: "status" }, texts.files.working));
     if (this._busy === "looking") parts.push(el("p", { role: "status" }, this._roomTexts.looking));
+    if (this._sheets) return [...parts, this._sheetsCard()];
     if (!gateway.floors.length) return [...parts, this._empty()];
     if (this._adding) return [...parts, this._floors(), this._empty()];
     return [...parts, this._floors(), this._tools(), this._work()];
@@ -2088,6 +2146,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const go = (floor) => () => {
       this._finishRooms();
       this._floorId = floor.id;
+      this._sign = null;
       this._adding = this._house = false;
       this._forgetNew();
       this._asking = this._room = this._open = this._listed = null;
@@ -2186,7 +2245,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (mode !== "rooms") this._finishRooms();
     else this._open = null;
     this._mode = mode;
-    this._selected = this._room = this._asking = null;
+    this._selected = this._room = this._asking = this._sign = null;
     this._render();
   }
 
@@ -2238,7 +2297,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._basis === "days" && this._daysFailed && el("p", { role: "status" }, texts.days_failed),
       ...(this._editing ? [] : texts.notes).map((note) => el("p", { className: "muted" }, note)));
     const drawing = this._editing && this._mode === "rooms" && this._room !== null;
-    const main = this._editing ? drawing && !this._wide && this._roomCard() : this._link ? this._linkCard() : this._tuneCard() || this._facts();
+    const main = this._editing ? !this._wide && (drawing ? this._roomCard() : this._signCard()) : this._link ? this._linkCard() : this._tuneCard() || this._facts();
     const list = this._house && !this._editing && this._listedCard();
     const card = list ? el("div", { className: "side" }, list, main) : main;
     // On a phone the card is right under the plan.
@@ -2503,6 +2562,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._above = new Set(single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
     paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
       ...single.map(([id, at]) => this._mark(paper, id, at, glow, whole)));
+    if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
     this._frame = el("div", { className: "frame" }, sheet);
     return this._frame;
@@ -2523,7 +2583,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** The part of the sheet that holds all rooms and devices, with a margin. */
   _extent(floor) {
     const margin = 0.04;
-    const boxes = [...floor.rooms.map(({ box }) => box), ...Object.values(floor.places).map((at) => [...at, ...at])];
+    const boxes = [...floor.rooms.map(({ box }) => box), ...[...Object.values(floor.places), ...(this._editing ? floor.signs || [] : []).map(({ at }) => at)].map((at) => [...at, ...at])];
     return [0, 1, 2, 3].map((wall) => (wall < 2 ? Math.max(0, Math.min(...boxes.map((box) => box[wall])) - margin)
       : Math.min(1, Math.max(...boxes.map((box) => box[wall])) + margin)));
   }
@@ -3177,14 +3237,20 @@ class OpusFloorPlanPanel extends HTMLElement {
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     const garden = this._outside;
     let found = [];
+    let signs = [];
     try {
-      found = garden ? gardenIn(picture) : findRooms(pixelsOf(picture, SEEN_ROOMS));
+      if (garden) found = gardenIn(picture);
+      else {
+        ({ rooms: found, signs } = await this._readSigns(picture));
+        if (!found.length) found = findRooms(pixelsOf(picture, SEEN_ROOMS));
+      }
     } finally {
       this._busy = false;
     }
     const floor = this._gateway?.floors?.find((item) => item.id === floorId);
     if (!floor || !this.isConnected) return;
     this._nothing = !found.length;
+    if (signs.length || floor.signs) this._saveSigns(floor, signs);
     const rooms = [];
     if (garden) {
       const used = new Map();
@@ -3206,6 +3272,31 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     if (rooms.length) this._saveRooms(floor, rooms);
     else this._render();
+  }
+
+  /** The signs of an electrical plan and the rooms between its lines; nothing of both for any other picture. */
+  async _readSigns(picture) {
+    const none = { rooms: [], signs: [] };
+    try {
+      const reader = await import(partOfPage("opus-electric-plan.js"));
+      const pixels = pixelsOf(picture, Math.min(reader.SHEET_SIDE, Math.max(picture.naturalWidth || picture.width, picture.naturalHeight || picture.height)));
+      const signs = reader.findSigns(pixels);
+      if (!signs.length) return none;
+      const rooms = reader.findPlanRooms(pixels, signs, { longParts, closed, roomsBetween, joined });
+      return { rooms, signs: reader.signsNear(signs, rooms).slice(0, MOST_SIGNS).map(({ kind, at }) => ({ kind, at: at.map(share) })) };
+    } catch (err) {
+      // The rooms can still be looked for as in any other picture.
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+      return none;
+    }
+  }
+
+  _saveSigns(floor, signs) {
+    const { entry_id: entryId } = this._gateway;
+    if (signs.length) floor.signs = signs;
+    else delete floor.signs;
+    this._sign = null;
+    this._sendLater(`${entryId} signs ${floor.id}`, { type: `${COMMAND}/set_signs`, entry_id: entryId, floor_id: floor.id, signs });
   }
 
   /** Put something with a name where there is still space, to be dragged from there. */
@@ -3304,6 +3395,7 @@ class OpusFloorPlanPanel extends HTMLElement {
           : this._nothing ? texts.nothing : texts.none_yet),
         size > 0 ? el("div", {}, this._nextButton(floor))
           : this._outside && el("div", {}, this._button("run", null, texts.ready, () => this._setMode("devices"))),
+        floor.signs?.length > 0 && el("p", { role: "status" }, this._fill(this._texts.signs.found, { number: floor.signs.length })),
         this._buildParts(floor, size),
         size > 0 && el("p", { className: "muted" }, texts.corner),
         loaded && (this._asking === "rooms"
@@ -3452,8 +3544,21 @@ class OpusFloorPlanPanel extends HTMLElement {
     for (const name of new Set(waiting.map((device) => device.room))) {
       const devices = waiting.filter((device) => device.room === name);
       const room = floor.rooms.filter((other) => other.name === name).reduce((a, b) => (area(b) > area(a) ? b : a));
-      const spots = this._spots(floor, room, devices.length, ratio);
-      devices.forEach(({ id }, number) => this._place(id, spots[number % spots.length]));
+      // An electrical plan tells where in the room they are.
+      const free = (floor.signs || []).filter(({ at }) => this._roomAt(floor, at) === name);
+      const taken = new Set();
+      const rest = devices.filter(({ id }) => {
+        const kinds = SIGNS_FOR[this._kind(id)] || [];
+        const sign = kinds.flatMap((kind) => free.filter((one) => one.kind === kind && !taken.has(one)))[0];
+        if (!sign) return true;
+        taken.add(sign);
+        this._place(id, sign.at);
+        return false;
+      });
+      if (taken.size) this._saveSigns(floor, floor.signs.filter((sign) => !taken.has(sign)));
+      if (!rest.length) continue;
+      const spots = this._spots(floor, room, rest.length, ratio);
+      rest.forEach(({ id }, number) => this._place(id, spots[number % spots.length]));
     }
     this._selected = null;
     this._render();
@@ -3764,7 +3869,73 @@ class OpusFloorPlanPanel extends HTMLElement {
     return mark;
   }
 
+  /** A sign of the electrical plan that waits for its device. */
+  _signNode(sign, index) {
+    const label = this._fill(this._texts.signs.label, { kind: this._texts.signs.names[sign.kind] });
+    const node = el("button", { type: "button", className: "sign", "aria-label": label, title: label, "aria-pressed": String(this._sign === index) }, icon(SIGN_ICONS[sign.kind]));
+    node.dataset.focus = `sign ${index}`;
+    node.style.left = `${sign.at[0] * 100}%`;
+    node.style.top = `${sign.at[1] * 100}%`;
+    node.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (this._dropped) return;
+      const waits = this._selected !== null && !this._floor.places[this._selected];
+      if (waits) { this._put(this._selected, sign.at); return; }
+      this._sign = this._sign === index ? null : index;
+      this._selected = null;
+      this._render();
+    });
+    return node;
+  }
+
+  /** Choose the device for a sign, or correct what it stands for. */
+  _signCard() {
+    const texts = this._texts.signs;
+    const floor = this._floor;
+    const sign = this._editing && this._mode === "devices" && this._sign !== null ? floor.signs?.[this._sign] : null;
+    if (!sign) return null;
+    const close = this._button("btn round", "mdi:close", "", () => { this._sign = null; this._render(); }, { "aria-label": this._texts.close, title: this._texts.close });
+    const here = this._roomAt(floor, sign.at);
+    const waiting = this._waiting.filter(({ id }) => id !== GATEWAY);
+    const fits = ({ id }) => (SIGNS_FOR[this._kind(id)] || []).includes(sign.kind);
+    const row = (device) => {
+      const node = this._button("", KIND_ICONS[this._kind(device.id)], device.name, () => { this._place(device.id, this._ontoSign(device.id, sign.at)); this._sign = null; this._render(); });
+      node.dataset.focus = `sign for ${device.id}`;
+      return node;
+    };
+    // Those of this room first.
+    const near = (devices) => [...devices.filter(({ room }) => room && room === here), ...devices.filter(({ room }) => !room || room !== here)];
+    const [good, others] = [true, false].map((is) => near(waiting.filter((device) => fits(device) === is)));
+    const rest = floor.signs.filter((other) => other !== sign);
+    const fold = (key, title, ...children) => {
+      const node = el("details", { className: "more", open: Boolean(this[key]), ontoggle: () => { this[key] = node.open; } }, el("summary", {}, title), ...children);
+      return node;
+    };
+    return el("div", { className: "card" }, el("div", { className: "row spread" }, el("h2", {}, texts.names[sign.kind]), close),
+      el("p", {}, waiting.length ? texts.which : texts.nothing), good.length > 0 && el("div", { className: "waiting" }, ...good.map(row)),
+      others.length > 0 && (good.length ? fold("_moreDevices", texts.others, el("div", { className: "waiting" }, ...others.map(row))) : el("div", { className: "waiting" }, ...others.map(row))),
+      fold("_moreKinds", texts.wrong, el("div", { className: "choices" }, ...Object.entries(texts.names).map(([kind, name]) => {
+        const node = this._button("chip", SIGN_ICONS[kind], name, () => { const at = this._sign; this._saveSigns(floor, floor.signs.map((other) => (other === sign ? { ...sign, kind } : other))); this._sign = at; this._render(); },
+          { "aria-pressed": String(kind === sign.kind) });
+        node.dataset.focus = `sign is ${kind}`;
+        return node;
+      }))),
+      el("div", {}, this._button("btn danger", "mdi:delete-outline", texts.remove, () => { this._saveSigns(floor, rest); this._render(); })));
+  }
+
+  /** What the electrical plan told, as long as signs wait for a device. */
+  _signsCard() {
+    const texts = this._texts.signs;
+    const floor = this._floor;
+    if (!floor.signs?.length) return null;
+    const count = (kind) => floor.signs.filter((sign) => sign.kind === kind).length;
+    return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
+      el("ul", { className: "counts" }, ...Object.entries(texts.names).filter(([kind]) => count(kind)).map(([kind, name]) => el("li", {}, icon(SIGN_ICONS[kind]), `${count(kind)} × ${name}`))),
+      el("div", {}, this._button("btn", "mdi:delete-outline", texts.remove_all, () => { this._saveSigns(floor, []); this._render(); })));
+  }
+
   _tapDevice(id) {
+    this._sign = null;
     if (this._link) { this._pick(id); return; }
     this._selected = this._selected === id ? null : id;
     this._relay = null;
@@ -4600,11 +4771,13 @@ class OpusFloorPlanPanel extends HTMLElement {
       oninput: () => { this._query = search.value; this._list.replaceChildren(...this._waitingButtons()); } });
     search.dataset.focus = "search";
     this._list = el("div", { className: "waiting" }, ...this._waitingButtons());
+    const sign = this._signCard();
+    if (sign) return el("div", { className: "side" }, this._wide && sign);
     return el("div", { className: "side" },
       this._gateway.loaded && !this._waiting.length && el("div", { className: "card" }, el("p", {}, texts.all_placed)),
       this._gateway.loaded && this._waiting.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.list),
         home > 0 && this._button("run", "mdi:auto-fix", this._fill(home === 1 ? this._roomTexts.fill_one : this._roomTexts.fill, { number: home }), () => this._fillRooms()),
-        home > 0 && el("p", { className: "muted" }, this._roomTexts.fill_text), search, this._list));
+        home > 0 && el("p", { className: "muted" }, this._roomTexts.fill_text), search, this._list), this._signsCard());
   }
 
   _waitingButtons() {
@@ -4842,7 +5015,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _put(id, at, keep = false) {
     const wasWaiting = this._waiting;
     const index = wasWaiting.findIndex((device) => device.id === id);
-    this._place(id, at);
+    this._place(id, at ? this._ontoSign(id, at) : at);
     if (!keep) {
       // Go on with the next one in the same room.
       const next = at && index >= 0 ? wasWaiting[index + 1] : null;
@@ -4850,6 +5023,17 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     this._error = null;
     this._render();
+  }
+
+  /** A device that is put onto a sign takes its place; the sign goes. */
+  _ontoSign(id, at) {
+    const floor = this._floor;
+    const ratio = this._ratio(floor);
+    const far = (sign) => Math.hypot((sign.at[0] - at[0]) * ratio, sign.at[1] - at[1]);
+    const [near] = id === GATEWAY ? [] : (floor.signs || []).filter((sign) => far(sign) < ON_SIGN).sort((a, b) => far(a) - far(b));
+    if (!near) return at;
+    this._saveSigns(floor, floor.signs.filter((sign) => sign !== near));
+    return near.at;
   }
 
   _place(id, at) {
@@ -4941,18 +5125,87 @@ class OpusFloorPlanPanel extends HTMLElement {
     return this._change({ type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floorId, image }, image ? "picture" : "saving");
   }
 
-  /** Use pictures: each for a new floor, or one for the floor that is shown. */
-  async _take(files) {
+  /** Use pictures and PDFs: each picture and page for a new floor, or one for the floor that is shown. */
+  async _take(files, items = []) {
+    const [file, ...rest] = files;
+    if (!file) { await this._takeAll(items); return; }
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) { await this._take(rest, [...items, { source: file, name: file.name }]); return; }
+    this._error = null;
+    this._busy = "pdf";
+    this._render();
+    const failed = (err) => {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+      this._error = err?.code === "too_large" ? "too_large" : "no_pdf";
+    };
+    let pdf = null;
+    try {
+      pdf = await openPdf(file);
+      if (pdf.numPages === 1) {
+        const canvas = await pageOf(pdf, 1, IMAGE_SIDES[0]);
+        this._busy = false;
+        pdf.loadingTask.destroy();
+        await this._take(rest, [...items, { source: canvas, name: file.name }]);
+        return;
+      }
+      const pages = [];
+      for (let number = 1; number <= Math.min(PDF_PAGES, pdf.numPages); number += 1) pages.push(await pageOf(pdf, number, 360));
+      this._sheets = { pdf, name: file.name, pages, chosen: new Set(), rest, items };
+    } catch (err) {
+      failed(err);
+      pdf?.loadingTask.destroy();
+    }
+    this._busy = false;
+    this._render();
+  }
+
+  /** The pages of a PDF, to choose the ones with a plan. */
+  _sheetsCard() {
+    const texts = this._texts.pages;
+    const { pdf, name, pages, chosen, rest, items } = this._sheets;
+    const single = !this._more;
+    const done = () => { this._sheets = null; pdf.loadingTask.destroy(); };
+    const take = async () => {
+      this._busy = "pdf";
+      this._render();
+      const drawn = [];
+      try {
+        for (const number of [...chosen].sort((a, b) => a - b)) drawn.push({ source: await pageOf(pdf, number, IMAGE_SIDES[0]), name: chosen.size > 1 ? "" : name });
+      } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+        this._error = "no_pdf";
+      }
+      this._busy = false;
+      done();
+      if (this._error) this._render();
+      else await this._take(rest, [...items, ...drawn]);
+    };
+    return el("div", { className: "card empty" }, el("h2", {}, single ? texts.one : texts.title), !single && el("p", { className: "muted" }, texts.text),
+      el("div", { className: "pages" }, ...pages.map((picture, at) => {
+        const node = el("button", { type: "button", className: "page", "aria-pressed": String(chosen.has(at + 1)), disabled: Boolean(this._busy), onclick: () => {
+          const had = chosen.has(at + 1);
+          if (single) chosen.clear();
+          if (had) chosen.delete(at + 1); else chosen.add(at + 1);
+          this._render();
+        } }, picture, el("span", {}, this._fill(texts.page, { number: at + 1 })));
+        node.dataset.focus = `page ${at}`;
+        return node;
+      })),
+      pdf.numPages > pages.length && el("p", { className: "muted" }, this._fill(texts.more, { number: pages.length })),
+      el("div", { className: "row" }, this._button("run", null, single || chosen.size === 1 ? texts.take_one : texts.take, take, { disabled: !chosen.size || Boolean(this._busy) }),
+        this._button("btn", null, this._texts.cancel, () => { done(); this._render(); }, { disabled: Boolean(this._busy) })));
+  }
+
+  async _takeAll(items) {
     const more = this._more;
     const unit = this._addUnit();
     let first = null;
-    for (const file of files) {
+    for (const { source, name: file } of items) {
       // Several pictures are named after their files where these tell the floor.
-      const hint = files.length > 1 ? NAME_HINTS.findIndex((words) => words.test(file.name)) : -1;
+      const hint = items.length > 1 && file ? NAME_HINTS.findIndex((words) => words.test(file)) : -1;
       // A guess would be wrong too often, so the others are counted and named with one tap later.
-      const name = files.length > 1 ? this._floorNames(unit).find((free) => free === this._texts.floor_names[hint])
+      const name = items.length > 1 ? this._floorNames(unit).find((free) => free === this._texts.floor_names[hint])
         || this._fill(this._texts.next_name, { number: this._gateway.floors.filter((floor) => floor.unit === unit).length + 1 }) : undefined;
-      const floorId = await this._takeOne(file, more ? null : this._floor.id, { name, unit });
+      const floorId = await this._takeOne(source, more ? null : this._floor.id, { name, unit });
       if (!floorId) break;
       first ||= floorId;
     }
@@ -4990,6 +5243,19 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._mode = "rooms";
       await this._findRooms(canvas);
       this._frame?.scrollIntoView({ block: "nearest" });
+    } else if (!isOutside(floor.name)) {
+      // The rooms stay as they are; the signs belong to the new picture.
+      this._busy = "looking";
+      this._render();
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      const { signs } = await this._readSigns(canvas);
+      this._busy = false;
+      const now = this._gateway?.floors?.find((item) => item.id === floorId);
+      // Where a device stands already, the sign has done its work.
+      const ratio = now && this._ratio(now);
+      const free = now && signs.filter(({ at }) => !Object.values(now.places).some((place) => Math.hypot((place[0] - at[0]) * ratio, place[1] - at[1]) < ON_SIGN));
+      if (now && (free.length || now.signs)) this._saveSigns(now, free);
+      this._render();
     }
     return floorId;
   }
