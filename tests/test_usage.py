@@ -236,6 +236,98 @@ def test_the_answer_to_a_query_does_not_end_a_run(
     assert _result(counter) == (3, 46)
 
 
+def test_a_late_answer_adds_no_standstill(counter: UsageCounter, clock: Clock) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 40
+    for _ in range(2):
+        counter.queried(DEVICE, 0)
+        counter.reported(DEVICE, _functions(position="100"), AT)
+        # The page does not go on counting after the answer.
+        assert _result(counter) == (1, 40)
+        clock.now += 1000
+    clock.now += 34000
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 40)
+    # The run is over, so a move without a connection is a new one.
+    counter.interrupted()
+    counter.reported(DEVICE, _functions(position="0"), AT, listed=True)
+    assert _result(counter) == (2, 40)
+
+
+def test_a_run_that_was_answered_is_not_cut_off(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 40
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    clock.now += 300
+    counter.interrupted()
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="0"), AT, listed=True)
+    assert _result(counter) == (2, 40)
+
+
+def test_an_old_state_passed_on_is_no_new_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 30
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    clock.now += 0.2
+    counter.reported(DEVICE, _functions(position="unknown"), AT, telegram=False)
+    clock.now += 100
+    assert _result(counter) == (1, 30)
+    # A telegram starts the next run at once.
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    assert _result(counter) == (2, 30)
+
+
+def test_a_run_goes_on_after_a_short_interruption(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 5
+    counter.interrupted()
+    clock.now += 5
+    counter.reported(DEVICE, _functions(position="unknown"), AT, listed=True)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 20
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 25)
+
+
+def test_the_travel_time_limits_a_run(counter: UsageCounter, clock: Clock) -> None:
+    def report(position: str) -> None:
+        counter.reported(
+            DEVICE, _functions(position=position), AT, travel_time=lambda _: 40.0
+        )
+
+    report("0")
+    report("unknown")
+    clock.now += 600
+    # The end of the first run was missed; this is another one.
+    report("unknown")
+    clock.now += 40
+    report("0")
+    assert _result(counter) == (2, 40)
+
+
+@pytest.mark.parametrize("position", ["noChange", "invalid"])
+def test_other_text_is_no_run(
+    counter: UsageCounter, clock: Clock, position: str
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position=position), AT)
+    clock.now += 60
+    assert _result(counter) == (0, 0)
+
+
 def test_a_long_run_counts_completely(counter: UsageCounter, clock: Clock) -> None:
     counter.reported(DEVICE, _functions(position="0"), AT)
     counter.reported(DEVICE, _functions(position="unknown"), AT)
@@ -471,3 +563,18 @@ async def test_a_lost_connection_stops_the_clock(
     await wait_until(
         lambda: coordinator.usage.of(DEVICE)[0].running_since is not None, timeout=20
     )
+
+
+async def test_a_type_only_the_profile_tells_counts_from_the_start(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    states = [{"key": "switch", "value": "on", "channel": "0"}]
+    gateway.devices = [device_object(DEVICE, "D2-01-14", states=states)]
+    group = {"functions": [{"key": "switch", "values": [{"value": "on"}]}]}
+    gateway.profiles[DEVICE] = {
+        "functionGroups": [{"direction": way, **group} for way in ("to", "from")]
+    }
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.devices[DEVICE].entity_type == "switch"
+    assert coordinator.usage.of(DEVICE)[0].running_since is not None

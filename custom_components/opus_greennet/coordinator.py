@@ -816,6 +816,11 @@ class OpusGreenNetCoordinator:
         self.last_changes = ChangeTracker()
         self.reception_days = ReceptionDays()
         self.usage = UsageCounter()
+        # What devices reported whose type only their profile tells, until the
+        # profiles are read during setup.
+        self._uncounted: (
+            list[tuple[str, Sequence[WireFunction], bool, bool]] | None
+        ) = []
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
@@ -1426,6 +1431,9 @@ class OpusGreenNetCoordinator:
             self.profiles[signature] = profile
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
+        uncounted, self._uncounted = self._uncounted or [], None
+        for device_id, functions, telegram, listed in uncounted:
+            self._count_usage(device_id, functions, telegram=telegram, listed=listed)
 
     async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
         """Read the names of the products the gateway knows (no radio telegram).
@@ -2228,13 +2236,18 @@ class OpusGreenNetCoordinator:
     ) -> None:
         """Count what an actuator reports towards its usage."""
         device = self.devices.get(device_id)
-        if device is not None and device.entity_type in LINKABLE_ENTITY_TYPES:
+        if device is None:
+            return
+        if device.entity_type is None and self._uncounted is not None:
+            self._uncounted.append((device_id, functions, telegram, listed))
+        if device.entity_type in LINKABLE_ENTITY_TYPES:
             self.usage.reported(
                 device_id,
                 functions,
                 dt_util.utcnow(),
                 telegram=telegram,
                 listed=listed,
+                travel_time=device.travel_time,
             )
 
     def _note_foreign_command(
