@@ -22,7 +22,7 @@ const RETRY_MS = 3000;
 const TEXTS = {
   en: {
     intro: "All devices of the gateway and how they are doing. No radio telegram is sent and nothing is changed.",
-    view: { label: "View", list: "List", reception: "Reception" },
+    view: { label: "View", list: "List", reception: "Reception", plan: "Floor plan" },
     add_device: "Set up a new device",
     no_room: "No room yet",
     days: { title: "Reception over the last days", loading: "Loading …",
@@ -157,7 +157,7 @@ const TEXTS = {
   },
   de: {
     intro: "Alle Geräte des Gateways und wie es ihnen geht. Es wird nichts gefunkt und nichts geändert.",
-    view: { label: "Ansicht", list: "Liste", reception: "Empfang" },
+    view: { label: "Ansicht", list: "Liste", reception: "Empfang", plan: "Grundriss" },
     add_device: "Neues Gerät einrichten",
     no_room: "Noch ohne Raum",
     days: { title: "Empfang der letzten Tage", loading: "Lade …",
@@ -386,7 +386,7 @@ const STYLE = `
   @media (max-width: 600px) {
     details.device > .body { padding-left: 16px; }
     details.device > summary > .state span { display: none; }
-    .views { flex: 1 1 100%; } .views a { flex: 1; }
+    .views { flex: 1 1 100%; } .views a { flex: 1 1 auto; padding: 0 8px; }
     a.run { flex: 1 1 100%; justify-content: center; }
   }
   .name { font-weight: 500; overflow-wrap: anywhere; }
@@ -581,7 +581,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     const reception = this._url("links") && this._url("devices", `/${RECEPTION}`);
     this._views = el("nav", { className: "views", "aria-label": texts.view.label },
       this._link(this._url("devices") || "#", { }, texts.view.list),
-      this._link(reception || "#", { }, texts.view.reception));
+      this._link(reception || "#", { }, texts.view.reception),
+      // A tab of its own, which shows the same three views.
+      ...(this._url("floor-plan") ? [this._link(this._url("floor-plan"), { }, texts.view.plan)] : []));
     this._views.hidden = !reception;
     this._list = el("div", { className: "gateway" }, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
       this._state, this._filters, this._kinds, this._search, this._result);

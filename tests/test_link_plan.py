@@ -531,6 +531,7 @@ async def test_a_broken_page_does_not_stop_the_gateways(
         "start",
         "devices",
         "without-ha",
+        "floor-plan",
         "backup",
         "blind-times",
         "service",

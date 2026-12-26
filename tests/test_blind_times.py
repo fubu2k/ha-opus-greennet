@@ -1053,7 +1053,13 @@ async def test_the_tab_is_only_there_with_a_blind(
             tab["nav"]
             is (
                 tab["path"]
-                not in {"blind-times", "service", "repeater-trial", "without-ha"}
+                not in {
+                    "blind-times",
+                    "floor-plan",
+                    "repeater-trial",
+                    "service",
+                    "without-ha",
+                }
             )
             for tab in config["tabs"]
         )

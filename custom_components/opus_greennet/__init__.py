@@ -93,6 +93,8 @@ from .entity import (
     async_set_non_local_address_issue,
 )
 from .find_actuator import ActuatorFinder
+from .floor_plan import async_setup_floor_plan
+from .floor_plan.store import async_forget_device, async_remove_plans
 from .link_plan import async_setup_link_plan
 from .link_plan.names import async_load_names
 from .link_plan.names import store as switch_name_store
@@ -218,6 +220,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_setup_system_check,
         async_setup_link_plan,
         async_setup_without_ha,
+        async_setup_floor_plan,
         async_setup_backup_page,
         async_setup_blind_times,
         async_setup_service_report,
@@ -682,6 +685,7 @@ async def async_remove_entry(
     await async_remove_presses(hass, entry.entry_id)
     await usage_store(hass, entry.entry_id).async_remove()
     await async_remove_accepted(hass, entry.entry_id)
+    await async_remove_plans(hass, entry.entry_id)
     await async_blind_times(hass).async_entry_removed(entry.entry_id)
     await async_repeater_trial(hass).async_entry_removed(entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
@@ -716,6 +720,7 @@ async def async_remove_config_entry_device(
     loaded = entry.state is ConfigEntryState.LOADED
     coordinator = entry.runtime_data.coordinator if loaded else None
     await async_set_accepted(hass, entry.entry_id, child_ids[0], [], coordinator)
+    await async_forget_device(hass, entry.entry_id, child_ids[0])
     # Registry-only stale devices can also be removed when this entry is unloaded.
     if coordinator is not None:
         # Read before forgetting: forgetting clears the gateway's deletion mark.

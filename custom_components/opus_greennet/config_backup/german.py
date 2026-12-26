@@ -1073,8 +1073,6 @@ GERMAN: dict[str, str] = {
     "The gateway stopped answering after the request. Whether it took it over is unknown. Wait a moment, then open “Name and room” again.": (
         "Das Gateway hat nach der Anfrage nicht mehr geantwortet. Ob es sie übernommen hat, ist unklar. Warte einen Moment und öffne dann noch einmal „Name und Raum“."
     ),
-    "central up": "Zentral auf",
-    "central down": "Zentral ab",
     "brightness threshold": "Helligkeitsschwelle",
     "motion detector function": "Bewegungsmelder-Funktion",
     "All {number} places for buttons and sensors are taken. Remove a link first.": "Alle {number} Plätze für Taster und Sensoren sind belegt. Entferne zuerst eine Verknüpfung.",
