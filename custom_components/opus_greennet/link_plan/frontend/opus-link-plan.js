@@ -269,6 +269,12 @@ const STYLE = `
   .views button { min-height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: transparent; }
   .views button[aria-pressed=true] { background: var(--strong); color: var(--text-primary-color, #fff);
     font-weight: 600; }
+  /* The chosen view is marked by a field that moves over to it. */
+  .views { position: relative; }
+  .views.slide button { position: relative; z-index: 1; background: none; transition: color .22s; }
+  .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
+    transform: translateX(var(--field-left, 0)); border-radius: 18px; background: var(--strong); }
+  .views.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px;
     font-size: 14px; border: 1px solid var(--divider-color); background: transparent; --mdc-icon-size: 18px; }
@@ -490,6 +496,20 @@ function el(tag, props = {}, ...children) {
   }
   node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
   return node;
+}
+
+/** Put the field behind the chosen entry of a switch; from the second time on it moves there. */
+function slideField(box) {
+  const open = box.querySelector("[aria-pressed=true]");
+  if (!open || !open.offsetWidth) {
+    box.classList.remove("slide", "moving");
+    return;
+  }
+  box.style.setProperty("--field-left", `${open.offsetLeft}px`);
+  box.style.setProperty("--field-width", `${open.offsetWidth}px`);
+  const placed = box.classList.contains("slide");
+  box.classList.add("slide");
+  if (placed) box.classList.add("moving");
 }
 
 function svg(tag, attributes = {}, ...children) {
@@ -826,9 +846,11 @@ class OpusLinkPlan extends HTMLElement {
         type: "button", "aria-pressed": String(view === this._view), onclick: (event) => {
           this._view = view;
           for (const button of views.children) button.setAttribute("aria-pressed", String(button === event.currentTarget));
+          slideField(views);
           this._fitView();
           again();
         } }, text)));
+    requestAnimationFrame(() => slideField(views));
     const chip = (text, title, field, name) => el("button", { className: "chip", type: "button", title,
       "aria-pressed": String(this[field]), onclick: (event) => {
         this[field] = !this[field];

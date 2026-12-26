@@ -16,6 +16,7 @@ const TEXTS = {
   en: {
     intro: "You start each run and tap as soon as the blind has arrived. Stay where you can see it.",
     heading: "Measure travel times",
+    back: "Back",
     stepper: ["Prepare", "Close", "Open", "Save"],
     changes: "Changed for the measuring",
     limit_summary: "Longest time for one run: {limit}",
@@ -117,6 +118,7 @@ const TEXTS = {
   de: {
     intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist. Bleib so stehen, dass du sie siehst.",
     heading: "Fahrzeiten einmessen",
+    back: "Zurück",
     stepper: ["Vorbereiten", "Runterfahren", "Hochfahren", "Speichern"],
     changes: "Das wird für die Messung geändert",
     limit_summary: "Höchstdauer einer Fahrt: {limit}",
@@ -239,6 +241,8 @@ const STYLE = `
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, h3, p, ul, ol { margin: 0; padding: 0; list-style: none; }
   h1 { font-size: 24px; font-weight: 500; line-height: 1.3; }
+  .back { justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 40px;
+    margin: -8px 0 -4px -6px; padding: 0 10px 0 4px; border-radius: 20px; color: var(--primary-color); text-decoration: none; font-weight: 500; }
   h2 { font-size: 22px; font-weight: 500; line-height: 1.3; }
   h3 { font-size: 15px; font-weight: 500; color: var(--secondary-text-color); }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
@@ -360,6 +364,18 @@ function el(tag, props = {}, ...children) {
   }
   node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
   return node;
+}
+
+/** The way back to where the task was opened; the frame hands over `pages`. */
+function backLink(pages, text) {
+  const href = pages?.from || pages?.url;
+  if (!href) return null;
+  return el("a", { className: "back", href, onclick: (event) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    window.history.pushState(null, "", href);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  } }, el("ha-icon", { icon: "mdi:chevron-left", "aria-hidden": "true" }), text);
 }
 
 const icon = (name) => {
@@ -538,7 +554,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       if (!active) parts.push(...pending.map((item) => this._pending(item)));
       if (session) parts.push(...(active ? this._session(session) : [this._done(session)]));
       else if (this._chosen) parts.push(this._prepare());
-      else parts.push(el("div", { className: "tight" }, el("h1", {}, texts.heading), el("p", { className: "muted" }, texts.intro)), ...this._blinds());
+      else parts.push(...[backLink(this.pages, texts.back)].filter(Boolean), el("div", { className: "tight" }, el("h1", {}, texts.heading), el("p", { className: "muted" }, texts.intro)), ...this._blinds());
     } else if (!this._lost) {
       parts.push(el("p", { className: "muted" }, texts.starting));
     }

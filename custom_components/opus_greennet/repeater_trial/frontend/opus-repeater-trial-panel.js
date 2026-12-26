@@ -13,6 +13,7 @@ const RETRY_MS = 3000;
 const TEXTS = {
   en: {
     heading: "Test a repeater",
+    back: "Back",
     intro: "One device repeats on some days and not on others. In the end you see whether it was worth it.",
     failed: "The page lost its connection. It tries again by itself.",
     starting: "Home Assistant is still connecting to the gateway …",
@@ -102,6 +103,7 @@ const TEXTS = {
   },
   de: {
     heading: "Repeater testen",
+    back: "Zurück",
     intro: "Ein Gerät gibt an manchen Tagen Funk weiter und an anderen nicht. Am Ende siehst du, ob es etwas gebracht hat.",
     failed: "Die Verbindung ist weg. Die Seite versucht es von selbst wieder.",
     starting: "Home Assistant verbindet sich noch mit dem Gateway …",
@@ -213,6 +215,8 @@ const STYLE = `
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, h3, p, ul, ol, fieldset { margin: 0; padding: 0; list-style: none; border: 0; min-width: 0; }
   h1 { font-size: 24px; font-weight: 500; line-height: 1.3; }
+  .back { justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 40px;
+    margin: -8px 0 -4px -6px; padding: 0 10px 0 4px; border-radius: 20px; color: var(--primary-color); text-decoration: none; font-weight: 500; }
   h2, legend { font-size: 18px; font-weight: 500; line-height: 1.3; padding: 0; }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   ha-icon { flex: none; }
@@ -281,6 +285,18 @@ function el(tag, props = {}, ...children) {
 }
 
 const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
+
+/** The way back to where the task was opened; the frame hands over `pages`. */
+function backLink(pages, text) {
+  const href = pages?.from || pages?.url;
+  if (!href) return null;
+  return el("a", { className: "back", href, onclick: (event) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    window.history.pushState(null, "", href);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  } }, el("ha-icon", { icon: "mdi:chevron-left", "aria-hidden": "true" }), text);
+}
 const TONES = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information" };
 const note = (tone, ...children) => el("div", { className: `note ${tone}` }, icon(TONES[tone]), el("div", {}, ...children));
 
@@ -443,7 +459,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
     const texts = this._texts;
     // A question takes the place of its button, and the other way round.
     const focused = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
-    const parts = [el("div", { className: "tight" }, el("h1", {}, texts.heading), el("p", { className: "muted" }, texts.intro))];
+    const parts = [backLink(this.pages, texts.back),
+      el("div", { className: "tight" }, el("h1", {}, texts.heading), el("p", { className: "muted" }, texts.intro))].filter(Boolean);
     if (this._lost) parts.push(note("bad", el("p", { role: "alert" }, texts.failed)));
     if (this._error) parts.push(note("bad", el("p", { role: "alert" }, this._error)));
     if (this._state) {

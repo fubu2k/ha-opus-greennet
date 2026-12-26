@@ -50,6 +50,7 @@ const TEXTS = {
     making: "Making …",
     failed: "The package could not be made. Please try again.",
     back: "Change details",
+    leave: "Back",
     ready: "Your support package",
     look: "Please look through it before you pass it on. It holds names and rooms of your devices, but no passwords, keys or security codes.",
     print: "Print or save as PDF",
@@ -85,6 +86,7 @@ const TEXTS = {
     making: "Wird erstellt …",
     failed: "Das Paket ließ sich nicht erstellen. Bitte versuche es noch einmal.",
     back: "Angaben ändern",
+    leave: "Zurück",
     ready: "Dein Supportpaket",
     look: "Bitte sieh es durch, bevor du es weitergibst. Es enthält Namen und Räume deiner Geräte, aber keine Passwörter, Schlüssel oder Sicherheitscodes.",
     print: "Drucken oder als PDF speichern",
@@ -107,6 +109,8 @@ const STYLE = `
     grid-template-columns: minmax(0, 1fr); }
   h1, p, fieldset, legend { margin: 0; padding: 0; border: 0; min-width: 0; }
   h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  .back { justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 40px;
+    margin: -8px 0 -4px -6px; padding: 0 10px 0 4px; border-radius: 20px; color: var(--primary-color); text-decoration: none; font-weight: 500; }
   p { line-height: 1.5; overflow-wrap: anywhere; }
   /* Afloat it is a part of the grid, not of the border. */
   legend { float: left; width: 100%; }
@@ -173,6 +177,18 @@ const PAPER = `
 `;
 
 /** Create an element; children are nodes or plain text. */
+/** The way back to where the task was opened; the frame hands over `pages`. */
+function backLink(pages, text) {
+  const href = pages?.from || pages?.url;
+  if (!href) return null;
+  return el("a", { className: "back", href, onclick: (event) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    window.history.pushState(null, "", href);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  } }, el("ha-icon", { icon: "mdi:chevron-left", "aria-hidden": "true" }), text);
+}
+
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -346,9 +362,22 @@ class OpusSupportPackage extends HTMLElement {
     return this._gateways?.find((gateway) => gateway.entry_id === this._entry);
   }
 
+  /** The frame hands the addresses over after the form was drawn. */
+  set pages(pages) {
+    this._pages = pages;
+    this._placeBack();
+  }
+
+  _placeBack() {
+    const href = this._pages?.from || this._pages?.url || "";
+    if (!this._backPlace || this._backPlace.dataset.href === href) return;
+    this._backPlace.dataset.href = href;
+    this._backPlace.replaceChildren(...[backLink(this._pages, this._texts.leave)].filter(Boolean));
+  }
+
   _render() {
     if (!this._main) return;
-    this._main.replaceChildren(...(this._report ? this._result() : this._form()));
+    this._main.replaceChildren(...(this._report ? this._result() : this._form()).filter(Boolean));
   }
 
   _form() {
@@ -367,7 +396,9 @@ class OpusSupportPackage extends HTMLElement {
     };
     const line = { maxLength: LONGEST_CONTACT, autocomplete: "off" };
     this._refresh();
-    return [el("h1", {}, texts.title), el("p", {}, texts.intro), this._gatewayPlace,
+    this._backPlace = el("div", { style: "display: contents" });
+    this._placeBack();
+    return [this._backPlace, el("h1", {}, texts.title), el("p", {}, texts.intro), this._gatewayPlace,
       write("problem", "textarea", { maxLength: LONGEST_PROBLEM }), this._devices,
       write("since", "input", line),
       write("by_hand", "select", {}, ...Object.entries(texts.by_hand_options).map(([value, text]) => el("option", { value }, text))),

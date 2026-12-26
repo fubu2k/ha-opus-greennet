@@ -24,6 +24,7 @@ const TEXTS = {
     intro: "All devices of the gateway and how they are doing. No radio telegram is sent and nothing is changed.",
     view: { label: "View", list: "List", reception: "Reception", plan: "Floor plan" },
     add_device: "Set up a new device",
+    by_kind: "Device type", more: "More about this device",
     no_room: "No room yet",
     days: { title: "Reception over the last days", loading: "Loading …",
       no_answer: "The last days could not be loaded. Close this part and open it again to retry." },
@@ -159,6 +160,7 @@ const TEXTS = {
     intro: "Alle Geräte des Gateways und wie es ihnen geht. Es wird nichts gefunkt und nichts geändert.",
     view: { label: "Ansicht", list: "Liste", reception: "Empfang", plan: "Grundriss" },
     add_device: "Neues Gerät einrichten",
+    by_kind: "Gerätetyp", more: "Mehr zu diesem Gerät",
     no_room: "Noch ohne Raum",
     days: { title: "Empfang der letzten Tage", loading: "Lade …",
       no_answer: "Die letzten Tage ließen sich nicht laden. Schließe diesen Teil und öffne ihn noch einmal." },
@@ -379,7 +381,7 @@ const STYLE = `
     color: inherit; text-decoration: none; font-weight: 500; }
   .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   /* The chosen view is marked by a field that moves over to it. */
-  .views.slide { position: relative; }
+  .views { position: relative; }
   .views.slide a { position: relative; z-index: 1; background: none; transition: color .22s; }
   .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
     transform: translateX(var(--field-left, 0)); border-radius: 20px; background: var(--primary-color); }
@@ -414,6 +416,25 @@ const STYLE = `
   li .done { display: flex; align-items: center; gap: 6px; padding-top: 4px; font-size: 14px; color: var(--ok);
     --mdc-icon-size: 18px; }
   summary { cursor: pointer; font-size: 14px; color: var(--secondary-text-color); }
+  /* The folds of a device are rows that are easy to hit. */
+  details.device .body h4 { margin: 6px 4px -6px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
+  details.device .body details > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px;
+    border-radius: 12px; list-style: none; font-size: 15px; color: var(--primary-text-color);
+    background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); transition: background-color .2s; }
+  details.device .body details > summary::-webkit-details-marker { display: none; }
+  details.device .body details > summary::after { content: ""; flex: none; margin-left: auto; width: 8px; height: 8px;
+    border-right: 2px solid var(--secondary-text-color); border-bottom: 2px solid var(--secondary-text-color);
+    transform: translateY(-2px) rotate(45deg); transition: transform .2s; }
+  details.device .body details[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+  details.device .body details[open] > summary { margin-bottom: 10px; }
+  .filters button.more { border-style: dashed; }
+  .filters button.more .fold { transition: transform .2s; }
+  .filters button.more[aria-expanded=true] .fold { transform: rotate(180deg); }
+  .filters.opening { animation: unfold .22s cubic-bezier(.2, .8, .2, 1); }
+  @media (prefers-reduced-motion: reduce) {
+    details.device .body details > summary, details.device .body details > summary::after, .filters button.more .fold { transition: none; }
+    .filters.opening { animation: none; }
+  }
   dl { display: grid; grid-template-columns: minmax(100px, max-content) minmax(0, 1fr); gap: 4px 16px;
     padding-top: 8px; font-size: 14px; }
   dt { color: var(--secondary-text-color); }
@@ -614,9 +635,10 @@ class OpusSystemCheckPanel extends HTMLElement {
       const fold = summary?.parentElement;
       if (fold?.localName === "details") fold.classList.toggle("opening", !fold.open);
     });
+    this._add = setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device);
     this._main = el("main", {},
       el("div", { className: "top" }, this._views,
-        setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
+        this._add),
       this._list, this._daysBox, this._receptionBox);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
@@ -730,6 +752,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
     requestAnimationFrame(() => this._slideViews());
     this._list.hidden = reception;
+    // Setting up belongs to the list of devices, not to the reception.
+    if (this._add) this._add.hidden = reception;
     this._receptionBox.hidden = this._daysBox.hidden = !reception;
     if (reception) this._showDays();
     this._main.classList.toggle("wide", reception);
@@ -764,11 +788,25 @@ class OpusSystemCheckPanel extends HTMLElement {
       .map(([status, count]) => button(status, count, texts.status[status])));
     const accepted = devices.filter(hasAccepted).length;
     if (accepted) this._filters.append(button(ACCEPTED, accepted, texts.accept.filter));
-    if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
     const kinds = KINDS.map((kind) => [kind, devices.filter((device) => device.kind === kind).length])
       .filter(([, count]) => count);
     const focusedKind = this.shadowRoot.activeElement?.dataset.kind;
-    this._kinds.hidden = kinds.length < 2;
+    // The types stay folded until somebody asks for them, so the devices come sooner.
+    const shown = this._kindsOpen || Boolean(this._kind);
+    if (kinds.length > 1) {
+      const toggle = el("button", { className: "more", "aria-expanded": String(shown), onclick: () => {
+        this._kindsOpen = !shown;
+        if (shown) this._kind = null;
+        this._render();
+      } }, el("ha-icon", { icon: "mdi:filter-variant", "aria-hidden": "true" }), texts.by_kind,
+      el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" }));
+      toggle.dataset.status = "kinds";
+      this._filters.append(toggle);
+    }
+    if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
+    this._kinds.hidden = kinds.length < 2 || !shown;
+    this._kinds.classList.toggle("opening", Boolean(this._kindsOpen) && !this._kindsShown);
+    this._kindsShown = shown;
     this._kinds.replaceChildren(...kinds.map(([kind, count]) => {
       const node = el("button", { onclick: () => { this._kind = this._kind === kind ? null : kind; this._render(); } },
         el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" }), `${count} ${texts.kinds[kind]}`);
@@ -870,6 +908,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (actions) body.append(actions);
     // A device that was not taken over yet cannot have a note.
     if (device.actuator || device.note) body.append(this._note(gateway, device));
+    body.append(el("h4", {}, texts.more));
     if (["light", "switch", "cover"].includes(device.kind)) body.append(this._usage(gateway, device));
     body.append(this._details(gateway, device));
     // The gateway keeps nothing on a device it does not list.

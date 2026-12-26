@@ -22,7 +22,7 @@ const TEXTS = {
     runs: { wall: "Wall switches linked directly to a device", own: "Buttons on the device itself",
       app: "OPUS app and HomeKit, if they are connected to the gateway",
       home: "Automations, dashboards and voice control of Home Assistant" },
-    loading: "Loading …", refresh: "Refresh", again: "Try again", back: "Who controls what",
+    loading: "Loading …", refresh: "Refresh", again: "Try again", back: "Who controls what", leave: "Back",
     failed: "This could not be loaded.",
     no_gateway: "No gateway is set up.",
     offline: "{name} is not connected yet, so its devices are missing here.",
@@ -69,7 +69,7 @@ const TEXTS = {
     runs: { wall: "Wandtaster, die direkt verknüpft sind", own: "Tasten direkt am Gerät",
       app: "OPUS-App und HomeKit, wenn sie mit dem Gateway verbunden sind",
       home: "Automationen, Dashboards und Sprachsteuerung von Home Assistant" },
-    loading: "Wird geladen …", refresh: "Aktualisieren", again: "Noch einmal versuchen", back: "Wer schaltet was",
+    loading: "Wird geladen …", refresh: "Aktualisieren", again: "Noch einmal versuchen", back: "Wer schaltet was", leave: "Zurück",
     failed: "Das ließ sich nicht laden.",
     no_gateway: "Es ist kein Gateway eingerichtet.",
     offline: "{name} ist noch nicht verbunden, darum fehlen seine Geräte hier.",
@@ -162,7 +162,14 @@ const STYLE = `
     background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
   .chip ha-icon, .state ha-icon { color: var(--tone); }
   .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 26px;
-    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+    border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  /* The chosen answer is marked by a field that moves over to it. */
+  .modes { position: relative; }
+  .modes.slide button { position: relative; z-index: 1; background: none; transition: color .22s; }
+  .modes.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
+    transform: translateX(var(--field-left, 0)); border-radius: 22px; background: var(--primary-color); }
+  .modes.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
+  @media (prefers-reduced-motion: reduce) { .modes.slide.moving::before, .modes.slide button { transition: none; } }
   .modes button { min-height: 44px; padding: 6px 12px; border: 0; border-radius: 22px; background: transparent; line-height: 1.25; }
   .modes button[aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; }
   .runs { display: grid; gap: 14px 24px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
@@ -313,17 +320,39 @@ class OpusWithoutHa extends HTMLElement {
     }
     this._main.replaceChildren(...parts);
     if (focused) this._main.querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
+    this._slideModes();
+  }
+
+  /** The field starts where it was in the buttons before and moves to the chosen one. */
+  _slideModes() {
+    const box = this._main.querySelector(".modes");
+    const open = box?.querySelector("[aria-pressed=true]");
+    if (!open || !open.offsetWidth) return;
+    const at = [open.offsetLeft, open.offsetWidth];
+    const [left, width] = this._modeAt || at;
+    this._modeAt = at;
+    box.style.setProperty("--field-left", `${left}px`);
+    box.style.setProperty("--field-width", `${width}px`);
+    box.classList.add("slide");
+    if (left === at[0] && width === at[1]) return;
+    requestAnimationFrame(() => {
+      box.classList.add("moving");
+      box.style.setProperty("--field-left", `${at[0]}px`);
+      box.style.setProperty("--field-width", `${at[1]}px`);
+    });
   }
 
   _intro() {
-    const links = this._pages?.tabs.some((tab) => tab.path === "links") && `${this._pages.url}/links`;
+    const plan = this._pages?.tabs.some((tab) => tab.path === "links") && `${this._pages.url}/links`;
+    // Back to where the page was opened, which is not always the plan.
+    const links = this._pages?.from || plan;
     return el("div", { className: "intro" },
       links && el("a", { className: "back", href: links, onclick: (event) => {
         if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
         window.history.pushState(null, "", links);
         window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-      } }, icon("mdi:chevron-left"), this._texts.back),
+      } }, icon("mdi:chevron-left"), links === plan ? this._texts.back : this._texts.leave),
       el("h1", {}, this._texts.title));
   }
 
