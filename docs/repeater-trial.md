@@ -45,6 +45,11 @@ single days say little.
 - The gateway does not say which repeater passed a telegram on. So only one
   repeater is tested at a time, and the trial ends early when another one is
   switched, or when somebody else switches the tested one. Then that mode stays.
+- The mode of the tested repeater is read once an hour, so a change from outside
+  Home Assistant is noticed too. If the gateway does not list the device for a while,
+  the trial waits for it.
+- A gateway that accepts only the plain event stream leaves out answers that repeat
+  what is known. There a trial cannot be started.
 - A restart of Home Assistant only leaves a gap. What was set before is saved
   before the first change.
 - If the device does not confirm that it was set back, Home Assistant tries again

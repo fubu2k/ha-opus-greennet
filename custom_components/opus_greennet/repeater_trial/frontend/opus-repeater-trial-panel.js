@@ -45,6 +45,7 @@ const TEXTS = {
     running_title: "The trial is running",
     today: { on: "The repeater of {name} is on today.", off: "The repeater of {name} is off today." },
     not_set: "The repeater has not confirmed the change yet. Home Assistant tries again every 10 minutes. Until then nothing is counted.",
+    missing: "The gateway does not list {name} at the moment. As soon as it does, this goes on by itself. If the device is gone for good, end the trial.",
     waiting: "The repeater is switched in a moment.",
     ends: "Ends: {when}",
     last_asked: "Last asked: {when}",
@@ -56,13 +57,13 @@ const TEXTS = {
     cancel_yes: "Yes, end it", no: "No",
     restoring: ["The repeater is being set back", "It goes back to “{mode}”."],
     restore_failed: "{name} did not confirm the change. Home Assistant tries again every 10 minutes.",
+    missing_back: "The gateway does not list {name} at the moment. As soon as it does, the repeater is set back.",
     restore: "Set back now", forget: "Leave it as it is",
     forget_confirm: "Really leave it? The repeater then stays as the trial has set it last.",
     outcomes: {
       cancelled: "You ended the trial early.",
       changed: "Somebody else changed the repeater of {name}, so the trial ended early. It stays as it was changed.",
       others_changed: "Another repeater was switched, so the trial ended early.",
-      gone: "{name} is no longer on the gateway, so the trial ended early.",
     },
     verdicts: {
       helps: ["The repeater helps", "{name} is worth it as a repeater."],
@@ -80,11 +81,13 @@ const TEXTS = {
     limits: "An answer counts if it arrived within 10 seconds. Through a repeater can also mean one of the others that are switched on: the gateway does not say which one.",
     keep_on: "Switch it on for good", keep_off: "Switch it off for good",
     back_now: "It is set to “{mode}” again, as before the trial.",
+    not_back: "The trial has not set it back to “{mode}”. Choose how it should be:",
     chosen: "Set to “{mode}”.",
     dismiss: "Remove the result and test again",
     errors: {
       busy: "A trial is running already.",
       unavailable: "The gateway or the device cannot be reached at the moment.",
+      stream: "This gateway does not pass on every answer of its devices, so a comparison is not possible.",
       watched: "Choose between 1 and 8 devices that the repeater should help.",
       disk: "Home Assistant cannot write to its disk, so nothing was started.",
       not_now: "That is not possible right now.",
@@ -126,6 +129,7 @@ const TEXTS = {
     running_title: "Der Test läuft",
     today: { on: "Der Repeater von {name} ist heute an.", off: "Der Repeater von {name} ist heute aus." },
     not_set: "Der Repeater hat die Umstellung noch nicht bestätigt. Home Assistant versucht es alle 10 Minuten wieder. Bis dahin wird nichts gezählt.",
+    missing: "Das Gateway führt {name} gerade nicht in seiner Liste. Sobald es wieder da ist, geht es von selbst weiter. Ist das Gerät endgültig weg, beende den Test.",
     waiting: "Der Repeater wird gleich umgestellt.",
     ends: "Ende: {when}",
     last_asked: "Zuletzt gefragt: {when}",
@@ -137,13 +141,13 @@ const TEXTS = {
     cancel_yes: "Ja, beenden", no: "Nein",
     restoring: ["Der Repeater wird zurückgestellt", "Er kommt wieder auf „{mode}“."],
     restore_failed: "{name} hat die Umstellung nicht bestätigt. Home Assistant versucht es alle 10 Minuten wieder.",
+    missing_back: "Das Gateway führt {name} gerade nicht in seiner Liste. Sobald es wieder da ist, wird der Repeater zurückgestellt.",
     restore: "Jetzt zurückstellen", forget: "So lassen",
     forget_confirm: "Wirklich so lassen? Der Repeater bleibt dann, wie der Test ihn zuletzt gestellt hat.",
     outcomes: {
       cancelled: "Du hast den Test vorzeitig beendet.",
       changed: "Jemand anderes hat den Repeater von {name} umgestellt, deshalb endete der Test vorzeitig. Er bleibt so, wie er umgestellt wurde.",
       others_changed: "Ein anderer Repeater wurde umgestellt, deshalb endete der Test vorzeitig.",
-      gone: "{name} ist nicht mehr am Gateway, deshalb endete der Test vorzeitig.",
     },
     verdicts: {
       helps: ["Der Repeater hilft", "{name} lohnt sich als Repeater."],
@@ -161,11 +165,13 @@ const TEXTS = {
     limits: "Eine Antwort zählt, wenn sie innerhalb von 10 Sekunden ankam. Über Repeater kann auch einer der anderen eingeschalteten gewesen sein: Welcher es war, sagt das Gateway nicht.",
     keep_on: "Dauerhaft einschalten", keep_off: "Dauerhaft ausschalten",
     back_now: "Er steht wieder auf „{mode}“, wie vor dem Test.",
+    not_back: "Der Test hat ihn nicht auf „{mode}“ zurückgestellt. Wähle, wie er stehen soll:",
     chosen: "Auf „{mode}“ gestellt.",
     dismiss: "Ergebnis entfernen und neu testen",
     errors: {
       busy: "Es läuft schon ein Test.",
       unavailable: "Das Gateway oder das Gerät ist gerade nicht erreichbar.",
+      stream: "Dieses Gateway gibt nicht jede Antwort seiner Geräte weiter. Damit ist kein Vergleich möglich.",
       watched: "Wähle zwischen 1 und 8 Geräte, denen der Repeater helfen soll.",
       disk: "Home Assistant kann nicht auf seinen Speicher schreiben, deshalb wurde nichts gestartet.",
       not_now: "Das geht gerade nicht.",
@@ -561,7 +567,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       const [title, text] = texts.restoring;
       return [el("section", { className: "card stack" },
         el("h2", { role: "status" }, title), el("p", {}, this._fill(text, { mode: this._mode(trial.original) })),
-        trial.problem && note("warn", el("p", {}, this._fill(texts.restore_failed, { name }))),
+        (trial.missing || trial.problem) && note("warn", el("p", {},
+          this._fill(trial.missing ? texts.missing_back : texts.restore_failed, { name }))),
         // Also without a problem: a gateway that is away for good would block every new trial.
         this._question("forget", texts.forget_confirm, texts.forget,
           [this._button(texts.restore, () => this._send("step", { step: "restore" }), "primary", "restore")]))];
@@ -570,7 +577,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
     return [el("section", { className: "card stack" },
       el("div", { className: "tight" }, el("h2", {}, texts.running_title),
         el("p", { className: "muted" }, this._fill(texts.running, { day: Math.min(day + 1, plan.length), days: plan.length }))),
-      trial.set ? el("p", { role: "status" }, this._fill(texts.today[today.on ? "on" : "off"], { name }))
+      trial.missing ? note("warn", el("p", { role: "status" }, this._fill(texts.missing, { name })))
+        : trial.set ? el("p", { role: "status" }, this._fill(texts.today[today.on ? "on" : "off"], { name }))
         : trial.problem ? note("warn", el("p", { role: "status" }, texts.not_set)) : el("p", { role: "status" }, texts.waiting),
       this._calendar(trial),
       el("p", { className: "muted" }, [this._fill(texts.ends, { when: this._when(plan.at(-1).to) }),
@@ -611,8 +619,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
     const [title, text] = texts.verdicts[verdict];
     const why = texts.outcomes[outcome];
     const mode = trial.chosen || trial.original;
-    // Changed by somebody else or gone: what it is set to is not known here.
-    const known = trial.chosen || !["changed", "gone"].includes(outcome);
+    // Changed by somebody else or left as it was: what it is set to is not known here.
+    const known = trial.chosen || trial.restored;
     const choose = (on, primary) => this._button(on ? texts.keep_on : texts.keep_off,
       () => this._send("step", { step: on ? "keep_on" : "keep_off" }), primary ? "primary" : "", on ? "keep-on" : "keep-off");
     const better = ["helps", "mixed"].includes(verdict);
@@ -621,8 +629,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       el("div", { className: `note verdict ${tone}` }, icon(sign),
         el("div", {}, el("strong", { role: "status" }, title), el("p", {}, this._fill(text, { name })))),
       el("section", { className: "card stack" }, el("h2", {}, name),
-        known && el("p", {}, this._fill(trial.chosen ? texts.chosen : texts.back_now, { mode: this._mode(mode) })),
-        outcome !== "gone" && el("div", { className: "row" },
+        el("p", {}, this._fill(trial.chosen ? texts.chosen : known ? texts.back_now : texts.not_back, { mode: this._mode(mode) })),
+        el("div", { className: "row" },
           ...[better, !better].filter((on) => !known || (mode !== "off") !== on).map((on) => choose(on, on === better)))),
       el("section", { className: "card stack" }, el("h2", {}, texts.compare),
         ...trial.devices.map((device) => this._device_result(device)),
