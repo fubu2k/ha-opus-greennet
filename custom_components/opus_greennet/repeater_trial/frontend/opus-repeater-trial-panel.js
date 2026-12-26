@@ -47,6 +47,11 @@ const TEXTS = {
     not_set: "The repeater has not confirmed the change yet. Home Assistant tries again every 10 minutes. Until then nothing is counted.",
     missing: "The gateway does not list {name} at the moment. As soon as it does, this goes on by itself. If the device is gone for good, end the trial.",
     waiting: "The repeater is switched in a moment.",
+    waits: {
+      later: "Paused at the moment: the gateway cannot be reached or is busy. It always pauses between 3:00 and 6:00. It goes on by itself.",
+      stream: "The gateway does not pass on every answer at the moment. Until it does, nothing is counted.",
+      write_access: "Write access was switched off, so the repeater cannot be switched. Switch it on under Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.",
+    },
     ends: "Ends: {when}",
     last_asked: "Last asked: {when}",
     no_peek: "A result comes only in the end. Single days say little, because the reception changes by itself.",
@@ -81,7 +86,7 @@ const TEXTS = {
     limits: "An answer counts if it arrived within 10 seconds. Through a repeater can also mean one of the others that are switched on: the gateway does not say which one.",
     keep_on: "Switch it on for good", keep_off: "Switch it off for good",
     back_now: "It is set to “{mode}” again, as before the trial.",
-    not_back: "The trial has not set it back to “{mode}”. Choose how it should be:",
+    not_back: "How it is set now is not known here. Before the trial it was “{mode}”. Choose how it should be:",
     chosen: "Set to “{mode}”.",
     dismiss: "Remove the result and test again",
     errors: {
@@ -131,6 +136,11 @@ const TEXTS = {
     not_set: "Der Repeater hat die Umstellung noch nicht bestätigt. Home Assistant versucht es alle 10 Minuten wieder. Bis dahin wird nichts gezählt.",
     missing: "Das Gateway führt {name} gerade nicht in seiner Liste. Sobald es wieder da ist, geht es von selbst weiter. Ist das Gerät endgültig weg, beende den Test.",
     waiting: "Der Repeater wird gleich umgestellt.",
+    waits: {
+      later: "Gerade ist Pause: Das Gateway ist nicht erreichbar oder beschäftigt. Zwischen 3 und 6 Uhr ist immer Pause. Es geht von selbst weiter.",
+      stream: "Das Gateway gibt gerade nicht jede Antwort weiter. Solange wird nichts gezählt.",
+      write_access: "Der Schreibzugriff wurde ausgeschaltet, deshalb lässt sich der Repeater nicht umstellen. Schalte ihn ein unter Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
+    },
     ends: "Ende: {when}",
     last_asked: "Zuletzt gefragt: {when}",
     no_peek: "Ein Ergebnis gibt es erst am Ende. Einzelne Tage sagen wenig, weil der Empfang von selbst schwankt.",
@@ -165,7 +175,7 @@ const TEXTS = {
     limits: "Eine Antwort zählt, wenn sie innerhalb von 10 Sekunden ankam. Über Repeater kann auch einer der anderen eingeschalteten gewesen sein: Welcher es war, sagt das Gateway nicht.",
     keep_on: "Dauerhaft einschalten", keep_off: "Dauerhaft ausschalten",
     back_now: "Er steht wieder auf „{mode}“, wie vor dem Test.",
-    not_back: "Der Test hat ihn nicht auf „{mode}“ zurückgestellt. Wähle, wie er stehen soll:",
+    not_back: "Wie er jetzt steht, ist hier nicht bekannt. Vor dem Test stand er auf „{mode}“. Wähle, wie er stehen soll:",
     chosen: "Auf „{mode}“ gestellt.",
     dismiss: "Ergebnis entfernen und neu testen",
     errors: {
@@ -567,8 +577,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       const [title, text] = texts.restoring;
       return [el("section", { className: "card stack" },
         el("h2", { role: "status" }, title), el("p", {}, this._fill(text, { mode: this._mode(trial.original) })),
-        (trial.missing || trial.problem) && note("warn", el("p", {},
-          this._fill(trial.missing ? texts.missing_back : texts.restore_failed, { name }))),
+        (trial.missing || trial.waits || trial.problem) && note("warn", el("p", {},
+          this._fill(trial.missing ? texts.missing_back : texts.waits[trial.waits] || texts.restore_failed, { name }))),
         // Also without a problem: a gateway that is away for good would block every new trial.
         this._question("forget", texts.forget_confirm, texts.forget,
           [this._button(texts.restore, () => this._send("step", { step: "restore" }), "primary", "restore")]))];
@@ -579,7 +589,9 @@ class OpusRepeaterTrialPanel extends HTMLElement {
         el("p", { className: "muted" }, this._fill(texts.running, { day: Math.min(day + 1, plan.length), days: plan.length }))),
       trial.missing ? note("warn", el("p", { role: "status" }, this._fill(texts.missing, { name })))
         : trial.set ? el("p", { role: "status" }, this._fill(texts.today[today.on ? "on" : "off"], { name }))
+        : trial.waits ? null
         : trial.problem ? note("warn", el("p", { role: "status" }, texts.not_set)) : el("p", { role: "status" }, texts.waiting),
+      !trial.missing && trial.waits && note(trial.waits === "later" ? "info" : "warn", el("p", { role: "status" }, texts.waits[trial.waits])),
       this._calendar(trial),
       el("p", { className: "muted" }, [this._fill(texts.ends, { when: this._when(plan.at(-1).to) }),
         trial.asked_at && this._fill(texts.last_asked, { when: this._when(trial.asked_at) })].filter(Boolean).join(" · ")),
@@ -624,6 +636,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
     const choose = (on, primary) => this._button(on ? texts.keep_on : texts.keep_off,
       () => this._send("step", { step: on ? "keep_on" : "keep_off" }), primary ? "primary" : "", on ? "keep-on" : "keep-off");
     const better = ["helps", "mixed"].includes(verdict);
+    // Only a clear result recommends something.
+    const clear = ["helps", "hurts", "no_difference"].includes(verdict);
     return [
       why && note("info", el("p", {}, this._fill(why, { name }))),
       el("div", { className: `note verdict ${tone}` }, icon(sign),
@@ -631,7 +645,7 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       el("section", { className: "card stack" }, el("h2", {}, name),
         el("p", {}, this._fill(trial.chosen ? texts.chosen : known ? texts.back_now : texts.not_back, { mode: this._mode(mode) })),
         el("div", { className: "row" },
-          ...[better, !better].filter((on) => !known || (mode !== "off") !== on).map((on) => choose(on, on === better)))),
+          ...[better, !better].filter((on) => !known || (mode !== "off") !== on).map((on) => choose(on, clear && on === better)))),
       el("section", { className: "card stack" }, el("h2", {}, texts.compare),
         ...trial.devices.map((device) => this._device_result(device)),
         el("p", { className: "muted" }, texts.limits), this._calendar(trial)),

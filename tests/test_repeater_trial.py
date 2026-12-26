@@ -667,6 +667,110 @@ async def test_a_plain_stream_leaves_out_answers(
     await trial.async_tick()
     state: Any = trial.async_state()["trial"]
     assert (state["set"], state["devices"][0]["on"]["asked"]) == (False, 0)
+    assert state["waits"] == "stream"
+
+
+async def test_a_plain_stream_does_not_keep_the_repeater_on(
+    gateway: FakeGateway,
+    clock: Clock,
+    trial: RepeaterTrial,
+    entry: ConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _start(trial, entry)
+    client = entry.runtime_data.coordinator.client
+    monkeypatch.setattr(client, "_stream_framing", "plain")
+    clock.forward(days=8)
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert (state["state"], state["restored"]) == ("done", True)
+    assert _modes(gateway) == ["level_1", "off"]
+
+
+@pytest.mark.parametrize("mode", ["level_1", "level_2"])
+async def test_the_mode_from_before_is_read_from_the_device(
+    gateway: FakeGateway, trial: RepeaterTrial, entry: ConfigEntry, mode: str
+) -> None:
+    """The gateway's list still says off."""
+    gateway.devices[0]["repeaterState"] = mode
+    gateway.status[f"GET {MODE}"] = 500
+    await _start(trial, entry)
+    # Without knowing it nothing is written.
+    assert _modes(gateway) == []
+    gateway.status.clear()
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert (state["original"], state["level"], state["set"]) == (mode, mode, True)
+    await trial.async_cancel()
+    await trial.async_tick()
+    assert gateway.devices[0]["repeaterState"] == mode
+
+
+async def test_a_mode_nobody_knows_is_not_overwritten(
+    gateway: FakeGateway, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    gateway.devices[0]["repeaterState"] = "level_9"
+    await _start(trial, entry)
+    assert _modes(gateway) == []
+    assert trial.active
+
+
+async def test_missing_before_anything_was_written(
+    hass: HomeAssistant, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    await trial.async_start(entry.entry_id, REPEATER, [WEAK], 8)
+    entry.runtime_data.coordinator.devices.pop(REPEATER)
+    await trial.async_cancel()
+    await trial.async_tick()
+    assert not trial.active
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_NOT_RESTORED)
+
+
+async def test_write_access_is_switched_off_meanwhile(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    clock: Clock,
+    trial: RepeaterTrial,
+    entry: ConfigEntry,
+) -> None:
+    await _start(trial, entry)
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_ALLOW_SETTING_WRITES: False}
+    )
+    await hass.async_block_till_done()
+    clock.forward(days=1)
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert (state["set"], state["problem"]) == (False, False)
+    assert state["waits"] == "write_access"
+    await trial.async_cancel()
+    await trial.async_tick()
+    assert trial.active
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_NOT_RESTORED)
+    assert _modes(gateway) == ["level_1"]
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_ALLOW_SETTING_WRITES: True}
+    )
+    await hass.async_block_till_done()
+    await trial.async_tick()
+    assert _modes(gateway) == ["level_1", "off"]
+    assert not trial.active
+
+
+async def test_a_choice_that_is_not_confirmed_leaves_the_mode_unknown(
+    gateway: FakeGateway, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    await _start(trial, entry)
+    await trial.async_cancel()
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert state["restored"]
+    gateway.status[f"GET {MODE}"] = 500
+    with pytest.raises(HomeAssistantError):
+        await trial.async_choose(True)
+    state = trial.async_state()["trial"]
+    assert (state["restored"], state["chosen"]) == (False, None)
 
 
 async def test_nothing_happens_at_a_bad_time(
@@ -680,9 +784,13 @@ async def test_nothing_happens_at_a_bad_time(
     with monkeypatch.context() as patch:
         patch.setattr(trial_module, "BUSY_HOURS", tuple(range(24)))
         await trial.async_tick()
+        state: Any = trial.async_state()["trial"]
+        assert state["waits"] == "later"
     assert _modes(gateway) == []
     await hass.config_entries.async_unload(entry.entry_id)
     await trial.async_tick()
+    state = trial.async_state()["trial"]
+    assert state["waits"] == "later"
     assert _modes(gateway) == []
     assert trial.active
 
