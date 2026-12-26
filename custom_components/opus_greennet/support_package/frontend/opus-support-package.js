@@ -308,6 +308,7 @@ class OpusSupportPackage extends HTMLElement {
     const reading = ++this._latest;
     this._failed = false;
     this._render();
+    let asked = false;
     for (let attempt = 0; ; attempt += 1) {
       let gateways = null;
       let again = false;
@@ -321,8 +322,9 @@ class OpusSupportPackage extends HTMLElement {
       const last = !again || attempt >= RETRIES;
       if (reading !== this._latest) return;
       if (gateways) this._gateways = gateways;
-      // A gateway that does not answer is when the package is needed most.
-      if (last && gateways?.some((gateway) => !gateway.devices)) {
+      // A gateway that does not answer is when the package is needed most. Another one may still be starting.
+      if (gateways?.some((gateway) => !gateway.devices && (last || (!asked && gateway.reason !== "starting")))) {
+        asked = true;
         const known = await this._hass.connection.sendMessagePromise({ type: KNOWN }).catch(() => null);
         if (reading !== this._latest) return;
         this._known = new Map((known?.gateways ?? []).map((gateway) => [gateway.entry_id, gateway.devices]));

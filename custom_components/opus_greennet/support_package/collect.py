@@ -94,9 +94,14 @@ LINK_PARAMETERS: Final = frozenset(
     }
 )
 CONTROL_RE: Final = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
-ADDRESS_RE: Final = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+ADDRESS_RE: Final = re.compile(
+    r"\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\w:])(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}",
+    re.IGNORECASE,
+)
 # What is left of an address at the end of a text that was cut.
-ADDRESS_START_RE: Final = re.compile(r"\b(?:\d{1,3}\.){1,3}\d{0,3}$")
+ADDRESS_START_RE: Final = re.compile(
+    r"\b(?:(?:\d{1,3}\.){1,3}\d{0,3}|[0-9a-f]{1,4}:[0-9a-f]{0,4})$", re.IGNORECASE
+)
 
 
 def short(value: object, longest: int = LONGEST_VALUE) -> str:
