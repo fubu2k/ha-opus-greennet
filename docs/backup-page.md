@@ -674,14 +674,15 @@ the gateway.
    1.21.30 often only reports the actuator that reacts; the page then offers the
    switches linked to that actuator. The address of a switch nothing is linked to yet is
    typed in from its label. The address of a gateway is refused.
-2. Choose the rocker and the function: use it as usual, *all on*, *all off* or, for
-   blinds, *all blinds up* and *all blinds down* (the gateway calls these central on, off, up
-   and down). A motion detector has no rocker; it can switch the devices on at motion and
+2. Choose the rocker, then tap what it should do: switch on and off, move blinds up and
+   down, *all off*, *all on* or, for blinds, *all up* and *all down* (the gateway calls the
+   last four central off, on, up and down). Below each function is what the rocker controls
+   with it now. A motion detector has no rocker; it can switch the devices on at motion and
    decide whether it is dark enough for that.
 3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
    link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
    for example a siren.
-4. **Check** reads the links of each device and what it accepts by radio, and shows what
+4. **Next** reads the links of each device and what it accepts by radio, and shows what
    would change. **Write** saves the present state, writes, and reads back. **Undo** works
    as described below. The rules for writing are those of a restore.
 

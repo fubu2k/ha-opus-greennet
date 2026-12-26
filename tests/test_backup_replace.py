@@ -216,7 +216,7 @@ async def test_replacing_and_taking_it_back(setup: Setup) -> None:
     ]
     assert (other["id"], other["changes"]) == (
         OTHER,
-        [f"Button/sensor Rollo Süd, {OLD} (F6-02-01, rocker B): now Neu, {NEW}"],
+        [f"Rollo Süd, {OLD} (F6-02-01, rocker B): now Neu, {NEW}"],
     )
     assert "cover.bad" in result["home"]["kept"]
     assert own in result["home"]["dropped"] and not result["home"]["blocked"]
