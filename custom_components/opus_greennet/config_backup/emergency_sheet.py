@@ -61,7 +61,8 @@ def masked_texts(value: Any, mask: Callable[[str], str]) -> Any:
         return {key: masked_texts(item, mask) for key, item in value.items()}
     if isinstance(value, list):
         return [masked_texts(item, mask) for item in value]
-    return mask(value)
+    # The numbers of a drawing are no text.
+    return mask(value) if isinstance(value, str) else value
 
 
 def file_name(created: object, gateway: str, kind: str, secrets: list[str]) -> str:
@@ -348,18 +349,87 @@ def by_hand(outputs: Collection[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+# The place of the gateway on a floor plan, as the plans name it.
+PLAN_GATEWAY = "gateway"
+# A drawing is this wide; its height follows from the sheet of the plan.
+PLAN_WIDTH = 1000
+
+
+def floor_plans(
+    floors: Collection[Mapping[str, Any]], names: Mapping[str, tuple[str, str]]
+) -> list[dict[str, Any]]:
+    """Return the drawn floors for the sheet: rooms, numbered devices and their list.
+
+    ``names`` gives name and type by upper-case device ID. Only the drawing is
+    printed, never the picture that was uploaded. A floor without rooms and
+    without devices is left out.
+    """
+    plans = []
+    for floor in floors:
+        height = PLAN_WIDTH / floor["ratio"]
+        rooms = [
+            {
+                "name": room["name"],
+                "box": [
+                    round(share * (PLAN_WIDTH, height)[index % 2], 1)
+                    for index, share in enumerate(room["box"])
+                ],
+            }
+            for room in floor["rooms"]
+        ]
+        placed = sorted(
+            (
+                (at[1] * height, at[0] * PLAN_WIDTH, key)
+                for key, at in floor["places"].items()
+                if key == PLAN_GATEWAY or key in names
+            ),
+        )
+        marks, legend = [], []
+        for number, (y, x, key) in enumerate(placed, start=1):
+            name, kind = (tr("Gateway"), "") if key == PLAN_GATEWAY else names[key]
+            marks.append({"number": str(number), "at": [round(x, 1), round(y, 1)]})
+            legend.append([str(number), name, kind])
+        if not rooms and not marks:
+            continue
+        # Only the part that is drawn, so that it fills the page.
+        xs = [x for room in rooms for x in room["box"][::2]]
+        ys = [y for room in rooms for y in room["box"][1::2]]
+        xs += [mark["at"][0] for mark in marks]
+        ys += [mark["at"][1] for mark in marks]
+        # Room for a device that sits on the edge.
+        edge = 30
+        left, top = min(xs) - edge, min(ys) - edge
+        plans.append(
+            {
+                "title": " · ".join(filter(None, (floor.get("unit"), floor["name"]))),
+                "view": [
+                    round(left, 1),
+                    round(top, 1),
+                    round(max(xs) + edge - left, 1),
+                    round(max(ys) + edge - top, 1),
+                ],
+                "rooms": rooms,
+                "marks": marks,
+                "legend": legend,
+            }
+        )
+    return plans
+
+
 def emergency_sheet(
     backup: Mapping[str, Any],
     places: Places,
     gateways: Collection[str],
     own_notes: Mapping[str, str] | None = None,
     outputs: Collection[Mapping[str, Any]] = (),
+    floors: Collection[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Return the texts of the sheet, in the language of the request.
 
     ``gateways`` are the IDs of the gateways that are set up here, in upper case.
     ``own_notes`` are the notes in Home Assistant, by upper-case device ID, and
     ``outputs`` what the page about a failure lists for this gateway today.
+    ``floors`` are the floor plans of this gateway as they are today.
     """
     found = saved_devices(backup)
     labels = device_labels(found, places)
@@ -367,9 +437,11 @@ def emergency_sheet(
     notes = stored_notes(backup)
     rooms: dict[str, list[dict[str, Any]]] = {}
     others = []
+    names: dict[str, tuple[str, str]] = {}
     for key, device in found.items():
         here = places.get(key, (None, None))[0]
         name, room = name_and_room(device, places)
+        names[key.upper()] = (name, type_text(device.eep))
         entry: dict[str, Any] = {
             "name": name,
             "type": type_text(device.eep),
@@ -437,6 +509,13 @@ def emergency_sheet(
             tr("The password of the backup is kept here (do not write it down here):"),
         ],
         "by_hand": by_hand(outputs),
+        "plans_title": tr("Where the devices are"),
+        "plans_text": tr(
+            "The numbers are explained below each plan. A device that is on no "
+            "plan is only in the lists."
+        ),
+        "plans_columns": [tr("No."), tr("Name"), tr("Type")],
+        "plans": floor_plans(floors, names),
         "rooms_title": tr("Actuators by room"),
         "rooms": [
             {"name": room or tr("Without room"), "devices": rooms[room]}
