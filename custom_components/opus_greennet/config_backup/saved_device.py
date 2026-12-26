@@ -352,6 +352,27 @@ def describe_link(
     return f"{name} ({', '.join(parts)})" if parts else name
 
 
+def plain_link(
+    link: Link, labels: Mapping[str, str] | None = None, *, blind: bool = False
+) -> str:
+    """Say in plain words which button does what, without profile and address."""
+    sender = str(link["deviceId"])
+    parameters = link_parameters(link)
+    parts = [
+        (labels or {}).get(sender.upper()) or tr("Button/sensor") + f" {sender}",
+        *(
+            _link_setting(key, value)
+            for key, value in parameters.items()
+            if not is_unused(value)
+        ),
+    ]
+    if "rocker" in parameters and not any(
+        value_text(value).casefold() == "true" for value in parameters.values()
+    ):
+        parts.append(tr("up and down") if blind else tr("on and off"))
+    return ", ".join(parts)
+
+
 def saved_values(
     device: SavedDevice, labels: Mapping[str, str] | None = None
 ) -> dict[str, list[str]]:

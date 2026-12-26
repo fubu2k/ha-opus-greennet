@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import aiohttp
@@ -230,3 +231,23 @@ def test_the_start_page_keeps_few_tasks_in_sight() -> None:
     later = {"link", "without", "repeater", "plan"}
     assert set(used) - later <= known
     assert len(re.findall(r"\[texts\.group_\w+, shown\(", groups)) == 3
+
+
+@pytest.mark.parametrize(
+    ("language", "fold", "tasks"),
+    [
+        ("en", "More tasks", ("Calibrate a blind", "Test a repeater")),
+        ("de", "Weitere Aufgaben", ("Jalousie einmessen", "Repeater testen")),
+    ],
+)
+def test_a_repair_names_the_fold_its_task_is_in(
+    language: str, fold: str, tasks: tuple[str, ...]
+) -> None:
+    """Whoever follows a repair to a folded task has to find it."""
+    path = PANEL_FILE.parents[2] / "translations" / f"{language}.json"
+    issues = json.loads(path.read_text(encoding="utf-8"))["issues"]
+    texts = [str(issue) for issue in issues.values()]
+    for task in tasks:
+        naming = [text for text in texts if f"**{task}**" in text]
+        assert naming
+        assert all(f"**{fold}**" in text for text in naming)

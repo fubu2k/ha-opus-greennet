@@ -74,15 +74,21 @@ async def async_support_package(
         else None
     )
     integration = await async_get_integration(hass, DOMAIN)
+    secrets = _secrets(hass, coordinator)
+    mask = _mask(entry, coordinator, secrets)
+
+    def written(text: str, longest: int) -> str:
+        return _written(text.strip(), longest, mask, secrets)
+
     data: dict[str, Any] = {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
         "created": created,
-        "problem": problem.strip()[:LONGEST_PROBLEM],
-        "since": short(since, LONGEST_CONTACT),
+        "problem": written(problem, LONGEST_PROBLEM),
+        "since": short(written(since, LONGEST_CONTACT), LONGEST_CONTACT),
         "by_hand": by_hand if by_hand in BY_HAND else "",
-        "tried": tried.strip()[:LONGEST_PROBLEM],
-        "contact": short(contact, LONGEST_CONTACT),
+        "tried": written(tried, LONGEST_PROBLEM),
+        "contact": short(written(contact, LONGEST_CONTACT), LONGEST_CONTACT),
         "home_assistant": ha_version,
         "integration": str(integration.version),
         "gateway": gateway_data(entry, coordinator, check),
@@ -101,8 +107,6 @@ async def async_support_package(
             break
         one, ask = await async_affected(hass, entry, coordinator, rows[key], ask=ask)
         data["affected"].append(one)
-    secrets = _secrets(hass, coordinator)
-    mask = _mask(entry, coordinator, secrets)
     # Before the name is made: it has no dots in which an address could be found.
     title = _mask(entry, coordinator, [])(entry.title)
     report = {
@@ -119,6 +123,30 @@ async def async_support_package(
     }
     masked: dict[str, Any] = masked_texts(report, mask)
     return masked
+
+
+def _written(
+    text: str, longest: int, mask: Callable[[Any], Any], secrets: list[str]
+) -> str:
+    """Return what the user wrote, cut without leaving a part of an ID.
+
+    The page cuts a text that is pasted as well, so an ID can end in the middle.
+    """
+    masked: str = mask(text)
+    cut = masked[:longest]
+    if len(text) < longest:
+        return cut
+    folded = cut.casefold()
+    left = max(
+        (
+            length
+            for secret in secrets
+            for length in range(1, len(secret))
+            if folded.endswith(secret[:length].casefold())
+        ),
+        default=0,
+    )
+    return cut[: len(cut) - left]
 
 
 def _secrets(

@@ -208,9 +208,6 @@ const KINDS = {
   unknown: ["Unknown device", "mdi:help-circle-outline"],
 };
 
-// The view of the page that changes links.
-const LINK_URL = "/opus-backup/backup/link";
-
 const ROLES = {
   centralOn: "All on",
   centralOff: "All off",
@@ -295,7 +292,7 @@ const STYLE = `
   .finder { display: grid; gap: 12px; justify-items: start; font-size: 14px; line-height: 1.45; }
   .finder.open { justify-items: stretch; padding: 16px 18px; border-radius: 20px; border: 1px solid var(--strong);
     background: var(--card-background-color); }
-  .finder .btn { display: inline-flex; align-items: center; gap: 8px; --mdc-icon-size: 20px; }
+  .finder .btn { display: inline-flex; color: inherit; text-decoration: none; box-sizing: border-box; align-items: center; gap: 8px; --mdc-icon-size: 20px; }
   .finder .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
   .finder .top > div:first-child { flex: 1 1 240px; }
   .finder h2 { font-size: 17px; font-weight: 600; }
@@ -859,17 +856,22 @@ class OpusLinkPlan extends HTMLElement {
         this._withoutLink()));
   }
 
-  /** Leads to the page that tells what still works; the frame hands over `pages`. */
+  /** Leads to the page that tells what still works. */
   _withoutLink() {
+    return this._pageLink("without-ha", "", "chip", "mdi:home-off-outline", t("What works without Home Assistant?"));
+  }
+
+  /** A link to another part of the page, if it is there; the frame hands over `pages`. */
+  _pageLink(path, rest, className, name, text) {
     const { url, tabs = [] } = this.pages || {};
-    if (!tabs.some((tab) => tab.path === "without-ha")) return null;
-    const href = `${url}/without-ha`;
-    return el("a", { className: "chip", href, onclick: (event) => {
+    if (!tabs.some((tab) => tab.path === path)) return null;
+    const href = `${url}/${path}${rest}`;
+    return el("a", { className, href, onclick: (event) => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
       window.history.pushState(null, "", href);
       window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-    } }, icon("mdi:home-off-outline"), t("What works without Home Assistant?"));
+    } }, icon(name), text);
   }
 
   /** Filters and notes about links have no meaning for the reception. */
@@ -1097,10 +1099,7 @@ class OpusLinkPlan extends HTMLElement {
     if (!hunt) {
       this._spoken.textContent = "";
       this._huntBox.replaceChildren(el("div", { className: "top" }, start(t("Find a wall switch")),
-        button(t("Link wall switches"), "mdi:link-variant-plus", () => {
-          window.history.pushState(null, "", LINK_URL);
-          window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-        })));
+        this._pageLink("backup", "/link", "btn", "mdi:link-variant-plus", t("Link wall switches"))));
       if (focused) this._finder.querySelector("button").focus();
       return;
     }

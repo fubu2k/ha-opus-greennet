@@ -1415,7 +1415,7 @@
     },
     "repeater_trial_not_restored": {
       "title": "Der Repeater von {name} ist noch nicht zurückgestellt",
-      "description": "Der Repeater von {name} wurde für einen Test ein- und ausgeschaltet. Das Zurückstellen auf *{mode}* hat noch nicht geklappt. Home Assistant versucht es alle 10 Minuten wieder.\n\nHilft das nicht, prüfe, ob das Gerät Strom hat und der Schreibzugriff auf Geräteeinstellungen eingeschaltet ist. Du kannst auch in der Seitenleiste **Opus GreenNet Bridge** öffnen, auf dem Start **Repeater testen** wählen und **Jetzt zurückstellen** drücken."
+      "description": "Der Repeater von {name} wurde für einen Test ein- und ausgeschaltet. Das Zurückstellen auf *{mode}* hat noch nicht geklappt. Home Assistant versucht es alle 10 Minuten wieder.\n\nHilft das nicht, prüfe, ob das Gerät Strom hat und der Schreibzugriff auf Geräteeinstellungen eingeschaltet ist. Du kannst auch in der Seitenleiste **Opus GreenNet Bridge** öffnen, dort auf der Startseite **Weitere Aufgaben** aufklappen, **Repeater testen** wählen und **Jetzt zurückstellen** drücken."
     },
     "write_access_off": {
       "title": "Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert",

@@ -1415,7 +1415,7 @@
     },
     "repeater_trial_not_restored": {
       "title": "The repeater of {name} is not set back yet",
-      "description": "The repeater of {name} was switched on and off for a trial. Setting it back to *{mode}* has not worked yet. Home Assistant tries again every 10 minutes.\n\nIf that does not help, check whether the device has power and whether write access to device settings is on. You can also open **Opus GreenNet Bridge** in the sidebar, choose **Test a repeater** on its start and press **Set back now**."
+      "description": "The repeater of {name} was switched on and off for a trial. Setting it back to *{mode}* has not worked yet. Home Assistant tries again every 10 minutes.\n\nIf that does not help, check whether the device has power and whether write access to device settings is on. You can also open **Opus GreenNet Bridge** in the sidebar, open **More tasks** on its start, choose **Test a repeater** and press **Set back now**."
     },
     "write_access_off": {
       "title": "Write access to device settings is not enabled",

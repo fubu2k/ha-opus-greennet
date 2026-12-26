@@ -51,6 +51,7 @@ from .saved_device import (
     parameter_name,
     parameter_units,
     parameter_values,
+    plain_link,
     setting_text,
     value_text,
 )
@@ -70,6 +71,8 @@ LINK_PARAMETER_FIELDS = frozenset({"key", "value"})
 LINK_PARAMETER_NOTES = frozenset({"description", "meaning", "unit"})
 # Profiles of wall switches: only their links have a rocker.
 ROCKER_EEPS = ("F6-02-", "F6-03-")
+# A text that begins with an address: nothing says yet what it belongs to.
+UNNAMED_RE = re.compile(r"([0-9A-F]{8}|…[0-9A-F]{4})\b", re.IGNORECASE)
 # Only one link of an actuator can have this function.
 ONLY_ONCE = "illuminationThreshold"
 
@@ -901,11 +904,33 @@ async def _plan_links(
             # A side the device did not name is only sent if a link is added. An
             # empty one is left out: the gateway keeps a list it does not get.
             tables[side] = links
-        plan.changes.update({f"{side} {k}": f"{title} {v}" for k, v in changes.items()})
-        plan.manual.update({f"{side} {k}": f"{title} {v}" for k, v in manual.items()})
+        if saved.edit is not None and side == "inbound":
+            texts = _edit_texts(remove[side], add[side], plan.labels, saved.eep)
+            changes = {key: texts.get(key, text) for key, text in changes.items()}
+        for found, lines in ((plan.changes, changes), (plan.manual, manual)):
+            for key, text in lines.items():
+                # "Button/sensor Switch hall" would say the same twice.
+                bare = side == "inbound" and not UNNAMED_RE.match(text)
+                found[f"{side} {key}"] = text if bare else f"{title} {text}"
         changed = changed or bool(changes)
     if changed:
         plan.tables = tables
+
+
+def _edit_texts(
+    gone: Iterable[Link], new: Iterable[Link], labels: Labels | None, eep: str | None
+) -> dict[str, str]:
+    """Return what was chosen on the page in plain words, by the key of the change."""
+    blind = (eep or "").upper().startswith("D2-05-")
+    return {
+        f"remove {link_key(link)}": tr(
+            "Removed: {link}", link=plain_link(link, labels, blind=blind)
+        )
+        for link in gone
+    } | {
+        link_key(link): tr("New: {link}", link=plain_link(link, labels, blind=blind))
+        for link in new
+    }
 
 
 def _drop_links(plan: DevicePlan) -> None:
