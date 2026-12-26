@@ -21,6 +21,7 @@ from .device_setup import DeviceSetup
 from .errors import JobError
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
+from .link_edit import ROCKERS, ROLES, Output
 from .manager import BackupManager
 from .project_file import async_compare_project
 from .replace import async_candidates, async_replace_check
@@ -232,6 +233,24 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
 
     async def copy_forget(_: Any, msg: dict[str, Any]) -> Any:
         await manager.async_copy_forget(msg["entry_id"], msg["devices"])
+
+    async def link_choice(_: Any, msg: dict[str, Any]) -> Any:
+        return manager.async_link_choice(msg["entry_id"])
+
+    async def link_check(_: Any, msg: dict[str, Any]) -> Any:
+        add, remove = (
+            [Output(chosen["device"], chosen["channel"]) for chosen in msg[side]]
+            for side in ("add", "remove")
+        )
+        return manager.async_link_check(
+            msg["entry_id"],
+            sender=msg.get("sender"),
+            address=msg.get("address"),
+            rocker=msg["rocker"],
+            roles=msg["roles"],
+            add=add,
+            remove=remove,
+        )
 
     async def template_save(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_template_save(
@@ -453,6 +472,30 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     chosen = {**gateway, vol.Required("devices"): [str]}
     command("copy_check_open", chosen, copy_check_open)
     command("copy_forget", chosen, copy_forget)
+    command("link_choice", gateway, link_choice)
+    outputs = [
+        {
+            vol.Required("device"): str,
+            # Counted from 0, None for a device with one output.
+            vol.Required("channel"): vol.Any(
+                None, vol.All(int, vol.Range(min=0, max=31))
+            ),
+        }
+    ]
+    command(
+        "link_check",
+        {
+            **gateway,
+            # One of the two: a device of the page, or an address from a label.
+            vol.Exclusive("sender", "from"): str,
+            vol.Exclusive("address", "from"): vol.All(str, vol.Length(max=40)),
+            vol.Required("rocker"): vol.Any(None, vol.In(ROCKERS)),
+            vol.Required("roles"): vol.All([vol.In(ROLES)], vol.Unique()),
+            vol.Required("add"): outputs,
+            vol.Required("remove"): outputs,
+        },
+        link_check,
+    )
     template = {vol.Required("template_id"): str}
     command(
         "template_save",

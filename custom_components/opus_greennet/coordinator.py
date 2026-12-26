@@ -4279,7 +4279,7 @@ class OpusGreenNetCoordinator:
         Each list in ``tables`` has to be complete and unmasked: the gateway
         replaces the lists it gets and keeps one that is left out. An empty list
         is refused: some actuators may answer wrongly after it. Only used by the
-        gateway restore of the backup page.
+        backup page, for a restore and for links chosen there.
         """
         self._require_write_access(device_id)
         if not all(tables.values()):
@@ -4313,11 +4313,32 @@ class OpusGreenNetCoordinator:
             priority=PRIORITY_QUERY,
             kind="link_tables_read",
         )
+        # Read from the device itself, so newer than the list of the gateway. An
+        # answer without the inbound links says nothing about them.
+        device = self.get_device(device_id)
+        block = as_object(document.get("linkTables")) or {}
+        if device is not None and isinstance(block.get("inbound"), list):
+            device.link_tables = protocol.link_tables(document)
+            self._dispatch_state(device)
         if not mask:
             return document
         masked = protocol.mask_gateway_id(document, self.eag_id)
         # mask_gateway_id keeps the type of a JSON object.
         return masked if isinstance(masked, dict) else document
+
+    async def async_get_link_rules(self, device_id: str) -> JsonObject:
+        """Read which links a device accepts (``GET .../linkTablesMetadata``).
+
+        Documented from firmware 2.1.002 on; 1.21.30 answered it as well for a
+        switch, a dimmer and a blind. Older firmware refuses the request.
+        """
+        path = OpusGatewayClient.device_path(device_id, "linkTablesMetadata")
+        return await self._async_radio_request(
+            device_id,
+            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
+            priority=PRIORITY_QUERY,
+            kind="link_rules_read",
+        )
 
     async def async_get_device_link_table_capacity(self, device_id: str) -> JsonObject:
         """Read how many entries the link tables of a device hold (read only).

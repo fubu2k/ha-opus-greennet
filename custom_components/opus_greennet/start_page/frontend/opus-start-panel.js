@@ -89,6 +89,7 @@ const TEXTS = {
     task: {
       setup: ["Set up a new device", "Step by step, with learning in"],
       replace: ["Replace a broken device", "The new one takes over everything from the old one"],
+      link: ["Link wall switches", "What a button or sensor controls directly"],
       copy: ["Copy settings", "From one device to others of the same type"],
       blinds: ["Calibrate a blind", "So that its position is right"],
       reception: ["Look at the reception", "Signal strength of all devices at a glance"],
@@ -163,6 +164,7 @@ const TEXTS = {
     task: {
       setup: ["Neues Gerät einrichten", "Schritt für Schritt, mit Anlernen"],
       replace: ["Defektes Gerät austauschen", "Der Ersatz übernimmt alles vom alten"],
+      link: ["Taster verknüpfen", "Was ein Taster oder Melder steuert"],
       copy: ["Einstellungen übertragen", "Von einem Gerät auf andere vom gleichen Typ"],
       blinds: ["Jalousie einmessen", "Damit die Position stimmt"],
       reception: ["Empfang ansehen", "Funkstärke aller Geräte auf einen Blick"],
@@ -656,6 +658,7 @@ class OpusStartPanel extends HTMLElement {
     const tasks = [
       hasGateway && ["mdi:plus-circle-outline", texts.setup, this._url("backup", "/setup")],
       hasGateway && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
+      hasGateway && ["mdi:link-variant-plus", texts.link, this._url("backup", "/link")],
       hasGateway && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
       ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
       ["mdi:signal", texts.reception, this._url("devices", "/reception")],

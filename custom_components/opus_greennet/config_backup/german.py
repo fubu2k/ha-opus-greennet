@@ -1057,4 +1057,23 @@ GERMAN: dict[str, str] = {
     "The gateway stopped answering after the request. Whether it took it over is unknown. Wait a moment, then open “Name and room” again.": (
         "Das Gateway hat nach der Anfrage nicht mehr geantwortet. Ob es sie übernommen hat, ist unklar. Warte einen Moment und öffne dann noch einmal „Name und Raum“."
     ),
+    "central up": "Zentral auf",
+    "central down": "Zentral ab",
+    "brightness threshold": "Helligkeitsschwelle",
+    "motion detector function": "Bewegungsmelder-Funktion",
+    "All {number} places for buttons and sensors are taken. Remove a link first.": "Alle {number} Plätze für Taster und Sensoren sind belegt. Entferne zuerst eine Verknüpfung.",
+    "Another sensor is already responsible for the brightness threshold. Only one can be.": "Für die Helligkeitsschwelle ist schon ein anderer Sensor zuständig. Es geht nur einer.",
+    "This is the first link of this device. The page cannot take it back completely: it writes no empty list, because some devices may answer wrongly after that. Only the OPUS ConfigTool can remove the last link.": "Das ist die erste Verknüpfung dieses Geräts. Die Seite kann sie nicht ganz zurücknehmen: Eine leere Liste schreibt sie nicht, weil manche Geräte danach falsch antworten könnten. Die letzte Verknüpfung entfernt nur das OPUS ConfigTool.",
+    "The wall switch or sensor is not known any more.": "Der Taster oder Sensor ist nicht mehr bekannt.",
+    "An address has eight characters, 0 to 9 and A to F, as on its label.": "Eine Adresse hat acht Zeichen, 0 bis 9 und A bis F, so wie auf dem Aufkleber.",
+    "This is the address of a gateway, not of a wall switch.": "Das ist die Adresse eines Gateways, nicht die eines Tasters.",
+    "This device cannot be linked to this wall switch or sensor.": "Dieses Gerät lässt sich mit diesem Taster oder Sensor nicht verknüpfen.",
+    "This device does not know this function: {name}": "Diese Funktion kennt das Gerät nicht: {name}",
+    "This device does not know this rocker.": "Diese Wippe kennt das Gerät nicht.",
+    "The channels of this device are not as expected.": "Die Kanäle dieses Geräts sind anders als erwartet.",
+    "This device cannot be linked to a wall switch or sensor.": "Dieses Gerät lässt sich nicht mit einem Taster oder Sensor verknüpfen.",
+    "A device was selected twice.": "Ein Gerät ist doppelt ausgewählt.",
+    "A device cannot be linked to its own buttons.": "Ein Gerät lässt sich nicht mit seinen eigenen Tasten verknüpfen.",
+    "This device cannot be written to.": "Auf dieses Gerät lässt sich nicht schreiben.",
+    "What this device accepts cannot be read: {err}": "Was dieses Gerät annimmt, lässt sich nicht lesen: {err}",
 }

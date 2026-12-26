@@ -109,5 +109,5 @@ gateway. Battery free wall switches are typically not known to the gateway.
 Unknown addresses are shortened to their last four characters, because one may be
 that of another gateway, whose address is its factory password.
 
-The page only shows links. Change them with the OPUS app or the configuration
-tool.
+The plan only shows links. **Link wall switches** above it leads to the view that
+changes them, see [Backup page](backup-page.md#linking-wall-switches-and-sensors).

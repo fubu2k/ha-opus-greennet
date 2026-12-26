@@ -89,6 +89,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
   is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
+- **Link wall switches and motion detectors** to actuators, also as *central off* for a
+  whole floor. Such a link works without Home Assistant and without the gateway; see
+  [Linking wall switches and sensors](docs/backup-page.md#linking-wall-switches-and-sensors).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
@@ -354,7 +357,7 @@ is still open is offered the same way once it is safe to write:
 |--------|----------|
 | Switch actuators (D2-01-00/-01, 2-channel D2-01-11) | Function of rocker A and B (channel assignment). Available: timer durations, switch-off warning, its signal duration and illumination threshold are available as numbers; operation mode, LED colour, LED channel, external input function, routing off/on and repeater mode as selects |
 | Blinds (D2-05-02) | Function of rocker A and B (vertical movement time, rotation time and maximum holding time are available as numbers; ViNET routing off/on and repeater mode as selects) |
-| All actuators | Link tables (linked wall switches and their role, e.g. central on/off or up/down) can already be read with the `get_device_link_tables` action, and a diagnostic *Wall switch links* sensor and the diagnostics download show them without a radio request; writing them is not planned |
+| All actuators | Link tables (linked wall switches and their role, e.g. central on/off or up/down) can already be read with the `get_device_link_tables` action, and a diagnostic *Wall switch links* sensor and the diagnostics download show them without a radio request. Links of wall switches and sensors can be changed on the backup page, tested with a simulated gateway only |
 | Gateway | Services such as HomeKit, Alexa, MQTT, InfluxDB, scheduler and heating zones. Available as diagnostic sensors: firmware, app and API version, received telegrams and average signal strength, plus (disabled by default) the number of activated gateway processes that do not run |
 
 Settings are written over the radio, so a change can take several seconds and
@@ -387,7 +390,7 @@ written by the integration on hardware so far**: try a single device first.
 | ViNET Router (switches) | Select | ✅ *on* on 28 of 28 switches of a second installation (the gateway reported *on*); whether routing takes place was not verified |
 | ViNET routing (blinds) | Action `set_device_configuration` | ✅ 0.3 s accepted and read back by 22 of 24 blinds of a second installation; two did not answer radio configuration requests at first |
 | Link table capacity (maximum and used entries) | Action `get_device_link_table_capacity`, sensor attributes, diagnostics | read only, on request; gateway firmware 2.1.002 or later only, not yet read on such a gateway |
-| Link tables (wall switch links) | Action, sensor, diagnostics | read only, read on hardware |
+| Link tables (wall switch links) | Action, sensor, diagnostics; changing them on the backup page | reading confirmed on hardware, changing tested with a simulated gateway only |
 | Measurement corrections (factor, offset, decimal places, unit) | Action `get_device_measurement_corrections` | read only; gateway firmware 2.1.002 or later only (1.21.30 does not know the endpoint), not yet read on such a gateway |
 
 
