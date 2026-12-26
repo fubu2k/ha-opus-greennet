@@ -374,6 +374,10 @@ GERMAN: dict[str, str] = {
     "{count} more only in the backup": "{count} weitere nur in der Sicherung",
     "another gateway ({ending})": "anderes Gateway ({ending})",
     "all rockers": "alle Wippen",
+    "New: {link}": "Neu: {link}",
+    "Removed: {link}": "Entfernt: {link}",
+    "on and off": "ein und aus",
+    "up and down": "hoch und runter",
     "all on": "Alles einschalten",
     "all off": "Alles ausschalten",
     (

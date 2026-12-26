@@ -8,7 +8,7 @@
 
 /** German texts; the English ones are in the code. */
 export const GERMAN = {
-  "Button or sensor": "Taster oder Sensor",
+  "Button": "Taster",
   "Which button or sensor?": "Welcher Taster oder Sensor?",
   "A direct link also works when Home Assistant or the gateway is off.":
     "Eine direkte Verknüpfung funktioniert auch, wenn Home Assistant oder das Gateway aus ist.",
@@ -50,35 +50,48 @@ export const GERMAN = {
   "All rockers": "Alle Wippen",
   "A double switch has the rockers A and B, a single one only one of them. If it controls something already, “Find it by pressing” shows which.":
     "Ein Doppeltaster hat die Wippen A und B, ein einfacher nur eine davon. Steuert sie schon etwas, zeigt „Durch Drücken finden“, welche es ist.",
-  "What should it do?": "Was soll passieren?",
-  "Use it as usual": "Normal bedienen",
-  "Like any light switch: the lamps you tick go on and off and can be dimmed, blinds go up and down.":
-    "Wie ein gewöhnlicher Lichtschalter: Die angehakten Lampen gehen an und aus und lassen sich dimmen, Jalousien fahren hoch und runter.",
+  "What should it do?": "Was soll er tun?",
+  "Switch on and off": "Ein- und ausschalten",
+  "For lamps and sockets, like a light switch. Lamps that can be dimmed are dimmed with it too.":
+    "Für Lampen und Steckdosen, wie ein Lichtschalter. Dimmbare Lampen dimmst du damit auch.",
+  "Move blinds up and down": "Jalousien hoch- und runterfahren",
+  "For blinds and shutters, like a blind switch.": "Für Jalousien und Rollläden, wie ein Jalousieschalter.",
   "All off": "Alles ausschalten",
-  "One press switches off every device you tick below, for example at the front door. Devices you do not tick stay as they are.":
-    "Ein Druck schaltet alle Geräte aus, die du unten anhakst, zum Beispiel an der Haustür. Was keinen Haken hat, bleibt, wie es ist.",
+  "One press switches off all lamps and sockets you choose next, for example when you leave the house.":
+    "Ein Druck schaltet alle Lampen und Steckdosen aus, die du gleich auswählst, zum Beispiel beim Verlassen des Hauses.",
   "All on": "Alles einschalten",
-  "One press switches on every device you tick below. Devices you do not tick stay as they are.":
-    "Ein Druck schaltet alle Geräte ein, die du unten anhakst. Was keinen Haken hat, bleibt, wie es ist.",
+  "One press switches on all lamps and sockets you choose next.":
+    "Ein Druck schaltet alle Lampen und Steckdosen ein, die du gleich auswählst.",
   "All blinds up": "Alle Jalousien hoch",
-  "One press moves every blind you tick below up. Blinds you do not tick stay where they are.":
-    "Ein Druck fährt alle Jalousien hoch, die du unten anhakst. Was keinen Haken hat, bleibt stehen.",
+  "One press moves all blinds you choose next up.": "Ein Druck fährt alle Jalousien hoch, die du gleich auswählst.",
   "All blinds down": "Alle Jalousien runter",
-  "One press moves every blind you tick below down. Blinds you do not tick stay where they are.":
-    "Ein Druck fährt alle Jalousien runter, die du unten anhakst. Was keinen Haken hat, bleibt stehen.",
+  "One press moves all blinds you choose next down.": "Ein Druck fährt alle Jalousien runter, die du gleich auswählst.",
   "On at motion": "Bei Bewegung einschalten",
-  "The devices you tick switch on when this detector reports motion. Each device decides itself when it switches off again.":
-    "Die angehakten Geräte schalten ein, wenn dieser Melder eine Bewegung meldet. Wann sie wieder ausschalten, regelt jedes Gerät selbst.",
-  "Only when dark": "Nur wenn es dunkel ist",
-  "The devices only switch on when this sensor reports that it is dark enough. A device takes that from one sensor only; how dark is in the settings of the device.":
-    "Die Geräte schalten nur ein, wenn dieser Sensor meldet, dass es dunkel genug ist. Ein Gerät hört dafür nur auf einen Sensor; ab welcher Helligkeit, steht in den Einstellungen des Geräts.",
+  "The device switches on when someone moves. When it goes off again is in the settings of the device.":
+    "Das Gerät schaltet ein, wenn sich jemand bewegt. Wann es wieder ausgeht, steht in den Einstellungen des Geräts.",
+  "On at motion, only when dark": "Bei Bewegung einschalten, nur wenn es dunkel ist",
+  "This detector also tells the device whether it is dark enough. Only one detector can do that for a device.":
+    "Dieser Melder sagt dem Gerät auch, ob es dunkel genug ist. Das kann bei jedem Gerät nur ein Melder.",
+  "Only tell whether it is dark": "Nur melden, ob es dunkel ist",
+  "For a device that another detector switches on.": "Für ein Gerät, das ein anderer Melder einschaltet.",
+  "Without a function": "Ohne Funktion",
+  "Some links have no function set. What the device does then is not known.":
+    "Bei manchen Verknüpfungen ist keine Funktion eingestellt. Was das Gerät dann tut, ist nicht bekannt.",
+  "Now: {devices}": "Jetzt: {devices}",
+  "{names} and {number} more": "{names} und {number} weitere",
+  "Function": "Funktion",
+  "Devices": "Geräte",
+  "Next": "Weiter",
+  "Change function": "Funktion ändern",
+  "Linked now": "Jetzt verknüpft",
+  "Other devices": "Weitere Geräte",
   "Which devices?": "Welche Geräte?",
-  "Ticked devices are linked. Untick one to remove its link.":
-    "Geräte mit Haken sind verknüpft. Nimm einen Haken weg, um die Verknüpfung zu entfernen.",
+  "Tick the devices it should control. Devices without a tick are left alone.":
+    "Hake an, was er steuern soll. Geräte ohne Haken lässt er in Ruhe.",
   "No device here can be linked to it with this function.": "Mit dieser Funktion lässt sich hier kein Gerät damit verknüpfen.",
   "channel {channel}": "Kanal {channel}",
-  "linked now": "jetzt verknüpft",
-  "now: {function}": "jetzt: {function}",
+  "does now: {function}": "macht jetzt: {function}",
+  "replaces: {function}": "ersetzt: {function}",
   "reacts to all rockers": "reagiert auf alle Wippen",
   "will be linked": "wird verknüpft",
   "will be removed": "wird entfernt",
@@ -111,14 +124,34 @@ const SENDER_ICONS = { button: "mdi:gesture-tap-button", motion: "mdi:motion-sen
 // Shorter lists are quicker to read than to search.
 const SEARCH_FROM = 8;
 
-/** What a rocker can do: [name, role, kinds of devices or null for all, explanation]. */
-const FUNCTIONS = [
-  ["Use it as usual", null, null, "Like any light switch: the lamps you tick go on and off and can be dimmed, blinds go up and down."],
-  ["All off", "centralOff", ["light", "switch"], "One press switches off every device you tick below, for example at the front door. Devices you do not tick stay as they are."],
-  ["All on", "centralOn", ["light", "switch"], "One press switches on every device you tick below. Devices you do not tick stay as they are."],
-  ["All blinds up", "centralUp", ["cover"], "One press moves every blind you tick below up. Blinds you do not tick stay where they are."],
-  ["All blinds down", "centralDown", ["cover"], "One press moves every blind you tick below down. Blinds you do not tick stay where they are."],
+/**
+ * What a sender can do: the roles of the link, for blinds or for everything else,
+ * and what to know about it.
+ */
+const BUTTON_TASKS = [
+  { name: "Switch on and off", roles: [], icon: "mdi:lightbulb-outline",
+    text: "For lamps and sockets, like a light switch. Lamps that can be dimmed are dimmed with it too." },
+  { name: "Move blinds up and down", roles: [], blinds: true, icon: "mdi:blinds",
+    text: "For blinds and shutters, like a blind switch." },
+  { name: "All off", roles: ["centralOff"], icon: "mdi:lightbulb-group-off-outline",
+    text: "One press switches off all lamps and sockets you choose next, for example when you leave the house." },
+  { name: "All on", roles: ["centralOn"], icon: "mdi:lightbulb-group-outline",
+    text: "One press switches on all lamps and sockets you choose next." },
+  { name: "All blinds up", roles: ["centralUp"], blinds: true, icon: "mdi:arrow-up", text: "One press moves all blinds you choose next up." },
+  { name: "All blinds down", roles: ["centralDown"], blinds: true, icon: "mdi:arrow-down", text: "One press moves all blinds you choose next down." },
 ];
+const MOTION_TASKS = [
+  { name: "On at motion", roles: ["smartMotionSensor"], icon: "mdi:motion-sensor",
+    text: "The device switches on when someone moves. When it goes off again is in the settings of the device." },
+  { name: "On at motion, only when dark", roles: ["smartMotionSensor", "illuminationThreshold"], icon: "mdi:weather-night",
+    text: "This detector also tells the device whether it is dark enough. Only one detector can do that for a device." },
+  { name: "Only tell whether it is dark", roles: ["illuminationThreshold"], icon: "mdi:theme-light-dark",
+    text: "For a device that another detector switches on." },
+];
+const BARE_TASK = { name: "Without a function", roles: [], icon: "mdi:help-circle-outline",
+  text: "Some links have no function set. What the device does then is not known." };
+// Contacts and other sensors have nothing to choose.
+const PLAIN_TASK = { name: "", roles: [], any: true };
 
 const same = (one, other) => one.length === other.length && one.every((role) => other.includes(role));
 
@@ -162,7 +195,7 @@ export class LinkEditView {
     this.refresh();
     this._sender = null;
     this._rocker = null;
-    this._roles = [];
+    this._task = null;
     this._changed = new Map();
     this._search.value = "";
     this._address.value = "";
@@ -208,13 +241,34 @@ export class LinkEditView {
       && (!this._sender.buttons || link.rocker === rocker));
   }
 
+  /** Whether a function is one for this kind of device. */
+  _suits(task, output) {
+    return task.any || (output.kind === "cover") === Boolean(task.blinds);
+  }
+
   _fits(output) {
     const sender = this._sender;
-    if (output.key === sender.key) return false;
+    if (output.key === sender.key || !this._suits(this._task, output)) return false;
     const eeps = sender.buttons ? sender.eeps.filter((eep) => WALL_SWITCHES.includes(eep)) : sender.eeps;
-    if (output.eeps && !eeps.some((eep) => output.eeps.includes(eep))) return false;
-    const [, , kinds] = (sender.buttons && FUNCTIONS.find(([, role]) => role && this._roles.includes(role))) || [];
-    return !kinds || kinds.includes(output.kind);
+    return !output.eeps || eeps.some((eep) => output.eeps.includes(eep));
+  }
+
+  /** The functions the chosen sender can have with the devices there are. */
+  _tasks() {
+    const { buttons, kind } = this._sender;
+    const { outputs } = this._choice;
+    if (buttons) return BUTTON_TASKS.filter((task) => outputs.some((output) => this._suits(task, output)));
+    if (kind !== "motion") return [PLAIN_TASK];
+    const bare = outputs.some((output) => this._linkOf(output)?.roles.length === 0);
+    return bare ? [...MOTION_TASKS, BARE_TASK] : MOTION_TASKS;
+  }
+
+  /** The devices the chosen button controls with this function now. */
+  _linkedWith(task) {
+    return this._choice.outputs.filter((output) => {
+      const link = this._linkOf(output);
+      return link && this._suits(task, output) && same(link.roles, task.roles);
+    });
   }
 
   _name(device) {
@@ -228,12 +282,10 @@ export class LinkEditView {
     return [this._name(output), channel].filter(Boolean).join(" · ");
   }
 
-  _functionName(roles) {
+  _functionName(link, output) {
     const { t } = this._kit;
-    const known = FUNCTIONS.filter(([, role]) => role && roles.includes(role)).map(([name]) => t(name));
-    if (roles.includes("smartMotionSensor")) known.push(t("On at motion"));
-    if (roles.includes("illuminationThreshold")) known.push(t("Only when dark"));
-    return known.join(", ") || t("Use it as usual");
+    const task = this._tasks().find((entry) => this._suits(entry, output) && same(link.roles, entry.roles));
+    return task ? t(task.name) : link.roles.join(", ") || t("Without a function");
   }
 
   // -- choosing -----------------------------------------------------------------
@@ -245,18 +297,12 @@ export class LinkEditView {
     const own = this._choice.links.filter((link) => link.source === sender.key);
     const letter = (link) => ROCKERS.some(([name]) => name === link.rocker);
     this._rocker = sender.buttons ? rocker || own.find(letter)?.rocker || "A" : null;
-    this._suggest();
+    this._changed = new Map();
+    // Nothing to ask if there is only one answer.
+    const tasks = this._tasks();
+    this._task = tasks.length === 1 ? tasks[0] : null;
     window.scrollTo(0, 0);
     this._page._render();
-  }
-
-  /** Begin with the function this rocker has now. */
-  _suggest() {
-    this._changed = new Map();
-    const { key, buttons } = this._sender;
-    const link = this._choice.links.find((entry) => entry.source === key && (!buttons || entry.rocker === this._rocker));
-    const known = link && (!buttons || FUNCTIONS.some(([, role]) => same(role ? [role] : [], link.roles)));
-    this._roles = known ? [...link.roles] : !buttons && this._sender.kind === "motion" ? ["smartMotionSensor"] : [];
   }
 
   /** Go on with an address from a label; the gateway need not know it. */
@@ -358,6 +404,7 @@ export class LinkEditView {
     const { el, t } = this._kit;
     const page = this._page;
     this._rows = null;
+    this._groups = null;
     this._foot = null;
     const job = this._job;
     // The next step begins at the top, not where the last button was.
@@ -380,12 +427,12 @@ export class LinkEditView {
     }
     // The chosen one may have got another name or be gone since.
     if (this._sender?.key) this._sender = this._choice.senders.find((sender) => sender.key === this._sender.key) || null;
-    return [busy, ...(this._sender ? this._selection() : this._senders())];
+    return [busy, ...(!this._sender ? this._senders() : this._task ? this._selection() : this._function())];
   }
 
   _steps(now) {
     const { t } = this._kit;
-    return this._page._steps([t("Button or sensor"), t("Select"), t("Check"), t("Write")], now);
+    return this._page._steps([t("Button"), t("Function"), t("Devices"), t("Check")], now);
   }
 
   _gateways() {
@@ -444,38 +491,56 @@ export class LinkEditView {
     return chip;
   }
 
-  /** One rocker and one function, or what a sensor decides on. */
-  _function() {
+  /** The chosen button, and the way back to the question before. */
+  _head(step, text, back, onback) {
     const { el, t } = this._kit;
+    return el("section", { className: "card stack" }, this._steps(step),
+      el("div", { className: "head", style: "flex-wrap: wrap" },
+        el("div", { className: "tight", style: "flex: 1 1 200px" },
+          el("h2", {}, this._chosenName()), text && el("p", { className: "muted" }, text)),
+        this._page._button(t(back), () => { onback(); window.scrollTo(0, 0); this._page._render(); }, { plain: true, disabled: this._page._busy })));
+  }
+
+  _chosenName() {
+    return [this._name(this._sender), this._rocker && this._task && this._rockerName(this._rocker)].filter(Boolean).join(", ");
+  }
+
+  _short(outputs) {
+    const { t } = this._kit;
+    const names = outputs.slice(0, 3).map((output) => this._outputName(output)).join(", ");
+    return outputs.length > 3 ? t("{names} and {number} more", { names, number: outputs.length - 3 }) : names;
+  }
+
+  /** Which rocker and what it should do; a tap on a function goes on. */
+  _function() {
+    const { el, t, badge } = this._kit;
     const page = this._page;
-    const { buttons, four, kind } = this._sender;
-    const again = (change) => () => { change(); page._render(); };
-    if (!buttons) {
-      if (kind !== "motion") return [];
-      const role = (name, title, text) => page._switch(t(title), t(text), this._roles.includes(name), (on) => {
-        this._roles = this._roles.filter((other) => other !== name).concat(on ? [name] : []);
+    const { buttons, four, kind, area } = this._sender;
+    const links = this._choice.links.filter((link) => link.source === this._sender.key);
+    const rockers = ROCKERS.filter(([name]) => four || !["C", "D"].includes(name) || links.some((link) => link.rocker === name));
+    const rows = this._tasks().map((task) => {
+      const now = this._linkedWith(task);
+      const open = el("button", { className: "open", type: "button", disabled: page._busy, onclick: () => {
+        this._task = task;
         this._changed = new Map();
+        this._search.value = "";
+        window.scrollTo(0, 0);
         page._render();
-      }, page._busy);
-      return [el("section", { className: "card stack" }, el("h2", {}, t("What should it do?")),
-        role("smartMotionSensor", "On at motion", "The devices you tick switch on when this detector reports motion. Each device decides itself when it switches off again."),
-        role("illuminationThreshold", "Only when dark", "The devices only switch on when this sensor reports that it is dark enough. A device takes that from one sensor only; how dark is in the settings of the device."))];
-    }
-    const used = new Set(this._choice.links.filter((link) => link.source === this._sender.key).map((link) => link.rocker));
-    const rockers = ROCKERS.filter(([name]) => four || !["C", "D"].includes(name) || used.has(name));
-    // Only what a device here can do.
-    const kinds = new Set(this._choice.outputs.map((output) => output.kind));
-    const functions = FUNCTIONS.filter(([, , only]) => !only || only.some((entry) => kinds.has(entry)));
-    const chosen = functions.find(([, role]) => same(role ? [role] : [], this._roles)) || functions[0];
-    return [el("section", { className: "card stack" },
-      el("h2", {}, t("Which rocker?")),
-      el("div", { className: "row" }, ...rockers.map(([name]) => this._chip(this._rockerName(name), name === this._rocker,
-        again(() => { this._rocker = name; this._suggest(); })))),
-      el("p", { className: "muted" }, t("A double switch has the rockers A and B, a single one only one of them. If it controls something already, “Find it by pressing” shows which.")),
-      el("h2", {}, t("What should it do?")),
-      el("div", { className: "row" }, ...functions.map((entry) => this._chip(t(entry[0]), entry === chosen,
-        again(() => { this._roles = entry[1] ? [entry[1]] : []; this._changed = new Map(); })))),
-      el("p", { className: "muted" }, t(chosen[3])))];
+      } }, badge(task.icon, "", true), el("span", { className: "tight" }, el("span", {}, t(task.name)),
+        el("span", { className: "muted" }, t(task.text)),
+        now.length > 0 && el("strong", { className: "muted" }, t("Now: {devices}", { devices: this._short(now) }))),
+      el("ha-icon", { icon: "mdi:chevron-right" }));
+      const row = el("div", { className: "item" }, open);
+      row.dataset.key = `task-${task.name}`;
+      return row;
+    });
+    const what = [t(SENDER_KINDS[kind] || (buttons ? "Buttons on the device itself" : "Sensor")), area].filter(Boolean).join(" · ");
+    return [this._head(1, what, "Another button or sensor", () => this._leave()),
+      buttons && el("section", { className: "card stack" }, el("h2", {}, t("Which rocker?")),
+        el("div", { className: "row" }, ...rockers.map(([name]) => this._chip(this._rockerName(name), name === this._rocker,
+          () => { this._rocker = name; page._render(); }))),
+        el("p", { className: "muted" }, t("A double switch has the rockers A and B, a single one only one of them. If it controls something already, “Find it by pressing” shows which."))),
+      el("section", { className: "card stack" }, el("h2", {}, t("What should it do?")), el("div", { className: "list" }, ...rows))];
   }
 
   _selection() {
@@ -483,10 +548,10 @@ export class LinkEditView {
     const page = this._page;
     const state = (output) => {
       const link = this._linkOf(output);
-      return { link, linked: Boolean(link && same(link.roles, this._roles)) };
+      return { link, linked: Boolean(link && same(link.roles, this._task.roles)) };
     };
-    const outputs = this._choice.outputs.filter((output) => this._fits(output) || state(output).linked)
-      .sort((a, b) => this._outputName(a).localeCompare(this._outputName(b)));
+    const outputs = this._choice.outputs.filter((output) => this._fits(output) || (this._suits(this._task, output) && state(output).linked))
+      .sort((a, b) => state(b).linked - state(a).linked || this._outputName(a).localeCompare(this._outputName(b)));
     const id = (output) => `${output.key} ${output.channel}`;
     const on = (output) => this._changed.get(id(output)) ?? state(output).linked;
     const set = (output, value) => {
@@ -498,8 +563,8 @@ export class LinkEditView {
       const { link, linked } = state(output);
       const checked = on(output);
       texts[index].textContent = [output.area,
-        !output.writable ? t("cannot be changed") : checked && !linked ? t("will be linked") : linked && !checked ? t("will be removed") : linked && t("linked now"),
-        link && !linked && t("now: {function}", { function: this._functionName(link.roles) }),
+        !output.writable ? t("cannot be changed") : checked && !linked ? t("will be linked") : linked && !checked && t("will be removed"),
+        link && !linked && t(checked ? "replaces: {function}" : "does now: {function}", { function: this._functionName(link, output) }),
         this._sender.buttons && this._rocker !== "all" && this._linkOf(output, "all") && t("reacts to all rockers"),
         output.excluded && t("left out when selecting all")].filter(Boolean).join(" · ");
     };
@@ -525,7 +590,7 @@ export class LinkEditView {
     }, { plain: true, disabled: page._busy });
     const text = el("span", {});
     const chosen = (value) => outputs.filter((output) => this._changed.get(id(output)) === value);
-    const check = page._button(t("Check"), () => this._check(chosen(true), chosen(false)), { primary: true, name: "mdi:magnify" });
+    const check = page._button(t("Next"), () => this._check(chosen(true), chosen(false)), { primary: true });
     this._foot = () => {
       outputs.forEach(describe);
       all.textContent = t(shown().length && shown().every(on) ? "Select none" : "Select all");
@@ -535,21 +600,22 @@ export class LinkEditView {
         .filter(Boolean).join(", ") || t("Nothing changed yet");
       check.disabled = page._busy || !(more + less);
     };
-    const { area, kind } = this._sender;
+    // What it controls now comes first.
+    const before = outputs.filter((output) => state(output).linked).length;
+    this._groups = [[t("Linked now"), this._rows.slice(0, before)], [t("Other devices"), this._rows.slice(before)]]
+      .filter(([, rows]) => before && rows.length)
+      .map(([name, rows]) => ({ title: el("h3", { style: "padding: 12px 8px 4px" }, name), rows }));
+    const listed = this._groups.length ? this._groups.flatMap(({ title, rows }) => [title, ...rows]) : this._rows;
+    const single = this._tasks().length === 1;
     return [
-      el("section", { className: "card stack" },
-        el("div", { className: "head", style: "flex-wrap: wrap" },
-          el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, this._name(this._sender)),
-            el("p", { className: "muted" }, [t(SENDER_KINDS[kind] || (this._sender.buttons ? "Buttons on the device itself" : "Sensor")), area].filter(Boolean).join(" · "))),
-          page._button(t("Another button or sensor"), () => { this._leave(); page._render(); }, { plain: true, disabled: page._busy })),
-        this._steps(1)),
-      ...this._function(),
+      this._head(2, !this._task.any && t(this._task.name), single ? "Another button or sensor" : "Change function",
+        () => { if (single) this._leave(); else { this._task = null; this._changed = new Map(); } }),
       el("section", { className: "card stack" },
         el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Which devices?")), outputs.length > 0 && all),
-        outputs.length ? el("p", { className: "muted" }, t("Ticked devices are linked. Untick one to remove its link."))
+        outputs.length ? el("p", { className: "muted" }, t("Tick the devices it should control. Devices without a tick are left alone."))
           : page._note("info", t("No device here can be linked to it with this function.")),
         outputs.length > SEARCH_FROM && this._search,
-        el("div", { className: "list" }, ...this._rows)),
+        el("div", { className: "list" }, ...listed)),
       outputs.length > 0 && el("div", { className: "foot" }, text, check),
     ];
   }
@@ -567,7 +633,7 @@ export class LinkEditView {
     return this._withKey(() => this._page._ws("link_check", {
       entry_id: this._entry, ...(key === null ? { address } : { sender: key }),
       rocker: buttons ? ROCKERS.find(([name]) => name === this._rocker)[1] : null,
-      roles: this._roles, add: add.map(target), remove: remove.map(target),
+      roles: this._task.roles, add: add.map(target), remove: remove.map(target),
     }));
   }
 
@@ -601,8 +667,8 @@ export class LinkEditView {
           page._render();
         }, { plain: changes })));
     }
-    const heading = this._sender ? [this._name(this._sender), this._rocker && this._rockerName(this._rocker)].filter(Boolean).join(", ") : t("Link wall switches");
-    return el("section", { className: "card stack" }, el("h2", {}, heading), this._steps(check ? 2 : 3), ...parts);
+    const heading = this._sender ? this._chosenName() : t("Link wall switches");
+    return el("section", { className: "card stack" }, this._steps(3), el("h2", {}, heading), ...parts);
   }
 
   _write(job, gateway) {
@@ -620,6 +686,7 @@ export class LinkEditView {
     if (!this._rows) return;
     const text = this._search.value.trim().toLowerCase();
     for (const row of this._rows) row.hidden = this._rows.length > SEARCH_FROM && !row.dataset.text.includes(text);
+    for (const { title, rows } of this._groups || []) title.hidden = rows.every((row) => row.hidden);
     this._foot?.();
   }
 }
