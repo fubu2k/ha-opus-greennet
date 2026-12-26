@@ -21,6 +21,9 @@ const REPORTS_MS = 60000;
 // The address of each script when this page was loaded.
 const FIRST = new Map();
 
+// Kept in the browser: "off" if the user wants a page that stands still.
+const MOTION_KEY = "opus_greennet_motion";
+
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
     color: var(--primary-text-color); }
@@ -31,6 +34,14 @@ const STYLE = `
     font-weight: 500; color: inherit; text-decoration: none; opacity: .75; border-bottom: 3px solid transparent; }
   a:hover { opacity: 1; }
   a[aria-current] { opacity: 1; border-bottom-color: currentColor; }
+  a { transition: opacity .2s; }
+  /* The line under the open tab moves to the next one. */
+  nav.slide a[aria-current] { border-bottom-color: transparent; }
+  nav.slide::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--line-width, 0);
+    transform: translateX(var(--line-left, 0)); background: currentColor; border-radius: 3px 3px 0 0; }
+  nav.slide.moving::after { transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1); }
+  @media (prefers-reduced-motion: reduce) { nav.slide.moving::after, a { transition: none; } }
+  nav.calm.slide.moving::after, nav.calm a { transition: none; }
   a:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
   .bar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px;
     background: var(--app-header-background-color, var(--primary-color));
@@ -89,12 +100,15 @@ class OpusBridgePanel extends HTMLElement {
   }
 
   connectedCallback() {
+    this._onMotion = () => this._calm();
+    window.addEventListener("opus-motion", this._onMotion);
     window.addEventListener("error", this._onError);
     window.addEventListener("unhandledrejection", this._onRejection);
     window.addEventListener("opus-page-error", this._onCaught);
   }
 
   disconnectedCallback() {
+    window.removeEventListener("opus-motion", this._onMotion);
     window.removeEventListener("error", this._onError);
     window.removeEventListener("unhandledrejection", this._onRejection);
     window.removeEventListener("opus-page-error", this._onCaught);
@@ -222,6 +236,10 @@ class OpusBridgePanel extends HTMLElement {
       }));
       this._mark();
       if (focused) this._nav.querySelector("[aria-current]")?.focus();
+      // Other names or another width move the tabs, and the line with them.
+      this._sizes?.disconnect();
+      this._sizes = new ResizeObserver(() => this._slide(true));
+      for (const link of this._nav.children) this._sizes.observe(link);
     }
     if (this._nav.ariaLabel !== this._texts.tabs) this._nav.ariaLabel = this._texts.tabs;
     tabs.forEach((tab, index) => {
@@ -238,6 +256,39 @@ class OpusBridgePanel extends HTMLElement {
       if (item.path === marked) this._nav.children[index].setAttribute("aria-current", "page");
       else this._nav.children[index].removeAttribute("aria-current");
     });
+    requestAnimationFrame(() => this._slide());
+  }
+
+  /** Whoever switched the animations off on the start page sees none, on any tab. */
+  _calm() {
+    let off = false;
+    try {
+      off = window.localStorage.getItem(MOTION_KEY) === "off";
+    } catch {
+      // Without a store the animations stay on.
+    }
+    this._nav.classList.toggle("calm", off);
+    this._content?.toggleAttribute("calm", off);
+  }
+
+  /** Put the line under the open tab; from the second time on it moves there. */
+  _slide(still = false) {
+    const nav = this._nav;
+    const open = nav.querySelector("[aria-current]");
+    if (!open || !open.offsetWidth) {
+      nav.classList.remove("slide", "moving");
+      delete nav.dataset.line;
+      return;
+    }
+    const at = `${open.offsetLeft} ${open.offsetWidth}`;
+    if (nav.dataset.line === at) return;
+    nav.dataset.line = at;
+    const placed = nav.classList.contains("slide");
+    nav.classList.add("slide");
+    // The first place is taken without a move, and so is one after other names or another width.
+    nav.classList.toggle("moving", placed && !still);
+    nav.style.setProperty("--line-left", `${open.offsetLeft}px`);
+    nav.style.setProperty("--line-width", `${open.offsetWidth}px`);
   }
 
   async _open(tab) {
@@ -258,6 +309,7 @@ class OpusBridgePanel extends HTMLElement {
     content.hass = this._hass;
     content.narrow = this._narrow;
     content.pages = this._pages;
+    this._calm();
     [, content.route] = this._find();
     this._shown = tab.path;
     this._mark();

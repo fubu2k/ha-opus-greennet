@@ -47,6 +47,7 @@ const TEXTS = {
     only_ha: "The gateway is missing", only_gateway: "Home Assistant is missing",
     waiting: "This waits for you",
     tasks: "What would you like to do?",
+    motion: "Animations", motion_hint: "Soft movement on this page, and lamps that glow when they are on.",
     go_on: "Go on", look: "Look", open: "Open",
     accept: "Fine for me", accept_label: "{name}: fine for me", not_saved: "This could not be saved. Please try again.",
     accepted_one: "1 device ticked off as fine", accepted: "{number} devices ticked off as fine", show: "Show",
@@ -128,6 +129,7 @@ const TEXTS = {
     only_ha: "Das Gateway fehlt noch", only_gateway: "Home Assistant fehlt noch",
     waiting: "Das wartet auf dich",
     tasks: "Was möchtest du tun?",
+    motion: "Animationen", motion_hint: "Sanfte Bewegung auf dieser Seite, und Lampen, die leuchten, wenn sie an sind.",
     go_on: "Weitermachen", look: "Ansehen", open: "Öffnen",
     accept: "Für mich ok", accept_label: "{name}: für mich ok", not_saved: "Das ließ sich nicht speichern. Bitte versuche es noch einmal.",
     accepted_one: "1 Gerät als ok abgehakt", accepted: "{number} Geräte als ok abgehakt", show: "Anzeigen",
@@ -237,7 +239,41 @@ const STYLE = `
   .more > summary ha-icon { transition: transform .15s; }
   .more[open] > summary ha-icon { transform: rotate(180deg); }
   .more h3 { margin: 18px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
-  .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); }
+  .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); transition: transform .2s; }
+  a.card { transition: transform .14s, box-shadow .2s, border-color .2s; }
+  a.card:hover { box-shadow: 0 4px 18px rgba(0, 0, 0, .08); }
+  a.card:hover > ha-icon:last-child { transform: translateX(4px); color: var(--primary-color); }
+  a.card:active { transform: scale(.98); box-shadow: none; }
+  a.card .badge { transition: transform .2s; }
+  a.card:hover .badge { transform: scale(1.06); }
+  .btn { transition: transform .12s; }
+  .btn:active { transform: scale(.96); }
+  .more.opening[open] > :not(summary) { animation: come .26s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .more.opening[open] > :nth-child(n+4) { animation-delay: .04s; }
+  .more.opening[open] > :nth-child(n+7) { animation-delay: .08s; }
+  /* Once, when the page is opened. */
+  main.first > * { animation: come .32s cubic-bezier(.2, .8, .2, 1) backwards; }
+  main.first > :nth-child(2) { animation-delay: .04s; }
+  main.first > :nth-child(3) { animation-delay: .08s; }
+  main.first > :nth-child(n+4) { animation-delay: .12s; }
+  main.first .head .badge { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) .1s backwards; }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  .setting { display: flex; align-items: center; gap: 16px; margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); cursor: pointer; }
+  .setting .name { font-size: 15px; }
+  .setting input { flex: none; appearance: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; cursor: pointer;
+    background: color-mix(in srgb, var(--primary-text-color) 25%, transparent); position: relative; transition: background-color .2s; }
+  .setting input::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.4, 0, .2, 1); }
+  .setting input:checked { background: var(--primary-color); }
+  .setting input:checked::after { transform: translateX(20px); }
+  .setting input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  @keyframes come { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.6); } }
+  @media (prefers-reduced-motion: reduce) {
+    a.card, a.card .badge, .btn, .task > ha-icon:last-child { transition: none; }
+    a.card:active, .btn:active, a.card:hover .badge, a.card:hover > ha-icon:last-child { transform: none; }
+    .more.opening[open] > :not(summary), main.first > *, main.first .head .badge { animation: none; }
+  }
   .settling { pointer-events: none; }
   .list { padding: 6px 20px; }
   .hint { margin: -8px 4px 0; }
@@ -279,19 +315,23 @@ const openFindings = ({ findings }) => findings.filter((finding) => !finding.acc
 const MORE_KEY = "opus_greennet_more_tasks";
 
 /** Read from the storage of the browser tab; it can be switched off. */
-function remembered(key) {
+// Kept in the browser: "off" if the user wants a page that stands still. The frame reads it too.
+const MOTION_KEY = "opus_greennet_motion";
+
+/** What this browser remembers: for this visit, or with `lasting` for good. */
+function remembered(key, lasting = false) {
   try {
-    return window.sessionStorage.getItem(key);
+    return (lasting ? window.localStorage : window.sessionStorage).getItem(key);
   } catch (err) {
     return null;
   }
 }
 
-function remember(key, value) {
+function remember(key, value, lasting = false) {
   try {
-    window.sessionStorage.setItem(key, value);
+    (lasting ? window.localStorage : window.sessionStorage).setItem(key, value);
   } catch (err) {
-    // Then the fold starts closed.
+    // Then it starts as it always does.
   }
 }
 
@@ -745,6 +785,8 @@ class OpusStartPanel extends HTMLElement {
         this._fill(texts.more, { number: groups.reduce((sum, [, tasks]) => sum + tasks.length, 0) }));
       const more = el("details", { className: "more", open: this._moreOpen }, summary,
         ...groups.flatMap(([title, tasks]) => [el("h3", {}, title), el("div", { className: "two" }, ...tasks.map(tile(true)))]));
+      // Only a tap opens it softly, not a page that is drawn again.
+      summary.addEventListener("click", () => more.classList.toggle("opening", !more.open));
       more.addEventListener("toggle", () => {
         this._moreOpen = more.open;
         remember(MORE_KEY, more.open ? "open" : "");
@@ -777,6 +819,18 @@ class OpusStartPanel extends HTMLElement {
     if (!this._info) return ["", "mdi:help-circle-outline", texts.not_all, texts.not_all_text];
     if (steps) return ["", "mdi:flag-checkered", texts.steps.headline, texts.steps.text];
     return ["good", "mdi:check-circle-outline", texts.all_good, texts.nothing_waits];
+  }
+
+  /** A switch for whoever wants a page that stands still; it is kept in this browser. */
+  _motion() {
+    const box = el("input", { type: "checkbox", role: "switch", "data-key": "motion", checked: remembered(MOTION_KEY, true) !== "off" });
+    box.addEventListener("change", () => {
+      remember(MOTION_KEY, box.checked ? "" : "off", true);
+      window.dispatchEvent(new CustomEvent("opus-motion"));
+    });
+    return el("label", { className: "setting" },
+      el("span", { className: "tight" }, el("span", { className: "name" }, this._texts.motion),
+        el("span", { className: "muted" }, this._texts.motion_hint)), box);
   }
 
   _render() {
@@ -814,8 +868,14 @@ class OpusStartPanel extends HTMLElement {
         this._link(list, {}, texts.show)));
     }
     if (steps) parts.push(...this._stepsCard(steps));
-    parts.push(el("h2", {}, texts.tasks), this._tasks());
+    parts.push(el("h2", {}, texts.tasks), this._tasks(), this._motion());
     this._main.replaceChildren(...parts);
+    if (!this._cameIn) {
+      // The page comes in once, with its first drawing; what is drawn again later just stands there.
+      this._cameIn = true;
+      this._main.classList.add("first");
+      setTimeout(() => this._main.classList.remove("first"), 700);
+    }
     if (focused) {
       [...this._main.querySelectorAll("[data-key]")].find((link) => link.dataset.key === focused)
         ?.focus({ preventScroll: true });

@@ -691,3 +691,43 @@ async def test_what_waits_for_the_profiles(
     coordinator._uncounted = [*waiting, ("other", [], True, False)]
     coordinator._mark_device_deleted({"deviceId": DEVICE})
     assert [item[0] for item in coordinator._uncounted] == ["other"]
+
+
+async def test_the_page_learns_a_red_or_green_led(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    def setting(color: str) -> dict[str, Any]:
+        return {"parameters": [{"key": "ledColor", "value": color}]}
+
+    gateway.devices = [
+        device_object(
+            "0581AA01", "D2-01-01", friendly_id="Red", configuration=setting("red")
+        ),
+        device_object(
+            "0581AA02", "D2-01-01", friendly_id="Green", configuration=setting("green")
+        ),
+        # Both colours, none, or no setting at all: the device keeps the usual look.
+        device_object(
+            "0581AA03", "D2-01-01", friendly_id="Both", configuration=setting("all")
+        ),
+        device_object(
+            "0581AA04", "D2-01-01", friendly_id="Off", configuration=setting("off")
+        ),
+        device_object("0581AA05", "D2-01-01", friendly_id="Silent"),
+        device_object("0581AA06", "F6-02-01", friendly_id="Button"),
+    ]
+    await setup_bridge(hass, gateway)
+
+    async with page() as call:
+        answer = await call(type=COMMAND)
+    [result] = answer["result"]["gateways"]
+    assert {device["name"]: device["led_color"] for device in result["devices"]} == {
+        "Red": "red",
+        "Green": "green",
+        "Both": None,
+        "Off": None,
+        "Silent": None,
+        "Button": None,
+    }

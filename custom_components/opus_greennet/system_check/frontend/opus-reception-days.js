@@ -115,6 +115,8 @@ const WANTS_REPEATER = ["weak", "repeater_weak"];
 const SHOWN_FIRST = [...WANTS_REPEATER, "varies", "repeater_helps"];
 
 const STYLE = `
+  /* Animations can be switched off on the start page. */
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   :host { display: block; --direct: #257de0; --repeater: #f47230;
     --surface: var(--card-background-color, #fff); --quiet: var(--secondary-text-color);
     --soft: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }

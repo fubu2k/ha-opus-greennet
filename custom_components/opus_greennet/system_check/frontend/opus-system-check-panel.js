@@ -24,12 +24,15 @@ const TEXTS = {
     intro: "All devices of the gateway and how they are doing. No radio telegram is sent and nothing is changed.",
     view: { label: "View", list: "List", reception: "Reception", plan: "Floor plan" },
     add_device: "Set up a new device",
+    by_kind: "Device type", more: "More about this device",
     no_room: "No room yet",
     days: { title: "Reception over the last days", loading: "Loading …",
       no_answer: "The last days could not be loaded. Close this part and open it again to retry." },
     reception_failed: "The reception could not be loaded. Reload the page to try again.",
     kinds: { light: "Lights", switch: "Switching actuators", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
+    live: { on: "On", off: "Off", some: "{on} of {all} on", level: "On · {percent} %", open: "Open", closed: "Closed",
+      position: "{percent} % open", opening: "Opening", closing: "Closing" },
     kind: { light: "Light", switch: "Switching actuator for a lamp or socket", cover: "Blind or shutter", climate: "Heating",
       button: "Wall switch", sensor: "Sensor", motion: "Motion detector", unknown: "Device" },
     actions: { label: "What you can do", copy: "Copy settings", replace: "Replace", links: "Who controls this device?",
@@ -159,12 +162,15 @@ const TEXTS = {
     intro: "Alle Geräte des Gateways und wie es ihnen geht. Es wird nichts gefunkt und nichts geändert.",
     view: { label: "Ansicht", list: "Liste", reception: "Empfang", plan: "Grundriss" },
     add_device: "Neues Gerät einrichten",
+    by_kind: "Gerätetyp", more: "Mehr zu diesem Gerät",
     no_room: "Noch ohne Raum",
     days: { title: "Empfang der letzten Tage", loading: "Lade …",
       no_answer: "Die letzten Tage ließen sich nicht laden. Schließe diesen Teil und öffne ihn noch einmal." },
     reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
     kinds: { light: "Licht", switch: "Schaltaktoren", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
+    live: { on: "An", off: "Aus", some: "{on} von {all} an", level: "An · {percent} %", open: "Offen", closed: "Geschlossen",
+      position: "{percent} % offen", opening: "Fährt hoch", closing: "Fährt runter" },
     kind: { light: "Licht", switch: "Schaltaktor für Lampe oder Steckdose", cover: "Jalousie oder Rollladen", climate: "Heizung",
       button: "Taster", sensor: "Sensor", motion: "Bewegungsmelder", unknown: "Gerät" },
     actions: { label: "Was du tun kannst", copy: "Einstellungen übertragen", replace: "Austauschen", links: "Wer schaltet dieses Gerät?",
@@ -367,6 +373,29 @@ const STYLE = `
   .tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
     background: color-mix(in srgb, var(--primary-color) 12%, transparent); color: var(--primary-color);
     --mdc-icon-size: 22px; }
+  /* A lamp that is on glows, a socket that is on is green, a blind shows whether it is open. */
+  .tile { transition: background-color .4s, color .4s, box-shadow .4s; }
+  .tile.lit { background: color-mix(in srgb, #ffc107 calc(16% + 26% * var(--level, 1)), var(--card-background-color)); color: #f59f00;
+    box-shadow: 0 0 calc(4px + 14px * var(--level, 1)) color-mix(in srgb, #ffc107 calc(25% + 40% * var(--level, 1)), transparent); }
+  .tile.lit ha-icon { filter: drop-shadow(0 0 3px rgba(255, 193, 7, .75)); }
+  .tile.on { background: var(--primary-color); color: var(--text-primary-color, #fff);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 45%, transparent); }
+  .tile.on.red { background: #e53935; box-shadow: 0 0 14px rgba(229, 57, 53, .6); }
+  .tile.on.green { background: #43a047; box-shadow: 0 0 14px rgba(67, 160, 71, .6); }
+  .tile.on.red + .tight .live.active { background: rgba(229, 57, 53, .18); }
+  .tile.on.green + .tight .live.active { background: rgba(67, 160, 71, .2); }
+  .tile.off { background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
+  .tile.turned { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
+  .tile.moving ha-icon { animation: moving 1.1s ease-in-out infinite; }
+  @keyframes turned { 40% { transform: scale(1.16); } }
+  @keyframes moving { 50% { transform: translateY(-3px); } }
+  .live { margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 500; white-space: nowrap;
+    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
+  .live.active { background: color-mix(in srgb, #ffc107 28%, transparent); color: var(--primary-text-color); }
+  .tile.on + .tight .live.active { background: color-mix(in srgb, var(--primary-color) 18%, transparent); }
+  .live:empty { display: none; }
+  @media (prefers-reduced-motion: reduce) { .tile, .tile.turned, .tile.moving ha-icon { transition: none; animation: none; } }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .actions { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
   .actions a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
     background: var(--soft); color: inherit; text-decoration: none; font-weight: 500; font-size: 14px;
@@ -378,6 +407,24 @@ const STYLE = `
   .views a { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; }
   .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  /* The chosen view is marked by a field that moves over to it. */
+  .views { position: relative; }
+  .views.slide a { position: relative; z-index: 1; background: none; transition: color .22s; }
+  .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
+    transform: translateX(var(--field-left, 0)); border-radius: 20px; background: var(--primary-color); }
+  .views.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
+  details.device { transition: box-shadow .2s, border-color .2s; }
+  details.device[open] { box-shadow: 0 4px 18px rgba(0, 0, 0, .08); }
+  details.device.opening[open] > .body { animation: unfold .24s cubic-bezier(.2, .8, .2, 1); }
+  details.device .body details.opening[open] > :not(summary) { animation: unfold .2s ease-out; }
+  .filters button, .actions a, .actions button { transition: transform .12s, background-color .2s, border-color .2s; }
+  .filters button:active, .actions a:active, .actions button:active, a.run:active { transform: scale(.96); }
+  @keyframes unfold { from { opacity: 0; transform: translateY(-8px); } }
+  @media (prefers-reduced-motion: reduce) {
+    .views.slide.moving::before, .views.slide a, details.device, .filters button, .actions a, .actions button { transition: none; }
+    details.device.opening[open] > .body, details.device .body details.opening[open] > :not(summary) { animation: none; }
+    .filters button:active, .actions a:active, .actions button:active, a.run:active { transform: none; }
+  }
   a.run { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; --mdc-icon-size: 20px; }
   h3 { margin: 8px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
     color: var(--secondary-text-color); }
@@ -396,6 +443,25 @@ const STYLE = `
   li .done { display: flex; align-items: center; gap: 6px; padding-top: 4px; font-size: 14px; color: var(--ok);
     --mdc-icon-size: 18px; }
   summary { cursor: pointer; font-size: 14px; color: var(--secondary-text-color); }
+  /* The folds of a device are rows that are easy to hit. */
+  details.device .body h4 { margin: 6px 4px -6px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
+  details.device .body details > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px;
+    border-radius: 12px; list-style: none; font-size: 15px; color: var(--primary-text-color);
+    background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); transition: background-color .2s; }
+  details.device .body details > summary::-webkit-details-marker { display: none; }
+  details.device .body details > summary::after { content: ""; flex: none; margin-left: auto; width: 8px; height: 8px;
+    border-right: 2px solid var(--secondary-text-color); border-bottom: 2px solid var(--secondary-text-color);
+    transform: translateY(-2px) rotate(45deg); transition: transform .2s; }
+  details.device .body details[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+  details.device .body details[open] > summary { margin-bottom: 10px; }
+  .filters button.more { border-style: dashed; }
+  .filters button.more .fold { transition: transform .2s; }
+  .filters button.more[aria-expanded=true] .fold { transform: rotate(180deg); }
+  .filters.opening { animation: unfold .22s cubic-bezier(.2, .8, .2, 1); }
+  @media (prefers-reduced-motion: reduce) {
+    details.device .body details > summary, details.device .body details > summary::after, .filters button.more .fold { transition: none; }
+    .filters.opening { animation: none; }
+  }
   dl { display: grid; grid-template-columns: minmax(100px, max-content) minmax(0, 1fr); gap: 4px 16px;
     padding-top: 8px; font-size: 14px; }
   dt { color: var(--secondary-text-color); }
@@ -470,12 +536,31 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
     if (this._plan?.isConnected) this._plan.hass = hass;
+    if (hass.states !== this._states) {
+      this._states = hass.states;
+      this._showLive();
+    }
     const locale = `${hass.locale?.language}|${hass.locale?.time_format}|${hass.locale?.time_zone}`;
     if (this._language !== locale) {
       this._language = locale;
       this._build();
     }
     this._start();
+  }
+
+  static get observedAttributes() {
+    return ["calm"];
+  }
+
+  /** The parts this tab draws inside of it stand still with it. */
+  attributeChangedCallback() {
+    this._passCalm();
+  }
+
+  _passCalm() {
+    for (const part of this.shadowRoot?.querySelectorAll("opus-reception-days, opus-link-plan") || []) {
+      part.toggleAttribute("calm", this.hasAttribute("calm"));
+    }
   }
 
   set narrow(narrow) {
@@ -590,9 +675,16 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._daysBox = el("div", { className: "days" });
     // The reception is drawn by the element of the tab with the links.
     this._receptionBox = el("div");
+    // Only a tap opens a fold softly, not a list that is drawn again.
+    this._result.addEventListener("click", (event) => {
+      const summary = event.target.closest?.("summary");
+      const fold = summary?.parentElement;
+      if (fold?.localName === "details") fold.classList.toggle("opening", !fold.open);
+    });
+    this._add = setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device);
     this._main = el("main", {},
       el("div", { className: "top" }, this._views,
-        setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
+        this._add),
       this._list, this._daysBox, this._receptionBox);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
@@ -684,18 +776,46 @@ class OpusSystemCheckPanel extends HTMLElement {
     return (this._gateways || []).flatMap((gateway) => gateway.devices || []);
   }
 
+  /** Put the field behind the chosen view; from the second time on it moves there. */
+  _slideViews(still = false) {
+    const box = this._views;
+    const open = box.querySelector("[aria-current]");
+    if (!open || !open.offsetWidth) {
+      box.classList.remove("slide", "moving");
+      box.dataset.field = "";
+      return;
+    }
+    const at = `${open.offsetLeft} ${open.offsetWidth}`;
+    if (box.dataset.field === at) return;
+    if (!box.dataset.watched) {
+      box.dataset.watched = "yes";
+      // A box that changes its width takes the field along, without a move.
+      new ResizeObserver(() => this._slideViews(true)).observe(box);
+    }
+    box.dataset.field = at;
+    const placed = box.classList.contains("slide");
+    box.classList.add("slide");
+    box.classList.toggle("moving", placed && !still);
+    box.style.setProperty("--field-left", `${open.offsetLeft}px`);
+    box.style.setProperty("--field-width", `${open.offsetWidth}px`);
+  }
+
   _render() {
     const texts = this._texts;
     const reception = this._view === RECEPTION && !this._views.hidden;
     const [list, signal] = this._views.children;
     if (reception) { signal.setAttribute("aria-current", "page"); list.removeAttribute("aria-current"); }
     else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
+    requestAnimationFrame(() => this._slideViews());
     this._list.hidden = reception;
+    // Setting up belongs to the list of devices, not to the reception.
+    if (this._add) this._add.hidden = reception;
     this._receptionBox.hidden = this._daysBox.hidden = !reception;
     if (reception) this._showDays();
     this._main.classList.toggle("wide", reception);
     if (reception) this._showReception();
     else this._receptionBox.replaceChildren();
+    this._passCalm();
     this._button.textContent = this._running ? texts.checking : texts.again;
     this._button.disabled = this._running;
     this._state.textContent = this._error ? texts.failed : "";
@@ -725,11 +845,25 @@ class OpusSystemCheckPanel extends HTMLElement {
       .map(([status, count]) => button(status, count, texts.status[status])));
     const accepted = devices.filter(hasAccepted).length;
     if (accepted) this._filters.append(button(ACCEPTED, accepted, texts.accept.filter));
-    if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
     const kinds = KINDS.map((kind) => [kind, devices.filter((device) => device.kind === kind).length])
       .filter(([, count]) => count);
     const focusedKind = this.shadowRoot.activeElement?.dataset.kind;
-    this._kinds.hidden = kinds.length < 2;
+    // The types stay folded until somebody asks for them, so the devices come sooner.
+    const shown = this._kindsOpen || Boolean(this._kind);
+    if (kinds.length > 1) {
+      const toggle = el("button", { className: "more", "aria-expanded": String(shown), onclick: () => {
+        this._kindsOpen = !shown;
+        if (shown) this._kind = null;
+        this._render();
+      } }, el("ha-icon", { icon: "mdi:filter-variant", "aria-hidden": "true" }), texts.by_kind,
+      el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" }));
+      toggle.dataset.status = "kinds";
+      this._filters.append(toggle);
+    }
+    if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
+    this._kinds.hidden = kinds.length < 2 || !shown;
+    this._kinds.classList.toggle("opening", Boolean(this._kindsOpen) && !this._kindsShown);
+    this._kindsShown = shown;
     this._kinds.replaceChildren(...kinds.map(([kind, count]) => {
       const node = el("button", { onclick: () => { this._kind = this._kind === kind ? null : kind; this._render(); } },
         el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" }), `${count} ${texts.kinds[kind]}`);
@@ -754,10 +888,112 @@ class OpusSystemCheckPanel extends HTMLElement {
     // Somebody may be writing a note while the page is drawn again.
     const { dataset, selectionStart, selectionEnd } = this.shadowRoot.activeElement || {};
     this._result.replaceChildren(...this._gateways.map((gateway) => this._gateway(gateway)));
+    this._showLive();
     if (!dataset?.note) return;
     const field = [...this._result.querySelectorAll("textarea")].find((node) => node.dataset.note === dataset.note);
     field?.focus();
     field?.setSelectionRange(selectionStart, selectionEnd);
+  }
+
+  /** The colour the device set for its LED when it was last checked, by its ID in Home Assistant. */
+  _ledOf(id) {
+    if (this._ledsOf !== this._gateways) {
+      this._ledsOf = this._gateways;
+      this._leds = new Map((this._gateways || []).flatMap((gateway) => gateway.devices || [])
+        .filter((device) => device.registry_id && device.led_color)
+        .map((device) => [device.registry_id, device.led_color]));
+    }
+    return this._leds.get(id);
+  }
+
+  /** What Home Assistant has for each device, by the ID of the device there: its outputs and the colour of its LED. */
+  _outputs() {
+    const entities = this._hass.entities || {};
+    if (this._outputsOf !== entities) {
+      this._outputsOf = entities;
+      this._byDevice = new Map();
+      for (const entity of Object.values(entities)) {
+        if (!entity.device_id) continue;
+        const domain = entity.entity_id.split(".")[0];
+        const own = entity.platform === "opus_greennet";
+        // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
+        const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain))
+          || (domain === "light" && entity.platform === "switch_as_x"));
+        const led = own && domain === "select" && entity.translation_key === "led_color";
+        if (!output && !led) continue;
+        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], led: null });
+        const found = this._byDevice.get(entity.device_id);
+        if (led) found.led = entity.entity_id;
+        else found.outputs.push(entity.entity_id);
+      }
+    }
+    return this._byDevice;
+  }
+
+  /** What a device is doing right now: [class of its tile, level, icon, text, lively]. */
+  _liveOf(id, kind) {
+    const texts = this._texts.live;
+    const found = this._outputs().get(id) || { outputs: [], led: null };
+    const states = found.outputs.map((entity) => this._hass.states[entity])
+      .filter((state) => state && !["unavailable", "unknown"].includes(state.state));
+    if (kind === "cover") {
+      const covers = states.filter((state) => state.entity_id.startsWith("cover."));
+      if (!covers.length) return null;
+      // Several blinds on one device: one that moves shows, and it is closed only if all are.
+      const cover = covers.find((state) => ["opening", "closing"].includes(state.state)) || covers[0];
+      const position = covers.length === 1 ? cover.attributes.current_position : undefined;
+      const moving = ["opening", "closing"].includes(cover.state);
+      const shut = covers.every((state) => state.state === "closed" || state.attributes.current_position === 0);
+      const text = moving ? texts[cover.state] : shut ? texts.closed
+        : Number.isFinite(position) && position < 100 ? this._fill(texts.position, { percent: Math.round(position) }) : texts.open;
+      return [moving ? "moving" : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving];
+    }
+    if (!["light", "switch"].includes(kind) || !states.length) return null;
+    // A switch that is shown as a light counts once, as the light.
+    const lights = states.filter((state) => state.entity_id.startsWith("light."));
+    const outputs = lights.length ? lights : states.filter((state) => state.entity_id.startsWith("switch."));
+    if (!outputs.length) return null;
+    const on = outputs.filter((state) => state.state === "on");
+    if (!on.length) return ["off", 1, null, texts.off, false];
+    const brightness = Math.max(...on.map((state) => state.attributes.brightness ?? 255));
+    const percent = Math.max(1, Math.round(brightness / 2.55));
+    const text = on.length < outputs.length ? this._fill(texts.some, { on: on.length, all: outputs.length })
+      : lights.length && percent < 100 ? this._fill(texts.level, { percent }) : texts.on;
+    // The LED of the device is red or green while it is on: then the page shows the same colour.
+    // The setting is read from its entity while that is enabled, else from the last check.
+    const set = this._hass.states[found.led]?.state;
+    const led = set && !["unavailable", "unknown"].includes(set) ? set : this._ledOf(id);
+    const tone = ["red", "green"].includes(led) ? `on ${led}` : kind === "light" || lights.length ? "lit" : "on";
+    return [tone, Math.max(.25, brightness / 255), null, text, true];
+  }
+
+  /** Show on each device what it is doing, without drawing the list again. */
+  _showLive() {
+    if (!this._hass?.states || !this._result) return;
+    for (const tile of this._result.querySelectorAll(".tile[data-device]")) {
+      const { device, kind } = tile.dataset;
+      const now = device ? this._liveOf(device, kind) : null;
+      const key = JSON.stringify(now);
+      if (tile.dataset.live === key) continue;
+      const before = tile.dataset.live;
+      tile.dataset.live = key;
+      const [tone, level, name, text, lively] = now || ["", 1, null, "", false];
+      tile.classList.remove("lit", "on", "red", "green", "off", "moving", "turned");
+      if (tone) tile.classList.add(...tone.split(" "));
+      tile.style.setProperty("--level", String(level));
+      tile.firstElementChild.setAttribute("icon", name || KIND_ICONS[kind]);
+      const word = tile.parentElement.querySelector(".live");
+      word.textContent = text;
+      word.classList.toggle("active", lively);
+      // Only a change that happens while the user looks is shown with a little jump.
+      const was = tile.dataset.tone;
+      tile.dataset.tone = tone;
+      // A lamp that gets brighter or a blind on its way does not jump again.
+      if (before !== undefined && now && tone !== "moving" && was !== tone) {
+        void tile.offsetWidth;
+        tile.classList.add("turned");
+      }
+    }
   }
 
   _gateway(gateway) {
@@ -831,6 +1067,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (actions) body.append(actions);
     // A device that was not taken over yet cannot have a note.
     if (device.actuator || device.note) body.append(this._note(gateway, device));
+    body.append(el("h4", {}, texts.more));
     if (["light", "switch", "cover"].includes(device.kind)) body.append(this._usage(gateway, device));
     body.append(this._details(gateway, device));
     // The gateway keeps nothing on a device it does not list.
@@ -845,8 +1082,9 @@ class OpusSystemCheckPanel extends HTMLElement {
       el("span", {}, texts.status[device.status]));
     const card = el("details", { className: "card device", open: this._open.has(key) },
       el("summary", {},
-        el("span", { className: "tile" }, el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
-        el("span", { className: "tight" }, el("span", { className: "name" }, device.name),
+        el("span", { className: "tile", "data-device": device.registry_id || "", "data-kind": kind },
+          el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
+        el("span", { className: "tight" }, el("span", { className: "name" }, device.name, el("span", { className: "live" })),
           el("span", { className: "muted" }, [texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
