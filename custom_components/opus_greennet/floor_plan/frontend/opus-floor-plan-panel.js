@@ -168,6 +168,10 @@ const TEXTS = {
     signs: { title: "Signs of the electrical plan", text: "Tap a sign on the plan and choose the device that is there.", found: "{number} signs of the electrical plan are waiting under Devices.",
       which: "Which device is here?", nothing: "All devices are on a plan already.", others: "Other devices", wrong: "Is it something else?", remove: "Remove the sign", remove_all: "Remove all signs", label: "Sign: {kind}",
       names: { light: "Lamp", button: "Wall switch", switch: "Wireless switch", socket: "Socket", cover: "Blind switch", motion: "Motion detector", smoke: "Smoke detector", handle: "Window handle or contact", panel: "Room thermostat" } },
+    heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
+      firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
+      later: "The firmware of your gateway can do it. This page will learn it with a later update.",
+      unfit: "“{name}” belongs to the heating. Linking it is not possible yet." },
     gateway: "Gateway", gateway_text: "All values are how well the gateway hears a device here.",
     levels: { good: "Good", close: "Close to the limit", relayed: "Weak, good through a repeater", weak: "Weak", none: "No value" },
     advice: { close: "It works, but there is little to spare.",
@@ -312,6 +316,10 @@ const TEXTS = {
     signs: { title: "Zeichen aus dem Elektroplan", text: "Tippe ein Zeichen im Plan an und wähle das Gerät, das dort ist.", found: "{number} Zeichen aus dem Elektroplan warten unter „Geräte“.",
       which: "Welches Gerät ist hier?", nothing: "Alle Geräte sind schon auf einem Plan.", others: "Andere Geräte", wrong: "Ist es etwas anderes?", remove: "Zeichen entfernen", remove_all: "Alle Zeichen entfernen", label: "Zeichen: {kind}",
       names: { light: "Lampe", button: "Wandtaster", switch: "Funktaster", socket: "Steckdose", cover: "Jalousietaster", motion: "Bewegungsmelder", smoke: "Rauchmelder", handle: "Fenstergriff oder Kontakt", panel: "Raumthermostat" } },
+    heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
+      firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
+      later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
+      unfit: "„{name}“ gehört zur Heizung. Das Verknüpfen ist dafür noch gesperrt." },
     gateway: "Gateway", gateway_text: "Alle Werte zeigen, wie gut das Gateway ein Gerät hier hört.",
     levels: { good: "Gut", close: "Knapp", relayed: "Schwach, über Repeater gut", weak: "Schwach", none: "Kein Wert" },
     advice: { close: "Es klappt, aber viel Reserve ist nicht.",
@@ -371,6 +379,10 @@ const KIND_ICONS = {
   contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
   meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
 };
+/** Devices that belong to a heating; the gateway links them through a zone of its own. */
+const HEATING = ["valve", "heating", "panel", "temperature"];
+/** How long the warm air above a radiator takes to rise, in milliseconds. */
+const RISING = 2400;
 // Signs of an electrical plan: their icon, and which of them a device may stand on, the likeliest first.
 const SIGN_ICONS = { light: "mdi:lightbulb-outline", button: "mdi:light-switch", switch: "mdi:light-switch", socket: "mdi:power-socket-de", cover: "mdi:window-shutter",
   motion: "mdi:motion-sensor", smoke: "mdi:smoke-detector-outline", handle: "mdi:window-closed-variant", panel: "mdi:thermostat" };
@@ -418,7 +430,7 @@ const ROOMY = 2.5;
 const STYLE = `
   :host { display: block; min-height: 100vh; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
-    --good: var(--success-color, #43a047); --near: var(--warning-color, #ffa600); --bad: var(--error-color, #db4437);
+    --good: var(--success-color, #43a047); --near: var(--warning-color, #ffa600); --warm: #f4511e; --bad: var(--error-color, #db4437);
     --faint: color-mix(in srgb, var(--secondary-text-color) 55%, transparent);
     --soft: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
   * { box-sizing: border-box; }
@@ -578,6 +590,18 @@ const STYLE = `
   .mark.home .dot { border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .mark .repeat { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.72); width: 20px; height: 20px; display: grid; place-items: center;
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
+  /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
+  .mark .degrees { font-size: calc(var(--size) * .34); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .mark.calm .dot { color: var(--secondary-text-color); }
+  .mark.warm .dot { color: var(--warm); }
+  .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
+  .mark .rising path { fill: none; stroke: var(--warm); stroke-width: 2.6; stroke-linecap: round; opacity: .9; animation: rising 2.4s ease-in-out infinite; animation-delay: calc(var(--since, 0ms) + var(--late, 0ms)); }
+  .mark.warm .dot::after { content: ""; position: absolute; inset: calc(var(--size) / -10); border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) calc(var(--size) * .12) color-mix(in srgb, var(--warm) 60%, transparent); animation: warmth 2.4s ease-in-out infinite; animation-delay: var(--since, 0ms); pointer-events: none; }
+  @keyframes rising { 0% { opacity: 0; transform: translateY(7px); } 45% { opacity: .95; } 100% { opacity: 0; transform: translateY(-7px); } }
+  @keyframes warmth { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+  .crowd .flame { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.55); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--warm); color: #fff; --mdc-icon-size: 16px; }
+  .facts .state.warm ha-icon { color: var(--warm); }
+  @media (prefers-reduced-motion: reduce) { .mark .rising path, .mark.warm .dot::after { animation: none; } }
   .mark .tag { position: absolute; top: calc(var(--size) / 2 + 2px); left: 0; width: max-content; transform: translateX(-50%); display: grid; justify-items: center;
     padding: 1px 7px; border-radius: 9px; background: rgb(33 33 33 / 86%); color: #fff; font-size: 12px; line-height: 1.35;
     white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -2463,9 +2487,11 @@ class OpusFloorPlanPanel extends HTMLElement {
       return [`var(${LEVEL_COLOURS[level]}) ${start}% ${end - gap}%`, ...(gap ? [`var(--card-background-color) ${end - gap}% ${end}%`] : [])];
     });
     const name = key.startsWith("#") ? this._roomTexts.none : key;
-    const label = [name, this._fill(texts.crowd, { number: ids.length }), ...found.map(([level, number]) => `${number} ${texts.levels[level]}`)].join(", ");
+    const warm = ids.some((id) => this._gateway.heating?.[id]?.warm === true);
+    const label = [name, this._fill(texts.crowd, { number: ids.length }), ...(warm ? [texts.heat.warm] : []), ...found.map(([level, number]) => `${number} ${texts.levels[level]}`)].join(", ");
     const node = el("button", { type: "button", className: "crowd", title: label, "aria-label": `${label}. ${this._outside ? texts.areas.open : texts.open_room}` },
-      el("span", { className: "ring" }, el("span", { className: "count" }, String(ids.length), el("small", {}, texts.crowd_word))));
+      el("span", { className: "ring" }, el("span", { className: "count" }, String(ids.length), el("small", {}, texts.crowd_word))),
+      warm && el("span", { className: "flame" }, icon("mdi:radiator")));
     node.firstChild.style.background = `conic-gradient(${ring.join(", ")})`;
     node.dataset.focus = `crowd ${key}`;
     // In the middle, unless a device that is shown is there.
@@ -3848,14 +3874,23 @@ class OpusFloorPlanPanel extends HTMLElement {
     const repeats = this._gateway.repeaters.some((other) => other.toUpperCase() === id);
     const name = this._nameOf(id);
     const value = dbm === null ? "–" : `${dbm} dBm`;
-    const label = home ? name : [name, dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
+    const heat = this._gateway.heating?.[id];
+    const source = heat && ["valve", "heating"].includes(this._kind(id));
+    const warm = Boolean(heat) && this._isWarm(id);
+    // A thermostat shows the temperature of its room.
+    const degrees = heat && !source && typeof heat.temperature === "number" ? `${Math.round(heat.temperature)}°` : null;
+    const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(texts.heat.now, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, icon(home ? "mdi:router-wireless" : KIND_ICONS[this._kind(id)])),
-      repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
+      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : KIND_ICONS[this._kind(id)]) : el("span", { className: "degrees" }, degrees)),
+      warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name)),
         this._names && !home && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
+    mark.classList.toggle("warm", warm);
+    mark.classList.toggle("calm", heat?.warm === false);
+    // The page is drawn anew at any time; the movement goes on where it was.
+    if (warm) mark.style.setProperty("--since", `-${Math.round(performance.now() % RISING)}ms`);
     mark.classList.toggle("above", Boolean(this._above?.has(id)));
     const [width, height] = sizeOf(ratio);
     const light = this._light(id, at, glow, ratio);
@@ -3880,6 +3915,47 @@ class OpusFloorPlanPanel extends HTMLElement {
     });
     this._drag(sheet, mark, id, show);
     return mark;
+  }
+
+  _rising() {
+    const lines = [[6, 0], [16, -800], [26, -1600]].map(([x, late]) => {
+      const line = svg("path", { d: `M${x} 24 q-5 -5 0 -10 t0 -10` });
+      line.style.setProperty("--late", `${late}ms`);
+      return line;
+    });
+    return svg("svg", { class: "rising", viewBox: "0 0 32 26", "aria-hidden": "true" }, ...lines);
+  }
+
+  /** Whether a radiator heats, or for a thermostat, one in its room. */
+  _isWarm(id) {
+    const heating = this._gateway.heating || {};
+    if (["valve", "heating"].includes(this._kind(id))) return heating[id]?.warm === true;
+    const room = this._roomOf(this._device(id));
+    return Boolean(room) && Object.keys(heating).some((other) => heating[other].warm === true && this._roomOf(this._device(other)) === room);
+  }
+
+  _degrees(text, values) {
+    const shown = new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 });
+    return this._fill(text, Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === "number" ? shown.format(value) : value])));
+  }
+
+  /** What the chosen device of a heating tells, and that linking it has to wait for the gateway. */
+  _heatParts(id) {
+    const heat = this._gateway.heating?.[id];
+    if (!heat) return [];
+    const texts = this._texts.heat;
+    const told = typeof heat.warm === "boolean";
+    const lines = ["valve", "temperature", "target"].filter((key) => typeof heat[key] === "number")
+      .map((key) => this._degrees(texts[key === "temperature" ? "now" : key], heat)).join(" · ");
+    return [told && el("div", { className: `state${heat.warm ? " warm" : ""}` }, icon(heat.warm ? "mdi:radiator" : "mdi:radiator-disabled"), heat.warm ? texts.warm : texts.calm),
+      lines && el("p", {}, lines)];
+  }
+
+  _heatLock(id) {
+    if (this._editing || !HEATING.includes(this._kind(id)) || this._senderView()) return null;
+    const texts = this._texts.heat;
+    const note = el("p", { className: "muted", id: "heat-lock" }, `${texts.locked} ${this._gateway.heating_zones ? texts.later : texts.firmware}`);
+    return el("div", { className: "linkcard facts" }, this._button("btn", "mdi:lock-outline", texts.link, () => {}, { disabled: true }), note);
   }
 
   /** A sign of the electrical plan that waits for its device. */
@@ -4068,13 +4144,13 @@ class OpusFloorPlanPanel extends HTMLElement {
       typeof repeater === "number" && this._fill(texts.now_repeater, { dbm: repeater }),
     ].filter(Boolean).join(" · ");
     const repeats = this._gateway.repeaters.some((other) => other.toUpperCase() === id);
-    return box(el("p", { className: "muted" }, [texts.kinds[this._kind(id)], this._roomOf(device)].filter(Boolean).join(" · ")),
+    return box(el("p", { className: "muted" }, [texts.kinds[this._kind(id)], this._roomOf(device)].filter(Boolean).join(" · ")), ...this._heatParts(id),
       el("div", { className: `state ${level}` }, icon(LEVEL_ICONS[level]), texts.levels[level]),
       texts.advice[level] && el("p", {}, texts.advice[level]),
       lines && el("p", {}, lines),
       days ? el("p", { className: "muted" }, values?.values.telegrams ? this._fill(texts.days_count, values.values) : texts.days_none)
         : device.last_seen && el("p", { className: "muted" }, this._fill(texts.heard, { when: this._ago(device.last_seen) })),
-      repeats && el("p", { className: "muted" }, texts.repeater), ...this._relayParts(id), ...this._linkFacts(), this._tuneButton(id));
+      repeats && el("p", { className: "muted" }, texts.repeater), ...this._relayParts(id), ...this._linkFacts(), this._heatLock(id), this._tuneButton(id));
   }
 
   /** Switch the repeater of the chosen device, after a question; the device confirms it or nothing has changed. */
@@ -4504,7 +4580,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const { planned } = link;
     const mine = [...planned].filter(([, [other]]) => other.key.toUpperCase() === id);
     if (mine.length) for (const [key] of mine) planned.delete(key);
-    else if (!output) link.note = this._fill(this._texts.links.unfit, { name: this._nameOf(id) });
+    else if (!output) link.note = this._fill(HEATING.includes(this._kind(id)) ? this._texts.heat.unfit : this._texts.links.unfit, { name: this._nameOf(id) });
     else this._plan(output);
     if (!planned.size) link.task = null;
     this._render();

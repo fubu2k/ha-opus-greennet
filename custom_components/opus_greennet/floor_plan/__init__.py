@@ -26,10 +26,11 @@ from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
 from ..coordinator import OpusGreenNetCoordinator
 from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
 from ..page_log import logged_async
-from ..protocol import supports_repeater_state
+from ..protocol import supports_heating_zones, supports_repeater_state
 from ..system_check.checks import can_be_watched, can_repeat, repeater_of
 from ..wire import sendable
 from ..write_access import setting_writes_allowed
+from .heating import heating_state
 from .store import (
     GATEWAY,
     RADIO,
@@ -219,6 +220,10 @@ async def _handle_get(
             "settable": _settable(hass, entry),
             # What each device is, for its icon.
             "symbols": _symbols(entry),
+            # Temperatures and valves, for the devices of the heating.
+            "heating": _heating(entry),
+            # Whether its firmware could link them; the page does not do it yet.
+            "heating_zones": _heating_zones(entry),
         }
         with suppress(FloorPlanError):
             floors = await async_floors(hass, entry.entry_id)
@@ -271,6 +276,24 @@ def _symbols(entry: ConfigEntry[Any]) -> dict[str, str]:
         device_id.upper(): symbol(device)
         for device_id, device in coordinator.devices.items()
     }
+
+
+def _heating(entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return {
+        device_id.upper(): state
+        for device_id, device in coordinator.devices.items()
+        if (state := heating_state(device)) is not None
+    }
+
+
+def _heating_zones(entry: ConfigEntry[Any]) -> bool:
+    if entry.state is not ConfigEntryState.LOADED:
+        return False
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return supports_heating_zones(coordinator.gateway_info.get("version"))
 
 
 def _repeaters(entry: ConfigEntry[Any]) -> list[str]:

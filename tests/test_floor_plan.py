@@ -26,12 +26,17 @@ from custom_components.opus_greennet.const import (
     DOMAIN,
     EEP_MAPPINGS,
 )
-from custom_components.opus_greennet.enocean_device import LinkedDevice, LinkTables
+from custom_components.opus_greennet.enocean_device import (
+    EnOceanDevice,
+    LinkedDevice,
+    LinkTables,
+)
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
     PANEL_FILE,
     READER_FILES,
     async_setup_floor_plan,
+    heating,
     store,
     symbols,
 )
@@ -450,6 +455,74 @@ async def test_places_wait_for_the_gateway(
     assert (
         await ask("place", floor_id=floor, device_id=DEVICE, at=[0, 0]) == "not_found"
     )
+
+
+async def test_the_heating_tells_what_it_does(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    page: Any,  # noqa: F811
+) -> None:
+    states = {
+        "temperature": 20.46,
+        "temperatureSetpoint": 21,
+        "valve": 40,
+    }
+    reported = [{"key": key, "value": value} for key, value in states.items()]
+    gateway.devices = [
+        device_object(DEVICE, "A5-20-06", friendly_id="Heizkörper", states=reported),
+        device_object(OTHER, "D2-01-01", friendly_id="Licht"),
+        device_object("0581AB03", "A5-04-01", friendly_id="Fühler"),
+    ]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+
+    async def shown() -> dict[str, Any]:
+        async with page() as call:
+            answer = await call(type=f"{COMMAND}/get")
+        return dict(answer["result"]["gateways"][0])
+
+    found = await shown()
+    assert found["heating"][DEVICE] == {
+        "temperature": 20.5,
+        "target": 21,
+        "valve": 40,
+        "warm": True,
+    }
+    # A lamp has nothing to do with it, and a silent sensor has nothing to tell.
+    assert OTHER not in found["heating"]
+    assert found["heating"]["0581AB03"] == {}
+    assert found["heating_zones"] is False
+    coordinator.gateway_info["version"] = "GATEWAY v2.1.002"
+    coordinator.devices[DEVICE].channels[0].readings["valve"] = 0.0
+    found = await shown()
+    assert found["heating"][DEVICE]["warm"] is False
+    assert found["heating_zones"] is True
+
+
+@pytest.mark.parametrize(
+    ("eep", "values", "warm"),
+    [
+        ("D1-4B-07", {"power_state": "active"}, True),
+        ("D1-4B-07", {"power_state": "inactive"}, False),
+        ("D1-4B-07", {"heater_mode": "heating"}, None),
+        ("D2-35-00", {"readings": {"nominalValue": 60.0}}, True),
+        ("D2-35-00", {}, None),
+        # A plan for the next hour and a mode are no heat.
+        ("D1-4B-03", {"valve_position": 80.0, "heater_mode": "heating"}, None),
+        ("D1-4B-05", {"heater_mode": "heating"}, None),
+    ],
+)
+def test_only_what_is_known_to_heat_is_warm(
+    eep: str, values: dict[str, Any], warm: bool | None
+) -> None:
+    device = EnOceanDevice(DEVICE, "Heizung", [{"eep": eep}])
+    channel = device.get_or_create_channel(0)
+    for name, value in values.items():
+        setattr(channel, name, value)
+    state = heating.heating_state(device)
+    assert state is not None
+    assert state.get("warm") is warm
 
 
 async def test_the_devices_that_repeat_are_named(entry: Any, ask: Any) -> None:

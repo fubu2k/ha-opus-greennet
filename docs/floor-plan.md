@@ -167,6 +167,18 @@ to see which one it is. Such a place is part of the backup, but not of a downloa
 
 If your device is set to reduce motion, the lines stand still.
 
+### Heating
+
+Radiator thermostats, heating controls, room thermostats and temperature sensors have a place on the
+plan too. A thermostat or sensor shows its temperature instead of a symbol.
+
+- **While a radiator heats**, warm air rises above it, and the thermostats and sensors of its room glow.
+  Only a device that reports it moves: a radiator valve that is open, or an electric heating with
+  power on. A heating mode alone moves nothing, because it only says that heating is allowed.
+- Tap a device for the valve, the temperature and the temperature it is set to.
+- **Link heating** is locked. The gateway joins sensors and valves in a heating zone, and creating
+  one needs gateway firmware 2.1. Nothing is written for the heating from this page yet.
+
 ## Switch a repeater on the plan
 
 Tap an actuator in the normal view. Its card offers **Switch the repeater on** or **off**, asks
