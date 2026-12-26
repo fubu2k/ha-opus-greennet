@@ -362,6 +362,7 @@ class StorageCopies:
                 # Switched off, or another one: that starts over on its own.
                 continue
             if error is None:
+                _LOGGER.debug("The copies on the network storage are complete")
                 self._async_settled()
             else:
                 self._async_failed(error)
@@ -386,6 +387,11 @@ class StorageCopies:
         self._error = error
         delay = RETRY_SECONDS[min(self._failures, len(RETRY_SECONDS) - 1)]
         self._failures += 1
+        _LOGGER.debug(
+            "The copies are not complete, failure %d, next attempt in %d s",
+            self._failures,
+            delay,
+        )
         # Not the number of attempts: each new backup makes one at once.
         now = dt_util.utcnow()
         self._failed_since = self._failed_since or now

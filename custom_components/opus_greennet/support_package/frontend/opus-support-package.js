@@ -316,6 +316,7 @@ class OpusSupportPackage extends HTMLElement {
         ({ gateways } = await this._hass.connection.sendMessagePromise({ type: CHECK }));
         again = gateways.some((gateway) => gateway.reason === "starting");
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         // Else the connection may be back in a moment.
         again = err?.code === "unknown_command" || attempt < 3;
       }
@@ -464,6 +465,7 @@ class OpusSupportPackage extends HTMLElement {
       report = await this._hass.connection.sendMessagePromise({ type: COMMAND, entry_id: this._entry, language: this._language,
         device_ids: [...this._chosen], ...this._written });
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       // Said on the page; the log of Home Assistant has the reason.
     }
     // The page was left.

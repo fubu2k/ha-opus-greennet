@@ -11,6 +11,7 @@ the page and the printout, and ``data`` with codes and values for a developer.
 from __future__ import annotations
 
 import ipaddress
+import logging
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Final
@@ -41,6 +42,8 @@ from .texts import say
 
 if TYPE_CHECKING:
     from .. import OpusGreenNetConfigEntry
+
+_LOGGER = logging.getLogger(__name__)
 
 FORMAT: Final = "opus-greennet-support-package"
 FORMAT_VERSION: Final = 1
@@ -108,6 +111,15 @@ async def async_support_package(
             break
         one, ask = await async_affected(hass, entry, coordinator, rows[key], ask=ask)
         data["affected"].append(one)
+    _LOGGER.debug(
+        "Support package: reason=%s devices=%d links=%d requests=%d affected=%d of %d",
+        check["reason"],
+        len(data["devices"]),
+        len(data["links"]),
+        len(data["requests"]),
+        len(data["affected"]),
+        len(device_ids),
+    )
     # Before the name is made: it has no dots in which an address could be found.
     title = _mask(entry, coordinator, [])(entry.title)
     report = {

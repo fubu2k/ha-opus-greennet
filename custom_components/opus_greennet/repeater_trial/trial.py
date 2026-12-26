@@ -39,6 +39,7 @@ from ..const import (
     markdown_text,
 )
 from ..coordinator import CommandDelivery, certainly_refused
+from ..page_log import error_text
 from ..protocol import repeater_state_function
 from ..radio_path import heard
 from ..system_check import gateway_ids
@@ -192,6 +193,16 @@ class RepeaterTrial:
     @callback
     def async_changed(self) -> None:
         """Tell every open page."""
+        if (trial := self.trial) is not None:
+            _LOGGER.debug(
+                "Repeater trial: %s state=%s day=%s original=%s problem=%s outcome=%s",
+                log_text(trial["device_id"]),
+                trial["state"],
+                trial["day"],
+                log_text(trial["original"]),
+                trial["problem"],
+                trial["outcome"],
+            )
         for listener in list(self._listeners):
             listener()
 
@@ -546,7 +557,11 @@ class RepeaterTrial:
                 return
             try:
                 await self._async_due(trial)
-            except TrialError:
+            except TrialError as err:
+                _LOGGER.debug(
+                    "Repeater trial: waits for the gateway: %s",
+                    error_text(self.hass, err),
+                )
                 # The gateway is not there right now; the next look follows.
                 self.async_changed()
 
@@ -560,6 +575,7 @@ class RepeaterTrial:
         if self._radio_is_needed(coordinator) or self._stream_leaves_out(
             trial, coordinator
         ):
+            _LOGGER.debug("Repeater trial: now is no time to use the radio")
             self.async_changed()
             return
         if trial["state"] == RESTORING and self._is_untouched(trial):
@@ -580,6 +596,11 @@ class RepeaterTrial:
         look = due or trial["state"] == RESTORING or trial["day"] != day
         mode = await self._async_mode_of_somebody(trial, coordinator, device, look)
         if mode is not None:
+            _LOGGER.debug(
+                "Repeater trial: somebody else has set %s to %s",
+                log_text(trial["device_id"]),
+                log_text(mode),
+            )
             if trial["outcome"] != "finished":
                 trial["outcome"] = "changed"
             await self._async_done(trial, restored=mode == trial["original"])
@@ -719,7 +740,10 @@ class RepeaterTrial:
                     trial["device_id"], KEY_REPEATER_STATE, wanted
                 )
             except HomeAssistantError as err:
-                _LOGGER.debug("The repeater was not switched for the trial: %s", err)
+                _LOGGER.debug(
+                    "The repeater was not switched for the trial: %s",
+                    error_text(self.hass, err),
+                )
                 self.async_changed()
                 return False
         trial["problem"] = False
@@ -832,6 +856,17 @@ class RepeaterTrial:
             ) is None or coordinator.device_deleted_on_gateway(device_id):
                 continue
             answer = await self._async_ask(coordinator, device_id)
+            _LOGGER.debug(
+                "Repeater trial: %s asked, %s",
+                log_text(device_id),
+                "does not count"
+                if answer is None
+                else ", ".join(
+                    f"{dbm} dBm {'repeater' if way else 'direct'}"
+                    for way, dbm in answer
+                )
+                or "no answer",
+            )
             if answer is None:
                 continue
             count = trial["counts"][trial["day"] or 0].setdefault(

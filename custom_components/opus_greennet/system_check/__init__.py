@@ -8,6 +8,7 @@ Notes about devices and accepted findings are kept in Home Assistant only.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +30,7 @@ from ..device_notes import (
     clean_note,
     device_notes,
 )
+from ..page_log import error_text, logged, logged_async
 from ..protocol import metadata_text
 from ..wire import JsonObject, sendable
 from .accepted import ACCEPTABLE, async_register_accept, is_accepted
@@ -103,6 +105,7 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
     {vol.Required("type"): COMMAND, vol.Optional("entry_ids"): [str]}
 )
 @websocket_api.async_response
+@logged_async
 async def _handle_check(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -130,6 +133,7 @@ async def _handle_check(
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _handle_telegrams(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -178,6 +182,7 @@ async def _handle_telegrams(
     }
 )
 @callback
+@logged
 def _handle_note(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -212,6 +217,7 @@ def _handle_note(
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): COMMAND_RECEPTION})
 @callback
+@logged
 def _handle_reception(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -290,7 +296,7 @@ async def _async_check_gateway(
         # A device the user deleted in Home Assistant must not come back here.
         document = await coordinator.async_read_device_list(discover=False)
     except OpusApiError as err:
-        _LOGGER.debug("System check: no device list: %s", err)
+        _LOGGER.debug("System check: no device list: %s", error_text(hass, err))
         result["reason"] = _why_not_asked(hass, entry)
         return result
     if coordinator.unloaded:
@@ -354,6 +360,14 @@ async def _async_check_gateway(
             STATUS_ORDER.index(device["status"]),
             device["name"].casefold(),
         )
+    )
+    counts = Counter(str(device["status"]) for device in devices)
+    _LOGGER.debug(
+        "System check: listed=%d expected=%d missing=%d %s",
+        len(listed),
+        len(expected),
+        len(missing),
+        " ".join(f"{status}={count}" for status, count in counts.items()),
     )
     result["reason"] = None
     result["checked_at"] = now.isoformat()

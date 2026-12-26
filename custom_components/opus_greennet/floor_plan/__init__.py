@@ -22,6 +22,7 @@ from homeassistant.util.hass_dict import HassKey
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
+from ..page_log import logged_async
 from ..protocol import supports_repeater_state
 from ..wire import sendable
 from .store import (
@@ -140,6 +141,7 @@ def _register(
         {vol.Required("type"): f"{COMMAND}/{name}", **fields}
     )
     @websocket_api.async_response
+    @logged_async
     async def handle(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,
@@ -161,6 +163,7 @@ def _register(
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/get"})
 @websocket_api.async_response
+@logged_async
 async def _handle_get(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,

@@ -19,6 +19,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
+from ..page_log import logged_async
 from .plan import async_unknown_switch
 
 COMMAND_NAME = f"{DOMAIN}/link_plan/name_switch"
@@ -87,6 +88,7 @@ def async_register_names(hass: HomeAssistant) -> None:
         }
     )
     @websocket_api.async_response
+    @logged_async
     async def name_switch(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,

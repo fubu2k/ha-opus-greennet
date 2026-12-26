@@ -223,6 +223,7 @@ export class LinkEditView {
         const choice = await this._page._ws("link_choice", { entry_id: entry });
         if (this._entry === entry && this._request === entry) this._choice = choice;
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         if (this._entry === entry) {
           this._failed = true;
           throw err;

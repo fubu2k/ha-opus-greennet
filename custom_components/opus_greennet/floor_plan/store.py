@@ -237,6 +237,7 @@ async def async_floors(hass: HomeAssistant, entry_id: str) -> list[Floor]:
     try:
         return valid_floors(await _store(hass, entry_id).async_load())
     except (OSError, HomeAssistantError, NotImplementedError) as err:
+        _LOGGER.debug("The floor plan could not be read: %s", type(err).__name__)
         # The last one: a file of a newer version. It must not be overwritten.
         raise FloorPlanError("unreadable") from err
 
@@ -447,7 +448,8 @@ async def async_image(hass: HomeAssistant, entry_id: str, image_id: str) -> str 
         return None
     try:
         saved = await _image_store(hass, entry_id, image_id).async_load()
-    except OSError, HomeAssistantError, NotImplementedError:
+    except (OSError, HomeAssistantError, NotImplementedError) as err:
+        _LOGGER.debug("A picture could not be read: %s", type(err).__name__)
         return None
     data = saved.get("data") if isinstance(saved, Mapping) else None
     return data if isinstance(data, str) else None

@@ -29,6 +29,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
+from ..page_log import async_register_page_log
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -127,6 +128,7 @@ async def async_setup_bridge_page(hass: HomeAssistant) -> None:
 
     # Set before the first wait, so that a second call does nothing.
     hass.data[DATA_SHOWN] = lambda: None
+    async_register_page_log(hass)
     module_url = await async_serve_module(hass, PANEL_FILE)
     shown: list[str] = []
 
@@ -142,6 +144,7 @@ async def async_setup_bridge_page(hass: HomeAssistant) -> None:
         if exists and paths == shown:
             return
         shown[:] = paths
+        _LOGGER.debug("Page shown with the tabs %s", ", ".join(paths))
         async_register_built_in_panel(
             hass,
             component_name="custom",

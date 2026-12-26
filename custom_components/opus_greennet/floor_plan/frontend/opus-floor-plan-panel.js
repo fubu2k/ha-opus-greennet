@@ -406,6 +406,7 @@ async function shrink(file) {
     try {
       await picture.decode();
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       throw { code: "no_image" };
     }
     const { naturalWidth, naturalHeight } = picture;
@@ -826,6 +827,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._lost = false;
       if (this._gateways.some((gateway) => !gateway.loaded)) wait = RETRY_MS;
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       if (mine !== this._reading) return;
       // While Home Assistant starts, the commands do not exist yet.
       this._lost = err?.code !== "unknown_command";
@@ -1755,6 +1757,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         picture.url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
         picture.node = el("img", { src: picture.url, alt: "", draggable: false });
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         if (err?.code === "not_found") picture.missing = true;
         // Without a connection the next reading tries again.
         else this._pictures.delete(image.id);
@@ -2038,6 +2041,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         leftOut += answer.left_out;
       }
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       this._error = err?.code in this._texts.errors ? err.code : "other";
     }
     this._busy = false;
@@ -2064,6 +2068,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     try {
       return await this._send(message);
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       this._error = err?.code in this._texts.errors ? err.code : "other";
       return null;
     } finally {
@@ -2115,6 +2120,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       try {
         await this._send(message);
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         failed = err?.code in this._texts.errors ? err.code : "other";
       }
     }
@@ -2204,6 +2210,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     try {
       image = await shrink(file);
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       this._busy = false;
       this._error = err?.code || "no_image";
       this._render();

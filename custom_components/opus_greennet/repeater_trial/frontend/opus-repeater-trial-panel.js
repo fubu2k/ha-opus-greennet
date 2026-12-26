@@ -373,6 +373,7 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       this._unsubscribe = unsubscribe;
       this._lost = false;
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       if (attempt !== this._connecting) return;
       // While Home Assistant starts, the command does not exist yet.
       this._state = null;
@@ -391,6 +392,7 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       await this._hass.connection.sendMessagePromise({ type: `${COMMAND}/${command}`, ...fields });
       this._sure = null;
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       const texts = this._texts;
       this._error = err?.code === "write_access" ? texts.write_access : texts.errors[err?.code] || texts.errors.other;
     }

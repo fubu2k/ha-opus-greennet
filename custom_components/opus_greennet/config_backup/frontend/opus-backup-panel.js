@@ -1058,6 +1058,7 @@ class OpusBackupPanel extends HTMLElement {
 
   /** With ``connection`` the message goes as soon as Home Assistant answers again. */
   _fail(err, connection = false) {
+    window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
     this._message = { tone: "bad", text: (err && err.message) || t("Unknown error"), connection };
     this._render();
   }

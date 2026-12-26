@@ -40,6 +40,7 @@ from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..device_notes import device_notes
 from ..floor_plan.store import Floor, FloorPlanError, async_floors
+from ..page_log import safe_text
 from ..without_ha.outputs import async_outputs
 from ..write_access import setting_writes_allowed
 from . import (
@@ -661,10 +662,16 @@ class BackupManager:
 
         def say(text: str) -> None:
             lines: list[str] = job["lines"]
+            new = mask(sendable(text)).split("\n")
+            for line in new:
+                if line.strip():
+                    self._log_job(job, line)
             if len(lines) < MAX_LINES:
-                lines.extend(mask(sendable(text)).split("\n"))
+                lines.extend(new)
             self._notify_soon()
 
+        started = monotonic()
+        self._log_job(job, "started")
         try:
             job["result"] = sendable(await work(say))
             job["state"] = "done"
@@ -681,11 +688,26 @@ class BackupManager:
             if job["state"] == "running":
                 job["state"] = "failed"
                 job["error"] = tr("The job was cancelled.")
+            self._log_job(
+                job,
+                f"{job['state']} after {monotonic() - started:.1f} s, "
+                f"error: {job['error'] or 'none'}",
+            )
             self._notify_soon()
             if job["kind"] in STORING_JOBS:
                 # Also after a failure: the state before writing can be stored.
                 self.copies.async_soon()
                 self.async_state_changed()
+
+    def _log_job(self, job: dict[str, Any], text: str) -> None:
+        """Write a line of a job to the debug log, as the page shows it."""
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "OPUS backup job %s %s: %s",
+                job["kind"],
+                job["id"][:8],
+                safe_text(self.hass, text),
+            )
 
     async def _async_engine[T](self, say: Say, work: Callable[[], Awaitable[T]]) -> T:
         """Run engine code in a worker thread with its own event loop.

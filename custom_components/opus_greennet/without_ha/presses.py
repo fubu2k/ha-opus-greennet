@@ -71,6 +71,7 @@ class ButtonPresses:
                 if rocker in ROCKERS and at is not None and at.tzinfo is not None:
                     self._last.setdefault(device_id, {})[rocker] = at
         self._store = saved_in
+        _LOGGER.debug("Last button presses of %d devices loaded", len(self._last))
 
     def of(self, device_id: str) -> dict[str, datetime]:
         """Return the last press of each rocker of a device."""

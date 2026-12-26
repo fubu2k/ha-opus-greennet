@@ -290,6 +290,7 @@ class OpusWithoutHa extends HTMLElement {
       if (gateways.some((gateway) => !gateway.loaded)) later();
       if (same) return;
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       if (reading !== this._latest || (err?.code === "unknown_command" && later())) return;
       this._failed = true;
     }

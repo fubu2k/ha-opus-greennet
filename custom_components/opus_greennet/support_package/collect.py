@@ -6,6 +6,7 @@ whole block: they hold keys and passwords, and a new firmware can add more.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
@@ -33,9 +34,10 @@ from ..config_backup.saved_device import (
     saved_devices,
     value_text,
 )
-from ..const import CONF_EAG_ID, CONF_GENERATION, DOMAIN
+from ..const import CONF_EAG_ID, CONF_GENERATION, DOMAIN, log_text
 from ..coordinator import JOURNAL_TEXT_LENGTH, OpusGreenNetCoordinator
 from ..link_plan.plan import async_build_plan
+from ..page_log import error_text
 from ..protocol import metadata_text
 from ..reception_days import median
 from ..system_check.checks import (
@@ -66,6 +68,8 @@ FAILED: Final = frozenset(
         "timeout",
     }
 )
+_LOGGER = logging.getLogger(__name__)
+
 # What devices reported on their own, kept among the requests.
 REPORTED: Final = frozenset({"feedback", "reman_session"})
 # What the gateway tells about itself, by its name there.
@@ -462,7 +466,12 @@ async def async_affected(
             result["log"] = telegram_log(
                 await coordinator.async_read_telegrams(device_id)
             )
-    except OpusApiError:
+    except OpusApiError as err:
+        _LOGGER.debug(
+            "Support package: %s was not read: %s",
+            log_text(device_id),
+            error_text(hass, err),
+        )
         # No answer, or none for this session: the next device fares no better.
         return result, False
     return result, True

@@ -19,6 +19,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import DOMAIN
+from ..page_log import logged_async
 from ..wire import sendable
 from .report import async_support_package
 
@@ -73,6 +74,7 @@ async def async_setup_support_package(hass: HomeAssistant) -> None:
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _handle_report(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,

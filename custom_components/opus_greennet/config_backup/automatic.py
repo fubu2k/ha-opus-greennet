@@ -470,6 +470,7 @@ class AutomaticBackup:
             self._stop_retry = None
         # Nobody asked, so there is no language of a page.
         set_language(self._hass.config.language)
+        _LOGGER.debug("Automatic backup: attempt %d of %d", attempt, ATTEMPTS)
         failed = await self._async_run(
             self._entries() if entries is None else entries, final=attempt >= ATTEMPTS
         )
@@ -536,6 +537,12 @@ class AutomaticBackup:
                     )
                     result |= {"outcome": "failed", "error": text}
                     _LOGGER.exception("The automatic gateway backup failed")
+                _LOGGER.debug(
+                    "Automatic backup of gateway entry %s: outcome=%s incomplete=%s",
+                    entry_id,
+                    result["outcome"],
+                    result.get("incomplete", False),
+                )
                 # A gateway without a name is listed by its ID, also in another one.
                 for key in ("error", *Changes().as_dict()):
                     if key in result:

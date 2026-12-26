@@ -404,6 +404,7 @@ class OpusStartPanel extends HTMLElement {
       try {
         answer = message && await this._ask(reading, message);
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         error = err;
       }
       if (reading !== this._latest) return;
@@ -639,6 +640,7 @@ class OpusStartPanel extends HTMLElement {
       for (const finding of findings) finding.accepted = true;
       device.status = "ok";
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       this._notSaved = key;
     }
     this._saving.delete(key);

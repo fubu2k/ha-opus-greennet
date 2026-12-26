@@ -621,6 +621,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       plan.only = "signal";
       this._plan = plan;
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       console.error("Opus GreenNet: reception not loaded", err);
       this._receptionBox.replaceChildren(el("p", { className: "card", role: "alert" }, this._texts.reception_failed));
     }
@@ -641,6 +642,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (check !== this._latest) return;
       this._gateways = gateways;
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       if (check !== this._latest) return;
       // While Home Assistant starts, the command does not exist yet.
       if (err?.code === "unknown_command" && attempt < RETRIES && this.isConnected) {
@@ -886,6 +888,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       const rest = openFindings(device).map((finding) => finding.status);
       device.status = STATUSES.find((status) => rest.includes(status)) || "ok";
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       this._notSaved = key;
     }
     this._saving.delete(key);
@@ -1019,6 +1022,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       }
       if (this._drafts.get(key) === draft) this._drafts.delete(key);
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       draft.saving = false;
       draft.failed = true;
     }
@@ -1100,6 +1104,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._overview.language = this._language;
       this._drawDays(this._overview, answer);
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       if (box !== this._daysBox || (this._days && mine !== this._days)) return;
       const later = this._comesLater(err);
       // What is there stays until the next attempt.
@@ -1123,6 +1128,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         this._drawDays(node, answer, { entry_id: gateway.entry_id, device_id: device.device_id });
         content.replaceChildren(node);
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         // Drawn anew when the answer is there.
         if (this._comesLater(err)) return;
         console.error("Opus GreenNet: last days not loaded", err);
@@ -1158,6 +1164,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         log = await this._hass.connection.sendMessagePromise(
           { type: COMMAND_TELEGRAMS, entry_id: gateway.entry_id, device_id: device.device_id });
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         log = { failed: true };
       }
       if (this._logs.get(key) !== mine) return;

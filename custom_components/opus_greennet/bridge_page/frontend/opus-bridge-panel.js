@@ -10,6 +10,12 @@
  * the address of the tab that led here, until the user goes on inside the open one.
  */
 
+// Errors in the browser go to the debug log of Home Assistant, a few per minute.
+const PAGE_LOG = "opus_greennet/page_log";
+const OURS = /\/opus_greennet_static\/([\w.-]+\.js)(?:\?[^\s:)]*)?((?::\d+){0,2})/g;
+const MOST_REPORTS = 20;
+const REPORTS_MS = 60000;
+
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
     color: var(--primary-text-color); }
@@ -43,6 +49,56 @@ class OpusBridgePanel extends HTMLElement {
     this.shadowRoot.append(style);
     this._tab = null;
     this._content = null;
+    this._reported = new Set();
+    this._reportedAt = 0;
+    this._onError = (event) => {
+      const ours = [event.error?.stack, event.filename].some((text) => String(text || "").includes("/opus_greennet_static/"));
+      if (ours) this._report("error", event.error || { message: event.message }, `${event.filename}:${event.lineno}:${event.colno}`);
+    };
+    this._onRejection = (event) => {
+      if (String(event.reason?.stack || "").includes("/opus_greennet_static/")) this._report("rejection", event.reason);
+    };
+    // The other scripts send this for what they caught. An answer of a command is no
+    // Error; Home Assistant has logged it itself.
+    this._onCaught = (event) => {
+      if (event.detail instanceof Error) this._report("caught", event.detail);
+    };
+  }
+
+  connectedCallback() {
+    window.addEventListener("error", this._onError);
+    window.addEventListener("unhandledrejection", this._onRejection);
+    window.addEventListener("opus-page-error", this._onCaught);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("error", this._onError);
+    window.removeEventListener("unhandledrejection", this._onRejection);
+    window.removeEventListener("opus-page-error", this._onCaught);
+  }
+
+  /** Send an error to the debug log; Home Assistant drops it while that is off. */
+  _report(kind, err, place = "") {
+    try {
+      const name = String(err?.name || "Error");
+      // The message of a SyntaxError quotes what could not be read, such as a file.
+      const message = name === "SyntaxError" ? "" : String(err?.message ?? "").slice(0, 1000);
+      const find = (text) => [...String(text || "").matchAll(OURS)].slice(0, 10).map(([, file, at]) => file + at);
+      const places = find(err?.stack).length ? find(err.stack) : find(place);
+      // Told again later: debug logging may only have been turned on since.
+      if (Date.now() - this._reportedAt > REPORTS_MS) {
+        this._reported.clear();
+        this._reportedAt = Date.now();
+      }
+      const seen = [kind, name, message, ...places].join("\n");
+      if (this._reported.size >= MOST_REPORTS || this._reported.has(seen)) return;
+      this._reported.add(seen);
+      this._hass?.connection?.sendMessagePromise({
+        type: PAGE_LOG, page: this._tab || "", kind, name, message, places, browser: navigator.userAgent,
+      }).catch(() => {});
+    } catch {
+      // Telling about an error must not cause another one.
+    }
   }
 
   set hass(hass) {
@@ -150,6 +206,7 @@ class OpusBridgePanel extends HTMLElement {
       content = document.createElement(tab.element);
     } catch (err) {
       console.error("Opus GreenNet: tab not loaded", err);
+      this._report("not loaded", err, tab.module_url);
       content = this._failed();
     }
     // Another tab was opened while this one was loading.

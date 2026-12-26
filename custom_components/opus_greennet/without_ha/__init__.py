@@ -16,6 +16,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import DOMAIN
+from ..page_log import logged
 from ..wire import sendable
 from .outputs import async_outputs
 
@@ -33,6 +34,7 @@ def _async_register_command(hass: HomeAssistant) -> None:
     @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): COMMAND})
     @callback
+    @logged
     def get_outputs(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,
