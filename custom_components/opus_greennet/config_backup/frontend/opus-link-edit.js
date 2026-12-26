@@ -102,6 +102,13 @@ export const GERMAN = {
     "Hier stehen nur Schalter und Steckdosen. Dimmer und Jalousien nehmen keinen Bewegungsmelder an.",
   "These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.":
     "Diese Funktionen sind noch mit keinem echten Melder erprobt. Löse ihn nach dem Verknüpfen einmal aus und sieh nach, was die Geräte tun.",
+  "Do not move down while open": "Nicht runterfahren, solange offen ist",
+  "Stay up, do not move down": "Oben bleiben, nicht runterfahren",
+  "As long as it is open": "solange offen ist",
+  "A blind that is all the way up stays there, so it does not lock you out.":
+    "Steht die Jalousie ganz oben, bleibt sie dort. So sperrt sie dich nicht aus.",
+  "This has not been tried with this page yet. Open it once after linking and see whether the blind stays up.":
+    "Das ist mit dieser Seite noch nicht erprobt. Mach nach dem Verknüpfen einmal auf und prüfe, ob die Jalousie oben bleibt.",
   "Nothing says what the device does with this link, so it can only be removed here.":
     "Was das Gerät mit dieser Verknüpfung tut, ist nicht dokumentiert. Du kannst sie hier deshalb nur entfernen.",
   "Now: {devices}": "Jetzt: {devices}",
@@ -157,6 +164,7 @@ const SENSORS = {
 };
 const ALARMS = ["F6-05-02", "F6-05-00"];
 const MOTION = /^A5-0[78]-/;
+const CONTACTS = ["D5-00-01", "F6-10-00"];
 // Shorter lists are quicker to read than to search.
 const SEARCH_FROM = 8;
 
@@ -196,6 +204,10 @@ const ALARM_TASKS = [
     text: "For example to keep the way out free." },
   { name: "Blinds down at an alarm", what: "Move blinds down", when: ALARM, roles: ["centralDown"], blinds: true, icon: "mdi:arrow-down",
     text: "For blinds that should be closed then." },
+];
+const LOCK_TASKS = [
+  { name: "Do not move down while open", what: "Stay up, do not move down", when: "As long as it is open",
+    roles: [], blinds: true, icon: "mdi:window-shutter-open", text: "A blind that is all the way up stays there, so it does not lock you out." },
 ];
 // Links there are already, but of which nothing says what they do: only to be taken away.
 const BARE_TASK = { name: "Without a function", roles: [], old: true, icon: "mdi:help-circle-outline",
@@ -335,6 +347,12 @@ export class LinkEditView {
     return !buttons && ALARMS.some((eep) => eeps.includes(eep));
   }
 
+  /** Whether the chosen sender reports that something is open. */
+  get _contact() {
+    const { buttons, eeps } = this._sender;
+    return !buttons && CONTACTS.some((eep) => eeps.includes(eep));
+  }
+
   /** Whether the chosen sender reports motion. */
   get _motion() {
     const { kind, eeps } = this._sender;
@@ -357,6 +375,7 @@ export class LinkEditView {
       return this._withMixed(tasks);
     }
     if (this._alarm) return this._withMixed(ALARM_TASKS.filter((task) => outputs.some((output) => this._suits(task, output) && this._accepts(output))));
+    if (this._contact) return this._withMixed([...LOCK_TASKS]);
     return this._motion ? this._withMixed([...MOTION_TASKS]) : [PLAIN_TASK];
   }
 
@@ -393,9 +412,8 @@ export class LinkEditView {
     const letter = (link) => ROCKERS.some(([name]) => name === link.rocker);
     this._rocker = sender.buttons ? rocker || own.find(letter)?.rocker || "A" : null;
     this._changed = new Map();
-    // Nothing to ask if there is only one answer.
-    const tasks = this._tasks();
-    this._task = tasks.length === 1 ? tasks[0] : null;
+    // Nothing to ask if nothing is known.
+    this._task = this._tasks().find((task) => task === PLAIN_TASK) || null;
     window.scrollTo(0, 0);
     this._page._render();
   }
@@ -643,6 +661,7 @@ export class LinkEditView {
       el("section", { className: "card stack" }, el("h2", {}, t("What should it do?")),
         times.size === 1 && el("p", {}, when([...times][0])),
         this._alarm && page._note("info", t("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
+        this._contact && page._note("info", t("This has not been tried with this page yet. Open it once after linking and see whether the blind stays up.")),
         el("div", { className: "list" }, ...rows))];
   }
 
@@ -709,7 +728,7 @@ export class LinkEditView {
       .filter(([, rows]) => before && rows.length)
       .map(([name, rows]) => ({ title: el("h3", { style: "padding: 12px 8px 4px" }, name), rows }));
     const listed = this._groups.length ? this._groups.flatMap(({ title, rows }) => [title, ...rows]) : this._rows;
-    const single = this._tasks().length === 1;
+    const single = this._task === PLAIN_TASK;
     return [
       this._head(2, !this._task.any && this._title(this._task), single ? "Another button or sensor" : "Change function",
         () => { if (single) this._leave(); else { this._task = null; this._changed = new Map(); } }),

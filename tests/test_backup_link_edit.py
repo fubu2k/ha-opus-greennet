@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -437,29 +436,27 @@ async def test_a_smoke_detector_has_a_function_but_no_rocker(
     assert "rocker" not in link
 
 
-async def test_a_window_handle_is_only_listed_with_a_link(
-    hass: HomeAssistant, gateway: FakeGateway, setup: Setup
+@pytest.mark.parametrize("eep", ["F6-10-00", "D5-00-01"])
+async def test_an_open_window_keeps_a_blind_up(
+    hass: HomeAssistant, gateway: FakeGateway, setup: Setup, eep: str
 ) -> None:
-    """Nothing says what a blind does with it, so it can only be taken away."""
-    _, entry = setup
-    device = entry.runtime_data.coordinator.devices[MOTION]
-    device.eeps = [{"eep": "F6-10-00", "direction": "from"}]
-    assert MOTION not in {
-        sender["key"] for sender in async_choice(hass, entry)["senders"]
-    }
-    blind = entry.runtime_data.coordinator.devices[BLIND]
-    known = blind.link_tables.inbound[0]
-    blind.link_tables = replace(
-        blind.link_tables,
-        inbound=(
-            *blind.link_tables.inbound,
-            replace(known, device_id=MOTION, eep="F6-10-00", parameters=()),
-        ),
-    )
+    """Contacts and window handles have neither a rocker nor a function."""
+    jobs, entry = setup
+    entry.runtime_data.coordinator.devices[MOTION].eeps = [
+        {"eep": eep, "direction": "from"}
+    ]
     choice = async_choice(hass, entry)
-    (sender,) = (one for one in choice["senders"] if one["key"] == MOTION)
-    assert sender["eeps"] == ["F6-10-00"]
-    assert not any("F6-10-00" in (out["eeps"] or ()) for out in choice["outputs"])
+    fitting = {out["key"] for out in choice["outputs"] if eep in (out["eeps"] or ())}
+    assert fitting == {BLIND}
+    gateway.responses[_rules_path(BLIND)] = _rules(["centralUp", "centralDown"], [eep])
+    check_id, check = await _check(
+        setup, MOTION, rocker=None, add=[Output(BLIND, None)]
+    )
+    (device,) = check["devices"]
+    assert "fährt nicht runter, solange offen ist" in str(device)
+    await _write(jobs, check_id)
+    # The helper leaves out what is false: all up and all down stay off.
+    assert _inbound(gateway, BLIND)[-1] == {"deviceId": MOTION, "eep": eep}
 
 
 async def test_a_wall_switch_needs_a_rocker_and_a_channel_has_to_exist(

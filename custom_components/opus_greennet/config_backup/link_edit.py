@@ -25,7 +25,7 @@ from ..link_plan.plan import DATA_KEYS, async_build_plan
 from ..system_check.checks import gateway_addresses, is_base_address
 from .errors import JobError
 from .gateway_engine import as_object, as_objects
-from .saved_device import Link, LinkEdit
+from .saved_device import LOCKING_EEPS, Link, LinkEdit
 from .texts import tr
 
 # What actuators listen to, as three types of them name it with firmware 1.21.30.
@@ -37,14 +37,12 @@ _MOTION = (
     *("A5-07-01", "A5-07-02", "A5-07-03"),
     *("A5-08-01", "A5-08-02", "A5-08-03"),
 )
-# Blinds also accept contacts and window handles (D5-00-01, F6-10-00). They are left
-# out, as nothing says what a blind does then; such a link can only be taken away.
-LINKABLE = frozenset({*_WITH_SMOKE, "F6-05-00", *_MOTION})
+LINKABLE = frozenset({*_WITH_SMOKE, "F6-05-00", *LOCKING_EEPS, *_MOTION})
 ACCEPTED = {
     "D2-01-01": frozenset({*_WITH_SMOKE, *_MOTION}),
     "D2-01-11": frozenset({*_WITH_SMOKE, *_MOTION}),
     "D2-01-03": frozenset(_WITH_SMOKE),
-    "D2-05-02": frozenset({*_WITH_SMOKE, "F6-05-00"}),
+    "D2-05-02": frozenset({*_WITH_SMOKE, "F6-05-00", *LOCKING_EEPS}),
 }
 ROCKERS = ("A0AI", "B0BI", "C0CI", "D0DI", "all")
 # Only a switch with four rockers has these.

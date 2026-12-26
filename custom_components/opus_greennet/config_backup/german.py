@@ -378,6 +378,7 @@ GERMAN: dict[str, str] = {
     "Removed: {link}": "Entfernt: {link}",
     "on and off": "ein und aus",
     "up and down": "hoch und runter",
+    "does not move down while open": "fährt nicht runter, solange offen ist",
     "all on": "Alles einschalten",
     "all off": "Alles ausschalten",
     (
