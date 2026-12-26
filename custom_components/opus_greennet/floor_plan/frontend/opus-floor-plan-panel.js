@@ -3500,6 +3500,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const height = ({ name }) => [1, 2, 3, 0].find((_, at) => NAME_HINTS[at].test(name)) ?? 1.5;
     const floors = plans.filter((floor) => !beside.includes(floor)).map((floor, at) => [floor, height(floor) + at / 100]).sort((a, b) => b[1] - a[1]).map(([floor]) => floor);
     const card = this._selected !== null || this._listed || this._link;
+    this._drawnFor = this._content.clientWidth;
     const wide = Math.max(280, (this._drawnFor || 800) - (card ? this._besideWidth : 0) - 2);
     const two = wide >= 640 && floors.length > 0 && beside.length > 0;
     const pad = wide >= 640 ? 22 : 12;
@@ -3864,7 +3865,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _facts() {
     const id = this._selected;
     // What it controls stays in view on the plans its lines lead to.
-    if (id === null || (!this._floor.places[id] && !this._ends().size)) return null;
+    if (id === null || (!this._house && !this._floor.places[id] && !this._ends().size)) return null;
     const texts = this._texts;
     const close = this._button("btn round", "mdi:close", "", () => { this._selected = null; this._render(); }, { "aria-label": texts.close, title: texts.close });
     const box = (...children) => el("div", { className: "card facts", role: "status" },
