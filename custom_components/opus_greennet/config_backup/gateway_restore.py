@@ -382,8 +382,7 @@ def _refused(links: list[Any], edit: LinkEdit) -> str | None:
         )
     if sum(ONLY_ONCE in dict(_functions(m)) for m in links if _link_identity(m)) > 1:
         return tr(
-            "Another sensor is already responsible for the brightness threshold. "
-            "Only one can be."
+            "Another sensor already decides whether it is dark enough. Only one can."
         )
     return None
 

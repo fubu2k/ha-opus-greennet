@@ -308,20 +308,28 @@ def unknown_receivers(
     }
 
 
+def rocker_text(value: Any) -> str:
+    """Name a rocker as the page and the link plan do: A0AI is rocker A."""
+    if value == "all":
+        return tr("all rockers")
+    letter = value[0] if value in ("A0AI", "B0BI", "C0CI", "D0DI") else value
+    return tr("rocker {value}", value=letter)
+
+
 def _link_setting(key: str, value: Any) -> str:
     """Name one setting of a link."""
     if key == "rocker":
-        return tr("rocker {value}", value=value)
+        return rocker_text(value)
     if key == KEY_CHANNEL and isinstance(value, int):
         # Counted from 1, like the entities.
         return tr("channel {channel}", channel=value + 1)
     names = {
-        "centralOn": tr("central on"),
-        "centralOff": tr("central off"),
-        "centralUp": tr("central up"),
-        "centralDown": tr("central down"),
-        "illuminationThreshold": tr("brightness threshold"),
-        "smartMotionSensor": tr("motion detector function"),
+        "centralOn": tr("all on"),
+        "centralOff": tr("all off"),
+        "centralUp": tr("all blinds up"),
+        "centralDown": tr("all blinds down"),
+        "illuminationThreshold": tr("only when dark"),
+        "smartMotionSensor": tr("on at motion"),
     }
     if key in names and value_text(value).casefold() == "true":
         return names[key]

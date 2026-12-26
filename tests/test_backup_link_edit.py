@@ -385,7 +385,7 @@ async def test_a_motion_detector_has_no_rocker(
     }
     _, check = await _check(setup, roles=[SENSOR[0]], add=[Output(LAMP, None)])
     (device,) = check["devices"]
-    assert not device["changes"] and "Helligkeitsschwelle" in device["manual"][0]
+    assert not device["changes"] and "dunkel genug" in device["manual"][0]
     # A blind has no use for a motion detector.
     _, check = await _check(setup, MOTION, rocker=None, add=[Output(BLIND, None)])
     assert check["devices"][0]["errors"]

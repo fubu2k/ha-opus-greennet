@@ -89,12 +89,12 @@ const GERMAN = {
   "Rocker not stated": "Wippe nicht angegeben",
   "Channel {channel}": "Kanal {channel}",
   "Channel not stated": "Kanal nicht angegeben",
-  "Central on": "Zentral ein",
-  "Central off": "Zentral aus",
-  "Central up": "Zentral auf",
-  "Central down": "Zentral ab",
-  "Brightness threshold": "Helligkeitsschwelle",
-  "Motion detector function": "Bewegungsmelder-Funktion",
+  "All on": "Alles einschalten",
+  "All off": "Alles ausschalten",
+  "All blinds up": "Alle Jalousien hoch",
+  "All blinds down": "Alle Jalousien runter",
+  "Only when dark": "Nur wenn es dunkel ist",
+  "On at motion": "Bei Bewegung einschalten",
   "Status report": "Statusmeldung",
   "Controls": "Schaltet",
   "Is controlled by": "Wird geschaltet von",
@@ -211,12 +211,12 @@ const KINDS = {
 const LINK_URL = "/opus-backup/backup/link";
 
 const ROLES = {
-  centralOn: "Central on",
-  centralOff: "Central off",
-  centralUp: "Central up",
-  centralDown: "Central down",
-  illuminationThreshold: "Brightness threshold",
-  smartMotionSensor: "Motion detector function",
+  centralOn: "All on",
+  centralOff: "All off",
+  centralUp: "All blinds up",
+  centralDown: "All blinds down",
+  illuminationThreshold: "Only when dark",
+  smartMotionSensor: "On at motion",
 };
 
 // Icon and text next to the colour, so it never stands alone.
@@ -1584,7 +1584,7 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   /**
-   * "Switch hall, rocker A → Ceiling light, channel 1 (central off)".
+   * "Switch hall, rocker A → Ceiling light, channel 1 (all off)".
    * The device whose links are listed is not named again in each of them.
    */
   _sentence(link, known = null) {

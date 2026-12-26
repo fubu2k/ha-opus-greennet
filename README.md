@@ -92,7 +92,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
   is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
-- **Link wall switches and motion detectors** to actuators, also as *central off* for a
+- **Link wall switches and motion detectors** to actuators, also as *all off* for a
   whole floor. Such a link works without Home Assistant and without the gateway; see
   [Linking wall switches and sensors](docs/backup-page.md#linking-wall-switches-and-sensors).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really

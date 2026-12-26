@@ -243,8 +243,8 @@ def test_links_name_what_is_known_and_never_a_whole_gateway_id() -> None:
     sheet = emergency_sheet(_backup(device, button), {}, [OWN, OTHER])
     lines = _lines(sheet)
     assert lines["Switched by"].split("; ") == [
-        "Taster (Bad), FEF00001 (rocker A0AI, central on)",
-        "FEF00002 (motion sensor, 1 more only in the backup)",
+        "Taster (Bad), FEF00001 (rocker A, all on)",
+        "FEF00002 (on at motion, 1 more only in the backup)",
         "FEF00003 (channel 2)",
         "unknown device (…CAFE)",
         "unknown device (…BEEF)",
@@ -369,7 +369,7 @@ async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(
     values = dict(device["values"])
     assert values["Laufzeit"].startswith("25.5")
     assert re.fullmatch(r"\d{4}-\d\d-\d\d_[\w-]+_Notfallblatt", sheet["name"])
-    assert lines["Geschaltet von"] == "FEF00001 (Wippe A0AI)"
+    assert lines["Geschaltet von"] == "FEF00001 (Wippe A)"
     text = json.dumps(sheet)
     assert gateway.eurid.casefold() not in text.casefold()
     assert DEVICE_KEY not in text and PASSWORD not in text
