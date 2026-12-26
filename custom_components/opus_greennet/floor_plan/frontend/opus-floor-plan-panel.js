@@ -594,6 +594,7 @@ const STYLE = `
 
   .good { --tint: var(--good); } .close { --tint: var(--near); } .relayed { --tint: var(--near); }
   .weak { --tint: var(--bad); } .none { --tint: var(--secondary-text-color); }
+  .frame.whole-house { max-height: none; }
   .mark { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 1; }
   .mark { --size: clamp(26px, 6cqw, 50px); }
   .mark.home { --size: clamp(32px, 7.4cqw, 60px); }
@@ -675,7 +676,7 @@ const STYLE = `
     padding: 1px 7px; border-radius: 9px; background: rgb(33 33 33 / 86%); color: #fff; font-size: 12px; line-height: 1.35;
     white-space: nowrap; font-variant-numeric: tabular-nums; }
   .mark.above .tag { top: auto; bottom: calc(var(--size) / 2 + 2px); }
-  .mark .tag .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .mark .tag .name { max-width: var(--space, 120px); overflow: hidden; text-overflow: ellipsis; }
   .mark:hover, .mark:focus-visible { z-index: 3; }
   .mark:focus-visible { outline: none; }
   .mark:focus-visible .dot { outline: 3px solid var(--primary-color); outline-offset: 2px; }
@@ -832,7 +833,7 @@ const area = (room) => (room.corners ? Math.abs(wallsOf(room.corners).reduce((su
 
 /** A room with other corners; a plain rectangle needs none. */
 function shaped(room, corners) {
-  const tidy = corners.map(([x, y, round]) => [x, y, ...(round ? [round] : [])].map((value) => Math.round(value * 10000) / 10000));
+  const tidy = corners.map(([x, y, round]) => [x, y, ...(round ? [Math.min(1, round)] : [])].map((value) => Math.round(value * 10000) / 10000));
   const box = around(tidy);
   const plain = tidy.length === 4 && !tidy.some((corner) => corner[2])
     && cornersOf({ box }).every((corner) => tidy.some((other) => together(corner, other)));
@@ -1920,6 +1921,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       return;
     }
     const mine = ++this._reading;
+    this._fetching = true;
     let wait = REFRESH_MS;
     const days = this._send({ type: COMMAND_DAYS }).then((answer) => answer, () => null);
     try {
@@ -1944,6 +1946,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     const answer = await days;
     if (mine !== this._reading) return;
+    this._fetching = false;
     this._daysFailed = answer === null;
     if (answer) this._days = new Map(answer.gateways.map((gateway) => [gateway.entry_id,
       new Map(gateway.devices.map((device) => [device.device_id.toUpperCase(), device]))]));
@@ -2101,6 +2104,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._content.replaceChildren(el("p", { className: "muted", role: "status" }, this._lost ? texts.failed : texts.loading));
       return;
     }
+    // A new plan can arrive while the whole house is looked at; only a single plan can be changed.
+    if (this._editing) this._house = false;
     if (this._room === null) this._denting = false;
     if (this._denting !== "join") this._joinNote = false;
     // Drawn anew, but what was in use stays as it was.
@@ -2265,6 +2270,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const units = this._units;
     const { unit } = this._floor;
     const go = (floor) => () => {
+      this._farther();
       this._finishRooms();
       this._floorId = floor.id;
       this._sign = null;
@@ -2362,7 +2368,14 @@ class OpusFloorPlanPanel extends HTMLElement {
       !rooming && names, picture);
   }
 
+  /** Undo the zoom that a small room was given to work on it. */
+  _farther() {
+    if (this._before !== undefined) this._zoom = this._before;
+    this._before = undefined;
+  }
+
   _setMode(mode) {
+    this._farther();
     if (mode !== "rooms") this._finishRooms();
     else this._open = null;
     this._mode = mode;
@@ -2386,6 +2399,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   _leave() {
+    this._farther();
     if (this._gateway?.floors) this._finishRooms();
     this._editing = this._adding = false;
     this._forgetNew();
@@ -2401,6 +2415,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const frame = this._frame;
     const at = [(frame.scrollLeft + frame.clientWidth / 2) / frame.scrollWidth, (frame.scrollTop + frame.clientHeight / 2) / frame.scrollHeight];
     this._zoom = zoom;
+    this._before = undefined;
     this._render();
     this._frame.scrollLeft = at[0] * this._frame.scrollWidth - this._frame.clientWidth / 2;
     this._frame.scrollTop = at[1] * this._frame.scrollHeight - this._frame.clientHeight / 2;
@@ -2685,7 +2700,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     // Not at the upper edge, where a name would be cut off.
     this._above = new Set(single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
     paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
-      ...single.map(([id, at]) => this._mark(paper, id, at, glow, whole)));
+      ...single.map(([id, at]) => {
+        const mark = this._mark(paper, id, at, glow, whole);
+        // As wide as the space to the next device in the same row.
+        const beside = single.filter(([other, there]) => other !== id && Math.abs(there[1] - at[1]) * down < 36).map(([, there]) => Math.abs(there[0] - at[0]) * across);
+        mark.style.setProperty("--space", `${Math.round(Math.min(120, Math.max(48, Math.min(...beside) - 16)))}px`);
+        return mark;
+      }));
     if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
     this._frame = el("div", { className: "frame" }, sheet);
@@ -3303,6 +3324,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     // As close as needed, but with the whole room in view.
     const fits = ZOOMS.filter((zoom) => wide * zoom < frame.clientWidth * 0.86 && high * zoom < this._tall * 0.86);
     const wanted = fits.findIndex((zoom) => Math.min(wide, high) * zoom >= 150);
+    // Only for this: afterwards the plan is as large as it was.
+    this._before ??= this._zoom;
     this._zoom = Math.max(this._zoom, wanted < 0 ? Math.max(0, fits.length - 1) : wanted);
     this._render();
     this._frame.scrollLeft = (left + right) / 2 * this._frame.scrollWidth - this._frame.clientWidth / 2;
@@ -3731,6 +3754,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   // -- the whole house ------------------------------------------------------------
 
   _showHouse() {
+    this._farther();
     this._finishRooms();
     this._house = true;
     this._editing = this._adding = false;
@@ -3753,7 +3777,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const two = wide >= 640 && floors.length > 0 && beside.length > 0;
     const pad = wide >= 640 ? 22 : 12;
     const columns = two ? [[floors, pad, wide * 0.56 - pad], [beside, wide * 0.56 + pad, wide * 0.44 - 2 * pad]] : [[[...floors, ...beside], pad, wide - 2 * pad]];
-    const levels = columns.flatMap(([list, x, room]) => {
+    // Smaller where that brings all floors into the window at once; on a phone the page is scrolled.
+    const arranged = (small) => columns.flatMap(([list, x, room]) => {
       let y = 14;
       const column = list.map((floor) => {
         const outside = isOutside(floor.name);
@@ -3761,7 +3786,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         const box = outside || !floor.rooms.length ? [0, 0, 1, 1] : this._extent(floor);
         const [across, deep] = [(box[2] - box[0]) * ratio, box[3] - box[1]];
         // The same width for each floor, and none gets too tall.
-        const scale = Math.min(room / (across + deep * SLANT), room * 0.62 / (deep * FLAT));
+        const scale = small * Math.min(room / (across + deep * SLANT), room * 0.62 / (deep * FLAT));
         const level = { floor, ratio, box, scale, outside, x: x + (room - (across + deep * SLANT) * scale) / 2, y: y + 30, high: deep * FLAT * scale, across: across * scale, deep: deep * scale };
         y = level.y + level.high + 26;
         return level;
@@ -3769,6 +3794,10 @@ class OpusFloorPlanPanel extends HTMLElement {
       for (const level of column) level.end = y;
       return column;
     });
+    let levels = arranged(1);
+    const names = 14 + 56 * Math.max(...columns.map(([list]) => list.length));
+    const fits = (window.innerHeight - 350 - names) / (Math.max(...levels.map(({ end }) => end)) - names);
+    if (wide >= 640 && fits < 1) levels = arranged(Math.max(0.66, fits));
     const total = Math.max(...levels.map(({ end }) => end));
     // The garden lies at the foot of the house.
     if (two) for (const level of levels) level.y += total - level.end;
@@ -3849,6 +3878,21 @@ class OpusFloorPlanPanel extends HTMLElement {
         text.textContent = name;
         storey.append(text);
       }
+      // Names only where they do not cover another one or a device; a tap tells the others.
+      const full = [];
+      const dots = single.map(([, at]) => spot(level, at));
+      for (const mark of marks.filter((node) => node.dataset.level === String(number) && node.querySelector(".tag"))) {
+        const tag = mark.querySelector(".tag");
+        if (tag.children.length > 1) tag.lastElementChild.remove();
+        mark.classList.remove("above");
+        const [x, y] = ["left", "top"].map((side) => parseFloat(mark.style[side]));
+        const half = Math.min(120, tag.textContent.length * 6.6) / 2 + 8;
+        const one = [x - half, y + size / 2, x + half, y + size / 2 + 22];
+        const covers = full.some((other) => one[0] < other[2] && one[2] > other[0] && one[1] < other[3] && one[3] > other[1])
+          || dots.some(([u, v]) => (u !== x || v !== y) && u + size / 2 > one[0] && u - size / 2 < one[2] && v + size / 2 > one[1] && v - size / 2 < one[3]);
+        if (covers && mark.dataset.focus !== `mark ${this._selected}`) tag.remove();
+        else full.push(one);
+      }
       const title = this._button("storey-name", outside ? "mdi:tree-outline" : null, floor.name, () => {
         this._house = false;
         this._listed = null;
@@ -3863,7 +3907,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     house.append(...marks);
     if (ends.size || this._link) this._linkHouse(house, where, ends, wide, total);
-    this._frame = el("div", { className: "frame" }, house);
+    this._frame = el("div", { className: "frame whole-house" }, house);
     return this._frame;
   }
 
@@ -3958,15 +4002,20 @@ class OpusFloorPlanPanel extends HTMLElement {
     const { level } = this._signal(id === GATEWAY ? null : this._device(id));
     if (level === "none") return null;
     const [width, height] = sizeOf(ratio);
-    const light = svg("circle", { r: 150 * Math.min(1, Math.max(0.55, Math.sqrt(15 / Object.keys(this._floor.places).length))),
+    const light = svg("circle", { r: 150 * Math.min(1, Math.max(0.55, Math.sqrt(15 / Object.keys(this._homeOf(id).places).length))),
       fill: `url(#glow-${level})`, cx: at[0] * width, cy: at[1] * height });
     glow.append(light);
     return light;
   }
 
-  /** In an open room nobody needs its name in front of each device. */
-  _shortName(name) {
-    const rest = this._open && name.toLowerCase().startsWith(this._open.toLowerCase()) ? name.slice(this._open.length) : "";
+  /** The floor a device is on; the whole house shows several. */
+  _homeOf(id) {
+    return this._gateway.floors.find(({ places }) => places[id]) || this._floor;
+  }
+
+  /** Nobody needs the name of the room it is in in front of each device: that one stands there already. */
+  _shortName(name, room) {
+    const rest = room && name.toLowerCase().startsWith(room.toLowerCase()) ? name.slice(room.length) : "";
     return /^[\s\-_.:,/]+\S/.test(rest) ? rest.replace(/^[\s\-_.:,/]+/, "") : name;
   }
 
@@ -3988,7 +4037,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       "aria-label": label, "aria-pressed": String(this._selected === id) },
       el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : KIND_ICONS[this._kind(id)]) : el("span", { className: "degrees" }, degrees)),
       warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
-      (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name)),
+      (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name, this._open ?? this._roomAt(this._homeOf(id), at))),
         this._names && !home && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
     mark.classList.toggle("warm", warm);
@@ -5482,6 +5531,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     // An answer that is on its way does not know this change.
     clearTimeout(this._timer);
     this._reading += 1;
+    // It is asked for again afterwards: it may have been about a new plan.
+    if (this._fetching) this._later = true;
+    this._fetching = false;
     if (!this._sending) this._saved = this._sendAll();
   }
 
