@@ -540,15 +540,25 @@ async def test_a_backup_reads_the_plans_and_puts_them_back(
     client = InternalClient(hass, admin)
     assert await client.floor_plans(entry.entry_id) == [saved]
     changed: Any = store.valid_saved({**saved, "rooms": [], "places": {OTHER: [1, 1]}})
-    assert await client.set_floor_plan(entry.entry_id, changed)
+    assert await client.set_floor_plan(entry.entry_id, changed, move=True)
     (floor,) = await _floors(ask)
     assert (floor["rooms"], floor["places"]) == ([], {OTHER: [1.0, 1.0]})
-    assert not await client.set_floor_plan("gone", changed)
+    assert not await client.set_floor_plan("gone", changed, move=True)
+    # Without overwriting, a new plan takes no device from another one.
+    other: Any = {**changed, "name": "Again", "places": {OTHER: [0, 0], DEVICE: [0, 0]}}
+    assert await client.set_floor_plan(entry.entry_id, other, move=False)
+    assert [f["places"] for f in await _floors(ask)] == [
+        {OTHER: [1.0, 1.0]},
+        {DEVICE: [0, 0]},
+    ]
+    assert await client.floor_devices(entry.entry_id) == {"gateway", DEVICE, OTHER}
     monkeypatch.setattr(store, "MAX_FLOORS", 1)
-    assert not await client.set_floor_plan(entry.entry_id, {**changed, "name": "New"})
+    assert not await client.set_floor_plan(
+        entry.entry_id, {**changed, "name": "New"}, move=True
+    )
     # Which devices there are is only known while the gateway runs.
     await hass.config_entries.async_unload(entry.entry_id)
-    assert not await client.set_floor_plan(entry.entry_id, changed)
+    assert not await client.set_floor_plan(entry.entry_id, changed, move=True)
 
     async def fail(self: Store[Any]) -> None:
         raise OSError

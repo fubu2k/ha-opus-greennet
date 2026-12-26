@@ -27,6 +27,7 @@ from yarl import URL
 from ..const import CONF_FIND_EXCLUDED, DOMAIN
 from ..device_notes import async_store_notes, device_notes
 from ..floor_plan.store import (
+    GATEWAY,
     FloorPlanError,
     SavedFloor,
     async_export,
@@ -221,24 +222,38 @@ class InternalClient:
 
         return await self._on_hass_loop(read())
 
-    async def set_floor_plan(self, entry_id: str, plan: SavedFloor) -> bool:
+    async def floor_devices(self, entry_id: str) -> set[str] | None:
+        """Return what can have a place on a plan, None while it is not known."""
+
+        async def read() -> set[str] | None:
+            return self._floor_devices(entry_id)
+
+        return await self._on_hass_loop(read())
+
+    def _floor_devices(self, entry_id: str) -> set[str] | None:
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        if (
+            entry is None
+            or entry.domain != DOMAIN
+            # Which devices there are is only known while it runs.
+            or entry.state is not ConfigEntryState.LOADED
+        ):
+            return None
+        devices = entry.runtime_data.coordinator.devices
+        return {GATEWAY, *(device.upper() for device in devices)}
+
+    async def set_floor_plan(
+        self, entry_id: str, plan: SavedFloor, *, move: bool
+    ) -> bool:
         """Put a floor plan back, in the place of the one with its name.
 
-        Devices that the gateway does not know get no place. False if it failed.
+        Devices that the gateway does not know get no place, and without ``move``
+        neither do those that are on another plan. False if it failed.
         """
 
         async def write() -> bool:
-            entry = self._hass.config_entries.async_get_entry(entry_id)
-            if (
-                entry is None
-                or entry.domain != DOMAIN
-                # Which devices there are is only known while it runs.
-                or entry.state is not ConfigEntryState.LOADED
-            ):
+            if (known := self._floor_devices(entry_id)) is None:
                 return False
-            known = {
-                device.upper() for device in entry.runtime_data.coordinator.devices
-            }
             try:
                 await async_import(
                     self._hass,
@@ -246,6 +261,7 @@ class InternalClient:
                     plan,
                     replace=True,
                     known=known.__contains__,
+                    move=move,
                 )
             except FloorPlanError:
                 return False

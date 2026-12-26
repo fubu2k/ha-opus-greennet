@@ -78,7 +78,10 @@ gets a neutral one.
   on only if that is fine with you.
 - The [backup of Home Assistant](backup-page.md) holds the plans of each gateway with their
   pictures. A restore puts back plans that are missing; one that differs stays unless you choose
-  **Overwrite**. Plans added since the backup stay.
+  **Overwrite**. Without it a device also stays on the plan it is on now, for example after you
+  renamed a floor; the preview says how many. Plans added since the backup stay, and undoing a
+  restore only sets back the plans it has changed. All pictures of a backup together can have about
+  30 MB; beyond that the largest are left out, and the backup says of which plans.
 - The [emergency sheet](backup-page.md#emergency-sheet) prints the drawn rooms with the devices
   as numbered points. The picture you uploaded is not printed.
 
@@ -90,5 +93,5 @@ gets a neutral one.
   the place where it was taken.
 - The files are part of the backups of Home Assistant. They are deleted with the floor or with the
   gateway's entry.
-- After replacing an actuator, put the new one on the plan again.
+- When you replace an actuator through the page, the new one takes over its place on the plan.
 - Up to 40 plans with 60 rooms each.
