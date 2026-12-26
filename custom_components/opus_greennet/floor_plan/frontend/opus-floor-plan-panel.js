@@ -3387,6 +3387,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     const switches = outputs.filter((output) => output.switch);
     const settings = switches.length && !view._sender.buttons ? view._settings.filter(({ more }) => !more) : [];
     if (!settings.length) return [];
+    const mode = el("div", {});
+    const warn = () => {
+      const names = [...new Set(view._notOnTimer(switches).map((output) => view._outputName(output)))].join(", ");
+      mode.replaceChildren(...(names ? [this._warn(this._fill(this._words("For a motion detector choose the mode “Timer”. In another mode the device may not react to it: {devices}"), { devices: names }))] : []));
+    };
     const rows = settings.map((setting) => {
       const field = view._fields.get(setting.key);
       const hint = el("span", { className: "muted" });
@@ -3396,6 +3401,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         hint.textContent = wrong ? this._fill(this._words("Enter {low} to {high}."), setting) : view._presentSetting(setting, switches);
         field.setAttribute("aria-invalid", String(wrong));
         check.disabled = view._typedSettings() === null;
+        warn();
       };
       field.oninput = field.onchange = show;
       show();
@@ -3404,7 +3410,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const has = (name) => settings.some(({ key }) => key === name);
     const text = (words) => el("p", { className: "muted" }, this._words(words));
     return [el("h3", {}, this._words(has("illuminationThreshold") && has("timer") ? "How dark, and how long?" : has("timer") ? "How long?" : "How dark?")), ...rows,
-      has("operationMode") && text("The gateway describes the time for the mode “Timer” only. See after linking whether the light goes off by itself."),
+      mode, has("operationMode") && text("The time applies in the mode “Timer” only."),
       has("operationMode") && text("In the mode “Timer” the device also goes off by itself after it was switched on at the wall switch."),
       el("p", { className: "muted" }, this._words("An empty field changes nothing."), " ",
         this._words("This is kept in the device that is switched. It applies to everything linked to it, and time, warning and mode to both channels of a double switch."))];

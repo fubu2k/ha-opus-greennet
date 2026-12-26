@@ -33,6 +33,8 @@ picture can simply be drawn as a room next to the house.
   move or delete it. A coloured drawing on paper works as well: buildings in red, beds in brown, the
   lawn in green or light blue, with lines around every area. A photo taken from the ground or without colours is only shown, and you can
   draw areas by hand. **Picture** switches between your picture and the drawing.
+- **Movements:** a plan draws itself when it is opened. With *reduce motion* set on your device it
+  simply appears.
 - **Motion detectors outside** are placed and linked to lamps like anywhere else on the plan.
   With the link you can set below how many lux and for how many minutes the lamp switches on, and
   whether it goes off by itself. All of this is kept in the switched device and applies to everything linked to it.
