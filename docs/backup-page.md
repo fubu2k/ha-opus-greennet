@@ -708,6 +708,9 @@ as PDF**. It is laid out for A4 in black and white and holds:
 - date of the backup, firmware of the gateway and the last four characters of its ID
 - what to do after a total failure, in order, and two lines to note where the backup
   file and its password are kept
+- for the family: how to switch each lamp, socket and blind [without Home Assistant and
+  gateway](link-plan.md#when-home-assistant-is-down). This is not from the backup but as it is
+  today, and is left out if the gateway of the backup is not set up or not connected here
 - the rooms with the number of their actuators
 - every actuator by room with a box to tick off, name, type, device ID,
   [article number](#article-numbers), settings and links; what was not read by radio is

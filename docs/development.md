@@ -53,6 +53,9 @@ custom_components/opus_greennet/
 ├── link_plan/            # Link plan tab (see docs/link-plan.md)
 │                         # plan.py builds the plan, finder.py reports which wall switch is pressed,
 │                         # names.py keeps the names of unknown wall switches
+├── without_ha/           # What works without Home Assistant (see docs/link-plan.md)
+│                         # outputs.py rates each output, presses.py remembers the last button
+│                         # presses, automations.py finds the automations that are missing
 ├── light.py, switch.py, cover.py, climate.py, lock.py
 ├── sensor.py, binary_sensor.py, binary_sensor_descriptions.py
 ├── event.py              # Rocker switches and actuator buttons
