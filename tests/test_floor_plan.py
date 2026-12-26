@@ -87,6 +87,7 @@ async def test_a_floor_with_a_picture_and_devices(
         {
             "id": floor,
             "name": "Ground floor",
+            "unit": "",
             "image": image,
             "ratio": 1.3333,
             "image_hidden": False,
@@ -158,6 +159,38 @@ async def test_rooms_are_drawn(ask: Any) -> None:
     assert (await _floors(ask))[0]["ratio"] == 0.5
 
 
+async def test_apartments_and_the_order_of_the_floors(ask: Any) -> None:
+    ground = (await ask("save_floor", name="Ground floor"))["floor_id"]
+    attic = (await ask("save_floor", name="Attic"))["floor_id"]
+    flat = (await ask("save_floor", name="Ground floor", unit=" Granny  flat "))[
+        "floor_id"
+    ]
+
+    async def order() -> list[tuple[str, str]]:
+        return [(floor["unit"], floor["name"]) for floor in await _floors(ask)]
+
+    assert await order() == [
+        ("", "Ground floor"),
+        ("", "Attic"),
+        ("Granny flat", "Ground floor"),
+    ]
+    # A new name leaves the apartment alone, and an apartment can get a name.
+    await ask("save_floor", floor_id=flat, name="Flat")
+    await ask("save_floor", floor_id=ground, name="Ground floor", unit="House")
+    await ask("move_floor", floor_id=attic, to=0)
+    assert await order() == [
+        ("", "Attic"),
+        ("House", "Ground floor"),
+        ("Granny flat", "Flat"),
+    ]
+    # Beyond the end is the end.
+    await ask("move_floor", floor_id=attic, to=99)
+    await ask("move_floor", floor_id=flat, to=-5)
+    assert [name for _, name in await order()] == ["Flat", "Ground floor", "Attic"]
+    assert await ask("save_floor", name="B", unit="x" * 61) == "bad_name"
+    assert await ask("move_floor", floor_id="0" * 16, to=0) == "not_found"
+
+
 async def test_a_device_is_in_one_place_only(ask: Any) -> None:
     first = (await ask("save_floor", name="A"))["floor_id"]
     second = (await ask("save_floor", name="B"))["floor_id"]
@@ -227,6 +260,7 @@ async def test_only_administrators(
             ("image", {"entry_id": entry.entry_id, "image_id": "x"}),
             ("save_floor", {"entry_id": entry.entry_id, "name": "x"}),
             ("remove_floor", fields),
+            ("move_floor", {**fields, "to": 0}),
             ("set_image", {**fields, "image": None}),
             ("set_rooms", {**fields, "rooms": [], "image_hidden": False}),
             ("place", {**fields, "device_id": "gateway", "at": None}),
@@ -353,6 +387,7 @@ def test_a_file_can_hold_anything() -> None:
     good = {
         "id": "0" * 16,
         "name": "A",
+        "unit": "",
         "image": None,
         "ratio": 0.7,
         "image_hidden": False,
@@ -369,6 +404,8 @@ def test_a_file_can_hold_anything() -> None:
         {**good, "rooms": [{"name": 1}], "image_hidden": 1},
         {**good, "ratio": "1"},
         {**good, "ratio": 100},
+        {**good, "ratio": True, "unit": 7},
+        {**good, "ratio": float("nan")},
     ]
     empty = {**good, "places": {}}
     assert store.valid_floors({"floors": odd}) == [
@@ -376,8 +413,7 @@ def test_a_file_can_hold_anything() -> None:
         empty,
         empty,
         good,
-        {**good, "ratio": store.SHEET_RATIO},
-        {**good, "ratio": store.SHEET_RATIO},
+        *[{**good, "ratio": store.SHEET_RATIO}] * 4,
     ]
     for value in (None, [], {"floors": {}}):
         assert store.valid_floors(value) == []

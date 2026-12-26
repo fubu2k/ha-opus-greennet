@@ -29,7 +29,8 @@ _LOGGER = logging.getLogger(__name__)
 
 STORE_KEY: Final = f"{DOMAIN}.floor_plan"
 STORE_VERSION: Final = 1
-MAX_FLOORS: Final = 12
+# Enough for a house with several apartments.
+MAX_FLOORS: Final = 40
 MAX_ROOMS: Final = 60
 MAX_NAME_LENGTH: Final = 60
 # Home Assistant takes messages of up to 4 MiB, and base64 adds a third. The
@@ -74,6 +75,8 @@ class Floor(TypedDict):
 
     id: str
     name: str
+    # The apartment or building it belongs to; empty in a home that has only one.
+    unit: str
     image: Image | None
     # Width to height; stays when the picture goes, or the rooms would be warped.
     ratio: float
@@ -166,7 +169,8 @@ def _valid_image(value: object) -> Image | None:
 
 
 def _valid_ratio(value: object) -> float:
-    if type(value) not in (int, float) or not isinstance(value, (int, float)):
+    # A file can hold anything, also true or not a number.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return SHEET_RATIO
     return round(float(value), 4) if 0.05 <= value <= 20 else SHEET_RATIO
 
@@ -194,6 +198,7 @@ def valid_floors(value: object) -> list[Floor]:
             {
                 "id": floor_id,
                 "name": name,
+                "unit": clean_name(item.get("unit")) or "",
                 "image": _valid_image(item.get("image")),
                 "ratio": _valid_ratio(item.get("ratio")),
                 "image_hidden": item.get("image_hidden") is True,
@@ -240,12 +245,22 @@ def _floor(floors: list[Floor], floor_id: str) -> Floor:
 
 
 async def async_save_floor(
-    hass: HomeAssistant, entry_id: str, floor_id: str | None, name: str
+    hass: HomeAssistant,
+    entry_id: str,
+    floor_id: str | None,
+    name: str,
+    unit: str | None = None,
 ) -> str:
-    """Add a floor or give it another name, and return its ID."""
+    """Add a floor or give it another name, and return its ID.
+
+    Without ``unit`` a floor stays in its apartment, and a new one has none.
+    """
     async with _changing(hass, entry_id) as floors:
         if floor_id is not None:
-            _floor(floors, floor_id)["name"] = name
+            floor = _floor(floors, floor_id)
+            floor["name"] = name
+            if unit is not None:
+                floor["unit"] = unit
             return floor_id
         if len(floors) >= MAX_FLOORS:
             raise FloorPlanError("too_many")
@@ -254,6 +269,7 @@ async def async_save_floor(
             {
                 "id": new_id,
                 "name": name,
+                "unit": unit or "",
                 "image": None,
                 "ratio": SHEET_RATIO,
                 "image_hidden": False,
@@ -262,6 +278,16 @@ async def async_save_floor(
             }
         )
     return new_id
+
+
+async def async_move_floor(
+    hass: HomeAssistant, entry_id: str, floor_id: str, to: int
+) -> None:
+    """Put a floor at another place in the order."""
+    async with _changing(hass, entry_id) as floors:
+        floor = _floor(floors, floor_id)
+        floors.remove(floor)
+        floors.insert(max(0, min(to, len(floors))), floor)
 
 
 async def async_remove_floor(hass: HomeAssistant, entry_id: str, floor_id: str) -> None:

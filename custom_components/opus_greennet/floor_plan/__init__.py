@@ -29,6 +29,7 @@ from .store import (
     FloorPlanError,
     async_floors,
     async_image,
+    async_move_floor,
     async_place,
     async_remove_floor,
     async_save_floor,
@@ -72,9 +73,15 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
     _register(
         hass,
         "save_floor",
-        {**_ENTRY, vol.Optional("floor_id"): str, vol.Required("name"): str},
+        {
+            **_ENTRY,
+            vol.Optional("floor_id"): str,
+            vol.Required("name"): str,
+            vol.Optional("unit"): str,
+        },
         _save_floor,
     )
+    _register(hass, "move_floor", {**_FLOOR, vol.Required("to"): int}, _move_floor)
     _register(hass, "remove_floor", _FLOOR, _remove_floor)
     _register(hass, "set_image", {**_FLOOR, vol.Required("image"): object}, _set_image)
     _register(
@@ -193,8 +200,19 @@ async def _save_floor(
 ) -> dict[str, Any]:
     if not (name := clean_name(msg["name"])):
         raise FloorPlanError("bad_name")
-    floor_id = await async_save_floor(hass, entry.entry_id, msg.get("floor_id"), name)
+    unit = clean_name(msg["unit"]) if "unit" in msg else None
+    if "unit" in msg and unit is None:
+        raise FloorPlanError("bad_name")
+    floor_id = await async_save_floor(
+        hass, entry.entry_id, msg.get("floor_id"), name, unit
+    )
     return sendable({"floor_id": floor_id, "name": name})
+
+
+async def _move_floor(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    await async_move_floor(hass, entry.entry_id, msg["floor_id"], msg["to"])
 
 
 async def _remove_floor(
