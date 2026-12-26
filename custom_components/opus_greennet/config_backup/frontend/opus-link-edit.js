@@ -144,15 +144,16 @@ export const GERMAN = {
   "Does it go off by itself?": "Geht es von selbst aus?",
   "Change nothing": "Nichts ändern",
   "Yes, after this time (mode “Timer”)": "Ja, nach dieser Zeit (Betriebsart „Timer“)",
-  "No, it stays on (mode “Toggle”)": "Nein, es bleibt an (Betriebsart „Umschalten“)",
+  "No (mode “Toggle”)": "Nein (Betriebsart „Umschalten“)",
   "Timer": "Timer",
   "Toggle": "Umschalten",
   "another mode": "eine andere Betriebsart",
   "Now different": "Jetzt verschieden",
   "In the mode “Timer” the device also goes off by itself after it was switched on at the wall switch.":
     "In der Betriebsart „Timer“ geht das Gerät auch dann von selbst aus, wenn du es am Wandschalter einschaltest.",
-  "The gateway describes the time for the mode “Timer” only. See after linking whether the light goes off by itself.":
-    "Das Gateway beschreibt die Zeit nur für die Betriebsart „Timer“. Sieh nach dem Verknüpfen nach, ob das Licht von selbst ausgeht.",
+  "The time applies in the mode “Timer” only.": "Die Zeit gilt nur in der Betriebsart „Timer“.",
+  "For a motion detector choose the mode “Timer”. In another mode the device may not react to it: {devices}":
+    "Wähle für einen Bewegungsmelder die Betriebsart „Timer“. In einer anderen reagiert das Gerät womöglich nicht auf ihn: {devices}",
   "More settings": "Weitere Einstellungen",
   "Warns before it goes off (seconds)": "Warnt vor dem Ausschalten (Sekunden)",
   "Own rocker of the device": "Eigene Wippe des Geräts",
@@ -265,7 +266,7 @@ const SETTINGS = [
   { key: "illuminationThreshold", role: "illuminationThreshold", label: "Switches on below (lux)", unit: "{number} lx", low: 0, high: 1500, factor: 1 },
   { key: "timer", role: "smartMotionSensor", label: "Stays on for (minutes)", unit: "{number} min", low: 1, high: 120, factor: 60 },
   { key: "operationMode", role: "smartMotionSensor", label: "Does it go off by itself?",
-    choices: { timer: "Yes, after this time (mode “Timer”)", toggle: "No, it stays on (mode “Toggle”)" }, present: MODES },
+    choices: { timer: "Yes, after this time (mode “Timer”)", toggle: "No (mode “Toggle”)" }, present: MODES },
   { key: "switchOffWarning", more: true, label: "Warns before it goes off (seconds)", unit: "{number} s", low: 0, high: 45, factor: 1 },
   // Not a value of its own: the rocker belongs to one channel of the device.
   { key: "ownRocker", more: true, label: "Own rocker of the device",
@@ -380,6 +381,13 @@ export class LinkEditView {
     return low === high ? t("Now: {value}", { value: text(low) }) : t("Now different, {low} to {high}", { low: text(low), high: text(high) });
   }
 
+  /** The outputs that motion is to switch on, but that are not known to be in the mode for it. */
+  _notOnTimer(outputs) {
+    if (this._sender.buttons || !this._task.roles.includes("smartMotionSensor")) return [];
+    const chosen = this._fields.get("operationMode").value;
+    return outputs.filter((output) => (chosen || output.settings?.operationMode) !== "timer");
+  }
+
   /** The outputs whose own rocker is to change. */
   _rockerChanges(outputs) {
     const wanted = this._settings.some(({ key }) => key === ROCKER) && this._fields.get(ROCKER).value;
@@ -403,7 +411,7 @@ export class LinkEditView {
     const has = (key) => settings.some((setting) => setting.key === key);
     const text = (words) => el("p", { className: "muted" }, t(words));
     const mode = has("operationMode") && [
-      text("The gateway describes the time for the mode “Timer” only. See after linking whether the light goes off by itself."),
+      text("The time applies in the mode “Timer” only."),
       text("In the mode “Timer” the device also goes off by itself after it was switched on at the wall switch.")];
     const place = el("p", { className: "muted" }, t("An empty field changes nothing."), " ",
       t("This is kept in the device that is switched. It applies to everything linked to it, and time, warning and mode to both channels of a double switch."));
@@ -878,6 +886,7 @@ export class LinkEditView {
     const chosen = (value) => outputs.filter((output) => this._changed.get(id(output)) === value);
     const check = page._button(t("Next"), () => this._check(chosen(true), chosen(false), outputs.filter((output) => output.writable && on(output) && output.switch)), { primary: true });
     const settings = this._settingsCard();
+    const mode = el("div", {});
     this._foot = () => {
       outputs.forEach(describe);
       all.textContent = t(shown().length && shown().every(on) ? "Select none" : "Select all");
@@ -885,6 +894,12 @@ export class LinkEditView {
       const [more, less] = [chosen(true).length, chosen(false).length];
       const typed = this._typedSettings();
       const ticked = outputs.filter((output) => output.writable && on(output) && output.switch);
+      const wrongMode = [...new Set(this._notOnTimer(ticked).map((output) => this._outputName(output)))].join(", ");
+      if (mode.dataset.devices !== wrongMode) {
+        mode.dataset.devices = wrongMode;
+        mode.replaceChildren(...(wrongMode ? [page._note("warn",
+          t("For a motion detector choose the mode “Timer”. In another mode the device may not react to it: {devices}", { devices: wrongMode }))] : []));
+      }
       const values = Object.keys(typed || {}).some((key) => key !== ROCKER);
       const tuned = new Set([...(values ? ticked : []), ...this._rockerChanges(ticked)].map(({ key }) => key)).size;
       for (const setting of this._settings) {
@@ -918,6 +933,7 @@ export class LinkEditView {
           && el("p", { className: "muted" }, t("Only switches and sockets are listed. Dimmers and blinds do not accept a motion detector.")),
         outputs.length > SEARCH_FROM && this._search,
         el("div", { className: "list" }, ...listed)),
+      mode,
       outputs.length > 0 && el("div", { className: "foot" }, text, check),
     ];
   }
