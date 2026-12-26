@@ -53,13 +53,13 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | D6 | A note for every actuator | ✅ | B1, A12 | – |
 | D7 | Reception over the last days | ⬜ | B2, D1 | – |
 | E1 | A start page that begins with what you want to do | ✅ | B1, B2, B4, A12, C1, C2, C4 | – |
-| E2 | Tick off what is fine | ⬜ | B1, E1 | – |
+| E2 | Tick off what is fine | ✅ | B1, E1 | – |
 | E3 | First steps, and everything saved with one button | ⬜ | E1, E2 | – |
 | E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 
-**Tried for real:** ✅ yes (16) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (8)
+**Tried for real:** ✅ yes (17) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (7)
 
-**The newest ones:** E2, E3, E4 and D7 have been in my own Home Assistant since December 26. Their pages open there without errors, but the functions themselves still have to prove themselves in everyday use.
+**The newest ones:** E2, E3, E4 and D7 have been in my own Home Assistant since December 26. Ticking off (E2) already works there. The other three are installed, but still have to prove themselves in everyday use.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -352,7 +352,7 @@ Nobody should have to know where a function is hidden. The page now opens with t
 
 A socket in the garage has weak reception, but it works and you know about it? Press "Fine for me", and it stops nagging. It speaks up again when something changes there. Real problems, low batteries and messages from the device itself cannot be ticked off, so nothing important gets lost.
 
-*Tested:* simulated gateway.
+*Tested:* my own Home Assistant with the real gateway: ticking off works. That it speaks up again after a change: simulated gateway so far.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/52-tick-off.png" alt="Fine for me" width="640">
 
@@ -366,9 +366,9 @@ New here? Four small steps on the start page get you going: set a password, make
 
 ### E4. A message on your phone when something is wrong
 
-You should not have to open a page to find out that a backup failed. Three sensors tell you how the installation is doing, how the backups are doing and when the last one was made. A ready-made blueprint turns them into a message on your phone. Each thing is reported once, and short dropouts and what you ticked off stay quiet.
+You should not have to open a page to find out that a backup failed. Three sensors tell you how the installation is doing, how the backups are doing and when the last one was made. A ready-made blueprint, one in English and one in German, turns them into a message on your phone. Each thing is reported once, and short dropouts and what you ticked off stay quiet.
 
-*Tested:* simulated gateway. The sensors are in my own Home Assistant since December 26. No message has been sent to a real phone yet.
+*Tested:* simulated gateway. The sensors and both blueprints have been in my own Home Assistant since December 26. No message has been sent to a real phone yet.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/51-sensors.png" alt="The three sensors" width="460">
 
