@@ -4,6 +4,10 @@
 hears them. Open it under **More tasks** on the start of the **Opus GreenNet Bridge** page in the
 sidebar, or at the top of the tab **Devices**. It is for administrators.
 
+You change plans on a tablet or computer. On a phone, also a turned one, and in a narrow window the
+plan is there to look at: devices that are close together become one circle for their room, and tapping it
+shows the room large. Links and device settings can be opened there as everywhere else.
+
 ## From a picture to the plan
 
 1. **Choose a picture:** a scan, a screenshot or a photo of your floor plan. You can choose

@@ -141,6 +141,8 @@ const TEXTS = {
     },
     zoom_in: "Zoom in", zoom_out: "Zoom out",
     edit: "Edit", done: "Done",
+    small: "You change the plan on a tablet or computer. A phone screen is too small for that.",
+    small_empty: "Open this page on a tablet or computer and upload your floor plan there. After that you see it here on your phone too.",
     waiting_one: "1 device is not on a plan yet.", waiting: "{number} devices are not on a plan yet.",
     all_placed: "Every device is on a plan.",
     pick: "Choose a device from the list, or tap one on the plan to move it.",
@@ -290,6 +292,8 @@ const TEXTS = {
     },
     zoom_in: "Größer", zoom_out: "Kleiner",
     edit: "Bearbeiten", done: "Fertig",
+    small: "Ändern kannst du den Plan am Tablet oder PC. Am Handy ist der Bildschirm dafür zu klein.",
+    small_empty: "Öffne diese Seite am Tablet oder PC und lade dort deinen Grundriss hoch. Danach siehst du ihn auch hier am Handy.",
     waiting_one: "1 Gerät ist noch auf keinem Plan.", waiting: "{number} Geräte sind noch auf keinem Plan.",
     all_placed: "Alle Geräte sind auf einem Plan.",
     pick: "Wähle ein Gerät aus der Liste oder tippe eins im Plan an, um es zu verschieben.",
@@ -1870,7 +1874,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._resized ??= new ResizeObserver(() => {
       if (this._drawnFor && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
         // While editing only when the cards move beside the plan or below it, as on a tablet that is turned.
-        && (!this._editing || this._wide !== this._content.classList.contains("wide"))) this._render();
+        && (!this._editing || this._small || this._wide !== this._content.classList.contains("wide"))) this._render();
     });
     this._resized.observe(this);
     this._followJobs();
@@ -2061,6 +2065,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     return this._content.clientWidth >= 700;
   }
 
+  /** Too small to change a plan with a finger: a phone, also when it is turned, or a narrow window. */
+  get _small() {
+    const width = this._content.clientWidth;
+    return width > 0 && Math.min(width, window.screen.width, window.screen.height) < 560;
+  }
+
   /** What the cards beside the plan take of its width. */
   get _besideWidth() {
     return this._wide ? Math.min(320, Math.max(250, this._content.clientWidth * 0.34)) + 16 : 0;
@@ -2103,6 +2113,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!this._gateways) {
       this._content.replaceChildren(el("p", { className: "muted", role: "status" }, this._lost ? texts.failed : texts.loading));
       return;
+    }
+    // A window that became too small: what was changed is saved, and the plan can still be read.
+    if (this._small && (this._editing || this._adding) && !this._leaving) {
+      this._leaving = true;
+      this._leave();
+      this._leaving = false;
     }
     // A new plan can arrive while the whole house is looked at; only a single plan can be changed.
     if (this._editing) this._house = false;
@@ -2216,6 +2232,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** The way to the first floor or to another one. */
   _empty() {
     const { empty, add } = this._texts;
+    if (this._small) return el("div", { className: "card empty" }, el("h2", {}, empty.title), el("p", {}, this._texts.small_empty));
     const typing = Boolean(this._unitOpen);
     const units = this._units;
     const unit = this._addUnit();
@@ -2310,7 +2327,7 @@ class OpusFloorPlanPanel extends HTMLElement {
           const node = this._button("chip", isOutside(floor.name) ? "mdi:tree-outline" : null, floor.name, go(floor), { "aria-pressed": String(!this._adding && !this._house && floor === this._floor) });
           node.dataset.focus = `floor ${floor.id}`;
           return node;
-        }), add));
+        }), !this._small && add));
   }
 
   _tools() {
@@ -2343,7 +2360,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     };
     return el("div", { className: "row spread tools" }, this._editing
       ? el("div", { className: "views", role: "group", "aria-label": texts.modes.label }, mode("rooms"), mode("devices"), mode("plan"))
-      : el("div", { className: "views", role: "group", "aria-label": texts.basis.label }, choose("last"), choose("days")), edit);
+      : el("div", { className: "views", role: "group", "aria-label": texts.basis.label }, choose("last"), choose("days")), !this._small && edit);
   }
 
   /** How the plan is shown, right under it. */
@@ -2430,6 +2447,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       !this._editing && this._legend(),
       !this._editing && waiting > 0 && el("p", { className: "muted" },
         waiting === 1 ? texts.waiting_one : this._fill(texts.waiting, { number: waiting })),
+      this._small && el("p", { className: "muted" }, texts.small),
       this._basis === "days" && this._daysFailed && el("p", { role: "status" }, texts.days_failed),
       ...(this._editing ? [] : texts.notes).map((note) => el("p", { className: "muted" }, note)));
     const drawing = this._editing && this._mode === "rooms" && this._room !== null;
@@ -2569,7 +2587,13 @@ class OpusFloorPlanPanel extends HTMLElement {
       const ids = places.map(([id]) => id).filter((id) => id !== GATEWAY && this._roomAt(floor, floor.places[id]) === key);
       const parts = floor.rooms.filter((room) => this._keyOf(floor, room) === key);
       const space = parts.reduce((sum, room) => sum + area(room), 0) * paperWidth * paperHeight;
-      if (ids.length >= CROWD && space / ids.length < (ROOMY * size) ** 2) crowds.set(key, { ids, parts });
+      // On a phone also where a finger would hit two devices at once; the room shows them apart when it is tapped.
+      const apart = this._house ? 40 : 48;
+      const close = this._small && ids.some((id, at) => ids.slice(at + 1).some((other) => {
+        const [a, b] = [floor.places[id], floor.places[other]];
+        return Math.hypot((a[0] - b[0]) * paperWidth, (a[1] - b[1]) * paperHeight) < apart;
+      }));
+      if (close || ids.length >= CROWD && space / ids.length < (ROOMY * size) ** 2) crowds.set(key, { ids, parts });
     }
     return crowds;
   }
