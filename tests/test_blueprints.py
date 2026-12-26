@@ -51,6 +51,7 @@ def test_the_expected_blueprints_exist() -> None:
     assert {path.name for path in BLUEPRINTS} == {
         "button_to_light.yaml",
         "health_notification.yaml",
+        "health_notification_de.yaml",
         "water_leak_warning.yaml",
         "window_handle_blind_up.yaml",
         "window_handle_notification.yaml",
@@ -340,10 +341,12 @@ async def phone(hass: HomeAssistant) -> Any:
         config_entry_id=entry.entry_id, identifiers={("mobile_app", "phone")}
     )
 
-    async def use(**inputs: Any) -> list[dict[str, Any]]:
+    async def use(
+        name: str = "health_notification.yaml", **inputs: Any
+    ) -> list[dict[str, Any]]:
         await _use(
             hass,
-            "health_notification.yaml",
+            name,
             {
                 "phone": device.id,
                 "system_state": SYSTEM,
@@ -385,7 +388,7 @@ async def test_the_phone_is_told_once_about_each_thing(
 ) -> None:
     _system(hass, "ok")
     hass.states.async_set(BACKUP, "ok", {"problems": {}})
-    messages = await phone(language="de")
+    messages = await phone("health_notification_de.yaml")
 
     # Not long enough yet.
     _system(hass, "attention", 5, devices=["Dose"])
@@ -493,6 +496,24 @@ async def test_each_automation_has_a_message_of_its_own(
     await _look(hass)
     (entity_id,) = hass.states.async_entity_ids(["automation"])
     assert messages[0]["data"]["tag"] == f"opus_greennet_health_{entity_id}"
+
+
+def test_the_phone_message_is_the_same_in_both_languages() -> None:
+    """The files differ in their texts only, so that a fix reaches both."""
+
+    def without_texts(name: str) -> tuple[Any, set[str]]:
+        data = load_yaml_dict(str(BLUEPRINT_DIR / name))
+        texts = data["variables"].pop("text")
+        for key in ("name", "description", "source_url"):
+            del data["blueprint"][key]
+        for field in data["blueprint"]["input"].values():
+            del field["name"], field["description"]
+        for step in (*data["conditions"], *data["actions"]):
+            del step["alias"]
+        return data, set(texts)
+
+    english = without_texts("health_notification.yaml")
+    assert english == without_texts("health_notification_de.yaml")
 
 
 def test_the_phone_message_does_not_wait_for_a_change() -> None:

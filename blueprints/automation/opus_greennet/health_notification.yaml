@@ -1,3 +1,4 @@
+# Has a German twin, health_notification_de.yaml: change both, only the texts differ.
 blueprint:
   name: "Opus GreenNet: message to the phone when something is wrong"
   description: >-
@@ -8,6 +9,9 @@ blueprint:
     lost connection is reported again if it outlasts a restart. Short dropouts are
     not reported, and neither is what was ticked off as fine on the page of the
     integration. A tap on the message opens that page.
+
+    Choose the phone and both sensors before you save. Without them Home Assistant
+    says "Missing input".
   domain: automation
   author: Opus GreenNet Bridge
   source_url: https://github.com/kegelmeier/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/health_notification.yaml
@@ -45,16 +49,6 @@ blueprint:
       default: OPUS
       selector:
         text:
-    language:
-      name: Language of the message
-      default: en
-      selector:
-        select:
-          options:
-            - label: English
-              value: en
-            - label: Deutsch
-              value: de
     attention:
       name: Also report what is only worth a look
       description: >-
@@ -92,7 +86,6 @@ variables:
   attention: !input attention
   wait_minutes: !input wait_minutes
   gateway: !input gateway
-  language: !input language
   # When each part is worth a message, 0 if there is nothing. The sensor keeps what
   # stands out also while the gateway cannot be reached.
   outage_due: >-
@@ -112,30 +105,18 @@ variables:
     {% endfor %}
     {{ found.all }}
   told: "{{ as_timestamp(this.attributes.last_triggered, 0) }}"
-  texts:
-    en:
-      title: please have a look
-      offline: Home Assistant has no connection to the gateway.
-      devices: "These devices stand out: "
-      changes: "Changed unexpectedly: "
-      more: " and {} more"
-      damaged: The last backup is damaged.
-      failed: The automatic backup of the gateway did not work.
-      incomplete: The last backup of the gateway is incomplete.
-      not_copied: The backups are not copied to the network storage.
-    de:
-      title: bitte ansehen
-      offline: Home Assistant hat keine Verbindung zum Gateway.
-      devices: "Diese Geräte fallen auf: "
-      changes: "Unerwartet geändert: "
-      more: " und {} weitere"
-      damaged: Die letzte Sicherung ist beschädigt.
-      failed: Die automatische Sicherung des Gateways hat nicht geklappt.
-      incomplete: Die letzte Sicherung des Gateways ist unvollständig.
-      not_copied: Die Sicherungen werden nicht auf den Netzwerkspeicher kopiert.
-  title: "{{ gateway }}: {{ texts[language].title }}"
+  text:
+    title: please have a look
+    offline: Home Assistant has no connection to the gateway.
+    devices: "These devices stand out: "
+    changes: "Changed unexpectedly: "
+    more: " and {} more"
+    damaged: The last backup is damaged.
+    failed: The automatic backup of the gateway did not work.
+    incomplete: The last backup of the gateway is incomplete.
+    not_copied: The backups are not copied to the network storage.
+  title: "{{ gateway }}: {{ text.title }}"
   message: >-
-    {% set text = texts[language] %}
     {# Phones read HTML in a message, and a name must not change how it looks. #}
     {% macro names(items) -%}
       {{ items[:5] | join(', ') | replace('<', '‹') }}

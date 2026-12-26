@@ -1,0 +1,175 @@
+# The German twin of health_notification.yaml: only the texts differ.
+blueprint:
+  name: "Opus GreenNet: Nachricht aufs Handy, wenn etwas nicht stimmt"
+  description: >-
+    Schickt eine Nachricht ans Handy, wenn das Gateway nicht erreichbar ist, Geräte
+    auffallen, etwas unerwartet geändert wurde oder eine Sicherung nicht geklappt hat.
+
+    Alles wird einmal gemeldet, auch nach einem Neustart von Home Assistant. Nur eine
+    verlorene Verbindung kommt noch einmal, wenn sie einen Neustart überdauert. Kurze
+    Aussetzer werden nicht gemeldet, und auch nicht, was auf der Seite der Integration
+    als in Ordnung abgehakt ist. Ein Tipp auf die Nachricht öffnet diese Seite.
+
+    Vor dem Speichern das Handy und beide Sensoren auswählen. Fehlen sie, meldet Home
+    Assistant „Missing input“.
+  domain: automation
+  author: Opus GreenNet Bridge
+  source_url: https://github.com/kegelmeier/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/health_notification_de.yaml
+  homeassistant:
+    min_version: 2026.11.0
+  input:
+    phone:
+      name: Handy
+      description: Ein Handy oder Tablet mit der Home-Assistant-App.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    system_state:
+      name: Zustand der Anlage
+      description: Der Sensor „Zustand der Anlage“ des Gateways (englisch „System state“).
+      selector:
+        entity:
+          filter:
+            - integration: opus_greennet
+              domain: sensor
+              device_class: enum
+    backup_state:
+      name: Zustand der Sicherung
+      description: Der Sensor „Zustand der Sicherung“ des Gateways (englisch „Backup state“).
+      selector:
+        entity:
+          filter:
+            - integration: opus_greennet
+              domain: sensor
+              device_class: enum
+    gateway:
+      name: Name im Titel
+      description: Sagt bei mehreren Gateways, um welches es geht.
+      default: OPUS
+      selector:
+        text:
+    attention:
+      name: Auch melden, was nur auffällt
+      description: >-
+        Zum Beispiel schwacher Empfang, eine schwache Batterie oder eine unerwartete
+        Änderung. Ausgeschaltet kommen nur Probleme, eine verlorene Verbindung und
+        Sicherungen.
+      default: true
+      selector:
+        boolean:
+    wait_minutes:
+      name: Wartezeit vor der Meldung (Minuten)
+      description: Was bis dahin vorbei ist, wird nicht gemeldet. Das Gateway startet jede Nacht neu.
+      default: 15
+      selector:
+        number:
+          min: 5
+          max: 240
+          step: 5
+          unit_of_measurement: min
+          mode: box
+    more_actions:
+      name: Weitere Aktionen
+      description: >-
+        Laufen nach der Nachricht, zum Beispiel für ein zweites Handy. Der Text
+        steht in den Variablen title und message.
+      default: []
+      selector:
+        action:
+
+mode: queued
+max: 5
+
+variables:
+  system_state: !input system_state
+  backup_state: !input backup_state
+  attention: !input attention
+  wait_minutes: !input wait_minutes
+  gateway: !input gateway
+  # When each part is worth a message, 0 if there is nothing. The sensor keeps what
+  # stands out also while the gateway cannot be reached.
+  outage_due: >-
+    {% if states(system_state) in ['offline', 'unavailable'] %}
+      {{ as_timestamp(states[system_state].last_changed) + wait_minutes * 60 }}
+    {% else %}
+      0
+    {% endif %}
+  devices_due: >-
+    {% set since = state_attr(system_state, 'since' if attention else 'problem_since') %}
+    {{ as_timestamp(since) + wait_minutes * 60 if since else 0 }}
+  # Whoever makes no backups at all is not told.
+  backups_due: >-
+    {% set found = namespace(all={}) %}
+    {% for state, since in (state_attr(backup_state, 'problems') or {}).items() if state != 'missing' %}
+      {% set found.all = dict(found.all, **{state: as_timestamp(since) + wait_minutes * 60}) %}
+    {% endfor %}
+    {{ found.all }}
+  told: "{{ as_timestamp(this.attributes.last_triggered, 0) }}"
+  text:
+    title: bitte ansehen
+    offline: Home Assistant hat keine Verbindung zum Gateway.
+    devices: "Diese Geräte fallen auf: "
+    changes: "Unerwartet geändert: "
+    more: " und {} weitere"
+    damaged: Die letzte Sicherung ist beschädigt.
+    failed: Die automatische Sicherung des Gateways hat nicht geklappt.
+    incomplete: Die letzte Sicherung des Gateways ist unvollständig.
+    not_copied: Die Sicherungen werden nicht auf den Netzwerkspeicher kopiert.
+  title: "{{ gateway }}: {{ text.title }}"
+  message: >-
+    {# Phones read HTML in a message, and a name must not change how it looks. #}
+    {% macro names(items) -%}
+      {{ items[:5] | join(', ') | replace('<', '‹') }}
+      {%- if items | count > 5 %}{{ text.more | replace('{}', items | count - 5) }}{% endif %}
+    {%- endmacro %}
+    {% set time = now().timestamp() %}
+    {% set lines = namespace(all=[]) %}
+    {% if 0 < outage_due <= time %}
+      {% set lines.all = lines.all + [text.offline] %}
+    {% endif %}
+    {% if 0 < devices_due <= time %}
+      {% set devices = state_attr(system_state, 'devices' if attention else 'problems') or [] %}
+      {% set changes = state_attr(system_state, 'unexpected_changes') or [] %}
+      {% if devices %}
+        {% set lines.all = lines.all + [text.devices ~ names(devices)] %}
+      {% endif %}
+      {% if changes and attention %}
+        {% set lines.all = lines.all + [text.changes ~ names(changes)] %}
+      {% endif %}
+    {% endif %}
+    {% for state, due in backups_due.items() if due <= time %}
+      {% set lines.all = lines.all + [text[state]] %}
+    {% endfor %}
+    {{ lines.all | join('\n') }}
+
+triggers:
+  # Looks regularly, so it does not matter when something became due: before a
+  # start, or while the automation was switched off. Only new things pass below.
+  - trigger: time_pattern
+    minutes: /5
+
+conditions:
+  - alias: Etwas ist fällig und noch nicht gemeldet
+    condition: template
+    value_template: >-
+      {% set time = now().timestamp() %}
+      {{ ([outage_due, devices_due] + backups_due.values() | list)
+         | select('gt', told) | select('le', time) | list | count > 0 }}
+
+actions:
+  - alias: Nachricht ans Handy
+    domain: mobile_app
+    type: notify
+    device_id: !input phone
+    # The phone may be off the network: the other actions still run.
+    continue_on_error: true
+    title: "{{ title }}"
+    message: "{{ message }}"
+    data:
+      # One message per automation that is replaced, not a pile of them.
+      tag: "opus_greennet_health_{{ this.entity_id }}"
+      url: /opus-backup/start
+      clickAction: /opus-backup/start
+  - alias: Weitere Aktionen
+    sequence: !input more_actions
