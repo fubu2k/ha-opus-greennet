@@ -484,6 +484,8 @@ const GERMAN = {
     "Wähle die Geräte aus, die du zurückholen willst, und drücke dann „Prüfen“. Das vergleicht nur, geschrieben wird noch nichts.",
   "Nothing is written yet. Look at the values below, then press “Undo”.":
     "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Rückgängig machen“.",
+  "Now test it: use the button or sensor once and see whether every device does what it should.":
+    "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
   "Not what you wanted?": "Doch nicht so gewollt?",
   "The state before is saved. The page first shows you what an undo would set back.":
     "Der Stand davor ist gesichert. Die Seite zeigt dir zuerst, was zurückgesetzt würde.",
@@ -2256,7 +2258,8 @@ class OpusBackupPanel extends HTMLElement {
       }
     }
     if (!parts && ["gateway_restore", "copy_restore", "link_restore"].includes(job.kind)) {
-      parts = [this._writtenHead(job, close), ...this._gatewayResult(job), this._log(job)];
+      parts = [this._writtenHead(job, close), job.kind === "link_restore" && this._note("info", t("Now test it: use the button or sensor once and see whether every device does what it should.")),
+        ...this._gatewayResult(job), this._log(job)];
     }
     if (!parts && ["create", "check", "restore"].includes(job.kind)) {
       const { errors = [], manual = [], warnings = [] } = job.result;

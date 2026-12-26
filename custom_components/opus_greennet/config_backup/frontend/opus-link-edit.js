@@ -107,15 +107,15 @@ export const GERMAN = {
   "At an alarm": "bei Alarm",
   "Only switches and sockets are listed. Dimmers and blinds do not accept a motion detector.":
     "Hier stehen nur Schalter und Steckdosen. Dimmer und Jalousien nehmen keinen Bewegungsmelder an.",
-  "These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.":
-    "Diese Funktionen sind noch mit keinem echten Melder erprobt. Löse ihn nach dem Verknüpfen einmal aus und sieh nach, was die Geräte tun.",
+  "Test every link after setting it up: trigger the detector once and see whether every device does what it should.":
+    "Prüfe jede Verknüpfung nach dem Einrichten: Löse den Melder einmal aus und sieh nach, ob jedes Gerät tut, was es soll.",
   "Do not move down while open": "Nicht runterfahren, solange offen ist",
   "Stay up, do not move down": "Oben bleiben, nicht runterfahren",
   "As long as it is open": "solange offen ist",
   "The wall switch cannot move the blind down then. Home Assistant still can, so an automation could lock you out. A tilted window does not count as open.":
     "Per Wandschalter fährt die Jalousie dann nicht runter. Home Assistant kann sie weiter runterfahren, eine Automation könnte dich also aussperren. Gekippt zählt nicht als offen.",
-  "This was tried with a window handle and a blind that was all the way up, not with a contact. Open it once after linking and see whether the blind stays up.":
-    "Erprobt ist das mit einem Fenstergriff und einer Jalousie ganz oben, mit einem Kontakt noch nicht. Mach nach dem Verknüpfen einmal auf und prüfe, ob die Jalousie oben bleibt.",
+  "Test every link after setting it up: open the window or door, press down at the wall switch and see whether the blind stays up.":
+    "Prüfe jede Verknüpfung nach dem Einrichten: Mach das Fenster oder die Tür auf, drück am Wandschalter auf runter und sieh nach, ob die Jalousie oben bleibt.",
   "Nothing says what the device does with this link, so it can only be removed here.":
     "Was das Gerät mit dieser Verknüpfung tut, ist nicht dokumentiert. Du kannst sie hier deshalb nur entfernen.",
   "Now: {devices}": "Jetzt: {devices}",
@@ -677,8 +677,8 @@ export class LinkEditView {
           el("p", {}, t("Works without Home Assistant and gateway: switch lamps on, switch sockets off, move blinds up.")),
           el("p", {}, t("Not with a link: lock the blinds at the top afterwards. An automation in Home Assistant can do that with the switch “Blockage” of the blind.")),
           el("p", {}, t("Only for detectors with EnOcean radio. Others can only do this through Home Assistant."))),
-        this._alarm && page._note("info", t("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
-        this._contact && page._note("info", t("This was tried with a window handle and a blind that was all the way up, not with a contact. Open it once after linking and see whether the blind stays up.")),
+        this._alarm && page._note("info", t("Test every link after setting it up: trigger the detector once and see whether every device does what it should.")),
+        this._contact && page._note("info", t("Test every link after setting it up: open the window or door, press down at the wall switch and see whether the blind stays up.")),
         el("div", { className: "list" }, ...rows))];
   }
 
@@ -787,6 +787,7 @@ export class LinkEditView {
     const page = this._page;
     const check = job.kind === "link_check";
     const parts = page._jobState(job) || [!check && page._writtenHead(job),
+      !check && page._note("info", t("Now test it: use the button or sensor once and see whether every device does what it should.")),
       ...page._gatewayResult(job, false, t("Is linked this way already."), t("Some of it could not be read by radio. Check it again later.")),
       page._undoHint(job), page._log(job)];
     if (job.state !== "running") {
