@@ -71,22 +71,28 @@ def _actuator(
     return device_object(device_id, eep, **fields)
 
 
-def _shown_as_light(hass: HomeAssistant, entity_id: str) -> ConfigEntry:
-    """Add the helper that shows a switch as a light."""
+def _helper(hass: HomeAssistant, domain: str, options: dict[str, Any]) -> ConfigEntry:
+    """Add a helper of Home Assistant without setting it up."""
     helper = ConfigEntry(
         version=1,
         minor_version=1,
-        domain="switch_as_x",
+        domain=domain,
         title="Ceiling",
         data={},
         source="user",
         unique_id=None,
-        options={"entity_id": entity_id, "target_domain": "light"},
+        options=options,
         discovery_keys=MappingProxyType({}),
         subentries_data=None,
     )
     hass.config_entries._entries[helper.entry_id] = helper
     return helper
+
+
+def _shown_as_light(hass: HomeAssistant, entity_id: str) -> ConfigEntry:
+    """Add the helper that shows a switch as a light."""
+    options = {"entity_id": entity_id, "target_domain": "light"}
+    return _helper(hass, "switch_as_x", options)
 
 
 def _off(**settings: Any) -> dict[str, Any]:
@@ -250,6 +256,15 @@ async def test_a_wired_button_is_only_a_possibility(
         ([_entry("0181AA01", "A5-07-03")], "partly", ["automatic"]),
         # A motion detector that sends like a wall switch.
         ([_entry(WALL, smartMotionSensor="true")], "partly", ["automatic"]),
+        # A button next to a sensor: it is not only the sensor.
+        (
+            [
+                _entry(WALL, rocker="A0AI", centralOff="true"),
+                _entry("0181AA01", "A5-07-03"),
+            ],
+            "partly",
+            ["off"],
+        ),
         # Neither a button nor a sensor.
         ([_entry(FOUR, "D2-01-01")], "unsure", []),
         # Not listed by the gateway, like many wall switches.
@@ -595,6 +610,24 @@ async def test_the_automations_that_are_missing_are_named(
     ((one, two),) = (item["outputs"] for item in async_outputs(hass))
     assert one["automations"] == ["all off", "By device", "Evening", "Lamp"]
     assert two["automations"] == []
+
+
+async def test_a_group_counts_while_the_gateway_is_away(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Without an available member the state of a group does not name them."""
+    await _outputs(hass, gateway, _actuator(ONE, ONE_CHANNEL, settings=_off()))
+    registry = er.async_get(hass)
+    switch = registry.async_get_entity_id("switch", DOMAIN, f"{EURID}_{ONE}")
+    assert switch is not None
+    entity = registry.async_get(switch)
+    assert entity is not None
+    helper = _helper(hass, "group", {"entities": [entity.id, "light.other"]})
+    group = registry.async_get_or_create(
+        "switch", "group", "all", config_entry=helper
+    ).entity_id
+    hass.states.async_set(group, "unavailable")
+    assert Automations(hass)._stand_ins[switch] == {group}
 
 
 # ── Names ────────────────────────────────────────────────────────────────────
