@@ -1759,6 +1759,8 @@ class OpusGreenNetCoordinator:
         self.reception_days.forget(device_id, dt_util.now().date())
         # What was counted stays: it belongs to the hardware, not to its place.
         self.usage.interrupted(device_id)
+        if self._uncounted is not None:
+            self._uncounted = [i for i in self._uncounted if i[0] != device_id]
         self._deleted_devices[device_id] = monotonic()
         ir.async_create_issue(
             self.hass,
@@ -2241,8 +2243,13 @@ class OpusGreenNetCoordinator:
         device = self.devices.get(device_id)
         if device is None:
             return
-        if device.entity_type is None and self._uncounted is not None:
-            self._uncounted.append((device_id, functions, telegram, listed))
+        waiting = self._uncounted
+        if waiting is not None and (
+            device.entity_type is None or any(item[0] == device_id for item in waiting)
+        ):
+            # Its profile can arrive in between; the order must stay.
+            waiting.append((device_id, functions, telegram, listed))
+            return
         if device.entity_type in LINKABLE_ENTITY_TYPES:
             self.usage.reported(
                 device_id,
