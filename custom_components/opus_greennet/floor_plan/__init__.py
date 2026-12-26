@@ -8,6 +8,7 @@ which devices have their repeater switched on.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
@@ -17,15 +18,18 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.hass_dict import HassKey
 
 from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
-from ..const import CONF_EAG_ID, DOMAIN
+from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
 from ..coordinator import OpusGreenNetCoordinator
 from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
 from ..page_log import logged_async
 from ..protocol import supports_repeater_state
+from ..system_check.checks import can_repeat, repeater_of
 from ..wire import sendable
+from ..write_access import setting_writes_allowed
 from .store import (
     GATEWAY,
     RADIO,
@@ -50,11 +54,14 @@ from .store import (
 )
 from .symbols import symbol
 
+_LOGGER = logging.getLogger(__name__)
+
 DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_floor_plan")
 COMMAND = f"{DOMAIN}/floor_plan"
 PANEL_ELEMENT = "opus-floor-plan-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
 REPEATER_ACTIVE = ("level_1", "level_2")
+REPEATER_OFF = "off"
 
 _ENTRY: dict[str | vol.Marker, Any] = {vol.Required("entry_id"): str}
 _FLOOR: dict[str | vol.Marker, Any] = {**_ENTRY, vol.Required("floor_id"): str}
@@ -108,6 +115,12 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         "place",
         {**_FLOOR, vol.Required("device_id"): str, vol.Required("at"): object},
         _place,
+    )
+    _register(
+        hass,
+        "set_repeater",
+        {**_ENTRY, vol.Required("device_id"): str, vol.Required("on"): bool},
+        _set_repeater,
     )
     _register(hass, "export", _ENTRY, _export)
     _register(
@@ -183,6 +196,9 @@ async def _handle_get(
             # None when they cannot be read.
             "floors": None,
             "repeaters": _repeaters(entry),
+            # The devices whose repeater the page may switch, and how it is set.
+            "repeater_modes": _repeater_modes(hass, entry),
+            "writes": setting_writes_allowed(entry),
             # What each device is, for its icon.
             "symbols": _symbols(entry),
         }
@@ -195,7 +211,15 @@ async def _handle_get(
     # Where the page finds what a wall switch can do; None without the backup tab.
     links = hass.data.get(DATA_LINK_MODULE)
     connection.send_result(
-        msg["id"], sendable({"gateways": gateways, "link_module": links})
+        msg["id"],
+        sendable(
+            {
+                "gateways": gateways,
+                "link_module": links,
+                # A trial switches one repeater in turns; another change ends it.
+                "repeater_trial": _trial_active(hass),
+            }
+        ),
     )
 
 
@@ -243,6 +267,91 @@ def _repeaters(entry: ConfigEntry[Any]) -> list[str]:
         and (channel := device.channels.get(0)) is not None
         and channel.repeater in REPEATER_ACTIVE
     ]
+
+
+def _switchable(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]:
+    """Return the devices whose repeater the page may switch, by their ID.
+
+    Blinds are left out, as in the repeater trial, and so is a gateway that the
+    list of devices names: its ID is its first password.
+    """
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    from ..system_check import gateway_ids
+
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    gateways = gateway_ids(hass) | {coordinator.eag_id.upper()}
+    return {
+        device_id.upper(): device
+        for device_id, device in coordinator.devices.items()
+        if device_id.upper() not in gateways
+        and device_id not in coordinator.deleted_device_ids
+        and can_repeat(device)
+    }
+
+
+def _repeater_modes(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
+    """Return how the repeater of each of these devices is set."""
+    return {
+        device_id: str(repeater_of(device))
+        for device_id, device in _switchable(hass, entry).items()
+    }
+
+
+def _trial_active(hass: HomeAssistant) -> bool:
+    from ..repeater_trial import DATA_REPEATER_TRIAL
+
+    trial = hass.data.get(DATA_REPEATER_TRIAL)
+    return trial is not None and trial.active
+
+
+async def _set_repeater(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Switch the repeater of one device on or off and say how it is set then.
+
+    The same way as the select entity and the repeater trial: written, read back
+    and adopted only when the device confirms it.
+    """
+    if entry.state is not ConfigEntryState.LOADED:
+        raise FloorPlanError("not_found")
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    device = _switchable(hass, entry).get(msg["device_id"].upper())
+    if device is None:
+        raise FloorPlanError("not_found")
+    if not setting_writes_allowed(entry):
+        raise FloorPlanError("write_access")
+    if _trial_active(hass):
+        raise FloorPlanError("repeater_trial")
+    now = repeater_of(device)
+    # A level that is already on stays as it is.
+    mode = (
+        REPEATER_OFF
+        if not msg["on"]
+        else now
+        if now in REPEATER_ACTIVE
+        else REPEATER_ACTIVE[0]
+    )
+    if mode != now:
+        try:
+            await coordinator.async_set_device_option(
+                device.device_id, KEY_REPEATER_STATE, mode
+            )
+        except HomeAssistantError as err:
+            _LOGGER.warning(
+                "Repeater of device %s not switched from the floor plan: %s",
+                device.device_id,
+                type(err).__name__,
+            )
+            raise FloorPlanError("repeater_failed") from err
+        # Written on this page, so nobody has to be warned about it.
+        from ..config_backup import DATA_MANAGER
+
+        if (manager := hass.data.get(DATA_MANAGER)) is not None:
+            await manager.deviations.async_repeater_set(
+                entry.entry_id, device.device_id, mode
+            )
+    return {"mode": repeater_of(device)}
 
 
 async def _image(

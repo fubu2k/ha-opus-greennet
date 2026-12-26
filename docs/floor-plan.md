@@ -23,6 +23,11 @@ picture can simply be drawn as a room next to the house.
 
 **Add a plan** is for another floor, a garage or an apartment.
 
+- **The garden:** a plan named *Garden* (or patio, outdoor area and the like) is for what is
+  switched outside. It needs no rooms: choose a picture and put the devices straight onto it. If
+  you draw areas such as the patio or the carport, they appear as a lawn with fine green edges,
+  so that the garden never looks like a floor of the house.
+
 - **No floor is required.** Take one of the suggested names, such as ground floor, attic or
   basement, or type your own. Several pictures chosen at once are named after their files where
   these tell the floor, for example `EG`, `Dachgeschoss` or `Keller`; the others are numbered.
@@ -86,6 +91,14 @@ last four characters of its address; press **Find it by pressing** in the tab **
 to see which one it is. Such a place is part of the backup, but not of a downloaded file.
 
 If your device is set to reduce motion, the lines stand still.
+
+## Switch a repeater on the plan
+
+Tap an actuator in the normal view. Its card offers **Switch the repeater on** or **off**, asks
+once, writes to the device and reads back: the plan only shows the new setting once the device
+has confirmed it. Blinds are left out, as in the repeater trial. Nothing is offered while writing
+settings is switched off for the gateway, and nothing while a repeater trial is running, because
+another change would end the trial. Switch on only as many repeaters as needed.
 
 ## What the colours mean
 

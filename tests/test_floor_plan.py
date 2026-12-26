@@ -20,7 +20,11 @@ from homeassistant.helpers.storage import Store
 from custom_components.opus_greennet import async_remove_config_entry_device
 from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
-from custom_components.opus_greennet.const import DOMAIN, EEP_MAPPINGS
+from custom_components.opus_greennet.const import (
+    CONF_ALLOW_SETTING_WRITES,
+    DOMAIN,
+    EEP_MAPPINGS,
+)
 from custom_components.opus_greennet.enocean_device import LinkedDevice, LinkTables
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
@@ -30,6 +34,7 @@ from custom_components.opus_greennet.floor_plan import (
     symbols,
 )
 from custom_components.opus_greennet.link_plan.plan import async_unknown_key
+from custom_components.opus_greennet.repeater_trial import DATA_REPEATER_TRIAL
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_system_check import admin, page  # noqa: F401
@@ -724,3 +729,49 @@ async def test_a_replacement_takes_the_place_of_the_old_device(
     # Nothing to move: the file is not touched.
     await store.async_rename_device(hass, entry.entry_id, DEVICE, new)
     assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}
+
+
+async def test_the_repeater_is_switched_from_the_plan(
+    hass: HomeAssistant, entry: Any, ask: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan writes the way the select entity does, and only where it may."""
+    coordinator = entry.runtime_data.coordinator
+    channel = coordinator.devices[DEVICE].get_or_create_channel(0)
+    channel.repeater = "off"
+    written: list[tuple[str, str, str]] = []
+    fails = False
+
+    async def write(device_id: str, key: str, option: str) -> None:
+        if fails:
+            raise HomeAssistantError
+        written.append((device_id, key, option))
+        channel.repeater = option
+
+    monkeypatch.setattr(coordinator, "async_set_device_option", write)
+    gateway = (await ask("get"))["gateways"][0]
+    assert gateway["repeater_modes"][DEVICE] == "off"
+    assert gateway["writes"] is True
+    assert (await ask("get"))["repeater_trial"] is False
+
+    assert await ask("set_repeater", device_id=DEVICE, on=True) == {"mode": "level_1"}
+    assert written == [(DEVICE, "repeaterState", "level_1")]
+    # What is on already stays as it is, also at the other level.
+    channel.repeater = "level_2"
+    assert await ask("set_repeater", device_id=DEVICE, on=True) == {"mode": "level_2"}
+    assert len(written) == 1
+    assert await ask("set_repeater", device_id=DEVICE, on=False) == {"mode": "off"}
+    assert written[-1] == (DEVICE, "repeaterState", "off")
+
+    fails = True
+    assert await ask("set_repeater", device_id=DEVICE, on=True) == "repeater_failed"
+    assert await ask("set_repeater", device_id="FFFFFF00", on=True) == "not_found"
+    fails = False
+    hass.data[DATA_REPEATER_TRIAL] = SimpleNamespace(active=True)
+    assert await ask("set_repeater", device_id=DEVICE, on=True) == "repeater_trial"
+    del hass.data[DATA_REPEATER_TRIAL]
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: False}
+    )
+    await hass.async_block_till_done()
+    assert await ask("set_repeater", device_id=DEVICE, on=True) == "write_access"
+    assert len(written) == 2

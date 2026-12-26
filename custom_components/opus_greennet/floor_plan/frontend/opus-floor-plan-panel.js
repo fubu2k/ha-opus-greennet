@@ -44,7 +44,10 @@ const UNNAMED = /^(?:Raum|Room) \d+$|^$/;
 // The colours of the floors, mixed into the background.
 // What the name of a file tells about its floor, in the order of the suggested names.
 const NAME_HINTS = [/erdgeschoss|ground|(?:^|[^a-z])eg(?![a-z])/i, /obergeschoss|upper|(?:^|[^a-z])og(?![a-z])/i,
-  /dach|attic|(?:^|[^a-z])dg(?![a-z])/i, /keller|basement|cellar|(?:^|[^a-z])[ku]g(?![a-z])/i, /garage|carport/i];
+  /dach|attic|(?:^|[^a-z])dg(?![a-z])/i, /keller|basement|cellar|(?:^|[^a-z])[ku]g(?![a-z])/i, /garage|carport/i, /garten|garden|au(?:ß|ss)en|outdoor|outside|terrasse|patio|yard/i];
+// A plan of what is outside: it needs no rooms and is drawn as a garden, not as a house.
+const OUTSIDE = NAME_HINTS[5];
+const OUTSIDE_TINTS = ["#57b36c", "#c2a15c", "#3fae9a", "#9dbb45", "#cf8f5e", "#6aa7cf"];
 const TINTS = ["#4aa3df", "#f0a429", "#8e6ad8", "#4cae7c", "#23a9b8", "#e0719a"];
 
 const TEXTS = {
@@ -62,7 +65,7 @@ const TEXTS = {
       pdf: "If you only have a PDF, take a screenshot of it.",
       privacy: "The picture stays in your Home Assistant. Only administrators see it.",
       picture: "Choose a picture", blank: "Start without a picture" },
-    floor_names: ["Ground floor", "Upper floor", "Attic", "Basement", "Garage"], next_name: "Floor {number}",
+    floor_names: ["Ground floor", "Upper floor", "Attic", "Basement", "Garage", "Garden"], next_name: "Floor {number}",
     files: { title: "All plans", text: "Keep them as a file, or take them to another Home Assistant.", save: "Save as a file", load: "Load from a file",
       warning: "The file holds your pictures. Pass it on only if that is fine with you.",
       same_one: "A plan with this name exists already.", same: "{number} plans with these names exist already.",
@@ -70,7 +73,7 @@ const TEXTS = {
       left_out_one: "1 device does not exist here and is missing on the plans.", left_out: "{number} devices do not exist here and are missing on the plans.",
       first: "Load plans from a file", working: "Working on the plans …" },
     floors: "Floors", add_floor: "Add a plan", units: "Apartments", main_unit: "House",
-    add: { title: "Another floor, a garage or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
+    add: { title: "Another floor, a garage, the garden or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
       new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a floor of its own." },
     basis: { label: "Show reception", last: "Now", days: "Last 7 days" },
     whole: "Whole plan", crowd: "{number} devices", crowd_one: "1 device", crowd_word: "devices", open_room: "Open the room",
@@ -86,6 +89,8 @@ const TEXTS = {
       start: "Name the rooms", next: "Next room", ready: "Arrange the devices",
       name: "Name of the room", own: "Another name", remove: "Delete", split: "Split the room", apart: "Make it a room of its own", none: "Room", fresh: "Room {number}",
       none_yet: "No room is drawn yet. Rooms turn your picture into a plain drawing.",
+      outside: "Outside there are no rooms: put the devices straight onto the plan. If you like, tap into the picture to draw areas such as the patio, the lawn or the carport.",
+      outside_next: "Go on without areas",
       count_one: "1 room is drawn.", count: "{number} rooms are drawn.",
       corner: "Rooms can have any shape: tap one, then drag its walls and corners. A small room can lie on top of a large one.",
       again: "Look for the rooms again", sure: "This replaces all rooms that are drawn now.", yes: "Yes, look again",
@@ -141,6 +146,13 @@ const TEXTS = {
     days_count: "{telegrams} telegrams on {days} of the last 7 days", days_none: "Nothing was counted in the last 7 days.",
     days_failed: "The last 7 days could not be loaded.",
     close: "Close",
+    relay: { on: "Switch the repeater on", off: "Switch the repeater off", yes_on: "Switch on now", yes_off: "Switch off now", no: "Cancel",
+      ask_on: "The device then passes on the radio messages of others. That helps devices behind it that are heard badly. Switch on only as many repeaters as needed: too many get in each other's way.",
+      ask_off: "The device then no longer passes on the radio messages of others. Devices that are only heard through it may no longer answer.",
+      busy: "Writing to the device and reading back…", done_on: "The repeater is switched on. The device has confirmed it.", done_off: "The repeater is switched off. The device has confirmed it.",
+      writes: "Writing settings is switched off for this gateway. Switch it on in the options of the integration first.",
+      trial: "A repeater trial is running. Until it ends, no other repeater should be changed.",
+      failed: "The device did not confirm it. It may be out of reach. Please try again." },
     notes: ["The colour belongs to the device itself. It says nothing about the places around it.",
       "The gateway does not say which repeater passes a message on, so the plan shows no radio paths."],
     kinds: { valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
@@ -163,7 +175,7 @@ const TEXTS = {
       pdf: "Hast du nur ein PDF, mach davon ein Bildschirmfoto.",
       privacy: "Das Bild bleibt in deinem Home Assistant. Nur Administratoren sehen es.",
       picture: "Bild wählen", blank: "Ohne Bild beginnen" },
-    floor_names: ["Erdgeschoss", "Obergeschoss", "Dachgeschoss", "Keller", "Garage"], next_name: "Stockwerk {number}",
+    floor_names: ["Erdgeschoss", "Obergeschoss", "Dachgeschoss", "Keller", "Garage", "Garten"], next_name: "Stockwerk {number}",
     files: { title: "Alle Pläne", text: "Heb sie als Datei auf oder nimm sie in ein anderes Home Assistant mit.", save: "Als Datei speichern", load: "Aus Datei laden",
       warning: "Die Datei enthält deine Bilder. Gib sie nur weiter, wenn das für dich in Ordnung ist.",
       same_one: "Einen Plan mit diesem Namen gibt es schon.", same: "{number} Pläne mit diesen Namen gibt es schon.",
@@ -171,7 +183,7 @@ const TEXTS = {
       left_out_one: "1 Gerät gibt es hier nicht, es fehlt auf den Plänen.", left_out: "{number} Geräte gibt es hier nicht, sie fehlen auf den Plänen.",
       first: "Pläne aus einer Datei laden", working: "Die Pläne werden verarbeitet …" },
     floors: "Stockwerke", add_floor: "Plan hinzufügen", units: "Wohnungen", main_unit: "Haus",
-    add: { title: "Noch ein Stockwerk, eine Garage oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
+    add: { title: "Noch ein Stockwerk, eine Garage, der Garten oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
       new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigenes Stockwerk." },
     basis: { label: "Empfang zeigen", last: "Jetzt", days: "Letzte 7 Tage" },
     whole: "Ganzer Plan", crowd: "{number} Geräte", crowd_one: "1 Gerät", crowd_word: "Geräte", open_room: "Raum öffnen",
@@ -187,6 +199,8 @@ const TEXTS = {
       start: "Räume benennen", next: "Nächster Raum", ready: "Geräte anordnen",
       name: "Name des Raums", own: "Anderer Name", remove: "Löschen", split: "Raum teilen", apart: "Eigener Raum", none: "Raum", fresh: "Raum {number}",
       none_yet: "Noch ist kein Raum gezeichnet. Mit den Räumen wird aus deinem Bild eine einheitliche Grafik.",
+      outside: "Draußen gibt es keine Räume: Setz die Geräte direkt auf den Plan. Wenn du magst, tippe ins Bild und zeichne Bereiche wie Terrasse, Rasen oder Carport.",
+      outside_next: "Ohne Bereiche weiter",
       count_one: "1 Raum ist gezeichnet.", count: "{number} Räume sind gezeichnet.",
       corner: "Räume können jede Form haben: Tippe einen an und zieh seine Wände und Ecken. Ein kleiner Raum darf auf einem großen liegen.",
       again: "Räume neu suchen", sure: "Das ersetzt alle Räume, die jetzt gezeichnet sind.", yes: "Ja, neu suchen",
@@ -242,6 +256,13 @@ const TEXTS = {
     days_count: "{telegrams} Telegramme an {days} der letzten 7 Tage", days_none: "In den letzten 7 Tagen wurde nichts gezählt.",
     days_failed: "Die letzten 7 Tage ließen sich nicht laden.",
     close: "Schließen",
+    relay: { on: "Repeater einschalten", off: "Repeater ausschalten", yes_on: "Jetzt einschalten", yes_off: "Jetzt ausschalten", no: "Abbrechen",
+      ask_on: "Das Gerät gibt dann die Funknachrichten anderer weiter. Das hilft Geräten dahinter, die schlecht gehört werden. Schalte nur so viele Repeater ein wie nötig: Zu viele stören sich gegenseitig.",
+      ask_off: "Das Gerät gibt dann keine Funknachrichten anderer mehr weiter. Geräte, die nur über es gehört werden, antworten dann vielleicht nicht mehr.",
+      busy: "Wird ans Gerät geschrieben und zurückgelesen …", done_on: "Der Repeater ist eingeschaltet. Das Gerät hat es bestätigt.", done_off: "Der Repeater ist ausgeschaltet. Das Gerät hat es bestätigt.",
+      writes: "Das Schreiben von Einstellungen ist für dieses Gateway ausgeschaltet. Schalte es zuerst in den Optionen der Integration ein.",
+      trial: "Gerade läuft ein Repeater-Test. Bis er endet, sollte kein anderer Repeater verstellt werden.",
+      failed: "Das Gerät hat es nicht bestätigt. Vielleicht ist es gerade nicht erreichbar. Bitte versuche es noch einmal." },
     notes: ["Die Farbe gilt für das Gerät selbst. Über die Stellen daneben sagt sie nichts.",
       "Welcher Repeater eine Nachricht weitergibt, verrät das Gateway nicht. Funkwege zeigt der Plan deshalb nicht."],
     kinds: { valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
@@ -347,8 +368,13 @@ const STYLE = `
   .paper > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   .home-walls { --wall: color-mix(in srgb, color-mix(in srgb, var(--primary-text-color) 74%, #4a7896) 84%, var(--card-background-color)); filter: drop-shadow(0 6px 9px rgb(0 0 0 / 26%)); }
   .walls { fill: var(--wall); stroke: var(--wall); stroke-linejoin: round; }
-  .floors { --floor: color-mix(in srgb, var(--room) 13%, var(--card-background-color)); fill: var(--floor); }
-  .floors .shape { stroke: var(--wall); stroke-linejoin: round; } .floors .open { stroke: var(--floor); }
+  .tone stop:first-child { stop-color: color-mix(in srgb, var(--room) 15%, var(--card-background-color)); }
+  .tone stop:last-child { stop-color: color-mix(in srgb, var(--room) 34%, var(--card-background-color)); }
+  .floors .shape { stroke: var(--wall); stroke-linejoin: round; }
+  /* The garden: a lawn with fine green edges, where the house has dark walls. */
+  .home-walls.garden { --wall: color-mix(in srgb, #2f8f4e 70%, var(--card-background-color)); filter: none; }
+  .garden .lawn { fill: color-mix(in srgb, #57b36c 13%, var(--card-background-color)); }
+  .garden pattern path { fill: none; stroke: color-mix(in srgb, #2f8f4e 30%, transparent); stroke-width: 1.4; stroke-linecap: round; }
   .glow stop { stop-color: var(--tint); }
   .sheet .over { fill: color-mix(in srgb, var(--primary-color) 14%, transparent); stroke: var(--primary-color); }
   .sheet .label { position: absolute; padding: clamp(5px, 1.4cqw, 14px) 0 0 clamp(6px, 1.6cqw, 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -409,7 +435,7 @@ const STYLE = `
   .crowd { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 1; cursor: pointer; --size: clamp(46px, 10.5cqw, 88px); }
   .crowd .ring { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); display: grid;
     place-items: center; border-radius: 50%; box-shadow: 0 3px 10px rgb(0 0 0 / 28%); transition: transform .18s; }
-  .crowd .count { display: grid; place-content: center; justify-items: center; width: calc(var(--size) * .84); height: calc(var(--size) * .84); border-radius: 50%;
+  .crowd .count { display: grid; place-content: center; justify-items: center; width: calc(var(--size) * .87); height: calc(var(--size) * .87); border-radius: 50%;
     background: var(--card-background-color); color: var(--primary-text-color); font-size: calc(var(--size) * .34); font-weight: 600; line-height: 1; }
   .crowd small { font-size: calc(var(--size) * .15); font-weight: 400; color: var(--secondary-text-color); margin-top: 2px; }
   .crowd:hover .ring { transform: scale(1.06); }
@@ -464,6 +490,8 @@ const STYLE = `
   .facts { display: grid; gap: 6px; }
   .facts .state { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; --mdc-icon-size: 20px; }
   .facts .state ha-icon { color: var(--tint); }
+  .facts .good, .facts .warn { display: flex; gap: 8px; align-items: flex-start; --mdc-icon-size: 20px; } .facts .good ha-icon { color: var(--good); } .facts .warn ha-icon { color: var(--near); }
+  .facts > .btn, .facts > .row { justify-self: start; margin-top: 4px; }
   .side { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   .side .card, .stage > .card { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .side input { width: 100%; }
@@ -1148,6 +1176,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const [plans, devices] = await Promise.all([this._send({ type: `${COMMAND}/get` }), this._send({ type: COMMAND_DEVICES })]);
       if (mine !== this._reading) return;
       this._linkModule = plans.link_module;
+      this._trial = Boolean(plans.repeater_trial);
       this._gateways = plans.gateways.map((gateway) => {
         const known = devices.gateways.find((item) => item.entry_id === gateway.entry_id);
         return { ...gateway, title: known?.title || "", loaded: Boolean(known?.loaded), limits: known?.signal_limits,
@@ -1438,7 +1467,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       })),
       el("div", { className: "row floors-row", role: "group", "aria-label": texts.floors },
         ...floors.filter((floor) => floor.unit === unit).map((floor) => {
-          const node = this._button("chip", null, floor.name, go(floor), { "aria-pressed": String(!this._adding && floor === this._floor) });
+          const node = this._button("chip", OUTSIDE.test(floor.name) ? "mdi:tree-outline" : null, floor.name, go(floor), { "aria-pressed": String(!this._adding && floor === this._floor) });
           node.dataset.focus = `floor ${floor.id}`;
           return node;
         }), add));
@@ -1459,8 +1488,8 @@ class OpusFloorPlanPanel extends HTMLElement {
           this._editing = true;
           this._stopLinking();
           this._selected = this._error = null;
-          const { rooms } = this._floor;
-          this._mode = !rooms.length || rooms.some(({ name }) => UNNAMED.test(name)) ? "rooms" : "devices";
+          const { rooms, name: plan } = this._floor;
+          this._mode = (!rooms.length && !OUTSIDE.test(plan)) || rooms.some(({ name }) => UNNAMED.test(name)) ? "rooms" : "devices";
           if (this._mode === "rooms") this._open = null;
         }
         this._render();
@@ -1712,7 +1741,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       : this._crowds(floor, places, wide / (right - left), wide / ratio / (bottom - top), Math.min(50, Math.max(26, wide * 0.06)));
     sheet.classList.toggle("open", opened.length > 0);
     const glow = svg("g", { class: "glow" });
-    paper.append(this._walls(floor, whole, over, glow, Math.max(right - left, bottom - top)), ...this._labels(floor, over));
+    paper.append(this._walls(floor, whole, over, glow, Math.max(right - left, bottom - top), OUTSIDE.test(floor.name)), ...this._labels(floor, over));
     sheet.classList.toggle("aiming", rooming || (this._editing && this._selected !== null));
     const tapped = (event) => {
       const box = paper.getBoundingClientRect();
@@ -1783,10 +1812,11 @@ class OpusFloorPlanPanel extends HTMLElement {
   // -- rooms ----------------------------------------------------------------------
 
   /** The rooms as a plain drawing, or as thin outlines over the picture; the glow of the devices lies on their floors. */
-  _walls(floor, ratio, over, glow, shown) {
+  _walls(floor, ratio, over, glow, shown, outside) {
     const [width, height] = sizeOf(ratio);
     // As thick on a single garage as on a whole house.
-    const thick = 11 * shown * Math.sqrt(Math.max(ratio, 1 / ratio));
+    // Outside there are no walls, only fine edges.
+    const thick = (outside ? 3 : 8) * shown * Math.sqrt(Math.max(ratio, 1 / ratio));
     const rect = ([left, top, right, bottom], props = {}) => (right > left && bottom > top
       ? svg("rect", { x: left, y: top, width: right - left, height: bottom - top, ...props }) : null);
     const drawn = ({ box }) => [box[0] * width, box[1] * height, box[2] * width, box[3] * height];
@@ -1800,13 +1830,18 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     const grow = (box, by) => [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
     // The walls towards the outside are thicker.
-    const home = svg("g", { class: "home-walls" }, svg("g", { class: "walls", "stroke-width": thick * 3.4 }, ...floor.rooms.map((room) => line(room))));
+    const home = svg("g", { class: outside ? "home-walls garden" : "home-walls" },
+      outside ? svg("g", {}, svg("pattern", { id: "lawn", width: 26, height: 26, patternUnits: "userSpaceOnUse", patternTransform: "rotate(35)" },
+        svg("path", { d: "M4 16l2-7 2 7M17 6l2-6 2 6" })), svg("rect", { class: "lawn", width, height }), svg("rect", { fill: "url(#lawn)", width, height }))
+        : svg("g", { class: "walls", "stroke-width": thick * 3.2 }, ...floor.rooms.map((room) => line(room))));
     const names = [...new Set(floor.rooms.map((room) => room.name || room))];
     const parts = names.map((name) => floor.rooms.filter((room) => room === name || room.name === name));
     const size = (rooms) => rooms.reduce((sum, room) => sum + area(room), 0);
-    const colours = new Map(parts.map((rooms, index) => [rooms, TINTS[index % TINTS.length]]));
+    const colours = new Map(parts.map((rooms, index) => [rooms, (outside ? OUTSIDE_TINTS : TINTS)[index % TINTS.length]]));
     // A small room may lie on a large one.
-    for (const rooms of parts.sort((a, b) => size(b) - size(a))) {
+    const tones = svg("defs", {});
+    home.append(tones);
+    for (const [number, rooms] of parts.sort((a, b) => size(b) - size(a)).entries()) {
       // There is no wall between two parts of the same room.
       const between = [];
       const floors = rooms.map((room) => (room.corners ? line(room, { class: "shape", "stroke-width": thick }) : rect(grow(drawn(room), -thick / 2))));
@@ -1815,7 +1850,7 @@ class OpusFloorPlanPanel extends HTMLElement {
           between.push(...common(one, other, width, height).map(([a, b]) => {
             const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
             const [x, y] = [(b[0] - a[0]) / long * thick / 2, (b[1] - a[1]) / long * thick / 2];
-            return long > thick ? svg("line", { class: "open", x1: a[0] + x, y1: a[1] + y, x2: b[0] - x, y2: b[1] - y, "stroke-width": thick + 2 }) : null;
+            return long > thick ? svg("line", { class: "open", stroke: `url(#tone-${number})`, x1: a[0] + x, y1: a[1] + y, x2: b[0] - x, y2: b[1] - y, "stroke-width": thick + 2 }) : null;
           }));
           return;
         }
@@ -1825,8 +1860,12 @@ class OpusFloorPlanPanel extends HTMLElement {
         // One more on both sides, or a fine line would remain.
         between.push(rect(lying ? [gap[0] + thick, gap[1] - 1, gap[2] - thick, gap[3] + 1] : [gap[0] - 1, gap[1] + thick, gap[2] + 1, gap[3] - thick]));
       }));
-      const group = svg("g", { class: "floors" }, ...floors.concat(between).filter(Boolean));
-      group.style.setProperty("--room", colours.get(rooms));
+      // Each room in its own colour, a little deeper towards the lower right of the house.
+      const tone = svg("linearGradient", { id: `tone-${number}`, class: "tone", gradientUnits: "userSpaceOnUse", x1: 0, y1: 0, x2: width, y2: height },
+        svg("stop", { offset: 0 }), svg("stop", { offset: 1 }));
+      tone.style.setProperty("--room", colours.get(rooms));
+      tones.append(tone);
+      const group = svg("g", { class: "floors", fill: `url(#tone-${number})` }, ...floors.concat(between).filter(Boolean));
       home.append(svg("g", { class: "walls", "stroke-width": thick }, ...rooms.map((room) => line(room))), group);
     }
     const clip = svg("clipPath", { id: "inside" }, ...floor.rooms.map((room) => line(room)));
@@ -2192,8 +2231,10 @@ class OpusFloorPlanPanel extends HTMLElement {
       const loaded = floor.image && this._picture(floor.image).node;
       const look = (ask) => (ask ? () => { this._asking = "rooms"; this._render(); } : () => this._findRooms(loaded));
       return el("div", { className: "card" }, el("h2", {}, this._texts.modes.rooms),
-        el("p", { role: "status" }, size ? this._fill(size === 1 ? texts.count_one : texts.count, { number: size }) : this._nothing ? texts.nothing : texts.none_yet),
-        size > 0 && el("div", {}, this._nextButton(floor)),
+        el("p", { role: "status" }, size ? this._fill(size === 1 ? texts.count_one : texts.count, { number: size })
+          : OUTSIDE.test(floor.name) ? texts.outside : this._nothing ? texts.nothing : texts.none_yet),
+        size > 0 ? el("div", {}, this._nextButton(floor))
+          : OUTSIDE.test(floor.name) && el("div", {}, this._button("run", null, texts.outside_next, () => this._setMode("devices"))),
         el("p", { className: "muted" }, texts.corner),
         loaded && (this._asking === "rooms"
           ? el("div", { className: "row" }, el("p", { role: "alert" }, texts.sure), this._button("btn danger", null, texts.yes, look(false), { disabled: Boolean(this._busy) }),
@@ -2372,6 +2413,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (this._dropped) { this._dropped = false; return; }
       if (this._link) { this._pick(id); return; }
       this._selected = this._selected === id ? null : id;
+      this._relay = null;
       this._render();
       if (this._selected && !this._editing) this._loadLinks();
     });
@@ -2503,7 +2545,43 @@ class OpusFloorPlanPanel extends HTMLElement {
       lines && el("p", {}, lines),
       days ? el("p", { className: "muted" }, values?.values.telegrams ? this._fill(texts.days_count, values.values) : texts.days_none)
         : device.last_seen && el("p", { className: "muted" }, this._fill(texts.heard, { when: this._ago(device.last_seen) })),
-      repeats && el("p", { className: "muted" }, texts.repeater), ...this._linkFacts());
+      repeats && el("p", { className: "muted" }, texts.repeater), ...this._relayParts(id), ...this._linkFacts());
+  }
+
+  /** Switch the repeater of the chosen device, after a question; the device confirms it or nothing has changed. */
+  _relayParts(id) {
+    const texts = this._texts.relay;
+    const mode = this._gateway.repeater_modes?.[id];
+    if (this._editing || this._link || mode === undefined) return [];
+    const relay = this._relay?.id === id ? this._relay : null;
+    const on = mode === "off";
+    const note = relay?.note && el("p", { className: relay.good ? "good" : "warn", role: "status" }, icon(relay.good ? "mdi:check-circle" : "mdi:alert"), el("span", {}, relay.note));
+    if (relay?.step === "busy") return [el("p", { className: "muted", role: "status" }, texts.busy)];
+    if (!this._gateway.writes) return [el("p", { className: "muted" }, texts.writes)];
+    if (this._trial) return [el("p", { className: "muted" }, texts.trial)];
+    if (relay?.step === "ask") {
+      return [el("p", {}, on ? texts.ask_on : texts.ask_off), el("div", { className: "row" },
+        this._button("run", on ? "mdi:repeat" : "mdi:repeat-off", on ? texts.yes_on : texts.yes_off, () => this._setRelay(id, on)),
+        this._button("btn", null, texts.no, () => { this._relay = null; this._render(); }))];
+    }
+    return [note, this._button("btn", on ? "mdi:repeat" : "mdi:repeat-off", on ? texts.on : texts.off, () => { this._relay = { id, step: "ask" }; this._render(); })].filter(Boolean);
+  }
+
+  async _setRelay(id, on) {
+    const texts = this._texts.relay;
+    const gateway = this._gateway;
+    const relay = this._relay = { id, step: "busy" };
+    this._render();
+    try {
+      const { mode } = await this._send({ type: `${COMMAND}/set_repeater`, entry_id: gateway.entry_id, device_id: id, on });
+      gateway.repeater_modes[id] = mode;
+      gateway.repeaters = [...gateway.repeaters.filter((other) => other.toUpperCase() !== id), ...(mode === "off" ? [] : [id])];
+      Object.assign(relay, { step: "done", good: true, note: mode === "off" ? texts.done_off : texts.done_on });
+    } catch (err) {
+      if (!["write_access", "repeater_trial", "repeater_failed"].includes(err?.code)) window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+      Object.assign(relay, { step: "done", good: false, note: { write_access: texts.writes, repeater_trial: texts.trial }[err?.code] || texts.failed });
+    }
+    if (this._relay === relay && this.isConnected) this._render();
   }
 
   // -- direct links ---------------------------------------------------------------
@@ -3338,8 +3416,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!floor.rooms.length) {
       this._floorId = floorId;
       this._editing = true;
-      this._mode = "rooms";
-      await this._findRooms(canvas);
+      // A photo of the garden has no walls to look for.
+      this._mode = OUTSIDE.test(floor.name) ? "devices" : "rooms";
+      if (this._mode === "rooms") await this._findRooms(canvas);
+      else this._render();
     }
     return floorId;
   }
