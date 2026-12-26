@@ -27,8 +27,10 @@ from ..wire import sendable
 from .store import (
     GATEWAY,
     FloorPlanError,
+    async_export,
     async_floors,
     async_image,
+    async_import,
     async_move_floor,
     async_place,
     async_remove_floor,
@@ -39,7 +41,9 @@ from .store import (
     valid_device,
     valid_place,
     valid_rooms,
+    valid_saved,
 )
+from .symbols import symbol
 
 DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_floor_plan")
 COMMAND = f"{DOMAIN}/floor_plan"
@@ -99,6 +103,13 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         "place",
         {**_FLOOR, vol.Required("device_id"): str, vol.Required("at"): object},
         _place,
+    )
+    _register(hass, "export", _ENTRY, _export)
+    _register(
+        hass,
+        "import_floor",
+        {**_ENTRY, vol.Required("floor"): object, vol.Required("replace"): bool},
+        _import_floor,
     )
     async_add_tab(
         hass,
@@ -165,11 +176,23 @@ async def _handle_get(
             # None when they cannot be read.
             "floors": None,
             "repeaters": _repeaters(entry),
+            # What each device is, for its icon.
+            "symbols": _symbols(entry),
         }
         with suppress(FloorPlanError):
             gateway["floors"] = await async_floors(hass, entry.entry_id)
         gateways.append(gateway)
     connection.send_result(msg["id"], sendable({"gateways": gateways}))
+
+
+def _symbols(entry: ConfigEntry[Any]) -> dict[str, str]:
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return {
+        device_id.upper(): symbol(device)
+        for device_id, device in coordinator.devices.items()
+    }
 
 
 def _repeaters(entry: ConfigEntry[Any]) -> list[str]:
@@ -258,6 +281,29 @@ async def _place(
     if device != GATEWAY and not _is_known(hass, entry, device):
         raise FloorPlanError("not_found")
     await async_place(hass, entry.entry_id, msg["floor_id"], device, at)
+
+
+async def _export(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Send the floors as a file holds them, pictures included."""
+    return sendable({"floors": await async_export(hass, entry.entry_id)})
+
+
+async def _import_floor(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Take one floor from a file. One at a time: a message has a largest size."""
+    if (saved := valid_saved(msg["floor"])) is None:
+        raise FloorPlanError("bad_file")
+    floor_id, left_out = await async_import(
+        hass,
+        entry.entry_id,
+        saved,
+        replace=msg["replace"],
+        known=lambda device: _is_known(hass, entry, device),
+    )
+    return {"floor_id": floor_id, "left_out": left_out}
 
 
 def _is_known(hass: HomeAssistant, entry: ConfigEntry[Any], device_id: str) -> bool:

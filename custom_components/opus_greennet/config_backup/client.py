@@ -16,6 +16,7 @@ from typing import Any
 from aiohttp import web
 from homeassistant.auth.models import User
 from homeassistant.components.websocket_api.connection import ActiveConnection
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME, __version__
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_AUTHENTICATED, KEY_HASS
@@ -25,6 +26,12 @@ from yarl import URL
 
 from ..const import CONF_FIND_EXCLUDED, DOMAIN
 from ..device_notes import async_store_notes, device_notes
+from ..floor_plan.store import (
+    FloorPlanError,
+    SavedFloor,
+    async_export,
+    async_import,
+)
 from .ha_engine import TRAVEL_TIMES, HAError
 from .settings_templates import TemplateError, async_setting_templates
 from .texts import tr
@@ -196,6 +203,52 @@ class InternalClient:
             if entry is None or entry.domain != DOMAIN:
                 return False
             async_store_notes(self._hass, entry, notes)
+            return True
+
+        return await self._on_hass_loop(write())
+
+    async def floor_plans(self, entry_id: str) -> list[dict[str, Any]]:
+        """Return the floor plans of a gateway with their pictures."""
+
+        async def read() -> list[dict[str, Any]]:
+            try:
+                plans = await async_export(self._hass, entry_id)
+            except FloorPlanError as err:
+                raise HAError(tr("The floor plans cannot be read.")) from err
+            # As in a file, so that both can be compared.
+            shown: list[dict[str, Any]] = json.loads(json.dumps(plans))
+            return shown
+
+        return await self._on_hass_loop(read())
+
+    async def set_floor_plan(self, entry_id: str, plan: SavedFloor) -> bool:
+        """Put a floor plan back, in the place of the one with its name.
+
+        Devices that the gateway does not know get no place. False if it failed.
+        """
+
+        async def write() -> bool:
+            entry = self._hass.config_entries.async_get_entry(entry_id)
+            if (
+                entry is None
+                or entry.domain != DOMAIN
+                # Which devices there are is only known while it runs.
+                or entry.state is not ConfigEntryState.LOADED
+            ):
+                return False
+            known = {
+                device.upper() for device in entry.runtime_data.coordinator.devices
+            }
+            try:
+                await async_import(
+                    self._hass,
+                    entry_id,
+                    plan,
+                    replace=True,
+                    known=known.__contains__,
+                )
+            except FloorPlanError:
+                return False
             return True
 
         return await self._on_hass_loop(write())

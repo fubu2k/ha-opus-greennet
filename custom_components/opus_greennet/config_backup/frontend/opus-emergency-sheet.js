@@ -53,12 +53,23 @@ const STYLE = `
   td .line { font-weight: 400; margin-top: .4mm; }
   tr { break-inside: avoid; }
   thead { display: table-header-group; }
+  .plan { break-inside: avoid; margin-bottom: 6mm; }
+  .plan h3 { font-size: 11.5pt; margin: 4mm 0 2mm; }
+  .plan svg { display: block; width: 100%; max-height: 150mm; margin-bottom: 2mm; }
+  .plan .wall { fill: #f4f4f4; stroke: #000; stroke-width: 4; stroke-linejoin: round; }
+  .plan .name { font: 600 22px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #444; }
+  .plan .dot { fill: #fff; stroke: #000; stroke-width: 3; }
+  .plan .number { font: 700 20px "Segoe UI", Roboto, Helvetica, Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  .legend { columns: 2; column-gap: 6mm; font-size: 8.5pt; }
+  .legend p { display: flex; gap: 2mm; padding: .7mm 0; border-bottom: .5pt solid #999; break-inside: avoid; }
+  .legend b { flex: none; min-width: 6mm; }
+  .legend span:last-child { margin-left: auto; color: #333; text-align: right; }
   footer { margin-top: 5mm; font-size: 8.5pt; }
   @media screen { body { padding: 6mm; } }
   @media screen and (max-width: 600px) {
     .facts, .values { grid-template-columns: 1fr 1fr; }
     .blanks { grid-template-columns: 1fr; }
-    .overview { columns: 1; }
+    .overview, .legend { columns: 1; }
   }
 `;
 
@@ -87,6 +98,25 @@ function fill(doc, sheet) {
     ...(entry.values.length ? [list("values", entry.values)] : []),
     ...(entry.more ? [el("p", "line", entry.more)] : []),
     ...entry.lines.map(([title, text]) => el("p", "line", el("b", "", `${title}: `), text))));
+  const shape = (tag, className, attributes, text = "") => {
+    const node = doc.createElementNS("http://www.w3.org/2000/svg", tag);
+    if (className) node.setAttribute("class", className);
+    Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, String(value)));
+    node.textContent = text;
+    return node;
+  };
+  // Only the drawn rooms and numbered devices; the uploaded picture is never printed.
+  const drawing = (entry) => {
+    const svg = shape("svg", "", { viewBox: entry.view.join(" "), role: "img", "aria-label": entry.title });
+    svg.append(
+      ...entry.rooms.map(({ box }) => shape("rect", "wall", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] })),
+      // A room of several parts is named once, in its first part.
+      ...entry.rooms.filter((room, index, all) => all.findIndex((other) => other.name === room.name) === index)
+        .map(({ name, box }) => shape("text", "name", { x: box[0] + 10, y: box[1] + 28 }, name)),
+      ...entry.marks.flatMap(({ number, at }) => [shape("circle", "dot", { cx: at[0], cy: at[1], r: 17 }),
+        shape("text", "number", { x: at[0], y: at[1] }, number)]));
+    return svg;
+  };
   const count = (room) => String(room.devices.length);
   doc.documentElement.lang = sheet.language;
   // Browsers suggest a title as the name of the PDF, see printSheet.
@@ -105,6 +135,12 @@ function fill(doc, sheet) {
     doc.body.append(el("div", "rooms", el("h2", "", title), el("p", "", text), el("table", "hand",
       el("thead", "", el("tr", "", ...columns.map((name) => el("th", "", name)))),
       el("tbody", "", ...rows.map((row) => el("tr", "", ...row.map((cell) => el("td", "", cell))))))));
+  }
+  if (sheet.plans?.length) {
+    doc.body.append(el("div", "rooms", el("h2", "", sheet.plans_title), el("p", "", sheet.plans_text),
+      ...sheet.plans.map((entry) => el("div", "plan", el("h3", "", entry.title), drawing(entry),
+        el("div", "legend", ...entry.legend.map(([number, name, type]) =>
+          el("p", "", el("b", "", number), el("span", "", name), el("span", "", type))))))));
   }
   if (sheet.rooms.length) {
     doc.body.append(

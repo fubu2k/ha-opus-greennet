@@ -55,6 +55,27 @@ They are those of the [reception](link-plan.md#reception): now, or over the
   repeater passed a telegram on, so the plan shows no radio paths.
 - Nothing is asked of the gateway or sent over the radio for the plan.
 
+## Symbols
+
+Each device has the symbol of what it is: light, switch or socket, blind, radiator valve,
+heating, room panel, wall switch, motion detector, smoke detector, temperature sensor, window or
+door contact, window handle, water detector, input module, meter, multisensor and control unit.
+Every profile the integration supports has one of them; a device that announces nothing known
+gets a neutral one.
+
+## As a file, in the backup and on paper
+
+- **Save as a file** under **Edit** downloads all plans of the gateway with rooms, places and
+  pictures. **Load from a file** brings them back, also in another Home Assistant. A plan with
+  the same name in the same apartment is replaced or added as one more, as you choose. Devices
+  that the gateway there does not know get no place. The file holds your pictures, so pass it
+  on only if that is fine with you.
+- The [backup of Home Assistant](backup-page.md) holds the plans of each gateway with their
+  pictures. A restore puts back plans that are missing; one that differs stays unless you choose
+  **Overwrite**. Plans added since the backup stay.
+- The [emergency sheet](backup-page.md#emergency-sheet) prints the drawn rooms with the devices
+  as numbered points. The picture you uploaded is not printed.
+
 ## Where it is kept
 
 - The rooms are recognised in your browser. Pictures and places stay in Home Assistant, in

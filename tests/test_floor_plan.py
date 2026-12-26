@@ -6,6 +6,7 @@ import base64
 import re
 import stat
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,12 +17,15 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
 from custom_components.opus_greennet import async_remove_config_entry_device
-from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.config_backup.client import InternalClient
+from custom_components.opus_greennet.config_backup.ha_engine import HAError
+from custom_components.opus_greennet.const import DOMAIN, EEP_MAPPINGS
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
     PANEL_FILE,
     async_setup_floor_plan,
     store,
+    symbols,
 )
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
@@ -264,6 +268,11 @@ async def test_only_administrators(
             ("set_image", {**fields, "image": None}),
             ("set_rooms", {**fields, "rooms": [], "image_hidden": False}),
             ("place", {**fields, "device_id": "gateway", "at": None}),
+            ("export", {"entry_id": entry.entry_id}),
+            (
+                "import_floor",
+                {"entry_id": entry.entry_id, "floor": {}, "replace": False},
+            ),
         ):
             answer = await call(type=f"{COMMAND}/{name}", **more)
             assert answer["error"]["code"] == "unauthorized", name
@@ -417,6 +426,152 @@ def test_a_file_can_hold_anything() -> None:
     ]
     for value in (None, [], {"floors": {}}):
         assert store.valid_floors(value) == []
+
+
+async def _drawn_floor(ask: Any, name: str = "Attic") -> dict[str, Any]:
+    floor = (await ask("save_floor", name=name, unit="Flat"))["floor_id"]
+    await ask("set_image", floor_id=floor, image=PICTURE)
+    rooms = [{"name": "Bath", "box": [0.1, 0.1, 0.5, 0.6]}]
+    await ask("set_rooms", floor_id=floor, rooms=rooms, image_hidden=True)
+    await ask("place", floor_id=floor, device_id=DEVICE, at=[0.2, 0.3])
+    await ask("place", floor_id=floor, device_id=store.GATEWAY, at=[0, 1])
+    (saved,) = (await ask("export"))["floors"]
+    return dict(saved)
+
+
+async def test_plans_leave_as_a_file_and_come_back(
+    hass: HomeAssistant, ask: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved = await _drawn_floor(ask)
+    assert saved == {
+        "name": "Attic",
+        "unit": "Flat",
+        "ratio": 1.3333,
+        "image_hidden": True,
+        "rooms": [{"name": "Bath", "box": [0.1, 0.1, 0.5, 0.6]}],
+        "places": {DEVICE: [0.2, 0.3], store.GATEWAY: [0.0, 1.0]},
+        "picture": PICTURE,
+    }
+    (first,) = await _floors(ask)
+    await ask("remove_floor", floor_id=first["id"])
+    assert _files(hass) != [] and await _floors(ask) == []
+    # A device of another home and the ID of a gateway get no place here.
+    foreign = {**saved, "places": {**saved["places"], "0581AB99": [0.5, 0.5]}}
+    foreign["places"][EURID] = [0.5, 0.5]
+    answer = await ask("import_floor", floor=foreign, replace=False)
+    assert answer["left_out"] == 2
+    assert (await ask("export"))["floors"] == [saved]
+    files = len(_files(hass))
+    # The same name in the same apartment: in its place, or as one more.
+    other = {**saved, "name": "attic", "picture": None, "rooms": [], "places": {}}
+    again = await ask("import_floor", floor=other, replace=True)
+    assert again == {"floor_id": answer["floor_id"], "left_out": 0}
+    (floor,) = await _floors(ask)
+    # Without rooms there would be nothing to see behind a hidden picture.
+    assert (floor["name"], floor["image"], floor["image_hidden"]) == ("attic", None, 0)
+    assert len(_files(hass)) == files - 1
+    await ask("import_floor", floor=saved, replace=False)
+    one, two = await _floors(ask)
+    # A device is on one floor only: the plan that came last has it.
+    assert (one["places"], set(two["places"])) == ({}, {DEVICE, store.GATEWAY})
+    for bad in (
+        7,
+        {**saved, "name": ""},
+        {**saved, "rooms": [{"name": "x"}]},
+        {**saved, "places": []},
+        {**saved, "picture": 7},
+        {**saved, "picture": {**PICTURE, "width": 0}},
+        {**saved, "picture": {**PICTURE, "data": "no picture"}},
+    ):
+        assert await ask("import_floor", floor=bad, replace=False) == "bad_file"
+    monkeypatch.setattr(store, "MAX_FLOORS", 2)
+    assert await ask("import_floor", floor=saved, replace=False) == "too_many"
+    assert len(await _floors(ask)) == 2 and len(_files(hass)) == files
+
+
+async def test_a_picture_that_cannot_be_written_leaves_no_floor(
+    hass: HomeAssistant, ask: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved = await _drawn_floor(ask)
+    (floor,) = await _floors(ask)
+    files = _files(hass)
+    real = Store.async_save
+
+    async def fail(self: Store[Any], data: Any) -> None:
+        if "image" in self.key:
+            raise OSError
+        await real(self, data)
+
+    monkeypatch.setattr(Store, "async_save", fail)
+    assert await ask("import_floor", floor=saved, replace=True) == "save_failed"
+
+    async def lose(self: Store[Any], data: Any) -> None:
+        if "image" not in self.key:
+            await real(self, data)
+
+    monkeypatch.setattr(Store, "async_save", lose)
+    assert await ask("import_floor", floor=saved, replace=False) == "save_failed"
+    assert await _floors(ask) == [floor] and _files(hass) == files
+    # A picture that got lost does not keep the rest from leaving.
+    monkeypatch.undo()
+    for file in files:
+        if "image" in file.name:
+            file.unlink()
+    assert (await ask("export"))["floors"] == [{**saved, "picture": None}]
+
+
+async def test_a_backup_reads_the_plans_and_puts_them_back(
+    hass: HomeAssistant,
+    entry: Any,
+    ask: Any,
+    admin: User,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saved = await _drawn_floor(ask)
+    client = InternalClient(hass, admin)
+    assert await client.floor_plans(entry.entry_id) == [saved]
+    changed: Any = store.valid_saved({**saved, "rooms": [], "places": {OTHER: [1, 1]}})
+    assert await client.set_floor_plan(entry.entry_id, changed)
+    (floor,) = await _floors(ask)
+    assert (floor["rooms"], floor["places"]) == ([], {OTHER: [1.0, 1.0]})
+    assert not await client.set_floor_plan("gone", changed)
+    monkeypatch.setattr(store, "MAX_FLOORS", 1)
+    assert not await client.set_floor_plan(entry.entry_id, {**changed, "name": "New"})
+    # Which devices there are is only known while the gateway runs.
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert not await client.set_floor_plan(entry.entry_id, changed)
+
+    async def fail(self: Store[Any]) -> None:
+        raise OSError
+
+    monkeypatch.setattr(Store, "async_load", fail)
+    with pytest.raises(HAError):
+        await client.floor_plans(entry.entry_id)
+
+
+async def test_every_supported_device_has_a_symbol(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    icons = re.search(r"const KIND_ICONS = \{(.*?)\};", script, re.S)
+    words = re.findall(r"    kinds: \{(.*?)\},\n", script, re.S)
+    assert icons and len(words) == 2
+    for eep, (kind, _) in EEP_MAPPINGS.items():
+        found = symbols.symbol_of((eep,), kind)
+        assert found in symbols.SYMBOLS - {symbols.UNKNOWN}, eep
+    for symbol in symbols.SYMBOLS:
+        for text in (icons[1], *words):
+            assert re.search(rf"\b{symbol}: \"", text), symbol
+    assert symbols.symbol_of(("XX-00-00", "F6-05-02"), "sensor") == "smoke"
+    assert symbols.symbol_of((), None) == symbols.UNKNOWN
+    rocker: Any = SimpleNamespace(
+        is_opus_motion_detector=True, eep_names=("F6-02-01",), entity_type="event"
+    )
+    assert symbols.symbol(rocker) == "motion"
+    (gateway,) = (await ask("get"))["gateways"]
+    assert gateway["symbols"] == {DEVICE: "switch", OTHER: "switch"}
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert (await ask("get"))["gateways"][0]["symbols"] == {}
 
 
 async def test_no_commands_without_the_frontend(hass: HomeAssistant) -> None:

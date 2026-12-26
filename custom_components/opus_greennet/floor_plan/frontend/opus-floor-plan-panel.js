@@ -58,6 +58,12 @@ const TEXTS = {
       privacy: "The picture stays in your Home Assistant. Only administrators see it.",
       picture: "Choose a picture", blank: "Start without a picture" },
     floor_names: ["Ground floor", "Upper floor", "Attic", "Basement", "Garage"], next_name: "Floor {number}",
+    files: { title: "All plans", text: "Keep them as a file, or take them to another Home Assistant.", save: "Save as a file", load: "Load from a file",
+      warning: "The file holds your pictures. Pass it on only if that is fine with you.",
+      same_one: "A plan with this name exists already.", same: "{number} plans with these names exist already.",
+      replace: "Replace", add: "Add as well", loaded_one: "1 plan was loaded.", loaded: "{number} plans were loaded.",
+      left_out_one: "1 device does not exist here and is missing on the plans.", left_out: "{number} devices do not exist here and are missing on the plans.",
+      first: "Load plans from a file" },
     floors: "Floors", add_floor: "Add a plan", units: "Apartments", main_unit: "House",
     add: { title: "Another floor, a garage or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
       new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a floor of its own." },
@@ -98,6 +104,7 @@ const TEXTS = {
     errors: { too_large: "The picture is too large, even after making it smaller. Please choose another one.",
       no_image: "This file cannot be read as a picture. JPG and PNG work, a PDF does not.",
       too_many: "There can be no more floors.", too_many_rooms: "There can be no more rooms on this floor.", bad_name: "Please give the floor a name.",
+      bad_file: "This file holds no plans of this page, or it is from a newer version.",
       not_found: "This no longer exists. The page was read again.", other: "This could not be saved. Please try again." },
     gateway: "Gateway", gateway_text: "All values are how well the gateway hears a device here.",
     levels: { good: "Good", close: "Close to the limit", relayed: "Weak, good through a repeater", weak: "Weak", none: "No value" },
@@ -112,7 +119,10 @@ const TEXTS = {
     close: "Close",
     notes: ["The colour belongs to the device itself. It says nothing about the places around it.",
       "The gateway does not say which repeater passes a message on, so the plan shows no radio paths."],
-    kinds: { light: "Light", switch: "Switch or socket", cover: "Blind", climate: "Heating", button: "Wall switch",
+    kinds: { valve: "Radiator valve", heating: "Heating", panel: "Room panel", smoke: "Smoke detector", temperature: "Temperature sensor",
+      contact: "Window or door contact", handle: "Window handle", leak: "Water detector", input: "Input module", meter: "Meter",
+      multisensor: "Multisensor", control: "Control unit",
+      light: "Light", switch: "Switch or socket", cover: "Blind", climate: "Heating", button: "Wall switch",
       sensor: "Sensor", motion: "Motion detector", unknown: "Device" },
   },
   de: {
@@ -130,6 +140,12 @@ const TEXTS = {
       privacy: "Das Bild bleibt in deinem Home Assistant. Nur Administratoren sehen es.",
       picture: "Bild wählen", blank: "Ohne Bild beginnen" },
     floor_names: ["Erdgeschoss", "Obergeschoss", "Dachgeschoss", "Keller", "Garage"], next_name: "Stockwerk {number}",
+    files: { title: "Alle Pläne", text: "Heb sie als Datei auf oder nimm sie in ein anderes Home Assistant mit.", save: "Als Datei speichern", load: "Aus Datei laden",
+      warning: "Die Datei enthält deine Bilder. Gib sie nur weiter, wenn das für dich in Ordnung ist.",
+      same_one: "Einen Plan mit diesem Namen gibt es schon.", same: "{number} Pläne mit diesen Namen gibt es schon.",
+      replace: "Ersetzen", add: "Zusätzlich anlegen", loaded_one: "1 Plan wurde geladen.", loaded: "{number} Pläne wurden geladen.",
+      left_out_one: "1 Gerät gibt es hier nicht, es fehlt auf den Plänen.", left_out: "{number} Geräte gibt es hier nicht, sie fehlen auf den Plänen.",
+      first: "Pläne aus einer Datei laden" },
     floors: "Stockwerke", add_floor: "Plan hinzufügen", units: "Wohnungen", main_unit: "Haus",
     add: { title: "Noch ein Stockwerk, eine Garage oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
       new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigenes Stockwerk." },
@@ -170,6 +186,7 @@ const TEXTS = {
     errors: { too_large: "Das Bild ist auch verkleinert noch zu groß. Bitte nimm ein anderes.",
       no_image: "Diese Datei lässt sich nicht als Bild lesen. JPG und PNG gehen, ein PDF nicht.",
       too_many: "Mehr Stockwerke gehen nicht.", too_many_rooms: "Mehr Räume gehen auf diesem Stockwerk nicht.", bad_name: "Bitte gib dem Stockwerk einen Namen.",
+      bad_file: "Diese Datei enthält keine Pläne dieser Seite, oder sie stammt aus einer neueren Version.",
       not_found: "Das gibt es nicht mehr. Die Seite wurde neu gelesen.", other: "Das ließ sich nicht speichern. Bitte versuche es noch einmal." },
     gateway: "Gateway", gateway_text: "Alle Werte zeigen, wie gut das Gateway ein Gerät hier hört.",
     levels: { good: "Gut", close: "Knapp", relayed: "Schwach, über Repeater gut", weak: "Schwach", none: "Kein Wert" },
@@ -184,7 +201,10 @@ const TEXTS = {
     close: "Schließen",
     notes: ["Die Farbe gilt für das Gerät selbst. Über die Stellen daneben sagt sie nichts.",
       "Welcher Repeater eine Nachricht weitergibt, verrät das Gateway nicht. Funkwege zeigt der Plan deshalb nicht."],
-    kinds: { light: "Licht", switch: "Schalter oder Steckdose", cover: "Jalousie", climate: "Heizung", button: "Taster",
+    kinds: { valve: "Heizkörperventil", heating: "Heizung", panel: "Raumbediengerät", smoke: "Rauchmelder", temperature: "Temperaturfühler",
+      contact: "Fenster- oder Türkontakt", handle: "Fenstergriff", leak: "Wassermelder", input: "Eingangsmodul", meter: "Zähler",
+      multisensor: "Multisensor", control: "Steuergerät",
+      light: "Licht", switch: "Schalter oder Steckdose", cover: "Jalousie", climate: "Heizung", button: "Taster",
       sensor: "Sensor", motion: "Bewegungsmelder", unknown: "Gerät" },
   },
 };
@@ -192,7 +212,15 @@ const TEXTS = {
 const KIND_ICONS = {
   light: "mdi:lightbulb", switch: "mdi:power-socket-de", cover: "mdi:window-shutter", climate: "mdi:thermostat",
   button: "mdi:light-switch", sensor: "mdi:access-point", motion: "mdi:motion-sensor", unknown: "mdi:help-circle-outline",
+  valve: "mdi:radiator", heating: "mdi:heating-coil", panel: "mdi:thermostat", smoke: "mdi:smoke-detector", temperature: "mdi:thermometer",
+  contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
+  meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
 };
+// What a file with plans says it is.
+const FILE_FORMAT = "opus-greennet-floor-plan";
+const FILE_VERSION = 1;
+// More than all plans with their pictures can be.
+const FILE_BYTES = 90e6;
 // An icon next to the colour, so it never stands alone; the same as in the reception.
 const LEVEL_ICONS = {
   weak: "mdi:signal-cellular-1", relayed: "mdi:access-point-network", close: "mdi:signal-cellular-2",
@@ -863,9 +891,14 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._files.value = "";
       if (files.length) this._take(files);
     } });
+    this._planFiles = el("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => {
+      const [file] = this._planFiles.files;
+      this._planFiles.value = "";
+      if (file) this._load(file);
+    } });
     this._content = el("div", { className: "stage" });
     this._main = el("main", {}, el("nav", { className: "views main", "aria-label": texts.views.label, hidden: !views.length }, ...views),
-      this._content, this._files);
+      this._content, this._files, this._planFiles);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
@@ -921,6 +954,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (this._lost) parts.push(el("p", { className: "muted", role: "status" }, texts.failed));
     if (!gateway.floors) return [...parts, el("div", { className: "card", role: "alert" }, texts.unreadable)];
     if (!gateway.loaded) parts.push(el("p", { className: "muted", role: "status" }, texts.starting));
+    if (this._note) parts.push(el("div", { className: "card", role: "status" }, ...this._note.map((line) => el("p", {}, line))));
     if (this._error) parts.push(el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"),
       el("p", {}, texts.errors[this._error] || texts.errors.other)));
     if (this._busy === "picture") parts.push(el("p", { role: "status" }, texts.saving_picture));
@@ -935,6 +969,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._more = more;
     this._files.multiple = more;
     this._files.click();
+  }
+
+  /** What a device is, as a code that has an icon and a word. */
+  _kind(id) {
+    // What the device announces tells more than the kind of its entities.
+    const kind = this._gateway.symbols?.[id] || this._device(id)?.kind;
+    return kind in KIND_ICONS && kind in this._texts.kinds ? kind : "unknown";
   }
 
   /** The apartments in the order of their first floor. A home without any has one, which has no name. */
@@ -1008,6 +1049,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._button("run", "mdi:image-plus", empty.picture, () => this._choose(true), { disabled }),
         this._button("btn", null, empty.blank, () => this._addFloor(), { disabled }),
         this._adding && this._button("btn", null, this._texts.cancel, () => { this._adding = false; this._forgetNew(); this._render(); })),
+      !this._adding && el("div", {}, this._button("btn", "mdi:tray-arrow-up", this._texts.files.first, () => this._planFiles.click(), { disabled })),
       el("p", { className: "muted" }, add.several), el("p", { className: "muted" }, empty.pdf), el("p", { className: "muted" }, empty.privacy));
   }
 
@@ -1604,7 +1646,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const label = home ? name : [name, dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, icon(home ? "mdi:router-wireless" : KIND_ICONS[device?.kind] || KIND_ICONS.unknown)),
+      el("span", { className: "dot" }, icon(home ? "mdi:router-wireless" : KIND_ICONS[this._kind(id)])),
       repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       this._names && el("span", { className: "tag" }, el("span", { className: "name" }, name), !home && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
@@ -1743,7 +1785,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       typeof repeater === "number" && this._fill(texts.now_repeater, { dbm: repeater }),
     ].filter(Boolean).join(" · ");
     const repeats = this._gateway.repeaters.some((other) => other.toUpperCase() === id);
-    return box(el("p", { className: "muted" }, [texts.kinds[device.kind] || texts.kinds.unknown, this._roomOf(device)].filter(Boolean).join(" · ")),
+    return box(el("p", { className: "muted" }, [texts.kinds[this._kind(id)], this._roomOf(device)].filter(Boolean).join(" · ")),
       el("div", { className: `state ${level}` }, icon(LEVEL_ICONS[level]), texts.levels[level]),
       texts.advice[level] && el("p", {}, texts.advice[level]),
       lines && el("p", {}, lines),
@@ -1783,7 +1825,7 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   _side() {
     const texts = this._texts;
-    if (this._mode === "rooms") return el("div", { className: "side" }, this._roomCard(), this._floorCard());
+    if (this._mode === "rooms") return el("div", { className: "side" }, this._roomCard(), this._floorCard(), this._filesCard());
     const home = this._gateway.loaded ? this._atHome().length : 0;
     const search = el("input", { type: "text", placeholder: texts.search, "aria-label": texts.search, value: this._query || "",
       oninput: () => { this._query = search.value; this._list.replaceChildren(...this._waitingButtons()); } });
@@ -1793,7 +1835,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._gateway.loaded && this._waiting.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.list),
         home > 0 && this._button("run", "mdi:auto-fix", this._fill(home === 1 ? texts.rooms.fill_one : texts.rooms.fill, { number: home }), () => this._fillRooms()),
         home > 0 && el("p", { className: "muted" }, texts.rooms.fill_text), search, this._list),
-      this._floorCard());
+      this._floorCard(), this._filesCard());
   }
 
   _waitingButtons() {
@@ -1805,7 +1847,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return shown.flatMap((device) => {
       const head = device.room !== null && device.room !== room ? [el("h3", {}, device.room || texts.no_room)] : [];
       room = device.room;
-      const node = this._button("", device.id === GATEWAY ? "mdi:router-wireless" : KIND_ICONS[device.kind] || KIND_ICONS.unknown, device.name, () => {
+      const node = this._button("", device.id === GATEWAY ? "mdi:router-wireless" : KIND_ICONS[this._kind(device.id)], device.name, () => {
         this._selected = this._selected === device.id ? null : device.id;
         this._render();
         // On a phone the plan is above the list.
@@ -1862,11 +1904,101 @@ class OpusFloorPlanPanel extends HTMLElement {
           this._button("btn danger", "mdi:delete-outline", texts.remove, ask("floor"), { disabled })));
   }
 
+  /** All plans as a file, and back. */
+  _filesCard() {
+    const texts = this._texts.files;
+    const disabled = Boolean(this._busy);
+    const incoming = this._incoming;
+    return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
+      incoming ? el("div", { className: "row" },
+        el("p", { role: "alert" }, incoming.same === 1 ? texts.same_one : this._fill(texts.same, { number: incoming.same })),
+        this._button("btn danger", null, texts.replace, () => this._import(incoming.floors, true), { disabled }),
+        this._button("btn", null, texts.add, () => this._import(incoming.floors, false), { disabled }),
+        this._button("btn", null, this._texts.cancel, () => { this._incoming = null; this._render(); }))
+        : el("div", { className: "row" },
+          this._button("btn", "mdi:tray-arrow-down", texts.save, () => this._save(), { disabled }),
+          this._button("btn", "mdi:tray-arrow-up", texts.load, () => this._planFiles.click(), { disabled })),
+      el("p", { className: "muted" }, texts.warning));
+  }
+
+  /** Hand all plans of this gateway to the browser as a file. */
+  async _save() {
+    const answer = await this._change({ type: `${COMMAND}/export`, entry_id: this._gateway.entry_id }, "file");
+    if (!answer) return;
+    const day = new Date().toISOString().slice(0, 10);
+    const content = JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, floors: answer.floors });
+    const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+    el("a", { href: url, download: `opus-grundriss-${day}.json` }).click();
+    // The browser needs the address until the download has begun.
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  /** Read a file with plans; ask first if it would meet plans of the same name. */
+  async _load(file) {
+    this._error = this._note = this._incoming = null;
+    let floors = null;
+    try {
+      const content = file.size <= FILE_BYTES ? JSON.parse(await file.text()) : null;
+      if (content?.format === FILE_FORMAT && content.version <= FILE_VERSION && Array.isArray(content.floors) && content.floors.length) {
+        ({ floors } = content);
+      }
+    } catch {
+      // No JSON at all.
+    }
+    if (!floors || !this.isConnected) {
+      this._error = "bad_file";
+      this._render();
+      return;
+    }
+    const key = (floor) => `${String(floor?.unit ?? "").toLowerCase()}\n${String(floor?.name ?? "").toLowerCase()}`;
+    const present = new Set(this._gateway.floors.map(key));
+    const same = floors.filter((floor) => present.has(key(floor))).length;
+    if (same) {
+      this._incoming = { floors, same };
+      this._editing = true;
+      this._render();
+      this._content.querySelector("[role='alert']")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    await this._import(floors, false);
+  }
+
+  /** Send the plans of a file one by one: a message has a largest size. */
+  async _import(floors, replace) {
+    const texts = this._texts.files;
+    const entryId = this._gateway.entry_id;
+    this._error = this._note = this._incoming = null;
+    this._busy = "file";
+    this._render();
+    let first = null;
+    let done = 0;
+    let leftOut = 0;
+    try {
+      for (const floor of floors) {
+        const answer = await this._send({ type: `${COMMAND}/import_floor`, entry_id: entryId, floor, replace });
+        first ||= answer.floor_id;
+        done += 1;
+        leftOut += answer.left_out;
+      }
+    } catch (err) {
+      this._error = err?.code in this._texts.errors ? err.code : "other";
+    }
+    this._busy = false;
+    if (done) {
+      this._note = [done === 1 ? texts.loaded_one : this._fill(texts.loaded, { number: done }),
+        leftOut > 0 && (leftOut === 1 ? texts.left_out_one : this._fill(texts.left_out, { number: leftOut }))].filter(Boolean);
+      this._floorId = first;
+      this._editing = this._adding = false;
+      this._selected = this._room = null;
+    }
+    await this._read();
+  }
+
   // -- saving ---------------------------------------------------------------------
 
   /** Send a change; the page is read again when it did not work. */
   async _change(message, busy = "saving") {
-    this._error = null;
+    this._error = this._note = null;
     this._busy = busy;
     this._render();
     try {

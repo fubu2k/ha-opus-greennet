@@ -13,7 +13,7 @@ import binascii
 import logging
 import re
 import secrets
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from math import isfinite
 from typing import Any, Final, TypedDict
@@ -44,6 +44,9 @@ JPEG_START: Final = b"\xff\xd8\xff"
 GATEWAY: Final = "gateway"
 # Width to height of a floor that never had a picture.
 SHEET_RATIO: Final = 1.3333
+# What a file with plans says it is, so that no other file is taken for one.
+EXPORT_FORMAT: Final = "opus-greennet-floor-plan"
+EXPORT_VERSION: Final = 1
 _ID_RE = re.compile("[0-9a-f]{16}")
 _DEVICE_RE = re.compile("[0-9A-F]{8}")
 # One change at a time, so none is lost.
@@ -84,6 +87,26 @@ class Floor(TypedDict):
     image_hidden: bool
     rooms: list[Room]
     places: dict[str, Place]
+
+
+class Picture(TypedDict):
+    """A picture as it travels: JPEG as base64 and its size."""
+
+    data: str
+    width: int
+    height: int
+
+
+class SavedFloor(TypedDict):
+    """A floor as a file or a backup holds it: with its picture, without IDs."""
+
+    name: str
+    unit: str
+    ratio: float
+    image_hidden: bool
+    rooms: list[Room]
+    places: dict[str, Place]
+    picture: Picture | None
 
 
 class FloorPlanError(Exception):
@@ -417,6 +440,148 @@ async def _async_drop_image(
         _LOGGER.warning(
             "A picture of a floor could not be deleted: %s", type(err).__name__
         )
+
+
+async def async_export(hass: HomeAssistant, entry_id: str) -> list[SavedFloor]:
+    """Return all floors of a gateway with their pictures, for a file or a backup."""
+    saved: list[SavedFloor] = []
+    for floor in await async_floors(hass, entry_id):
+        picture: Picture | None = None
+        if (image := floor["image"]) is not None and (
+            data := await async_image(hass, entry_id, image["id"])
+        ) is not None:
+            picture = {"data": data, "width": image["width"], "height": image["height"]}
+        saved.append(
+            {
+                "name": floor["name"],
+                "unit": floor["unit"],
+                "ratio": floor["ratio"],
+                "image_hidden": floor["image_hidden"],
+                "rooms": floor["rooms"],
+                "places": floor["places"],
+                "picture": picture,
+            }
+        )
+    return saved
+
+
+def valid_saved(value: object) -> SavedFloor | None:
+    """Return a floor from a file as it can be kept, None if it is none."""
+    if not isinstance(value, Mapping) or not (name := clean_name(value.get("name"))):
+        return None
+    rooms = valid_rooms(value.get("rooms", []))
+    places = value.get("places", {})
+    picture = value.get("picture")
+    if rooms is None or not isinstance(places, Mapping):
+        return None
+    kept: Picture | None = None
+    if picture is not None:
+        if not isinstance(picture, Mapping) or not isinstance(picture.get("data"), str):
+            return None
+        size = _valid_image({**picture, "id": "0" * 16})
+        if size is None:
+            return None
+        try:
+            _decoded(picture["data"])
+        except FloorPlanError:
+            return None
+        kept = {
+            "data": picture["data"],
+            "width": size["width"],
+            "height": size["height"],
+        }
+    return {
+        "name": name,
+        "unit": clean_name(value.get("unit")) or "",
+        "ratio": _valid_ratio(value.get("ratio")),
+        "image_hidden": value.get("image_hidden") is True,
+        "rooms": rooms,
+        "places": {
+            device: place
+            for key, at in places.items()
+            if (device := valid_device(key)) and (place := valid_place(at))
+        },
+        "picture": kept,
+    }
+
+
+def same_floor(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+    """Whether two floors are the same one for the user: apartment and name."""
+    return (one["unit"].casefold(), one["name"].casefold()) == (
+        other["unit"].casefold(),
+        other["name"].casefold(),
+    )
+
+
+async def async_import(
+    hass: HomeAssistant,
+    entry_id: str,
+    saved: SavedFloor,
+    *,
+    replace: bool,
+    known: Callable[[str], bool],
+) -> tuple[str, int]:
+    """Add a floor from a file or a backup; return its ID and the devices left out.
+
+    With ``replace`` it takes the place of the floor with the same name in the same
+    apartment. A device that is not ``known`` here gets no place.
+    """
+    places = {
+        device: at
+        for device, at in saved["places"].items()
+        if device == GATEWAY or known(device)
+    }
+    image: Image | None = None
+    if (picture := saved["picture"]) is not None:
+        image = {
+            "id": secrets.token_hex(8),
+            "width": picture["width"],
+            "height": picture["height"],
+        }
+    old: Image | None = None
+    try:
+        async with _changing(hass, entry_id) as floors:
+            present = next(
+                (floor for floor in floors if replace and same_floor(floor, saved)),
+                None,
+            )
+            if present is None and len(floors) >= MAX_FLOORS:
+                raise FloorPlanError("too_many")
+            if image is not None and picture is not None:
+                # First the picture, so that no floor names one that is missing.
+                try:
+                    await _image_store(hass, entry_id, image["id"]).async_save(
+                        {"data": picture["data"]}
+                    )
+                except (OSError, HomeAssistantError) as err:
+                    raise FloorPlanError("save_failed") from err
+                if await async_image(hass, entry_id, image["id"]) != picture["data"]:
+                    raise FloorPlanError("save_failed")
+            for other in floors:
+                # A device is on one floor only.
+                for device in places:
+                    other["places"].pop(device, None)
+            floor: Floor = {
+                "id": present["id"] if present else secrets.token_hex(8),
+                "name": saved["name"],
+                "unit": saved["unit"],
+                "image": image,
+                "ratio": saved["ratio"],
+                # Without rooms there would be nothing to see.
+                "image_hidden": saved["image_hidden"] and bool(saved["rooms"]),
+                "rooms": saved["rooms"],
+                "places": places,
+            }
+            if present is None:
+                floors.append(floor)
+            else:
+                old = present["image"]
+                floors[floors.index(present)] = floor
+    except FloorPlanError:
+        await _async_drop_image(hass, entry_id, image)
+        raise
+    await _async_drop_image(hass, entry_id, old)
+    return floor["id"], len(saved["places"]) - len(places)
 
 
 async def async_remove_plans(hass: HomeAssistant, entry_id: str) -> None:

@@ -35,6 +35,7 @@ from urllib.parse import quote
 from homeassistant.util import slugify
 
 from ..device_notes import valid_notes
+from ..floor_plan.store import SavedFloor, same_floor, valid_saved
 from .texts import BAD, GOOD, WARN, tr, when_text
 
 _LOGGER = logging.getLogger(__name__)
@@ -93,6 +94,8 @@ TRAVEL_TIMES = "cover_travel_times"
 TIMES_BEFORE = "travel_times_before"
 # The same for the notes about devices.
 NOTES_BEFORE = "device_notes_before"
+# The floor plans of a gateway, with their pictures.
+FLOOR_PLANS = "floor_plans"
 TRAVEL_SECONDS = (0.1, 300.0)
 # Marks the state before a restore: restoring it takes that restore back.
 SAFETY = "safety"
@@ -1350,6 +1353,13 @@ async def build_backup(
         await gateway_record(client, integration, gw, prefixes[gw["entry_id"]])
         for gw in gateways
     ]
+    for record in gateway_records:
+        try:
+            record[FLOOR_PLANS] = await client.floor_plans(record["entry_id"])
+        except HAError as err:
+            # The rest is saved; without the key a restore leaves the plans alone.
+            failed.add(FLOOR_PLANS)
+            warnings.append(str(err))
     if verbose:
         say(f"Home Assistant {client.ha_version}, Integration {integration}")
     for gw, record in zip(gateways, gateway_records, strict=True):
@@ -2907,6 +2917,52 @@ class Restorer:
                 await self.set_notes(target, *notes, label)
             if (changes or options or excluded or times or notes) and not allowed:
                 self.differs(label)
+            await self.restore_floor_plans(target, saved, label, allowed)
+
+    async def restore_floor_plans(
+        self, target: dict[str, Any], saved: dict[str, Any], label: str, allowed: bool
+    ) -> None:
+        """Put back floor plans that are missing; one that differs only if allowed.
+
+        A plan is told by its apartment and its name. Plans that were added since
+        the backup stay.
+        """
+        wanted = saved.get(FLOOR_PLANS)
+        if not isinstance(wanted, list) or not wanted:
+            return
+        try:
+            present = await self.client.floor_plans(target["entry_id"])
+        except HAError as err:
+            self.report.error(f"{label}: {err}")
+            return
+        for item in wanted:
+            plan: SavedFloor | None = valid_saved(item)
+            if plan is None:
+                continue
+            name = " · ".join(filter(None, (plan["unit"], plan["name"])))
+            current = next((p for p in present if same_floor(p, plan)), None)
+            if current is not None and same_plan(valid_saved(current), plan):
+                continue
+            if current is None:
+                kind = tr("Floor plans created")
+                text = tr("{label}: create floor plan '{name}'", label=label, name=name)
+            elif not allowed:
+                self.differs(tr("{label}: floor plan '{name}'", label=label, name=name))
+                continue
+            else:
+                kind = tr("Floor plans overwritten")
+                text = tr(
+                    "{label}: overwrite floor plan '{name}'", label=label, name=name
+                )
+                self.report.replaces(current)
+            self.report.action(kind, text)
+            if self.dry_run:
+                continue
+            if not await self.client.set_floor_plan(target["entry_id"], plan):
+                self.report.undo(kind)
+                self.report.error(
+                    tr("{text}: the floor plan cannot be stored.", text=text)
+                )
 
     async def missing_exclusions(
         self, target: dict[str, Any], saved: dict[str, Any]
@@ -4945,10 +5001,23 @@ GATEWAY_COMPARE_FIELDS = (
     "options",
     "travel_times",
     "device_notes",
+    FLOOR_PLANS,
     "pref_disable_new_entities",
     "pref_disable_polling",
     "find_excluded",
 )
+
+
+def same_plan(present: SavedFloor | None, saved: SavedFloor) -> bool:
+    """Whether a floor plan is as it was saved.
+
+    A device that is gone since then has no place any more; putting the plan back
+    again would not change that.
+    """
+    if present is None:
+        return False
+    rest = {**present, "places": None} == {**saved, "places": None}
+    return rest and present["places"].items() <= saved["places"].items()
 
 
 def same_name(one: str, other: str) -> bool:
@@ -5061,7 +5130,7 @@ class Comparison:
             return
         parts = []
         for name in changed:
-            if name in ("options", "travel_times", "device_notes"):
+            if name in ("options", "travel_times", "device_notes", FLOOR_PLANS):
                 parts.append(name)
             else:
                 parts.append(f"{name} {before[name]!r} -> {after[name]!r}")
