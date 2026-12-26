@@ -164,7 +164,8 @@ const TEXTS = {
     radio_switch: "Wall switch {id}", radio_sensor: "Sensor {id}",
     radio: "The gateway only knows this device from the links of others. How well it is heard is not known.",
     links: {
-      now: "Controls directly, also without Home Assistant:", none: "Controls nothing directly yet.", start: "Link", off_plan: "not on a plan",
+      now: "Controls directly, also without Home Assistant:", none: "Controls nothing directly yet.", start: "Link", off_plan: "not on a plan", other_plan: "Go to the plan {name}",
+      elsewhere: "On another plan? Choose it above the drawing, for example the garden. The switch stays chosen.",
       pick: "Tap what it should control on the plan, or drag a line there. Tap a linked device to take its link away. Pale devices cannot be linked to it.",
       unfit: "“{name}” cannot be linked to it.", mixed: "Lamps and blinds need different functions. Please link them one after the other.",
       fresh: "new", remove: "will be removed", replaces: "replaces: {name}", drop: "Leave it as it is", when: "When should it happen?", outputs: "Which output?",
@@ -175,6 +176,12 @@ const TEXTS = {
       test: "Now test it: use the button or sensor once and see whether every device does what it should.",
       written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
       lost: "The connection was lost. Please look at the links before you try again.", gone: "This device can no longer be linked.",
+    },
+    tune: {
+      start: "Settings", title: "Settings of the device", reading: "Reading the settings from the device …", pick: "Change what you like. Nothing is written before you have checked it.",
+      nothing: "Nothing is changed yet.", saved: "The present settings are saved first, so you can undo this.", same: "Is set this way already.",
+      password: "Set a password for the backups first, in the tab Backup. The settings are saved before anything is written.",
+      lost: "The connection was lost. Please read the settings again before you go on.", again: "Read again", test: "Now test whether the device does what it should.",
     },
     deleted: "The gateway no longer knows this device.",
     now_direct: "Directly {dbm} dBm", now_repeater: "{dbm} dBm through a repeater", heard: "Last heard {when}",
@@ -295,7 +302,8 @@ const TEXTS = {
     radio_switch: "Wandtaster {id}", radio_sensor: "Sensor {id}",
     radio: "Das Gateway kennt dieses Gerät nur aus den Verknüpfungen anderer. Wie gut es gehört wird, ist nicht bekannt.",
     links: {
-      now: "Steuert direkt, auch ohne Home Assistant:", none: "Steuert noch nichts direkt.", start: "Verknüpfen", off_plan: "nicht im Plan",
+      now: "Steuert direkt, auch ohne Home Assistant:", none: "Steuert noch nichts direkt.", start: "Verknüpfen", off_plan: "nicht im Plan", other_plan: "Zum Plan {name}",
+      elsewhere: "Auf einem anderen Plan? Wähle ihn über der Zeichnung aus, zum Beispiel den Garten. Der Taster bleibt gewählt.",
       pick: "Tippe im Plan an, was er steuern soll, oder zieh eine Linie dorthin. Tippst du etwas schon Verknüpftes an, wird die Verknüpfung entfernt. Blasse Geräte lassen sich damit nicht verknüpfen.",
       unfit: "„{name}“ lässt sich damit nicht verknüpfen.", mixed: "Lampen und Jalousien brauchen verschiedene Funktionen. Verknüpfe sie bitte nacheinander.",
       fresh: "neu", remove: "wird entfernt", replaces: "ersetzt: {name}", drop: "So lassen, wie es ist", when: "Wann soll es passieren?", outputs: "Welcher Ausgang?",
@@ -306,6 +314,12 @@ const TEXTS = {
       test: "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
       written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
       lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
+    },
+    tune: {
+      start: "Einstellungen", title: "Einstellungen des Geräts", reading: "Die Einstellungen werden vom Gerät gelesen …", pick: "Ändere, was du möchtest. Geschrieben wird erst, nachdem du es geprüft hast.",
+      nothing: "Noch ist nichts geändert.", saved: "Die jetzigen Einstellungen werden vorher gesichert, du kannst es also rückgängig machen.", same: "Ist schon so eingestellt.",
+      password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Einstellungen gesichert.",
+      lost: "Die Verbindung war weg. Lies die Einstellungen bitte neu, bevor du weitermachst.", again: "Neu lesen", test: "Jetzt prüfen, ob das Gerät tut, was es soll.",
     },
     deleted: "Das Gateway kennt dieses Gerät nicht mehr.",
     now_direct: "Direkt {dbm} dBm", now_repeater: "{dbm} dBm über einen Repeater", heard: "Zuletzt gehört {when}",
@@ -552,6 +566,9 @@ const STYLE = `
   .linking .mark.off { opacity: .25; } .linking:not(.picking) .crowd .ring { filter: grayscale(1) opacity(.55); }
   .linking:not(.picking) .crowd .count { color: var(--secondary-text-color); }
   .linking .glow { opacity: .35; }
+  .door { position: absolute; z-index: 4; transform: translate(-50%, 0); box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 2px solid #0b9bd6;
+    border-radius: 20px; background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; font-weight: 500; cursor: pointer; box-shadow: 0 2px 10px rgb(0 0 0 / 18%); --mdc-icon-size: 18px; }
+  .door.below { transform: translate(-50%, -100%); } .door ha-icon { flex: none; } .door span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mark.source .dot { box-shadow: 0 0 0 5px #0b9bd6, 0 0 22px 6px rgb(11 155 214 / 55%); }
   .mark.linked .dot { box-shadow: 0 0 0 4px #0b9bd6; }
   .mark.new .dot { box-shadow: 0 0 0 4px #ef8300, 0 0 18px 4px rgb(239 131 0 / 45%); }
@@ -585,6 +602,11 @@ const STYLE = `
   .facts .state ha-icon { color: var(--tint); }
   .facts .good, .facts .warn { display: flex; gap: 8px; align-items: flex-start; --mdc-icon-size: 20px; } .facts .good ha-icon { color: var(--good); } .facts .warn ha-icon { color: var(--near); }
   .facts > .btn, .facts > .row { justify-self: start; margin-top: 4px; }
+  .settings { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .settings > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px 0; border-top: 1px solid var(--divider-color); }
+  .settings .head { font-weight: 500; } .settings .tight { display: grid; gap: 2px; }
+  .settings select, .settings input { width: 100%; min-width: 0; box-sizing: border-box; }
+  .settings [hidden] { display: none; }
   .side { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   .side .card, .stage > .card { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .side input { width: 100%; }
@@ -1564,6 +1586,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._choices = new Map();
     // What is being linked in the plan; null while it is only looked at.
     this._link = null;
+    // The settings of the chosen device while they are read, changed or written.
+    this._tune = null;
     this._asking = null;
     // Whether another floor is being added.
     this._adding = false;
@@ -2100,7 +2124,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._basis === "days" && this._daysFailed && el("p", { role: "status" }, texts.days_failed),
       ...texts.notes.map((note) => el("p", { className: "muted" }, note)));
     const drawing = this._editing && this._mode === "rooms" && this._room !== null;
-    const card = this._editing ? drawing && this._drawnFor < 900 && this._roomCard() : this._link ? this._linkCard() : this._facts();
+    const card = this._editing ? drawing && this._drawnFor < 900 && this._roomCard() : this._link ? this._linkCard() : this._tuneCard() || this._facts();
     // On a phone the card is right under the plan.
     if (card && this._drawnFor < 900) stage.children[[...stage.children].indexOf(this._frame) + 1].after(card);
     return el("div", { className: `work${this._editing ? " editing" : card && this._drawnFor >= 900 ? " beside" : ""}` }, stage,
@@ -2357,7 +2381,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._above = new Set(single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
     paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
       ...single.map(([id, at]) => this._mark(paper, id, at, glow, whole)));
-    if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends);
+    if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
     this._frame = el("div", { className: "frame" }, sheet);
     return this._frame;
   }
@@ -3317,6 +3341,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (this._link) { this._pick(id); return; }
       this._selected = this._selected === id ? null : id;
       this._relay = null;
+      this._stopTuning();
       this._render();
       if (this._selected && !this._editing) this._loadLinks();
     });
@@ -3423,7 +3448,8 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** What is known about the chosen device. */
   _facts() {
     const id = this._selected;
-    if (id === null || !this._floor.places[id]) return null;
+    // What it controls stays in view on the plans its lines lead to.
+    if (id === null || (!this._floor.places[id] && !this._ends().size)) return null;
     const texts = this._texts;
     const close = this._button("btn round", "mdi:close", "", () => { this._selected = null; this._render(); }, { "aria-label": texts.close, title: texts.close });
     const box = (...children) => el("div", { className: "card facts", role: "status" },
@@ -3448,7 +3474,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       lines && el("p", {}, lines),
       days ? el("p", { className: "muted" }, values?.values.telegrams ? this._fill(texts.days_count, values.values) : texts.days_none)
         : device.last_seen && el("p", { className: "muted" }, this._fill(texts.heard, { when: this._ago(device.last_seen) })),
-      repeats && el("p", { className: "muted" }, texts.repeater), ...this._relayParts(id), ...this._linkFacts());
+      repeats && el("p", { className: "muted" }, texts.repeater), ...this._relayParts(id), ...this._linkFacts(), this._tuneButton(id));
   }
 
   /** Switch the repeater of the chosen device, after a question; the device confirms it or nothing has changed. */
@@ -3485,6 +3511,124 @@ class OpusFloorPlanPanel extends HTMLElement {
       Object.assign(relay, { step: "done", good: false, note: { write_access: texts.writes, repeater_trial: texts.trial }[err?.code] || texts.failed });
     }
     if (this._relay === relay && this.isConnected) this._render();
+  }
+
+  // -- settings of a device -------------------------------------------------------
+
+  /** The job on the backup page that this card waits for. */
+  get _flow() {
+    return this._link || this._tune;
+  }
+
+  _stopTuning() {
+    if (!this._tune) return;
+    this._unwatch();
+    this._tune = null;
+  }
+
+  _tuneButton(id) {
+    if (this._editing || !this._linkModule || !this._gateway.settable?.includes(id)) return null;
+    const node = this._button("btn", "mdi:tune-variant", this._texts.tune.start, () => this._readSettings(id));
+    node.dataset.focus = "tune";
+    return node;
+  }
+
+  /** Read the settings by radio; the fields are those of the page “Copy settings”. */
+  async _readSettings(id) {
+    const { entry_id: entry } = this._gateway;
+    const tune = this._tune = { id, entry, step: "reading", note: null, job: null, fields: null };
+    this._render();
+    try {
+      const url = new URL(this._linkModule, window.location.href);
+      const [{ GERMAN, settingEditor }, settings] = await Promise.all([import(new URL(`opus-settings-copy.js${url.search}`, url).href),
+        this._ask("device_settings", { entry_id: entry, device: id })]);
+      if (this._tune !== tune) return;
+      const t = (text, values = {}) => this._fill((this._german && GERMAN[text]) || text, values);
+      tune.fields = settings.map((setting) => ({ setting, ...settingEditor({ el, t }, setting, false) }));
+      // Fields that were drawn once stay, with what was typed into them.
+      tune.form = el("div", { className: "settings" }, ...tune.fields.map(({ node }) => node));
+      tune.form.querySelectorAll("input, select").forEach((field, at) => { field.dataset.focus = `setting ${at}`; });
+    } catch (err) {
+      if (this._tune !== tune) return;
+      tune.note = err?.message || this._texts.errors.other;
+    }
+    tune.step = "pick";
+    if (this.isConnected) this._render();
+  }
+
+  _tuneCard() {
+    const tune = this._tune;
+    if (!tune || tune.id !== this._selected || this._editing) return null;
+    const texts = this._texts.tune;
+    const close = this._button("btn round", "mdi:close", "", () => { this._stopTuning(); this._render(); }, { "aria-label": this._texts.close, title: this._texts.close });
+    const parts = { reading: () => this._waitParts(texts.reading), pick: () => this._tunePick(tune), checking: () => this._waitParts(this._texts.links.checking),
+      checked: () => this._tuneChecked(tune), writing: () => this._waitParts(this._texts.links.writing), done: () => this._tuneDone(tune) }[tune.step]();
+    return el("div", { className: "card linkcard", role: "group", "aria-label": texts.title },
+      el("div", { className: "row spread" }, el("h2", {}, this._nameOf(tune.id)), close), ...parts.filter(Boolean), tune.note && this._warn(tune.note));
+  }
+
+  _tunePick(tune) {
+    const again = this._button("btn", "mdi:refresh", this._texts.tune.again, () => this._readSettings(tune.id));
+    if (!tune.fields) return [el("div", { className: "row" }, again)];
+    const check = this._button("run", "mdi:magnify", this._texts.links.check, () => this._checkSettings());
+    check.dataset.focus = "check";
+    return [el("p", { className: "muted" }, this._texts.tune.pick), tune.form, el("div", { className: "row" }, check, again)];
+  }
+
+  _tuneChecked(tune) {
+    const texts = this._texts.links;
+    const { devices, missing } = tune.job.result;
+    const changes = devices.some((device) => device.changes.length);
+    const failed = missing.length || devices.some((device) => device.errors.length || device.open?.length);
+    return [el("p", { className: "muted" }, changes ? texts.checked : failed ? texts.partly : texts.unchanged), ...this._results(tune.job, this._texts.tune.same),
+      changes && el("p", { className: "muted" }, this._texts.tune.saved), changes && !tune.allowed && this._warn(texts.access),
+      el("div", { className: "row" }, changes && this._button("run", "mdi:upload-network", this._words?.("Write") || "Write", () => this._writeSettings(), { disabled: !tune.allowed }),
+        this._button("btn", null, texts.back, () => { Object.assign(tune, { step: "pick", job: null }); this._render(); }))];
+  }
+
+  _tuneDone(tune) {
+    const texts = this._texts.links;
+    const { result } = tune.job;
+    const wrong = result.missing.length || result.devices.some((device) => device.errors.length || device.open?.length);
+    const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
+    return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
+      ...this._results(tune.job, this._texts.tune.same), !wrong && this._warn(this._texts.tune.test),
+      el("div", { className: "row" }, this._button("run", "mdi:check", this._texts.done, () => { this._stopTuning(); this._render(); }),
+        undo && this._anchor(undo, { className: "btn" }, texts.undo))];
+  }
+
+  /** Compare the device with what was changed in the fields; writes nothing. */
+  async _checkSettings() {
+    const tune = this._tune;
+    const parameters = {};
+    try {
+      for (const { key, read, setting } of tune.fields) {
+        const value = read();
+        if (value !== setting.raw) parameters[key] = value;
+      }
+      tune.note = Object.keys(parameters).length ? null : this._texts.tune.nothing;
+    } catch (err) {
+      // A number that is out of range; the message says so.
+      tune.note = err.message;
+    }
+    if (!tune.note) tune.step = "checking";
+    this._render();
+    if (tune.note) return;
+    await this._run(tune, async () => {
+      const info = await this._ask("info");
+      // The state before writing is encrypted for this password.
+      if (!info.key || info.key.unreadable) throw new Error(this._texts.tune.password);
+      tune.allowed = Boolean(info.gateways.find((gateway) => gateway.entry_id === tune.entry)?.writes_allowed);
+      return this._ask("device_check", { entry_id: tune.entry, device: tune.id, parameters });
+    }, "checked", "pick");
+  }
+
+  async _writeSettings() {
+    const tune = this._tune;
+    const { id } = tune.job;
+    Object.assign(tune, { step: "writing", note: null });
+    this._render();
+    await this._run(tune, () => this._ask("gateway_restore", { check_id: id }), "done", "pick");
   }
 
   // -- direct links ---------------------------------------------------------------
@@ -3554,7 +3698,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Lines from the chosen device to all it controls. */
-  _showLinks(sheet, paper, floor, ratio, ends) {
+  _showLinks(sheet, paper, floor, ratio, ends, view) {
     const picking = this._link?.step === "pick";
     sheet.classList.add("linking");
     sheet.classList.toggle("picking", picking);
@@ -3564,7 +3708,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       else if (ends.has(id)) mark.classList.add(ends.get(id));
       else mark.classList.toggle("off", !picking || !this._targets(id).length);
     }
-    const from = floor.places[this._selected];
+    const doors = this._doors(floor, ends, view);
+    const from = floor.places[this._selected] || doors[0]?.at;
     if (!from) return;
     const [width, height] = sizeOf(ratio);
     const lines = svg("svg", { class: "links", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
@@ -3579,8 +3724,12 @@ class OpusFloorPlanPanel extends HTMLElement {
       const to = floor.places[id];
       if (to && id !== this._selected) lines.append(...["halo", ...kinds[kind]].map((name) => svg("path", { class: name, d: way(to) })));
     }
+    for (const { at, kind } of floor.places[this._selected] ? doors : []) {
+      lines.append(...["halo", ...kinds[kind]].map((name) => svg("path", { class: name, d: way(at) })));
+    }
     paper.querySelector("svg").after(lines);
-    if (!picking) return;
+    paper.append(...doors.map(({ node }) => node));
+    if (!picking || !floor.places[this._selected]) return;
     // Drag a line from the device to another one.
     const source = [...paper.querySelectorAll(".mark.source")][0];
     if (!source) return;
@@ -3591,6 +3740,42 @@ class OpusFloorPlanPanel extends HTMLElement {
       lines.append(...pulled);
       for (const path of pulled) path.setAttribute("d", way(to));
     }, () => this._dropLine(paper, floor, to, ratio));
+  }
+
+  /** Where lines leave this plan for another one: a button at its edge that leads there. */
+  _doors(floor, ends, [left, top, right, bottom]) {
+    const homeOf = (id) => (floor.places[id] ? null : this._gateway.floors.find(({ places }) => places[id]));
+    const others = new Map();
+    if (floor.places[this._selected]) {
+      for (const [id, kind] of ends) {
+        const home = homeOf(id);
+        if (home) others.set(home, [...(others.get(home) || []), kind]);
+      }
+    } else if (homeOf(this._selected)) others.set(homeOf(this._selected), []);
+    // At the edge that has more room, and never on the chosen device.
+    const heights = (floor.places[this._selected] ? [floor.places[this._selected]] : Object.values(floor.places)).map(([, y]) => y).filter((y) => y >= top && y <= bottom);
+    const below = !heights.length || bottom - Math.max(...heights) >= Math.min(...heights) - top;
+    const y = below ? bottom - (bottom - top) * 0.02 : top + (bottom - top) * 0.02;
+    return [...others].map(([home, kinds], index) => {
+      const at = [left + (right - left) * (index + 0.5) / others.size, y];
+      const name = [home.unit !== floor.unit && home.unit, home.name].filter(Boolean).join(", ");
+      const text = kinds.length ? name : `${this._nameOf(this._selected)} (${name})`;
+      const node = this._button("door", "mdi:arrow-right-circle-outline", el("span", {}, text), () => {
+        this._floorId = home.id;
+        this._room = this._open = null;
+        this._render();
+      }, { title: this._fill(this._texts.links.other_plan, { name }) });
+      node.classList.toggle("below", below);
+      node.style.maxWidth = `${(right - left) * 92 / others.size}%`;
+      node.style.left = `${at[0] * 100}%`;
+      node.style.top = `${at[1] * 100}%`;
+      node.dataset.focus = `door ${home.id}`;
+      // The room below stays closed.
+      node.addEventListener("click", (event) => event.stopPropagation());
+      const kind = ["new", "gone"].find((one) => kinds.includes(one)) || "linked";
+      // The line ends under the button, not above it.
+      return { at: [at[0], y + (bottom - top) * (below ? -0.05 : 0.05)], kind, node };
+    });
   }
 
   /** The line was let go: on a device, on a full room that opens then, or on nothing. */
@@ -3629,6 +3814,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   _startLinking() {
+    this._stopTuning();
     const [first] = this._linksNow();
     const { buttons } = this._senderView()._sender;
     this._link = { step: "pick", rocker: buttons ? first?.rocker ?? "A" : null, task: null, planned: new Map(), note: null, job: null };
@@ -3812,6 +3998,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       rockers.length > 0 && el("div", { className: "row", role: "group", "aria-label": this._words("Which rocker?") },
         ...rockers.map(([name]) => chip(`rocker ${name}`, name === link.rocker, null, view._rockerName(name), () => this._setRocker(name)))),
       el("p", { className: planned.length ? "muted" : "" }, texts.pick),
+      !planned.length && this._gateway.floors.length > 1 && el("p", { className: "muted" }, texts.elsewhere),
       (rows.length > 0 || kept.length > 0) && el("ul", {}, ...rows, ...kept),
       ...several.map((outputs) => el("div", { className: "row", role: "group", "aria-label": texts.outputs }, ...outputs.map((output) => {
         const key = this._outputKey(output);
@@ -3841,13 +4028,13 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** What came of a check or of writing, for each device. */
-  _results(job) {
+  _results(job, same = null) {
     const texts = this._texts.links;
     const { devices, missing } = job.result;
     return [...missing.map((name) => this._warn(this._fill(texts.missing, { name }))), ...devices.flatMap((device) => [
-      el("div", { className: "facts" }, el("h3", {}, device.title || device.name),
+      el("div", { className: "facts" }, !same && el("h3", {}, device.title || device.name),
         ...device.changes.map((line) => el("p", {}, line)), ...(device.manual || []).map((line) => el("p", {}, line)),
-        !device.changes.length && !device.errors.length && !device.open?.length && !device.manual?.length && el("p", { className: "muted" }, this._words("Is linked this way already."))),
+        !device.changes.length && !device.errors.length && !device.open?.length && !device.manual?.length && el("p", { className: "muted" }, same || this._words("Is linked this way already."))),
       device.notes?.length > 0 && job.kind === "link_check" && this._warn(...device.notes),
       device.open?.length > 0 && this._warn(...device.open),
       device.errors.length > 0 && this._warn(...device.errors)])].filter(Boolean);
@@ -3914,18 +4101,18 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Start a job of the backup page and wait for its end; it goes on if this page is left. */
   async _run(link, start, then, back) {
     const failed = (text) => {
-      if (this._link !== link) return;
+      if (this._flow !== link) return;
       Object.assign(link, { step: back, note: text || this._texts.errors.other });
       this._render();
     };
     try {
       const id = await start();
-      if (this._link !== link || !this.isConnected) return;
+      if (this._flow !== link || !this.isConnected) return;
       const stop = await this._hass.connection.subscribeMessage((job) => {
-        if (this._link !== link || (job && (job.id !== id || job.state === "running"))) return;
+        if (this._flow !== link || (job && (job.id !== id || job.state === "running"))) return;
         this._unwatch();
         // Home Assistant was started anew meanwhile, or the job failed.
-        if (!job || job.state === "failed") { failed(job?.error || this._texts.links.lost); return; }
+        if (!job || job.state === "failed") { failed(job?.error || (link === this._tune ? this._texts.tune : this._texts.links).lost); return; }
         Object.assign(link, { step: then, job });
         if (then === "done") {
           link.planned = new Map();
@@ -3936,7 +4123,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       }, { type: `${COMMAND_LINKS}/subscribe` });
       this._watching = stop;
       // It can have ended before.
-      if (link.step === then || link.step === back || this._link !== link) this._unwatch();
+      if (link.step === then || link.step === back || this._flow !== link) this._unwatch();
     } catch (err) {
       failed(err?.message);
     }

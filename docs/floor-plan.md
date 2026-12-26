@@ -84,6 +84,24 @@ The page recognises walls that are drawn dark or filled. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
 photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
 
+## Link across two plans
+
+A wall switch in the house can control a lamp in the garden house. Choose the switch, tap **Link**, then
+choose the other plan above the drawing and tap the lamp. A button at the edge of the plan shows where
+the line comes from, or which plan it leads to, and takes you there.
+
+## Change the settings of a device
+
+Tap an actuator on the plan and choose **Settings**. The page reads them from the device by radio, for
+example the timer, the operating mode or the colour of the LED. Change what you like, then:
+
+1. **Check** compares it with the device and shows what would change. Nothing is written yet.
+2. **Write** saves the present settings first, writes the new ones and reads them back.
+3. **Undo** leads to that backup.
+
+Writing needs the write access to device settings and a password for the backups. Devices that keep
+settings for each channel, and sensors, cannot be changed here.
+
 ## After an update
 
 A browser keeps the old page while its tab stays open. If the page has changed in the meantime, a
