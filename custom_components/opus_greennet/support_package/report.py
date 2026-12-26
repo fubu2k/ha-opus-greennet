@@ -93,11 +93,14 @@ async def async_support_package(
     data["links"] = device_links(hass, entry, rows)
     # Whatever else is asked for is none of the devices listed here.
     wanted = [key for key in dict.fromkeys(device_ids) if key in rows][:MOST_AFFECTED]
-    data["affected"] = [
-        await async_affected(hass, entry, coordinator, rows[key])
-        for key in wanted
-        if coordinator is not None
-    ]
+    # A gateway that did not give its list is not asked device by device.
+    ask = check["reason"] is None
+    data["affected"] = []
+    for key in wanted:
+        if coordinator is None:
+            break
+        one, ask = await async_affected(hass, entry, coordinator, rows[key], ask=ask)
+        data["affected"].append(one)
     secrets = _secrets(hass, coordinator)
     mask = _mask(entry, coordinator, secrets)
     # Before the name is made: it has no dots in which an address could be found.

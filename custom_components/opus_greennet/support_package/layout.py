@@ -430,33 +430,46 @@ def _links_table(
 
 
 def _all_links(data: Mapping[str, Any], rows: Mapping[str, Row]) -> list[Section]:
-    """Return for each device what controls it, by room and name."""
-    senders: dict[str, list[str]] = {}
-    targets: dict[str, str] = {}
-    for link in data["links"]:
-        details = _link_details(link)
-        target = link["to"]["id"] + link["to"]["state"]
-        targets[target] = _end_text(link["to"])
-        senders.setdefault(target, []).append(
-            _end_text(link["from"]) + (f" ({details})" if details else "")
-        )
+    """Return for each device what controls it, by room and name.
+
+    A status report is no control: whom a device reports to has its own table.
+    """
     unread = [_place(rows[key]) for key in data["unread"] if key in rows]
     return [
         _section(
             say("links"),
-            _table(
-                ("device", "switched_by"),
-                [
-                    [targets[key], "; ".join(dict.fromkeys(texts))]
-                    for key, texts in sorted(
-                        senders.items(), key=lambda item: natural_key(targets[item[0]])
-                    )
-                ],
-            )
-            or _text(say("no_links")),
+            _grouped_links(data["links"], "to", "from", "switched_by"),
+            _grouped_links(data["links"], "from", "to", "reports_to"),
+            None if data["links"] else _text(say("no_links")),
             _text(say("links_unread", names=", ".join(unread))) if unread else None,
         )
     ]
+
+
+def _grouped_links(
+    links: Iterable[Mapping[str, Any]], holder: str, other: str, heading: str
+) -> Section | None:
+    """Return the links one side keeps in its table, a line for each device."""
+    others: dict[str, list[str]] = {}
+    names: dict[str, str] = {}
+    for link in links:
+        if link["held_by"] != holder:
+            continue
+        details = _link_details(link)
+        key = link[holder]["id"] + link[holder]["state"]
+        names[key] = _end_text(link[holder])
+        others.setdefault(key, []).append(
+            _end_text(link[other]) + (f" ({details})" if details else "")
+        )
+    return _table(
+        ("device", heading),
+        [
+            [names[key], "; ".join(dict.fromkeys(texts))]
+            for key, texts in sorted(
+                others.items(), key=lambda item: natural_key(names[item[0]])
+            )
+        ],
+    )
 
 
 def _repeats(row: Row) -> bool:
