@@ -65,6 +65,14 @@ const TEXTS = {
       reception: "reception", contact: "last contact", gateway_link: "link to the gateway",
       links: "links", times: "settings",
     },
+    usage: {
+      title: "Operating hours and switching", on: "Switched on", switched: "Switching cycles",
+      motor: "Motor ran for", runs: "Runs", output: "Output {channel}", short: "less than a minute",
+      since: "Counted since {when}, not since the device was installed.",
+      cycle: "One cycle is on and off again.", motor_hint: "The time is approximate.",
+      gaps: "Time without a connection to the gateway is missing.",
+      nothing: "Nothing was counted yet. It starts with the next report of the device.",
+    },
     details: "Data and age",
     way: { last: "{dbm} dBm at last", direct: "{dbm} dBm directly", repeater: "{dbm} dBm through a repeater" },
     device_id: "Device ID", gateway_name: "Name in the gateway", contact: "Last contact", dbm: "Reception",
@@ -191,6 +199,14 @@ const TEXTS = {
       label: "Noch nicht bekannt, nicht bewertet: {list}",
       reception: "Empfang", contact: "letzter Kontakt", gateway_link: "Verknüpfung zum Gateway",
       links: "Verknüpfungen", times: "Einstellungen",
+    },
+    usage: {
+      title: "Betriebsstunden und Schaltspiele", on: "Eingeschaltet", switched: "Schaltspiele",
+      motor: "Motor lief", runs: "Fahrten", output: "Ausgang {channel}", short: "unter einer Minute",
+      since: "Gezählt seit {when}, nicht seit dem Einbau des Geräts.",
+      cycle: "Ein Schaltspiel ist einmal an und wieder aus.", motor_hint: "Die Zeit ist ungefähr.",
+      gaps: "Zeiten ohne Verbindung zum Gateway fehlen.",
+      nothing: "Noch nichts gezählt. Es beginnt mit der nächsten Meldung des Geräts.",
     },
     details: "Daten und Alter",
     way: { last: "zuletzt {dbm} dBm", direct: "direkt {dbm} dBm", repeater: "über Repeater {dbm} dBm" },
@@ -436,6 +452,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     // Devices whose card is open.
     this._open = new Set();
     this._unfolded = new Set();
+    this._usageOpen = new Set();
     // Radio logs that are open, by device; each is read when it is opened.
     this._logs = new Map();
     // Devices whose last days are unfolded, and the answer for all of them.
@@ -810,6 +827,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (actions) body.append(actions);
     // A device that was not taken over yet cannot have a note.
     if (device.actuator || device.note) body.append(this._note(gateway, device));
+    if (["light", "switch", "cover"].includes(device.kind)) body.append(this._usage(gateway, device));
     body.append(this._details(gateway, device));
     // The gateway keeps nothing on a device it does not list.
     if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
@@ -873,6 +891,43 @@ class OpusSystemCheckPanel extends HTMLElement {
     // The list was read again in the meantime, perhaps before this was saved.
     if (!this._gateways.some(({ devices }) => devices?.includes(device))) this._check();
     else this._render();
+  }
+
+  /** How long each output was on and how often it switched, since the counting began. */
+  _usage(gateway, device) {
+    const texts = this._texts.usage;
+    const content = el("div", { className: "log" });
+    const tile = (label, value) => el("div", { className: "way" }, label, el("strong", {}, value));
+    for (const { channel, cover, seconds, switched } of device.usage) {
+      if (device.usage.length > 1) content.append(el("p", { className: "name" }, this._fill(texts.output, { channel })));
+      content.append(el("div", { className: "ways" },
+        tile(cover ? texts.motor : texts.on, this._duration(seconds)),
+        tile(cover ? texts.runs : texts.switched, switched.toLocaleString(this._numberLanguage))));
+    }
+    if (device.usage.length) {
+      const since = device.usage.map((output) => output.since).sort()[0];
+      const cover = device.usage.some((output) => output.cover);
+      content.append(el("p", { className: "muted" },
+        [this._fill(texts.since, { when: this._time(since) }), cover ? texts.motor_hint : texts.cycle, texts.gaps].join(" ")));
+    } else {
+      content.append(el("p", { className: "muted" }, texts.nothing));
+    }
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    const details = el("details", { open: this._usageOpen.has(key) }, el("summary", {}, texts.title), content);
+    details.addEventListener("toggle", () => {
+      if (details.open) this._usageOpen.add(key);
+      else this._usageOpen.delete(key);
+    });
+    return details;
+  }
+
+  /** "12 minutes" or "1,234.5 hours" in the language of the page. */
+  _duration(seconds) {
+    if (seconds > 0 && seconds < 60) return this._texts.usage.short;
+    const minutes = Math.floor(seconds / 60);
+    const [value, unit] = minutes < 60 ? [minutes, "minute"] : [seconds / 3600, "hour"];
+    return new Intl.NumberFormat(this._numberLanguage, { style: "unit", unit, unitDisplay: "long",
+      maximumFractionDigits: value < 100 ? 1 : 0 }).format(value);
   }
 
   _details(gateway, device) {

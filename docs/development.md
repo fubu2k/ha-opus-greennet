@@ -21,6 +21,7 @@ custom_components/opus_greennet/
 ├── health_sensors.py     # System state, backup state and last backup, on the gateway device
 ├── radio_path.py         # Signal strength directly and through a repeater
 ├── reception_days.py     # Counts the received telegrams per device and day
+├── usage.py              # Counts how long each output was on and how often it switched
 ├── coordinator.py        # Event stream, health check, device state and commands
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
