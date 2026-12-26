@@ -1994,11 +1994,19 @@ class BackupManager:
         roles: list[str],
         add: list[Output],
         remove: list[Output],
+        settings: dict[str, int] | None = None,
+        tune: Iterable[str] = (),
     ) -> str:
-        """Compare actuators with the links chosen for one button; writes nothing."""
+        """Compare actuators with the links chosen for one button; writes nothing.
+
+        The devices in ``tune`` are to get the ``settings``, linked before or not.
+        """
         coordinator = self._coordinator(entry_id)
         chosen = async_sender(self.hass, self._entry(entry_id), sender, address)
-        targets = list(dict.fromkeys(o.device_id.upper() for o in (*add, *remove)))
+        tuned = [device_id.upper() for device_id in tune] if settings else []
+        targets = list(
+            dict.fromkeys([*(o.device_id.upper() for o in (*add, *remove)), *tuned])
+        )
         if not targets:
             raise JobError(tr("Select at least one device."))
         if len({*add, *remove}) != len(add) + len(remove):
@@ -2024,7 +2032,9 @@ class BackupManager:
                 rules = None
                 if new:
                     rules = read_rules(await coordinator.async_get_link_rules(raw_id))
-                edit = link_edit(chosen, rocker, roles, new, old, rules)
+                edit = None
+                if new or old:
+                    edit = link_edit(chosen, rocker, roles, new, old, rules)
             except (JobError, HomeAssistantError, OpusApiError) as err:
                 text = str(err)
                 if not isinstance(err, JobError):
@@ -2035,8 +2045,9 @@ class BackupManager:
                 nothing = saved_devices({"devices": [now]})[key]
                 refused = gateway_restore.DevicePlan(raw_id, label, errors=[text])
                 return wanted_device(nothing, None, {}), refused
+            values = dict(settings or {}) if key in tuned else {}
             device = replace(
-                wanted_device(target.device, target.device.eep, {}), edit=edit
+                wanted_device(target.device, target.device.eep, values), edit=edit
             )
             plan = await gateway_restore.async_plan(
                 coordinator, device, now, label=label, labels=labels

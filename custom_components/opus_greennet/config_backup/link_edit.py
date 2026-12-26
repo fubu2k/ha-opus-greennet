@@ -18,7 +18,15 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from ..const import CONF_EAG_ID, CONF_FIND_EXCLUDED, DOMAIN, KEY_CHANNEL
+from ..const import (
+    CONF_EAG_ID,
+    CONF_FIND_EXCLUDED,
+    DEVICE_SETTINGS,
+    DOMAIN,
+    KEY_CHANNEL,
+    KEY_ILLUMINATION_THRESHOLD,
+    KEY_TIMER,
+)
 from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice
 from ..link_plan.plan import DATA_KEYS, async_build_plan
@@ -55,6 +63,11 @@ ROLES = (
     "illuminationThreshold",
     "smartMotionSensor",
 )
+# What a linked motion detector goes by. It is a setting of the switch, not of the
+# link, so all its detectors and channels share it. With the lowest and highest value.
+MOTION_SETTINGS = {
+    key: DEVICE_SETTINGS[key][1:] for key in (KEY_ILLUMINATION_THRESHOLD, KEY_TIMER)
+}
 ADDRESS_RE = re.compile(r"[0-9A-F]{8}", re.IGNORECASE)
 # States of a device in the link plan that can be a sender.
 SENDER_STATES = ("known", "unknown", "named", "waiting", "deleted")
@@ -142,6 +155,11 @@ def async_choice(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]
                 "eeps": sorted(accepted) if accepted is not None else None,
                 # Never chosen together with all others, a siren for example.
                 "excluded": f"{device.device_id}_{channel}" in excluded,
+                "settings": {
+                    key: value
+                    for key in MOTION_SETTINGS
+                    if (value := device.setting_reading(key)) is not None
+                },
             }
             for channel in range(device.channel_count)
         )

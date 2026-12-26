@@ -680,7 +680,12 @@ the gateway.
    down, *all off*, *all on* or, for blinds, *all up* and *all down* (the gateway calls the
    last four central off, on, up and down). Below each function is what the rocker controls
    with it now. A motion detector has no rocker; it can switch the devices on at motion and
-   decide whether it is dark enough for that. Dimmers accept no motion detector. A smoke or
+   decide whether it is dark enough for that. Above the list of devices you can then enter below how
+   many lux they switch on and for how many minutes they stay on. An empty field changes
+   nothing. Both are settings of the switched device (*Illumination threshold* and *Timer
+   duration*), so all motion detectors linked to it and both channels of a double switch
+   share them. The gateway describes the time for the operation mode *timer*; the page does
+   not change the mode, because the wall switch follows it too. Dimmers accept no motion detector. A smoke or
    heat detector or a wind sensor can switch on or off or move the blinds up or down; the
    gateway accepts this. A link cannot lock
    the blinds at the top after a fire alarm; that takes an automation with the *Blockage*

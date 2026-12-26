@@ -67,10 +67,11 @@ export const GERMAN = {
   "All blinds down": "Alle Jalousien runter",
   "One press moves all blinds you choose next down.": "Ein Druck fährt alle Jalousien runter, die du gleich auswählst.",
   "On at motion": "Bei Bewegung einschalten",
-  "When it goes off again is in the settings of the device.": "Wann es wieder ausgeht, steht in den Einstellungen des Geräts.",
+  "You can set next how long it stays on.":
+    "Wie lange es an bleibt, kannst du gleich einstellen.",
   "On at motion, only when dark": "Bei Bewegung einschalten, nur wenn es dunkel ist",
-  "This detector also tells the device whether it is dark enough. Only one detector can do that for a device.":
-    "Dieser Melder sagt dem Gerät auch, ob es dunkel genug ist. Das kann bei jedem Gerät nur ein Melder.",
+  "You can set next how dark it has to be and how long it stays on. Only one detector can tell a device whether it is dark.":
+    "Ab welcher Helligkeit und wie lange, kannst du gleich einstellen. Nur ein Melder kann einem Gerät sagen, ob es dunkel ist.",
   "Only tell whether it is dark": "Nur melden, ob es dunkel ist",
   "For a device that another detector switches on.": "Für ein Gerät, das ein anderer Melder einschaltet.",
   "Without a function": "Ohne Funktion",
@@ -129,6 +130,22 @@ export const GERMAN = {
   "Which devices?": "Welche Geräte?",
   "Tick the devices it should control. Devices without a tick are left alone.":
     "Hake an, was er steuern soll. Geräte ohne Haken lässt er in Ruhe.",
+  "How dark, and how long?": "Ab wann und wie lange?",
+  "How dark?": "Ab wann?",
+  "How long?": "Wie lange?",
+  "Switches on below (lux)": "Schaltet ein unter (Lux)",
+  "Stays on for (minutes)": "Bleibt an für (Minuten)",
+  "Now: {value}": "Jetzt: {value}",
+  "Now different, {low} to {high}": "Jetzt verschieden, {low} bis {high}",
+  "{number} lx": "{number} lx",
+  "{number} min": "{number} min",
+  "An empty field changes nothing.": "Ein leeres Feld ändert nichts.",
+  "This is kept in the device that is switched. It applies to all motion detectors linked to it, and to both channels of a double switch.":
+    "Das wird im geschalteten Gerät gespeichert. Es gilt für alle Bewegungsmelder, die damit verknüpft sind, und bei einem Doppelschalter für beide Kanäle.",
+  "The gateway describes this time for devices in the mode “Timer”. The mode also changes how the wall switch works, so the page leaves it alone. See after linking whether the light goes off by itself.":
+    "Das Gateway beschreibt diese Zeit für Geräte in der Betriebsart „Timer“. Die Betriebsart ändert auch, wie der Wandschalter arbeitet, deshalb lässt die Seite sie in Ruhe. Sieh nach dem Verknüpfen nach, ob das Licht von selbst ausgeht.",
+  "Enter {low} to {high}.": "Gib {low} bis {high} ein.",
+  "settings for {devices}": "Einstellungen für {devices}",
   "No device here can be linked to it with this function.": "Mit dieser Funktion lässt sich hier kein Gerät damit verknüpfen.",
   "channel {channel}": "Kanal {channel}",
   "does now: {function}": "macht jetzt: {function}",
@@ -195,10 +212,10 @@ const BUTTON_TASKS = [
 ];
 const MOTION_TASKS = [
   { name: "On at motion", what: "Switch on", when: "At every motion", roles: ["smartMotionSensor"], icon: "mdi:motion-sensor",
-    text: "When it goes off again is in the settings of the device." },
+    text: "You can set next how long it stays on." },
   { name: "On at motion, only when dark", what: "Switch on", when: "At motion, only when it is dark",
     roles: ["smartMotionSensor", "illuminationThreshold"], icon: "mdi:weather-night",
-    text: "This detector also tells the device whether it is dark enough. Only one detector can do that for a device." },
+    text: "You can set next how dark it has to be and how long it stays on. Only one detector can tell a device whether it is dark." },
   { name: "Only tell whether it is dark", roles: ["illuminationThreshold"], icon: "mdi:theme-light-dark",
     text: "For a device that another detector switches on." },
 ];
@@ -219,6 +236,12 @@ const LOCK_TASKS = [
 // Links there are already, but of which nothing says what they do: only to be taken away.
 const BARE_TASK = { name: "Without a function", roles: [], old: true, icon: "mdi:help-circle-outline",
   text: "Some links have no function set. What the device does then is not known." };
+// Settings of the switched device that a motion detector goes by: the function that
+// uses them, what is typed (lowest, highest) and how many of the gateway's units that is.
+const MOTION_SETTINGS = [
+  { key: "illuminationThreshold", role: "illuminationThreshold", question: "How dark?", label: "Switches on below (lux)", unit: "{number} lx", low: 0, high: 1500, factor: 1 },
+  { key: "timer", role: "smartMotionSensor", question: "How long?", label: "Stays on for (minutes)", unit: "{number} min", low: 1, high: 120, factor: 60 },
+];
 const PLAIN_TASK = { name: "", roles: [], any: true, old: true };
 
 const same = (one, other) => one.length === other.length && one.every((role) => other.includes(role));
@@ -236,6 +259,11 @@ export class LinkEditView {
       placeholder: t("Address of the wall switch") });
     this._address.setAttribute("aria-label", t("Address of the wall switch"));
     this._address.addEventListener("keydown", (event) => { if (event.key === "Enter") this._typed(); });
+    this._fields = new Map(MOTION_SETTINGS.map(({ key, label, low, high }) => {
+      const field = el("input", { type: "number", min: low, max: high, step: 1, inputMode: "numeric", oninput: () => this.filter() });
+      field.setAttribute("aria-label", t(label));
+      return [key, field];
+    }));
     this._entry = null;
     this._hunt = null;
     this._leave();
@@ -267,6 +295,61 @@ export class LinkEditView {
     this._changed = new Map();
     this._search.value = "";
     this._address.value = "";
+    this._clearSettings();
+  }
+
+  // -- how dark and how long ------------------------------------------------------
+
+  _clearSettings() {
+    for (const field of this._fields.values()) field.value = "";
+  }
+
+  /** The settings the chosen function goes by; a wall switch has none here. */
+  get _motionSettings() {
+    if (!this._task || this._task.old || this._sender.buttons) return [];
+    return MOTION_SETTINGS.filter(({ role }) => this._task.roles.includes(role));
+  }
+
+  /** What was typed for a setting, in the unit of the gateway: null if nothing, NaN if it is not valid. */
+  _typedValue({ key, low, high, factor }) {
+    const { value, validity } = this._fields.get(key);
+    // A browser hides what is no number at all.
+    if (validity.badInput) return NaN;
+    if (value === "") return null;
+    const number = Number(value);
+    return Number.isInteger(number) && number >= low && number <= high ? number * factor : NaN;
+  }
+
+  /** All that was typed; null if something is not valid. */
+  _typedSettings() {
+    const values = this._motionSettings.map((setting) => [setting.key, this._typedValue(setting)]).filter(([, value]) => value !== null);
+    return values.some(([, value]) => Number.isNaN(value)) ? null : Object.fromEntries(values);
+  }
+
+  /** What devices have now, as last read by the gateway. */
+  _presentSetting({ key, unit, factor }, outputs) {
+    const { t } = this._kit;
+    const found = outputs.map(({ settings }) => settings?.[key]).filter((value) => value !== undefined);
+    if (!found.length) return "";
+    const text = (value) => t(unit, { number: Math.round((value / factor) * 10) / 10 });
+    const [low, high] = [Math.min(...found), Math.max(...found)];
+    return low === high ? t("Now: {value}", { value: text(low) }) : t("Now different, {low} to {high}", { low: text(low), high: text(high) });
+  }
+
+  /** The fields for them, with a line for each that is filled in by ``_foot``. */
+  _settingsCard() {
+    const { el, t } = this._kit;
+    const settings = this._motionSettings;
+    this._hints = new Map(settings.map(({ key }) => [key, el("span", { className: "muted" })]));
+    return settings.length > 0 && el("section", { className: "card stack" }, el("h2", {}, settings.length > 1 ? t("How dark, and how long?") : t(settings[0].question)),
+      el("div", { className: "row" }, ...settings.map(({ key, label }) => {
+        this._fields.get(key).disabled = this._page._busy;
+        return el("label", { className: "field tight" }, el("span", {}, t(label)), this._fields.get(key), this._hints.get(key));
+      })),
+      el("p", { className: "muted" }, t("An empty field changes nothing."), " ",
+        t("This is kept in the device that is switched. It applies to all motion detectors linked to it, and to both channels of a double switch.")),
+      settings.some(({ key }) => key === "timer") && el("p", { className: "muted" },
+        t("The gateway describes this time for devices in the mode “Timer”. The mode also changes how the wall switch works, so the page leaves it alone. See after linking whether the light goes off by itself.")));
   }
 
   /** The job of this view that is still to be shown. */
@@ -654,6 +737,7 @@ export class LinkEditView {
         this._task = task;
         this._changed = new Map();
         this._search.value = "";
+        this._clearSettings();
         window.scrollTo(0, 0);
         page._render();
       } }, badge(task.icon, "", true), el("span", { className: "tight" }, el("span", {}, task.what ? t(task.what) : this._title(task)),
@@ -729,15 +813,25 @@ export class LinkEditView {
     }, { plain: true, disabled: page._busy });
     const text = el("span", {});
     const chosen = (value) => outputs.filter((output) => this._changed.get(id(output)) === value);
-    const check = page._button(t("Next"), () => this._check(chosen(true), chosen(false)), { primary: true });
+    const check = page._button(t("Next"), () => this._check(chosen(true), chosen(false), outputs.filter((output) => output.writable && on(output))), { primary: true });
+    const settings = this._settingsCard();
     this._foot = () => {
       outputs.forEach(describe);
       all.textContent = t(shown().length && shown().every(on) ? "Select none" : "Select all");
       all.disabled = page._busy || !shown().length;
       const [more, less] = [chosen(true).length, chosen(false).length];
-      text.textContent = [more && t("{number} new", { number: more }), less && t("{number} to remove", { number: less })]
+      const typed = this._typedSettings();
+      const ticked = outputs.filter((output) => output.writable && on(output));
+      const tuned = typed && Object.keys(typed).length ? new Set(ticked.map(({ key }) => key)).size : 0;
+      for (const setting of this._motionSettings) {
+        const wrong = Number.isNaN(this._typedValue(setting));
+        this._hints.get(setting.key).textContent = wrong ? t("Enter {low} to {high}.", setting) : this._presentSetting(setting, ticked);
+        this._fields.get(setting.key).setAttribute("aria-invalid", String(wrong));
+      }
+      text.textContent = [more && t("{number} new", { number: more }), less && t("{number} to remove", { number: less }),
+        tuned && t("settings for {devices}", { devices: count(tuned, "device", "devices") })]
         .filter(Boolean).join(", ") || t("Nothing changed yet");
-      check.disabled = page._busy || !(more + less);
+      check.disabled = page._busy || !typed || !(more + less + tuned);
     };
     // What it controls now comes first.
     const before = outputs.filter((output) => state(output).linked).length;
@@ -749,6 +843,7 @@ export class LinkEditView {
     return [
       this._head(2, !this._task.any && this._title(this._task), single ? "Another button or sensor" : "Change function",
         () => { if (single) this._leave(); else { this._task = null; this._changed = new Map(); } }),
+      outputs.length > 0 && settings,
       el("section", { className: "card stack" },
         el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Which devices?")), outputs.length > 0 && all),
         outputs.length ? !this._task.old && el("p", { className: "muted" }, t("Tick the devices it should control. Devices without a tick are left alone."))
@@ -770,13 +865,17 @@ export class LinkEditView {
     return this._page._passwordDialog(info.key ? "reset" : "set", () => this._run(action));
   }
 
-  _check(add, remove) {
+  /** ``tuned`` are the outputs whose devices get what was typed, linked before or not. */
+  _check(add, remove, tuned = []) {
+    const settings = this._typedSettings() || {};
+    const tune = Object.keys(settings).length ? [...new Set(tuned.map(({ key }) => key))] : [];
     const target = (output) => ({ device: output.key, channel: output.channel === null ? null : output.channel - 1 });
     const { key, address, buttons } = this._sender;
     return this._withKey(() => this._page._ws("link_check", {
       entry_id: this._entry, ...(key === null ? { address } : { sender: key }),
       rocker: buttons ? ROCKERS.find(([name]) => name === this._rocker)[1] : null,
       roles: this._task.roles, add: add.map(target), remove: remove.map(target),
+      ...(tune.length && { settings, tune }),
     }));
   }
 
@@ -787,7 +886,7 @@ export class LinkEditView {
     const page = this._page;
     const check = job.kind === "link_check";
     const parts = page._jobState(job) || [!check && page._writtenHead(job),
-      !check && page._note("info", t("Now test it: use the button or sensor once and see whether every device does what it should.")),
+      !check && !page._wrong(job) && page._note("info", t("Now test it: use the button or sensor once and see whether every device does what it should.")),
       ...page._gatewayResult(job, false, t("Is linked this way already."), t("Some of it could not be read by radio. Check it again later.")),
       page._undoHint(job), page._log(job)];
     if (job.state !== "running") {

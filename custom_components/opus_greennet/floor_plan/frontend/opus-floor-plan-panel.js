@@ -3263,7 +3263,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
     const again = this._button("run", "mdi:check", this._texts.done, () => { this._stopLinking(); this._render(); });
     return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
-      ...this._results(this._link.job), this._warn(texts.test),
+      ...this._results(this._link.job), !wrong && this._warn(texts.test),
       el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
   }
 
