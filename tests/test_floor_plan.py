@@ -601,3 +601,23 @@ def test_the_page_and_the_storage_agree() -> None:
     assert sides and all(int(side) in store.IMAGE_SIDES for side in sides[1].split(","))
     # What the gateway cannot tell is said on the page.
     assert "does not say which repeater" in script
+
+
+async def test_a_replacement_takes_the_place_of_the_old_device(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    """Replacing a broken device keeps its mark on the plan, and an undo too."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    await ask("place", floor_id=floor, device_id=DEVICE, at=[0.2, 0.3])
+    new = "0581AB09"
+    await store.async_rename_device(hass, entry.entry_id, DEVICE.lower(), new)
+    assert (await _floors(ask))[0]["places"] == {new: [0.2, 0.3]}
+    await store.async_rename_device(hass, entry.entry_id, new, DEVICE)
+    assert (await _floors(ask))[0]["places"] == {DEVICE: [0.2, 0.3]}
+    # A replacement that was placed already stays where it is.
+    await ask("place", floor_id=floor, device_id=OTHER, at=[0.5, 0.5])
+    await store.async_rename_device(hass, entry.entry_id, DEVICE, OTHER)
+    assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}
+    # Nothing to move: the file is not touched.
+    await store.async_rename_device(hass, entry.entry_id, DEVICE, new)
+    assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}

@@ -901,7 +901,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     const content = el("div", { className: "log" });
     const tile = (label, value) => el("div", { className: "way" }, label, el("strong", {}, value));
     for (const { channel, cover, seconds, switched } of device.usage) {
-      if (device.usage.length > 1) content.append(el("p", { className: "name" }, this._fill(texts.output, { channel })));
+      // Counted from 1, as the entities and the radio log name the outputs.
+      if (device.usage.length > 1) content.append(el("p", { className: "name" }, this._fill(texts.output, { channel: channel + 1 })));
       content.append(el("div", { className: "ways" },
         tile(cover ? texts.motor : texts.on, this._duration(seconds)),
         tile(cover ? texts.runs : texts.switched, switched.toLocaleString(this._numberLanguage))));

@@ -35,6 +35,7 @@ from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import ISSUE_DEVICE_DELETED
 from ..device_notes import CONF_DEVICE_NOTES, device_notes, valid_notes
 from ..entity import OUTPUT_DOMAINS
+from ..floor_plan.store import async_rename_device
 from .texts import tr
 
 
@@ -502,6 +503,8 @@ async def async_take_over(
         # From here on an undo is needed, also if it stops halfway.
         done = True
         _move(hass, entry, plan)
+        # The place on the floor plan goes along, also back with an undo.
+        await async_rename_device(hass, entry.entry_id, plan.old, plan.new)
     except (HomeAssistantError, ValueError) as err:
         error = str(err)
     finally:

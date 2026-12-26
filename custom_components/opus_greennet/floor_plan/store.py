@@ -344,6 +344,30 @@ async def async_place(
         floor["places"][device] = at
 
 
+async def async_rename_device(
+    hass: HomeAssistant, entry_id: str, old: str, new: str
+) -> None:
+    """Give the place of a device to the one that took over from it.
+
+    A replacement that has a place of its own keeps that one.
+    """
+    old, new = old.upper(), new.upper()
+    try:
+        if not any(
+            old in floor["places"] for floor in await async_floors(hass, entry_id)
+        ):
+            return
+        async with _changing(hass, entry_id) as floors:
+            placed = any(new in floor["places"] for floor in floors)
+            for floor in floors:
+                at = floor["places"].pop(old, None)
+                if at is not None and not placed:
+                    floor["places"][new] = at
+    except FloorPlanError as err:
+        # The devices are exchanged anyway; the place can be set again by hand.
+        _LOGGER.warning("The floor plan could not be changed: %s", err.code)
+
+
 async def async_forget_device(
     hass: HomeAssistant, entry_id: str, device_id: str
 ) -> None:
