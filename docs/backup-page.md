@@ -19,7 +19,9 @@ last one is damaged or incomplete, the automatic one did not work, or the copies
 reach the network storage. That is the same as the sensor **Backup state** tells.
 
 The page moves softly: the mark of the open tab and of a chosen view slides, folds
-open gently and tiles answer to the finger. **Animations** at the bottom of **Start**
+open gently and tiles answer to the finger. While a backup or a restore runs, dots
+travel from where the data is to where it goes, for example from the gateway to the
+backup, and a bar shows how many devices are done where the job counts them. **Animations** at the bottom of **Start**
 switches all of that off for this browser; it is on by default. Whoever asked the
 system for less motion sees none either way.
 
