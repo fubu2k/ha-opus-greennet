@@ -13,6 +13,7 @@ from homeassistant.helpers import device_registry as dr
 
 from custom_components.opus_greennet import async_remove_config_entry_device
 from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.enocean_device import DeviceProfile
 from custom_components.opus_greennet.system_check import COMMAND
 from custom_components.opus_greennet.usage import (
     UsageCounter,
@@ -163,6 +164,24 @@ def test_a_blind_counts_runs_and_motor_time(
     assert _result(counter) == (5, 44)
 
 
+def test_the_reports_of_a_real_blind(counter: UsageCounter, clock: Clock) -> None:
+    """Replay the reports of an actuator at firmware 1.21.30.
+
+    It repeats "unknown" about a second before it reports the end, and never
+    knows its angle.
+    """
+    start = clock.now
+    for at, position in ((0, 85.0), (100.0, "unknown"), (126.8, "unknown"), (127.9, 0)):
+        clock.now = start + at
+        functions = [
+            {"key": "position", "value": position},
+            {"key": "angle", "value": "unknown"},
+            {"key": "lockingMode", "value": "unblock"},
+        ]
+        counter.reported(DEVICE, functions, AT)
+    assert _result(counter) == (1, 28)
+
+
 def test_slats_alone_do_not_end_a_run(counter: UsageCounter, clock: Clock) -> None:
     counter.reported(DEVICE, _functions(position="0", angle="0"), AT)
     counter.reported(DEVICE, _functions(position="unknown"), AT)
@@ -289,6 +308,28 @@ def test_a_run_cut_off_right_after_an_answer_counts_once(
     clock.now += 10
     counter.reported(DEVICE, _functions(position="100"), AT)
     assert _result(counter) == (1, 10)
+
+
+def test_a_lost_end_and_a_restart_later_count_once(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 20000
+    counter.interrupted()
+    clock.now += 60
+    counter.reported(DEVICE, _functions(position="100"), AT, listed=True)
+    assert _result(counter) == (1, 0)
+
+
+def test_a_later_answer_on_the_way_counts(counter: UsageCounter, clock: Clock) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    for position, after in (("20", 5), ("80", 15), ("80", 60)):
+        clock.now += after
+        counter.queried(DEVICE, 0)
+        counter.reported(DEVICE, _functions(position=position), AT)
+    assert _result(counter) == (1, 20)
 
 
 def test_slats_after_a_late_end_are_no_new_run(
@@ -623,18 +664,30 @@ async def test_a_type_only_the_profile_tells_counts_from_the_start(
     assert coordinator.usage.of(DEVICE)[0].running_since is not None
 
 
-async def test_what_waits_for_the_profiles_is_dropped_with_the_connection(
+async def test_what_waits_for_the_profiles(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
+    def switch(value: str) -> dict[str, Any]:
+        functions = [{"key": "switch", "value": value, "channel": "0"}]
+        return telegram(DEVICE, functions)
+
     gateway.devices = [device_object(DEVICE, "D2-01-14")]
     entry = await setup_bridge(hass, gateway)
     coordinator = entry.runtime_data.coordinator
     coordinator._uncounted = []
     # Without a profile nobody knows its type.
-    await gateway.push(
-        telegram(DEVICE, [{"key": "switch", "value": "on", "channel": "0"}])
-    )
-    await wait_until(lambda: coordinator._uncounted)
+    await gateway.push(switch("on"))
+    await wait_until(lambda: len(coordinator._uncounted) == 1)
     assert coordinator.usage.of(DEVICE) == {}
+    # What follows waits as well, so an old state never comes last.
+    device = coordinator.devices[DEVICE]
+    device.profile = DeviceProfile(to_keys=frozenset({"switch"}))
+    await gateway.push(switch("off"))
+    await wait_until(lambda: len(coordinator._uncounted) == 2)
+    # A lost connection and a deletion drop it.
+    waiting = list(coordinator._uncounted)
     coordinator._stream_lost()
     assert coordinator._uncounted == []
+    coordinator._uncounted = [*waiting, ("other", [], True, False)]
+    coordinator._mark_device_deleted({"deviceId": DEVICE})
+    assert [item[0] for item in coordinator._uncounted] == ["other"]

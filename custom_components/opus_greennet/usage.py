@@ -106,12 +106,11 @@ class Usage:
         )
 
     def unfinished(self, now: float) -> bool:
-        """Return whether the end of a counted run can still be reported."""
-        return self._moving(now) or (
-            # It may not have arrived yet when it answered.
-            self.answered_at is not None
-            and now - self.answered_at <= RUN_MARGIN_SECONDS
-        )
+        """Return whether the end of a counted run is still unknown."""
+        if not self.cover or self.running_since is None:
+            return False
+        # A blind that answered may not have arrived yet.
+        return self.answered_at is None or now - self.answered_at <= RUN_MARGIN_SECONDS
 
     def stop(self, now: float) -> None:
         """Take the time under way into the total."""
@@ -169,7 +168,8 @@ class Usage:
                 pass
             elif queried and not self._overdue(now):
                 # Some motors answer with their target long before they arrive.
-                if self.answered_at is None:
+                # Another position later on shows that it was still running.
+                if self.answered_at is None or moved:
                     self.answered_at = now
             else:
                 if not self._overdue(now):
