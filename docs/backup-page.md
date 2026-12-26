@@ -3,9 +3,10 @@
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
-(set up a new device, replace a broken one, copy settings, calibrate a blind, look
-at the reception, find a device, back up, print the emergency sheet, make a [service package](service-package.md)). The other
-tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
+(set up a new device, replace a broken one, link wall switches, copy settings, calibrate a
+blind, test a repeater, look at the reception, find a device, see what works without Home
+Assistant, back up, print the emergency sheet, make a [service package](service-package.md)).
+The other tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
 What you can do is there at once. The line at the top says **Still checking** until the
@@ -55,6 +56,8 @@ administrator.
   file name of a gateway backup holds the firmware, because the content is encrypted.
 - **Settings and templates**: copy settings from one actuator to others of the same
   type, or keep them as a template, see below.
+- **Link wall switches**: which wall switch or sensor controls an actuator directly, see
+  below.
 - **Set up a new actuator**: from learning in to the backup, step by step, see below.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
@@ -656,6 +659,40 @@ missing ones and replaces changed ones only with **Overwrite what exists**. An u
 delete a template that a restore created.
 
 Copying and templates were tested with the simulated gateway only, not on real hardware.
+
+## Linking wall switches and sensors
+
+**Link wall switches** on the start page and in the tab **Who controls what** links a wall
+switch, a motion detector or another sensor directly to actuators, or takes such a link
+away. The link is stored in the actuator, so it works without Home Assistant and without
+the gateway.
+
+1. Choose the wall switch or sensor. **Find it by pressing** listens for a minute. Firmware
+   1.21.30 often only reports the actuator that reacts; the page then offers the
+   switches linked to that actuator. The address of a switch nothing is linked to yet is
+   typed in from its label. The address of a gateway is refused.
+2. Choose the rocker and the function: switch or move, *central on*, *central off* or, for
+   blinds, *central up* and *central down*. A motion detector has no rocker; it can use the
+   motion detector function of the actuator and decide on its brightness threshold.
+3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
+   link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
+   for example a siren.
+4. **Check** reads the links of each device and what it accepts by radio, and shows what
+   would change. **Write** saves the present state, writes, and reads back. **Undo** works
+   as described below. The rules for writing are those of a restore.
+
+A rocker has one function for each output: another one replaces it. All other links stay as
+they are. The page says so if all places of a device are taken (14 on the devices
+read so far) or if another sensor already decides on the brightness.
+
+The page never writes an empty list, see [Undo](#undo). So it does not remove the
+last link of a device, and it cannot take back the very first one. It says so before
+writing.
+
+If a device is silent, nothing is written to it and nothing is remembered: choose it
+again later.
+
+This was tested with the simulated gateway only, not on real hardware.
 
 ## Setting up a new actuator
 

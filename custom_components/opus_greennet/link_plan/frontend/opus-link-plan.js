@@ -1,7 +1,7 @@
 /**
  * Link plan of the Opus GreenNet integration: which wall switch or sensor
  * directly controls which actuator, and which button was just pressed. It only
- * shows, it never changes anything.
+ * shows, links are changed in a view of the backup page.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway or from Home Assistant is set as text, never as HTML.
@@ -92,6 +92,8 @@ const GERMAN = {
   "Channel not stated": "Kanal nicht angegeben",
   "Central on": "Zentral ein",
   "Central off": "Zentral aus",
+  "Central up": "Zentral auf",
+  "Central down": "Zentral ab",
   "Brightness threshold": "Helligkeitsschwelle",
   "Motion detector function": "Bewegungsmelder-Funktion",
   "Status report": "Statusmeldung",
@@ -144,6 +146,7 @@ const GERMAN = {
     "Tippe auf ein Gerät oder eine Linie, um nur das Zugehörige zu sehen.",
   "Direct link": "Direkte Verknüpfung",
   "Find a wall switch": "Taster finden",
+  "Link wall switches": "Taster verknüpfen",
   "Stop": "Beenden",
   "Search again": "Noch einmal suchen",
   "Close": "Schließen",
@@ -205,9 +208,14 @@ const KINDS = {
   unknown: ["Unknown device", "mdi:help-circle-outline"],
 };
 
+// The view of the page that changes links.
+const LINK_URL = "/opus-backup/backup/link";
+
 const ROLES = {
   centralOn: "Central on",
   centralOff: "Central off",
+  centralUp: "Central up",
+  centralDown: "Central down",
   illuminationThreshold: "Brightness threshold",
   smartMotionSensor: "Motion detector function",
 };
@@ -1088,7 +1096,11 @@ class OpusLinkPlan extends HTMLElement {
     this._huntBox.className = `finder${hunt ? " open" : ""}`;
     if (!hunt) {
       this._spoken.textContent = "";
-      this._huntBox.replaceChildren(start(t("Find a wall switch")));
+      this._huntBox.replaceChildren(el("div", { className: "top" }, start(t("Find a wall switch")),
+        button(t("Link wall switches"), "mdi:link-variant-plus", () => {
+          window.history.pushState(null, "", LINK_URL);
+          window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+        })));
       if (focused) this._finder.querySelector("button").focus();
       return;
     }

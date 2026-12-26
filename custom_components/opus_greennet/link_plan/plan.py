@@ -49,7 +49,14 @@ from ..system_check.checks import (
 DATA_KEYS: HassKey[dict[str, str]] = HassKey(f"{DOMAIN}_link_plan_keys")
 ROCKERS = {"A0AI": "A", "B0BI": "B", "C0CI": "C", "D0DI": "D", "all": "all"}
 # Roles a link can have (``true`` in its parameters), as the page names them.
-ROLES = ("centralOn", "centralOff", "illuminationThreshold", "smartMotionSensor")
+ROLES = (
+    "centralOn",
+    "centralOff",
+    "centralUp",
+    "centralDown",
+    "illuminationThreshold",
+    "smartMotionSensor",
+)
 # Addresses that name no single device: an empty entry and the broadcast.
 NO_DEVICE = frozenset({"00000000", "FFFFFFFF"})
 # Profiles of wall switches and sensors.
