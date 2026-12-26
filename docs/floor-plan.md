@@ -75,8 +75,9 @@ become one room when they get the same name.
 ### If a room is not right
 
 - **Two rooms became one**, for example an open kitchen: **Split the room** cuts it in two, an L where it bends.
-- **One room became two**, for example a hall in the shape of an L: tap one part, then **Join with
-  another room** and the other part. What can be joined lights up green. The two must touch along a
+- **One room became two**, for example a hall in the shape of an L: tap one part, then **Join** and
+  the other part. What can be joined lights up green. With a mouse you can also hold **Ctrl**
+  (**Cmd** on a Mac), click all parts and then **Join**. They must touch along a
   straight wall; a thin gap is closed. Two parts with the same name are joined at once.
 - **A small room belongs to a larger one**, for example a toilet to the hall: **Split the
   room**, or tap the part and choose **Make it a room of its own** if it is one.

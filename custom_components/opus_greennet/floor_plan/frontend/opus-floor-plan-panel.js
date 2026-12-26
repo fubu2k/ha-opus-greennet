@@ -116,7 +116,7 @@ const TEXTS = {
       again: "Look for the rooms again", sure: "This replaces all rooms that are drawn now.", yes: "Yes, look again",
       walls: ["left wall", "top wall", "right wall", "bottom wall", "slanted wall"], wall: "{name}, {wall}",
       fill_one: "Put 1 device into its room", fill: "Put {number} devices into their rooms",
-      placed: "Drag {name} to its place, then its edges to the right size.", build: "Draw it yourself", another: "Add a new room", join: "Join with another room", join_where: "Tap the room that belongs to it. Both become one room, for example an L.", join_none: "No other room lies next to it. Drag the room to the other one until they touch.", join_not: "These two rooms cannot be joined: they have to touch along a straight wall.", more_names: "Names already used", build_text: "Tap what there is. It is put onto the plan, then drag it to its place and size.", names: ["Living room", "Kitchen", "Hall", "Bathroom", "Toilet", "Bedroom", "Child's room", "Study", "Utility room", "Garage"],
+      placed: "Drag {name} to its place, then its edges to the right size.", build: "Draw it yourself", another: "Add a new room", join: "Join", marked: "{number} rooms are marked.", join_keys: "Several at once: hold Ctrl and click the rooms.", join_where: "Tap the room that belongs to it. Both become one room, for example an L.", join_none: "No other room lies next to it. Drag the room to the other one until they touch.", join_not: "These rooms cannot be joined: they have to touch along a straight wall.", more_names: "Names already used", build_text: "Tap what there is. It is put onto the plan, then drag it to its place and size.", names: ["Living room", "Kitchen", "Hall", "Bathroom", "Toilet", "Bedroom", "Child's room", "Study", "Utility room", "Garage"],
       fill_text: "They are spread out there. Then drag each to its real place.",
     },
     areas: {
@@ -131,7 +131,7 @@ const TEXTS = {
       shape: "Drag an edge by its round handle, a corner by its square one. The small arc in a corner makes it round: drag or tap it.",
       form: "Shape of the area", dot_where: "Tap an edge where the new point should be. You can drag it right away.", notch_where: "Where is the notch? Tap that corner or edge in the plan.", notch_wall: "Notch in this edge: {wall}",
       this_wall: "This edge", bend: "Bend the edge", bend_text: "For an L-shaped area: bend the edge, then drag one half of it. The step in between can be moved as well.",
-      start: "Name the areas", next: "Next area", name: "Name of the area", split: "Split the area", another: "Add a new area", join: "Join with another area", join_where: "Tap the area that belongs to it. Both become one.", join_none: "No other area lies next to it. Drag the area to the other one until they touch.", join_not: "These two areas cannot be joined: they have to touch along a straight edge.", apart: "Make it an area of its own", none: "Area", fresh: "Area {number}",
+      start: "Name the areas", next: "Next area", name: "Name of the area", split: "Split the area", another: "Add a new area", join: "Join", marked: "{number} areas are marked.", join_keys: "Several at once: hold Ctrl and click the areas.", join_where: "Tap the area that belongs to it. Both become one.", join_none: "No other area lies next to it. Drag the area to the other one until they touch.", join_not: "These areas cannot be joined: they have to touch along a straight edge.", apart: "Make it an area of its own", none: "Area", fresh: "Area {number}",
       none_yet: "Put the devices straight onto the plan. If you like, tap into it to draw areas such as the patio, the lawn or the driveway.",
       count_one: "1 area is drawn.", count: "{number} areas are drawn.",
       corner: "Areas can have any shape: tap one, then drag its edges and corners. A small area can lie on top of a large one.",
@@ -254,7 +254,7 @@ const TEXTS = {
       again: "Räume neu suchen", sure: "Das ersetzt alle Räume, die jetzt gezeichnet sind.", yes: "Ja, neu suchen",
       walls: ["linke Wand", "obere Wand", "rechte Wand", "untere Wand", "schräge Wand"], wall: "{name}, {wall}",
       fill_one: "1 Gerät in seinen Raum setzen", fill: "{number} Geräte in ihre Räume setzen",
-      placed: "Zieh {name} an den richtigen Platz und dann die Ränder auf die richtige Größe.", build: "Selbst zeichnen", another: "Neuen Raum hinzufügen", join: "Mit Raum verbinden", join_where: "Tippe den Raum an, der dazugehört. Aus beiden wird einer, zum Beispiel ein L.", join_none: "Daneben liegt kein anderer Raum. Zieh den Raum an den anderen, bis sie sich berühren.", join_not: "Diese beiden Räume lassen sich nicht verbinden: Sie müssen sich an einer geraden Wand berühren.", more_names: "Schon vergebene Namen", build_text: "Tippe an, was es gibt. Es kommt auf den Plan, dann ziehst du es an seinen Platz und auf seine Größe.", names: ["Wohnzimmer", "Küche", "Flur", "Bad", "WC", "Schlafzimmer", "Kinderzimmer", "Büro", "HWR", "Garage"],
+      placed: "Zieh {name} an den richtigen Platz und dann die Ränder auf die richtige Größe.", build: "Selbst zeichnen", another: "Neuen Raum hinzufügen", join: "Zusammenfügen", marked: "{number} Räume sind markiert.", join_keys: "Mehrere auf einmal: Strg halten und die Räume anklicken.", join_where: "Tippe den Raum an, der dazugehört. Aus beiden wird einer, zum Beispiel ein L.", join_none: "Daneben liegt kein anderer Raum. Zieh den Raum an den anderen, bis sie sich berühren.", join_not: "Diese Räume lassen sich nicht zusammenfügen: Sie müssen sich an einer geraden Wand berühren.", more_names: "Schon vergebene Namen", build_text: "Tippe an, was es gibt. Es kommt auf den Plan, dann ziehst du es an seinen Platz und auf seine Größe.", names: ["Wohnzimmer", "Küche", "Flur", "Bad", "WC", "Schlafzimmer", "Kinderzimmer", "Büro", "HWR", "Garage"],
       fill_text: "Sie werden dort verteilt. Zieh danach jedes an seinen richtigen Platz.",
     },
     areas: {
@@ -269,7 +269,7 @@ const TEXTS = {
       shape: "Ränder ziehst du am runden Griff, Ecken am eckigen. Der kleine Bogen in einer Ecke macht sie rund: ziehen oder antippen.",
       form: "Form des Bereichs", dot_where: "Tippe auf den Rand, wo der neue Punkt hin soll. Du kannst ihn gleich ziehen.", notch_where: "Wo ist die Einbuchtung? Tippe im Plan auf die Ecke oder den Rand.", notch_wall: "Einbuchtung in diesem Rand: {wall}",
       this_wall: "Dieser Rand", bend: "Rand teilen", bend_text: "Für einen L-förmigen Bereich: Rand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
-      start: "Bereiche benennen", next: "Nächster Bereich", name: "Name des Bereichs", split: "Bereich teilen", another: "Neuen Bereich hinzufügen", join: "Mit Bereich verbinden", join_where: "Tippe den Bereich an, der dazugehört. Aus beiden wird einer.", join_none: "Daneben liegt kein anderer Bereich. Zieh den Bereich an den anderen, bis sie sich berühren.", join_not: "Diese beiden Bereiche lassen sich nicht verbinden: Sie müssen sich an einer geraden Kante berühren.", apart: "Eigener Bereich", none: "Bereich", fresh: "Bereich {number}",
+      start: "Bereiche benennen", next: "Nächster Bereich", name: "Name des Bereichs", split: "Bereich teilen", another: "Neuen Bereich hinzufügen", join: "Zusammenfügen", marked: "{number} Bereiche sind markiert.", join_keys: "Mehrere auf einmal: Strg halten und die Bereiche anklicken.", join_where: "Tippe den Bereich an, der dazugehört. Aus beiden wird einer.", join_none: "Daneben liegt kein anderer Bereich. Zieh den Bereich an den anderen, bis sie sich berühren.", join_not: "Diese Bereiche lassen sich nicht zusammenfügen: Sie müssen sich an einer geraden Kante berühren.", apart: "Eigener Bereich", none: "Bereich", fresh: "Bereich {number}",
       none_yet: "Setz die Geräte direkt auf den Plan. Wenn du magst, tippe hinein und zeichne Bereiche wie Terrasse, Rasen oder Einfahrt.",
       count_one: "1 Bereich ist gezeichnet.", count: "{number} Bereiche sind gezeichnet.",
       corner: "Bereiche können jede Form haben: Tippe einen an und zieh seine Ränder und Ecken. Ein kleiner Bereich darf auf einem großen liegen.",
@@ -494,6 +494,7 @@ const STYLE = `
     box-shadow: inset 0 0 clamp(10px, 3cqw, 26px) clamp(6px, 1.8cqw, 16px) var(--card-background-color); }
   .sheet .label.on { color: #04506b; text-shadow: 0 0 4px #fff, 0 0 4px #fff, 0 0 4px #fff; }
   .room { position: absolute; padding: 0; border: 0; background: none; border-radius: 0; }
+  .room.marked { z-index: 1; background: color-mix(in srgb, var(--primary-color) 45%, transparent); box-shadow: inset 0 0 0 3px var(--primary-color); }
   .room.joins { background: color-mix(in srgb, var(--good) 32%, transparent); animation: joins 1.2s ease-in-out infinite alternate; }
   .room.apart { background: color-mix(in srgb, var(--card-background-color) 60%, transparent); }
   @keyframes joins { to { background: color-mix(in srgb, var(--good) 14%, transparent); } }
@@ -2696,13 +2697,19 @@ class OpusFloorPlanPanel extends HTMLElement {
     const chosen = this._room === index;
     const node = el("button", { type: "button", className: "room", "aria-label": room.name || this._roomTexts.none, "aria-pressed": String(chosen) });
     node.dataset.focus = `room ${index}`;
+    if (this._markedRooms.includes(index)) node.classList.add("marked");
     if (this._denting === "join" && !chosen && floor.rooms[this._room]) node.classList.add(joinedOf(floor.rooms[this._room], room) ? "joins" : "apart");
     this._setBox(node, room.box);
     node.style.clipPath = clip(room);
-    node.addEventListener("click", () => {
+    node.addEventListener("click", (event) => {
       if (this._dropped) return;
+      // As in other programs: Ctrl, on a Mac Cmd, marks one more.
+      if ((event.ctrlKey || event.metaKey || event.shiftKey) && this._room !== null) {
+        if (!chosen) this._markMore(index);
+        return;
+      }
       if (this._denting === "join" && this._room !== null) {
-        if (!chosen) this._join(floor, this._room, index);
+        if (!chosen) this._join(floor, this._room, [index]);
         return;
       }
       this._room = chosen ? null : index;
@@ -2761,7 +2768,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const lines = (axis, own) => [...others.flatMap((box) => [box[axis], box[axis + 2]]),
       ...corners.filter((_, at) => !own.includes(at)).map((corner) => corner[axis])];
     const named = (text) => this._fill(texts.wall, { name: room.name || texts.none, wall: text });
-    if (this._denting === "join") return [];
+    if (this._denting === "join" || this._markedRooms.length) return [];
     if (this._denting) return this._denting === "dot" ? [this._dotLayer(sheet, floor, index)] : this._dents(floor, index);
     const handle = (kind, at, text, moved, keys, save, tap) => {
       const node = el("button", { type: "button", className: `handle ${kind}`, "aria-label": named(text), title: named(text),
@@ -2973,7 +2980,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const join = this._button("chip", "mdi:vector-union", texts.join, () => {
       // Parts of one room that lie side by side need no question.
       const part = floor.rooms.findIndex((other, at) => at !== index && room.name && other.name === room.name && joinedOf(room, other));
-      if (part >= 0) { this._join(floor, index, part); return; }
+      if (this._markedRooms.length) { this._join(floor, index, this._markedRooms); return; }
+      if (part >= 0) { this._join(floor, index, [part]); return; }
       this._denting = this._denting !== "join" && "join";
       this._arm();
     }, { "aria-pressed": String(this._denting === "join"), disabled: floor.rooms.length < 2 });
@@ -3340,6 +3348,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return el("div", { className: "card" }, ...this._pieceParts(floor, index), el("h2", {}, texts.name),
       free.length > 0 && el("div", { className: "choices" }, ...free.map(chip)), own,
       taken.length > 0 && more, !this._piece && el("p", { className: "muted" }, texts.shape),
+      !this._piece && floor.rooms.length > 1 && el("p", { className: "muted" }, texts.join_keys),
       el("div", { className: "row" }, this._nextButton(floor),
         this._button("btn", "mdi:plus", texts.another, () => { this._room = null; this._denting = false; this._building = true; this._render(); }),
         part && this._button("btn", "mdi:vector-difference", texts.apart,
@@ -3367,16 +3376,38 @@ class OpusFloorPlanPanel extends HTMLElement {
     return node;
   }
 
-  /** Make one room of two that lie side by side. */
-  _join(floor, index, other) {
-    const [room, second] = [floor.rooms[index], floor.rooms[other]];
-    const corners = joinedOf(room, second);
+  /** The rooms marked besides the chosen one. */
+  get _markedRooms() {
+    const { floor, room, others } = this._marking || {};
+    return this._room !== null && room === this._room && floor === this._floor.id ? others.filter((at) => this._floor.rooms[at]) : [];
+  }
+
+  _markMore(index) {
+    const now = this._markedRooms;
+    this._marking = { floor: this._floor.id, room: this._room, others: now.includes(index) ? now.filter((at) => at !== index) : [...now, index] };
     this._piece = null;
-    if (!corners) { this._joinNote = true; this._render(); return; }
-    this._denting = false;
+    this._denting = this._joinNote = false;
+    this._render();
+  }
+
+  /** Make one room of several that lie side by side. */
+  _join(floor, index, others) {
+    const room = floor.rooms[index];
+    const left = others.map((at) => floor.rooms[at]);
+    let whole = room;
+    // One after the other, so that a row of rooms works whatever was marked first.
+    for (let next = 0; next >= 0 && left.length;) {
+      next = left.findIndex((other) => joinedOf(whole, other));
+      if (next >= 0) whole = shaped(whole, joinedOf(whole, left.splice(next, 1)[0]));
+    }
+    this._piece = null;
+    if (left.length) { this._joinNote = true; this._denting = "join"; this._render(); return; }
+    this._denting = this._joinNote = false;
+    this._marking = null;
     // The name somebody gave wins over one that was only counted.
-    const name = room.name && !UNNAMED.test(room.name) ? room.name : second.name || room.name;
-    const rooms = [...floor.rooms.filter((one) => one !== room && one !== second), { ...shaped(room, corners), name }];
+    const gone = others.map((at) => floor.rooms[at]);
+    const name = [room, ...gone].map((one) => one.name).find((one) => one && !UNNAMED.test(one)) || room.name;
+    const rooms = [...floor.rooms.filter((one) => one !== room && !gone.includes(one)), { ...whole, name }];
     this._room = rooms.length - 1;
     this._saveRooms(floor, rooms);
   }
@@ -4536,6 +4567,13 @@ class OpusFloorPlanPanel extends HTMLElement {
   _prompt() {
     const texts = this._texts;
     const id = this._selected;
+    const marked = this._mode === "rooms" ? this._markedRooms : [];
+    if (marked.length) {
+      const join = this._button("run", "mdi:vector-union", this._roomTexts.join, () => this._join(this._floor, this._room, marked));
+      join.dataset.focus = "join marked";
+      return el("div", { className: "prompt", role: "status" }, el("p", {}, this._joinNote ? this._roomTexts.join_not : this._fill(this._roomTexts.marked, { number: marked.length + 1 })), join,
+        this._button("btn round", "mdi:close", "", () => { this._marking = null; this._denting = this._joinNote = false; this._render(); }, { "aria-label": texts.cancel, title: texts.cancel }));
+    }
     if (this._mode === "rooms") {
       return el("div", { className: "prompt", role: "status" },
         el("p", {}, this._denting ? this._roomTexts[`${this._denting}_where`] : this._room !== null ? (UNNAMED.test(this._floor.rooms[this._room]?.name || "") || !this._floor.rooms[this._room]?.name ? this._roomTexts.chosen
