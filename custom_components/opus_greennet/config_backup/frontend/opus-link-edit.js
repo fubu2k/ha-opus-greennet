@@ -93,6 +93,13 @@ export const GERMAN = {
   "Switch off": "Ausschalten",
   "Move blinds up": "Jalousien hochfahren",
   "Move blinds down": "Jalousien runterfahren",
+  "At a fire alarm": "Bei Brandalarm",
+  "Works without Home Assistant and gateway: switch lamps on, switch sockets off, move blinds up.":
+    "Geht ohne Home Assistant und Gateway: Lampen einschalten, Steckdosen ausschalten, Jalousien hochfahren.",
+  "Not with a link: lock the blinds at the top afterwards. An automation in Home Assistant can do that with the switch “Blockage” of the blind.":
+    "Geht nicht per Verknüpfung: die Jalousien danach oben sperren. Das kann eine Automation in Home Assistant, mit dem Schalter „Blockierung“ der Jalousie.",
+  "Only for detectors with EnOcean radio. Others can only do this through Home Assistant.":
+    "Nur für Melder mit EnOcean-Funk. Andere können das nur über Home Assistant.",
   "When: {when}": "Wann: {when}",
   "When you press it": "wenn du drückst",
   "At every motion": "bei jeder Bewegung",
@@ -105,10 +112,10 @@ export const GERMAN = {
   "Do not move down while open": "Nicht runterfahren, solange offen ist",
   "Stay up, do not move down": "Oben bleiben, nicht runterfahren",
   "As long as it is open": "solange offen ist",
-  "A blind that is all the way up stays there, so it does not lock you out.":
-    "Steht die Jalousie ganz oben, bleibt sie dort. So sperrt sie dich nicht aus.",
-  "This has not been tried with this page yet. Open it once after linking and see whether the blind stays up.":
-    "Das ist mit dieser Seite noch nicht erprobt. Mach nach dem Verknüpfen einmal auf und prüfe, ob die Jalousie oben bleibt.",
+  "The wall switch cannot move the blind down then. Home Assistant still can, so an automation could lock you out. A tilted window does not count as open.":
+    "Per Wandschalter fährt die Jalousie dann nicht runter. Home Assistant kann sie weiter runterfahren, eine Automation könnte dich also aussperren. Gekippt zählt nicht als offen.",
+  "This was tried with a window handle and a blind that was all the way up, not with a contact. Open it once after linking and see whether the blind stays up.":
+    "Erprobt ist das mit einem Fenstergriff und einer Jalousie ganz oben, mit einem Kontakt noch nicht. Mach nach dem Verknüpfen einmal auf und prüfe, ob die Jalousie oben bleibt.",
   "Nothing says what the device does with this link, so it can only be removed here.":
     "Was das Gerät mit dieser Verknüpfung tut, ist nicht dokumentiert. Du kannst sie hier deshalb nur entfernen.",
   "Now: {devices}": "Jetzt: {devices}",
@@ -207,7 +214,7 @@ const ALARM_TASKS = [
 ];
 const LOCK_TASKS = [
   { name: "Do not move down while open", what: "Stay up, do not move down", when: "As long as it is open",
-    roles: [], blinds: true, icon: "mdi:window-shutter-open", text: "A blind that is all the way up stays there, so it does not lock you out." },
+    roles: [], blinds: true, icon: "mdi:window-shutter-open", text: "The wall switch cannot move the blind down then. Home Assistant still can, so an automation could lock you out. A tilted window does not count as open." },
 ];
 // Links there are already, but of which nothing says what they do: only to be taken away.
 const BARE_TASK = { name: "Without a function", roles: [], old: true, icon: "mdi:help-circle-outline",
@@ -346,6 +353,11 @@ export class LinkEditView {
   get _alarm() {
     const { buttons, eeps } = this._sender;
     return !buttons && ALARMS.some((eep) => eeps.includes(eep));
+  }
+
+  /** Whether the chosen sender reports smoke or heat, not wind. */
+  get _fire() {
+    return this._alarm && this._sender.eeps.includes(ALARMS[0]);
   }
 
   /** Whether the chosen sender reports that something is open. */
@@ -661,8 +673,12 @@ export class LinkEditView {
         el("p", { className: "muted" }, t("A double switch has the rockers A and B, a single one only one of them. If it controls something already, “Find it by pressing” shows which."))),
       el("section", { className: "card stack" }, el("h2", {}, t("What should it do?")),
         times.size === 1 && el("p", {}, when([...times][0])),
+        this._fire && page._note("info", el("strong", {}, t("At a fire alarm")),
+          el("p", {}, t("Works without Home Assistant and gateway: switch lamps on, switch sockets off, move blinds up.")),
+          el("p", {}, t("Not with a link: lock the blinds at the top afterwards. An automation in Home Assistant can do that with the switch “Blockage” of the blind.")),
+          el("p", {}, t("Only for detectors with EnOcean radio. Others can only do this through Home Assistant."))),
         this._alarm && page._note("info", t("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
-        this._contact && page._note("info", t("This has not been tried with this page yet. Open it once after linking and see whether the blind stays up.")),
+        this._contact && page._note("info", t("This was tried with a window handle and a blind that was all the way up, not with a contact. Open it once after linking and see whether the blind stays up.")),
         el("div", { className: "list" }, ...rows))];
   }
 

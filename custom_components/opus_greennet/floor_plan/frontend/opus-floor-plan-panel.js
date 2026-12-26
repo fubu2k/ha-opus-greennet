@@ -2881,7 +2881,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         chip(`when ${task.when}`, task === chosen, null, this._words(task.when), () => this._setTask(task))))
         : chosen?.when && el("p", {}, this._fill(this._words("When: {when}"), { when: this._words(chosen.when) })),
       view._alarm && adding.length > 0 && this._warn(this._words("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
-      view._contact && adding.length > 0 && this._warn(this._words("This has not been tried with this page yet. Open it once after linking and see whether the blind stays up.")),
+      view._contact && adding.length > 0 && this._warn(this._words("This was tried with a window handle and a blind that was all the way up, not with a contact. Open it once after linking and see whether the blind stays up.")),
       chosen?.text && el("p", { className: "muted" }, this._words(chosen.text)),
       planned.length > 0 && el("div", { className: "row" }, this._button("run", "mdi:magnify", texts.check, () => this._check()),
         this._button("btn", null, texts.discard, () => this._setRocker(link.rocker))),

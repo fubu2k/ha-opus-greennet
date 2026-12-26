@@ -374,7 +374,7 @@ def plain_link(
     ):
         parts.append(tr("up and down") if blind else tr("on and off"))
     elif blind and str(link.get("eep")).upper() in LOCKING_EEPS:
-        parts.append(tr("does not move down while open"))
+        parts.append(tr("wall switch does not move it down while open"))
     return ", ".join(parts)
 
 

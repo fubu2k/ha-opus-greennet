@@ -453,7 +453,7 @@ async def test_an_open_window_keeps_a_blind_up(
         setup, MOTION, rocker=None, add=[Output(BLIND, None)]
     )
     (device,) = check["devices"]
-    assert "fährt nicht runter, solange offen ist" in str(device)
+    assert "fährt per Wandschalter nicht runter, solange offen ist" in str(device)
     await _write(jobs, check_id)
     # The helper leaves out what is false: all up and all down stay off.
     assert _inbound(gateway, BLIND)[-1] == {"deviceId": MOTION, "eep": eep}
