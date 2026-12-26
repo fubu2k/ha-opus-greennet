@@ -27,7 +27,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | A3 | Back up and restore Home Assistant data | 🟡 | A2 | – |
 | A4 | One password, signed backups | ✅ | A3 | – |
 | A5 | Safety copy and undo | 🟡 | A2 | with A3 |
-| A6 | What changed between two backups | 🟡 | A4 | – |
+| A6 | What changed between two backups | ✅ | A4 | – |
 | A7 | Emergency sheet and device list | ✅ | A6 | – |
 | A8 | Automatic backups | ✅ | A7 | – |
 | A9 | Clean up old backups | ⬜ | A7 | with A8 |
@@ -63,7 +63,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 | E5 | Support package | ⬜ | A7, B2, D3, D7 | – |
 
-**Tried for real:** ✅ yes (22) · 🟡 partly, see below (9) · ⬜ simulated gateway only so far (9)
+**Tried for real:** ✅ yes (23) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (9)
 
 **The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) are counting. The other four are installed, but still have to prove themselves, just like D7 and E4.
 
@@ -118,7 +118,7 @@ Trying things out should not be scary. Before the page writes anything, it saves
 
 "It worked last week!" Now you can look it up. Pick two backups and see per device what is new, gone or different, with the old and the new value.
 
-*Tested:* Home Assistant backups of my own installation. Comparing gateway backups: simulated gateway.
+*Tested:* Home Assistant backups of my own installation, and two encrypted backups of my real gateway, compared on my phone. It showed exactly the one thing that had changed in between, the name of a socket, with the old and the new name. Gateway backups with several differences at once: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/06-what-changed.png" alt="Changes between two backups" width="640">
 
