@@ -573,12 +573,27 @@ async def test_every_supported_device_has_a_symbol(
             assert re.search(rf"\b{symbol}: \"", text), symbol
     assert symbols.symbol_of(("XX-00-00", "F6-05-02"), "sensor") == "smoke"
     assert symbols.symbol_of((), None) == symbols.UNKNOWN
+    # What the config tool sells under a profile decides, not the profile's title.
+    assert symbols.symbol_of(("A5-08-01",), "sensor") == "motion"
+    assert symbols.symbol_of(("D2-14-54",), "sensor") == "temperature"
+    assert symbols.symbol_of(("D2-32-02",), "sensor") == "clamp"
+    assert symbols.symbol_of(("D1-4B-10",), "sensor") == "meter"
     rocker: Any = SimpleNamespace(
-        is_opus_motion_detector=True, eep_names=("F6-02-01",), entity_type="event"
+        is_opus_motion_detector=True,
+        eep_names=("F6-02-01",),
+        entity_type="event",
+        product_id="",
     )
     assert symbols.symbol(rocker) == "motion"
     (gateway,) = (await ask("get"))["gateways"]
     assert gateway["symbols"] == {DEVICE: "switch", OTHER: "switch"}
+    # A plug-in socket is known by its product, in any spelling of the ID.
+    plug = entry.runtime_data.coordinator.devices[DEVICE]
+    plug.product_id = "00401000003f"
+    assert symbols.symbol(plug) == "switch"
+    plug.product_id = "004010000042".lower()
+    assert symbols.symbol(plug) == "plug"
+    plug.product_id = ""
     await hass.config_entries.async_unload(entry.entry_id)
     assert (await ask("get"))["gateways"][0]["symbols"] == {}
 
