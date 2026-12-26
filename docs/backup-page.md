@@ -4,8 +4,8 @@ Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sideb
 opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
 (set up a new device, replace a broken one, link wall switches, copy settings, calibrate a blind, look
-at the reception, find a device, back up, print the emergency sheet). The other tabs are **Devices** with the
-[system check](system-check.md), **Who controls what** with the
+at the reception, find a device, back up, print the emergency sheet, make a [service package](service-package.md)). The other
+tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
 What you can do is there at once. The line at the top says **Still checking** until the
