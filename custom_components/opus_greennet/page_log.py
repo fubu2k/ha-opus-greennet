@@ -97,13 +97,15 @@ SECRET_PARTS: Final = (
 # An EnOcean address, also as it is printed on a label. The date in the name of a
 # backup looks the same.
 _ADDRESS = re.compile(
-    r"(?<![0-9A-Za-z])(?!20\d{6}-\d{6}(?!\d))"
+    r"(?:(?<![0-9A-Za-z])|(?<=0x))(?!20\d{6}-\d{6}(?!\d))"
     r"[0-9A-F]{2}([:-]?)[0-9A-F]{2}\1[0-9A-F]{2}\1[0-9A-F]{2}(?![0-9A-Za-z])",
     re.IGNORECASE,
 )
 # "opus-start-panel.js:12:5", without the address of Home Assistant before it.
 _PLACE = re.compile(r"[\w.-]{1,60}\.js(?::\d{1,7}){0,2}")
 _ORIGIN = re.compile(r"\bhttps?://[^/\s]+", re.IGNORECASE)
+# Also of a gateway that is only in a backup.
+_IP_ADDRESS = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
 _NAME = re.compile(r"\w{1,40}")
 
 type Handler = Callable[[HomeAssistant, ActiveConnection, dict[str, Any]], None]
@@ -113,22 +115,29 @@ type AsyncHandler = Callable[
 
 
 def _known(hass: HomeAssistant) -> tuple[set[str], set[str], set[str]]:
-    """Return the IDs and the IP addresses of the gateways, and our devices."""
+    """Return the IDs and the hosts of the gateways, and our devices."""
     gateways: set[str] = set()
     hosts: set[str] = set()
     devices: set[str] = set()
     for entry in hass.config_entries.async_entries(DOMAIN):
         # A gateway that was found and ignored only has the second one.
         ids = [entry.data.get(CONF_EAG_ID), entry.unique_id]
-        with suppress(ValueError):
-            # A host name can be an everyday word.
-            hosts.add(str(ipaddress.ip_address(entry.data.get(CONF_HOST) or "")))
+        hosts.add(str(entry.data.get(CONF_HOST) or ""))
         if entry.state is ConfigEntryState.LOADED:
             coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+            hosts.update(str(each) for each in coordinator.gateway_address[1:] if each)
             ids += [coordinator.eag_id, coordinator.gateway_info.get("serialNumber")]
             devices.update(key.upper() for key in coordinator.devices)
         gateways.update(each.upper() for each in ids if isinstance(each, str) and each)
-    return gateways, hosts, devices - gateways
+    return gateways, hosts - {""}, devices - gateways
+
+
+def _without_private(match: re.Match[str]) -> str:
+    """Hide an address of the home network; a version number looks like others."""
+    with suppress(ValueError):
+        if ipaddress.ip_address(match[0]).is_private:
+            return "<address>"
+    return match[0]
 
 
 def safe_text(hass: HomeAssistant, value: object) -> str:
@@ -140,8 +149,17 @@ def safe_text(hass: HomeAssistant, value: object) -> str:
         return match[0] if found.upper() in devices else log_eurid(found)
 
     text = mask_gateway_identifiers(str(value), *gateways)
-    for host in hosts:
-        text = text.replace(host, "<gateway-address>")
+    # The longest first, as one can be the beginning of another.
+    for host in sorted(hosts, key=len, reverse=True):
+        # A name such as "gateway" is an everyday word unless a port follows.
+        end = r"(?![\w-])" if {".", ":"} & set(host) else r"(?=:\d)"
+        text = re.sub(
+            rf"(?<![\w.-]){re.escape(host)}{end}",
+            "<gateway-address>",
+            text,
+            flags=re.IGNORECASE,
+        )
+    text = _IP_ADDRESS.sub(_without_private, text)
     text = _ADDRESS.sub(shortened, text)
     # Cut last, or the rest of an ID would not be recognised.
     if len(text) > LONGEST_TEXT:

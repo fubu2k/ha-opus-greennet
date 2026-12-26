@@ -69,6 +69,28 @@ async def test_ids_of_gateways_and_foreign_addresses_are_not_logged(
     assert device_text(hass, FOREIGN) == "…1234"
 
 
+async def test_the_address_of_the_gateway_is_not_logged(
+    hass: HomeAssistant, entry: Any
+) -> None:
+    """Also with a host name, and that of a gateway from a backup."""
+
+    def named(host: str) -> None:
+        hass.config_entries.async_update_entry(entry, data={**entry.data, "host": host})
+
+    named("opus.home.example.org")
+    assert safe_text(hass, "host OPUS.home.example.org:8080 is off") == (
+        "host <gateway-address>:8080 is off"
+    )
+    named("gateway")
+    assert safe_text(hass, "The gateway: host gateway:8080") == (
+        "The gateway: host <gateway-address>:8080"
+    )
+    assert safe_text(hass, "gateway 192.168.7.9, version 1.21.30.0") == (
+        "gateway <address>, version 1.21.30.0"
+    )
+    assert safe_text(hass, f"0x{FOREIGN}") == "0x…1234"
+
+
 async def test_only_harmless_values_are_logged(hass: HomeAssistant, entry: Any) -> None:
     text = describe(
         hass,
