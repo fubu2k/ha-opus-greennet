@@ -3,9 +3,10 @@
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
-(set up a new device, replace a broken one, link wall switches, copy settings, calibrate a blind, look
-at the reception, find a device, back up, print the emergency sheet, make a [service package](service-package.md)). The other
-tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
+(set up a new device, replace a broken one, link wall switches, copy settings, calibrate a
+blind, test a repeater, look at the reception, find a device, see what works without Home
+Assistant, back up, print the emergency sheet, make a [support package](support-package.md)).
+The other tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
 What you can do is there at once. The line at the top says **Still checking** until the
@@ -745,6 +746,9 @@ as PDF**. It is laid out for A4 in black and white and holds:
 - date of the backup, firmware of the gateway and the last four characters of its ID
 - what to do after a total failure, in order, and two lines to note where the backup
   file and its password are kept
+- for the family: how to switch each lamp, socket and blind [without Home Assistant and
+  gateway](link-plan.md#when-home-assistant-is-down). This is not from the backup but as it is
+  today, and is left out if the gateway of the backup is not set up or not connected here
 - the rooms with the number of their actuators
 - every actuator by room with a box to tick off, name, type, device ID,
   [article number](#article-numbers), settings and links; what was not read by radio is

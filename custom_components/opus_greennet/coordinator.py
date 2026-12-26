@@ -816,6 +816,11 @@ class OpusGreenNetCoordinator:
         self.last_changes = ChangeTracker()
         self.reception_days = ReceptionDays()
         self.usage = UsageCounter()
+        # What devices reported whose type only their profile tells, until the
+        # profiles are read during setup.
+        self._uncounted: (
+            list[tuple[str, Sequence[WireFunction], bool, bool]] | None
+        ) = []
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
@@ -1064,6 +1069,9 @@ class OpusGreenNetCoordinator:
         """Note that no telegrams arrive until the stream is open again."""
         self._stream_connected = False
         self.usage.interrupted()
+        if self._uncounted is not None:
+            # The next device list tells the state anew.
+            self._uncounted.clear()
 
     def stream_diagnostics(self) -> dict[str, object]:
         """Return cached stream facts for diagnostics.
@@ -1426,6 +1434,9 @@ class OpusGreenNetCoordinator:
             self.profiles[signature] = profile
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
+        uncounted, self._uncounted = self._uncounted or [], None
+        for device_id, functions, telegram, listed in uncounted:
+            self._count_usage(device_id, functions, telegram=telegram, listed=listed)
 
     async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
         """Read the names of the products the gateway knows (no radio telegram).
@@ -2158,8 +2169,8 @@ class OpusGreenNetCoordinator:
                 self.last_changes.reported(
                     device_id, functions, received_at, dt_util.utcnow()
                 )
-                self._count_usage(device_id, functions)
         if not is_outbound:
+            self._count_usage(device_id, functions)
             self._record_confirmed_feedback(device_id, functions)
         applied = functions
         if is_outbound:
@@ -2228,13 +2239,18 @@ class OpusGreenNetCoordinator:
     ) -> None:
         """Count what an actuator reports towards its usage."""
         device = self.devices.get(device_id)
-        if device is not None and device.entity_type in LINKABLE_ENTITY_TYPES:
+        if device is None:
+            return
+        if device.entity_type is None and self._uncounted is not None:
+            self._uncounted.append((device_id, functions, telegram, listed))
+        if device.entity_type in LINKABLE_ENTITY_TYPES:
             self.usage.reported(
                 device_id,
                 functions,
                 dt_util.utcnow(),
                 telegram=telegram,
                 listed=listed,
+                travel_time=device.travel_time,
             )
 
     def _note_foreign_command(
@@ -2944,6 +2960,7 @@ class OpusGreenNetCoordinator:
         """
         http_status: int | None = None
         gateway_status: int | None = None
+        gateway_code: int | None = None
         message: str | None = None
         if error is None:
             outcome = "ok"
@@ -2965,6 +2982,7 @@ class OpusGreenNetCoordinator:
             outcome = "rejected"
             http_status = error.http_status
             gateway_status = error.gateway_status
+            gateway_code = error.gateway_code
             message = self.mask_gateway_identifiers(error.reason)[:JOURNAL_TEXT_LENGTH]
         else:
             outcome = "error"
@@ -2982,6 +3000,7 @@ class OpusGreenNetCoordinator:
             outcome=outcome,
             http_status=http_status,
             gateway_status=gateway_status,
+            gateway_code=gateway_code,
             message=message,
             duration_ms=duration_ms,
             waited_ms=waited_ms,

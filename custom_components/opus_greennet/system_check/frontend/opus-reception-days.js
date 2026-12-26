@@ -47,6 +47,7 @@ export const TEXTS = {
       same_room: "Worth a try: {names} in the same room. The gateway hears it well and its repeater is switched off.",
       halfway: "Worth a try: a mains powered device about halfway to the gateway that is received well itself.",
       how: "Set “Repeater mode” to “Level 1” there and compare here after a few days.",
+      trial: "Test a repeater",
       careful: "This is a suggestion, not a measurement. Prefer few repeaters, as each one adds radio traffic.",
     },
     or: " or ",
@@ -89,6 +90,7 @@ export const TEXTS = {
       same_room: "Einen Versuch wert: {names} im selben Raum. Das Gateway hört es gut, und sein Repeater ist ausgeschaltet.",
       halfway: "Einen Versuch wert: ein Gerät mit festem Stromanschluss auf etwa halbem Weg zum Gateway, das selbst gut empfangen wird.",
       how: "Stelle dort „Repeater-Modus“ auf „Level 1“ und vergleiche hier nach ein paar Tagen.",
+      trial: "Repeater testen",
       careful: "Das ist eine Empfehlung, keine Messung. Schalte lieber wenige Repeater ein, denn jeder macht zusätzlichen Funkverkehr.",
     },
     or: " oder ",
@@ -120,6 +122,7 @@ const STYLE = `
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   p, ul { margin: 0; }
+  p a { color: var(--primary-color); }
   p { line-height: 1.5; overflow-wrap: anywhere; }
   ha-icon { --mdc-icon-size: 22px; flex: none; }
   summary { cursor: pointer; }
@@ -198,14 +201,15 @@ class OpusReceptionDays extends HTMLElement {
 
   /**
    * ``gateways`` and ``missing`` as the command sends them; with ``device`` (gateway, device)
-   * only that one is shown.
+   * only that one is shown. ``trial`` makes a link to the page that tests a repeater.
    */
-  show({ gateways, missing = [], device = null, german, language, dark }) {
+  show({ gateways, missing = [], device = null, trial = null, german, language, dark }) {
     this._texts = german ? TEXTS.de : TEXTS.en;
     this._language = language;
     this._gateways = gateways;
     this._missing = missing;
     this._device = device;
+    this._trial = trial;
     this.toggleAttribute("dark", Boolean(dark));
     this._render();
   }
@@ -313,7 +317,8 @@ class OpusReceptionDays extends HTMLElement {
       el("p", {}, named ? el("strong", {}, `${short}. `) : null, this._fill(long, device.values)),
       WANTS_REPEATER.includes(device.advice) ? el("p", {},
         candidates.length ? this._fill(suggestion.same_room, { names: candidates.join(texts.or) }) : suggestion.halfway,
-        " ", suggestion.how, " ", el("span", { className: "muted" }, suggestion.careful)) : null,
+        " ", ...(this._trial ? [this._trial(suggestion.trial), "."] : [suggestion.how]), " ",
+        el("span", { className: "muted" }, suggestion.careful)) : null,
       ...(device.days.length ? this._chart(gateway, device) : [el("p", { className: "muted" }, texts.empty)]),
     ].filter(Boolean);
   }

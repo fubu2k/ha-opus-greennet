@@ -1,4 +1,4 @@
-"""Put the service report together.
+"""Put the support package together.
 
 ``collect.py`` gathers the content, ``layout.py`` puts it into words. IDs of
 gateways are masked in the last step, wherever they are: on older gateways the ID
@@ -29,6 +29,7 @@ from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..system_check import async_check_gateway
 from .collect import (
     async_affected,
+    device_links,
     device_rows,
     gateway_data,
     gateway_ids,
@@ -41,21 +42,26 @@ from .texts import say
 if TYPE_CHECKING:
     from .. import OpusGreenNetConfigEntry
 
-FORMAT: Final = "opus-greennet-service-report"
+FORMAT: Final = "opus-greennet-support-package"
 FORMAT_VERSION: Final = 1
 # Each of them is read from the gateway and fills a page.
 MOST_AFFECTED: Final = 5
 LONGEST_PROBLEM: Final = 2000
 LONGEST_CONTACT: Final = 200
+# Whether the device works without the gateway: if not, it is not the gateway.
+BY_HAND: Final = frozenset({"yes", "sometimes", "no", "untested"})
 
 
-async def async_service_report(
+async def async_support_package(
     hass: HomeAssistant,
     entry: OpusGreenNetConfigEntry,
     *,
     language: str | None,
     device_ids: Sequence[str],
     problem: str,
+    since: str,
+    by_hand: str,
+    tried: str,
     contact: str,
 ) -> dict[str, Any]:
     """Return the report about one gateway, whether it answers or not."""
@@ -73,6 +79,9 @@ async def async_service_report(
         "format_version": FORMAT_VERSION,
         "created": created,
         "problem": problem.strip()[:LONGEST_PROBLEM],
+        "since": short(since, LONGEST_CONTACT),
+        "by_hand": by_hand if by_hand in BY_HAND else "",
+        "tried": tried.strip()[:LONGEST_PROBLEM],
         "contact": short(contact, LONGEST_CONTACT),
         "home_assistant": ha_version,
         "integration": str(integration.version),
@@ -81,6 +90,7 @@ async def async_service_report(
         "requests": request_results(coordinator),
     }
     rows = {row["device_id"]: row for row in data["devices"]}
+    data["links"] = device_links(hass, entry, rows)
     # Whatever else is asked for is none of the devices listed here.
     wanted = [key for key in dict.fromkeys(device_ids) if key in rows][:MOST_AFFECTED]
     data["affected"] = [

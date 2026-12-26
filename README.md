@@ -92,16 +92,25 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
   is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
+- **What works without Home Assistant.** For every lamp, socket and blind the page tells which
+  button still switches it when Home Assistant, or the gateway as well, is down, and which
+  automations are missing then; see
+  [When Home Assistant is down](docs/link-plan.md#when-home-assistant-is-down).
 - **Link wall switches and motion detectors** to actuators, also as *all off* for a
   whole floor. Such a link works without Home Assistant and without the gateway; see
   [Linking wall switches and sensors](docs/backup-page.md#linking-wall-switches-and-sensors).
+- **Floor plan.** Upload a picture of each floor. The page suggests the rooms, puts the
+  devices into them and shows in colour how well each one is received; see [Floor plan](docs/floor-plan.md).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
-- **Service package.** One report for the support of the manufacturer or your electrician:
+- **Support package.** One report for the support of the manufacturer or your electrician:
   an overview in front, technical details for the developers of the gateway behind it,
   without passwords and keys. You look at it and pass it on yourself;
-  see [Service package](docs/service-package.md).
+  see [Support package](docs/support-package.md).
+- **Testing a repeater.** *Test a repeater* switches the repeater of one device on and
+  off by days, asks up to eight actuators once an hour and says in the end whether it
+  helped. Afterwards the mode is as before; see [Testing a repeater](docs/repeater-trial.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -437,8 +446,10 @@ Looking for an automation you can import? Browse the
 | [Backup page](docs/backup-page.md) | Saving and restoring gateway and Home Assistant data, what stays manual |
 | [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
 | [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
+| [Floor plan](docs/floor-plan.md) | Uploading plans, rooms and devices, reception in colour |
 | [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
-| [Service package](docs/service-package.md) | A report for support or the electrician, what is in it and what is not |
+| [Support package](docs/support-package.md) | A report for support or the electrician, what is in it and what is not |
+| [Testing a repeater](docs/repeater-trial.md) | How the days are compared, what the result means |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |

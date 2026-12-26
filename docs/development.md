@@ -39,9 +39,11 @@ custom_components/opus_greennet/
 │                         # checks.py rates the devices, reception.py the last days, the texts are at the top of the page's JS file
 ├── blind_times/          # Travel times tab (see docs/blind-times.md)
 │                         # measuring.py owns the measuring and puts values back, the texts are at the top of the page's JS file
-├── service_report/       # Service package tab (see docs/service-package.md)
+├── support_package/       # Support package tab (see docs/support-package.md)
 │                         # collect.py picks the fields one by one, layout.py puts them into words,
 │                         # report.py joins both and masks the IDs of the gateways in the last step
+├── repeater_trial/       # Test of a repeater (see docs/repeater-trial.md)
+│                         # trial.py switches and asks, evaluation.py compares the days, the texts are at the top of the page's JS file
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
@@ -52,6 +54,11 @@ custom_components/opus_greennet/
 ├── link_plan/            # Link plan tab (see docs/link-plan.md)
 │                         # plan.py builds the plan, finder.py reports which wall switch is pressed,
 │                         # names.py keeps the names of unknown wall switches
+├── without_ha/           # What works without Home Assistant (see docs/link-plan.md)
+│                         # outputs.py rates each output, presses.py remembers the last button
+│                         # presses, automations.py finds the automations that are missing
+├── floor_plan/           # Floor plan, reached from the devices (see docs/floor-plan.md)
+│                         # store.py keeps floors and pictures; the page's JS file finds the rooms in a picture
 ├── light.py, switch.py, cover.py, climate.py, lock.py
 ├── sensor.py, binary_sensor.py, binary_sensor_descriptions.py
 ├── event.py              # Rocker switches and actuator buttons

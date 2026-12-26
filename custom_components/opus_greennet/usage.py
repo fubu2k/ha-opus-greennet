@@ -25,11 +25,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN, KEY_ANGLE, KEY_POSITION
+from .const import DOMAIN, KEY_ANGLE, KEY_POSITION, VALUE_UNKNOWN
 from .last_change import (
     AFTERMATH_SECONDS,
     COVER_KEYS,
     QUERY_SECONDS,
+    RUN_SECONDS,
     OutputValue,
     by_channel,
     is_on,
@@ -43,9 +44,10 @@ STORE_VERSION: Final = 1
 # Outputs switch all the time; the file is written at most this often.
 SAVE_DELAY: Final = 15 * 60
 
-# Longer than any run of a blind, there and back; the travel time can be set up to
-# 655 s. After that the report of its end was missed.
+# After this time the report of a run's end was missed. A run can go there and back;
+# the travel time can be set up to 655 s.
 LONGEST_RUN_SECONDS: Final = 1400.0
+RUN_MARGIN_SECONDS: Final = 30.0
 
 type StoredUsage = dict[str, dict[str, dict[str, Any]]]
 
@@ -66,8 +68,10 @@ class Usage:
     running_since: float | None = None
     # When the last run of a blind ended; its aftermath is no new run.
     ended_at: float | None = None
-    # The connection was lost during a run that is counted already.
-    cut_off: bool = False
+    # How long a run can take at most.
+    longest_run: float = LONGEST_RUN_SECONDS
+    # When the connection was lost during a run that is counted already.
+    cut_off_at: float | None = None
     # When a blind was asked for its position, and when it answered during a run.
     queried_at: float | None = None
     answered_at: float | None = None
@@ -79,11 +83,35 @@ class Usage:
     def _current(self, now: float) -> float:
         if self.running_since is None:
             return 0.0
-        elapsed = max(0.0, now - self.running_since)
-        if not self.cover or elapsed <= LONGEST_RUN_SECONDS:
-            return elapsed
-        # Nobody knows how long the run took, except that it lasted until here.
-        return (self.answered_at or self.running_since) - self.running_since
+        if self.answered_at is not None:
+            # It ran at least until here; its end was not reported yet.
+            return self.answered_at - self.running_since
+        # Without a report of the end nobody knows how long a run took.
+        return 0.0 if self._overdue(now) else max(0.0, now - self.running_since)
+
+    def _overdue(self, now: float) -> bool:
+        return (
+            self.cover
+            and self.running_since is not None
+            and now - self.running_since > self.longest_run
+        )
+
+    def _moving(self, now: float) -> bool:
+        """Return whether a blind is on its way, as far as anybody knows."""
+        return (
+            self.cover
+            and self.running_since is not None
+            and self.answered_at is None
+            and not self._overdue(now)
+        )
+
+    def unfinished(self, now: float) -> bool:
+        """Return whether the end of a counted run can still be reported."""
+        return self._moving(now) or (
+            # It may not have arrived yet when it answered.
+            self.answered_at is not None
+            and now - self.answered_at <= RUN_MARGIN_SECONDS
+        )
 
     def stop(self, now: float) -> None:
         """Take the time under way into the total."""
@@ -92,8 +120,8 @@ class Usage:
 
     def interrupt(self, now: float) -> None:
         """Stop the clock, because the connection is gone."""
-        if self.cover and self.running_since is not None:
-            self.cut_off = True
+        if self.unfinished(now):
+            self.cut_off_at = now
         self.stop(now)
 
     def switch(self, on: bool, now: float) -> None:
@@ -106,24 +134,27 @@ class Usage:
             self.switched += 1
         self.on = on
 
-    def start_run(self, now: float) -> None:
+    def start_run(self, now: float, *, telegram: bool) -> None:
         """Take the report that a blind moves."""
-        if self.running_since is not None:
-            if (
-                self.answered_at is None
-                and now - self.running_since <= LONGEST_RUN_SECONDS
-            ):
-                return
-            # The end of the last run was missed; it was over at the answer.
-            self.stop(now if self.answered_at is None else self.answered_at)
+        over_at = self.ended_at if self.running_since is None else self.answered_at
+        if not telegram and over_at is not None and now - over_at <= AFTERMATH_SECONDS:
+            # The gateway passed on an old state after the end of the run.
+            return
+        if self._moving(now):
+            return
+        # The report of the last run's end was missed.
+        self.stop(now)
         self.running_since = now
-        self.cut_off = False
-        self.switched += 1
+        cut_off_at, self.cut_off_at = self.cut_off_at, None
+        if cut_off_at is None or now - cut_off_at > self.longest_run:
+            self.switched += 1
 
     def settle(
         self, position: float | None, angle: float | None, now: float, *, telegram: bool
     ) -> None:
         """Take the reported position of a blind that stands still."""
+        if position is None and angle is None:
+            return
         moved = any(
             before is not None and after is not None and before != after
             for before, after in ((self.position, position), (self.angle, angle))
@@ -136,16 +167,21 @@ class Usage:
                 # Only the slats, or the gateway passed on where the blind was
                 # before it started.
                 pass
-            elif queried:
+            elif queried and not self._overdue(now):
                 # Some motors answer with their target long before they arrive.
-                self.answered_at = now
+                if self.answered_at is None:
+                    self.answered_at = now
             else:
+                if not self._overdue(now):
+                    # This is the end, whatever was answered on the way.
+                    self.answered_at = None
                 self.stop(now)
                 self.ended_at = now
-        elif self.cut_off:
-            # The end of a run that is counted already.
-            self.cut_off = False
-            self.ended_at = now
+        elif self.cut_off_at is not None:
+            if position is not None:
+                # The end of a run that is counted already.
+                self.cut_off_at = None
+                self.ended_at = now
         elif moved and (
             self.ended_at is None or now - self.ended_at > AFTERMATH_SECONDS
         ):
@@ -203,7 +239,7 @@ class UsageCounter:
                 "The usage of the devices could not be read: %s", type(err).__name__
             )
             return
-        self._devices = _from_storage(saved)
+        self._devices = _from_storage(saved, self._clock())
         self._store = store
 
     def of(self, device_id: str) -> dict[int, Usage]:
@@ -233,11 +269,13 @@ class UsageCounter:
         *,
         telegram: bool = True,
         listed: bool = False,
+        travel_time: Callable[[int], float | None] | None = None,
     ) -> None:
         """Take the state a device reported.
 
         Without ``telegram`` the gateway passed it on. ``listed`` is the state at
         the start of a connection: when a blind that moves started is not known.
+        ``travel_time`` returns the seconds of a full run by channel, if known.
         """
         now = self._clock()
         for channel, values in by_channel(functions).items():
@@ -252,10 +290,18 @@ class UsageCounter:
             usage.cover = cover
             if on is not None:
                 usage.switch(on, now)
-            elif not isinstance(values.get(KEY_POSITION, 0.0), float):
+            elif values.get(KEY_POSITION) == VALUE_UNKNOWN:
                 if not listed:
-                    usage.start_run(now)
+                    seconds = travel_time(channel) if travel_time else None
+                    usage.longest_run = (
+                        # The time somebody entered can be too short.
+                        max(RUN_SECONDS, 2 * seconds + RUN_MARGIN_SECONDS)
+                        if seconds
+                        else LONGEST_RUN_SECONDS
+                    )
+                    usage.start_run(now, telegram=telegram)
             else:
+                # Any other text, such as "noChange", says nothing.
                 usage.settle(
                     _number(values.get(KEY_POSITION)),
                     _number(values.get(KEY_ANGLE)),
@@ -330,8 +376,7 @@ class UsageCounter:
                     "on": usage.on,
                     "position": usage.position,
                     "angle": usage.angle,
-                    "cut_off": usage.cut_off
-                    or (usage.cover and usage.running_since is not None),
+                    "cut_off": usage.cut_off_at is not None or usage.unfinished(now),
                 }
                 for channel, usage in outputs.items()
             }
@@ -339,17 +384,17 @@ class UsageCounter:
         }
 
 
-def _from_storage(saved: object) -> dict[str, dict[int, Usage]]:
+def _from_storage(saved: object, now: float) -> dict[str, dict[int, Usage]]:
     """Read the file; whatever is not usable in it is left out."""
     devices: dict[str, dict[int, Usage]] = {}
     for device_id, outputs in _items(saved):
         for channel, stored in _items(outputs):
-            if (usage := _usage(stored)) is not None and channel.isdecimal():
+            if (usage := _usage(stored, now)) is not None and channel.isdecimal():
                 devices.setdefault(device_id, {})[int(channel)] = usage
     return devices
 
 
-def _usage(stored: object) -> Usage | None:
+def _usage(stored: object, now: float) -> Usage | None:
     values = dict(_items(stored))
     switched, seconds = values.get("switched"), _number(values.get("seconds"))
     try:
@@ -367,7 +412,7 @@ def _usage(stored: object) -> Usage | None:
         on=on if isinstance(on, bool) else None,
         position=_number(values.get("position")),
         angle=_number(values.get("angle")),
-        cut_off=values.get("cut_off") is True,
+        cut_off_at=now if values.get("cut_off") is True else None,
     )
 
 

@@ -1,12 +1,14 @@
-# Service package
+# Support package
 
 A report about your gateway and its devices for the people who can help: the support
 of the manufacturer, an electrician, or the developers of the gateway. Choose **Make
-service package** on **Start** of the **Opus GreenNet Bridge** page. Only
+support package** on **Start** of the **Opus GreenNet Bridge** page. Only
 administrators can open it.
 
 1. Write what it is about, for example since when a blind stops halfway.
-2. Choose up to 5 affected devices, if there are any. Add a contact if you like.
+2. Choose up to 5 affected devices, if there are any. The other questions are optional,
+   but support usually asks them first: since when, whether the wall switch still works,
+   what you have tried, and how to reach you.
 3. Look through the report.
 4. **Print or save as PDF**. For the developers of the gateway, attach the file from
    **Data for developers (JSON)** as well.
@@ -18,16 +20,27 @@ Assistant still knows.
 
 ## What is in it
 
-**Part 1, for support and electricians:** your description, connection and firmware of
-the gateway, the affected devices, what stands out in the
-[system check](system-check.md), the installed products with
-[article number](backup-page.md#article-numbers) and software, and the devices that
-work as repeaters.
+**Part 1, for support and electricians:**
+
+- your description, connection, firmware and running time of the gateway
+- the affected devices with firmware, signal strength and links
+- what stands out in the [system check](system-check.md)
+- failed radio operations by device, next to its signal strength
+- devices that cannot be read or set by radio, for example because of a wrong security
+  code (the code itself is not in the report)
+- the installed products with [article number](backup-page.md#article-numbers) and
+  firmware, and where the same product has different firmware
+- signal strength and firmware of every actuator, the weakest first
+- the travel times stored in the blinds; a wrong one is a usual reason for a blind that
+  stops in the wrong place
+- which wall switch or sensor controls which device, as in the [link plan](link-plan.md)
+- the devices that work as repeaters
 
 **Part 2, for developers:** versions, services and running time of the gateway, lost
 connections, the failed radio requests of Home Assistant with status codes, and all
 devices with ID, product ID, profile, versions and
-[reception](system-check.md#reception-over-the-last-days). For each affected device
+[reception](system-check.md#reception-over-the-last-days), and all links with profile and
+channel. For each affected device
 there are also its settings, links, reception per day and the newest telegrams the
 gateway remembers.
 

@@ -1,4 +1,4 @@
-"""Service package: what is in it, and above all what is not."""
+"""Support package: what is in it, and above all what is not."""
 
 from __future__ import annotations
 
@@ -12,18 +12,20 @@ from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from custom_components.opus_greennet.service_report import (
+from custom_components.opus_greennet.support_package import (
     COMMAND,
     DATA_SETUP,
     PANEL_FILE,
-    async_setup_service_report,
+    async_setup_support_package,
     collect,
+    layout,
 )
-from custom_components.opus_greennet.service_report.report import (
+from custom_components.opus_greennet.support_package.report import (
+    BY_HAND,
     LONGEST_PROBLEM,
     MOST_AFFECTED,
 )
-from custom_components.opus_greennet.service_report.texts import ENGLISH, GERMAN
+from custom_components.opus_greennet.support_package.texts import ENGLISH, GERMAN
 from custom_components.opus_greennet.system_check import PANEL_FILE as CHECK_FILE
 from custom_components.opus_greennet.system_check import checks
 from tests.fake_gateway import EURID, FakeGateway, device_object
@@ -192,7 +194,8 @@ async def test_the_report_in_german(
         "command",
         outcome="rejected",
         http_status=502,
-        gateway_status=4000,
+        gateway_status=502,
+        gateway_code=4000,
         message=f"no answer from {installation.host} ({EURID})",
         duration_ms=812.0,
         values={"code": "87654321"},
@@ -213,9 +216,9 @@ async def test_the_report_in_german(
     )
 
     assert report["language"] == "de"
-    assert report["title"] == "Servicepaket OPUS GreenNet"
+    assert report["title"] == "Supportpaket OPUS GreenNet"
     assert re.fullmatch(
-        r"\d{4}-\d\d-\d\d_Opus-GreenNet-0011_Servicepaket", report["name"]
+        r"\d{4}-\d\d-\d\d_Opus-GreenNet-0011_Supportpaket", report["name"]
     )
     overview, technical = report["parts"]
     assert _section(report, "Worum es geht") == [
@@ -235,14 +238,18 @@ async def test_the_report_in_german(
     ]
     assert stands_out[0][2].startswith("563.030 (")
     affected = _section(report, "Betroffene Geräte")[0]["rows"]
-    assert [row[0] for row in affected] == ["Licht Küche"]
-    assert affected[0][3] == "direkt -84 dBm, über Repeater -66 dBm"
+    assert affected[0][:1] + affected[0][2:4] == [
+        "Licht Küche",
+        "1.2.3",
+        "direkt -84 dBm, über Repeater -66 dBm (über Repeater gut)",
+    ]
 
     failures = _section(report, "Fehlgeschlagene Funk-Vorgänge")
     assert failures[0]["text"].startswith("2 der letzten 2 ")
     assert [row[3] for row in failures[1]["rows"]] == [
         "timeout",
-        "rejected, HTTP 502, Code 4000, no answer from <host> (<gateway-id>)",
+        "rejected, HTTP 502, Status 502, Code 4000, "
+        "no answer from <host> (<gateway-id>)",
     ]
     settings = _section(report, "Licht Küche: Daten")
     assert ["LED-Farbe", "Rot"] in settings[0]["rows"]
@@ -285,7 +292,7 @@ async def test_a_short_report_in_english(
     installation.devices = installation.devices[1:]
     entry = await setup_bridge(hass, installation)
     report = await _report(page, entry.entry_id)
-    assert report["title"] == "Service package OPUS GreenNet"
+    assert report["title"] == "Support package OPUS GreenNet"
     assert _section(report, "What it is about") == [
         {"type": "text", "text": "No description was given."}
     ]
@@ -391,6 +398,122 @@ async def test_what_is_at_the_other_end_of_a_link(
     assert not re.search("FF9A0001|05CCDD88|05FFEE77|0511BEEF", json.dumps(report))
 
 
+async def test_what_support_asks_first(
+    hass: HomeAssistant,
+    installation: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    """Firmware, reception, links, failures and travel times are in front."""
+    light, blind = installation.devices
+    light["remanState"] = "WrongSecureCode"
+    blind["remanState"] = "NotSeen"
+    light["linkTables"]["inbound"].append(
+        {
+            "deviceId": "FF000001",
+            "eep": "F6-02-01",
+            "parameters": [{"key": "centralOn", "value": "true"}],
+        }
+    )
+    blind["configuration"] = {
+        "parameters": [
+            {"key": "verticalMovementTime", "value": 42, "unit": "s"},
+            {"key": "rotationTime", "value": 1.5, "unit": "s"},
+        ]
+    }
+    installation.devices.append(
+        device_object(
+            "0511A003",
+            "D2-01-01",
+            friendly_id="Licht Flur",
+            productId=light["productId"],
+            softwareRevision="1.10.0",
+        )
+    )
+    installation.devices.append(
+        # A wall switch only sends: it has no remote management.
+        device_object(
+            "0511A004",
+            "F6-02-01",
+            friendly_id="Taster",
+            dbm=-70,
+            remanState="UnsupportedEEP",
+        )
+    )
+    entry = await setup_bridge(hass, installation)
+    coordinator = entry.runtime_data.coordinator
+    coordinator._journal(SWITCH, "command", outcome="ok")
+    for code in (4001, 4001):
+        coordinator._journal(
+            SWITCH, "command", outcome="rejected", gateway_status=504, gateway_code=code
+        )
+    coordinator._journal(SWITCH, "command", outcome="timeout")
+    coordinator._journal("0511A0FF", "command", outcome="timeout")
+    report = await _report(
+        page,
+        entry.entry_id,
+        device_ids=[SWITCH],
+        since="Monday",
+        by_hand="sometimes",
+        tried="Restarted",
+    )
+    assert _section(report, "What it is about")[1]["rows"] == [
+        ["Since when", "Monday"],
+        ["Works with the wall switch or directly at the device", "sometimes"],
+        ["Already tried", "Restarted"],
+    ]
+    glance = dict(_section(report, "At a glance")[0]["rows"])
+    assert glance["Devices"] == "4"
+    assert glance["Actuators among them"] == "3"
+    assert glance["Actuators with weak reception"] == "1"
+    assert glance["Failed radio operations of Home Assistant"] == "4 of 5"
+
+    trouble = _section(report, "Failed radio operations by device")[0]["rows"]
+    assert trouble == [
+        [
+            "Licht Küche",
+            "3 of 4",
+            "2 x 4001 (no answer from the device), "
+            "1 x timeout (the gateway did not answer in time)",
+            "last value -84 dBm (weak)",
+        ],
+        ["0511A0FF", "1 of 1", "1 x timeout (the gateway did not answer in time)", ""],
+    ]
+    locked = _section(report, "Devices that cannot be read or set by radio")
+    assert [row[2] for row in locked[1]["rows"]] == ["wrong security code"]
+    products = _section(report, "Installed products and firmware")
+    assert products[1]["text"].endswith(": 1.2.3, 1.10.0")
+    signal = _section(report, "Signal strength and firmware of the actuators")
+    assert [row[0] for row in signal[1]["rows"]] == [
+        "Licht Küche",
+        "Jalousie",
+        "Licht Flur",
+    ]
+    assert signal[1]["rows"][1][3] == "last value -60 dBm (good)"
+    assert _section(report, "Travel times of the blinds")[1]["rows"] == [
+        ["Jalousie", "42 s", "unknown", "1.5 s"]
+    ]
+    links = _section(report, "Linked devices")
+    assert links[0]["rows"] == [
+        [
+            "Licht Küche",
+            "unknown device · …EE77 (rocker A, output 1, code); Jalousie; "
+            "unknown device · …0001 (central on)",
+        ]
+    ]
+    assert "Licht Flur" in links[1]["text"]
+    table = _section(report, "All links")[0]["rows"]
+    assert table[1] == [
+        f"Jalousie · {BLIND}",
+        f"Licht Küche · {SWITCH}",
+        "D2-05-02",
+        "",
+        "receiver",
+    ]
+    text = json.dumps(report)
+    assert OLD_GATEWAY not in text
+    assert "87654321" not in text
+
+
 async def test_no_address_in_the_name_of_the_file(
     hass: HomeAssistant,
     installation: FakeGateway,
@@ -490,7 +613,7 @@ async def test_only_for_administrators(
 
 
 async def test_no_tab_without_the_frontend(hass: HomeAssistant) -> None:
-    await async_setup_service_report(hass)
+    await async_setup_support_package(hass)
     assert DATA_SETUP not in hass.data
 
 
@@ -501,6 +624,38 @@ def test_every_text_has_both_languages() -> None:
             re.findall(r"\{\w+\}", GERMAN[key])
         ), key
         assert not re.search("[äöüßÄÖÜ„]", english)
+
+
+@pytest.mark.parametrize(
+    ("name", "room", "text"),
+    [
+        ("Light", "", "Light"),
+        ("Light bath", "Bath", "Light bath"),
+        ("Badminton lamp", "Bad", "Badminton lamp · Bad"),
+    ],
+)
+def test_the_room_is_named_once(name: str, room: str, text: str) -> None:
+    assert layout._place({"name": name, "room": room}) == text
+
+
+@pytest.mark.parametrize(
+    ("direct", "repeater", "last", "rating"),
+    [
+        (-70, None, -90, "good"),
+        (-78, None, None, "close"),
+        (-84, -66, -84, "relayed"),
+        (-84, -83, -60, "weak"),
+        # What is printed counts: here the value through the repeater.
+        (None, -60, -88, "good"),
+        (None, None, -88, "weak"),
+        (None, None, None, None),
+    ],
+)
+def test_the_rating_fits_the_printed_value(
+    direct: int | None, repeater: int | None, last: int | None, rating: str | None
+) -> None:
+    row = {"direct_dbm": direct, "repeater_dbm": repeater, "dbm": last}
+    assert layout._rating(row) == rating
 
 
 def test_every_finding_has_a_text() -> None:
@@ -532,10 +687,15 @@ def test_the_page() -> None:
         for name in ("en", "de")
     )
     assert english == german
-    assert set(re.findall(r"texts\.(\w+)", script)) == set(english)
+    # Each question has a hint; both are looked up by the name of the field.
+    fields = re.findall(r'write\("(\w+)"', script)
+    asked = {key for name in fields for key in (name, f"{name}_hint")}
+    assert set(re.findall(r"texts\.(\w+)", script)) | asked == set(english)
+    for answer in BY_HAND:
+        assert script.count(f" {answer}: ") == 2
 
 
 def test_it_is_reached_from_the_start_page() -> None:
     folder = PANEL_FILE.parents[2] / "start_page" / "frontend"
     script = (folder / "opus-start-panel.js").read_text(encoding="utf-8")
-    assert 'this._url("service")' in script
+    assert 'this._url("support")' in script

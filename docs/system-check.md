@@ -6,7 +6,7 @@ of the system check. Filters show only one result or one kind of device. Opening
 a device shows what stands out, what you can do with it (find it, copy its
 settings, replace it, see who controls it, calibrate a blind), its note, its data,
 its [reception over the last days](#reception-over-the-last-days) and its radio log. **Reception** at the top shows how well the gateway hears
-every device, see [Link plan](link-plan.md#reception). **Set up a new device**
+every device, see [Link plan](link-plan.md#reception), and **Floor plan** next to it shows the same on a [plan of your home](floor-plan.md). **Set up a new device**
 starts the [guide for a new actuator](backup-page.md#setting-up-a-new-actuator).
 
 The system check gives every device one of these results:
@@ -62,7 +62,8 @@ odometer of a car, for each output:
 - Time without a connection to the gateway is not counted, for example while Home
   Assistant restarts. If an output that was off is found on afterwards, or a blind elsewhere,
   that counts once; more than one change in between cannot be seen.
-- If the report at the start of a blind's run is missed, the run counts without a time.
+- If the report at the start or at the end of a blind's run is missed, the run counts
+  without a time, or with the time until the blind answered a status query.
 - The counts are kept in `.storage/opus_greennet.usage.<entry>`, written at most every
   15 minutes and when Home Assistant stops. A crash or power failure can lose up to
   about 45 minutes.
@@ -96,7 +97,8 @@ where the devices are. It names up to two devices in the same room that the gate
 hears well and whose repeater is known to be switched off. Without one it only
 describes where to look. Nothing is switched on by itself: use *Repeater mode* of the
 device in Home Assistant, which needs
-[write access](../README.md#write-access-to-device-settings).
+[write access](../README.md#write-access-to-device-settings), or let
+[Test a repeater](repeater-trial.md) find out whether it helps.
 
 - Counting sends nothing over the radio and asks the gateway for nothing. It starts
   with the version that brought this feature, so the first hints take three days.

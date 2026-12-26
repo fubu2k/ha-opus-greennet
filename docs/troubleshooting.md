@@ -12,7 +12,7 @@
 
 If a single device is affected, open the [system check](system-check.md) first:
 it names weak reception, silent actuators and missing links. If the support of the
-manufacturer or an electrician is to help, make a [service package](service-package.md)
+manufacturer or an electrician is to help, make a [support package](support-package.md)
 for them.
 
 Three independent links are involved. Find out which one fails before changing
@@ -176,7 +176,7 @@ Useful fields:
     values show their type.
   - `outcome`: `ok` (the gateway accepted the request), `deferred` (the gateway
     stored it for a sleeping device), `rejected` (with `gateway_status`, the
-    optional `http_status` and the gateway's text in `message`), `timeout`,
+    `gateway_code` that says why, the optional `http_status` and the gateway's text in `message`), `timeout`,
     `connection_error`, `auth_rejected`, `cancelled` (the caller gave up while
     the request was in flight, so it may still have been sent) or `error`.
   - A `feedback` entry is written when a device reported a field that one of

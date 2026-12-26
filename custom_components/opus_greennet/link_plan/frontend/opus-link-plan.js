@@ -23,6 +23,7 @@ const UNKNOWN_ROOM = "unknown";
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "What works without Home Assistant?": "Was geht ohne Home Assistant?",
   "Menu": "Menü",
   "Refresh": "Aktualisieren",
   "Loading …": "Wird geladen …",
@@ -274,6 +275,7 @@ const STYLE = `
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px;
     font-size: 14px; border: 1px solid var(--divider-color); background: transparent; --mdc-icon-size: 18px; }
+  a.chip { color: inherit; text-decoration: none; }
   .chip[aria-pressed=true] { border-color: var(--strong); font-weight: 600;
     background: color-mix(in srgb, var(--strong) 16%, transparent); }
   .notes { display: grid; gap: 10px; font-size: 14px; line-height: 1.45; }
@@ -853,7 +855,21 @@ class OpusLinkPlan extends HTMLElement {
         problems > 0 && chip(t("Needs a look ({number})", { number: problems }),
           t("Show only what needs a look"), "_problems", "mdi:alert-outline"),
         unlinked > 0 && chip(t("Without links ({number})", { number: unlinked }),
-          t("Show devices without links"), "_unlinked", "mdi:link-off")));
+          t("Show devices without links"), "_unlinked", "mdi:link-off"),
+        this._withoutLink()));
+  }
+
+  /** Leads to the page that tells what still works; the frame hands over `pages`. */
+  _withoutLink() {
+    const { url, tabs = [] } = this.pages || {};
+    if (!tabs.some((tab) => tab.path === "without-ha")) return null;
+    const href = `${url}/without-ha`;
+    return el("a", { className: "chip", href, onclick: (event) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      window.history.pushState(null, "", href);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    } }, icon("mdi:home-off-outline"), t("What works without Home Assistant?"));
   }
 
   /** Filters and notes about links have no meaning for the reception. */

@@ -97,6 +97,7 @@ GERMAN: dict[str, str] = {
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
     "The travel time of these blinds may still be too long from measuring, and the backup keeps it that way: {names}. Put the earlier values back under Calibrate blinds, then make a new backup.": "Die Fahrzeit dieser Jalousien ist vom Einmessen vielleicht noch zu lang, und so steht sie auch in der Sicherung: {names}. Setze die früheren Werte unter „Jalousie einmessen“ zurück und mach dann eine neue Sicherung.",
     "The travel time of this blind may still be too long from measuring. Put the earlier values back under Calibrate blinds first.": "Die Fahrzeit dieser Jalousie ist vom Einmessen vielleicht noch zu lang. Setze zuerst die früheren Werte unter „Jalousie einmessen“ zurück.",
+    "A repeater is being tested. This backup can hold the mode the test has set and not the one from before.": "Gerade wird ein Repeater getestet. In dieser Sicherung kann die Einstellung des Tests stehen und nicht die von vorher.",
     "A blind is being measured. Finish or cancel that first.": "Gerade wird eine Jalousie eingemessen. Beende das zuerst oder brich es ab.",
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
     "The gateway does not answer.": "Das Gateway antwortet nicht.",
@@ -440,6 +441,19 @@ GERMAN: dict[str, str] = {
         "zurück."
     ),
     "Switched by": "Geschaltet von",
+    "Not certain, or not at all": "Nicht sicher oder gar nicht",
+    "button on the device": "Taste am Gerät",
+    "button on “{name}”": "Taste an „{name}“",
+    "wall switch “{name}”": "Wandtaster „{name}“",
+    "no press seen yet": "noch kein Druck gesehen",
+    "How to switch without Home Assistant and gateway": (
+        "So schaltest du ohne Home Assistant und Gateway"
+    ),
+    "As set up on the day of printing. Whether a button really works shows when you press it.": (
+        "Stand vom Tag des Drucks. Ob eine Taste wirklich geht, zeigt erst ein Druck darauf."
+    ),
+    "Switch it here": "Hier schalten",
+    "was locked on the day of printing": "war am Tag des Drucks blockiert",
     "Last message": "Letzte Meldung",
     "Signal (dBm)": "Funkstärke (dBm)",
     "Device-list": "Geräteliste",
