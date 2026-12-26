@@ -1050,7 +1050,8 @@ async def test_the_tab_is_only_there_with_a_blind(
         # It has an address, but no entry in the row of tabs: the start page
         # and each blind in the devices lead to it.
         assert all(
-            tab["nav"] is (tab["path"] != "blind-times") for tab in config["tabs"]
+            tab["nav"] is (tab["path"] not in ("floor-plan", "blind-times"))
+            for tab in config["tabs"]
         )
         return [tab["path"] for tab in config["tabs"]]
 

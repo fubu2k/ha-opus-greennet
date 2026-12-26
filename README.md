@@ -89,6 +89,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
   is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
+- **Floor plan.** Upload a picture of each floor. The page suggests the rooms, puts the
+  devices into them and shows in colour how well each one is received; see [Floor plan](docs/floor-plan.md).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
@@ -427,6 +429,7 @@ Looking for an automation you can import? Browse the
 | [Backup page](docs/backup-page.md) | Saving and restoring gateway and Home Assistant data, what stays manual |
 | [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
 | [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
+| [Floor plan](docs/floor-plan.md) | Uploading plans, rooms and devices, reception in colour |
 | [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |

@@ -47,6 +47,8 @@ custom_components/opus_greennet/
 ├── link_plan/            # Link plan tab (see docs/link-plan.md)
 │                         # plan.py builds the plan, finder.py reports which wall switch is pressed,
 │                         # names.py keeps the names of unknown wall switches
+├── floor_plan/           # Floor plan, reached from the devices (see docs/floor-plan.md)
+│                         # store.py keeps floors and pictures; the page's JS file finds the rooms in a picture
 ├── light.py, switch.py, cover.py, climate.py, lock.py
 ├── sensor.py, binary_sensor.py, binary_sensor_descriptions.py
 ├── event.py              # Rocker switches and actuator buttons
