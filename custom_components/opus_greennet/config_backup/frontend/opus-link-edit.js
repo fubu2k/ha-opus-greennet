@@ -122,8 +122,8 @@ export const GERMAN = {
   "Is linked this way already.": "Ist schon so verknüpft.",
   "Nothing is written yet. Look at the links below, then press “Write”.":
     "Noch ist nichts geschrieben. Sieh dir die Verknüpfungen unten an und drücke dann „Schreiben“.",
-  "What is open could not be reached by radio. Check it again later.":
-    "Was offen ist, war per Funk nicht erreichbar. Prüfe es später noch einmal.",
+  "Some of it could not be read by radio. Check it again later.":
+    "Ein Teil ließ sich per Funk nicht lesen. Prüfe es später noch einmal.",
   "Change selection": "Auswahl ändern",
   "Link more": "Weitere verknüpfen",
   "Write": "Schreiben",
@@ -724,7 +724,7 @@ export class LinkEditView {
     const page = this._page;
     const check = job.kind === "link_check";
     const parts = page._jobState(job) || [!check && page._writtenHead(job),
-      ...page._gatewayResult(job, false, t("Is linked this way already."), t("What is open could not be reached by radio. Check it again later.")),
+      ...page._gatewayResult(job, false, t("Is linked this way already."), t("Some of it could not be read by radio. Check it again later.")),
       page._undoHint(job), page._log(job)];
     if (job.state !== "running") {
       const changes = check && job.state === "done" && job.result.devices.some((device) => device.changes.length);
