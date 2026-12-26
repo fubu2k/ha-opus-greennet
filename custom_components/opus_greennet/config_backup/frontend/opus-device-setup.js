@@ -14,7 +14,7 @@ export const GERMAN = {
   "Reception": "Empfang",
   "Backup": "Sicherung",
   "Overview": "Übersicht",
-  "Switch or socket": "Schalter oder Steckdose",
+  "Switching actuator for a lamp or socket": "Schaltaktor für Lampe oder Steckdose",
   "Dimmer": "Dimmer",
   "Blind": "Jalousie",
   "Heating": "Heizung",
@@ -145,7 +145,7 @@ export const GERMAN = {
 const POLL_MS = 3000;
 const STEPS = ["name", "settings", "reception", "backup"];
 const TITLES = { name: "Name and room", settings: "Settings", reception: "Reception", backup: "Backup" };
-const KINDS = { switch: "Switch or socket", light: "Dimmer", cover: "Blind", climate: "Heating" };
+const KINDS = { switch: "Switching actuator for a lamp or socket", light: "Dimmer", cover: "Blind", climate: "Heating" };
 const NEW_ROOM = "new";
 const NAME = /^[A-Za-z0-9_-]{1,60}$/;
 
@@ -319,7 +319,7 @@ export class DeviceSetupView {
 
   _kind(device) {
     const { t } = this._kit;
-    return t(KINDS[device.kind] || (device.actuator ? "Switch or socket" : "Sensor or button"));
+    return t(KINDS[device.kind] || (device.actuator ? "Switching actuator for a lamp or socket" : "Sensor or button"));
   }
 
   /** The ID, unless it is the name already. */
@@ -377,7 +377,7 @@ export class DeviceSetupView {
 
   _row(device, text, ...actions) {
     const { el, badge } = this._kit;
-    const icon = { switch: "mdi:power-socket-de", light: "mdi:lightbulb", cover: "mdi:window-shutter", climate: "mdi:radiator" }[device.kind] || "mdi:chip";
+    const icon = { switch: "mdi:power", light: "mdi:lightbulb", cover: "mdi:window-shutter", climate: "mdi:radiator" }[device.kind] || "mdi:chip";
     const row = el("div", { className: "item", style: "padding: 8px; gap: 12px; flex-wrap: wrap" }, badge(icon, "", true),
       el("div", { className: "tight", style: "flex: 1 1 200px" }, el("span", {}, device.name), ...text.filter(Boolean).map((line) =>
         el("span", { className: "muted" }, line))), ...actions.filter(Boolean));
