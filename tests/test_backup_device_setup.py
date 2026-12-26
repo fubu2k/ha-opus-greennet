@@ -1003,3 +1003,57 @@ async def test_the_commands_are_for_administrators(
         assert (await ask("info"))["setups"] == 0
         both = await call("setup_check", **device, read_id="x", template_id="y")
         assert both["error"]["code"] == "invalid_format"
+
+
+async def test_any_actuator_can_be_changed_by_hand(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    manager: BackupManager,  # noqa: F811
+    login: Login,  # noqa: F811
+    setup: Setup,  # noqa: F811
+) -> None:
+    """The plan offers it for devices that were never set up here."""
+    entry: ConfigEntry = setup[1]
+    device = {"entry_id": entry.entry_id, "device": FIRST}
+    guest = await hass.auth.async_create_user("Guest", group_ids=["system-users"])
+    async with (await login(guest)).connect() as call:
+        for name, extra in (("settings", {}), ("check", {"parameters": {}})):
+            answer = await call(f"device_{name}", **device, **extra)
+            assert answer["error"]["code"] == "unauthorized", name
+
+    async with (await login(admin)).connect() as call:
+        early = await call("device_check", **device, parameters={"timer": 90})
+        assert not early["success"]
+        read = await call("device_settings", **device)
+        timer = next(item for item in read["result"] if item["key"] == "timer")
+        assert timer["range"]
+        assert (await call("info"))["result"]["setups"] == 0
+
+        unknown = await call("device_check", **device, parameters={"secret": 1})
+        assert not unknown["success"]
+        gateway.requests.clear()
+        check = await call(
+            "device_check", **device, parameters={"timer": timer["raw"] + 60}
+        )
+        result = await _result(manager)
+        assert len(result["devices"][0]["changes"]) == 1
+        assert not _writes(gateway)
+        written = await call("gateway_restore", check_id=check["result"])
+        assert written["success"], written
+        done = await _result(manager)
+        assert not done["devices"][0]["errors"]
+        assert done["undo_id"]
+        assert _writes(gateway)
+
+
+async def test_a_blind_being_measured_is_left_alone(
+    wizard: Wizard,
+    setup: Setup,  # noqa: F811
+) -> None:
+    helper, entry_id = wizard
+    with (
+        patch.object(setup[0], "_raised_blinds", return_value={BLIND: "Blind"}),
+        pytest.raises(JobError),
+    ):
+        await helper.async_device_settings(entry_id, BLIND)

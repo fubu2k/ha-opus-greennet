@@ -303,6 +303,14 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     async def setup_settings(_: Any, msg: dict[str, Any]) -> Any:
         return await setup.async_settings(msg["entry_id"], msg["device"])
 
+    async def device_settings(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_device_settings(msg["entry_id"], msg["device"])
+
+    async def device_check(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_device_check(
+            msg["entry_id"], msg["device"], msg["parameters"]
+        )
+
     async def setup_read(_: Any, msg: dict[str, Any]) -> Any:
         return await setup.async_read(msg["entry_id"], msg["device"], msg["source"])
 
@@ -564,6 +572,13 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         setup_take,
     )
     command("setup_settings", device, setup_settings)
+    # The same for a device that was set up long ago, from its card on the plan.
+    # What the check has shown is written with "gateway_restore".
+    values = {str: vol.Any(bool, int, float, str)}
+    command("device_settings", device, device_settings)
+    command(
+        "device_check", {**device, vol.Required("parameters"): values}, device_check
+    )
     command("setup_read", {**device, vol.Required("source"): str}, setup_read)
     command(
         "setup_check",
@@ -573,9 +588,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             # them for what was sent before and has not arrived.
             vol.Exclusive("template_id", "source"): str,
             vol.Exclusive("read_id", "source"): str,
-            vol.Exclusive("parameters", "source"): {
-                str: vol.Any(bool, int, float, str)
-            },
+            vol.Exclusive("parameters", "source"): values,
             vol.Optional("settings"): [str],
         },
         setup_check,

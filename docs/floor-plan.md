@@ -45,11 +45,11 @@ picture can simply be drawn as a room next to the house.
 - **No floor is required.** Take one of the suggested names, such as ground floor, attic or
   basement, or type your own. Several pictures chosen at once are named after their files where
   these tell the floor, for example `EG`, `Dachgeschoss` or `Keller`; the others are numbered.
-- **Order:** under **Edit**, **Move forward** and **Move back** change the place of a floor.
+- **Order:** under **Edit > Plan**, **Move forward** and **Move back** change the place of a floor.
 - **Apartments:** **Add an apartment** starts the plans of a granny flat or of a rented
   apartment. Each apartment has its own floors, and two apartments may have a floor of the same
   name. The row of apartments only shows once there is a second one; a home without one sees
-  nothing of this. The house and each apartment can be renamed under **Edit**.
+  nothing of this. The house and each apartment can be renamed under **Edit > Plan**.
 
 ## The shape of a room
 
@@ -75,6 +75,10 @@ become one room when they get the same name.
 ### If a room is not right
 
 - **Two rooms became one**, for example an open kitchen: **Split the room** cuts it in two, an L where it bends.
+- **One room became two**, for example a hall in the shape of an L: tap one part, then **Join** and
+  the other part. What can be joined lights up green. With a mouse you can also hold **Ctrl**
+  (**Cmd** on a Mac), click all parts and then **Join**. They must touch along a
+  straight wall; a thin gap is closed. Two parts with the same name are joined at once.
 - **A small room belongs to a larger one**, for example a toilet to the hall: **Split the
   room**, or tap the part and choose **Make it a room of its own** if it is one.
 - **A small room is missing** inside a large one: tap into it. It may lie on top of the large one.
@@ -83,6 +87,35 @@ become one room when they get the same name.
 The page recognises walls that are drawn dark or filled. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
 photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
+
+## Link across two plans
+
+A wall switch in the house can control a lamp in the garden house. Choose the switch, tap **Link**, then
+choose the other plan above the drawing and tap the lamp. A button at the edge of the plan shows where
+the line comes from, or which plan it leads to, and takes you there.
+
+## The whole house at once
+
+With two or more plans, **Whole house** in front of the floors shows all of them from the side, one
+above the other. The garden, the garage and a garden house stand next to it. A home with apartments
+shows the chosen apartment.
+
+Link across the floors here, for example a motion detector downstairs with a light upstairs: tap the
+detector, then **Link**, then the light, or drag a line from one to the other. A room with many
+devices is a ring with their number. Tap it to choose a device from a list. The name of a floor
+leads to its own plan.
+
+## Change the settings of a device
+
+Tap an actuator on the plan and choose **Settings**. The page reads them from the device by radio, for
+example the timer, the operating mode or the colour of the LED. Change what you like, then:
+
+1. **Check** compares it with the device and shows what would change. Nothing is written yet.
+2. **Write** saves the present settings first, writes the new ones and reads them back.
+3. **Undo** leads to that backup.
+
+Writing needs the write access to device settings and a password for the backups. Devices that keep
+settings for each channel, and sensors, cannot be changed here.
 
 ## After an update
 
@@ -149,7 +182,7 @@ gets a neutral one.
 
 ## As a file, in the backup and on paper
 
-- **Save as a file** under **Edit** downloads all plans of the gateway with rooms, places and
+- **Save as a file** under **Edit > Plan** downloads all plans of the gateway with rooms, places and
   pictures. **Load from a file** brings them back, also in another Home Assistant. A plan with
   the same name in the same apartment is replaced or added as one more, as you choose. Devices
   that the gateway there does not know get no place. A picture from a file is drawn again like one

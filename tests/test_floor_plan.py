@@ -787,6 +787,8 @@ async def test_the_repeater_is_switched_from_the_plan(
     gateway = (await ask("get"))["gateways"][0]
     assert gateway["repeater_modes"][DEVICE] == "off"
     assert gateway["writes"] is True
+    assert DEVICE in gateway["settable"]
+    assert "gateway" not in gateway["settable"]
     assert (await ask("get"))["repeater_trial"] is False
 
     assert await ask("set_repeater", device_id=DEVICE, on=True) == {"mode": "level_1"}
