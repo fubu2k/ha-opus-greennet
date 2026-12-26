@@ -1,0 +1,144 @@
+"""Put the service report together.
+
+``collect.py`` gathers the content, ``layout.py`` puts it into words. IDs of
+gateways are masked in the last step, wherever they are: on older gateways the ID
+is the password.
+
+The report has two forms with the same content: sections with finished texts for
+the page and the printout, and ``data`` with codes and values for a developer.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from collections.abc import Callable, Sequence
+from contextlib import suppress
+from typing import TYPE_CHECKING, Any, Final
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_HOST
+from homeassistant.const import __version__ as ha_version
+from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
+
+from ..config_backup.emergency_sheet import file_name, gateway_secrets, masked_texts
+from ..config_backup.texts import LANGUAGE, set_language, when_text
+from ..const import DOMAIN
+from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
+from ..system_check import async_check_gateway
+from .collect import (
+    async_affected,
+    device_rows,
+    gateway_data,
+    gateway_ids,
+    request_results,
+    short,
+)
+from .layout import overview, technical
+from .texts import say
+
+if TYPE_CHECKING:
+    from .. import OpusGreenNetConfigEntry
+
+FORMAT: Final = "opus-greennet-service-report"
+FORMAT_VERSION: Final = 1
+# Each of them is read from the gateway and fills a page.
+MOST_AFFECTED: Final = 5
+LONGEST_PROBLEM: Final = 2000
+LONGEST_CONTACT: Final = 200
+
+
+async def async_service_report(
+    hass: HomeAssistant,
+    entry: OpusGreenNetConfigEntry,
+    *,
+    language: str | None,
+    device_ids: Sequence[str],
+    problem: str,
+    contact: str,
+) -> dict[str, Any]:
+    """Return the report about one gateway, whether it answers or not."""
+    set_language(language)
+    created = dt_util.utcnow().isoformat()
+    check = await async_check_gateway(hass, entry)
+    coordinator = (
+        entry.runtime_data.coordinator
+        if entry.state is ConfigEntryState.LOADED
+        else None
+    )
+    integration = await async_get_integration(hass, DOMAIN)
+    data: dict[str, Any] = {
+        "format": FORMAT,
+        "format_version": FORMAT_VERSION,
+        "created": created,
+        "problem": problem.strip()[:LONGEST_PROBLEM],
+        "contact": short(contact, LONGEST_CONTACT),
+        "home_assistant": ha_version,
+        "integration": str(integration.version),
+        "gateway": gateway_data(entry, coordinator, check),
+        "devices": device_rows(hass, entry, coordinator, check),
+        "requests": request_results(coordinator),
+    }
+    rows = {row["device_id"]: row for row in data["devices"]}
+    # Whatever else is asked for is none of the devices listed here.
+    wanted = [key for key in dict.fromkeys(device_ids) if key in rows][:MOST_AFFECTED]
+    data["affected"] = [
+        await async_affected(hass, entry, coordinator, rows[key])
+        for key in wanted
+        if coordinator is not None
+    ]
+    secrets = _secrets(hass, coordinator)
+    mask = _mask(entry, coordinator, secrets)
+    # Before the name is made: it has no dots in which an address could be found.
+    title = _mask(entry, coordinator, [])(entry.title)
+    report = {
+        "language": LANGUAGE.get(),
+        "name": file_name(created, title, say("file"), secrets),
+        "title": say("title"),
+        "page_line": say("page_line", date=when_text(created)),
+        "parts": [
+            {"title": say("part_overview"), "sections": overview(data)},
+            {"title": say("part_technical"), "sections": technical(data)},
+        ],
+        "footer": say("footer"),
+        "data": data,
+    }
+    masked: dict[str, Any] = masked_texts(report, mask)
+    return masked
+
+
+def _secrets(
+    hass: HomeAssistant, coordinator: OpusGreenNetCoordinator | None
+) -> list[str]:
+    """Return the IDs of all gateways, and the serial number of this one."""
+    found = gateway_ids(hass)
+    if coordinator is not None:
+        found.update(
+            gateway_secrets({"system_info": {"systemInfo": coordinator.gateway_info}})
+        )
+    return sorted(found)
+
+
+def _mask(
+    entry: OpusGreenNetConfigEntry,
+    coordinator: OpusGreenNetCoordinator | None,
+    secrets: list[str],
+) -> Callable[[Any], Any]:
+    """Return what hides the IDs and the address of the gateway in a text."""
+    known = (
+        entry.data.get(CONF_HOST),
+        *(coordinator.gateway_address[1:] if coordinator else ()),
+    )
+    addresses = []
+    for address in known:
+        # A host name can be an everyday word such as "gateway".
+        with suppress(ValueError):
+            addresses.append(str(ipaddress.ip_address(address or "")))
+
+    def mask(value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        return mask_gateway_identifiers(value, *secrets, *addresses)
+
+    return mask

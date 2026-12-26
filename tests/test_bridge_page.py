@@ -60,11 +60,13 @@ async def test_one_page_with_all_tabs(
         ("links", "Who controls what", "Wer schaltet was"),
         ("without-ha", "Without Home Assistant", "Ohne Home Assistant"),
         ("backup", "Backup", "Sicherung"),
+        ("service", "Service package", "Servicepaket"),
     ]
     # Reached through links, without an entry in the row of tabs.
-    assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == ["without-ha"]
+    hidden = [tab["path"] for tab in config["tabs"] if not tab["nav"]]
+    assert hidden == ["without-ha", "service"]
     # The travel times are known, but not shown: this gateway has no blind.
-    assert [tab.path for tab in hass.data[DATA_TABS]][-1] == "blind-times"
+    assert "blind-times" in [tab.path for tab in hass.data[DATA_TABS]]
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)

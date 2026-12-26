@@ -99,6 +99,7 @@ from .link_plan.names import store as switch_name_store
 from .protocol import firmware_major_version
 from .reception_days import async_forget_saved, reception_store
 from .repairs import async_offer_gateway_removal
+from .service_report import async_setup_service_report
 from .start_page import async_setup_start_page
 from .system_check import async_setup_system_check
 from .system_check.accepted import (
@@ -218,6 +219,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_setup_without_ha,
         async_setup_backup_page,
         async_setup_blind_times,
+        async_setup_service_report,
         async_setup_bridge_page,
     ):
         try:

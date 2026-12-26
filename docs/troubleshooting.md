@@ -11,7 +11,9 @@
 ## Find the failing link
 
 If a single device is affected, open the [system check](system-check.md) first:
-it names weak reception, silent actuators and missing links.
+it names weak reception, silent actuators and missing links. If the support of the
+manufacturer or an electrician is to help, make a [service package](service-package.md)
+for them.
 
 Three independent links are involved. Find out which one fails before changing
 the configuration:
