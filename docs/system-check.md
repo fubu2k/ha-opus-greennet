@@ -62,7 +62,8 @@ odometer of a car, for each output:
 - Time without a connection to the gateway is not counted, for example while Home
   Assistant restarts. If an output that was off is found on afterwards, or a blind elsewhere,
   that counts once; more than one change in between cannot be seen.
-- If the report at the start of a blind's run is missed, the run counts without a time.
+- If the report at the start or at the end of a blind's run is missed, the run counts
+  without a time, or with the time until the blind answered a status query.
 - The counts are kept in `.storage/opus_greennet.usage.<entry>`, written at most every
   15 minutes and when Home Assistant stops. A crash or power failure can lose up to
   about 45 minutes.
