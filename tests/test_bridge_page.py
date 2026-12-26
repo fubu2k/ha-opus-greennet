@@ -59,9 +59,13 @@ async def test_one_page_with_all_tabs(
         ("links", "Who controls what", "Wer schaltet was"),
         ("backup", "Backup", "Sicherung"),
         ("service", "Service package", "Servicepaket"),
+        ("repeater-trial", "Test a repeater", "Repeater testen"),
     ]
-    # The service package is reached from the start page.
-    assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == ["service"]
+    # Those without an entry in the row of tabs are reached from other pages.
+    assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == [
+        "service",
+        "repeater-trial",
+    ]
     # The travel times are known, but not shown: this gateway has no blind.
     assert "blind-times" in [tab.path for tab in hass.data[DATA_TABS]]
 

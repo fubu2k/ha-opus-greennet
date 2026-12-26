@@ -41,6 +41,8 @@ custom_components/opus_greennet/
 ├── service_report/       # Service package tab (see docs/service-package.md)
 │                         # collect.py picks the fields one by one, layout.py puts them into words,
 │                         # report.py joins both and masks the IDs of the gateways in the last step
+├── repeater_trial/       # Test of a repeater (see docs/repeater-trial.md)
+│                         # trial.py switches and asks, evaluation.py compares the days, the texts are at the top of the page's JS file
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)

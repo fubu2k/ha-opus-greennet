@@ -99,6 +99,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   an overview in front, technical details for the developers of the gateway behind it,
   without passwords and keys. You look at it and pass it on yourself;
   see [Service package](docs/service-package.md).
+- **Testing a repeater.** *Test a repeater* switches the repeater of one device on and
+  off by days, asks up to eight actuators once an hour and says in the end whether it
+  helped. Afterwards the mode is as before; see [Testing a repeater](docs/repeater-trial.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -436,6 +439,7 @@ Looking for an automation you can import? Browse the
 | [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
 | [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
 | [Service package](docs/service-package.md) | A report for support or the electrician, what is in it and what is not |
+| [Testing a repeater](docs/repeater-trial.md) | How the days are compared, what the result means |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |

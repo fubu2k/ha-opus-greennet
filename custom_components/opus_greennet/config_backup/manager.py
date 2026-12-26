@@ -30,7 +30,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util.yaml import Input
 
-from .. import blind_times
+from .. import blind_times, repeater_trial
 from ..api import (
     REQUEST_TIMEOUT,
     OpusApiError,
@@ -1298,6 +1298,14 @@ class BackupManager:
         reader: Any = _GatewayReader(self.hass, coordinator)
 
         async def work(say: Say) -> JobResult:
+            if self._trial(entry_id) is not None:
+                say(
+                    WARN
+                    + tr(
+                        "A repeater is being tested. This backup can hold the mode the "
+                        "test has set and not the one from before."
+                    )
+                )
             places = async_places(self.hass, entry_id)
             backup = await gateway_engine.read_gateway(
                 reader, radio=radio, progress=say, places=places
@@ -1382,7 +1390,29 @@ class BackupManager:
             reader, radio=False, progress=lambda _: None, places=places
         )
         backup["eurid"] = coordinator.eag_id
+        self._as_before_trial(entry_id, backup)
         return backup, places, reader.gateway_time
+
+    def _trial(self, entry_id: str) -> tuple[str, str] | None:
+        """Return the device a repeater trial changes and the mode it had before."""
+        trial = self.hass.data.get(repeater_trial.DATA_REPEATER_TRIAL)
+        return None if trial is None else trial.original_of(entry_id)
+
+    def _as_before_trial(self, entry_id: str, backup: dict[str, Any]) -> None:
+        """Give the device of a repeater trial the mode it will get back.
+
+        Otherwise every day of the trial would look like a change: with a backup of
+        its own, and a warning.
+        """
+        if (changed := self._trial(entry_id)) is None:
+            return
+        device_id, original = changed
+        for device in gateway_engine.as_objects(backup.get("devices")):
+            if (
+                str(device.get("deviceId")).upper() == device_id.upper()
+                and "repeaterState" in device
+            ):
+                device["repeaterState"] = original
 
     def masked[T](self, value: T) -> T:
         """Hide the IDs of all gateways that are set up in what is shown or logged."""

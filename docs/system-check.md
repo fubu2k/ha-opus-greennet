@@ -96,7 +96,8 @@ where the devices are. It names up to two devices in the same room that the gate
 hears well and whose repeater is known to be switched off. Without one it only
 describes where to look. Nothing is switched on by itself: use *Repeater mode* of the
 device in Home Assistant, which needs
-[write access](../README.md#write-access-to-device-settings).
+[write access](../README.md#write-access-to-device-settings), or let
+[Test a repeater](repeater-trial.md) find out whether it helps.
 
 - Counting sends nothing over the radio and asks the gateway for nothing. It starts
   with the version that brought this feature, so the first hints take three days.

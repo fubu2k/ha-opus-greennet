@@ -147,7 +147,7 @@ def reception_of(
         and device_id not in coordinator.deleted_device_ids
     }
     places = {
-        device_id: _place(hass, entry, coordinator.eag_id, device)
+        device_id: device_place(hass, entry, coordinator.eag_id, device)
         for device_id, device in devices.items()
     }
     days = {
@@ -215,7 +215,7 @@ def reception_of(
     }
 
 
-def _place(
+def device_place(
     hass: HomeAssistant,
     entry: OpusGreenNetConfigEntry,
     eag_id: str,
