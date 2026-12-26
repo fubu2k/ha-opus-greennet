@@ -419,6 +419,29 @@ async def test_one_output_is_channel_0_where_the_links_name_a_channel(
     assert link["channel"] == 0
 
 
+async def test_the_check_names_links_in_plain_words(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Without profile, and with the address only if there is no name."""
+    changes = []
+    for sender, fields in (
+        (KNOWN_BUTTON, {"add": [Output(SOCKET, None)]}),
+        (KNOWN_BUTTON, {"add": [Output(BLIND, None)]}),
+        (KNOWN_BUTTON, {"add": [Output(DOUBLE, 1)], "roles": ["centralOff"]}),
+        (MOTION, {"add": [Output(LAMP, None)], "roles": SENSOR, "rocker": None}),
+        (None, {"add": [Output(SOCKET, None)]}),
+    ):
+        _, check = await _check(setup, sender, **fields)
+        changes += check["devices"][0]["changes"]
+    assert changes == [
+        "Neu: Taster Bad, Wippe A, ein und aus",
+        "Neu: Taster Bad, Wippe A, hoch und runter",
+        "Neu: Taster Bad, Wippe A, Alles ausschalten, Kanal 2",
+        "Neu: Bewegung Flur, Nur wenn es dunkel ist, Bei Bewegung einschalten",
+        f"Neu: Taster/Sensor {NEW}, Wippe A, ein und aus",
+    ]
+
+
 async def test_a_full_table_takes_nothing_more(
     gateway: FakeGateway, setup: Setup
 ) -> None:
