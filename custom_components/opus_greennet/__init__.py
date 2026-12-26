@@ -25,6 +25,7 @@ from homeassistant.core import (
     ServiceCall,
     ServiceResponse,
     SupportsResponse,
+    callback,
 )
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
@@ -100,6 +101,7 @@ from .link_plan.names import store as switch_name_store
 from .protocol import firmware_major_version
 from .reception_days import async_forget_saved, reception_store
 from .repairs import async_offer_gateway_removal
+from .service_report import async_setup_service_report
 from .start_page import async_setup_start_page
 from .system_check import async_setup_system_check
 from .system_check.accepted import (
@@ -108,6 +110,7 @@ from .system_check.accepted import (
     async_set_accepted,
 )
 from .travel_time import async_store_travel_times, local_travel_times
+from .usage import async_forget_saved_usage, usage_store
 from .wire import json_body_problem
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
@@ -211,6 +214,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_setup_floor_plan,
         async_setup_backup_page,
         async_setup_blind_times,
+        async_setup_service_report,
         async_setup_bridge_page,
     ):
         try:
@@ -463,6 +467,7 @@ async def async_setup_entry(
         config_entry_id=entry.entry_id,
         local_travel_times=partial(local_travel_times, entry),
         reception_days_store=reception_store(hass, entry.entry_id),
+        usage_store=usage_store(hass, entry.entry_id),
     )
 
     try:
@@ -555,6 +560,15 @@ async def async_setup_entry(
             hass.async_add_shutdown_job(
                 HassJob(finder.async_shutdown, "OPUS find actuator shutdown")
             )
+        )
+
+        @callback
+        def _save_usage_on_stop(_event: Event) -> None:
+            # Entries are not unloaded when Home Assistant stops.
+            coordinator.usage.save_later()
+
+        entry.async_on_unload(
+            hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _save_usage_on_stop)
         )
         _remove_daily_read_entities(hass, eag_id)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -657,6 +671,7 @@ async def async_remove_entry(
     async_delete_config_entry_issues(hass, entry.entry_id)
     await switch_name_store(hass, entry.entry_id).async_remove()
     await reception_store(hass, entry.entry_id).async_remove()
+    await usage_store(hass, entry.entry_id).async_remove()
     await async_remove_accepted(hass, entry.entry_id)
     await async_remove_plans(hass, entry.entry_id)
     await async_blind_times(hass).async_entry_removed(entry.entry_id)
@@ -710,6 +725,7 @@ async def async_remove_config_entry_device(
         )
     else:
         await async_forget_saved(hass, entry.entry_id, child_ids[0])
+        await async_forget_saved_usage(hass, entry.entry_id, child_ids[0])
     return True
 
 

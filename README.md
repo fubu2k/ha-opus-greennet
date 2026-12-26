@@ -85,6 +85,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   on each day, directly and through a repeater, and suggests where a repeater may be worth it.
   It counts the telegrams that arrive anyway and sends nothing;
   see [Reception over the last days](docs/system-check.md#reception-over-the-last-days).
+- **Operating hours and switching.** Each light, switch and blind counts how long it was on
+  and how often it switched, from the update on;
+  see [Operating hours and switching](docs/system-check.md#operating-hours-and-switching).
 - **Who controls what.** Another tab shows which wall switch or sensor directly controls
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing
@@ -94,6 +97,10 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
+- **Service package.** One report for the support of the manufacturer or your electrician:
+  an overview in front, technical details for the developers of the gateway behind it,
+  without passwords and keys. You look at it and pass it on yourself;
+  see [Service package](docs/service-package.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -431,6 +438,7 @@ Looking for an automation you can import? Browse the
 | [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
 | [Floor plan](docs/floor-plan.md) | Uploading plans, rooms and devices, reception in colour |
 | [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
+| [Service package](docs/service-package.md) | A report for support or the electrician, what is in it and what is not |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |

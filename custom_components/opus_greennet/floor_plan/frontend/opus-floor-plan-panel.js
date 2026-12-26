@@ -19,8 +19,6 @@ const REFRESH_MS = 60000;
 const NAME_LENGTH = 60;
 const IMAGE_BYTES = 1500000;
 const IMAGE_SIDES = [2400, 1800, 1300, 900];
-// Width to height of a floor without a picture.
-const SHEET = 4 / 3;
 const ZOOMS = [1, 1.5, 2, 3, 4];
 const STEP = 0.01;
 // Rooms: the smallest side, and how near walls stick to each other.
@@ -1137,7 +1135,7 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   /** Width to height of the whole sheet. */
   _ratio(floor) {
-    return floor.image ? floor.image.width / floor.image.height : SHEET;
+    return floor.image ? floor.image.width / floor.image.height : floor.ratio;
   }
 
   /** The part of the sheet that holds all rooms and devices, with a margin. */

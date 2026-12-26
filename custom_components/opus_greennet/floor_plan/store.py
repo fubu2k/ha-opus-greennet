@@ -41,6 +41,8 @@ IMAGE_SIDES: Final = range(1, 4001)
 JPEG_START: Final = b"\xff\xd8\xff"
 # Stands for the gateway among the device IDs.
 GATEWAY: Final = "gateway"
+# Width to height of a floor that never had a picture.
+SHEET_RATIO: Final = 1.3333
 _ID_RE = re.compile("[0-9a-f]{16}")
 _DEVICE_RE = re.compile("[0-9A-F]{8}")
 # One change at a time, so none is lost.
@@ -73,6 +75,8 @@ class Floor(TypedDict):
     id: str
     name: str
     image: Image | None
+    # Width to height; stays when the picture goes, or the rooms would be warped.
+    ratio: float
     # Whether only the drawn rooms are shown.
     image_hidden: bool
     rooms: list[Room]
@@ -161,6 +165,12 @@ def _valid_image(value: object) -> Image | None:
     return {"id": image_id, "width": width, "height": height}
 
 
+def _valid_ratio(value: object) -> float:
+    if type(value) not in (int, float) or not isinstance(value, (int, float)):
+        return SHEET_RATIO
+    return round(float(value), 4) if 0.05 <= value <= 20 else SHEET_RATIO
+
+
 def valid_floors(value: object) -> list[Floor]:
     """Return the usable floors; a file can hold anything."""
     floors: list[Floor] = []
@@ -185,6 +195,7 @@ def valid_floors(value: object) -> list[Floor]:
                 "id": floor_id,
                 "name": name,
                 "image": _valid_image(item.get("image")),
+                "ratio": _valid_ratio(item.get("ratio")),
                 "image_hidden": item.get("image_hidden") is True,
                 "rooms": valid_rooms(item.get("rooms")) or [],
                 "places": found,
@@ -244,6 +255,7 @@ async def async_save_floor(
                 "id": new_id,
                 "name": name,
                 "image": None,
+                "ratio": SHEET_RATIO,
                 "image_hidden": False,
                 "rooms": [],
                 "places": {},
@@ -345,6 +357,8 @@ async def async_set_image(
                 if await async_image(hass, entry_id, image["id"]) != data:
                     raise FloorPlanError("save_failed")
             old, floor["image"] = floor["image"], image
+            if image is not None:
+                floor["ratio"] = _valid_ratio(image["width"] / image["height"])
             # A new picture is shown, or nobody could see whether the rooms fit.
             floor["image_hidden"] = False
     except FloorPlanError:

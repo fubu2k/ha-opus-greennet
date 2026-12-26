@@ -88,6 +88,7 @@ async def test_a_floor_with_a_picture_and_devices(
             "id": floor,
             "name": "Ground floor",
             "image": image,
+            "ratio": 1.3333,
             "image_hidden": False,
             "rooms": [],
             "places": {DEVICE: [0.1235, 1.0], "gateway": [0.0, 0.0]},
@@ -151,6 +152,10 @@ async def test_rooms_are_drawn(ask: Any) -> None:
     await ask("set_image", floor_id=floor, image=PICTURE)
     [newer] = await _floors(ask)
     assert (newer["image_hidden"], newer["rooms"]) == (False, saved["rooms"])
+    # Without the picture the rooms keep their shape.
+    await ask("set_image", floor_id=floor, image={**PICTURE, "width": 300})
+    await ask("set_image", floor_id=floor, image=None)
+    assert (await _floors(ask))[0]["ratio"] == 0.5
 
 
 async def test_a_device_is_in_one_place_only(ask: Any) -> None:
@@ -349,6 +354,7 @@ def test_a_file_can_hold_anything() -> None:
         "id": "0" * 16,
         "name": "A",
         "image": None,
+        "ratio": 0.7,
         "image_hidden": False,
         "rooms": [],
         "places": {DEVICE: [0.5, 1]},
@@ -361,9 +367,18 @@ def test_a_file_can_hold_anything() -> None:
         {**good, "places": [1], "image": {"id": "x", "width": 1, "height": 1}},
         {**good, "places": {"x": [0, 0], OTHER: [0, float("nan")], 7: [0, 0]}},
         {**good, "rooms": [{"name": 1}], "image_hidden": 1},
+        {**good, "ratio": "1"},
+        {**good, "ratio": 100},
     ]
     empty = {**good, "places": {}}
-    assert store.valid_floors({"floors": odd}) == [good, empty, empty, good]
+    assert store.valid_floors({"floors": odd}) == [
+        good,
+        empty,
+        empty,
+        good,
+        {**good, "ratio": store.SHEET_RATIO},
+        {**good, "ratio": store.SHEET_RATIO},
+    ]
     for value in (None, [], {"floors": {}}):
         assert store.valid_floors(value) == []
 

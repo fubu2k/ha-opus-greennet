@@ -1050,7 +1050,7 @@ async def test_the_tab_is_only_there_with_a_blind(
         # It has an address, but no entry in the row of tabs: the start page
         # and each blind in the devices lead to it.
         assert all(
-            tab["nav"] is (tab["path"] not in ("floor-plan", "blind-times"))
+            tab["nav"] is (tab["path"] not in {"floor-plan", "blind-times", "service"})
             for tab in config["tabs"]
         )
         return [tab["path"] for tab in config["tabs"]]
@@ -1063,13 +1063,13 @@ async def test_the_tab_is_only_there_with_a_blind(
     registry = er.async_get(hass)
     cover = registry.async_get_or_create("cover", DOMAIN, "blind", config_entry=entry)
     await hass.async_block_till_done()
-    assert tabs()[-1] == "blind-times"
+    assert "blind-times" in tabs()
     # Asked of what Home Assistant has stored, so it stays without the gateway.
     entry.runtime_data.coordinator._set_gateway_available(False)
     async_tabs_changed(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    assert tabs()[-1] == "blind-times"
+    assert "blind-times" in tabs()
 
     registry.async_remove(cover.entity_id)
     await hass.async_block_till_done()
