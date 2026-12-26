@@ -33,6 +33,9 @@ SIDES = ("inbound", "outbound")
 # Profiles of buttons and sensors: a link with one of them leads to no gateway.
 SENDER_EEPS = ("A5-04-", "A5-07-", "A5-08-", "A5-20-", "A5-30-", "D5-", "F6-")
 # Names for the page; any other setting is shown with its own key.
+# While one of these contacts or window handles is open, a raised blind stays up.
+LOCKING_EEPS = ("D5-00-01", "F6-10-00")
+
 PARAMETER_NAMES = {
     "dimmerMode": "Dimming mode",
     "functionExternalInput": "External input function",
@@ -370,6 +373,8 @@ def plain_link(
         value_text(value).casefold() == "true" for value in parameters.values()
     ):
         parts.append(tr("up and down") if blind else tr("on and off"))
+    elif blind and str(link.get("eep")).upper() in LOCKING_EEPS:
+        parts.append(tr("does not move down while open"))
     return ", ".join(parts)
 
 

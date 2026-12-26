@@ -683,9 +683,9 @@ the gateway.
    decide whether it is dark enough for that. Dimmers accept no motion detector. A smoke or
    heat detector or a wind sensor can switch on or off or move the blinds up or down; the
    gateway accepts this, but it has not been tried with a real detector. The page says what
-   happens and when, and only offers what the gateway can write. Blinds also accept contacts
-   and window handles, but nothing says what they do then: these are not offered, and a link
-   of this kind that exists can only be removed.
+   happens and when, and only offers what the gateway can write. A door or window contact or
+   a window handle keeps a blind that is all the way up from moving down while it is open.
+   This too has not been tried with a link written by this page.
 3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
    link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
    for example a siren.
