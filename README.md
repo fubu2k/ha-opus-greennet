@@ -85,6 +85,9 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   on each day, directly and through a repeater, and suggests where a repeater may be worth it.
   It counts the telegrams that arrive anyway and sends nothing;
   see [Reception over the last days](docs/system-check.md#reception-over-the-last-days).
+- **Operating hours and switching.** Each light, switch and blind counts how long it was on
+  and how often it switched, from the update on;
+  see [Operating hours and switching](docs/system-check.md#operating-hours-and-switching).
 - **Who controls what.** Another tab shows which wall switch or sensor directly controls
   which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
   switch to find it there, and give a name to one the gateway does not know. Nothing

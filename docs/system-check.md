@@ -45,6 +45,31 @@ hidden until you switch them on. The usual values of a blind (not blocked, no
 reference run, angle unchanged) are left out next to other content. A sent telegram has no signal strength. A value of a
 function the integration does not know is not shown, only its name.
 
+## Operating hours and switching
+
+Below each light, switch and blind, **Operating hours and switching** counts like the
+odometer of a car, for each output:
+
+| Device | Time | Count |
+|--------|------|-------|
+| Light, dimmer, switch, socket | How long it was switched on | How often it was switched on. One cycle is on and off again |
+| Blind | About how long the motor ran: from the report that it moves to the report of its new position | Its runs. Turning only the slats counts as well |
+
+- It does not matter who switched: Home Assistant, a wall switch or another app.
+- Counting uses what the devices report anyway: no request to the gateway and no radio
+  telegram. It starts with the version that brought this feature. What a device did
+  before is not known.
+- Time without a connection to the gateway is not counted, for example while Home
+  Assistant restarts. If an output that was off is found on afterwards, or a blind elsewhere,
+  that counts once; more than one change in between cannot be seen.
+- If the report at the start of a blind's run is missed, the run counts without a time.
+- The counts are kept in `.storage/opus_greennet.usage.<entry>`, written at most every
+  15 minutes and when Home Assistant stops. A crash or power failure can lose up to
+  about 45 minutes.
+- They belong to the device ID: a device that is taught in again goes on counting, a
+  replacement starts at zero. Deleting a device in Home Assistant deletes its counts,
+  removing the gateway all of them.
+
 ## Reception over the last days
 
 A single value says little: reception changes from hour to hour. Home Assistant

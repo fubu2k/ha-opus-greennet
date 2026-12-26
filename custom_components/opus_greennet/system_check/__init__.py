@@ -445,5 +445,7 @@ def _device_result(
         "direct_dbm": device.reception.direct.median if device else None,
         "repeater_dbm": device.reception.repeated.median if device else None,
         "last_contact": contact.isoformat() if contact else None,
+        # How long each output was on and how often it switched.
+        "usage": coordinator.usage.as_list(device_id),
         "settings_read_at": settings_read_at.isoformat() if settings_read_at else None,
     }
