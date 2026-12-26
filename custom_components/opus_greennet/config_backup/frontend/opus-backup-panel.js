@@ -895,7 +895,7 @@ class OpusBackupPanel extends HTMLElement {
     this._menu = document.createElement("ha-menu-button");
     this._menu.hass = this._hass;
     this._menu.narrow = this._narrow;
-    this._back = this._iconButton("mdi:arrow-left", t("Back"), () => this._go());
+    this._back = this._iconButton("mdi:arrow-left", t("Back"), () => this._goBack());
     this._heading = el("div", { className: "title" }, TITLE);
     // The frame of the page puts its tabs here.
     this._tabs = el("slot", { name: "tabs" });
@@ -986,6 +986,12 @@ class OpusBackupPanel extends HTMLElement {
 
   _go(id) {
     this._navigate(id ? `${PAGE_URL}/${encodeURIComponent(id)}` : PAGE_URL);
+  }
+
+  /** To the tab that opened this view, otherwise to the overview. */
+  _goBack() {
+    if (this.pages?.from) this._navigate(this.pages.from);
+    else this._go();
   }
 
   /** After a restart the gateways follow later than the page, and one can fail later. */
