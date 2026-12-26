@@ -291,6 +291,7 @@ class RepeaterTrial:
             "chosen": trial["chosen"],
             "restored": trial["restored"],
             "missing": trial["state"] != DONE and self._is_missing(trial),
+            "waits": None if trial["state"] == DONE else self._waits(trial),
             "asked_at": trial["asked_at"],
             "plan": [
                 {
@@ -321,6 +322,18 @@ class RepeaterTrial:
                 for device_id, name in trial["watched"].items()
             ],
         }
+
+    def _waits(self, trial: Trial) -> str | None:
+        """Return why nothing happens right now; the page has a text for each."""
+        try:
+            entry, coordinator = self._loaded(trial["entry_id"])
+        except TrialError:
+            return "later"
+        if not setting_writes_allowed(entry):
+            return "write_access"
+        if self._stream_leaves_out(trial, coordinator):
+            return "stream"
+        return "later" if self._radio_is_needed(coordinator) else None
 
     def _is_missing(self, trial: Trial) -> bool:
         """Return whether the gateway is there but does not list the device."""
@@ -452,9 +465,16 @@ class RepeaterTrial:
             if not setting_writes_allowed(entry):
                 raise TrialError("write_access")
             mode = trial["level"] if on else OFF
-            await coordinator.async_set_device_option(
-                trial["device_id"], KEY_REPEATER_STATE, mode
-            )
+            try:
+                await coordinator.async_set_device_option(
+                    trial["device_id"], KEY_REPEATER_STATE, mode
+                )
+            except HomeAssistantError:
+                # It may have arrived all the same, so the mode is not known now.
+                trial["chosen"] = None
+                trial["restored"] = False
+                await self._async_save()
+                raise
             # Written on this page, so nobody has to be warned about it.
             from ..config_backup import DATA_MANAGER
 
@@ -528,14 +548,21 @@ class RepeaterTrial:
                 await self._async_due(trial)
             except TrialError:
                 # The gateway is not there right now; the next look follows.
-                return
+                self.async_changed()
 
     async def _async_due(self, trial: Trial) -> None:
-        entry, coordinator = self._loaded(trial["entry_id"])
-        if self._radio_is_needed(coordinator):
-            return
+        # Whatever else has to wait: a trial that is over must not go on.
         if trial["state"] == RUNNING and self._day(trial) >= len(trial["plan"]):
             await self._async_end(trial, "finished")
+        entry, coordinator = self._loaded(trial["entry_id"])
+        if self._radio_is_needed(coordinator) or self._stream_leaves_out(
+            trial, coordinator
+        ):
+            self.async_changed()
+            return
+        if trial["state"] == RESTORING and self._is_untouched(trial):
+            await self._async_done(trial, restored=True)
+            return
         device = coordinator.get_device(trial["device_id"])
         if device is None or coordinator.device_deleted_on_gateway(trial["device_id"]):
             # It can be listed again later, and then it still has to be set back.
@@ -543,6 +570,8 @@ class RepeaterTrial:
                 self._raise_issue(trial)
             self.async_changed()
             return
+        if trial["state"] == RUNNING and self._is_untouched(trial):
+            await self._async_read_original(trial, coordinator)
         last = trial["asked_at"]
         # A little early is better than ten minutes late every time.
         due = last is None or dt_util.utcnow() - _time(last) >= ROUND - TICK / 2
@@ -556,11 +585,11 @@ class RepeaterTrial:
         if trial["state"] == RUNNING and self._other_repeater_changed(trial, entry):
             await self._async_end(trial, "others_changed")
         if trial["state"] == RESTORING:
-            await self._async_restore(trial, coordinator)
+            await self._async_restore(trial, entry, coordinator)
             return
         day = self._day(trial)
         if trial["day"] != day and not await self._async_set_for(
-            trial, coordinator, day
+            trial, entry, coordinator, day
         ):
             return
         if due:
@@ -575,17 +604,43 @@ class RepeaterTrial:
         return (
             dt_util.now().hour in BUSY_HOURS
             or not (coordinator.available and coordinator.listening)
-            # Such a stream leaves out answers that repeat what is known.
-            or (
-                self.trial is not None
-                and self.trial["state"] == RUNNING
-                and coordinator.client.stream_framing == "plain"
-            )
             or (manager is not None and manager.running)
             or (times is not None and times.measuring)
         )
 
+    @staticmethod
+    def _stream_leaves_out(trial: Trial, coordinator: OpusGreenNetCoordinator) -> bool:
+        """Return whether answers that repeat what is known are not passed on."""
+        return (
+            trial["state"] == RUNNING and coordinator.client.stream_framing == "plain"
+        )
+
     # -- the repeater --------------------------------------------------------
+
+    @staticmethod
+    def _is_untouched(trial: Trial) -> bool:
+        """Return whether the trial has not written to the repeater yet."""
+        return trial["day"] is None and not trial["problem"]
+
+    async def _async_read_original(
+        self, trial: Trial, coordinator: OpusGreenNetCoordinator
+    ) -> None:
+        """Ask the device what it is set to, before anything is written.
+
+        The gateway's list can be old, and the repeater would be set back to a
+        mode it did not have.
+        """
+        try:
+            function = repeater_state_function(
+                await coordinator.async_get_repeater_state(trial["device_id"])
+            )
+        except HomeAssistantError as err:
+            raise TrialError("unavailable") from err
+        if function is None or function["value"] not in (OFF, *ON_LEVELS):
+            raise TrialError("unavailable")
+        mode = str(function["value"])
+        trial["original"] = mode
+        trial["level"] = mode if mode in ON_LEVELS else ON_LEVELS[0]
 
     @staticmethod
     def _wanted(trial: Trial, day: int) -> str:
@@ -641,13 +696,20 @@ class RepeaterTrial:
         return changed
 
     async def _async_set_for(
-        self, trial: Trial, coordinator: OpusGreenNetCoordinator, day: int
+        self,
+        trial: Trial,
+        entry: OpusGreenNetConfigEntry,
+        coordinator: OpusGreenNetCoordinator,
+        day: int,
     ) -> bool:
         """Set the repeater for a day; return whether it is known to be set."""
         wanted = self._wanted(trial, day)
         before = trial["day"]
         known = before is not None and not trial["problem"]
         if not known or self._wanted(trial, before or 0) != wanted:
+            if not setting_writes_allowed(entry):
+                self.async_changed()
+                return False
             # Until the device has confirmed, nothing is known about it.
             trial["problem"] = True
             await self._async_save()
@@ -665,16 +727,19 @@ class RepeaterTrial:
         return trial["state"] == RUNNING
 
     async def _async_restore(
-        self, trial: Trial, coordinator: OpusGreenNetCoordinator
+        self,
+        trial: Trial,
+        entry: OpusGreenNetConfigEntry,
+        coordinator: OpusGreenNetCoordinator,
     ) -> None:
         """Set the repeater to what it was before the trial."""
-        untouched = trial["day"] is None and not trial["problem"]
-        is_there = (
-            trial["day"] is not None
-            and not trial["problem"]
-            and self._wanted(trial, trial["day"]) == trial["original"]
-        )
-        if not untouched and not is_there:
+        if trial["problem"] or (
+            self._wanted(trial, trial["day"] or 0) != trial["original"]
+        ):
+            if not setting_writes_allowed(entry):
+                self._raise_issue(trial)
+                self.async_changed()
+                return
             trial["problem"] = True
             await self._async_save()
             try:
@@ -757,6 +822,7 @@ class RepeaterTrial:
                 trial["state"] != RUNNING
                 or self._day(trial) != trial["day"]
                 or self._radio_is_needed(coordinator)
+                or self._stream_leaves_out(trial, coordinator)
             ):
                 break
             if coordinator.get_device(

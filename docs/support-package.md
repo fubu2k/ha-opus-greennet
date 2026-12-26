@@ -2,7 +2,7 @@
 
 A report about your gateway and its devices for the people who can help: the support
 of the manufacturer, an electrician, or the developers of the gateway. Choose **Make
-support package** on **Start** of the **Opus GreenNet Bridge** page. Only
+support package** under **More tasks** on **Start** of the **Opus GreenNet Bridge** page. Only
 administrators can open it.
 
 1. Write what it is about, for example since when a blind stops halfway.

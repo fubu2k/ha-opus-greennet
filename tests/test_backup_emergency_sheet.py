@@ -243,8 +243,8 @@ def test_links_name_what_is_known_and_never_a_whole_gateway_id() -> None:
     sheet = emergency_sheet(_backup(device, button), {}, [OWN, OTHER])
     lines = _lines(sheet)
     assert lines["Switched by"].split("; ") == [
-        "Taster (Bad), FEF00001 (rocker A0AI, central on)",
-        "FEF00002 (motion sensor, 1 more only in the backup)",
+        "Taster (Bad), FEF00001 (rocker A, all on)",
+        "FEF00002 (on at motion, 1 more only in the backup)",
         "FEF00003 (channel 2)",
         "unknown device (…CAFE)",
         "unknown device (…BEEF)",
@@ -404,7 +404,7 @@ def test_the_table_for_the_family_says_where_to_press(
         ["Bad", "Licht 10", "Nicht sicher oder gar nicht"],
         ["Bad", "Markise", "Nicht sicher oder gar nicht"],
         ["Bad", "Rollo", "Taste am Gerät (Wippe B); war am Tag des Drucks blockiert"],
-        ["Ohne Raum", "Tor, Kanal 2", "Wandtaster „Flur“ (Zentral Aus)"],
+        ["Ohne Raum", "Tor, Kanal 2", "Wandtaster „Flur“ (Alles ausschalten)"],
     ]
     assert emergency_sheet(_backup(), {}, [])["by_hand"]["rows"] == []
 
@@ -424,7 +424,7 @@ async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(
     values = dict(device["values"])
     assert values["Laufzeit"].startswith("25.5")
     assert re.fullmatch(r"\d{4}-\d\d-\d\d_[\w-]+_Notfallblatt", sheet["name"])
-    assert lines["Geschaltet von"] == "FEF00001 (Wippe A0AI)"
+    assert lines["Geschaltet von"] == "FEF00001 (Wippe A)"
     assert [row[1] for row in sheet["by_hand"]["rows"]]
     text = json.dumps(sheet)
     assert gateway.eurid.casefold() not in text.casefold()

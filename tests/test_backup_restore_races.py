@@ -150,7 +150,7 @@ async def test_a_part_that_falls_silent_after_the_check_is_left_out(
     assert "forced failure" in result["open"][0] and not result["errors"]
     assert [line.partition(":")[0] for line in result["changes"]] == [
         "Name",
-        "Button/sensor FEF00001 (F6-02-01, rocker A0AI)",
+        "Button/sensor FEF00001 (F6-02-01, rocker A)",
     ]
     assert _writes(gateway) == [("POST", PATH), ("PUT", f"{PATH}/linkTables")]
 

@@ -1,6 +1,6 @@
 # Testing a repeater
 
-**Test a repeater** on the start of the **Opus GreenNet Bridge** page in the
+**Test a repeater** under **More tasks** on the start of the **Opus GreenNet Bridge** page in the
 sidebar (administrators only) finds out whether a repeater is worth it. One device
 repeats on some days and not on others, and in the end the page compares them. A
 weak device in the reception of the last days links to it as well.
@@ -48,14 +48,17 @@ single days say little.
 - The mode of the tested repeater is read once an hour, so a change from outside
   Home Assistant is noticed too. If the gateway does not list the device for a while,
   the trial waits for it.
+- Before the first change the device itself is asked for its mode, because the list of
+  the gateway can be old. This mode is set again in the end.
 - A gateway that accepts only the plain event stream leaves out answers that repeat
-  what is known. There a trial cannot be started.
+  what is known. There a trial cannot be started, and a running one pauses.
 - A restart of Home Assistant only leaves a gap. What was set before is saved
   before the first change.
 - If the device does not confirm that it was set back, Home Assistant tries again
   every 10 minutes and shows a notice in Repairs. Removing the gateway from Home
   Assistant during a trial does not set the repeater back.
 - [Write access](../README.md#write-access-to-device-settings) to device settings has to be on.
+  If you switch it off during a trial, the repeater stays as it is until it is on again.
 - Blinds are not offered as a repeater, but they can be asked.
 - The nightly backup and the warning about changes take the mode from before the
   trial. A backup you start yourself holds what is set at that moment and says so.

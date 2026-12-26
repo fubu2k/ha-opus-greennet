@@ -373,10 +373,9 @@ GERMAN: dict[str, str] = {
     "Sensor": "Sensor",
     "{count} more only in the backup": "{count} weitere nur in der Sicherung",
     "another gateway ({ending})": "anderes Gateway ({ending})",
-    "central on": "Zentral Ein",
-    "central off": "Zentral Aus",
-    "brightness": "Helligkeit",
-    "motion sensor": "Bewegungsmelder",
+    "all rockers": "alle Wippen",
+    "all on": "Alles einschalten",
+    "all off": "Alles ausschalten",
     (
         "Check power, network and gateway. Wall switches and linked wireless "
         "buttons usually work even without gateway and Home Assistant."
@@ -446,8 +445,6 @@ GERMAN: dict[str, str] = {
     "button on the device": "Taste am Gerät",
     "button on “{name}”": "Taste an „{name}“",
     "wall switch “{name}”": "Wandtaster „{name}“",
-    "central up": "Zentral Hoch",
-    "central down": "Zentral Runter",
     "no press seen yet": "noch kein Druck gesehen",
     "How to switch without Home Assistant and gateway": (
         "So schaltest du ohne Home Assistant und Gateway"
@@ -1073,10 +1070,12 @@ GERMAN: dict[str, str] = {
     "The gateway stopped answering after the request. Whether it took it over is unknown. Wait a moment, then open “Name and room” again.": (
         "Das Gateway hat nach der Anfrage nicht mehr geantwortet. Ob es sie übernommen hat, ist unklar. Warte einen Moment und öffne dann noch einmal „Name und Raum“."
     ),
-    "brightness threshold": "Helligkeitsschwelle",
-    "motion detector function": "Bewegungsmelder-Funktion",
+    "all blinds up": "Alle Jalousien hoch",
+    "all blinds down": "Alle Jalousien runter",
+    "only when dark": "Nur wenn es dunkel ist",
+    "on at motion": "Bei Bewegung einschalten",
     "All {number} places for buttons and sensors are taken. Remove a link first.": "Alle {number} Plätze für Taster und Sensoren sind belegt. Entferne zuerst eine Verknüpfung.",
-    "Another sensor is already responsible for the brightness threshold. Only one can be.": "Für die Helligkeitsschwelle ist schon ein anderer Sensor zuständig. Es geht nur einer.",
+    "Another sensor already decides whether it is dark enough. Only one can.": "Ob es dunkel genug ist, entscheidet bei diesem Gerät schon ein anderer Sensor. Das kann nur einer.",
     "This is the first link of this device. The page cannot take it back completely: it writes no empty list, because some devices may answer wrongly after that. Only the OPUS ConfigTool can remove the last link.": "Das ist die erste Verknüpfung dieses Geräts. Die Seite kann sie nicht ganz zurücknehmen: Eine leere Liste schreibt sie nicht, weil manche Geräte danach falsch antworten könnten. Die letzte Verknüpfung entfernt nur das OPUS ConfigTool.",
     "The wall switch or sensor is not known any more.": "Der Taster oder Sensor ist nicht mehr bekannt.",
     "An address has eight characters, 0 to 9 and A to F, as on its label.": "Eine Adresse hat acht Zeichen, 0 bis 9 und A bis F, so wie auf dem Aufkleber.",

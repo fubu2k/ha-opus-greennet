@@ -2,11 +2,14 @@
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 opens with **Start**: whether the gateway is connected, whether a device stands
-out, when the last backup was made, what waits for you, and the things you can do
-(set up a new device, replace a broken one, link wall switches, copy settings, calibrate a
-blind, test a repeater, look at the reception, find a device, see what works without Home
-Assistant, back up, print the emergency sheet, make a [support package](support-package.md)).
-The other tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
+out, when the last backup was made, what waits for you, and the things you can do.
+Six of them are in sight: set up a new device, replace a broken one, link wall switches,
+find a device, look at the reception, back up. **More tasks** folds out the others in
+groups: devices and radio (copy settings, calibrate a blind, test a repeater, floor plan),
+wall switches (who controls what, what works without Home Assistant), emergency and help
+(emergency sheet, [support package](support-package.md)). A task whose part is not
+installed is left out. The other
+tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
 What you can do is there at once. The line at the top says **Still checking** until the
@@ -605,7 +608,7 @@ again.
 
 ## Copying settings to other actuators
 
-**Settings and templates** on the start page takes settings from one actuator to others on the
+**Copy settings** under **More tasks** on the start page takes settings from one actuator to others on the
 same gateway. A target must have the same profile, product ID and manufacturer.
 
 1. Choose the actuator that is set up the way you want it. The page reads its settings
@@ -671,9 +674,10 @@ the gateway.
    1.21.30 often only reports the actuator that reacts; the page then offers the
    switches linked to that actuator. The address of a switch nothing is linked to yet is
    typed in from its label. The address of a gateway is refused.
-2. Choose the rocker and the function: switch or move, *central on*, *central off* or, for
-   blinds, *central up* and *central down*. A motion detector has no rocker; it can use the
-   motion detector function of the actuator and decide on its brightness threshold.
+2. Choose the rocker and the function: use it as usual, *all on*, *all off* or, for
+   blinds, *all blinds up* and *all blinds down* (the gateway calls these central on, off, up
+   and down). A motion detector has no rocker; it can switch the devices on at motion and
+   decide whether it is dark enough for that.
 3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
    link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
    for example a siren.
@@ -737,7 +741,7 @@ Home Assistant ended it was not told apart. Not tried there: taking over a found
 
 ## Emergency sheet
 
-Choose **Print the emergency sheet** on **Start** or open **Emergency sheet** in the tab
+Choose **Print the emergency sheet** under **More tasks** on **Start** or open **Emergency sheet** in the tab
 **Backup**, pick a gateway backup (the newest one is chosen already) and enter its
 password. It is also in every opened gateway backup. Press **Show**, then **Print or save
 as PDF**. It is laid out for A4 in black and white and holds:
