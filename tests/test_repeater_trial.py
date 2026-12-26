@@ -706,6 +706,38 @@ async def test_the_mode_from_before_is_read_from_the_device(
     assert gateway.devices[0]["repeaterState"] == mode
 
 
+async def test_cancelled_while_the_mode_is_read(
+    gateway: FakeGateway, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    async def cancel(method: str, path: str, body: Any) -> None:
+        if (method, path) == ("GET", MODE):
+            await trial.async_cancel()
+
+    gateway.on_request = cancel
+    await _start(trial, entry)
+    state: Any = trial.async_state()["trial"]
+    assert (state["state"], state["restored"]) == ("done", True)
+    assert _modes(gateway) == []
+
+
+async def test_the_last_day_ends_while_the_mode_is_read(
+    gateway: FakeGateway, clock: Clock, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    await _start(trial, entry)
+    clock.forward(days=8, seconds=-5)
+
+    async def slow(method: str, path: str, body: Any) -> None:
+        if (method, path) == ("GET", MODE):
+            clock.forward(seconds=10)
+
+    gateway.on_request = slow
+    await trial.async_tick()
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert (state["state"], state["outcome"]) == ("done", "finished")
+    assert gateway.devices[0]["repeaterState"] == "off"
+
+
 async def test_a_mode_nobody_knows_is_not_overwritten(
     gateway: FakeGateway, trial: RepeaterTrial, entry: ConfigEntry
 ) -> None:
