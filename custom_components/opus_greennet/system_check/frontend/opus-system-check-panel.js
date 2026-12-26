@@ -1022,7 +1022,8 @@ class OpusSystemCheckPanel extends HTMLElement {
   }
 
   _drawDays(node, { gateways, missing }, device = null) {
-    node.show({ gateways, missing, device, german: this._texts === TEXTS.de, language: this._numberLanguage,
+    const trial = this._url("repeater-trial");
+    node.show({ gateways, missing, device, trial: trial && ((text) => this._link(trial, {}, text)), german: this._texts === TEXTS.de, language: this._numberLanguage,
       dark: this._hass.themes?.darkMode });
   }
 

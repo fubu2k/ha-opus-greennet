@@ -486,6 +486,26 @@ class DeviationWarning:
             known["pending"].get(key, {}).get(OWN, {}).pop("name", None)
         await self._store.async_save(data)
 
+    async def async_repeater_set(
+        self, entry_id: str, device_id: str, mode: str
+    ) -> None:
+        """Note the repeater mode the user has chosen on the page after a trial."""
+        try:
+            data = await self._async_load()
+            if (known := data["gateways"].get(entry_id)) is None:
+                return
+            key = device_id.upper()
+            time = dt_util.utcnow().isoformat()
+            known["written"][key] = time
+            for state in (known["confirmed"], known["seen"]):
+                if (device := state["devices"].get(key)) is not None:
+                    device["parts"]["repeater"] = {"": hashed(mode)}
+                    device["times"]["repeater"] = time
+            await self._store.async_save(data)
+            await self.async_tell()
+        except Exception:
+            _LOGGER.exception("The repeater mode can be reported as a change")
+
     async def async_sending(
         self, entry_id: str | None, eurid: str, plan: DevicePlan
     ) -> None:

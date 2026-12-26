@@ -58,15 +58,19 @@ async def test_one_page_with_all_tabs(
         ("devices", "Devices", "Geräte"),
         ("links", "Who controls what", "Wer schaltet was"),
         ("backup", "Backup", "Sicherung"),
+        ("repeater-trial", "Test a repeater", "Repeater testen"),
     ]
-    # Every tab of this gateway has an entry in the row of tabs.
-    assert all(tab["nav"] for tab in config["tabs"])
+    # The row of tabs shows all but the last one, which other tabs link to.
+    assert [tab["nav"] for tab in config["tabs"]] == [*[True] * 4, False]
     # The travel times are known, but not shown: this gateway has no blind.
-    assert [tab.path for tab in hass.data[DATA_TABS]][-1] == "blind-times"
+    assert [tab.path for tab in hass.data[DATA_TABS]][-2:] == [
+        "blind-times",
+        "repeater-trial",
+    ]
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 5
+    assert len(hass.data[DATA_TABS]) == 6
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

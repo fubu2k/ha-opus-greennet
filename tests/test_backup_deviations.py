@@ -465,6 +465,26 @@ async def test_what_was_sent_without_an_answer(
         assert await watch.look(days=2) == [TIME]
 
 
+async def test_a_repeater_mode_chosen_after_a_trial_is_wanted(watch: _Watch) -> None:
+    deviations = watch.manager.deviations
+    device_id = watch.device["deviceId"]
+    # A gateway nobody watches.
+    await deviations.async_repeater_set("another", device_id, "level_1")
+    await deviations.async_repeater_set(watch.entry_id, device_id, "off")
+    watch.device["repeaterState"] = "off"
+    assert await watch.look(days=1) == []
+    await deviations.async_repeater_set(watch.entry_id, device_id, "level_1")
+    # The gateway can show the mode from before for a while.
+    assert await watch.look(days=-1) == []
+    watch.device["repeaterState"] = "level_1"
+    assert await watch.look(days=1) == []
+    # Anybody else's change is still reported.
+    watch.device["repeaterState"] = "level_2"
+    assert await watch.look(days=2) == ["changed: repeater mode"]
+    with patch.object(deviations, "_async_load", side_effect=OSError):
+        await deviations.async_repeater_set(watch.entry_id, device_id, "level_2")
+
+
 async def test_a_value_changed_after_writing_is_reported(watch: _Watch) -> None:
     """Also if it is the one from before."""
     before = copy.deepcopy(watch.device["configuration"])
