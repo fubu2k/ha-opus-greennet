@@ -12,6 +12,8 @@ from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet.api import OpusResponseError, OpusTimeoutError
+from custom_components.opus_greennet.coordinator import JOURNAL_TEXT_LENGTH
 from custom_components.opus_greennet.support_package import (
     COMMAND,
     DATA_SETUP,
@@ -387,7 +389,13 @@ async def test_what_is_at_the_other_end_of_a_link(
     monkeypatch.setattr(collect, "gateway_ids", lambda _: {EURID, "05CCDD88"})
     entry.runtime_data.coordinator.switch_names = {OLD_GATEWAY: "Alte Zentrale"}
     report = await _report(page, entry.entry_id, device_ids=[SWITCH])
-    table = _section(report, "Licht Küche: data")[-1]
+    table, reports = _section(report, "Licht Küche: data")[-2:]
+    # Whether the actuator reports to this gateway at all is what support asks.
+    assert reports == {
+        "type": "table",
+        "columns": ["Reports to"],
+        "rows": [[f"this gateway · …{EURID[-4:]} · D2-01-01"]],
+    }
     assert table["rows"] == [
         ["this gateway · …0001 · F6-02-01"],
         ["another gateway · …DD88 · F6-02-01"],
@@ -497,7 +505,7 @@ async def test_what_support_asks_first(
         [
             "Licht Küche",
             "unknown device · …EE77 (rocker A, output 1, code); Jalousie; "
-            "unknown device · …0001 (central on)",
+            "unknown device · …0001 (all on [centralOn])",
         ]
     ]
     assert "Licht Flur" in links[1]["text"]
@@ -699,3 +707,84 @@ def test_it_is_reached_from_the_start_page() -> None:
     folder = PANEL_FILE.parents[2] / "start_page" / "frontend"
     script = (folder / "opus-start-panel.js").read_text(encoding="utf-8")
     assert 'this._url("support")' in script
+
+
+async def test_a_status_report_is_not_listed_as_control(
+    hass: HomeAssistant,
+    installation: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    """Whom an actuator reports to does not switch that actuator."""
+    installation.devices[1]["linkTables"]["outbound"].append(
+        {"deviceId": "0599AA11", "eep": "D2-05-02"}
+    )
+    entry = await setup_bridge(hass, installation)
+    links = _section(await _report(page, entry.entry_id), "Linked devices")
+    assert [block["columns"] for block in links] == [
+        ["Device", "Switched by"],
+        ["Device", "Reports to"],
+    ]
+    assert "AA11" not in json.dumps(links[0])
+    assert links[1]["rows"] == [["Jalousie", "unknown receiver · …AA11"]]
+
+
+@pytest.mark.parametrize(
+    ("error", "asked"),
+    [
+        # It does not answer: the second device would only take as long again.
+        (OpusTimeoutError("no answer"), 1),
+        # It answers, only not about this device: the others are still asked.
+        (OpusResponseError("not found", status=404), 2),
+    ],
+)
+async def test_a_gateway_that_stops_answering_is_not_asked_on(
+    hass: HomeAssistant,
+    installation: FakeGateway,
+    page: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    asked: int,
+) -> None:
+    """Else making the package takes a timeout for each request and device."""
+    entry = await setup_bridge(hass, installation)
+    client = entry.runtime_data.coordinator.client
+    read = client.async_get
+    paths: list[str] = []
+
+    async def get(path: str, *args: Any, **kwargs: Any) -> Any:
+        if re.fullmatch(r"/devices/\w+", path):
+            paths.append(path)
+            raise error
+        return await read(path, *args, **kwargs)
+
+    monkeypatch.setattr(client, "async_get", get)
+    report = await _report(page, entry.entry_id, device_ids=[SWITCH, BLIND])
+    assert len(paths) == asked
+    # Both are in the report, with what is known without asking.
+    assert _section(report, "Licht Küche: data")
+    assert _section(report, "Jalousie: data")
+
+
+async def test_no_part_of_an_address_is_left_in_a_message(
+    hass: HomeAssistant,
+    installation: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    """A text that was cut can end in the middle of an address."""
+    entry = await setup_bridge(hass, installation)
+    coordinator = entry.runtime_data.coordinator
+    message = (
+        "PUT /devices/0511A001/state failed: Cannot connect to host "
+        "192.168.178.45:8080 ssl:default [Connect call failed "
+        "('192.168.178.45', 8080)] " + "x" * 80
+    )
+    coordinator._journal(SWITCH, "command", outcome="failed", message=message)
+    coordinator._journal(
+        SWITCH,
+        "command",
+        outcome="failed",
+        message="y" * (JOURNAL_TEXT_LENGTH - 6) + "192.16",
+    )
+    text = json.dumps(await _report(page, entry.entry_id))
+    assert "Cannot connect to host <host>:8080" in text
+    assert "192." not in text

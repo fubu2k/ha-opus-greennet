@@ -10,6 +10,8 @@
 
 const COMMAND = "opus_greennet/support_package";
 const CHECK = "opus_greennet/system_check";
+// Answers without asking the gateway: the devices Home Assistant knows.
+const KNOWN = `${CHECK}/reception`;
 const TITLE = "Opus GreenNet Bridge";
 // The same as in report.py.
 const MOST_AFFECTED = 5;
@@ -41,6 +43,7 @@ const TEXTS = {
     no_match: "No device matches.",
     reading: "Reading the devices …",
     no_devices: "The devices could not be read. You can still make the package, it then says so.",
+    known_devices: "The gateway does not answer. These are the devices Home Assistant knows.",
     no_gateway: "The gateways could not be read. Check whether a gateway is set up in Home Assistant.",
     again: "Try again",
     make: "Make support package",
@@ -75,6 +78,7 @@ const TEXTS = {
     no_match: "Kein Gerät passt dazu.",
     reading: "Lese die Geräte …",
     no_devices: "Die Geräte ließen sich nicht lesen. Das Paket kannst du trotzdem erstellen, dann steht das darin.",
+    known_devices: "Das Gateway antwortet nicht. Das sind die Geräte, die Home Assistant kennt.",
     no_gateway: "Die Gateways ließen sich nicht lesen. Prüfe, ob in Home Assistant ein Gateway eingerichtet ist.",
     again: "Noch einmal versuchen",
     make: "Supportpaket erstellen",
@@ -317,6 +321,12 @@ class OpusSupportPackage extends HTMLElement {
       const last = !again || attempt >= RETRIES;
       if (reading !== this._latest) return;
       if (gateways) this._gateways = gateways;
+      // A gateway that does not answer is when the package is needed most.
+      if (last && gateways?.some((gateway) => !gateway.devices)) {
+        const known = await this._hass.connection.sendMessagePromise({ type: KNOWN }).catch(() => null);
+        if (reading !== this._latest) return;
+        this._known = new Map((known?.gateways ?? []).map((gateway) => [gateway.entry_id, gateway.devices]));
+      }
       this._failed = last && (!gateways || again);
       if (!this._gateways?.some((gateway) => gateway.entry_id === this._entry)) {
         this._entry = this._gateways?.[0]?.entry_id ?? null;
@@ -369,10 +379,11 @@ class OpusSupportPackage extends HTMLElement {
     const texts = this._texts;
     const gateways = this._gateways || [];
     this._refreshButton();
-    const devices = this._gateway?.devices;
+    const fresh = this._gateway?.devices;
+    const devices = fresh ?? this._known?.get(this._entry) ?? null;
     const reading = !this._failed && (!this._gateways || this._gateway?.reason === "starting");
     // Another look at the gateways must not take the field away in which the user writes.
-    const drawn = JSON.stringify([gateways.map((gateway) => [gateway.entry_id, gateway.title]), this._entry, reading,
+    const drawn = JSON.stringify([gateways.map((gateway) => [gateway.entry_id, gateway.title]), this._entry, reading, !fresh,
       devices?.map((device) => [device.device_id, device.name, device.room])]);
     if (drawn === this._drawn) return;
     this._drawn = drawn;
@@ -389,6 +400,10 @@ class OpusSupportPackage extends HTMLElement {
       this._gatewayPlace.replaceChildren();
     }
     const parts = [el("legend", { className: "label" }, texts.affected)];
+    if (devices && !fresh) {
+      parts.push(el("p", { className: "muted", role: "status" }, texts.known_devices),
+        el("div", { className: "row" }, el("button", { type: "button", onclick: () => this._load() }, texts.again)));
+    }
     if (!devices) {
       const text = reading ? texts.reading : this._entry ? texts.no_devices : texts.no_gateway;
       this._devices.replaceChildren(...parts, el("p", { className: "muted", role: "status" }, text),
