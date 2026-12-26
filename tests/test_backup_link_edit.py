@@ -415,6 +415,26 @@ async def test_a_motion_detector_has_no_rocker(
     assert check["devices"][0]["errors"]
 
 
+@pytest.mark.parametrize(
+    ("target", "role"), [(LAMP, "centralOff"), (BLIND, "centralUp")]
+)
+async def test_a_smoke_detector_has_a_function_but_no_rocker(
+    gateway: FakeGateway, setup: Setup, target: str, role: str
+) -> None:
+    """The page offers it to switch, or to move blinds, at an alarm."""
+    jobs, entry = setup
+    entry.runtime_data.coordinator.devices[MOTION].eeps = [
+        {"eep": "F6-05-02", "direction": "from"}
+    ]
+    check_id, _ = await _check(
+        setup, MOTION, rocker=None, roles=[role], add=[Output(target, None)]
+    )
+    await _write(jobs, check_id)
+    link = _inbound(gateway, target)[-1]
+    assert (link["deviceId"], link["eep"], link[role]) == (MOTION, "F6-05-02", "true")
+    assert "rocker" not in link
+
+
 async def test_a_wall_switch_needs_a_rocker_and_a_channel_has_to_exist(
     gateway: FakeGateway, setup: Setup
 ) -> None:

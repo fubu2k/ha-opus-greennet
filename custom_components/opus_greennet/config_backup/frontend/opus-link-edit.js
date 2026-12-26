@@ -78,6 +78,24 @@ export const GERMAN = {
   "Some devices are linked with several functions at once.": "Manche Geräte sind mit mehreren Funktionen zugleich verknüpft.",
   "Some links have no function set. What the device does then is not known.":
     "Bei manchen Verknüpfungen ist keine Funktion eingestellt. Was das Gerät dann tut, ist nicht bekannt.",
+  "Smoke or heat detector": "Rauch- oder Hitzemelder",
+  "Wind sensor": "Windwächter",
+  "Door or window contact": "Tür- oder Fensterkontakt",
+  "Window handle": "Fenstergriff",
+  "Switch off at an alarm": "Bei Alarm ausschalten",
+  "Switch on at an alarm": "Bei Alarm einschalten",
+  "Blinds up at an alarm": "Bei Alarm Jalousien hoch",
+  "Blinds down at an alarm": "Bei Alarm Jalousien runter",
+  "For example sockets that should have no power then.": "Zum Beispiel Steckdosen, die dann keinen Strom haben sollen.",
+  "For example lamps that light the way out.": "Zum Beispiel Lampen, die den Weg nach draußen beleuchten.",
+  "For example to keep the way out free.": "Zum Beispiel, damit der Weg nach draußen frei bleibt.",
+  "For blinds that should be closed then.": "Für Jalousien, die dann geschlossen sein sollen.",
+  "Only linked, no function chosen. What the device does then is not documented.":
+    "Nur verknüpft, keine Funktion gewählt. Was das Gerät dann tut, ist nicht dokumentiert.",
+  "These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.":
+    "Diese Funktionen sind noch mit keinem echten Melder erprobt. Löse ihn nach dem Verknüpfen einmal aus und sieh nach, was die Geräte tun.",
+  "Blinds accept this sensor, but what they do then is not documented. Try it with one blind first.":
+    "Jalousien nehmen diesen Sensor an, was sie dann tun, ist aber nicht dokumentiert. Probiere es erst mit einer Jalousie aus.",
   "Now: {devices}": "Jetzt: {devices}",
   "{names} and {number} more": "{names} und {number} weitere",
   "Function": "Funktion",
@@ -122,6 +140,14 @@ const ROCKERS = [["A", "A0AI"], ["B", "B0BI"], ["C", "C0CI"], ["D", "D0DI"], ["a
 const WALL_SWITCHES = ["F6-02-01", "F6-03-01"];
 const SENDER_KINDS = { button: "Wall switch", motion: "Motion detector" };
 const SENDER_ICONS = { button: "mdi:gesture-tap-button", motion: "mdi:motion-sensor" };
+// Other sensors are told apart by their profile.
+const SENSORS = {
+  "F6-05-02": ["Smoke or heat detector", "mdi:smoke-detector-variant"],
+  "F6-05-00": ["Wind sensor", "mdi:weather-windy"],
+  "D5-00-01": ["Door or window contact", "mdi:door"],
+  "F6-10-00": ["Window handle", "mdi:window-closed-variant"],
+};
+const ALARMS = ["F6-05-02", "F6-05-00"];
 // Shorter lists are quicker to read than to search.
 const SEARCH_FROM = 8;
 
@@ -148,6 +174,15 @@ const MOTION_TASKS = [
     text: "This detector also tells the device whether it is dark enough. Only one detector can do that for a device." },
   { name: "Only tell whether it is dark", roles: ["illuminationThreshold"], icon: "mdi:theme-light-dark",
     text: "For a device that another detector switches on." },
+];
+const ALARM_TASKS = [
+  { name: "Switch off at an alarm", roles: ["centralOff"], icon: "mdi:power-plug-off-outline",
+    text: "For example sockets that should have no power then." },
+  { name: "Switch on at an alarm", roles: ["centralOn"], icon: "mdi:lightbulb-on-outline", text: "For example lamps that light the way out." },
+  { name: "Blinds up at an alarm", roles: ["centralUp"], blinds: true, icon: "mdi:arrow-up", text: "For example to keep the way out free." },
+  { name: "Blinds down at an alarm", roles: ["centralDown"], blinds: true, icon: "mdi:arrow-down", text: "For blinds that should be closed then." },
+  { name: "Without a function", roles: [], any: true, icon: "mdi:help-circle-outline",
+    text: "Only linked, no function chosen. What the device does then is not documented." },
 ];
 const BARE_TASK = { name: "Without a function", roles: [], icon: "mdi:help-circle-outline",
   text: "Some links have no function set. What the device does then is not known." };
@@ -248,8 +283,13 @@ export class LinkEditView {
   }
 
   _fits(output) {
+    return this._suits(this._task, output) && this._accepts(output);
+  }
+
+  /** Whether a device can be linked to the chosen sender at all. */
+  _accepts(output) {
     const sender = this._sender;
-    if (output.key === sender.key || !this._suits(this._task, output)) return false;
+    if (output.key === sender.key) return false;
     const eeps = sender.buttons ? sender.eeps.filter((eep) => WALL_SWITCHES.includes(eep)) : sender.eeps;
     return !output.eeps || eeps.some((eep) => output.eeps.includes(eep));
   }
@@ -261,9 +301,30 @@ export class LinkEditView {
 
   /** The functions of a link that has more than one, set with the ConfigTool. */
   _mixed(link, output) {
-    const parts = [...BUTTON_TASKS, ...MOTION_TASKS].filter(({ roles }) => roles.length === 1 && link.roles.includes(roles[0]));
+    const parts = [...(this._alarm ? ALARM_TASKS : BUTTON_TASKS), ...MOTION_TASKS].filter(({ roles }) => roles.length === 1 && link.roles.includes(roles[0]));
     return { names: parts.map(({ name }) => name), roles: link.roles, blinds: output.kind === "cover", icon: "mdi:link-variant",
       text: "Some devices are linked with several functions at once." };
+  }
+
+  /** Add what the links have that no function of the list stands for. */
+  _withMixed(tasks) {
+    for (const output of this._choice.outputs) {
+      const link = this._linkOf(output);
+      if (link && !tasks.some((task) => this._suits(task, output) && same(link.roles, task.roles))) tasks.push(this._mixed(link, output));
+    }
+    return tasks;
+  }
+
+  /** Whether the chosen sender reports smoke, heat or wind. */
+  get _alarm() {
+    const { buttons, eeps } = this._sender;
+    return !buttons && ALARMS.some((eep) => eeps.includes(eep));
+  }
+
+  /** The kind of a sender and its icon. */
+  _kindOf({ kind, buttons, eeps }) {
+    const eep = !buttons && Object.keys(SENSORS).find((name) => eeps.includes(name));
+    return eep ? SENSORS[eep] : [SENDER_KINDS[kind] || "Sensor", SENDER_ICONS[kind] || "mdi:radar"];
   }
 
   /** The functions the chosen sender can have with the devices there are. */
@@ -272,12 +333,9 @@ export class LinkEditView {
     const { outputs } = this._choice;
     if (buttons) {
       const tasks = BUTTON_TASKS.filter((task) => outputs.some((output) => this._suits(task, output)));
-      for (const output of outputs) {
-        const link = this._linkOf(output);
-        if (link && !tasks.some((task) => this._suits(task, output) && same(link.roles, task.roles))) tasks.push(this._mixed(link, output));
-      }
-      return tasks;
+      return this._withMixed(tasks);
     }
+    if (this._alarm) return this._withMixed(ALARM_TASKS.filter((task) => outputs.some((output) => this._suits(task, output) && this._accepts(output))));
     if (kind !== "motion") return [PLAIN_TASK];
     const bare = outputs.some((output) => this._linkOf(output)?.roles.length === 0);
     return bare ? [...MOTION_TASKS, BARE_TASK] : MOTION_TASKS;
@@ -472,11 +530,11 @@ export class LinkEditView {
     const senders = [...this._choice.senders].sort((a, b) => place(a) - place(b) || this._name(a).localeCompare(this._name(b)));
     this._rows = senders.map((sender) => {
       const targets = linked.get(sender.key)?.size;
-      const kind = place(sender) === 2 ? "Buttons on the device itself" : SENDER_KINDS[sender.kind] || "Sensor";
+      const kind = place(sender) === 2 ? "Buttons on the device itself" : this._kindOf(sender)[0];
       const text = [t(kind), sender.area, sender.state === "deleted" && t("deleted at the gateway"),
         targets ? t("linked to {devices}", { devices: count(targets, "device", "devices") }) : t("not linked yet")].filter(Boolean).join(" · ");
       const open = el("button", { className: "open", type: "button", disabled: page._busy, onclick: () => this._choose(sender) },
-        badge(place(sender) === 2 ? "mdi:light-switch" : SENDER_ICONS[sender.kind] || "mdi:radar", "", true),
+        badge(place(sender) === 2 ? "mdi:light-switch" : this._kindOf(sender)[1], "", true),
         el("span", { className: "tight" }, el("span", {}, this._name(sender)), el("span", { className: "muted" }, text)));
       open.setAttribute("aria-label", t("Link {name}", { name: this._name(sender) }));
       const row = el("div", { className: "item" }, open);
@@ -552,13 +610,15 @@ export class LinkEditView {
       row.dataset.key = `task-${task.roles.join(" ")} ${Boolean(task.blinds)}`;
       return row;
     });
-    const what = [t(SENDER_KINDS[kind] || (buttons ? "Buttons on the device itself" : "Sensor")), area].filter(Boolean).join(" · ");
+    const what = [t(buttons && !SENDER_KINDS[kind] ? "Buttons on the device itself" : this._kindOf(this._sender)[0]), area].filter(Boolean).join(" · ");
     return [this._head(1, what, "Another button or sensor", () => this._leave()),
       buttons && el("section", { className: "card stack" }, el("h2", {}, t("Which rocker?")),
         el("div", { className: "row" }, ...rockers.map(([name]) => this._chip(this._rockerName(name), name === this._rocker,
           () => { this._rocker = name; page._render(); }))),
         el("p", { className: "muted" }, t("A double switch has the rockers A and B, a single one only one of them. If it controls something already, “Find it by pressing” shows which."))),
-      el("section", { className: "card stack" }, el("h2", {}, t("What should it do?")), el("div", { className: "list" }, ...rows))];
+      el("section", { className: "card stack" }, el("h2", {}, t("What should it do?")),
+        this._alarm && page._note("info", t("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
+        el("div", { className: "list" }, ...rows))];
   }
 
   _selection() {
@@ -632,6 +692,8 @@ export class LinkEditView {
         el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Which devices?")), outputs.length > 0 && all),
         outputs.length ? el("p", { className: "muted" }, t("Tick the devices it should control. Devices without a tick are left alone."))
           : page._note("info", t("No device here can be linked to it with this function.")),
+        this._task === PLAIN_TASK && outputs.length > 0
+          && page._note("info", t("Blinds accept this sensor, but what they do then is not documented. Try it with one blind first.")),
         outputs.length > SEARCH_FROM && this._search,
         el("div", { className: "list" }, ...listed)),
       outputs.length > 0 && el("div", { className: "foot" }, text, check),

@@ -96,7 +96,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   button still switches it when Home Assistant, or the gateway as well, is down, and which
   automations are missing then; see
   [When Home Assistant is down](docs/link-plan.md#when-home-assistant-is-down).
-- **Link wall switches and motion detectors** to actuators, also as *all off* for a
+- **Link wall switches, motion and smoke detectors** to actuators, also as *all off* for a
   whole floor. Such a link works without Home Assistant and without the gateway; see
   [Linking wall switches and sensors](docs/backup-page.md#linking-wall-switches-and-sensors).
 - **Floor plan.** Upload a picture of each floor. The page suggests the rooms, puts the
