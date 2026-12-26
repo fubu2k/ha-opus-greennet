@@ -343,6 +343,7 @@ def request_results(coordinator: OpusGreenNetCoordinator | None) -> dict[str, An
         "outcome",
         "http_status",
         "gateway_status",
+        "gateway_code",
         "duration_ms",
         "waited_ms",
     )
@@ -375,7 +376,12 @@ def _by_device(
             "total": total[device_id],
             "answers": dict(
                 Counter(
-                    str(entry.get("gateway_status") or entry.get("outcome"))
+                    # The code says why, the status only that it failed.
+                    str(
+                        entry.get("gateway_code")
+                        or entry.get("gateway_status")
+                        or entry.get("outcome")
+                    )
                     for entry in failed
                     if entry["device_id"] == device_id
                 )

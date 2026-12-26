@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any, Final
@@ -11,7 +12,7 @@ from homeassistant.util import dt as dt_util
 from ..config_backup.emergency_sheet import natural_key
 from ..config_backup.saved_device import parameter_name, setting_text
 from ..config_backup.texts import when_text
-from ..const import SIGNAL_GOOD_DBM
+from ..const import SIGNAL_GOOD_DBM, SIGNAL_POOR_DBM
 from ..system_check.checks import WEAK_ACTUATOR_DBM
 from .collect import Row
 from .texts import ENGLISH, say
@@ -25,7 +26,6 @@ LOCKED: Final = frozenset(
     {
         "invalid_product_id",
         "no_response",
-        "not_seen",
         "unlock_failed",
         "unsupported_eep",
         "unsupported_product_id",
@@ -188,6 +188,7 @@ def overview(data: Mapping[str, Any]) -> list[Section]:
             )
             or _text(say("nothing")),
             *([_text(say("ticked_off", count=accepted))] if accepted else []),
+            _text(say("rated_by", actuator=WEAK_ACTUATOR_DBM, other=SIGNAL_POOR_DBM)),
         ]
     sections.append(_section(say("stands_out"), *rated))
     return [
@@ -210,7 +211,9 @@ def overview(data: Mapping[str, Any]) -> list[Section]:
 def _place(row: Mapping[str, Any]) -> str:
     """Return the name and the room, unless the name already says it."""
     name, room = row["name"], row["room"] or ""
-    return name if room.casefold() in name.casefold() else f"{name} · {room}"
+    # As a word of its own: "Cellarstairs" need not be in the room "Cellar".
+    said = re.search(rf"(?<!\w){re.escape(room)}(?!\w)", name, re.IGNORECASE)
+    return name if not room or said else f"{name} · {room}"
 
 
 def _of(part: int, total: int) -> str:
@@ -218,8 +221,8 @@ def _of(part: int, total: int) -> str:
 
 
 def _dbm(row: Row) -> int | None:
-    """Return the strength to compare: heard directly, else the last known one."""
-    values = (row["direct_dbm"], row["dbm"], row["repeater_dbm"])
+    """Return the strength to compare, the first one that is printed as well."""
+    values = (row["direct_dbm"], row["repeater_dbm"], row["dbm"])
     return next((value for value in values if value is not None), None)
 
 
@@ -229,7 +232,10 @@ def _rating(row: Row) -> str | None:
         return None
     if dbm > SIGNAL_GOOD_DBM:
         return "good"
-    return "weak" if dbm <= WEAK_ACTUATOR_DBM else "close"
+    if dbm > WEAK_ACTUATOR_DBM:
+        return "close"
+    relayed = row["repeater_dbm"]
+    return "relayed" if relayed and relayed > WEAK_ACTUATOR_DBM else "weak"
 
 
 def _rated_reception(row: Row) -> str:
@@ -263,7 +269,11 @@ def _trouble(data: Mapping[str, Any], rows: Mapping[str, Row]) -> list[Section]:
                 ),
             )
         )
-    if locked := [row for row in rows.values() if row["remote_management"] in LOCKED]:
+    if locked := [
+        row
+        for row in rows.values()
+        if row["actuator"] and row["remote_management"] in LOCKED
+    ]:
         sections.append(
             _section(
                 say("locked"),
@@ -331,6 +341,7 @@ def _reception(actuators: list[Row]) -> list[Section]:
                     "signal_note",
                     good=ratings["good"],
                     close=ratings["close"],
+                    relayed=ratings["relayed"],
                     weak=ratings["weak"],
                     unknown=ratings[None],
                     good_dbm=SIGNAL_GOOD_DBM,
@@ -569,7 +580,9 @@ def _answer_text(entry: Mapping[str, Any]) -> str:
     if entry["http_status"] is not None:
         texts.append(f"HTTP {entry['http_status']}")
     if entry["gateway_status"] is not None:
-        texts.append(f"Code {entry['gateway_status']}")
+        texts.append(f"Status {entry['gateway_status']}")
+    if entry["gateway_code"] is not None:
+        texts.append(f"Code {entry['gateway_code']}")
     return ", ".join([*texts, entry["message"]] if entry["message"] else texts)
 
 

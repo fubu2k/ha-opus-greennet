@@ -176,7 +176,7 @@ Useful fields:
     values show their type.
   - `outcome`: `ok` (the gateway accepted the request), `deferred` (the gateway
     stored it for a sleeping device), `rejected` (with `gateway_status`, the
-    optional `http_status` and the gateway's text in `message`), `timeout`,
+    `gateway_code` that says why, the optional `http_status` and the gateway's text in `message`), `timeout`,
     `connection_error`, `auth_rejected`, `cancelled` (the caller gave up while
     the request was in flight, so it may still have been sent) or `error`.
   - A `feedback` entry is written when a device reported a field that one of

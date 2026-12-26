@@ -18,6 +18,7 @@ from custom_components.opus_greennet.support_package import (
     PANEL_FILE,
     async_setup_support_package,
     collect,
+    layout,
 )
 from custom_components.opus_greennet.support_package.report import (
     BY_HAND,
@@ -193,7 +194,8 @@ async def test_the_report_in_german(
         "command",
         outcome="rejected",
         http_status=502,
-        gateway_status=4000,
+        gateway_status=502,
+        gateway_code=4000,
         message=f"no answer from {installation.host} ({EURID})",
         duration_ms=812.0,
         values={"code": "87654321"},
@@ -239,14 +241,15 @@ async def test_the_report_in_german(
     assert affected[0][:1] + affected[0][2:4] == [
         "Licht Küche",
         "1.2.3",
-        "direkt -84 dBm, über Repeater -66 dBm (schwach)",
+        "direkt -84 dBm, über Repeater -66 dBm (über Repeater gut)",
     ]
 
     failures = _section(report, "Fehlgeschlagene Funk-Vorgänge")
     assert failures[0]["text"].startswith("2 der letzten 2 ")
     assert [row[3] for row in failures[1]["rows"]] == [
         "timeout",
-        "rejected, HTTP 502, Code 4000, no answer from <host> (<gateway-id>)",
+        "rejected, HTTP 502, Status 502, Code 4000, "
+        "no answer from <host> (<gateway-id>)",
     ]
     settings = _section(report, "Licht Küche: Daten")
     assert ["LED-Farbe", "Rot"] in settings[0]["rows"]
@@ -403,6 +406,7 @@ async def test_what_support_asks_first(
     """Firmware, reception, links, failures and travel times are in front."""
     light, blind = installation.devices
     light["remanState"] = "WrongSecureCode"
+    blind["remanState"] = "NotSeen"
     light["linkTables"]["inbound"].append(
         {
             "deviceId": "FF000001",
@@ -426,15 +430,23 @@ async def test_what_support_asks_first(
         )
     )
     installation.devices.append(
-        device_object("0511A004", "F6-02-01", friendly_id="Taster", dbm=-70)
+        # A wall switch only sends: it has no remote management.
+        device_object(
+            "0511A004",
+            "F6-02-01",
+            friendly_id="Taster",
+            dbm=-70,
+            remanState="UnsupportedEEP",
+        )
     )
     entry = await setup_bridge(hass, installation)
     coordinator = entry.runtime_data.coordinator
     coordinator._journal(SWITCH, "command", outcome="ok")
-    for status in (4001, 4001, None):
+    for code in (4001, 4001):
         coordinator._journal(
-            SWITCH, "command", outcome="timeout", gateway_status=status
+            SWITCH, "command", outcome="rejected", gateway_status=504, gateway_code=code
         )
+    coordinator._journal(SWITCH, "command", outcome="timeout")
     coordinator._journal("0511A0FF", "command", outcome="timeout")
     report = await _report(
         page,
@@ -460,7 +472,8 @@ async def test_what_support_asks_first(
         [
             "Licht Küche",
             "3 of 4",
-            "2 x 4001 (no answer from the device), 1 x timeout (the gateway did not answer in time)",
+            "2 x 4001 (no answer from the device), "
+            "1 x timeout (the gateway did not answer in time)",
             "last value -84 dBm (weak)",
         ],
         ["0511A0FF", "1 of 1", "1 x timeout (the gateway did not answer in time)", ""],
@@ -483,7 +496,7 @@ async def test_what_support_asks_first(
     assert links[0]["rows"] == [
         [
             "Licht Küche",
-            "unknown device · …EE77 (rocker A, code); Jalousie; "
+            "unknown device · …EE77 (rocker A, output 1, code); Jalousie; "
             "unknown device · …0001 (central on)",
         ]
     ]
@@ -611,6 +624,38 @@ def test_every_text_has_both_languages() -> None:
             re.findall(r"\{\w+\}", GERMAN[key])
         ), key
         assert not re.search("[äöüßÄÖÜ„]", english)
+
+
+@pytest.mark.parametrize(
+    ("name", "room", "text"),
+    [
+        ("Light", "", "Light"),
+        ("Light bath", "Bath", "Light bath"),
+        ("Badminton lamp", "Bad", "Badminton lamp · Bad"),
+    ],
+)
+def test_the_room_is_named_once(name: str, room: str, text: str) -> None:
+    assert layout._place({"name": name, "room": room}) == text
+
+
+@pytest.mark.parametrize(
+    ("direct", "repeater", "last", "rating"),
+    [
+        (-70, None, -90, "good"),
+        (-78, None, None, "close"),
+        (-84, -66, -84, "relayed"),
+        (-84, -83, -60, "weak"),
+        # What is printed counts: here the value through the repeater.
+        (None, -60, -88, "good"),
+        (None, None, -88, "weak"),
+        (None, None, None, None),
+    ],
+)
+def test_the_rating_fits_the_printed_value(
+    direct: int | None, repeater: int | None, last: int | None, rating: str | None
+) -> None:
+    row = {"direct_dbm": direct, "repeater_dbm": repeater, "dbm": last}
+    assert layout._rating(row) == rating
 
 
 def test_every_finding_has_a_text() -> None:

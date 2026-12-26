@@ -229,10 +229,15 @@ ENGLISH: Final[Mapping[str, str]] = {
     "mixed": "Different firmware on the same product: {products}",
     "signal": "Signal strength and firmware of the actuators",
     "signal_note": (
-        "The weakest first. Good: {good}, sufficient: {close}, weak: {weak}, "
-        "unknown: {unknown}. Good is above {good_dbm} dBm, weak is {weak_dbm} dBm "
-        "or less. Rated by the Home Assistant integration “Opus GreenNet Bridge”, "
-        "not by the manufacturer."
+        "The weakest first. Good: {good}, sufficient: {close}, weak but good through a "
+        "repeater: {relayed}, weak: {weak}, unknown: {unknown}. Good is above "
+        "{good_dbm} dBm, weak is {weak_dbm} dBm or less."
+    ),
+    "signal_relayed": "good through a repeater",
+    "rated_by": (
+        "Rated by the Home Assistant integration “Opus GreenNet Bridge”, not by the "
+        "manufacturer. Actuators count as weak at {actuator} dBm or less, everything "
+        "else below {other} dBm."
     ),
     "blinds": "Travel times of the blinds",
     "blinds_note": (
@@ -492,10 +497,15 @@ GERMAN: Final[Mapping[str, str]] = {
     "mixed": "Unterschiedliche Firmware beim gleichen Produkt: {products}",
     "signal": "Funkstärke und Firmware der Aktoren",
     "signal_note": (
-        "Die schwächsten zuerst. Gut: {good}, ausreichend: {close}, schwach: "
-        "{weak}, unbekannt: {unknown}. Gut ist über {good_dbm} dBm, schwach ab "
-        "{weak_dbm} dBm abwärts. Bewertet von der Home-Assistant-Integration „Opus "
-        "GreenNet Bridge“, nicht vom Hersteller."
+        "Die schwächsten zuerst. Gut: {good}, ausreichend: {close}, direkt schwach und "
+        "über Repeater gut: {relayed}, schwach: {weak}, unbekannt: {unknown}. Gut ist "
+        "über {good_dbm} dBm, schwach ab {weak_dbm} dBm abwärts."
+    ),
+    "signal_relayed": "über Repeater gut",
+    "rated_by": (
+        "Bewertet von der Home-Assistant-Integration „Opus GreenNet Bridge“, nicht vom "
+        "Hersteller. Aktoren gelten ab {actuator} dBm abwärts als schwach, alles "
+        "andere unter {other} dBm."
     ),
     "blinds": "Fahrzeiten der Jalousien",
     "blinds_note": (
