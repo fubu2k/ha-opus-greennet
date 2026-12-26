@@ -59,10 +59,15 @@ one, tap it under **Edit > Rooms**:
 - **Walls** have a round handle, **corners** a square one. Drag them, or move them with the arrow
   keys. They stick to the walls of other rooms and to right angles, so slanted walls are possible,
   but straight ones stay straight.
-- **An L:** tap a wall and choose **Bend the wall**, then drag one half of it. The step in between
-  can be moved too.
-- **A round corner:** tap the corner and choose **Round**; a slider says how round.
+- **A round corner:** drag or tap the small arc in the corner. **All corners round** does the whole
+  room; with the slider at its end a square room becomes a circle.
+- **An L or a notch:** choose **Notch** and tap the corner or wall where it is. Then drag the inner
+  corner of the notch until it fits; its walls stay straight. **Remove the notch** undoes it.
+- **Set a point:** choose it, press on a wall and drag. The wall gets a new corner there.
+- **Bend the wall** (tap its handle) makes two halves that can be dragged on their own.
 - **Remove the corner** makes one wall of two.
+
+A small room comes closer when you tap it, so that there is space for all handles.
 
 Rooms drawn before, in older files and in older backups stay as they are. Two parts that touch
 become one room when they get the same name.
@@ -77,7 +82,12 @@ become one room when they get the same name.
 
 The page recognises walls that are drawn dark or filled. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
-photo should be taken from above. Slanted and round walls are not recognised, but can be drawn.
+photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
+
+## After an update
+
+A browser keeps the old page while its tab stays open. If the page has changed in the meantime, a
+line at the bottom says so and offers **Reload**. What you draw is saved at once, so nothing gets lost.
 
 ## Rooms with many devices
 

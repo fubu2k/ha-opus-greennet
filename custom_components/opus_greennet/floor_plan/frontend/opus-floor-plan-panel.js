@@ -96,7 +96,9 @@ const TEXTS = {
     rooms: {
       intro: "Tap a room to choose its name. Is one missing? Tap where it is.", blank: "Choose the rooms under “Draw it yourself” or tap where one is. Then drag their walls.",
       chosen: "Choose the name. Is a wall or a corner in the wrong place? Drag it.",
-      shape: "Drag a wall by its round handle, a corner by its square one. Tap one to bend a wall or to make a corner round.",
+      shape: "Drag a wall by its round handle, a corner by its square one. The small arc in a corner makes it round: drag or tap it.",
+      form: "Shape of the room", all_round: "All corners round", notch: "Notch", dot: "Set a point", dot_where: "Tap a wall where the new point should be. You can drag it right away.", notch_where: "Where is the notch? Tap that corner or wall in the plan.", notch_corner: "Notch at corner {number}",
+      notch_wall: "Notch in this wall: {wall}", notch_drag: "Drag the square handle of the notch until it fits.", notch_gone: "Remove the notch", bow: "Make corner {number} round",
       this_wall: "This wall", bend: "Bend the wall", bend_text: "For an L-shaped room: bend the wall, then drag one half of it. The step in between can be moved as well.",
       this_corner: "This corner", pointed: "Pointed", round: "Round", how_round: "How round", remove_corner: "Remove the corner", corner_label: "corner {number}",
       looking: "Looking for the rooms in the picture …", nothing: "The page could not make out any rooms in this picture. Draw them yourself: choose a room below or tap where it is.",
@@ -120,7 +122,8 @@ const TEXTS = {
       again: "Look for areas in the picture", seen: "The page made this out. Is something wrong? Tap it to rename, move or delete it.",
       intro: "Tap an area to choose its name. Is one missing? Tap where it is.", blank: "Choose the areas under “Draw it yourself” or tap where one is. Then drag their edges.",
       chosen: "Choose the name. Is an edge or a corner in the wrong place? Drag it.",
-      shape: "Drag an edge by its round handle, a corner by its square one. Tap one to bend an edge or to make a corner round.",
+      shape: "Drag an edge by its round handle, a corner by its square one. The small arc in a corner makes it round: drag or tap it.",
+      form: "Shape of the area", dot_where: "Tap an edge where the new point should be. You can drag it right away.", notch_where: "Where is the notch? Tap that corner or edge in the plan.", notch_wall: "Notch in this edge: {wall}",
       this_wall: "This edge", bend: "Bend the edge", bend_text: "For an L-shaped area: bend the edge, then drag one half of it. The step in between can be moved as well.",
       start: "Name the areas", next: "Next area", name: "Name of the area", split: "Split the area", apart: "Make it an area of its own", none: "Area", fresh: "Area {number}",
       none_yet: "Put the devices straight onto the plan. If you like, tap into it to draw areas such as the patio, the lawn or the driveway.",
@@ -224,7 +227,9 @@ const TEXTS = {
     rooms: {
       intro: "Tippe einen Raum an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Wähle die Räume unter „Selbst zeichnen“ oder tippe dorthin, wo einer ist. Zieh dann ihre Wände zurecht.",
       chosen: "Wähle den Namen. Sitzt eine Wand oder Ecke falsch? Zieh sie zurecht.",
-      shape: "Wände ziehst du am runden Griff, Ecken am eckigen. Tippe einen Griff an, um die Wand zu teilen oder die Ecke rund zu machen.",
+      shape: "Wände ziehst du am runden Griff, Ecken am eckigen. Der kleine Bogen in einer Ecke macht sie rund: ziehen oder antippen.",
+      form: "Form des Raums", all_round: "Alle Ecken rund", notch: "Einbuchtung", dot: "Punkt setzen", dot_where: "Tippe auf die Wand, wo der neue Punkt hin soll. Du kannst ihn gleich ziehen.", notch_where: "Wo ist die Einbuchtung? Tippe im Plan auf die Ecke oder Wand.", notch_corner: "Einbuchtung an Ecke {number}",
+      notch_wall: "Einbuchtung in dieser Wand: {wall}", notch_drag: "Zieh den eckigen Griff der Einbuchtung, bis sie passt.", notch_gone: "Einbuchtung entfernen", bow: "Ecke {number} rund machen",
       this_wall: "Diese Wand", bend: "Wand teilen", bend_text: "Für einen L-förmigen Raum: Wand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
       this_corner: "Diese Ecke", pointed: "Eckig", round: "Rund", how_round: "Wie rund", remove_corner: "Ecke entfernen", corner_label: "Ecke {number}",
       looking: "Suche die Räume im Bild …", nothing: "Auf diesem Bild konnte die Seite keine Räume erkennen. Zeichne sie selbst: Wähle unten einen Raum oder tippe dorthin, wo er ist.",
@@ -248,7 +253,8 @@ const TEXTS = {
       again: "Bereiche im Bild suchen", seen: "Das hat die Seite erkannt. Stimmt etwas nicht? Tippe es an, um es umzubenennen, zu verschieben oder zu löschen.",
       intro: "Tippe einen Bereich an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Wähle die Bereiche unter „Selbst zeichnen“ oder tippe dorthin, wo einer ist. Zieh dann ihre Ränder zurecht.",
       chosen: "Wähle den Namen. Sitzt ein Rand oder eine Ecke falsch? Zieh sie zurecht.",
-      shape: "Ränder ziehst du am runden Griff, Ecken am eckigen. Tippe einen Griff an, um den Rand zu teilen oder die Ecke rund zu machen.",
+      shape: "Ränder ziehst du am runden Griff, Ecken am eckigen. Der kleine Bogen in einer Ecke macht sie rund: ziehen oder antippen.",
+      form: "Form des Bereichs", dot_where: "Tippe auf den Rand, wo der neue Punkt hin soll. Du kannst ihn gleich ziehen.", notch_where: "Wo ist die Einbuchtung? Tippe im Plan auf die Ecke oder den Rand.", notch_wall: "Einbuchtung in diesem Rand: {wall}",
       this_wall: "Dieser Rand", bend: "Rand teilen", bend_text: "Für einen L-förmigen Bereich: Rand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
       start: "Bereiche benennen", next: "Nächster Bereich", name: "Name des Bereichs", split: "Bereich teilen", apart: "Eigener Bereich", none: "Bereich", fresh: "Bereich {number}",
       none_yet: "Setz die Geräte direkt auf den Plan. Wenn du magst, tippe hinein und zeichne Bereiche wie Terrasse, Rasen oder Einfahrt.",
@@ -473,6 +479,14 @@ const STYLE = `
   .handle.corner { z-index: 4; width: 34px; height: 34px; margin: -17px; }
   .handle.corner::after { inset: 10px; border-radius: 3px; border-width: 3px; }
   .handle[aria-pressed=true]::after { background: var(--primary-color); box-shadow: 0 0 0 3px #fff, 0 1px 6px rgb(0 0 0 / 60%); }
+  .handle.bow { z-index: 4; width: 34px; height: 34px; margin: -17px; cursor: move; }
+  .handle.bow::after { inset: 4px; border: 0; background: var(--primary-color); z-index: -1; }
+  .handle.bow svg { width: 14px; height: 14px; display: block; margin: auto; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+  .handle.dent { z-index: 5; cursor: pointer; display: grid; place-items: center; color: #fff; --mdc-icon-size: 18px; }
+  .handle.dent::after { inset: 6px; border: 2px solid #fff; background: var(--near); z-index: -1; }
+  @media (prefers-reduced-motion: no-preference) { .handle.dent::after { animation: dent 1.4s ease-in-out infinite alternate; } }
+  @keyframes dent { to { transform: scale(1.2); } }
+  .dotting { position: absolute; inset: 0; z-index: 5; padding: 0; border: 0; background: none; cursor: crosshair; touch-action: none; }
   .how-round { display: grid; } .how-round input { width: 100%; min-width: 0; min-height: 44px; padding: 0; margin: 0; accent-color: var(--primary-color); }
   .build summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
   .build summary::before { content: ""; width: 8px; height: 8px; margin: 0 14px 0 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
@@ -780,6 +794,66 @@ function curve(points, at, height) {
   const angle = Math.acos(Math.max(-1, Math.min(1, a * c + b * d)));
   if (angle > 3.1 || angle < 0.05) return null;
   return { from: [x + a * reach, y + b * reach], to: [x + c * reach, y + d * reach], radius: reach * Math.tan(angle / 2), sweep: a * d - b * c < 0 ? 1 : 0 };
+}
+
+/** Where the arc of a corner lies, in heights of the plan: its direction, the wall there is and how much of it a rounding takes. */
+function bowOf(corners, at, ratio) {
+  const [x, y] = corners[at];
+  const count = corners.length;
+  const beside = [count - 1, 1].map((step) => corners[(at + step) % count]);
+  const ways = beside.map(([u, v]) => [(u - x) * ratio, v - y]);
+  const long = ways.map((way) => Math.hypot(...way));
+  if (Math.min(...long) < 1e-4) return null;
+  const [a, b] = ways.map((way, one) => way.map((value) => value / long[one]));
+  const middle = [a[0] + b[0], a[1] + b[1]];
+  const size = Math.hypot(...middle);
+  // Nearly straight or nearly folded: there is no corner to speak of.
+  if (size < 0.3 || size > 1.97) return null;
+  return { way: middle.map((value) => value / size), lean: size / 2, short: Math.min(...long), most: Math.min(...long.map((value, one) => value / (beside[one][2] ? 2 : 1))) };
+}
+
+/** A round room is made out as stairs on all four sides; a circle of about the same size takes their place. */
+function circled(room, ratio) {
+  const [left, top, right, bottom] = room.box;
+  const [wide, high] = [(right - left) * ratio, bottom - top];
+  const full = area(room) / boxArea(room.box);
+  const cut = (x, y) => !cornersOf(room).some((corner) => together(corner, [x, y]));
+  if (cornersOf(room).length < 16 || wide / high < 0.85 || wide / high > 1.18 || full < 0.72 || full > 0.93
+    || ![[left, top], [right, top], [right, bottom], [left, bottom]].every(([x, y]) => cut(x, y))) return room;
+  const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+  // The stairs stay inside of the wall.
+  const reach = Math.min(1.05 * Math.sqrt(full * wide * high / Math.PI), x * ratio, (1 - x) * ratio, y, 1 - y);
+  const far = reach / ratio;
+  return shaped(room, [[x - far, y - reach], [x + far, y - reach], [x + far, y + reach], [x - far, y + reach]].map((corner) => [...corner, reach]));
+}
+
+/** Whether a corner points into the room; the corners run clockwise. */
+function dented(corners, at) {
+  const [[a, b], [c, d], [e, f]] = [corners.at(at - 1), corners[at], corners[(at + 1) % corners.length]];
+  return (c - a) * (f - d) - (d - b) * (e - c) < -1e-7;
+}
+
+/** A corner with a piece cut out, a third of both walls, or null where there is no space for it. */
+function cutCorner(corners, at) {
+  const [before, [x, y], after] = [corners.at(at - 1), corners[at], corners[(at + 1) % corners.length]];
+  const [a, b] = [before, after].map(([u, v]) => [(u - x) * 0.4, (v - y) * 0.4]);
+  const next = [...corners.slice(0, at), [x + a[0], y + a[1]], [x + a[0] + b[0], y + a[1] + b[1]], [x + b[0], y + b[1]], ...corners.slice(at + 1)];
+  return next.length <= MOST_CORNERS && !dented(corners, at) && !together(before, corners[at]) && !together(after, corners[at]) && possible(next) ? next : null;
+}
+
+/** A wall with a piece pushed into the room in its middle. */
+function cutWall(corners, at, ratio) {
+  const [a, b] = wallsOf(corners)[at];
+  const [across, down] = [(b[0] - a[0]) * ratio, b[1] - a[1]];
+  const long = Math.hypot(across, down);
+  if (long < 1e-4) return null;
+  const box = around(corners);
+  const deep = 0.25 * Math.min((box[2] - box[0]) * ratio, box[3] - box[1]);
+  const into = [-down / long * deep / ratio, across / long * deep];
+  const on = (part) => [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+  const [from, to] = [on(1 / 3), on(2 / 3)];
+  const next = [...corners.slice(0, at + 1), from, [from[0] + into[0], from[1] + into[1]], [to[0] + into[0], to[1] + into[1]], to, ...corners.slice(at + 1)];
+  return next.length <= MOST_CORNERS && possible(next) ? next : null;
 }
 
 /** The widest place in a shape without straight walls, for its name: from, to and how far down. */
@@ -1734,6 +1808,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._content.replaceChildren(el("p", { className: "muted", role: "status" }, this._lost ? texts.failed : texts.loading));
       return;
     }
+    if (this._room === null) this._denting = false;
     // Drawn anew, but what was in use stays as it was.
     const active = this.shadowRoot.activeElement;
     const focus = active?.dataset.focus;
@@ -2249,9 +2324,9 @@ class OpusFloorPlanPanel extends HTMLElement {
       // Small rooms may lie on large ones and stay within reach.
       const order = floor.rooms.map((room, index) => [room, index]).sort(([a], [b]) => area(b) - area(a));
       paper.append(...order.flatMap(([room, index]) => this._roomNode(paper, floor, room, index)));
-      if (this._room !== null && floor.rooms[this._room]) paper.append(...this._handles(paper, floor, this._room));
+      if (this._room !== null && floor.rooms[this._room]) paper.append(...this._handles(paper, floor, this._room, wide / ratio));
       sheet.addEventListener("click", (event) => {
-        if (event.target.closest(".room, .handle") || this._dropped || this._busy) return;
+        if (event.target.closest(".room, .handle, .dotting") || this._dropped || this._busy) return;
         this._addRoom(floor, tapped(event));
       });
     } else if (this._editing) {
@@ -2452,8 +2527,10 @@ class OpusFloorPlanPanel extends HTMLElement {
         const reach = [box[2], (box[2] + room.box[2]) / 2, room.box[2] - 0.02].filter((right) => right >= box[2] && inside(room, [right, line])).pop();
         label.style.width = `${(reach - box[0]) * 100}%`;
         // A pond or a winding path has no upper left corner: its name goes where it is widest.
-        if (isOutside(floor.name) && room.corners?.length > 4) {
-          const [from, to, y] = widest(room);
+        // In the chosen room the corners are full of handles.
+        const chosen = this._editing && this._mode === "rooms" && floor.rooms[this._room] === room;
+        if (chosen || (isOutside(floor.name) && room.corners?.length > 4)) {
+          const [from, to, y] = room.corners?.length > 4 ? widest(room) : [room.box[0], room.box[2], (room.box[1] + room.box[3]) / 2];
           label.style.left = `${(from + to) / 2 * 100}%`;
           label.style.top = `${y * 100}%`;
           label.style.width = "";
@@ -2480,8 +2557,10 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (this._dropped) return;
       this._room = chosen ? null : index;
       this._piece = null;
+      this._denting = false;
       this._asking = null;
-      this._render();
+      if (chosen) this._render();
+      else this._closer();
     });
     if (!chosen) return node;
     const [width, height] = sizeOf(this._ratio(floor));
@@ -2522,7 +2601,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** A handle in the middle of each wall and one at each corner. */
-  _handles(sheet, floor, index) {
+  _handles(sheet, floor, index, high) {
     const texts = this._roomTexts;
     const room = floor.rooms[index];
     const corners = cornersOf(room);
@@ -2532,12 +2611,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     const lines = (axis, own) => [...others.flatMap((box) => [box[axis], box[axis + 2]]),
       ...corners.filter((_, at) => !own.includes(at)).map((corner) => corner[axis])];
     const named = (text) => this._fill(texts.wall, { name: room.name || texts.none, wall: text });
-    const handle = (kind, at, text, moved, keys, save) => {
+    if (this._denting) return this._denting === "dot" ? [this._dotLayer(sheet, floor, index)] : this._dents(floor, index);
+    const handle = (kind, at, text, moved, keys, save, tap) => {
       const node = el("button", { type: "button", className: `handle ${kind}`, "aria-label": named(text), title: named(text),
         "aria-pressed": String(this._piece === `${kind[0]}${at}`) });
       node.dataset.focus = `${kind[0]} ${at}`;
       node.addEventListener("click", () => {
         if (this._dropped) return;
+        if (tap) { tap(); return; }
         const piece = `${kind[0]}${at}`;
         this._piece = this._piece === piece ? null : piece;
         this._render();
@@ -2583,18 +2664,162 @@ class OpusFloorPlanPanel extends HTMLElement {
       const moved = (by, reach) => {
         const to = [0, 1].map((axis) => nearest(share(corner[axis] + by[axis]), lines(axis, own), reach));
         const next = corners.map((other, one) => (own.includes(one) ? [...to, ...other.slice(2)] : other));
+        // The inner corner of a notch takes its two walls along, so that they stay straight.
+        if (own.length === 1 && dented(corners, at)) {
+          for (const step of [corners.length - 1, 1]) {
+            const one = (at + step) % corners.length;
+            const along = alongOf([corners[one], corner]);
+            if (along !== null) next[one] = next[one].map((value, axis) => (axis === along ? to[axis] : value));
+          }
+        }
         return possible(next) ? next : null;
       };
       return handle("corner", at, this._fill(texts.corner_label, { number: at + 1 }), moved, arrows,
         (next) => this._setRoom(floor, index, shaped(room, next)));
     });
+    // Inside a corner with enough space: the arc that makes it round.
+    const bows = corners.map((corner, at) => {
+      const bow = this._pairOf(corners, at).length === 1 && bowOf(corners, at, ratio);
+      if (!bow || bow.short * high < 100) return null;
+      const [x, y, now = 0] = corner;
+      const reach = Math.min(now, bow.most);
+      const bent = (value) => corners.map((other, one) => (one === at ? [x, y, ...(value ? [value] : [])] : other));
+      const moved = (by) => {
+        const value = Math.min(bow.most, Math.max(0, reach + (by[0] * ratio * bow.way[0] + by[1] * bow.way[1]) / bow.lean));
+        return bent(value * high < 6 ? 0 : value);
+      };
+      const save = (next) => { this._piece = `c${at}`; this._setRoom(floor, index, shaped(room, next)); };
+      const node = handle("bow", at, this._fill(texts.bow, { number: at + 1 }), moved, arrows, save, () => save(bent(now ? 0 : bow.most / 2)));
+      node.setAttribute("aria-pressed", String(now > 0));
+      const arc = svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d: "M2 14A12 12 0 0 1 14 2" }));
+      arc.style.transform = `rotate(${Math.atan2(bow.way[1], bow.way[0]) * 180 / Math.PI - 45}deg)`;
+      node.append(arc);
+      return node;
+    });
     this._placeHandles = (now) => {
       const put = (node, x, y) => { node.style.left = `${x * 100}%`; node.style.top = `${y * 100}%`; };
       wallsOf(now).forEach(([a, b], at) => { if (walls[at]) put(walls[at], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); });
       now.forEach(([x, y], at) => { if (points[at]) put(points[at], x, y); });
+      now.forEach(([x, y, value = 0], at) => {
+        const bow = bows[at] && bowOf(now, at, ratio);
+        if (!bow) return;
+        // Two round corners share a wall: their arcs stop side by side.
+        const far = Math.min(40 / high + Math.min(value, bow.most) * bow.lean, bow.most < bow.short ? (bow.most - 18 / high) / bow.lean : 1);
+        put(bows[at], x + bow.way[0] * far / ratio, y + bow.way[1] * far);
+      });
     };
     this._placeHandles(corners);
-    return [...walls, ...points].filter(Boolean);
+    return [...walls, ...points, ...bows].filter(Boolean);
+  }
+
+  /** While a notch is wanted, every corner and wall that has space for one can be tapped. */
+  _dents(floor, index) {
+    const texts = this._roomTexts;
+    const room = floor.rooms[index];
+    const corners = cornersOf(room);
+    const ratio = this._ratio(floor);
+    const put = (next, inner, [x, y], text) => {
+      const node = el("button", { type: "button", className: "handle dent", "aria-label": text, title: text,
+        onclick: () => {
+          if (this._dropped) return;
+          this._denting = false;
+          this._piece = inner;
+          this._setRoom(floor, index, shaped(room, next));
+        } }, icon("mdi:vector-polyline-plus"));
+      node.dataset.focus = `dent ${inner}`;
+      node.style.left = `${x * 100}%`;
+      node.style.top = `${y * 100}%`;
+      return node;
+    };
+    this._placeHandles = null;
+    return [...corners.map((corner, at) => {
+      const next = cutCorner(corners, at);
+      return next && put(next, `c${at + 1}`, corner, this._fill(texts.notch_corner, { number: at + 1 }));
+    }), ...wallsOf(corners).map(([a, b], at) => {
+      const next = cutWall(corners, at, ratio);
+      return next && put(next, `w${at + 2}`, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], this._fill(texts.notch_wall, { wall: at + 1 }));
+    })].filter(Boolean);
+  }
+
+  /** Lies over the plan while a point is wanted: puts it on the nearest wall, to be dragged from there. */
+  _dotLayer(sheet, floor, index) {
+    const texts = this._roomTexts;
+    const room = floor.rooms[index];
+    const corners = cornersOf(room);
+    const ratio = this._ratio(floor);
+    const node = el("button", { type: "button", className: "dotting", "aria-label": texts.dot_where });
+    node.dataset.focus = "dotting";
+    /** The corners with a new one, and which it is; null far from every wall. */
+    const placed = ([x, y], most) => {
+      let best = null;
+      wallsOf(corners).forEach(([a, b], at) => {
+        const [across, down] = [(b[0] - a[0]) * ratio, b[1] - a[1]];
+        const long = across ** 2 + down ** 2;
+        if (long < 1e-6) return;
+        const part = Math.min(0.95, Math.max(0.05, ((x - a[0]) * ratio * across + (y - a[1]) * down) / long));
+        const point = [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+        const far = Math.hypot((x - point[0]) * ratio, y - point[1]);
+        if (far <= most && (!best || far < best.far)) best = { far, at: at + 1, point };
+      });
+      return best;
+    };
+    const drawn = ({ at, point }) => [...corners.slice(0, at), point, ...corners.slice(at)];
+    const save = (dot, next) => {
+      this._denting = false;
+      this._piece = `c${dot.at}`;
+      this._setRoom(floor, index, shaped(room, next));
+    };
+    let dot = null;
+    node.addEventListener("pointerdown", (event) => {
+      const box = node.getBoundingClientRect();
+      dot = placed([(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height], 44 / box.height);
+    });
+    node.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (this._dropped) return;
+      // With the keyboard it goes to the middle of the room's upper wall.
+      const own = event.detail ? dot : placed([(room.box[0] + room.box[2]) / 2, room.box[1]], 2);
+      if (own) save(own, drawn(own));
+    });
+    let last = null;
+    this._follow(sheet, node, (way) => {
+      if (!dot) return;
+      const next = drawn({ ...dot, point: dot.point.map((value, axis) => share(value + way[axis])) });
+      if (!possible(next)) return;
+      last = next;
+      this._showRoom(next);
+    }, () => (dot && last ? save(dot, last) : this._render()));
+    this._placeHandles = null;
+    return node;
+  }
+
+  /** What can be done with the shape of the whole room. */
+  _formParts(floor, index) {
+    const texts = this._roomTexts;
+    const room = floor.rooms[index];
+    const all = cornersOf(room);
+    const corners = all.filter((corner, at) => this._pairOf(all, at)[0] === at);
+    const ratio = this._ratio(floor);
+    const most = Math.min(...wallsOf(corners).map(([a, b]) => Math.hypot((b[0] - a[0]) * ratio, b[1] - a[1]))) / 2;
+    const round = corners.every((corner) => corner[2] > 0);
+    const bent = (value) => corners.map(([x, y]) => [x, y, ...(value ? [value] : [])]);
+    const save = (next) => { this._denting = false; this._setRoom(floor, index, shaped(room, next)); };
+    const rounding = this._button("chip", "mdi:rounded-corner", texts.all_round, () => save(bent(round ? 0 : most / 2)), { "aria-pressed": String(round) });
+    rounding.dataset.focus = "all round";
+    const notch = this._button("chip", "mdi:vector-polyline-plus", texts.notch, () => { this._denting = this._denting !== "notch" && "notch"; this._arm(); },
+      { "aria-pressed": String(this._denting === "notch"), disabled: corners.length + 2 > MOST_CORNERS });
+    notch.dataset.focus = "notch";
+    const dot = this._button("chip", "mdi:vector-point-plus", texts.dot, () => { this._denting = this._denting !== "dot" && "dot"; this._arm(); },
+      { "aria-pressed": String(this._denting === "dot"), disabled: all.length >= MOST_CORNERS });
+    dot.dataset.focus = "dot";
+    const slider = round && el("input", { type: "range", min: "5", max: "100", "aria-label": texts.how_round,
+      value: String(Math.round(Math.min(1, Math.max(...corners.map((corner) => corner[2])) / most) * 100)),
+      onchange: () => save(bent(Number(slider.value) / 100 * most)),
+      oninput: () => this._showRoom(bent(Number(slider.value) / 100 * most)) });
+    if (slider) slider.dataset.focus = "how round";
+    return [el("h2", {}, texts.form), el("div", { className: "choices" }, rounding, notch, dot),
+      this._denting && el("p", { role: "status" }, this._denting === "dot" ? texts.dot_where : texts.notch_where),
+      slider && el("label", { className: "how-round" }, el("span", {}, texts.how_round), slider)];
   }
 
   /** Drag a room, a wall or a corner; `change` turns the way into new corners, or null where it cannot go. */
@@ -2657,7 +2882,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const room = floor.rooms[index];
     const corners = cornersOf(room);
     const at = Number(this._piece?.slice(1));
-    if (!this._piece || !corners[at]) return [];
+    if (!this._piece || !corners[at] || this._denting) return this._formParts(floor, index);
     if (this._piece[0] === "w") {
       return [el("h2", {}, texts.this_wall), el("p", { className: "muted" }, texts.bend_text),
         el("div", {}, this._button("btn", "mdi:vector-polyline-plus", texts.bend, () => this._bend(floor, index, at),
@@ -2682,13 +2907,48 @@ class OpusFloorPlanPanel extends HTMLElement {
       onchange: () => round(Number(slider.value) / 100 * most),
       oninput: () => this._showRoom(single.map((corner, other) => (other === where ? [x, y, Number(slider.value) / 100 * most] : corner))) });
     if (slider) slider.dataset.focus = "how round";
-    return [el("h2", {}, texts.this_corner),
+    const gap = single.length > 5 && dented(single, where);
+    const [before, after] = [single.at(where - 1), single[(where + 1) % single.length]];
+    const filled = gap && single.map((corner, other) => (other === where ? [before[0] + after[0] - x, before[1] + after[1] - y] : corner))
+      .filter((corner) => corner !== before && corner !== after)
+      // What lies on a straight wall now is no corner any more.
+      .filter((corner, other, rest) => !together(corner, rest.at(other - 1)))
+      .filter(([u, v], other, rest) => {
+        const [[a, b], [c, d]] = [rest.at(other - 1), rest[(other + 1) % rest.length]];
+        return Math.abs((u - a) * (d - v) - (v - b) * (c - u)) > 1e-5;
+      });
+    return [el("h2", {}, gap ? texts.notch : texts.this_corner),
+      gap && el("p", { className: "muted" }, texts.notch_drag),
       el("div", { className: "choices" }, choice("mdi:square-outline", texts.pointed, 0), choice("mdi:rounded-corner", texts.round, now || most / 2)),
       slider && el("label", { className: "how-round" }, el("span", {}, texts.how_round), slider),
       el("div", {}, this._button("btn", "mdi:vector-polyline-minus", texts.remove_corner, () => {
         this._piece = null;
         change(single.filter((_, other) => other !== where));
-      }, { disabled: single.length < 4 }))];
+      }, { disabled: single.length < 4 }),
+      filled && possible(filled) && this._button("btn", "mdi:vector-square", texts.notch_gone, () => { this._piece = null; change(filled); }))];
+  }
+
+  /** The next tap goes to the plan, which on a phone may be out of sight above the card. */
+  _arm() {
+    this._render();
+    if (this._denting) this._frame.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Bring a small room so close that its handles do not lie on each other. */
+  _closer() {
+    const room = this._floor.rooms[this._room];
+    const frame = this._frame;
+    if (!room || !frame) return;
+    const paper = frame.querySelector(".paper").getBoundingClientRect();
+    const [left, top, right, bottom] = room.box;
+    const [wide, high] = [(right - left) * paper.width, (bottom - top) * paper.height].map((size) => size / ZOOMS[this._zoom]);
+    // As close as needed, but with the whole room in view.
+    const fits = ZOOMS.filter((zoom) => wide * zoom < frame.clientWidth * 0.86 && high * zoom < Math.max(380, window.innerHeight - 350) * 0.86);
+    const wanted = fits.findIndex((zoom) => Math.min(wide, high) * zoom >= 150);
+    this._zoom = Math.max(this._zoom, wanted < 0 ? Math.max(0, fits.length - 1) : wanted);
+    this._render();
+    this._frame.scrollLeft = (left + right) / 2 * this._frame.scrollWidth - this._frame.clientWidth / 2;
+    this._frame.scrollTop = (top + bottom) / 2 * this._frame.scrollHeight - this._frame.clientHeight / 2;
   }
 
   _saveRooms(floor, rooms, hidden = floor.image_hidden) {
@@ -2768,7 +3028,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     found.sort(([a], [b]) => a[1] + a[0] / 2 - b[1] - b[0] / 2);
     for (const boxes of found) {
       const name = this._freshName(rooms);
-      if (rooms.length + boxes.length <= MOST_ROOMS) rooms.push(...this._oneShape(boxes.map((box) => ({ name, box }))));
+      if (rooms.length + boxes.length <= MOST_ROOMS) rooms.push(...this._oneShape(boxes.map((box) => ({ name, box }))).map((room) => circled(room, this._ratio(floor))));
     }
     if (rooms.length) this._saveRooms(floor, rooms);
     else this._render();
@@ -2909,7 +3169,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         return node;
       })), own, !this._piece && el("p", { className: "muted" }, texts.shape),
       el("div", { className: "row" }, this._nextButton(floor),
-        this._button("btn", "mdi:plus", texts.another, () => { this._room = null; this._building = true; this._render(); }),
+        this._button("btn", "mdi:plus", texts.another, () => { this._room = null; this._denting = false; this._building = true; this._render(); }),
         this._button("btn", "mdi:arrow-split-vertical", texts.split, () => this._split(floor, index), { disabled: floor.rooms.length >= MOST_ROOMS }),
         part && this._button("btn", "mdi:vector-difference", texts.apart,
           () => this._setRoom(floor, index, { ...room, name: this._freshName(floor.rooms) })),
@@ -2928,7 +3188,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       : this._button("run", null, this._room === null ? texts.start : texts.next, () => {
         this._room = next;
         this._piece = null;
-        this._render();
+        this._denting = false;
+        this._closer();
         this._frame.scrollIntoView({ block: "nearest" });
       });
     node.dataset.focus = "next";
@@ -2957,6 +3218,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     for (const part of parts.slice(1)) rooms.push({ ...part, name: this._freshName(rooms) });
     this._room = rooms.length - 1;
     this._piece = null;
+    this._denting = false;
     this._saveRooms(floor, rooms);
   }
 
@@ -3702,7 +3964,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const id = this._selected;
     if (this._mode === "rooms") {
       return el("div", { className: "prompt", role: "status" },
-        el("p", {}, this._room !== null ? (UNNAMED.test(this._floor.rooms[this._room]?.name || "") || !this._floor.rooms[this._room]?.name ? this._roomTexts.chosen
+        el("p", {}, this._denting ? this._roomTexts[this._denting === "dot" ? "dot_where" : "notch_where"] : this._room !== null ? (UNNAMED.test(this._floor.rooms[this._room]?.name || "") || !this._floor.rooms[this._room]?.name ? this._roomTexts.chosen
           : this._fill(this._roomTexts.placed, { name: this._floor.rooms[this._room].name })) : this._recognised.has(this._floor.id) && this._floor.rooms.length ? this._texts.areas.seen : this._floor.image && !this._floor.image_hidden ? this._roomTexts.intro : this._roomTexts.blank));
     }
     if (id === null) {

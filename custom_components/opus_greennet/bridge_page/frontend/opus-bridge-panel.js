@@ -8,6 +8,8 @@
  * entry of its ``parent`` is marked while it is open. Each tab also gets
  * ``pages``: the address of the page and all tabs, to link to the others, and ``from``:
  * the address of the tab that led here, until the user goes on inside the open one.
+ * A browser keeps a script until the page is loaded again. After an update of the
+ * integration the addresses of the scripts change, and a line offers to reload.
  */
 
 // Errors in the browser go to the debug log of Home Assistant, a few per minute.
@@ -15,6 +17,9 @@ const PAGE_LOG = "opus_greennet/page_log";
 const OURS = /\/opus_greennet_static\/([\w.-]+\.js)(?:\?[^\s:)]*)?((?::\d+){0,2})/g;
 const MOST_REPORTS = 20;
 const REPORTS_MS = 60000;
+
+// The address of each script when this page was loaded.
+const FIRST = new Map();
 
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
@@ -30,12 +35,22 @@ const STYLE = `
   .bar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px;
     background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); font-size: 20px; }
+  .old { position: fixed; z-index: 9; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 18px;
+    border-radius: 28px; background: #212121; color: #fff; font-family: var(--ha-font-family-body, Roboto, sans-serif); font-size: 15px;
+    line-height: 1.35; box-shadow: 0 4px 18px rgb(0 0 0 / 40%); }
+  .old[hidden] { display: none; }
+  .old button { flex: none; min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--primary-color); color: var(--text-primary-color, #fff);
+    font: inherit; font-weight: 500; cursor: pointer; }
+  .old button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .failed { padding: 24px 16px; line-height: 1.5; }
 `;
 
 const TEXTS = {
-  en: { tabs: "Parts of this page", failed: "This tab could not be loaded. Reload the page to try again." },
-  de: { tabs: "Bereiche dieser Seite", failed: "Dieser Reiter ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen." },
+  en: { tabs: "Parts of this page", failed: "This tab could not be loaded. Reload the page to try again.",
+    old: "This page was updated. You still see the old version.", reload: "Reload" },
+  de: { tabs: "Bereiche dieser Seite", failed: "Dieser Reiter ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
+    old: "Diese Seite wurde aktualisiert. Du siehst noch die alte Fassung.", reload: "Neu laden" },
 };
 
 class OpusBridgePanel extends HTMLElement {
@@ -46,7 +61,15 @@ class OpusBridgePanel extends HTMLElement {
     style.textContent = STYLE;
     this._nav = document.createElement("nav");
     this._nav.slot = "tabs";
-    this.shadowRoot.append(style);
+    this._old = document.createElement("div");
+    this._old.className = "old";
+    this._old.hidden = true;
+    this._old.setAttribute("role", "status");
+    const reload = document.createElement("button");
+    reload.type = "button";
+    reload.addEventListener("click", () => window.location.reload());
+    this._old.append(document.createElement("span"), reload);
+    this.shadowRoot.append(style, this._old);
     this._tab = null;
     this._content = null;
     this._reported = new Set();
@@ -146,6 +169,7 @@ class OpusBridgePanel extends HTMLElement {
     if (!this._hass || !this._route || !this._panel) return;
     const [tab, route] = this._find();
     this._label();
+    this._checkAge();
     // Home Assistant can hand over a new list with the same tabs at any time.
     const path = this._route.path || "";
     const left = this._at;
@@ -161,6 +185,23 @@ class OpusBridgePanel extends HTMLElement {
     this._from = left === undefined ? null : `/${this._panel.url_path}${left}`;
     this._tab = tab.path;
     this._open(tab);
+  }
+
+  /** Say so when a script in use is not the one that Home Assistant has now. */
+  _checkAge() {
+    // The list of pages is fetched again after a restart, and this element may keep its old one.
+    const now = this._hass.panels?.[this._panel.url_path]?.config?.tabs || this._panel.config.tabs;
+    if (now === this._checked) return;
+    this._checked = now;
+    for (const { path, module_url: url } of now) {
+      if (!FIRST.has(path)) FIRST.set(path, url);
+      else if (FIRST.get(path) !== url) this._outdated = true;
+    }
+    if (!this._outdated) return;
+    const [text, reload] = this._old.children;
+    text.textContent = this._texts.old;
+    reload.textContent = this._texts.reload;
+    this._old.hidden = false;
   }
 
   /** The names of the tabs, in the user's language. */
