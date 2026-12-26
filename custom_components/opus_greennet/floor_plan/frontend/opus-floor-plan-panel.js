@@ -41,6 +41,9 @@ const WALL_LENGTHS = [0.26, 0.1];
 const SEEN_ROOMS = 1400;
 // A garden is told by its colours, which takes fewer.
 const SEEN_GARDEN = 320;
+const SEEN_DRAWING = 700;
+// How wide and high something is at first when it is put onto the plan by its name.
+const PIECES = { room: [0.25, 0.3], roof: [0.3, 0.35], grass: [0.9, 0.9], bed: [0.25, 0.1], road: [0.12, 0.4], paving: [0.25, 0.2], water: [0.2, 0.16], tree: [0.1, 0.133], garage: [0.2, 0.22], shed: [0.14, 0.16] };
 // What a room is called until somebody chooses its name, in either language.
 const UNNAMED = /^(?:Raum|Room|Bereich|Area) \d+$|^$/;
 // The colours of the floors, mixed into the background.
@@ -53,9 +56,9 @@ const NAME_HINTS = [/erdgeschoss|ground|(?:^|[^a-z])eg(?![a-z])/i, /obergeschoss
 // "Ground floor with garden" is still a floor.
 const isOutside = (name) => NAME_HINTS[5].test(name) && !NAME_HINTS.slice(0, 4).some((words) => words.test(name));
 // What an area of the garden is made of, from the ground up; anything else is paved.
-const MATERIALS = [["grass", /rasen|wiese|lawn|grass/i], ["bed", /beet|bed|hecke|strauch|hedge|bush/i], ["road", /garage|einfahrt|weg|hof|drive|path/i],
+const MATERIALS = [["grass", /rasen|wiese|lawn|grass/i], ["bed", /beet|bed|hecke|strauch|hedge|bush/i], ["road", /einfahrt|zufahrt|auffahrt|weg|hof|drive|path/i],
   ["paving", /terrasse|patio|deck/i], ["water", /pool|teich|(?:^|[^a-z])see(?![a-z])|pond|lake|wasser|water/i],
-  ["roof", /haus|house|carport|dach|roof|schuppen|shed/i], ["tree", /^(?:baum|tree)(?: \d+)?$/i]];
+  ["roof", /haus|house|garage|carport|dach|roof|schuppen|shed/i], ["tree", /^(?:baum|tree)(?: \d+)?$/i]];
 // Trees are drawn without a name, and what stands below one belongs to the ground around it.
 const materialOf = ({ name }) => MATERIALS.find(([, words]) => words.test(name))?.[0] || "paving";
 const isTree = (room) => materialOf(room) === "tree";
@@ -91,12 +94,12 @@ const TEXTS = {
     names: "Names", picture: "Picture",
     modes: { label: "What to edit", devices: "Devices", rooms: "Rooms" },
     rooms: {
-      intro: "Tap a room to choose its name. Is one missing? Tap where it is.", blank: "Tap where a room is, then drag its walls.",
+      intro: "Tap a room to choose its name. Is one missing? Tap where it is.", blank: "Choose the rooms under “Draw it yourself” or tap where one is. Then drag their walls.",
       chosen: "Choose the name. Is a wall or a corner in the wrong place? Drag it.",
       shape: "Drag a wall by its round handle, a corner by its square one. Tap one to bend a wall or to make a corner round.",
       this_wall: "This wall", bend: "Bend the wall", bend_text: "For an L-shaped room: bend the wall, then drag one half of it. The step in between can be moved as well.",
       this_corner: "This corner", pointed: "Pointed", round: "Round", how_round: "How round", remove_corner: "Remove the corner", corner_label: "corner {number}",
-      looking: "Looking for the rooms in the picture …", nothing: "The page could not make out any rooms in this picture. Tap into each room to draw it.",
+      looking: "Looking for the rooms in the picture …", nothing: "The page could not make out any rooms in this picture. Draw them yourself: choose a room below or tap where it is.",
       start: "Name the rooms", next: "Next room", ready: "Arrange the devices",
       name: "Name of the room", own: "Another name", remove: "Delete", split: "Split the room", apart: "Make it a room of its own", none: "Room", fresh: "Room {number}",
       none_yet: "No room is drawn yet. Rooms turn your picture into a plain drawing.",
@@ -105,15 +108,17 @@ const TEXTS = {
       again: "Look for the rooms again", sure: "This replaces all rooms that are drawn now.", yes: "Yes, look again",
       walls: ["left wall", "top wall", "right wall", "bottom wall", "slanted wall"], wall: "{name}, {wall}",
       fill_one: "Put 1 device into its room", fill: "Put {number} devices into their rooms",
+      placed: "Drag {name} to its place, then its edges to the right size.", build: "Draw it yourself", another: "Another one", build_text: "Tap what there is. It is put onto the plan, then drag it to its place and size.", names: ["Living room", "Kitchen", "Hall", "Bathroom", "Toilet", "Bedroom", "Child's room", "Study", "Utility room", "Garage"],
       fill_text: "They are spread out there. Then drag each to its real place.",
     },
     areas: {
       mode: "Areas", open: "Open the area", card: "This plan", delete_plan: "Delete the plan",
-      names: ["Patio", "Lawn", "Path", "Driveway", "Carport", "Flower bed", "Pool", "Pond", "Tree", "House"],
-      found: { patio: "Patio", path: "Path", drive: "Driveway", pool: "Pool", pond: "Pond", tree: "Tree", house: "House" },
+      names: ["Patio", "Lawn", "Path", "Driveway", "Garage", "Carport", "Flower bed", "Pool", "Pond", "Tree", "House", "Garden house"],
+      found: { patio: "Patio", path: "Path", drive: "Driveway", pool: "Pool", pond: "Pond", tree: "Tree", house: "House", garage: "Garage", shed: "Garden house", lawn: "Lawn", bed: "Bed" },
       looking: "Looking for the patio, water, paths and trees in the picture …", sure: "This replaces all areas that are drawn now.",
+      nothing: "The page could not make out any areas in this picture. Draw them yourself: choose one below or tap where it is.",
       again: "Look for areas in the picture", seen: "The page made this out. Is something wrong? Tap it to rename, move or delete it.",
-      intro: "Tap an area to choose its name. Is one missing? Tap where it is.", blank: "Tap where an area is, then drag its edges.",
+      intro: "Tap an area to choose its name. Is one missing? Tap where it is.", blank: "Choose the areas under “Draw it yourself” or tap where one is. Then drag their edges.",
       chosen: "Choose the name. Is an edge or a corner in the wrong place? Drag it.",
       shape: "Drag an edge by its round handle, a corner by its square one. Tap one to bend an edge or to make a corner round.",
       this_wall: "This edge", bend: "Bend the edge", bend_text: "For an L-shaped area: bend the edge, then drag one half of it. The step in between can be moved as well.",
@@ -217,12 +222,12 @@ const TEXTS = {
     names: "Namen", picture: "Bild",
     modes: { label: "Was du bearbeitest", devices: "Geräte", rooms: "Räume" },
     rooms: {
-      intro: "Tippe einen Raum an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Tippe an, wo ein Raum ist, und zieh dann seine Wände zurecht.",
+      intro: "Tippe einen Raum an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Wähle die Räume unter „Selbst zeichnen“ oder tippe dorthin, wo einer ist. Zieh dann ihre Wände zurecht.",
       chosen: "Wähle den Namen. Sitzt eine Wand oder Ecke falsch? Zieh sie zurecht.",
       shape: "Wände ziehst du am runden Griff, Ecken am eckigen. Tippe einen Griff an, um die Wand zu teilen oder die Ecke rund zu machen.",
       this_wall: "Diese Wand", bend: "Wand teilen", bend_text: "Für einen L-förmigen Raum: Wand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
       this_corner: "Diese Ecke", pointed: "Eckig", round: "Rund", how_round: "Wie rund", remove_corner: "Ecke entfernen", corner_label: "Ecke {number}",
-      looking: "Suche die Räume im Bild …", nothing: "Auf diesem Bild konnte die Seite keine Räume erkennen. Tippe in jeden Raum, um ihn zu zeichnen.",
+      looking: "Suche die Räume im Bild …", nothing: "Auf diesem Bild konnte die Seite keine Räume erkennen. Zeichne sie selbst: Wähle unten einen Raum oder tippe dorthin, wo er ist.",
       start: "Räume benennen", next: "Nächster Raum", ready: "Geräte anordnen",
       name: "Name des Raums", own: "Anderer Name", remove: "Löschen", split: "Raum teilen", apart: "Eigener Raum", none: "Raum", fresh: "Raum {number}",
       none_yet: "Noch ist kein Raum gezeichnet. Mit den Räumen wird aus deinem Bild eine einheitliche Grafik.",
@@ -231,15 +236,17 @@ const TEXTS = {
       again: "Räume neu suchen", sure: "Das ersetzt alle Räume, die jetzt gezeichnet sind.", yes: "Ja, neu suchen",
       walls: ["linke Wand", "obere Wand", "rechte Wand", "untere Wand", "schräge Wand"], wall: "{name}, {wall}",
       fill_one: "1 Gerät in seinen Raum setzen", fill: "{number} Geräte in ihre Räume setzen",
+      placed: "Zieh {name} an den richtigen Platz und dann die Ränder auf die richtige Größe.", build: "Selbst zeichnen", another: "Noch etwas", build_text: "Tippe an, was es gibt. Es kommt auf den Plan, dann ziehst du es an seinen Platz und auf seine Größe.", names: ["Wohnzimmer", "Küche", "Flur", "Bad", "WC", "Schlafzimmer", "Kinderzimmer", "Büro", "HWR", "Garage"],
       fill_text: "Sie werden dort verteilt. Zieh danach jedes an seinen richtigen Platz.",
     },
     areas: {
       mode: "Bereiche", open: "Bereich öffnen", card: "Dieser Plan", delete_plan: "Plan löschen",
-      names: ["Terrasse", "Rasen", "Weg", "Einfahrt", "Carport", "Beet", "Pool", "Teich", "Baum", "Haus"],
-      found: { patio: "Terrasse", path: "Weg", drive: "Einfahrt", pool: "Pool", pond: "Teich", tree: "Baum", house: "Haus" },
+      names: ["Terrasse", "Rasen", "Weg", "Einfahrt", "Garage", "Carport", "Beet", "Pool", "Teich", "Baum", "Haus", "Gartenhaus"],
+      found: { patio: "Terrasse", path: "Weg", drive: "Einfahrt", pool: "Pool", pond: "Teich", tree: "Baum", house: "Haus", garage: "Garage", shed: "Gartenhaus", lawn: "Rasen", bed: "Beet" },
       looking: "Suche Terrasse, Wasser, Wege und Bäume im Bild …", sure: "Das ersetzt alle Bereiche, die jetzt gezeichnet sind.",
+      nothing: "Auf diesem Bild konnte die Seite keine Bereiche erkennen. Zeichne sie selbst: Wähle unten einen oder tippe dorthin, wo er ist.",
       again: "Bereiche im Bild suchen", seen: "Das hat die Seite erkannt. Stimmt etwas nicht? Tippe es an, um es umzubenennen, zu verschieben oder zu löschen.",
-      intro: "Tippe einen Bereich an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Tippe an, wo ein Bereich ist, und zieh dann seine Ränder zurecht.",
+      intro: "Tippe einen Bereich an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Wähle die Bereiche unter „Selbst zeichnen“ oder tippe dorthin, wo einer ist. Zieh dann ihre Ränder zurecht.",
       chosen: "Wähle den Namen. Sitzt ein Rand oder eine Ecke falsch? Zieh sie zurecht.",
       shape: "Ränder ziehst du am runden Griff, Ecken am eckigen. Tippe einen Griff an, um den Rand zu teilen oder die Ecke rund zu machen.",
       this_wall: "Dieser Rand", bend: "Rand teilen", bend_text: "Für einen L-förmigen Bereich: Rand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
@@ -459,6 +466,9 @@ const STYLE = `
   .handle.corner::after { inset: 10px; border-radius: 3px; border-width: 3px; }
   .handle[aria-pressed=true]::after { background: var(--primary-color); box-shadow: 0 0 0 3px #fff, 0 1px 6px rgb(0 0 0 / 60%); }
   .how-round { display: grid; } .how-round input { width: 100%; min-width: 0; min-height: 44px; padding: 0; margin: 0; accent-color: var(--primary-color); }
+  .build summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
+  .build summary::before { content: ""; width: 8px; height: 8px; margin: 0 14px 0 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+  .build[open] summary::before { transform: rotate(45deg); }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; max-height: 40vh; overflow-y: auto; padding: 3px; }
   .sheet .hint { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; }
   .sheet.aiming { cursor: crosshair; }
@@ -1106,6 +1116,156 @@ function circles(spots, width, height, least, most) {
   return found;
 }
 
+/** The place of a colour on the colour wheel, in degrees. */
+function hueOf(red, green, blue) {
+  const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
+  const span = most - least || 1;
+  return ((most === red ? (green - blue) / span + 6 : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) % 6) * 60;
+}
+
+/** An outline with few corners, as shares of the sheet; `full` is how much of its box it fills. */
+function outlineOf(part, width, height) {
+  const line = lineAround(part, width, height);
+  let off = 0.008 * Math.max(width, height);
+  let corners = simpler(line, off);
+  while (corners.length > 20) { off *= 1.3; corners = simpler(line, off); }
+  // With what lies on it, such as a table on the patio.
+  const covered = wallsOf(line).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0) / 2;
+  const full = covered / ((part.right - part.left + 1) * (part.bottom - part.top + 1));
+  if (full > 0.86) corners = [[part.left, part.top], [part.right + 1, part.top], [part.right + 1, part.bottom + 1], [part.left, part.bottom + 1]];
+  const around = wallsOf(corners).reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+  return { corners, covered, full, long: around ** 2 / 4 / covered > 7.5, wide: 2 * covered / around > 0.07 * Math.max(width, height) };
+}
+
+/** The largest building is the house; next to it a garage is small and a garden house tiny. */
+function nameBuildings(found) {
+  const [house, ...others] = found.filter(({ kind }) => kind === "house").sort((a, b) => b.size - a.size);
+  for (const other of others) if (other.size < 0.6 * house.size) other.kind = other.size < 0.17 * house.size ? "shed" : "garage";
+}
+
+/** The same for a plan drawn on paper: its areas lie between lines, their colour is only a hint. */
+function findDrawn(pixels) {
+  const { data, width, height } = pixels;
+  const count = width * height;
+  const side = Math.max(width, height);
+  const dark = darkSpots(pixels, 0, Math.round(side / 40), 0.91);
+  // Strokes of a crayon are dark as well, but colourful.
+  for (let at = 0; at < count; at += 1) {
+    if (!dark[at]) continue;
+    const [red, green, blue] = [data[at * 4], data[at * 4 + 1], data[at * 4 + 2]];
+    const most = Math.max(red, green, blue);
+    if (most > 185 && most - Math.min(red, green, blue) > 0.22 * most) dark[at] = 0;
+  }
+  // Letters, measures and dashed lines are short; what is left separates the areas.
+  const lines = new Uint8Array(count);
+  for (const { part, left, right, top, bottom } of connected(dark, width, height, true)) {
+    if (Math.max(right - left, bottom - top) > 0.09 * side) for (const at of part) lines[at] = 1;
+  }
+  // Colour spreads up to the lines, so that crayon strokes even out.
+  const inked = squares(dark, width, height);
+  const spread = [0, 1, 2, 3].map((channel) => {
+    let values = new Float32Array(count);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      if (inked(x, y, 1)[0] === 0) values[at] = channel < 3 ? data[at * 4 + channel] : 1;
+    }
+    let next = new Float32Array(count);
+    for (let round = 0; round < 80; round += 1) {
+      for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
+        const at = y * width + x;
+        if (!lines[at]) next[at] = (values[at] + values[at - 1] + values[at + 1] + values[at - width] + values[at + width]) / 5;
+      }
+      [values, next] = [next, values];
+    }
+    return values;
+  });
+  // 0 is paper, grey or faint blue, 1 a building, 2 earth, 3 green, 4 water.
+  const colours = new Uint8Array(count);
+  for (let at = 0; at < count; at += 1) {
+    if (!spread[3][at]) continue;
+    const [red, green, blue] = [0, 1, 2].map((channel) => spread[channel][at] / spread[3][at]);
+    const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
+    const strong = (most - least) / Math.max(1, most);
+    const hue = hueOf(red, green, blue);
+    if (hue > 300 || hue < 8) colours[at] = strong > 0.045 ? 1 : 0;
+    else if (hue < 48) colours[at] = strong > 0.04 ? 2 : 0;
+    else if (hue < 165) colours[at] = strong > 0.025 ? 3 : 0;
+    else colours[at] = strong > 0.1 ? 4 : 0;
+  }
+  const near = squares(lines, width, height);
+  const places = new Int32Array(count);
+  const areas = [];
+  const queue = [];
+  for (const number of [0, 1, 2, 3, 4]) {
+    // Small gaps in a line are closed by keeping away from it.
+    const free = mask(width, height, (x, y) => colours[y * width + x] === number && near(x, y, 3)[0] === 0);
+    for (const { part } of connected(free, width, height, false)) {
+      if (part.length < 0.0008 * count) continue;
+      areas.push({ number, part: [], left: width, right: 0, top: height, bottom: 0, sums: [0, 0, 0, 0] });
+      for (const at of part) { places[at] = areas.length; queue.push(at); }
+    }
+  }
+  // Then every area grows back to its lines and to its neighbours.
+  for (let next = 0; next < queue.length; next += 1) {
+    const at = queue[next];
+    const x = at % width;
+    for (const beside of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+      if (beside >= 0 && beside < count && !places[beside] && !lines[beside]) { places[beside] = places[at]; queue.push(beside); }
+    }
+    const area = areas[places[at] - 1];
+    const y = (at - x) / width;
+    area.part.push(at);
+    area.left = Math.min(area.left, x); area.right = Math.max(area.right, x);
+    area.top = Math.min(area.top, y); area.bottom = Math.max(area.bottom, y);
+    if (!dark[at]) { area.sums[3] += 1; for (const channel of [0, 1, 2]) area.sums[channel] += data[at * 4 + channel]; }
+  }
+  const found = [];
+  for (const area of areas.sort((a, b) => b.part.length - a.part.length).slice(0, 60)) {
+    const size = area.part.length / count;
+    const edge = area.left < 3 || area.top < 3 || area.right > width - 4 || area.bottom > height - 4;
+    // What reaches the edge without a colour is the paper around the plan.
+    if (size < 0.003 || (edge && !area.number) || size > 0.7) continue;
+    // Measures drawn into an area would cut slits into it.
+    const own = new Uint8Array(count);
+    for (const at of area.part) own[at] = 1;
+    const beside = squares(own, width, height);
+    const wider = squares(mask(width, height, (x, y) => beside(x, y, 4)[0] > 0), width, height);
+    const filled = withoutThin(mask(width, height, (x, y) => { const [sum, all] = wider(x, y, 4); return sum === all; }), width, height, 4);
+    const whole = [...connected(filled, width, height, false)].sort((a, b) => b.part.length - a.part.length)[0];
+    if (!whole) continue;
+    const { corners, full, long, wide } = outlineOf(whole, width, height);
+    const [red, green, blue] = area.sums.map((sum) => sum / Math.max(1, area.sums[3]));
+    const cool = blue > red * 1.003 && !area.number;
+    const kind = area.number === 1 ? "house" : area.number === 2 ? "bed" : area.number === 3 ? (size > 0.08 ? "lawn" : "bed")
+      : area.number === 4 ? (full > 0.86 ? "pool" : "pond") : cool && size > 0.03 ? "lawn" : long && !wide ? "path" : "patio";
+    const shares = corners.map(([x, y]) => [x / width, y / height]);
+    if (possible(shares)) found.push({ kind, corners: shares, size });
+  }
+  found.sort((a, b) => b.size - a.size);
+  // A small area in the colour of water is a lawn only next to a large one.
+  const lawns = found.filter(({ kind }) => kind === "lawn");
+  if (lawns.length && lawns[0].size <= 0.08) for (const one of lawns) one.kind = "pond";
+  nameBuildings(found);
+  // The way to the garage is what borders most on it.
+  const beside = (one) => {
+    const box = around(one.corners);
+    let sum = 0;
+    for (const other of found) {
+      if (other.kind !== "garage") continue;
+      const [left, top, right, bottom] = around(other.corners);
+      for (let step = 0.02; step < 1; step += 0.04) {
+        const [x, y] = [left + (right - left) * step, top + (bottom - top) * step];
+        for (const place of [[x, top - 0.025], [x, bottom + 0.025], [left - 0.025, y], [right + 0.025, y]]) if (inside({ box, corners: one.corners }, place)) sum += 1;
+      }
+    }
+    return sum;
+  };
+  const drive = found.filter((one) => ["patio", "path"].includes(one.kind) && beside(one)).sort((a, b) => beside(b) - beside(a))[0];
+  if (drive) drive.kind = "drive";
+  // Without any colour it could be anything, such as a sheet with writing.
+  return found.some(({ kind }) => !["patio", "path"].includes(kind)) ? found.slice(0, 40) : [];
+}
+
 /** What can be made out on a picture of a garden from above: its kind and its shape, the largest first. */
 function findGarden({ data, width, height }) {
   const count = width * height;
@@ -1171,6 +1331,7 @@ function findGarden({ data, width, height }) {
   const middle = ({ corners }) => { const box = around(corners); return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]; };
   const areas = found.filter((one, at) => !found.slice(0, at).some((other) => (other.kind === "house" || other.kind === one.kind)
     && inside({ box: around(other.corners), corners: other.corners }, middle(one)))).slice(0, 16);
+  nameBuildings(areas);
   // Trees are darker than the lawn. Light leaves in the middle of one belong to it.
   const dark = mask(width, height, (x, y) => grounds[y * width + x] === "green" && colour(x, y)[1] < lawn * 0.83);
   for (const { part, left, right, top, bottom } of parts(mask(width, height, (x, y) => !dark[y * width + x]))) {
@@ -1194,6 +1355,15 @@ function pixelsOf(picture, side) {
   context.imageSmoothingQuality = "high";
   context.drawImage(picture, 0, 0, canvas.width, canvas.height);
   return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** The areas of a garden, whether the picture is a photo from above or a drawing on paper. */
+function gardenIn(picture) {
+  const pixels = pixelsOf(picture, SEEN_DRAWING);
+  let paper = 0;
+  for (let at = 0; at < pixels.data.length; at += 4) if (Math.min(pixels.data[at], pixels.data[at + 1], pixels.data[at + 2]) > 224) paper += 1;
+  const drawn = paper * 4 > 0.35 * pixels.data.length ? findDrawn(pixels) : [];
+  return drawn.length ? drawn : findGarden(pixelsOf(picture, SEEN_GARDEN));
 }
 
 /** How far each pixel is from the next wall; the edge of the picture counts as one. */
@@ -2502,7 +2672,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const garden = this._outside;
     let found = [];
     try {
-      found = garden ? findGarden(pixelsOf(picture, SEEN_GARDEN)) : findRooms(pixelsOf(picture, SEEN_ROOMS));
+      found = garden ? gardenIn(picture) : findRooms(pixelsOf(picture, SEEN_ROOMS));
     } finally {
       this._busy = false;
     }
@@ -2530,6 +2700,62 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     if (rooms.length) this._saveRooms(floor, rooms);
     else this._render();
+  }
+
+  /** Put something with a name where there is still space, to be dragged from there. */
+  _putNamed(floor, name) {
+    if (floor.rooms.length >= MOST_ROOMS) {
+      this._error = "too_many_rooms";
+      this._render();
+      return;
+    }
+    const kind = this._outside ? materialOf({ name }) : "room";
+    const [wide, high] = PIECES[this._outside && (/garage|carport/i.test(name) ? "garage" : /garten|garden|schuppen|shed/i.test(name) && "shed")] || PIECES[kind] || PIECES.paving;
+    const ground = kind === "grass";
+    // What stands on the lawn may well be put there.
+    const others = floor.rooms.filter((room) => !this._outside || materialOf(room) !== "grass").map(({ box }) => box);
+    const covered = ([left, top, right, bottom]) => others.reduce((sum, box) => sum
+      + Math.max(0, Math.min(right, box[2]) - Math.max(left, box[0])) * Math.max(0, Math.min(bottom, box[3]) - Math.max(top, box[1])), 0);
+    let best = null;
+    // The name of the lawn stands at its top.
+    for (let y = this._outside ? 0.15 : 0.05; !ground && y + high <= 0.96; y += 0.05) {
+      for (let x = 0.05; x + wide <= 0.96; x += 0.05) {
+        const box = [x, y, x + wide, y + high];
+        const over = covered(box);
+        if (!best || over < best.over - 1e-9) best = { over, box };
+      }
+    }
+    const box = stick(best?.box || [(1 - wide) / 2, (1 - high) / 2, (1 + wide) / 2, (1 + high) / 2], this._outside ? [] : others, STICKY);
+    let title = name;
+    for (let number = 2; floor.rooms.some((room) => room.name === title) && kind !== "tree"; number += 1) title = `${name} ${number}`;
+    // Trees and ponds have no corners, a pool has soft ones.
+    const bend = { tree: 0.5, water: /pool/i.test(name) ? 0.15 : 0.5 }[kind];
+    const corners = cornersOf({ box }).map((corner) => (bend ? [...corner, bend * high] : corner));
+    this._nothing = false;
+    this._piece = null;
+    this._room = floor.rooms.length;
+    this._saveRooms(floor, [...floor.rooms, shaped({ name: title }, corners)]);
+    // On a phone the list is far below the plan.
+    requestAnimationFrame(() => this.shadowRoot.querySelector(".sheet")?.scrollIntoView({ block: "center" }));
+  }
+
+  /** What can be put onto the plan with a tap; folded away once something is drawn. */
+  _buildParts(floor, size) {
+    const texts = this._roomTexts;
+    const used = new Set(floor.rooms.map(({ name }) => name));
+    const own = this._outside ? [] : this._gateway.devices.map((device) => this._roomOf(device)).filter((name) => name && name.length <= NAME_LENGTH);
+    const names = [...new Set([...own.sort((a, b) => a.localeCompare(b, this._german ? "de" : "en", { numeric: true })), ...texts.names])]
+      .filter((name) => this._outside || !used.has(name));
+    if (!names.length) return null;
+    const fold = el("details", { className: "build", open: this._building ?? !size }, el("summary", {}, texts.build),
+      el("p", { className: "muted" }, texts.build_text),
+      el("div", { className: "choices" }, ...names.map((name) => {
+        const node = this._button("chip", "mdi:plus", name, () => { this._building = true; this._putNamed(floor, name); }, { disabled: Boolean(this._busy) });
+        node.dataset.focus = `build ${name}`;
+        return node;
+      })));
+    fold.firstChild.addEventListener("click", () => { this._building = !fold.open; });
+    return fold;
   }
 
   /** Parts that touch become one room with corners; others stay as they are. */
@@ -2571,7 +2797,8 @@ class OpusFloorPlanPanel extends HTMLElement {
           : this._nothing ? texts.nothing : texts.none_yet),
         size > 0 ? el("div", {}, this._nextButton(floor))
           : this._outside && el("div", {}, this._button("run", null, texts.ready, () => this._setMode("devices"))),
-        el("p", { className: "muted" }, texts.corner),
+        this._buildParts(floor, size),
+        size > 0 && el("p", { className: "muted" }, texts.corner),
         loaded && (this._asking === "rooms"
           ? el("div", { className: "row" }, el("p", { role: "alert" }, texts.sure), this._button("btn danger", null, texts.yes, look(false), { disabled: Boolean(this._busy) }),
             this._button("btn", null, this._texts.cancel, () => { this._asking = null; this._render(); }))
@@ -2609,6 +2836,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         return node;
       })), own, !this._piece && el("p", { className: "muted" }, texts.shape),
       el("div", { className: "row" }, this._nextButton(floor),
+        this._button("btn", "mdi:plus", texts.another, () => { this._room = null; this._building = true; this._render(); }),
         this._button("btn", "mdi:arrow-split-vertical", texts.split, () => this._split(floor, index), { disabled: floor.rooms.length >= MOST_ROOMS }),
         part && this._button("btn", "mdi:vector-difference", texts.apart,
           () => this._setRoom(floor, index, { ...room, name: this._freshName(floor.rooms) })),
@@ -3082,7 +3310,9 @@ class OpusFloorPlanPanel extends HTMLElement {
   _motionParts(view, outputs, check) {
     // Looking for functions that fit may have left another one there.
     view._task = this._link.task;
-    const settings = outputs.length ? view._motionSettings : [];
+    // The rest is on the page “Link buttons”; a wall switch works without any of it.
+    const switches = outputs.filter((output) => output.switch);
+    const settings = switches.length && !view._sender.buttons ? view._settings.filter(({ more }) => !more) : [];
     if (!settings.length) return [];
     const rows = settings.map((setting) => {
       const field = view._fields.get(setting.key);
@@ -3090,21 +3320,22 @@ class OpusFloorPlanPanel extends HTMLElement {
       field.dataset.focus = `setting ${setting.key}`;
       const show = () => {
         const wrong = Number.isNaN(view._typedValue(setting));
-        hint.textContent = wrong ? this._fill(this._words("Enter {low} to {high}."), setting) : view._presentSetting(setting, outputs);
+        hint.textContent = wrong ? this._fill(this._words("Enter {low} to {high}."), setting) : view._presentSetting(setting, switches);
         field.setAttribute("aria-invalid", String(wrong));
         check.disabled = view._typedSettings() === null;
       };
-      field.oninput = show;
+      field.oninput = field.onchange = show;
       show();
       return el("label", { className: "setting" }, el("span", {}, this._words(setting.label)), field, hint);
     });
-    return [el("h3", {}, this._words(settings.length > 1 ? "How dark, and how long?" : settings[0].question)), ...rows,
+    const has = (name) => settings.some(({ key }) => key === name);
+    const text = (words) => el("p", { className: "muted" }, this._words(words));
+    return [el("h3", {}, this._words(has("illuminationThreshold") && has("timer") ? "How dark, and how long?" : has("timer") ? "How long?" : "How dark?")), ...rows,
+      has("operationMode") && text("The gateway describes the time for the mode “Timer” only. See after linking whether the light goes off by itself."),
+      has("operationMode") && text("In the mode “Timer” the device also goes off by itself after it was switched on at the wall switch."),
       el("p", { className: "muted" }, this._words("An empty field changes nothing."), " ",
-        this._words("This is kept in the device that is switched. It applies to all motion detectors linked to it, and to both channels of a double switch.")),
-      settings.some(({ key }) => key === "timer") && el("p", { className: "muted" },
-        this._words("The gateway describes this time for devices in the mode “Timer”. The mode also changes how the wall switch works, so the page leaves it alone. See after linking whether the light goes off by itself."))];
+        this._words("This is kept in the device that is switched. It applies to everything linked to it, and time, warning and mode to both channels of a double switch."))];
   }
-
   _forgetSettings() {
     for (const view of this._choices.values()) view?._clearSettings();
   }
@@ -3313,7 +3544,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const target = (wanted) => [...link.planned.values()].filter(([, add]) => add === wanted)
       .map(([{ key, channel }]) => ({ device: key, channel: channel === null ? null : channel - 1 }));
     const settings = view._typedSettings() || {};
-    const tune = Object.keys(settings).length ? [...new Set(target(true).map(({ device }) => device))] : [];
+    // Only what switches has these settings.
+    const tune = Object.keys(settings).length ? [...new Set([...link.planned.values()].filter(([output, add]) => add && output.switch).map(([{ key }]) => key))] : [];
     Object.assign(link, { step: "checking", note: null });
     this._render();
     await this._run(link, async () => {
@@ -3391,7 +3623,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const id = this._selected;
     if (this._mode === "rooms") {
       return el("div", { className: "prompt", role: "status" },
-        el("p", {}, this._room !== null ? this._roomTexts.chosen : this._recognised.has(this._floor.id) && this._floor.rooms.length ? this._texts.areas.seen : this._floor.image && !this._floor.image_hidden ? this._roomTexts.intro : this._roomTexts.blank));
+        el("p", {}, this._room !== null ? (UNNAMED.test(this._floor.rooms[this._room]?.name || "") || !this._floor.rooms[this._room]?.name ? this._roomTexts.chosen
+          : this._fill(this._roomTexts.placed, { name: this._floor.rooms[this._room].name })) : this._recognised.has(this._floor.id) && this._floor.rooms.length ? this._texts.areas.seen : this._floor.image && !this._floor.image_hidden ? this._roomTexts.intro : this._roomTexts.blank));
     }
     if (id === null) {
       const done = this._gateway.loaded && !this._waiting.length;
@@ -3799,8 +4032,6 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._editing = true;
       this._mode = "rooms";
       await this._findRooms(canvas);
-      // Nothing made out in a garden: devices go straight onto the picture.
-      if (this._outside && this._floor.id === floorId && !this._floor.rooms.length) this._setMode("devices");
       this._frame?.scrollIntoView({ block: "nearest" });
     }
     return floorId;

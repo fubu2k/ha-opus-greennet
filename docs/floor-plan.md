@@ -16,7 +16,9 @@ sidebar, or at the top of the tab **Devices**. It is for administrators.
 
 The picture is hidden then and a plain drawing remains. **Picture** shows it again.
 
-You can also begin without a picture and draw the rooms yourself. An annexe that is on the same
+You can also begin without a picture, or draw by hand when the page makes nothing out. Under **Draw it
+yourself** you tap what there is, such as the kitchen or, in the garden, the patio, the lawn and a
+tree. It is put where there is still space, and you drag it to its place and size. An annexe that is on the same
 picture can simply be drawn as a room next to the house.
 
 ## Floors and apartments
@@ -26,13 +28,14 @@ picture can simply be drawn as a room next to the house.
 - **The garden:** a plan named *Garden* (or patio, outdoor area and the like) is for what is
   switched outside. It needs no rooms: choose a picture and put the devices straight onto it. Where
   a house has rooms, a garden has **Areas**. On a coloured picture from above the page makes out
-  the patio, a pool or pond, paths, the driveway, the house and trees by their colours and draws
+  the patio, a pool or pond, paths, the driveway, the house, a garage or garden house and trees by their colours and draws
   them on a lawn. It can be wrong, for example with shadows or a grey roof: tap an area to rename,
-  move or delete it. A photo taken from the ground or without colours is only shown, and you can
+  move or delete it. A coloured drawing on paper works as well: buildings in red, beds in brown, the
+  lawn in green or light blue, with lines around every area. A photo taken from the ground or without colours is only shown, and you can
   draw areas by hand. **Picture** switches between your picture and the drawing.
 - **Motion detectors outside** are placed and linked to lamps like anywhere else on the plan.
-  With the link you can set below how many lux and for how many minutes the lamp switches on. Both
-  are kept in the switched device and apply to all motion detectors linked to it.
+  With the link you can set below how many lux and for how many minutes the lamp switches on, and
+  whether it goes off by itself. All of this is kept in the switched device and applies to everything linked to it.
 - **Sockets outside:** the catalogue of the OPUS config tool has no outdoor socket of its own. A
   fixed socket behind a flush-mounted actuator is shown like any other switching actuator, a
   plug-in socket as a plug-in socket.
