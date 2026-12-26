@@ -18,6 +18,7 @@ from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 
 from ..binary_sensor_descriptions import BINARY_SENSOR_DESCRIPTIONS
 from ..const import (
+    DEFAULT_CHANNEL,
     KEY_MAX_HOLDING_TIME,
     KEY_OPERATION_MODE,
     KEY_TIMER,
@@ -28,7 +29,7 @@ from ..const import (
     SIGNAL_POOR_DBM,
 )
 from ..enocean_device import EnOceanDevice
-from ..protocol import metadata_text
+from ..protocol import metadata_text, supports_repeater_state
 from ..radio_path import DBM_RANGE
 from ..wire import JsonObject, as_object, object_items, string_key
 
@@ -483,3 +484,29 @@ def missing_device() -> DeviceCheck:
     return DeviceCheck(
         Status.PROBLEM, (Finding("not_listed", Status.PROBLEM),), unknown=()
     )
+
+
+def repeater_of(device: EnOceanDevice) -> str | None:
+    """Return the known repeater mode of a device that has one."""
+    channel = device.channels.get(DEFAULT_CHANNEL)
+    if channel is None or not supports_repeater_state(device):
+        return None
+    return channel.repeater
+
+
+def can_repeat(device: EnOceanDevice) -> bool:
+    """Return whether a trial may switch the repeater of a device.
+
+    Blinds have one too, but they are left alone: a trial writes to the device many
+    times, and theirs is hardly tested.
+    """
+    return (
+        repeater_of(device) in ("off", "level_1", "level_2")
+        and is_actuator(device)
+        and not device.is_cover
+    )
+
+
+def can_be_watched(device: EnOceanDevice) -> bool:
+    """Return whether a device answers when it is asked for its state."""
+    return is_actuator(device) and device.entity_type in ("switch", "light", "cover")

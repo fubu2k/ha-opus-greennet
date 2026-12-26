@@ -32,7 +32,6 @@ from homeassistant.util import dt as dt_util
 
 from ..blind_times import DATA_BLIND_TIMES
 from ..const import (
-    DEFAULT_CHANNEL,
     DOMAIN,
     ISSUE_DATA_CONFIG_ENTRY_ID,
     KEY_REPEATER_STATE,
@@ -40,10 +39,16 @@ from ..const import (
     markdown_text,
 )
 from ..coordinator import CommandDelivery, certainly_refused
-from ..protocol import repeater_state_function, supports_repeater_state
+from ..protocol import repeater_state_function
 from ..radio_path import heard
 from ..system_check import gateway_ids
-from ..system_check.checks import is_actuator, is_weak, rated_dbm
+from ..system_check.checks import (
+    can_be_watched,
+    can_repeat,
+    is_weak,
+    rated_dbm,
+    repeater_of,
+)
 from ..system_check.reception import device_place
 from ..write_access import setting_writes_allowed
 from .evaluation import Count, Verdict, evaluate, totals
@@ -106,6 +111,8 @@ class Trial(TypedDict):
     asked_at: str | None
     # The last attempt to switch the repeater failed.
     problem: bool
+    # Whether the repeater is known to be set to what it was before.
+    restored: bool
     # What the user chose after the trial.
     chosen: str | None
 
@@ -138,14 +145,6 @@ def day_times(start: datetime, days: int) -> list[datetime]:
         for day in range(1, days + 1)
     )
     return [start, *(dt_util.as_utc(time) for time in later)]
-
-
-def repeater_of(device: EnOceanDevice) -> str | None:
-    """Return the known repeater mode of a device that has one."""
-    channel = device.channels.get(DEFAULT_CHANNEL)
-    if channel is None or not supports_repeater_state(device):
-        return None
-    return channel.repeater
 
 
 class RepeaterTrial:
@@ -290,6 +289,8 @@ class RepeaterTrial:
             "outcome": trial["outcome"],
             "problem": trial["problem"],
             "chosen": trial["chosen"],
+            "restored": trial["restored"],
+            "missing": trial["state"] != DONE and self._is_missing(trial),
             "asked_at": trial["asked_at"],
             "plan": [
                 {
@@ -321,6 +322,18 @@ class RepeaterTrial:
             ],
         }
 
+    def _is_missing(self, trial: Trial) -> bool:
+        """Return whether the gateway is there but does not list the device."""
+        try:
+            _, coordinator = self._loaded(trial["entry_id"])
+        except TrialError:
+            return False
+        device_id = trial["device_id"]
+        return coordinator.available and (
+            coordinator.get_device(device_id) is None
+            or coordinator.device_deleted_on_gateway(device_id)
+        )
+
     @staticmethod
     def _known_days(trial: Trial) -> list[tuple[bool, dict[str, Count]]]:
         """Return the days that have begun."""
@@ -350,6 +363,8 @@ class RepeaterTrial:
                 raise TrialError("unavailable")
             if not setting_writes_allowed(entry):
                 raise TrialError("write_access")
+            if coordinator.client.stream_framing == "plain":
+                raise TrialError("stream")
             devices = {device.device_id: device for device in self._devices(entry)}
             device = devices.get(device_id)
             if device is None or not can_repeat(device):
@@ -389,6 +404,7 @@ class RepeaterTrial:
                 },
                 "asked_at": None,
                 "problem": False,
+                "restored": False,
                 "chosen": None,
             }
             await self._async_save()
@@ -424,7 +440,7 @@ class RepeaterTrial:
             raise TrialError("not_now")
         async with self._lock:
             if trial["state"] == RESTORING:
-                await self._async_done(trial)
+                await self._async_done(trial, restored=False)
 
     async def async_choose(self, on: bool) -> None:
         """Set the repeater after the trial as the user wants it."""
@@ -518,21 +534,27 @@ class RepeaterTrial:
         entry, coordinator = self._loaded(trial["entry_id"])
         if self._radio_is_needed(coordinator):
             return
+        if trial["state"] == RUNNING and self._day(trial) >= len(trial["plan"]):
+            await self._async_end(trial, "finished")
         device = coordinator.get_device(trial["device_id"])
         if device is None or coordinator.device_deleted_on_gateway(trial["device_id"]):
-            # Nothing is left to be set back.
-            trial["outcome"] = trial["outcome"] or "gone"
-            await self._async_done(trial)
+            # It can be listed again later, and then it still has to be set back.
+            if trial["state"] == RESTORING:
+                self._raise_issue(trial)
+            self.async_changed()
             return
-        if await self._async_changed_by_somebody(trial, coordinator, device):
-            trial["outcome"] = trial["outcome"] or "changed"
-            await self._async_done(trial)
+        last = trial["asked_at"]
+        # A little early is better than ten minutes late every time.
+        due = last is None or dt_util.utcnow() - _time(last) >= ROUND - TICK / 2
+        look = due or trial["state"] == RESTORING or trial["day"] != self._day(trial)
+        mode = await self._async_mode_of_somebody(trial, coordinator, device, look)
+        if mode is not None:
+            if trial["outcome"] != "finished":
+                trial["outcome"] = "changed"
+            await self._async_done(trial, restored=mode == trial["original"])
             return
-        if trial["state"] == RUNNING:
-            if self._other_repeater_changed(trial, entry):
-                await self._async_end(trial, "others_changed")
-            elif self._day(trial) >= len(trial["plan"]):
-                await self._async_end(trial, "finished")
+        if trial["state"] == RUNNING and self._other_repeater_changed(trial, entry):
+            await self._async_end(trial, "others_changed")
         if trial["state"] == RESTORING:
             await self._async_restore(trial, coordinator)
             return
@@ -541,9 +563,7 @@ class RepeaterTrial:
             trial, coordinator, day
         ):
             return
-        last = trial["asked_at"]
-        # A little early is better than ten minutes late every time.
-        if last is None or dt_util.utcnow() - _time(last) >= ROUND - TICK / 2:
+        if due:
             await self._async_round(trial, coordinator)
 
     def _radio_is_needed(self, coordinator: OpusGreenNetCoordinator) -> bool:
@@ -555,6 +575,12 @@ class RepeaterTrial:
         return (
             dt_util.now().hour in BUSY_HOURS
             or not (coordinator.available and coordinator.listening)
+            # Such a stream leaves out answers that repeat what is known.
+            or (
+                self.trial is not None
+                and self.trial["state"] == RUNNING
+                and coordinator.client.stream_framing == "plain"
+            )
             or (manager is not None and manager.running)
             or (times is not None and times.measuring)
         )
@@ -565,41 +591,54 @@ class RepeaterTrial:
     def _wanted(trial: Trial, day: int) -> str:
         return trial["level"] if trial["plan"][day] else OFF
 
-    async def _async_changed_by_somebody(
+    async def _async_mode_of_somebody(
         self,
         trial: Trial,
         coordinator: OpusGreenNetCoordinator,
         device: EnOceanDevice,
-    ) -> bool:
-        """Return whether the repeater has a mode the trial did not set.
+        look: bool,
+    ) -> str | None:
+        """Return the mode of the repeater if the trial did not set it.
 
         The gateway's list can be older than the last change, so the device itself
-        is asked before it is believed.
+        is asked before it is believed. ``look`` asks it in any case: a list with
+        the mode from before the last change is taken for an old one for a day.
         """
         if trial["day"] is None or trial["problem"]:
-            return False
+            return None
         expected = self._wanted(trial, trial["day"])
-        if repeater_of(device) in (None, expected):
-            return False
+        differs = repeater_of(device) not in (None, expected)
+        if not differs and not look:
+            return None
         try:
             function = repeater_state_function(
                 await coordinator.async_get_repeater_state(trial["device_id"])
             )
         except HomeAssistantError as err:
-            raise TrialError("unavailable") from err
-        return function is not None and function["value"] != expected
+            if differs and trial["state"] == RUNNING:
+                raise TrialError("unavailable") from err
+            # Not answering once is no change, and setting it back comes first.
+            return None
+        if function is None or function["value"] == expected:
+            return None
+        return str(function["value"])
 
     def _other_repeater_changed(
         self, trial: Trial, entry: OpusGreenNetConfigEntry
     ) -> bool:
-        # A device that has been added since can be a repeater as well.
-        return any(
-            None not in (before := trial["others"].get(device.device_id, OFF), mode)
-            and mode != before
-            for device in self._devices(entry)
-            if device.device_id != trial["device_id"]
-            for mode in (repeater_of(device),)
-        )
+        changed = False
+        for device in self._devices(entry):
+            mode = repeater_of(device)
+            if device.device_id == trial["device_id"] or mode is None:
+                continue
+            # A device that has been added since can be a repeater as well.
+            before = trial["others"].get(device.device_id, OFF)
+            if before is None:
+                # Only known now; saved with the next round.
+                trial["others"][device.device_id] = mode
+            elif mode != before:
+                changed = True
+        return changed
 
     async def _async_set_for(
         self, trial: Trial, coordinator: OpusGreenNetCoordinator, day: int
@@ -652,7 +691,7 @@ class RepeaterTrial:
                 self._raise_issue(trial)
                 self.async_changed()
                 return
-        await self._async_done(trial)
+        await self._async_done(trial, restored=True)
 
     @callback
     def _raise_issue(self, trial: Trial) -> None:
@@ -676,8 +715,9 @@ class RepeaterTrial:
         trial["outcome"] = outcome
         await self._async_save()
 
-    async def _async_done(self, trial: Trial) -> None:
+    async def _async_done(self, trial: Trial, *, restored: bool) -> None:
         trial["state"] = DONE
+        trial["restored"] = restored
         trial["problem"] = False
         self.async_stop()
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_NOT_RESTORED)
@@ -741,32 +781,31 @@ class RepeaterTrial:
 
         It does not count if the request did not go out or the gateway was away,
         because that says nothing about the device. Neither does an answer without
-        the way it came.
+        the way it came or its strength.
         """
         answered = asyncio.Event()
         answer: list[tuple[int, int]] = []
         outages = coordinator.outages
-        sent = unknown_way = False
+        sent = incomplete = False
 
         def sending() -> bool:
             # What was heard while the request was waiting is no answer to it.
-            nonlocal unknown_way
-            unknown_way = False
+            nonlocal incomplete
+            incomplete = False
             answer.clear()
             answered.clear()
             return True
 
         @callback
         def received(telegram: dict[str, Any]) -> None:
-            nonlocal unknown_way
+            nonlocal incomplete
             if telegram.get("deviceId") != device_id or answer:
                 return
-            if (reading := heard(telegram.get("telegramInfo"))) is None:
+            reading = heard(telegram.get("telegramInfo"))
+            if reading is None or reading[0] is None:
+                incomplete = True
                 return
-            if reading[0] is None:
-                unknown_way = True
-            else:
-                answer.append((reading[0], reading[1]))
+            answer.append((reading[0], reading[1]))
             answered.set()
 
         stop = coordinator.async_listen_to_telegrams(received)
@@ -793,7 +832,7 @@ class RepeaterTrial:
         finally:
             stop()
         if not answer and (
-            unknown_way
+            incomplete
             or not (coordinator.available and coordinator.listening)
             or coordinator.outages != outages
         ):
@@ -817,21 +856,3 @@ class RepeaterTrial:
         self.async_stop()
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_NOT_RESTORED)
         await self._async_save()
-
-
-def can_repeat(device: EnOceanDevice) -> bool:
-    """Return whether the trial may switch the repeater of a device.
-
-    Blinds have one too, but they are left alone: a trial writes to the device many
-    times, and theirs is hardly tested.
-    """
-    return (
-        repeater_of(device) in (OFF, *ON_LEVELS)
-        and is_actuator(device)
-        and not device.is_cover
-    )
-
-
-def can_be_watched(device: EnOceanDevice) -> bool:
-    """Return whether a device answers when it is asked for its state."""
-    return is_actuator(device) and device.entity_type in ("switch", "light", "cover")

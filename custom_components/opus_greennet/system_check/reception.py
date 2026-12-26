@@ -23,7 +23,13 @@ from ..const import DOMAIN, SIGNAL_GOOD_DBM, SIGNAL_POOR_DBM
 from ..enocean_device import EnOceanDevice
 from ..protocol import supports_repeater_state
 from ..reception_days import Day, median, together
-from .checks import WEAK_ACTUATOR_DBM, is_actuator, is_weak
+from .checks import (
+    WEAK_ACTUATOR_DBM,
+    can_be_watched,
+    can_repeat,
+    is_actuator,
+    is_weak,
+)
 
 if TYPE_CHECKING:
     from .. import OpusGreenNetConfigEntry
@@ -159,11 +165,11 @@ def reception_of(
         for device_id, device in devices.items()
     }
 
-    def candidates(device_id: str) -> list[str]:
+    def candidates(device_id: str) -> list[EnOceanDevice]:
         """Return who in the same room is received well and could repeat."""
         room = places[device_id][1]
         found = [
-            (strength, places[other][0])
+            (strength, places[other][0].casefold(), other)
             for other, device in devices.items()
             if room
             and other != device_id
@@ -173,8 +179,14 @@ def reception_of(
             and (strength := advice[other].values["direct_dbm"]) is not None
             and strength > SIGNAL_GOOD_DBM
         ]
-        found.sort(key=lambda item: (-item[0], item[1].casefold()))
-        return [name for _, name in found[:MOST_CANDIDATES]]
+        found.sort(key=lambda item: (-item[0], *item[1:]))
+        return [devices[other] for *_, other in found[:MOST_CANDIDATES]]
+
+    helpers = {
+        device_id: candidates(device_id)
+        for device_id in devices
+        if advice[device_id].wants_repeater
+    }
 
     return {
         "today": today.isoformat(),
@@ -189,9 +201,13 @@ def reception_of(
                 ),
                 "advice": advice[device_id].code,
                 "values": dict(advice[device_id].values),
-                "candidates": (
-                    candidates(device_id) if advice[device_id].wants_repeater else []
-                ),
+                "candidates": [
+                    places[other.device_id][0] for other in helpers.get(device_id, ())
+                ],
+                # Whether the page that tests a repeater can do what is suggested.
+                "testable": device_id in helpers
+                and can_be_watched(device)
+                and all(map(can_repeat, helpers[device_id])),
                 "days": [
                     {
                         "date": day.isoformat(),

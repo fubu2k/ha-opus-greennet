@@ -317,7 +317,7 @@ class OpusReceptionDays extends HTMLElement {
       el("p", {}, named ? el("strong", {}, `${short}. `) : null, this._fill(long, device.values)),
       WANTS_REPEATER.includes(device.advice) ? el("p", {},
         candidates.length ? this._fill(suggestion.same_room, { names: candidates.join(texts.or) }) : suggestion.halfway,
-        " ", ...(this._trial ? [this._trial(suggestion.trial), "."] : [suggestion.how]), " ",
+        " ", ...(this._trial && device.testable ? [this._trial(suggestion.trial), "."] : [suggestion.how]), " ",
         el("span", { className: "muted" }, suggestion.careful)) : null,
       ...(device.days.length ? this._chart(gateway, device) : [el("p", { className: "muted" }, texts.empty)]),
     ].filter(Boolean);

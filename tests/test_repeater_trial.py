@@ -531,6 +531,8 @@ async def test_the_user_can_leave_it_as_it_is(
     await trial.async_tick()
     await trial.async_forget()
     assert not trial.active
+    left: Any = trial.async_state()["trial"]
+    assert not left["restored"]
     with pytest.raises(HomeAssistantError):
         await trial.async_choose(False)
     state: Any = trial.async_state()["trial"]
@@ -575,12 +577,96 @@ async def test_another_repeater_is_switched(
     assert _modes(gateway) == ["level_1", "off"]
 
 
-async def test_the_repeater_is_gone(trial: RepeaterTrial, entry: ConfigEntry) -> None:
+async def test_a_repeater_missing_for_a_while_is_still_set_back(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    trial: RepeaterTrial,
+    entry: ConfigEntry,
+) -> None:
     await _start(trial, entry)
-    entry.runtime_data.coordinator.devices.pop(REPEATER)
+    devices = entry.runtime_data.coordinator.devices
+    device = devices.pop(REPEATER)
     await trial.async_tick()
     state: Any = trial.async_state()["trial"]
-    assert (state["state"], state["outcome"]) == ("done", "gone")
+    assert (state["state"], state["missing"]) == ("running", True)
+    await trial.async_cancel()
+    await trial.async_tick()
+    state = trial.async_state()["trial"]
+    assert (state["state"], state["missing"]) == ("restoring", True)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_NOT_RESTORED)
+    devices[REPEATER] = device
+    await trial.async_tick()
+    state = trial.async_state()["trial"]
+    assert (state["state"], state["restored"]) == ("done", True)
+    assert _modes(gateway) == ["level_1", "off"]
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_NOT_RESTORED)
+
+
+@pytest.mark.parametrize(("mode", "restored"), [("level_2", False), ("off", True)])
+async def test_a_change_the_list_does_not_show_is_noticed(
+    gateway: FakeGateway,
+    clock: Clock,
+    trial: RepeaterTrial,
+    entry: ConfigEntry,
+    mode: str,
+    restored: bool,
+) -> None:
+    """The coordinator keeps the confirmed mode against older lists for a day."""
+    await _start(trial, entry)
+    gateway.devices[0]["repeaterState"] = mode
+    clock.forward(hours=1)
+    # Not answering once is no change.
+    gateway.status[f"GET {MODE}"] = 500
+    await trial.async_tick()
+    assert trial.active
+    gateway.status.clear()
+    clock.forward(hours=1)
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert (state["outcome"], state["restored"]) == ("changed", restored)
+    assert _modes(gateway) == ["level_1"]
+
+
+async def test_cancelled_after_somebody_changed_the_repeater(
+    gateway: FakeGateway, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    await _start(trial, entry)
+    gateway.devices[0]["repeaterState"] = "level_2"
+    await trial.async_cancel()
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert (state["outcome"], state["restored"]) == ("changed", False)
+    assert _modes(gateway) == ["level_1"]
+
+
+async def test_another_repeater_known_only_later_is_watched_too(
+    gateway: FakeGateway, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    other: Any = entry.runtime_data.coordinator.get_device(OTHER)
+    other.get_or_create_channel().repeater = None
+    await _start(trial, entry)
+    _set_by_hand(gateway, entry, 2, "off")
+    await trial.async_tick()
+    assert trial.active
+    _set_by_hand(gateway, entry, 2, "level_1")
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert state["outcome"] == "others_changed"
+
+
+async def test_a_plain_stream_leaves_out_answers(
+    trial: RepeaterTrial, entry: ConfigEntry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = entry.runtime_data.coordinator.client
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "_stream_framing", "plain")
+        with pytest.raises(TrialError, match="stream"):
+            await _start(trial, entry)
+    await trial.async_start(entry.entry_id, REPEATER, [WEAK], 8)
+    monkeypatch.setattr(client, "_stream_framing", "plain")
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert (state["set"], state["devices"][0]["on"]["asked"]) == (False, 0)
 
 
 async def test_nothing_happens_at_a_bad_time(
@@ -615,6 +701,12 @@ async def test_what_does_not_count(
         await gateway.push(_answer("??"))
 
     gateway.on_request = unknown_way
+    assert await trial._async_ask(coordinator, WEAK) is None
+
+    async def no_strength(method: str, path: str, body: Any) -> None:
+        await gateway.push(telegram(WEAK, [{"key": "switch", "value": "off"}]))
+
+    gateway.on_request = no_strength
     assert await trial._async_ask(coordinator, WEAK) is None
 
     gateway.on_request = None
@@ -765,7 +857,7 @@ def test_the_page_has_every_text_in_both_languages() -> None:
         assert texts >= {verdict.value}
     for code in ("busy", "unavailable", "watched", "disk", "not_now", "not_switched"):
         assert code in texts
-    for outcome in ("cancelled", "changed", "others_changed", "gone"):
+    for outcome in ("cancelled", "changed", "others_changed", "stream", "missing"):
         assert outcome in texts
 
 
