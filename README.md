@@ -100,7 +100,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   whole floor. Such a link works without Home Assistant and without the gateway; see
   [Linking wall switches and sensors](docs/backup-page.md#linking-wall-switches-and-sensors).
 - **Floor plan.** Upload a picture of each floor. The page suggests the rooms, puts the
-  devices into them and shows in colour how well each one is received; see [Floor plan](docs/floor-plan.md).
+  devices into them and shows in colour how well each one is received. Plans can be saved as a
+  file, are part of the backup and are printed on the emergency sheet; see [Floor plan](docs/floor-plan.md).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).

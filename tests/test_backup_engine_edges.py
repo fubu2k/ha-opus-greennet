@@ -1503,6 +1503,13 @@ async def test_a_backup_says_what_it_could_not_read() -> None:
     assert "Dashboards cannot be read: down" in backup["warnings"]
     helpers = [line for line in backup["warnings"] if "not available" in line]
     assert helpers == ["input_number not available: input_number/list: no answer"]
+    assert all(gateway["floor_plans"] == [] for gateway in backup["gateways"])
+    home.plans = HAError("The floor plans cannot be read.")
+    backup = await build_backup(home, args)
+    assert backup is not None and backup["gateways"]
+    # Without the key a restore leaves the plans alone.
+    assert not any("floor_plans" in gateway for gateway in backup["gateways"])
+    assert "The floor plans cannot be read." in backup["warnings"]
 
 
 async def test_a_dashboard_that_could_not_be_read_is_named() -> None:
@@ -2707,6 +2714,9 @@ async def test_floor_plans_come_back() -> None:
     home.plans.append({**PLAN, "name": "Garage"})
     assert not _plan_counts(await _set_times(home, saved))
     assert len(home.plans) == 3
+    # A device that is gone since the backup has no place; that is no difference.
+    home.plans[0] = {**PLAN, "places": {}}
+    assert not _plan_counts(await _set_times(home, {**saved, "entry_id": "gw"}))
     home.plans[0] = {**PLAN, "name": "attic", "rooms": []}
     # The gateway is the one of the backup, so somebody has chosen what it has.
     same = {**saved, "entry_id": "gw"}

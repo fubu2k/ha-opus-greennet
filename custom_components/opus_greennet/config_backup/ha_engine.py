@@ -852,7 +852,6 @@ async def gateway_record(
         await client.gateway_travel_times(entry["entry_id"])
     )
     record["device_notes"] = await client.gateway_notes(entry["entry_id"])
-    record[FLOOR_PLANS] = await client.floor_plans(entry["entry_id"])
     return record
 
 
@@ -1354,6 +1353,13 @@ async def build_backup(
         await gateway_record(client, integration, gw, prefixes[gw["entry_id"]])
         for gw in gateways
     ]
+    for record in gateway_records:
+        try:
+            record[FLOOR_PLANS] = await client.floor_plans(record["entry_id"])
+        except HAError as err:
+            # The rest is saved; without the key a restore leaves the plans alone.
+            failed.add(FLOOR_PLANS)
+            warnings.append(str(err))
     if verbose:
         say(f"Home Assistant {client.ha_version}, Integration {integration}")
     for gw, record in zip(gateways, gateway_records, strict=True):
@@ -2935,7 +2941,7 @@ class Restorer:
                 continue
             name = " · ".join(filter(None, (plan["unit"], plan["name"])))
             current = next((p for p in present if same_floor(p, plan)), None)
-            if current is not None and valid_saved(current) == plan:
+            if current is not None and same_plan(valid_saved(current), plan):
                 continue
             if current is None:
                 kind = tr("Floor plans created")
@@ -5000,6 +5006,18 @@ GATEWAY_COMPARE_FIELDS = (
     "pref_disable_polling",
     "find_excluded",
 )
+
+
+def same_plan(present: SavedFloor | None, saved: SavedFloor) -> bool:
+    """Whether a floor plan is as it was saved.
+
+    A device that is gone since then has no place any more; putting the plan back
+    again would not change that.
+    """
+    if present is None:
+        return False
+    rest = {**present, "places": None} == {**saved, "places": None}
+    return rest and present["places"].items() <= saved["places"].items()
 
 
 def same_name(one: str, other: str) -> bool:
