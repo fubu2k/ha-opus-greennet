@@ -711,6 +711,41 @@ def test_the_page_and_the_storage_agree() -> None:
     assert "does not say which repeater" in script
 
 
+def test_the_page_knows_a_garden_by_its_name() -> None:
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    hints = script[script.index("const NAME_HINTS = [") :]
+    hints = hints[: hints.index("];")]
+    words = [
+        re.compile(found, re.I)
+        for found in re.findall(r"(?:\[|^  |, )/(\S.*?)/i(?=,|$)", hints, re.M)
+    ]
+    assert len(words) == 6
+
+    def outside(name: str) -> bool:
+        return bool(words[5].search(name)) and not any(
+            floor.search(name) for floor in words[:4]
+        )
+
+    for name in (
+        "Garten",
+        "Vorgarten",
+        "Garden",
+        "Außenbereich",
+        "Hof",
+        "Dachterrasse",
+    ):
+        assert outside(name), name
+    for name in (
+        "Gartenhaus",
+        "Gartengeschoss",
+        "Garden flat",
+        "Erdgeschoss mit Garten",
+        "Bahnhofstraße",
+        "Garage",
+    ):
+        assert not outside(name), name
+
+
 async def test_a_replacement_takes_the_place_of_the_old_device(
     hass: HomeAssistant, entry: Any, ask: Any
 ) -> None:

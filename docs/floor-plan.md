@@ -24,9 +24,13 @@ picture can simply be drawn as a room next to the house.
 **Add a plan** is for another floor, a garage or an apartment.
 
 - **The garden:** a plan named *Garden* (or patio, outdoor area and the like) is for what is
-  switched outside. It needs no rooms: choose a picture and put the devices straight onto it. If
-  you draw areas such as the patio or the carport, they appear as a lawn with fine green edges,
-  so that the garden never looks like a floor of the house.
+  switched outside. It needs no rooms: choose a picture and put the devices straight onto it. The
+  picture stays in view. Where a house has rooms, a garden has **Areas**: tap into the picture to
+  draw the patio, the lawn or the pool. **Picture** switches between your picture and a drawing
+  of the areas on a lawn, so that the garden never looks like a floor of the house.
+- **Sockets outside:** the catalogue of the OPUS config tool has no outdoor socket of its own. A
+  fixed socket behind a flush-mounted actuator is shown like any other switching actuator, a
+  plug-in socket as a plug-in socket.
 
 - **No floor is required.** Take one of the suggested names, such as ground floor, attic or
   basement, or type your own. Several pictures chosen at once are named after their files where
