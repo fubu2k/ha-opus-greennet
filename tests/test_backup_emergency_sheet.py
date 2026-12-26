@@ -443,7 +443,14 @@ def test_floor_plans_are_drawn_with_numbered_devices(
     assert sheet["plans_title"] == "Wo die Geräte sind"
     (plan,) = sheet["plans"]
     assert plan["title"] == "Einlieger · Dach"
-    assert plan["rooms"] == [{"name": "Bad", "box": [100.0, 100.0, 500.0, 400.0]}]
+    assert plan["rooms"] == [
+        {
+            "name": "Bad",
+            "label": [110.0, 128.0],
+            "box": [100.0, 100.0, 500.0, 400.0],
+            "path": None,
+        }
+    ]
     assert plan["marks"] == [
         {"number": "1", "at": [300.0, 150.0]},
         {"number": "2", "at": [0.0, 200.0]},
@@ -457,6 +464,34 @@ def test_floor_plans_are_drawn_with_numbered_devices(
     # A device on the edge is not cut off.
     assert plan["view"] == [-30.0, 70.0, 560.0, 360.0]
     assert emergency_sheet(_backup(), {}, [])["plans"] == []
+
+
+def test_rooms_of_any_shape_are_drawn_on_the_sheet() -> None:
+    """The outline is that of the page, with round corners."""
+
+    def drawn(*corners: list[float]) -> dict[str, Any]:
+        room = {"name": "Bad", "box": [0.1, 0.1, 0.5, 0.5], "corners": list(corners)}
+        floor = {"name": "A", "ratio": 1.0, "rooms": [room], "places": {}}
+        return emergency_sheet(_backup(), {}, [], floors=[floor])["plans"][0]["rooms"][
+            0
+        ]
+
+    slanted = drawn([0.1, 0.3], [0.5, 0.1], [0.5, 0.5])
+    assert slanted["path"] == "M100.0 300.0L500.0 100.0L500.0 500.0Z"
+    # The name begins at the topmost corner.
+    assert slanted["label"] == [510.0, 128.0]
+    square = [[0.1, 0.1], [0.5, 0.1, 0.1], [0.5, 0.5], [0.1, 0.5]]
+    assert drawn(*square)["path"] == (
+        "M100.0 100.0L400.0 100.0A100.0 100.0 0 0 1 500.0 200.0"
+        "L500.0 500.0L100.0 500.0Z"
+    )
+    # Two curves share a wall, however round they are meant to be.
+    square[2] = [0.5, 0.5, 1]
+    square[1] = [0.5, 0.1, 1]
+    assert "L300.0 100.0A200.0 200.0 0 0 1 500.0 300.0" in drawn(*square)["path"]
+    # A corner on a straight wall, or in the same place as another, stays as it is.
+    flat = drawn([0.1, 0.1], [0.3, 0.1, 0.1], [0.5, 0.1], [0.5, 0.1, 0.1], [0.5, 0.5])
+    assert "A" not in flat["path"]
 
 
 async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(

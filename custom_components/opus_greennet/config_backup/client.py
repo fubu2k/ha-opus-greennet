@@ -32,6 +32,7 @@ from ..floor_plan.store import (
     SavedFloor,
     async_export,
     async_import,
+    placeable,
 )
 from .ha_engine import TRAVEL_TIMES, HAError
 from .settings_templates import TemplateError, async_setting_templates
@@ -239,8 +240,7 @@ class InternalClient:
             or entry.state is not ConfigEntryState.LOADED
         ):
             return None
-        devices = entry.runtime_data.coordinator.devices
-        return {GATEWAY, *(device.upper() for device in devices)}
+        return {GATEWAY, *placeable(entry.runtime_data.coordinator)}
 
     async def set_floor_plan(
         self, entry_id: str, plan: SavedFloor, *, move: bool

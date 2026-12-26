@@ -10,7 +10,7 @@ sidebar, or at the top of the tab **Devices**. It is for administrators.
    several at once; each becomes a floor. A PDF cannot be read, take a screenshot of it.
 2. **Check the rooms:** the page looks for the walls and suggests all rooms. Tap a
    room to choose its name from your areas and the rooms of the gateway. Drag a wall that is in the
-   wrong place; the room on its other side goes along.
+   wrong place by its round handle; the room on its other side goes along.
 3. **Arrange the devices:** devices whose area is drawn are already in their room.
    Drag each to its real place, by hand or with the arrow keys. The others wait in a list.
 
@@ -32,18 +32,60 @@ picture can simply be drawn as a room next to the house.
   name. The row of apartments only shows once there is a second one; a home without one sees
   nothing of this. The house and each apartment can be renamed under **Edit**.
 
+## The shape of a room
+
+A room can have any shape. The page suggests rooms with corners by itself, such as an L. To change
+one, tap it under **Edit > Rooms**:
+
+- **Walls** have a round handle, **corners** a square one. Drag them, or move them with the arrow
+  keys. They stick to the walls of other rooms and to right angles, so slanted walls are possible,
+  but straight ones stay straight.
+- **An L:** tap a wall and choose **Bend the wall**, then drag one half of it. The step in between
+  can be moved too.
+- **A round corner:** tap the corner and choose **Round**; a slider says how round.
+- **Remove the corner** makes one wall of two.
+
+Rooms drawn before, in older files and in older backups stay as they are. Two parts that touch
+become one room when they get the same name.
+
 ### If a room is not right
 
-- **Two rooms became one**, for example an open kitchen: **Split** cuts it in two.
-- **A small room belongs to a larger one**, for example a toilet to the hall: tap it and choose
-  **Make it a room of its own**.
+- **Two rooms became one**, for example an open kitchen: **Split the room** cuts it in two, an L where it bends.
+- **A small room belongs to a larger one**, for example a toilet to the hall: **Split the
+  room**, or tap the part and choose **Make it a room of its own** if it is one.
 - **A small room is missing** inside a large one: tap into it. It may lie on top of the large one.
-- **An L-shaped room** consists of two or more parts with the same name.
 - **A room is missing:** tap where it is.
 
 The page recognises walls that are drawn dark or filled. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
-photo should be taken from above, because all rooms have straight edges.
+photo should be taken from above. Slanted and round walls are not recognised, but can be drawn.
+
+## Rooms with many devices
+
+A room with more devices than fit side by side shows their number, in a ring with the colours of
+their reception. Tap the room and it grows until it fills the plan, with the names of its devices.
+**Whole plan** leads back.
+
+## Link wall switches and sensors on the plan
+
+Tap a wall switch, a motion detector or another sensor in the normal view, not under **Edit**.
+Lines run to everything it controls directly, without Home Assistant.
+
+1. **Link**, then tap a device or drag a line to it. Devices that the gateway cannot link to it
+   are pale. A planned link is a dashed orange line, one that will be removed a dotted red one.
+2. Choose **what** should happen and, where there is a choice, **when**. The functions are those of
+   [Linking wall switches and sensors](backup-page.md#linking-wall-switches-and-sensors), and so are the limits: dimmers and blinds, for example,
+   accept no motion detector.
+3. **Check** reads what the devices accept and shows what would change. Nothing is written yet.
+4. **Write** saves the present links first, writes, reads back and turns the dashed line into a
+   running one. **Undo** leads to the saved state.
+
+Writing needs write access and a password for the backups, as on the backup page. The gateway does
+not list every radio wall switch. One that is already linked to a device can be placed too, by the
+last four characters of its address; press **Find it by pressing** in the tab **Who switches what**
+to see which one it is. Such a place is part of the backup, but not of a downloaded file.
+
+If your device is set to reduce motion, the lines stand still.
 
 ## What the colours mean
 
@@ -53,7 +95,7 @@ They are those of the [reception](link-plan.md#reception): now, or over the
 - The colour belongs to the device. It is not a measurement of the places around it.
 - A device whose repeater is switched on has a small sign. The gateway does not tell which
   repeater passed a telegram on, so the plan shows no radio paths.
-- Nothing is asked of the gateway or sent over the radio for the plan.
+- Nothing is asked of the gateway or sent over the radio for the plan itself, only for checking and writing links.
 
 ## Symbols
 
@@ -94,4 +136,4 @@ gets a neutral one.
 - The files are part of the backups of Home Assistant. They are deleted with the floor or with the
   gateway's entry.
 - When you replace an actuator through the page, the new one takes over its place on the plan.
-- Up to 40 plans with 60 rooms each.
+- Up to 40 plans with 60 rooms each, and 24 corners per room.

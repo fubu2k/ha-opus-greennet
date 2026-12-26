@@ -15,7 +15,7 @@ from pathlib import Path
 from homeassistant.core import HomeAssistant
 from homeassistant.util.hass_dict import HassKey
 
-from ..bridge_page import Tab, async_add_tab
+from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab
 from ..const import DOMAIN
 from .manager import BackupManager
 
@@ -79,6 +79,7 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
         ]
     )
     version = hashlib.sha256(content).hexdigest()[:12]
+    hass.data[DATA_LINK_MODULE] = f"{STATIC_PATH}/{LINK_FILE.name}?v={version}"
 
     async_add_tab(
         hass,

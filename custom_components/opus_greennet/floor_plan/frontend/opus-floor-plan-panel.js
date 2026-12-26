@@ -10,6 +10,7 @@
 
 const COMMAND = "opus_greennet/floor_plan";
 const COMMAND_DEVICES = "opus_greennet/link_plan/get";
+const COMMAND_LINKS = "opus_greennet/config_backup";
 const COMMAND_DAYS = "opus_greennet/system_check/reception";
 const TITLE = "Opus GreenNet Bridge";
 const GATEWAY = "gateway";
@@ -27,6 +28,8 @@ const STICKY = 0.012;
 const WALL = 0.03;
 // Keep in step with store.py.
 const MOST_ROOMS = 60;
+// The same as in store.py.
+const MOST_CORNERS = 24;
 // MAX_FLOORS in store.py.
 const MOST_FLOORS = 40;
 // The longer side of the picture in which walls are looked for.
@@ -70,19 +73,23 @@ const TEXTS = {
     add: { title: "Another floor, a garage or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
       new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a floor of its own." },
     basis: { label: "Show reception", last: "Now", days: "Last 7 days" },
+    whole: "Whole plan", crowd: "{number} devices", crowd_one: "1 device", crowd_word: "devices", open_room: "Open the room",
     names: "Names", picture: "Picture",
     modes: { label: "What to edit", devices: "Devices", rooms: "Rooms" },
     rooms: {
       intro: "Tap a room to choose its name. Is one missing? Tap where it is.", blank: "Tap where a room is, then drag its walls.",
-      chosen: "Choose the name. Is a wall in the wrong place? Drag it by its handle.",
+      chosen: "Choose the name. Is a wall or a corner in the wrong place? Drag it.",
+      shape: "Drag a wall by its round handle, a corner by its square one. Tap one to bend a wall or to make a corner round.",
+      this_wall: "This wall", bend: "Bend the wall", bend_text: "For an L-shaped room: bend the wall, then drag one half of it. The step in between can be moved as well.",
+      this_corner: "This corner", pointed: "Pointed", round: "Round", how_round: "How round", remove_corner: "Remove the corner", corner_label: "corner {number}",
       looking: "Looking for the rooms in the picture …", nothing: "The page could not make out any rooms in this picture. Tap into each room to draw it.",
       start: "Name the rooms", next: "Next room", ready: "Arrange the devices",
-      name: "Name of the room", own: "Another name", remove: "Delete", split: "Split", apart: "Make it a room of its own", none: "Room", fresh: "Room {number}",
+      name: "Name of the room", own: "Another name", remove: "Delete", split: "Split the room", apart: "Make it a room of its own", none: "Room", fresh: "Room {number}",
       none_yet: "No room is drawn yet. Rooms turn your picture into a plain drawing.",
       count_one: "1 room is drawn.", count: "{number} rooms are drawn.",
-      corner: "For an L-shaped room, draw two and give both the same name. A small room can lie on top of a large one.",
+      corner: "Rooms can have any shape: tap one, then drag its walls and corners. A small room can lie on top of a large one.",
       again: "Look for the rooms again", sure: "This replaces all rooms that are drawn now.", yes: "Yes, look again",
-      walls: ["left wall", "top wall", "right wall", "bottom wall"], wall: "{name}, {wall}",
+      walls: ["left wall", "top wall", "right wall", "bottom wall", "slanted wall"], wall: "{name}, {wall}",
       fill_one: "Put 1 device into its room", fill: "Put {number} devices into their rooms",
       fill_text: "They are spread out there. Then drag each to its real place.",
     },
@@ -115,6 +122,20 @@ const TEXTS = {
       relayed: "Leave the repeater switched on.",
       weak: "Messages can get lost. A repeater about halfway to the gateway may help." },
     repeater: "Repeater switched on",
+    radio_switch: "Wall switch {id}", radio_sensor: "Sensor {id}",
+    radio: "The gateway only knows this device from the links of others. How well it is heard is not known.",
+    links: {
+      now: "Controls directly, also without Home Assistant:", none: "Controls nothing directly yet.", start: "Link", off_plan: "not on a plan",
+      pick: "Tap what it should control on the plan, or drag a line there. Tap a linked device to take its link away. Pale devices cannot be linked to it.",
+      unfit: "“{name}” cannot be linked to it.", mixed: "Lamps and blinds need different functions. Please link them one after the other.",
+      fresh: "new", remove: "will be removed", replaces: "replaces: {name}", drop: "Leave it as it is", when: "When should it happen?", outputs: "Which output?",
+      check: "Check", discard: "Discard", checking: "Checking. Nothing is written yet …", writing: "Writing and reading back. This can take a minute …",
+      checked: "Nothing is written yet. This would change:", unchanged: "There is nothing to change.", back: "Back",
+      access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.",
+      password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.",
+      written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
+      lost: "The connection was lost. Please look at the links before you try again.", gone: "This device can no longer be linked.",
+    },
     deleted: "The gateway no longer knows this device.",
     now_direct: "Directly {dbm} dBm", now_repeater: "{dbm} dBm through a repeater", heard: "Last heard {when}",
     days_count: "{telegrams} telegrams on {days} of the last 7 days", days_none: "Nothing was counted in the last 7 days.",
@@ -153,19 +174,23 @@ const TEXTS = {
     add: { title: "Noch ein Stockwerk, eine Garage oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
       new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigenes Stockwerk." },
     basis: { label: "Empfang zeigen", last: "Jetzt", days: "Letzte 7 Tage" },
+    whole: "Ganzer Plan", crowd: "{number} Geräte", crowd_one: "1 Gerät", crowd_word: "Geräte", open_room: "Raum öffnen",
     names: "Namen", picture: "Bild",
     modes: { label: "Was du bearbeitest", devices: "Geräte", rooms: "Räume" },
     rooms: {
       intro: "Tippe einen Raum an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Tippe an, wo ein Raum ist, und zieh dann seine Wände zurecht.",
-      chosen: "Wähle den Namen. Sitzt eine Wand falsch? Zieh sie am Griff.",
+      chosen: "Wähle den Namen. Sitzt eine Wand oder Ecke falsch? Zieh sie zurecht.",
+      shape: "Wände ziehst du am runden Griff, Ecken am eckigen. Tippe einen Griff an, um die Wand zu teilen oder die Ecke rund zu machen.",
+      this_wall: "Diese Wand", bend: "Wand teilen", bend_text: "Für einen L-förmigen Raum: Wand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
+      this_corner: "Diese Ecke", pointed: "Eckig", round: "Rund", how_round: "Wie rund", remove_corner: "Ecke entfernen", corner_label: "Ecke {number}",
       looking: "Suche die Räume im Bild …", nothing: "Auf diesem Bild konnte die Seite keine Räume erkennen. Tippe in jeden Raum, um ihn zu zeichnen.",
       start: "Räume benennen", next: "Nächster Raum", ready: "Geräte anordnen",
-      name: "Name des Raums", own: "Anderer Name", remove: "Löschen", split: "Teilen", apart: "Eigener Raum", none: "Raum", fresh: "Raum {number}",
+      name: "Name des Raums", own: "Anderer Name", remove: "Löschen", split: "Raum teilen", apart: "Eigener Raum", none: "Raum", fresh: "Raum {number}",
       none_yet: "Noch ist kein Raum gezeichnet. Mit den Räumen wird aus deinem Bild eine einheitliche Grafik.",
       count_one: "1 Raum ist gezeichnet.", count: "{number} Räume sind gezeichnet.",
-      corner: "Einen L-förmigen Raum zeichnest du aus zweien mit demselben Namen. Ein kleiner Raum darf auf einem großen liegen.",
+      corner: "Räume können jede Form haben: Tippe einen an und zieh seine Wände und Ecken. Ein kleiner Raum darf auf einem großen liegen.",
       again: "Räume neu suchen", sure: "Das ersetzt alle Räume, die jetzt gezeichnet sind.", yes: "Ja, neu suchen",
-      walls: ["linke Wand", "obere Wand", "rechte Wand", "untere Wand"], wall: "{name}, {wall}",
+      walls: ["linke Wand", "obere Wand", "rechte Wand", "untere Wand", "schräge Wand"], wall: "{name}, {wall}",
       fill_one: "1 Gerät in seinen Raum setzen", fill: "{number} Geräte in ihre Räume setzen",
       fill_text: "Sie werden dort verteilt. Zieh danach jedes an seinen richtigen Platz.",
     },
@@ -198,6 +223,20 @@ const TEXTS = {
       relayed: "Lass den Repeater eingeschaltet.",
       weak: "Befehle können verloren gehen. Ein Repeater etwa auf halbem Weg zum Gateway kann helfen." },
     repeater: "Repeater eingeschaltet",
+    radio_switch: "Wandtaster {id}", radio_sensor: "Sensor {id}",
+    radio: "Das Gateway kennt dieses Gerät nur aus den Verknüpfungen anderer. Wie gut es gehört wird, ist nicht bekannt.",
+    links: {
+      now: "Steuert direkt, auch ohne Home Assistant:", none: "Steuert noch nichts direkt.", start: "Verknüpfen", off_plan: "nicht im Plan",
+      pick: "Tippe im Plan an, was er steuern soll, oder zieh eine Linie dorthin. Tippst du etwas schon Verknüpftes an, wird die Verknüpfung entfernt. Blasse Geräte lassen sich damit nicht verknüpfen.",
+      unfit: "„{name}“ lässt sich damit nicht verknüpfen.", mixed: "Lampen und Jalousien brauchen verschiedene Funktionen. Verknüpfe sie bitte nacheinander.",
+      fresh: "neu", remove: "wird entfernt", replaces: "ersetzt: {name}", drop: "So lassen, wie es ist", when: "Wann soll es passieren?", outputs: "Welcher Ausgang?",
+      check: "Prüfen", discard: "Verwerfen", checking: "Wird geprüft. Noch wird nichts geschrieben …", writing: "Wird geschrieben und zurückgelesen. Das kann eine Minute dauern …",
+      checked: "Noch ist nichts geschrieben. Das würde sich ändern:", unchanged: "Es gibt nichts zu ändern.", back: "Zurück",
+      access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
+      password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.",
+      written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
+      lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
+    },
     deleted: "Das Gateway kennt dieses Gerät nicht mehr.",
     now_direct: "Direkt {dbm} dBm", now_repeater: "{dbm} dBm über einen Repeater", heard: "Zuletzt gehört {when}",
     days_count: "{telegrams} Telegramme an {days} der letzten 7 Tage", days_none: "In den letzten 7 Tagen wurde nichts gezählt.",
@@ -235,11 +274,18 @@ const LEVEL_ICONS = {
   good: "mdi:signal-cellular-3", none: "mdi:signal-cellular-outline",
 };
 const LEVELS = Object.keys(LEVEL_ICONS);
+/** The colours of the levels, as the styles name them. */
+const LEVEL_COLOURS = { good: "--good", close: "--near", relayed: "--near", weak: "--bad", none: "--faint" };
+/** From this many devices on a room can be too full; then it shows their number until it is opened. */
+const CROWD = 4;
+/** So many times its own size a device needs around it. */
+const ROOMY = 2.5;
 
 const STYLE = `
   :host { display: block; min-height: 100vh; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
     --good: var(--success-color, #43a047); --near: var(--warning-color, #ffa600); --bad: var(--error-color, #db4437);
+    --faint: color-mix(in srgb, var(--secondary-text-color) 55%, transparent);
     --soft: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -273,6 +319,7 @@ const STYLE = `
   .round { width: 44px; padding: 0; }
   input, select { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); min-width: 0; }
+  a.btn { color: inherit; text-decoration: none; }
   .views { display: inline-flex; justify-self: start; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 24px;
     background: var(--card-background-color); }
   .views a, .views button { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border: 0; border-radius: 20px;
@@ -286,9 +333,9 @@ const STYLE = `
   .alert ha-icon { flex: none; color: var(--bad); }
 
   .work { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-  @media (min-width: 900px) { .work.editing { grid-template-columns: minmax(0, 1fr) 320px; } }
+  @media (min-width: 900px) { .work.editing, .work.beside { grid-template-columns: minmax(0, 1fr) 320px; } }
   .stage { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; overflow: auto; max-height: calc(max(380px, 100vh - 350px) + 4px); border-radius: 16px; border: 1px solid var(--divider-color);
+  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(380px, 100vh - 350px) + 4px); border-radius: 16px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); }
   .sheet { position: relative; margin: 0 auto; overflow: hidden; touch-action: manipulation; container-type: inline-size; }
   .paper { position: absolute; }
@@ -300,7 +347,8 @@ const STYLE = `
   .paper > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   .home-walls { --wall: color-mix(in srgb, var(--primary-text-color) 74%, #4a7896); filter: drop-shadow(0 6px 9px rgb(0 0 0 / 26%)); }
   .walls { fill: var(--wall); stroke: var(--wall); stroke-linejoin: round; }
-  .floors { fill: color-mix(in srgb, var(--room) 13%, var(--card-background-color)); }
+  .floors { --floor: color-mix(in srgb, var(--room) 13%, var(--card-background-color)); fill: var(--floor); }
+  .floors .shape { stroke: var(--wall); stroke-linejoin: round; } .floors .open { stroke: var(--floor); }
   .glow stop { stop-color: var(--tint); }
   .sheet .over { fill: color-mix(in srgb, var(--primary-color) 14%, transparent); stroke: var(--primary-color); }
   .sheet .label { position: absolute; padding: clamp(5px, 1.4cqw, 14px) 0 0 clamp(6px, 1.6cqw, 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -309,13 +357,19 @@ const STYLE = `
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
   .sheet .label.on { color: #04506b; text-shadow: 0 0 4px #fff, 0 0 4px #fff, 0 0 4px #fff; }
   .room { position: absolute; padding: 0; border: 0; background: none; border-radius: 0; }
-  .room[aria-pressed=true] { background: color-mix(in srgb, var(--primary-color) 30%, transparent); outline: 3px solid var(--primary-color);
-    z-index: 2; cursor: move; touch-action: none; }
+  .room[aria-pressed=true] { z-index: 2; cursor: move; touch-action: none; }
+  .paper > svg.chosen { z-index: 2; }
+  .chosen path { fill: color-mix(in srgb, var(--primary-color) 30%, transparent); stroke: var(--primary-color); stroke-width: 3; vector-effect: non-scaling-stroke;
+    stroke-linejoin: round; }
   .handle { position: absolute; z-index: 3; width: 44px; height: 44px; margin: -22px; padding: 0; border: 0; background: none;
     touch-action: none; }
   .handle::after { content: ""; position: absolute; inset: 11px; border-radius: 50%; background: #fff; border: 4px solid var(--primary-color);
     box-shadow: 0 1px 4px rgb(0 0 0 / 40%); }
-  .handle.x { cursor: ew-resize; } .handle.y { cursor: ns-resize; }
+  .handle.x { cursor: ew-resize; } .handle.y { cursor: ns-resize; } .handle.slanted, .handle.corner { cursor: move; }
+  .handle.corner { z-index: 4; width: 34px; height: 34px; margin: -17px; }
+  .handle.corner::after { inset: 10px; border-radius: 3px; border-width: 3px; }
+  .handle[aria-pressed=true]::after { background: var(--primary-color); box-shadow: 0 0 0 3px #fff, 0 1px 6px rgb(0 0 0 / 60%); }
+  .how-round { display: grid; } .how-round input { width: 100%; min-width: 0; min-height: 44px; padding: 0; margin: 0; accent-color: var(--primary-color); }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; max-height: 40vh; overflow-y: auto; padding: 3px; }
   .sheet .hint { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; }
   .sheet.aiming { cursor: crosshair; }
@@ -346,10 +400,58 @@ const STYLE = `
   .editing .mark { touch-action: none; cursor: grab; }
   .work:not(.editing) .mark { cursor: pointer; }
 
+  /* A full room: how many devices, and on the ring how well they are heard. */
+  .crowd { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 1; cursor: pointer; --size: clamp(46px, 10.5cqw, 88px); }
+  .crowd .ring { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); display: grid;
+    place-items: center; border-radius: 50%; box-shadow: 0 3px 10px rgb(0 0 0 / 28%); transition: transform .18s; }
+  .crowd .count { display: grid; place-content: center; justify-items: center; width: calc(var(--size) * .84); height: calc(var(--size) * .84); border-radius: 50%;
+    background: var(--card-background-color); color: var(--primary-text-color); font-size: calc(var(--size) * .34); font-weight: 600; line-height: 1; }
+  .crowd small { font-size: calc(var(--size) * .15); font-weight: 400; color: var(--secondary-text-color); margin-top: 2px; }
+  .crowd:hover .ring { transform: scale(1.06); }
+  .crowd:focus-visible { outline: none; } .crowd:focus-visible .ring { outline: 3px solid var(--primary-color); outline-offset: 3px; }
+  .sheet.whole { cursor: zoom-in; }
+  .crumb { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .crumb h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumb .muted { flex: none; }
+  .open .mark { --size: clamp(34px, 7cqw, 58px); }
+  .open .mark .tag .name { max-width: clamp(76px, 20cqw, 170px); white-space: normal; text-align: center; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+
+  /* Direct links: solid and running where there is one, dashed where one is only planned. */
+  .links { --link: #0b9bd6; --plan: #ef8300; z-index: 1; }
+  .links path { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .links .halo { stroke: var(--card-background-color); stroke-width: 9; opacity: .85; }
+  .links .base { stroke: var(--link); stroke-width: 4; }
+  .links .run { stroke: #fff; stroke-width: 7; stroke-dasharray: .1 52; filter: drop-shadow(0 0 3px var(--link)); animation: run 1s linear infinite; }
+  .links .plan { stroke: var(--plan); stroke-width: 4; stroke-dasharray: 9 10; }
+  .links .gone { stroke: var(--bad); stroke-width: 4; stroke-dasharray: 2 9; }
+  @keyframes run { to { stroke-dashoffset: -52.1; } }
+  .linking .mark, .linking .crowd { transition: opacity .25s; }
+  .linking .mark.off { opacity: .25; } .linking:not(.picking) .crowd { opacity: .4; }
+  .linking .glow { opacity: .35; }
+  .mark.source .dot { box-shadow: 0 0 0 5px #0b9bd6, 0 0 22px 6px rgb(11 155 214 / 55%); }
+  .mark.linked .dot { box-shadow: 0 0 0 4px #0b9bd6; }
+  .mark.new .dot { box-shadow: 0 0 0 4px #ef8300, 0 0 18px 4px rgb(239 131 0 / 45%); }
+  .mark.gone .dot { box-shadow: 0 0 0 4px var(--bad); }
+  .picking .mark.source { touch-action: none; cursor: grab !important; }
+  .linkcard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+  .linkcard > .spread { flex-wrap: nowrap; align-items: flex-start; } .linkcard > .spread h2 { min-width: 0; overflow-wrap: anywhere; } .linkcard > .spread button { flex: none; }
+  .linkcard ul { padding: 0; list-style: none; display: grid; gap: 8px; }
+  .linkcard li { display: flex; align-items: center; gap: 10px; min-width: 0; --mdc-icon-size: 20px; }
+  .linkcard li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .linkcard li button { min-height: 40px; width: 40px; }
+  .linkcard i { flex: none; width: 26px; border-top: 4px solid #0b9bd6; border-radius: 2px; }
+  .linkcard i.new { border-top: 4px dashed #ef8300; border-radius: 0; } .linkcard i.gone { border-top: 4px dotted var(--bad); border-radius: 0; }
+  .linkcard .chip { font-size: 15px; }
+  .linkcard .warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--near) 16%, transparent); }
+  .linkcard .warn ha-icon { flex: none; color: var(--near); }
+  .linkcard .good { display: flex; gap: 8px; align-items: center; font-weight: 500; } .linkcard .good ha-icon { color: var(--good); }
+  @media (prefers-reduced-motion: reduce) { .crowd .ring, .linking .mark, .linking .crowd { transition: none; } .links .run { display: none; } }
+
   .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; --mdc-icon-size: 20px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend ha-icon { color: var(--tint, inherit); }
-  .prompt { position: sticky; top: calc(var(--header-height, 56px) + 52px); z-index: 3; display: flex; flex-wrap: wrap; gap: 8px 12px;
+  .prompt { position: sticky; top: calc(var(--header-height, 56px) + 52px); z-index: 1; display: flex; flex-wrap: wrap; gap: 8px 12px;
     align-items: center; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--primary-color);
     background: var(--card-background-color); }
   .prompt p { flex: 1 1 180px; font-weight: 500; }
@@ -357,7 +459,7 @@ const STYLE = `
   .facts .state { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; --mdc-icon-size: 20px; }
   .facts .state ha-icon { color: var(--tint); }
   .side { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-  .side .card { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  .side .card, .stage > .card { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .side input { width: 100%; }
   .waiting { display: grid; gap: 6px; max-height: 60vh; overflow-y: auto; padding: 3px; }
   .waiting h3 { padding-top: 8px; }
@@ -392,10 +494,209 @@ const svg = (tag, attributes, ...children) => {
   node.append(...children);
   return node;
 };
-const area = ({ box }) => (box[2] - box[0]) * (box[3] - box[1]);
+const boxArea = (box) => (box[2] - box[0]) * (box[3] - box[1]);
 /** The size of the drawing on a sheet of this shape; the shorter side is 1000. */
 const sizeOf = (ratio) => [1000 * Math.max(1, ratio), 1000 * Math.max(1, 1 / ratio)];
 const share = (value) => Math.min(1, Math.max(0, value));
+
+// -- the shape of a room ------------------------------------------------------------
+// A room is a box. Any other shape has corners as well, clockwise; a third number makes one round:
+// how far from the corner the curve begins, as a share of the height of the sheet.
+
+const cornersOf = ({ box: [left, top, right, bottom], corners }) => corners || [[left, top], [right, top], [right, bottom], [left, bottom]];
+const wallsOf = (corners) => corners.map((corner, at) => [corner, corners[(at + 1) % corners.length]]);
+const together = ([x, y], [u, v]) => Math.abs(x - u) < 0.0005 && Math.abs(y - v) < 0.0005;
+const around = (corners) => [Math.min, Math.max].flatMap((pick) => [0, 1].map((axis) => pick(...corners.map((corner) => corner[axis]))));
+/** Whether a wall runs along x (1) or y (0), or null for a slanted one. */
+const alongOf = ([a, b]) => (Math.abs(a[1] - b[1]) < 0.0005 ? 1 : Math.abs(a[0] - b[0]) < 0.0005 ? 0 : null);
+const area = (room) => (room.corners ? Math.abs(wallsOf(room.corners).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0)) / 2 : boxArea(room.box));
+
+/** A room with other corners; a plain rectangle needs none. */
+function shaped(room, corners) {
+  const tidy = corners.map(([x, y, round]) => [x, y, ...(round ? [round] : [])].map((value) => Math.round(value * 10000) / 10000));
+  const box = around(tidy);
+  const plain = tidy.length === 4 && !tidy.some((corner) => corner[2])
+    && cornersOf({ box }).every((corner) => tidy.some((other) => together(corner, other)));
+  return { name: room.name, box, ...(plain ? {} : { corners: tidy }) };
+}
+
+/** Whether a place is in a room. */
+function inside(room, [x, y]) {
+  const { box } = room;
+  if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return false;
+  if (!room.corners) return true;
+  return wallsOf(room.corners).reduce((within, [a, b]) => (
+    (a[1] > y) !== (b[1] > y) && x < a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) ? !within : within), false);
+}
+
+/** Whether no wall crosses another one. */
+function possible(corners) {
+  const walls = wallsOf(corners).filter(([a, b]) => !together(a, b));
+  const side = (a, b, c) => Math.sign(Math.round(((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * 1e7));
+  const crossing = ([a, b], [c, d]) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  const box = around(corners);
+  return corners.every((corner) => corner[0] >= 0 && corner[0] <= 1 && corner[1] >= 0 && corner[1] <= 1)
+    && box[2] - box[0] >= ROOM_SIDE - 1e-6 && box[3] - box[1] >= ROOM_SIDE - 1e-6
+    && wallsOf(corners).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0) / 2 >= ROOM_SIDE ** 2 / 2
+    && !walls.some((one, at) => walls.slice(at + 1).some((other) => crossing(one, other)));
+}
+
+/** The lines of a grid through all corners of some shapes, and which of its cells are inside. */
+function gridOf(rooms, extra = []) {
+  const lines = [0, 1].map((axis) => rooms.flatMap(cornersOf).map((corner) => corner[axis]).concat(extra.map((point) => point[axis]))
+    .sort((a, b) => a - b).filter((line, at, all) => !at || line - all[at - 1] > 0.0005));
+  const [across, down] = lines.map((all) => all.length - 1);
+  const middle = (axis, at) => (lines[axis][at] + lines[axis][at + 1]) / 2;
+  return { lines, across, down, cells: mask(across, down, (x, y) => rooms.some((room) => inside(room, [middle(0, x), middle(1, y)]))) };
+}
+
+/** One shape for several right-angled ones that touch, or null. */
+function united(rooms) {
+  if (rooms.some((room) => room.corners?.some((corner) => corner[2]) || wallsOf(cornersOf(room)).some((wall) => alongOf(wall) === null))) return null;
+  const { lines, across, down, cells } = gridOf(rooms);
+  const full = (x, y) => x >= 0 && y >= 0 && x < across && y < down && cells[y * across + x];
+  // Every edge between inside and outside, with the inside on its right.
+  const edges = new Map();
+  const add = (from, to) => edges.set(String(from), [...(edges.get(String(from)) || []), to]);
+  for (let y = 0; y < down; y += 1) {
+    for (let x = 0; x < across; x += 1) {
+      if (!full(x, y)) continue;
+      if (!full(x, y - 1)) add([x, y], [x + 1, y]);
+      if (!full(x + 1, y)) add([x + 1, y], [x + 1, y + 1]);
+      if (!full(x, y + 1)) add([x + 1, y + 1], [x, y + 1]);
+      if (!full(x - 1, y)) add([x, y + 1], [x, y]);
+    }
+  }
+  // Two ways out of a point: the parts only touch at a corner. Edges left over: a second part, or a hole.
+  if ([...edges.values()].some((ways) => ways.length > 1)) return null;
+  const first = [...edges.keys()][0].split(",").map(Number);
+  const way = [];
+  for (let at = first; edges.has(String(at));) {
+    way.push(at);
+    const [next] = edges.get(String(at));
+    edges.delete(String(at));
+    at = next;
+  }
+  if (edges.size) return null;
+  const corners = way.filter(([x, y], at) => {
+    const [before, after] = [way.at(at - 1), way[(at + 1) % way.length]];
+    return !((before[0] === x && after[0] === x) || (before[1] === y && after[1] === y));
+  }).map(([x, y]) => [lines[0][x], lines[1][y]]);
+  return corners.length <= MOST_CORNERS ? corners : null;
+}
+
+/** The largest box in a room, for its name and its number. */
+const roomiest = new WeakMap();
+function roomyBox(room) {
+  if (!room.corners) return room.box;
+  if (!roomiest.has(room)) {
+    const { box } = room;
+    const raster = Array.from({ length: 11 }, (_, at) => [0, 1].map((axis) => box[axis] + (box[axis + 2] - box[axis]) * at / 10));
+    const { lines, across, down, cells } = gridOf([room], raster);
+    // Slanted walls: a cell counts when all of it is inside.
+    const good = mask(across, down, (x, y) => cells[y * across + x] && [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]].every(([u, v]) => {
+      const middle = [(lines[0][x] + lines[0][x + 1]) / 2, (lines[1][y] + lines[1][y + 1]) / 2];
+      return inside(room, [lines[0][u] + (middle[0] - lines[0][u]) * 0.02, lines[1][v] + (middle[1] - lines[1][v]) * 0.02]);
+    }));
+    let best = [0, box];
+    for (let top = 0; top < down; top += 1) {
+      const open = new Uint8Array(across).fill(1);
+      for (let bottom = top; bottom < down; bottom += 1) {
+        let from = 0;
+        for (let x = 0; x <= across; x += 1) {
+          if (x < across && !good[bottom * across + x]) open[x] = 0;
+          if (x < across && open[x]) continue;
+          const one = [lines[0][from], lines[1][top], lines[0][x], lines[1][bottom + 1]];
+          if (x > from && boxArea(one) > best[0]) best = [boxArea(one), one];
+          from = x + 1;
+        }
+      }
+    }
+    roomiest.set(room, best[1]);
+  }
+  return roomiest.get(room);
+}
+
+/** The boxes that a right-angled room is made of, the largest first; a slanted one is only its largest. */
+function boxesOf(room) {
+  if (!room.corners) return [room.box];
+  const boxes = [];
+  const { lines, across, down, cells } = gridOf([room]);
+  if (room.corners.length > 4 && !wallsOf(room.corners).some((wall) => alongOf(wall) === null)) {
+    for (;;) {
+      let best = [0, null];
+      for (let top = 0; top < down; top += 1) for (let left = 0; left < across; left += 1) {
+        let right = across;
+        for (let bottom = top; bottom < down && cells[bottom * across + left]; bottom += 1) {
+          let x = left;
+          while (x < right && cells[bottom * across + x]) x += 1;
+          right = x;
+          const one = [lines[0][left], lines[1][top], lines[0][right], lines[1][bottom + 1]];
+          if (boxArea(one) > best[0]) best = [boxArea(one), one, left, top, right, bottom + 1];
+        }
+      }
+      if (!best[1]) return boxes;
+      for (let y = best[3]; y < best[5]; y += 1) cells.fill(0, y * across + best[2], y * across + best[4]);
+      boxes.push(best[1]);
+    }
+  }
+  return [roomyBox(room)];
+}
+
+/** What lies on one side of a line through a shape. */
+function clipped(corners, axis, line, before) {
+  const keeps = (corner) => (before ? corner[axis] <= line : corner[axis] >= line);
+  return wallsOf(corners).flatMap(([a, b]) => {
+    const kept = keeps(a) ? [a] : [];
+    if (keeps(a) === keeps(b)) return kept;
+    const part = (line - a[axis]) / (b[axis] - a[axis]);
+    const cross = [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+    return [...kept, ...(together(a, cross) && kept.length ? [] : [cross])];
+  }).filter((corner, at, all) => !together(corner, all.at(at - 1)));
+}
+
+/** Where a round corner begins and ends, or null for a pointed one. Points are in the units of the drawing. */
+function curve(points, at, height) {
+  const [before, [x, y, round], after] = [points.at(at - 1), points[at], points[(at + 1) % points.length]];
+  const ways = [before, after].map(([u, v]) => [u - x, v - y]);
+  const long = ways.map((way) => Math.hypot(...way));
+  if (!round || Math.min(...long) < 1) return null;
+  // Two curves share the wall between them.
+  const reach = Math.min(round * height, long[0] / (before[2] ? 2 : 1), long[1] / (after[2] ? 2 : 1));
+  const [[a, b], [c, d]] = ways.map((way, one) => way.map((value) => value / long[one]));
+  const angle = Math.acos(Math.max(-1, Math.min(1, a * c + b * d)));
+  if (angle > 3.1 || angle < 0.05) return null;
+  return { from: [x + a * reach, y + b * reach], to: [x + c * reach, y + d * reach], radius: reach * Math.tan(angle / 2), sweep: a * d - b * c < 0 ? 1 : 0 };
+}
+
+/** The outline of a room for a drawing of this size. */
+function outline(room, width, height) {
+  const points = cornersOf(room).map(([x, y, round]) => [x * width, y * height, round]);
+  const text = (point) => point.map((value) => value.toFixed(1)).join(" ");
+  return `M${points.map((point, at) => {
+    const bend = curve(points, at, height);
+    return bend ? `${text(bend.from)}A${bend.radius.toFixed(1)} ${bend.radius.toFixed(1)} 0 0 ${bend.sweep} ${text(bend.to)}` : text(point.slice(0, 2));
+  }).join("L")}Z`;
+}
+
+/** Only the shape of a room takes taps, not its whole box. */
+function clip({ box, corners }) {
+  return corners ? `polygon(${corners.map((corner) => [0, 1].map((axis) =>
+    `${((corner[axis] - box[axis]) / (box[axis + 2] - box[axis]) * 100).toFixed(2)}%`).join(" ")).join(", ")})` : "";
+}
+
+/** Pieces of wall that two parts of a room have in common, as lines from and to. */
+function common(one, other, width, height) {
+  const lines = (room) => wallsOf(cornersOf(room)).map((wall) => wall.map(([x, y]) => [x * width, y * height])).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 1);
+  return lines(one).flatMap(([a, b]) => {
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const way = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const seen = ([x, y]) => [(x - a[0]) * way[0] + (y - a[1]) * way[1], (x - a[0]) * way[1] - (y - a[1]) * way[0]];
+    return lines(other).map((wall) => wall.map(seen)).filter((ends) => ends.every(([, off]) => Math.abs(off) < 3))
+      .map((ends) => [Math.max(0, Math.min(ends[0][0], ends[1][0])), Math.min(long, Math.max(ends[0][0], ends[1][0]))])
+      .filter(([from, to]) => to - from > 1).map((ends) => ends.map((at) => [a[0] + way[0] * at, a[1] + way[1] * at]));
+  });
+}
 
 /** Turn any picture into a JPEG that fits into one message, without what a photo tells about its place. */
 async function shrink(file) {
@@ -555,7 +856,8 @@ function findRooms(pixels) {
   const thick = withoutThin(darkSpots(pixels, 5, 100, 0.9), width, height, 4);
   // Around a photographed sheet is a dark table, but a tightly cut plan has its walls at the edge.
   const rooms = roomsBetween(longParts(thick, width, height, long * 0.055, true), width, height);
-  return joined(rooms.length > 1 ? rooms : roomsBetween(longParts(thick, width, height, long * 0.055), width, height));
+  // Twice, for a line that lay just outside of a group before the others moved.
+  return joined(joined(rooms.length > 1 ? rooms : roomsBetween(longParts(thick, width, height, long * 0.055), width, height)));
 }
 
 /** The rooms between walls, as lists of boxes. */
@@ -667,10 +969,14 @@ function same(one, other) {
   const width = Math.min(one[2], other[2]) - Math.max(one[0], other[0]);
   const height = Math.min(one[3], other[3]) - Math.max(one[1], other[1]);
   if (width <= 0 || height <= 0) return false;
-  const [small, large] = [area({ box: one }), area({ box: other })].sort((a, b) => a - b);
+  const [small, large] = [boxArea(one), boxArea(other)].sort((a, b) => a - b);
   // A small room may lie on a large one, like a toilet in a hall that was found as one room.
   return width * height / small >= 0.25 && small / large > 0.5;
 }
+
+/** The nearest of some lines, if one is near enough. */
+const nearest = (line, lines, reach) => lines.filter((other) => Math.abs(other - line) <= reach)
+  .sort((a, b) => Math.abs(a - line) - Math.abs(b - line))[0] ?? line;
 
 /** The room at a place in the picture, or null when no walls can be made out. */
 function findRoom(seen, at, others) {
@@ -714,9 +1020,18 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._selected = null;
     this._mode = "devices";
     this._room = null;
+    // The chosen wall ("w2") or corner ("c2") of that room.
+    this._piece = null;
     this._basis = "last";
     this._names = false;
     this._zoom = 0;
+    // The room that fills the plan, and where the last one was on the screen.
+    this._open = null;
+    this._from = null;
+    // By gateway: which buttons control which outputs.
+    this._choices = new Map();
+    // What is being linked in the plan; null while it is only looked at.
+    this._link = null;
     this._asking = null;
     // Whether another floor is being added.
     this._adding = false;
@@ -757,6 +1072,9 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   disconnectedCallback() {
     this._started = false;
+    this._resized?.disconnect();
+    // A job goes on without the page; what it did shows in the lines.
+    this._stopLinking();
     this._reading += 1;
     clearTimeout(this._timer);
     for (const picture of this._pictures.values()) if (picture.url) URL.revokeObjectURL(picture.url);
@@ -766,6 +1084,11 @@ class OpusFloorPlanPanel extends HTMLElement {
   _start() {
     if (this._started || !this._hass || !this.isConnected) return;
     this._started = true;
+    // How much room there is decides which rooms are too full.
+    this._resized ??= new ResizeObserver(() => {
+      if (this._drawnFor && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging && !this._editing) this._render();
+    });
+    this._resized.observe(this);
     this._read();
   }
 
@@ -790,7 +1113,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** A link that stays inside the page of Home Assistant. */
-  _link(href, props, text) {
+  _anchor(href, props, text) {
     return el("a", { href, ...props, onclick: (event) => {
       if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
@@ -818,11 +1141,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     try {
       const [plans, devices] = await Promise.all([this._send({ type: `${COMMAND}/get` }), this._send({ type: COMMAND_DEVICES })]);
       if (mine !== this._reading) return;
+      this._linkModule = plans.link_module;
       this._gateways = plans.gateways.map((gateway) => {
         const known = devices.gateways.find((item) => item.entry_id === gateway.entry_id);
         return { ...gateway, title: known?.title || "", loaded: Boolean(known?.loaded), limits: known?.signal_limits,
           devices: (known?.devices || []).filter((device) => device.state === "known"
-            || (device.state === "deleted" && !device.id.startsWith("…"))) };
+            || (device.state === "deleted" && !device.id.startsWith("…"))).concat(this._radioOnly(known?.devices)) };
       });
       this._lost = false;
       if (this._gateways.some((gateway) => !gateway.loaded)) wait = RETRY_MS;
@@ -842,6 +1166,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (this._dragging) this._stale = true;
     else this._render();
     this._timer = setTimeout(() => this._read(), wait);
+  }
+
+  /** Wall switches and sensors that the gateway does not list; links of other devices name them. */
+  _radioOnly(devices = []) {
+    return devices.filter(({ state, kind }) => ["unknown", "named"].includes(state) && ["button", "sensor"].includes(kind))
+      .map((device) => ({ ...device, id: device.key, state: "radio",
+        name: device.name || this._fill(device.kind === "button" ? this._texts.radio_switch : this._texts.radio_sensor, { id: device.id }) }));
   }
 
   get _gateway() {
@@ -865,7 +1196,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   get _waiting() {
     const placed = new Set(this._gateway.floors.flatMap((floor) => Object.keys(floor.places)));
     const compare = (a, b) => a.localeCompare(b, this._german ? "de" : "en", { numeric: true });
-    const devices = this._gateway.devices.filter((device) => device.state === "known" && !placed.has(device.id.toUpperCase()))
+    const devices = this._gateway.devices.filter((device) => device.state !== "deleted" && !placed.has(device.id.toUpperCase()))
       .map((device) => ({ id: device.id.toUpperCase(), name: device.name || device.id, room: this._roomOf(device), kind: device.kind }))
       .sort((a, b) => (!a.room) - (!b.room) || compare(a.room, b.room) || compare(a.name, b.name));
     if (!placed.has(GATEWAY)) devices.unshift({ id: GATEWAY, name: this._texts.gateway, room: null, kind: GATEWAY });
@@ -897,7 +1228,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._menu.narrow = this._narrow;
     const views = [["devices", "", texts.views.list], ["links", "/reception", texts.views.reception], ["floor-plan", "", texts.views.plan]]
       .filter(([tab]) => this._url(tab)).map(([tab, rest, text]) =>
-        this._link(this._url(tab === "links" ? "devices" : tab, rest) || "#", tab === "floor-plan" ? { "aria-current": "page" } : {}, text));
+        this._anchor(this._url(tab === "links" ? "devices" : tab, rest) || "#", tab === "floor-plan" ? { "aria-current": "page" } : {}, text));
     this._files = el("input", { type: "file", accept: "image/*", hidden: true, onchange: () => {
       const files = [...this._files.files];
       this._files.value = "";
@@ -941,6 +1272,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._content.replaceChildren(...this._parts());
     if (this._frame) { this._frame.scrollLeft = scrollLeft; this._frame.scrollTop = scrollTop; }
     if (this._list) this._list.scrollTop = listTop;
+    this._grow();
     if (!focus) return;
     const again = [...this._content.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focus);
     again?.focus({ preventScroll: true });
@@ -956,7 +1288,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       const choice = el("select", { "aria-label": texts.gateway_choice, onchange: () => {
         this._leave();
         this._entry = choice.value;
-        this._floorId = null;
+        this._stopLinking();
+        this._floorId = this._open = this._selected = null;
         this._render();
       } }, ...this._gateways.map((item) => el("option", { value: item.entry_id }, item.title)));
       choice.value = gateway.entry_id;
@@ -1075,14 +1408,15 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._floorId = floor.id;
       this._adding = false;
       this._forgetNew();
-      this._asking = this._room = null;
-      // What is being placed can go to any floor.
-      if (!this._editing) this._selected = null;
+      this._asking = this._room = this._open = null;
+      // What is being placed can go to any floor, and a link too.
+      if (!this._editing && !this._link) this._selected = null;
       this._render();
     };
     const add = this._button("chip", "mdi:plus", texts.add_floor, () => {
       this._finishRooms();
       this._adding = true;
+      this._stopLinking();
       this._selected = this._room = this._asking = null;
       this._render();
     }, { disabled: Boolean(this._busy), "aria-pressed": String(Boolean(this._adding)) });
@@ -1117,9 +1451,11 @@ class OpusFloorPlanPanel extends HTMLElement {
         if (this._editing) this._leave();
         else {
           this._editing = true;
+          this._stopLinking();
           this._selected = this._error = null;
           const { rooms } = this._floor;
           this._mode = !rooms.length || rooms.some(({ name }) => UNNAMED.test(name)) ? "rooms" : "devices";
+          if (this._mode === "rooms") this._open = null;
         }
         this._render();
       });
@@ -1157,6 +1493,7 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   _setMode(mode) {
     if (mode !== "rooms") this._finishRooms();
+    else this._open = null;
     this._mode = mode;
     this._selected = this._room = this._asking = null;
     this._render();
@@ -1202,13 +1539,123 @@ class OpusFloorPlanPanel extends HTMLElement {
   _work() {
     const texts = this._texts;
     const waiting = this._gateway.loaded ? this._waiting.filter((device) => device.id !== GATEWAY).length : 0;
-    const stage = el("div", { className: "stage" }, this._editing && this._prompt(), this._drawing(), this._looks(),
-      !this._editing && this._facts(), this._legend(),
+    const stage = el("div", { className: "stage" }, this._editing && this._prompt(), this._crumb(), this._drawing(), this._looks(),
+      this._legend(),
       !this._editing && waiting > 0 && el("p", { className: "muted" },
         waiting === 1 ? texts.waiting_one : this._fill(texts.waiting, { number: waiting })),
       this._basis === "days" && this._daysFailed && el("p", { role: "status" }, texts.days_failed),
       ...texts.notes.map((note) => el("p", { className: "muted" }, note)));
-    return el("div", { className: `work${this._editing ? " editing" : ""}` }, stage, this._editing && this._side());
+    const drawing = this._editing && this._mode === "rooms" && this._room !== null;
+    const card = this._editing ? drawing && this._drawnFor < 900 && this._roomCard() : this._link ? this._linkCard() : this._facts();
+    // On a phone the card is right under the plan.
+    if (card && this._drawnFor < 900) stage.children[[...stage.children].indexOf(this._frame) + 1].after(card);
+    return el("div", { className: `work${this._editing ? " editing" : card && this._drawnFor >= 900 ? " beside" : ""}` }, stage,
+      this._editing ? this._side() : this._drawnFor >= 900 && card);
+  }
+
+  /** Rooms with the same name are one; those without a name each stand alone. */
+  _keyOf(floor, room) {
+    return room.name || `#${floor.rooms.indexOf(room)}`;
+  }
+
+  /** The room at a place; a small one may lie on a large one. */
+  _roomAt(floor, at) {
+    const there = floor.rooms.filter((room) => inside(room, at));
+    return there.length ? this._keyOf(floor, there.reduce((a, b) => (area(b) < area(a) ? b : a))) : null;
+  }
+
+  _inRoom(floor, key) {
+    return Object.keys(floor.places).filter((id) => id !== GATEWAY && this._roomAt(floor, floor.places[id]) === key);
+  }
+
+  /** The parts of the open room; none if the whole floor is shown. */
+  _opened(floor) {
+    return this._open === null ? [] : floor.rooms.filter((room) => this._keyOf(floor, room) === this._open);
+  }
+
+  /** Let a room grow until it fills the plan; null shows the whole floor again. */
+  _openRoom(key) {
+    const about = key ?? this._open;
+    const parts = this._floor.rooms.filter((room) => this._keyOf(this._floor, room) === about);
+    const paper = this._frame.querySelector(".paper").getBoundingClientRect();
+    this._from = parts.length ? { parts, seen: this._onScreen(parts, paper) } : null;
+    this._open = key;
+    this._zoom = 0;
+    this._render();
+    this.shadowRoot.querySelector(key === null ? `[data-focus="crowd ${CSS.escape(about)}"]` : "[data-focus=whole]")?.focus({ preventScroll: true });
+  }
+
+  _onScreen(parts, paper) {
+    const edge = (wall, pick) => pick(...parts.map(({ box }) => box[wall]));
+    const left = edge(0, Math.min);
+    return { left: paper.left + left * paper.width, top: paper.top + edge(1, Math.min) * paper.height, width: (edge(2, Math.max) - left) * paper.width };
+  }
+
+  /** The room moves from where it was to where it is now. */
+  _grow() {
+    const from = this._from;
+    this._from = null;
+    const node = this._frame?.querySelector(".paper");
+    if (!from || !node || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const paper = node.getBoundingClientRect();
+    const now = this._onScreen(from.parts, paper);
+    const scale = from.seen.width / now.width;
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    const [x, y] = [from.seen.left - paper.left - scale * (now.left - paper.left), from.seen.top - paper.top - scale * (now.top - paper.top)];
+    node.animate([{ transformOrigin: "0 0", transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transformOrigin: "0 0", transform: "none" }],
+      { duration: 340, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  }
+
+  /** The way back from an open room. */
+  _crumb() {
+    const texts = this._texts;
+    const floor = this._floor;
+    if (!this._opened(floor).length) return null;
+    const back = this._button("btn", "mdi:arrow-left", texts.whole, () => this._openRoom(null));
+    back.dataset.focus = "whole";
+    const number = this._gateway.loaded ? this._inRoom(floor, this._open).length : 0;
+    return el("div", { className: "crumb" }, back, el("h2", {}, this._open.startsWith("#") ? texts.rooms.none : this._open),
+      number > 0 && el("span", { className: "muted" }, number === 1 ? texts.crowd_one : this._fill(texts.crowd, { number })));
+  }
+
+  /** Full rooms with their devices, by room: too many to show them side by side. */
+  _crowds(floor, places, paperWidth, paperHeight, size) {
+    const crowds = new Map();
+    for (const key of new Set(floor.rooms.map((room) => this._keyOf(floor, room)))) {
+      const ids = places.map(([id]) => id).filter((id) => id !== GATEWAY && this._roomAt(floor, floor.places[id]) === key);
+      const parts = floor.rooms.filter((room) => this._keyOf(floor, room) === key);
+      const space = parts.reduce((sum, room) => sum + area(room), 0) * paperWidth * paperHeight;
+      if (ids.length >= CROWD && space / ids.length < (ROOMY * size) ** 2) crowds.set(key, { ids, parts });
+    }
+    return crowds;
+  }
+
+  /** The number of devices in a full room; a tap opens it. */
+  _crowd(key, { ids, parts }, shown, ratio) {
+    const texts = this._texts;
+    const levels = ids.map((id) => this._signal(this._device(id)).level);
+    const found = LEVELS.map((level) => [level, levels.filter((other) => other === level).length]).filter(([, number]) => number);
+    let at = 0;
+    const gap = found.length > 1 ? 1.2 : 0;
+    const ring = found.flatMap(([level, number]) => {
+      const [start, end] = [at, at += (number / ids.length) * 100];
+      return [`var(${LEVEL_COLOURS[level]}) ${start}% ${end - gap}%`, ...(gap ? [`var(--card-background-color) ${end - gap}% ${end}%`] : [])];
+    });
+    const name = key.startsWith("#") ? texts.rooms.none : key;
+    const label = [name, this._fill(texts.crowd, { number: ids.length }), ...found.map(([level, number]) => `${number} ${texts.levels[level]}`)].join(", ");
+    const node = el("button", { type: "button", className: "crowd", title: label, "aria-label": `${label}. ${texts.open_room}` },
+      el("span", { className: "ring" }, el("span", { className: "count" }, String(ids.length), el("small", {}, texts.crowd_word))));
+    node.firstChild.style.background = `conic-gradient(${ring.join(", ")})`;
+    node.dataset.focus = `crowd ${key}`;
+    // In the middle, unless a device that is shown is there.
+    const box = roomyBox(parts.reduce((a, b) => (area(b) > area(a) ? b : a)));
+    const spot = (x, y) => [box[0] + (box[2] - box[0]) * x, box[1] + (box[3] - box[1]) * y];
+    const near = (one) => Math.min(...shown.map((other) => Math.hypot((other[0] - one[0]) * ratio, other[1] - one[1])), 0.13);
+    const [x, y] = [spot(0.5, 0.55), spot(0.28, 0.6), spot(0.72, 0.6), spot(0.5, 0.75), spot(0.5, 0.35)].reduce((a, b) => (near(b) > near(a) + 0.001 ? b : a));
+    node.style.left = `${x * 100}%`;
+    node.style.top = `${y * 100}%`;
+    node.addEventListener("click", (event) => { event.stopPropagation(); this._openRoom(key); });
+    return node;
   }
 
   _drawing() {
@@ -1218,7 +1665,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     const rooming = this._editing && this._mode === "rooms";
     const plain = floor.rooms.length > 0 && !rooming && (!floor.image || floor.image_hidden);
     // On its own the drawing fills the frame, whatever was around it in the picture.
-    const [left, top, right, bottom] = plain ? this._extent(floor) : [0, 0, 1, 1];
+    const opened = this._opened(floor);
+    if (!opened.length) this._open = null;
+    const [left, top, right, bottom] = opened.length ? this._around(opened, whole) : plain ? this._extent(floor) : [0, 0, 1, 1];
     const ratio = whole * (right - left) / (bottom - top);
     const paper = el("div", { className: "paper" });
     this._setBox(paper, [-left, -top, 1 - left, 1 - top].map((line, wall) => line / (wall % 2 ? bottom - top : right - left)));
@@ -1233,7 +1682,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     } else if (!plain) sheet.classList.add("blank");
     const over = !plain;
     // While the gateway is not loaded, nobody knows the devices.
-    const places = rooming ? [] : Object.entries(floor.places).filter(([id]) => id === GATEWAY || this._gateway.loaded);
+    let places = rooming ? [] : Object.entries(floor.places).filter(([id]) => id === GATEWAY || this._gateway.loaded);
+    if (opened.length) places = places.filter(([, at]) => at[0] >= left && at[0] <= right && at[1] >= top && at[1] <= bottom);
+    this._drawnFor = this._content.clientWidth;
+    const beside = this._drawnFor >= 900 && !this._editing && this._selected !== null ? 336 : 0;
+    const wide = Math.min((this._drawnFor || 800) - beside, Math.max(380, window.innerHeight - 350) * ratio) * ZOOMS[this._zoom];
+    const crowds = this._editing || opened.length ? new Map()
+      : this._crowds(floor, places, wide / (right - left), wide / ratio / (bottom - top), Math.min(50, Math.max(26, wide * 0.06)));
+    sheet.classList.toggle("open", opened.length > 0);
     const glow = svg("g", { class: "glow" });
     paper.append(this._walls(floor, whole, over, glow, Math.max(right - left, bottom - top)), ...this._labels(floor, over));
     sheet.classList.toggle("aiming", rooming || (this._editing && this._selected !== null));
@@ -1244,7 +1700,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (rooming) {
       // Small rooms may lie on large ones and stay within reach.
       const order = floor.rooms.map((room, index) => [room, index]).sort(([a], [b]) => area(b) - area(a));
-      paper.append(...order.map(([room, index]) => this._roomNode(paper, floor, room, index)));
+      paper.append(...order.flatMap(([room, index]) => this._roomNode(paper, floor, room, index)));
       if (this._room !== null && floor.rooms[this._room]) paper.append(...this._handles(paper, floor, this._room));
       sheet.addEventListener("click", (event) => {
         if (event.target.closest(".room, .handle") || this._dropped || this._busy) return;
@@ -1256,12 +1712,34 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._put(this._selected, tapped(event));
       });
     }
+    else if (floor.rooms.length) {
+      sheet.classList.toggle("whole", !opened.length);
+      sheet.addEventListener("click", (event) => {
+        const key = this._roomAt(floor, tapped(event));
+        if (key === null || key === this._open || event.target.closest(".mark") || this._dropped) return;
+        this._openRoom(key);
+      });
+    }
     // The weak ones on top, so that no other glow covers theirs, and the gateway above all.
     const rank = ([id]) => (id === GATEWAY ? -1 : LEVELS.indexOf(this._signal(this._device(id)).level));
     places.sort((a, b) => rank(b) - rank(a));
-    paper.append(...places.map(([id, at]) => this._mark(paper, id, at, glow, whole)));
+    const ends = this._ends();
+    const hidden = new Set([...crowds.values()].flatMap(({ ids }) => ids.filter((id) => id !== this._selected && !ends.has(id))));
+    // Calmer than where each one is shown.
+    for (const [id, at] of places.filter(([other]) => hidden.has(other))) this._light(id, at, glow, whole)?.setAttribute("opacity", 0.6);
+    const single = places.filter(([id]) => !hidden.has(id));
+    paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole)),
+      ...single.map(([id, at]) => this._mark(paper, id, at, glow, whole)));
+    if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends);
     this._frame = el("div", { className: "frame" }, sheet);
     return this._frame;
+  }
+
+  /** A room with a little of what is around it. */
+  _around(parts, ratio) {
+    const box = [0, 1, 2, 3].map((wall) => (wall < 2 ? Math.min : Math.max)(...parts.map((room) => room.box[wall])));
+    const margin = 0.06 * Math.max((box[2] - box[0]) * ratio, box[3] - box[1]);
+    return box.map((line, wall) => share(line + (wall < 2 ? -1 : 1) * margin / (wall % 2 ? 1 : ratio)));
   }
 
   /** Width to height of the whole sheet. */
@@ -1287,37 +1765,46 @@ class OpusFloorPlanPanel extends HTMLElement {
     const rect = ([left, top, right, bottom], props = {}) => (right > left && bottom > top
       ? svg("rect", { x: left, y: top, width: right - left, height: bottom - top, ...props }) : null);
     const drawn = ({ box }) => [box[0] * width, box[1] * height, box[2] * width, box[3] * height];
+    const line = (room, props = {}) => svg("path", { d: outline(room, width, height), ...props });
     const drawing = svg("svg", { viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
     drawing.append(svg("defs", {}, ...LEVELS.map((level) => svg("radialGradient", { id: `glow-${level}`, class: `glow ${level}` },
       svg("stop", { offset: 0, "stop-opacity": 0.55 }), svg("stop", { offset: 0.45, "stop-opacity": 0.24 }), svg("stop", { offset: 1, "stop-opacity": 0 })))));
     if (over) {
-      drawing.append(svg("g", { class: "over", "stroke-width": thick / 2 }, ...floor.rooms.map((room) => rect(drawn(room)))), glow);
+      drawing.append(svg("g", { class: "over", "stroke-width": thick / 2 }, ...floor.rooms.map((room) => line(room))), glow);
       return drawing;
     }
     const grow = (box, by) => [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
     // The walls towards the outside are thicker.
-    const home = svg("g", { class: "home-walls" }, svg("g", { class: "walls", "stroke-width": thick * 3.4 }, ...floor.rooms.map((room) => rect(drawn(room)))));
+    const home = svg("g", { class: "home-walls" }, svg("g", { class: "walls", "stroke-width": thick * 3.4 }, ...floor.rooms.map((room) => line(room))));
     const names = [...new Set(floor.rooms.map((room) => room.name || room))];
     const parts = names.map((name) => floor.rooms.filter((room) => room === name || room.name === name));
     const size = (rooms) => rooms.reduce((sum, room) => sum + area(room), 0);
     const colours = new Map(parts.map((rooms, index) => [rooms, TINTS[index % TINTS.length]]));
     // A small room may lie on a large one.
     for (const rooms of parts.sort((a, b) => size(b) - size(a))) {
-      const boxes = rooms.map(drawn);
-      const floors = boxes.map((box) => rect(grow(box, -thick / 2)));
       // There is no wall between two parts of the same room.
-      boxes.forEach((one, index) => boxes.slice(index + 1).forEach((other) => {
-        const [a, b] = [grow(one, thick / 2), grow(other, thick / 2)];
+      const between = [];
+      const floors = rooms.map((room) => (room.corners ? line(room, { class: "shape", "stroke-width": thick }) : rect(grow(drawn(room), -thick / 2))));
+      rooms.forEach((one, index) => rooms.slice(index + 1).forEach((other) => {
+        if (one.corners || other.corners) {
+          between.push(...common(one, other, width, height).map(([a, b]) => {
+            const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            const [x, y] = [(b[0] - a[0]) / long * thick / 2, (b[1] - a[1]) / long * thick / 2];
+            return long > thick ? svg("line", { class: "open", x1: a[0] + x, y1: a[1] + y, x2: b[0] - x, y2: b[1] - y, "stroke-width": thick + 2 }) : null;
+          }));
+          return;
+        }
+        const [a, b] = [grow(drawn(one), thick / 2), grow(drawn(other), thick / 2)];
         const gap = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
         const lying = gap[2] - gap[0] > gap[3] - gap[1];
         // One more on both sides, or a fine line would remain.
-        floors.push(rect(lying ? [gap[0] + thick, gap[1] - 1, gap[2] - thick, gap[3] + 1] : [gap[0] - 1, gap[1] + thick, gap[2] + 1, gap[3] - thick]));
+        between.push(rect(lying ? [gap[0] + thick, gap[1] - 1, gap[2] - thick, gap[3] + 1] : [gap[0] - 1, gap[1] + thick, gap[2] + 1, gap[3] - thick]));
       }));
-      const group = svg("g", { class: "floors" }, ...floors.filter(Boolean));
+      const group = svg("g", { class: "floors" }, ...floors.concat(between).filter(Boolean));
       group.style.setProperty("--room", colours.get(rooms));
-      home.append(svg("g", { class: "walls", "stroke-width": thick }, ...boxes.map((box) => rect(box))), group);
+      home.append(svg("g", { class: "walls", "stroke-width": thick }, ...rooms.map((room) => line(room))), group);
     }
-    const clip = svg("clipPath", { id: "inside" }, ...floor.rooms.map((room) => rect(drawn(room))));
+    const clip = svg("clipPath", { id: "inside" }, ...floor.rooms.map((room) => line(room)));
     glow.setAttribute("clip-path", "url(#inside)");
     drawing.append(clip, home, glow);
     return drawing;
@@ -1327,7 +1814,13 @@ class OpusFloorPlanPanel extends HTMLElement {
   _labels(floor, over) {
     return floor.rooms.filter((room) => room.name && !floor.rooms.some((other) => other !== room && other.name === room.name
       && (area(other) > area(room) || (area(other) === area(room) && floor.rooms.indexOf(other) < floor.rooms.indexOf(room)))))
-      .map(({ name, box }) => {
+      .map((room) => {
+        const { name } = room;
+        const box = [...roomyBox(room)];
+        // Clear of a round corner.
+        const bend = room.corners?.find((corner) => corner[2] && together(corner, box))?.[2] || 0;
+        box[0] += 0.3 * bend / this._ratio(floor);
+        box[1] += 0.3 * bend;
         const label = el("div", { className: `label${over ? " on" : ""}` }, name);
         label.style.left = `${box[0] * 100}%`;
         label.style.top = `${box[1] * 100}%`;
@@ -1348,87 +1841,220 @@ class OpusFloorPlanPanel extends HTMLElement {
     const node = el("button", { type: "button", className: "room", "aria-label": room.name || this._texts.rooms.none, "aria-pressed": String(chosen) });
     node.dataset.focus = `room ${index}`;
     this._setBox(node, room.box);
+    node.style.clipPath = clip(room);
     node.addEventListener("click", () => {
       if (this._dropped) return;
       this._room = chosen ? null : index;
+      this._piece = null;
       this._asking = null;
       this._render();
     });
     if (!chosen) return node;
-    this._roomShown = node;
-    const others = floor.rooms.filter((other) => other !== room).map(({ box }) => box);
+    const [width, height] = sizeOf(this._ratio(floor));
+    const line = svg("path", {});
+    const shown = svg("svg", { class: "chosen", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }, line);
+    this._showRoom = (corners) => {
+      const now = shaped(room, corners);
+      this._setBox(node, now.box);
+      node.style.clipPath = clip(now);
+      line.setAttribute("d", outline(now, width, height));
+      this._placeHandles?.(corners);
+    };
+    this._placeHandles = null;
+    this._showRoom(cornersOf(room));
+    const others = this._otherBoxes(floor, room);
     this._pull(sheet, node, (way) => {
       // The size stays; the wall that is nearest to another one sticks to it.
       const moved = [0, 1].map((axis) => Math.min(1 - room.box[axis + 2], Math.max(-room.box[axis], way[axis])));
-      let box = room.box.map((line, wall) => line + moved[wall % 2]);
+      const box = room.box.map((side, wall) => side + moved[wall % 2]);
       const near = stick(box, others, STICKY);
       const shift = [0, 1].map((axis) => [near[axis] - box[axis], near[axis + 2] - box[axis + 2]]
         .filter(Boolean).sort((a, b) => Math.abs(a) - Math.abs(b))[0] || 0);
-      const stuck = box.map((line, wall) => line + shift[wall % 2]);
-      if (stuck.every((line) => line >= 0 && line <= 1)) box = stuck;
-      return box;
-    }, (box) => this._setRoom(floor, index, { ...room, box }));
-    return node;
+      const stuck = box.map((side, wall) => side + shift[wall % 2]).every((side) => side >= 0 && side <= 1);
+      const by = moved.map((value, axis) => value + (stuck ? shift[axis] : 0));
+      return cornersOf(room).map(([x, y, ...round]) => [x + by[0], y + by[1], ...round]);
+    }, (corners) => this._setRoom(floor, index, shaped(room, corners)));
+    return [node, shown];
   }
 
-  /** A handle in the middle of each wall. */
+  /** The other rooms as boxes, for walls to stick to. */
+  _otherBoxes(floor, room) {
+    return floor.rooms.filter((other) => other !== room).flatMap(boxesOf);
+  }
+
+  /** The corners that move together: two in the same place are one until a wall next to them is moved. */
+  _pairOf(corners, at) {
+    return corners.map((corner, other) => (together(corner, corners[at]) ? other : -1)).filter((other) => other >= 0);
+  }
+
+  /** A handle in the middle of each wall and one at each corner. */
   _handles(sheet, floor, index) {
     const texts = this._texts.rooms;
     const room = floor.rooms[index];
-    const others = floor.rooms.filter((other) => other !== room).map(({ box }) => box);
-    const handles = [0, 1, 2, 3].map((wall) => {
-      const text = this._fill(texts.wall, { name: room.name || texts.none, wall: texts.walls[wall] });
-      const node = el("button", { type: "button", className: `handle ${wall % 2 ? "y" : "x"}`, "aria-label": text, title: text });
-      node.dataset.focus = `wall ${wall}`;
-      const moved = (by) => {
-        const box = [...room.box];
-        box[wall] = wall < 2 ? Math.min(box[wall + 2] - ROOM_SIDE, Math.max(0, box[wall] + by))
-          : Math.max(box[wall - 2] + ROOM_SIDE, Math.min(1, box[wall] + by));
-        return box;
-      };
-      node.addEventListener("keydown", (event) => {
-        const by = (wall % 2 ? { ArrowUp: -1, ArrowDown: 1 } : { ArrowLeft: -1, ArrowRight: 1 })[event.key];
-        if (!by) return;
-        event.preventDefault();
-        this._moveWall(floor, index, wall, moved(by * STEP / 2));
+    const corners = cornersOf(room);
+    const ratio = this._ratio(floor);
+    const others = this._otherBoxes(floor, room);
+    // Walls also stick to the other walls of the same room.
+    const lines = (axis, own) => [...others.flatMap((box) => [box[axis], box[axis + 2]]),
+      ...corners.filter((_, at) => !own.includes(at)).map((corner) => corner[axis])];
+    const named = (text) => this._fill(texts.wall, { name: room.name || texts.none, wall: text });
+    const handle = (kind, at, text, moved, keys, save) => {
+      const node = el("button", { type: "button", className: `handle ${kind}`, "aria-label": named(text), title: named(text),
+        "aria-pressed": String(this._piece === `${kind[0]}${at}`) });
+      node.dataset.focus = `${kind[0]} ${at}`;
+      node.addEventListener("click", () => {
+        if (this._dropped) return;
+        const piece = `${kind[0]}${at}`;
+        this._piece = this._piece === piece ? null : piece;
+        this._render();
       });
-      this._pull(sheet, node, (way) => stick(moved(way[wall % 2]), others, STICKY, [wall]),
-        (box) => this._moveWall(floor, index, wall, box));
+      node.addEventListener("keydown", (event) => {
+        const way = keys[event.key];
+        if (!way) return;
+        event.preventDefault();
+        const next = moved(way.map((value) => value * STEP / 2), 0);
+        if (next) save(next);
+      });
+      this._pull(sheet, node, (way) => moved(way, STICKY), save);
       return node;
+    };
+    const arrows = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    const walls = wallsOf(corners).map((wall, at) => {
+      if (together(...wall)) return null;
+      const along = alongOf(wall);
+      const own = [at, (at + 1) % corners.length];
+      const way = [(wall[1][0] - wall[0][0]) * ratio, wall[1][1] - wall[0][1]];
+      const long = Math.hypot(...way);
+      // Points out of the room.
+      const out = [way[1] / long, -way[0] / long];
+      const moved = (by, reach) => {
+        let shift;
+        if (along !== null) {
+          const line = nearest(share(wall[0][along] + by[along]), lines(along, own), reach);
+          shift = [0, 1].map((axis) => (axis === along ? line - wall[0][along] : 0));
+        } else {
+          const far = by[0] * ratio * out[0] + by[1] * out[1];
+          shift = [far * out[0] / ratio, far * out[1]];
+        }
+        const next = corners.map(([x, y, ...round], other) => (own.includes(other) ? [x + shift[0], y + shift[1], ...round] : corners[other]));
+        return possible(next) ? next : null;
+      };
+      const text = texts.walls[along === 1 ? (out[1] < 0 ? 1 : 3) : along === 0 ? (out[0] < 0 ? 0 : 2) : 4];
+      return handle(along === 1 ? "wall y" : along === 0 ? "wall x" : "wall slanted", at, text, moved, arrows,
+        (next) => this._moveWall(floor, index, at, next));
     });
-    this._placeHandles = (box) => handles.forEach((node, wall) => {
-      node.style.left = `${(wall % 2 ? (box[0] + box[2]) / 2 : box[wall]) * 100}%`;
-      node.style.top = `${(wall % 2 ? box[wall] : (box[1] + box[3]) / 2) * 100}%`;
+    const points = corners.map((corner, at) => {
+      const own = this._pairOf(corners, at);
+      if (own[0] !== at) return null;
+      const moved = (by, reach) => {
+        const to = [0, 1].map((axis) => nearest(share(corner[axis] + by[axis]), lines(axis, own), reach));
+        const next = corners.map((other, one) => (own.includes(one) ? [...to, ...other.slice(2)] : other));
+        return possible(next) ? next : null;
+      };
+      return handle("corner", at, this._fill(texts.corner_label, { number: at + 1 }), moved, arrows,
+        (next) => this._setRoom(floor, index, shaped(room, next)));
     });
-    this._placeHandles(room.box);
-    return handles;
+    this._placeHandles = (now) => {
+      const put = (node, x, y) => { node.style.left = `${x * 100}%`; node.style.top = `${y * 100}%`; };
+      wallsOf(now).forEach(([a, b], at) => { if (walls[at]) put(walls[at], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); });
+      now.forEach(([x, y], at) => { if (points[at]) put(points[at], x, y); });
+    };
+    this._placeHandles(corners);
+    return [...walls, ...points].filter(Boolean);
   }
 
-  /** Drag a room or one of its walls; `change` turns the way into the new box. */
+  /** Drag a room, a wall or a corner; `change` turns the way into new corners, or null where it cannot go. */
   _pull(sheet, node, change, save) {
-    let box = null;
+    let corners = null;
     this._follow(sheet, node, (way) => {
-      box = change(way);
-      this._setBox(this._roomShown, box);
-      this._placeHandles(box);
-    }, () => save(box));
+      const next = change(way);
+      if (!next) return;
+      corners = next;
+      this._showRoom(corners);
+    }, () => (corners ? save(corners) : this._render()));
   }
 
   _setRoom(floor, index, room) {
     this._saveRooms(floor, floor.rooms.map((other, at) => (at === index ? room : other)));
   }
 
-  /** Move a wall; the room on its other side goes along. */
-  _moveWall(floor, index, wall, box) {
-    const { box: old } = floor.rooms[index];
-    const [far, side] = [(wall + 2) % 4, 1 - wall % 2];
-    this._saveRooms(floor, floor.rooms.map((room, at) => {
-      if (at === index) return { ...room, box };
-      const beside = Math.min(room.box[side + 2], old[side + 2]) - Math.max(room.box[side], old[side]) > 0.002;
-      if (!beside || Math.abs(room.box[far] - old[wall]) > 0.002 || Math.abs(room.box[wall] - box[wall]) < ROOM_SIDE
-        || (box[wall] < room.box[wall]) !== (wall >= 2)) return room;
-      return { ...room, box: room.box.map((line, other) => (other === far ? box[wall] : line)) };
+  /** Move a wall; the rooms on its other side go along. */
+  _moveWall(floor, index, at, corners) {
+    const old = cornersOf(floor.rooms[index]);
+    const wall = [old[at], old[(at + 1) % old.length]];
+    const along = alongOf(wall);
+    const line = corners[at][along];
+    const ends = (one) => one.map((corner) => corner[1 - along]).sort((a, b) => a - b);
+    const mine = ends(wall);
+    this._saveRooms(floor, floor.rooms.map((room, other) => {
+      if (other === index) return shaped(room, corners);
+      if (along === null) return room;
+      const theirs = cornersOf(room);
+      const beside = wallsOf(theirs).findIndex((one) => {
+        const [from, to] = ends(one);
+        // On the same line, but with its room on the other side.
+        return alongOf(one) === along && Math.abs(one[0][along] - wall[0][along]) <= 0.002 && !together(...one)
+          && Math.sign(one[1][1 - along] - one[0][1 - along]) !== Math.sign(wall[1][1 - along] - wall[0][1 - along])
+          && Math.min(to, mine[1]) - Math.max(from, mine[0]) > 0.002
+          // A piece of a wall does not take the whole wall of the neighbour with it.
+          && (!floor.rooms[index].corners || (from >= mine[0] - 0.01 && to <= mine[1] + 0.01));
+      });
+      if (beside < 0) return room;
+      const next = theirs.map((corner, one) => (one === beside || one === (beside + 1) % theirs.length
+        ? corner.map((value, axis) => (axis === along ? line : value)) : corner));
+      const now = around(next);
+      return possible(next) && now[2] - now[0] >= ROOM_SIDE && now[3] - now[1] >= ROOM_SIDE ? shaped(room, next) : room;
     }));
+  }
+
+  /** Bend a wall in its middle: each half can be moved on its own then. */
+  _bend(floor, index, at) {
+    const room = floor.rooms[index];
+    const corners = cornersOf(room);
+    const [a, b] = wallsOf(corners)[at];
+    const middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    this._piece = null;
+    this._setRoom(floor, index, shaped(room, [...corners.slice(0, at + 1), middle, [...middle], ...corners.slice(at + 1)]));
+  }
+
+  /** What can be done with the chosen wall or corner. */
+  _pieceParts(floor, index) {
+    const texts = this._texts.rooms;
+    const room = floor.rooms[index];
+    const corners = cornersOf(room);
+    const at = Number(this._piece?.slice(1));
+    if (!this._piece || !corners[at]) return [];
+    if (this._piece[0] === "w") {
+      return [el("h2", {}, texts.this_wall), el("p", { className: "muted" }, texts.bend_text),
+        el("div", {}, this._button("btn", "mdi:vector-polyline-plus", texts.bend, () => this._bend(floor, index, at),
+          { disabled: corners.length + 2 > MOST_CORNERS }))];
+    }
+    const own = this._pairOf(corners, at);
+    const change = (next) => { if (possible(next)) this._setRoom(floor, index, shaped(room, next)); };
+    // Two corners in one place cannot be round, so the second one goes.
+    const single = corners.filter((_, other) => other === at || !own.includes(other));
+    const where = single.indexOf(corners[at]);
+    const [x, y, now = 0] = corners[at];
+    const ratio = this._ratio(floor);
+    const long = [single.at(where - 1), single[(where + 1) % single.length]].map((other) => Math.hypot((other[0] - x) * ratio, other[1] - y));
+    const most = Math.min(...long);
+    const round = (value) => change(single.map((corner, other) => (other === where ? [x, y, ...(value ? [value] : [])] : corner)));
+    const choice = (name, text, value) => {
+      const node = this._button("chip", name, text, () => { this._piece = `c${where}`; round(value); }, { "aria-pressed": String(Boolean(now) === Boolean(value)) });
+      node.dataset.focus = `corner ${value ? "round" : "pointed"}`;
+      return node;
+    };
+    const slider = now > 0 && el("input", { type: "range", min: "5", max: "100", value: String(Math.round(Math.min(1, now / most) * 100)), "aria-label": texts.how_round,
+      onchange: () => round(Number(slider.value) / 100 * most),
+      oninput: () => this._showRoom(single.map((corner, other) => (other === where ? [x, y, Number(slider.value) / 100 * most] : corner))) });
+    if (slider) slider.dataset.focus = "how round";
+    return [el("h2", {}, texts.this_corner),
+      el("div", { className: "choices" }, choice("mdi:square-outline", texts.pointed, 0), choice("mdi:rounded-corner", texts.round, now || most / 2)),
+      slider && el("label", { className: "how-round" }, el("span", {}, texts.how_round), slider),
+      el("div", {}, this._button("btn", "mdi:vector-polyline-minus", texts.remove_corner, () => {
+        this._piece = null;
+        change(single.filter((_, other) => other !== where));
+      }, { disabled: single.length < 4 }))];
   }
 
   _saveRooms(floor, rooms, hidden = floor.image_hidden) {
@@ -1449,7 +2075,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._render();
       return;
     }
-    const others = floor.rooms.map(({ box }) => box);
+    const others = floor.rooms.flatMap(boxesOf);
     const seen = floor.image && this._seen(this._picture(floor.image));
     this._nothing = false;
     let box = seen && findRoom(seen, at, others);
@@ -1460,6 +2086,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     // The walls on both sides of a thick one become a single line.
     box = stick(box, others, seen ? WALL : STICKY);
     this._room = floor.rooms.length;
+    this._piece = null;
     this._saveRooms(floor, [...floor.rooms, { name: this._freshName(floor.rooms), box }]);
   }
 
@@ -1494,10 +2121,16 @@ class OpusFloorPlanPanel extends HTMLElement {
     found.sort(([a], [b]) => a[1] + a[0] / 2 - b[1] - b[0] / 2);
     for (const boxes of found) {
       const name = this._freshName(rooms);
-      if (rooms.length + boxes.length <= MOST_ROOMS) rooms.push(...boxes.map((box) => ({ name, box })));
+      if (rooms.length + boxes.length <= MOST_ROOMS) rooms.push(...this._oneShape(boxes.map((box) => ({ name, box }))));
     }
     if (rooms.length) this._saveRooms(floor, rooms);
     else this._render();
+  }
+
+  /** Parts that touch become one room with corners; others stay as they are. */
+  _oneShape(parts) {
+    const corners = parts.length > 1 && united(parts);
+    return corners ? [shaped(parts[0], corners)] : parts;
   }
 
   /** What the page can make out in a picture; worked out once, when the first room is tapped. */
@@ -1540,7 +2173,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     // All parts of an L get the name.
     const setName = (name) => {
       const clean = name.trim().replace(/\s+/g, " ") || this._freshName(floor.rooms);
-      this._saveRooms(floor, floor.rooms.map((other) => (other === room || (room.name && other.name === room.name) ? { ...other, name: clean } : other)));
+      const named = floor.rooms.map((other) => (other === room || (room.name && other.name === room.name) ? { ...other, name: clean } : other));
+      const whole = this._oneShape(named.filter((other) => other.name === clean));
+      const rooms = whole.length > 1 ? named : [...named.filter((other) => other.name !== clean), whole[0]];
+      this._room = whole.length > 1 ? index : rooms.length - 1;
+      this._piece = null;
+      this._saveRooms(floor, rooms);
     };
     const unnamed = UNNAMED.test(room.name);
     // A part of an L may be a room of its own, like a toilet next to the hall.
@@ -1552,13 +2190,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     const own = el("input", { type: "text", value: names.includes(room.name) || unnamed ? "" : room.name, maxLength: NAME_LENGTH, placeholder: texts.own,
       "aria-label": texts.own, onchange: () => { if (own.value.trim() || !(names.includes(room.name) || unnamed)) setName(own.value); } });
     own.dataset.focus = `own ${index}`;
-    return el("div", { className: "card" }, el("h2", {}, texts.name),
+    return el("div", { className: "card" }, ...this._pieceParts(floor, index), el("h2", {}, texts.name),
       names.length > 0 && el("div", { className: "choices" }, ...names.map((name) => {
         const node = this._button("chip", used.has(name) ? "mdi:check" : null, name, () => setName(name === room.name ? "" : name),
           { "aria-pressed": String(name === room.name) });
         node.dataset.focus = `name ${name}`;
         return node;
-      })), own,
+      })), own, !this._piece && el("p", { className: "muted" }, texts.shape),
       el("div", { className: "row" }, this._nextButton(floor),
         this._button("btn", "mdi:arrow-split-vertical", texts.split, () => this._split(floor, index), { disabled: floor.rooms.length >= MOST_ROOMS }),
         part && this._button("btn", "mdi:vector-difference", texts.apart,
@@ -1577,6 +2215,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const node = next < 0 ? this._button("run", null, texts.ready, () => this._setMode("devices"))
       : this._button("run", null, this._room === null ? texts.start : texts.next, () => {
         this._room = next;
+        this._piece = null;
         this._render();
         this._frame.scrollIntoView({ block: "nearest" });
       });
@@ -1584,22 +2223,29 @@ class OpusFloorPlanPanel extends HTMLElement {
     return node;
   }
 
-  /** Make two rooms of one, side by side along its longer side. */
+  /** Make two rooms of one: an L where it bends, any other along the middle. */
   _split(floor, index) {
     const room = floor.rooms[index];
     const [left, top, right, bottom] = room.box;
-    const axis = (right - left) * this._ratio(floor) >= bottom - top ? 0 : 1;
-    const middle = (room.box[axis] + room.box[axis + 2]) / 2;
-    if (middle - room.box[axis] < ROOM_SIDE) return;
-    const part = (wall) => room.box.map((line, at) => (at === wall ? middle : line));
-    const name = this._freshName(floor.rooms);
-    this._room = floor.rooms.length;
-    this._saveRooms(floor, [...floor.rooms.map((other) => {
-      if (other === room) return { ...room, box: part(axis + 2) };
-      // The other parts of an L stay with the half that is nearer.
-      const beyond = room.name && other.name === room.name && (other.box[axis] + other.box[axis + 2]) / 2 > middle;
-      return beyond ? { ...other, name } : other;
-    }), { name, box: part(axis) }]);
+    const boxes = boxesOf(room);
+    let parts;
+    if (boxes.length > 1) {
+      // Pieces of the rest that touch each other stay together.
+      const [first, ...rest] = boxes.map((box) => ({ name: "", box }));
+      const whole = united(rest);
+      parts = [first, ...(whole ? [shaped(first, whole)] : rest)];
+    } else {
+      const axis = (right - left) * this._ratio(floor) >= bottom - top ? 0 : 1;
+      const middle = (room.box[axis] + room.box[axis + 2]) / 2;
+      if (middle - room.box[axis] < ROOM_SIDE) return;
+      parts = [true, false].map((before) => shaped(room, clipped(cornersOf(room), axis, middle, before)));
+    }
+    if (floor.rooms.length + parts.length - 1 > MOST_ROOMS) return;
+    const rooms = floor.rooms.map((other) => (other === room ? { ...parts[0], name: room.name } : other));
+    for (const part of parts.slice(1)) rooms.push({ ...part, name: this._freshName(rooms) });
+    this._room = rooms.length - 1;
+    this._piece = null;
+    this._saveRooms(floor, rooms);
   }
 
   /** Devices without a place whose room is drawn on this floor. */
@@ -1626,9 +2272,9 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Places for some devices in a room, clear of smaller rooms on it and of what is there already. */
   _spots(floor, room, number, ratio) {
     // The name of the room is at the top.
-    const box = [room.box[0], room.box[1] + Math.min(0.05, (room.box[3] - room.box[1]) / 5), room.box[2], room.box[3]];
+    const space = roomyBox(room);
+    const box = [space[0], space[1] + Math.min(0.05, (space[3] - space[1]) / 5), space[2], space[3]];
     const [width, height] = [box[2] - box[0], box[3] - box[1]];
-    const inside = ({ box: other }, [x, y]) => x > other[0] && x < other[2] && y > other[1] && y < other[3];
     const smaller = floor.rooms.filter((other) => other.name !== room.name && area(other) < area(room));
     const taken = Object.values(floor.places);
     let all = [];
@@ -1649,6 +2295,23 @@ class OpusFloorPlanPanel extends HTMLElement {
     return this._editing && this._selected !== null && !this._floor.places[this._selected] && event.detail > 0;
   }
 
+  /** The colour around a device on the floor of its room. */
+  _light(id, at, glow, ratio) {
+    const { level } = this._signal(id === GATEWAY ? null : this._device(id));
+    if (level === "none") return null;
+    const [width, height] = sizeOf(ratio);
+    const light = svg("circle", { r: 150 * Math.min(1, Math.max(0.55, Math.sqrt(15 / Object.keys(this._floor.places).length))),
+      fill: `url(#glow-${level})`, cx: at[0] * width, cy: at[1] * height });
+    glow.append(light);
+    return light;
+  }
+
+  /** In an open room nobody needs its name in front of each device. */
+  _shortName(name) {
+    const rest = this._open && name.toLowerCase().startsWith(this._open.toLowerCase()) ? name.slice(this._open.length) : "";
+    return /^[\s\-_.:,/]+\S/.test(rest) ? rest.replace(/^[\s\-_.:,/]+/, "") : name;
+  }
+
   _mark(sheet, id, at, glow, ratio) {
     const texts = this._texts;
     const home = id === GATEWAY;
@@ -1662,11 +2325,11 @@ class OpusFloorPlanPanel extends HTMLElement {
       "aria-label": label, "aria-pressed": String(this._selected === id) },
       el("span", { className: "dot" }, icon(home ? "mdi:router-wireless" : KIND_ICONS[this._kind(id)])),
       repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
-      this._names && el("span", { className: "tag" }, el("span", { className: "name" }, name), !home && el("span", {}, value)));
+      (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name)),
+        this._names && !home && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
     const [width, height] = sizeOf(ratio);
-    const light = !home && level !== "none" && svg("circle", { r: 150 * Math.min(1, Math.max(0.55, Math.sqrt(15 / Object.keys(this._floor.places).length))), fill: `url(#glow-${level})` });
-    if (light) glow.append(light);
+    const light = this._light(id, at, glow, ratio);
     const show = (place) => {
       mark.style.left = `${place[0] * 100}%`;
       mark.style.top = `${place[1] * 100}%`;
@@ -1676,8 +2339,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     mark.addEventListener("click", (event) => {
       if (this._aims(event)) return;
       if (this._dropped) { this._dropped = false; return; }
+      if (this._link) { this._pick(id); return; }
       this._selected = this._selected === id ? null : id;
       this._render();
+      if (this._selected && !this._editing) this._loadLinks();
     });
     if (!this._editing) return mark;
     mark.addEventListener("keydown", (event) => {
@@ -1789,6 +2454,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       el("div", { className: "row spread" }, el("h2", {}, this._nameOf(id)), close), ...children);
     if (id === GATEWAY) return box(el("p", {}, texts.gateway_text));
     const device = this._device(id);
+    if (device?.state === "radio") return box(el("p", {}, texts.radio), ...this._linkFacts());
     if (!device || device.state !== "known") return box(el("p", {}, texts.deleted));
     const { level, values } = this._signal(device);
     const days = this._basis === "days";
@@ -1806,7 +2472,418 @@ class OpusFloorPlanPanel extends HTMLElement {
       lines && el("p", {}, lines),
       days ? el("p", { className: "muted" }, values?.values.telegrams ? this._fill(texts.days_count, values.values) : texts.days_none)
         : device.last_seen && el("p", { className: "muted" }, this._fill(texts.heard, { when: this._ago(device.last_seen) })),
-      repeats && el("p", { className: "muted" }, texts.repeater));
+      repeats && el("p", { className: "muted" }, texts.repeater), ...this._linkFacts());
+  }
+
+  // -- direct links ---------------------------------------------------------------
+
+  /** Read who controls whom, from what Home Assistant knows; the gateway is not asked. */
+  async _loadLinks() {
+    const { entry_id: entry, loaded } = this._gateway;
+    if (!this._linkModule || !loaded) return;
+    try {
+      const [{ GERMAN, LinkEditView, ROCKERS }, choice] = await Promise.all([import(this._linkModule),
+        this._send({ type: `${COMMAND_LINKS}/link_choice`, entry_id: entry })]);
+      this._words = (text) => (this._german && GERMAN[text]) || text;
+      this._rockers = ROCKERS;
+      const t = (text, values = {}) => this._fill(this._words(text), values);
+      // The rules are those of the view "Link wall switches"; only the drawing is done here.
+      const view = new LinkEditView({}, { el, t });
+      view._choice = choice;
+      this._choices.set(entry, view);
+    } catch (err) {
+      // Without the backup page there is nothing to link with.
+      if (err?.code !== "unknown_command") {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+        this._choices.delete(entry);
+      }
+    }
+    if (this.isConnected && !this._dragging) this._render();
+  }
+
+  /** The rules for the chosen device, if it can control others. */
+  _senderView(rocker) {
+    const view = this._choices.get(this._gateway.entry_id);
+    const sender = this._selected && view?._choice.senders.find(({ key }) => key.toUpperCase() === this._selected);
+    if (!sender) return null;
+    view._sender = sender;
+    view._rocker = sender.buttons ? rocker ?? this._link?.rocker ?? "A" : null;
+    view._task = this._link?.task || null;
+    return view;
+  }
+
+  _outputKey(output) {
+    return `${output.key} ${output.channel}`;
+  }
+
+  /** The links of the chosen device, or of the rocker that is being linked: rocker, output and link. */
+  _linksNow() {
+    if (!this._senderView()) return [];
+    const { buttons } = this._senderView()._sender;
+    const rockers = !buttons ? [null] : this._link ? [this._link.rocker] : this._rockers.map(([name]) => name);
+    return rockers.flatMap((rocker) => {
+      const view = this._senderView(rocker);
+      return view._choice.outputs.map((output) => ({ rocker, output, link: view._linkOf(output) })).filter(({ link }) => link);
+    });
+  }
+
+  /** The devices the lines of the chosen one lead to: linked, new or gone. */
+  _ends() {
+    const ends = new Map();
+    if (this._editing || this._selected === null) return ends;
+    for (const { output } of this._linksNow()) ends.set(output.key.toUpperCase(), "linked");
+    for (const [output, add] of this._link?.planned.values() || []) {
+      const id = output.key.toUpperCase();
+      // One of several outputs can still be linked.
+      if (add) ends.set(id, "new");
+      else if (ends.get(id) !== "new") ends.set(id, "gone");
+    }
+    return ends;
+  }
+
+  /** Lines from the chosen device to all it controls. */
+  _showLinks(sheet, paper, floor, ratio, ends) {
+    const picking = this._link?.step === "pick";
+    sheet.classList.add("linking");
+    sheet.classList.toggle("picking", picking);
+    for (const mark of paper.querySelectorAll(".mark")) {
+      const id = mark.dataset.focus.slice(5);
+      if (id === this._selected) mark.classList.add("source");
+      else if (ends.has(id)) mark.classList.add(ends.get(id));
+      else mark.classList.toggle("off", !picking || !this._targets(id).length);
+    }
+    const from = floor.places[this._selected];
+    if (!from) return;
+    const [width, height] = sizeOf(ratio);
+    const lines = svg("svg", { class: "links", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
+    const way = (to) => {
+      const [x1, y1, x2, y2] = [from[0] * width, from[1] * height, to[0] * width, to[1] * height];
+      const [dx, dy] = [x2 - x1, y2 - y1];
+      const bend = Math.min(70, Math.hypot(dx, dy) * 0.16) / (Math.hypot(dx, dy) || 1);
+      return `M${x1} ${y1} Q${(x1 + x2) / 2 - dy * bend} ${(y1 + y2) / 2 + dx * bend} ${x2} ${y2}`;
+    };
+    const kinds = { linked: ["base", "run"], new: ["plan"], gone: ["gone"] };
+    for (const [id, kind] of ends) {
+      const to = floor.places[id];
+      if (to && id !== this._selected) lines.append(...["halo", ...kinds[kind]].map((name) => svg("path", { class: name, d: way(to) })));
+    }
+    paper.querySelector("svg").after(lines);
+    if (!picking) return;
+    // Drag a line from the device to another one.
+    const source = [...paper.querySelectorAll(".mark.source")][0];
+    if (!source) return;
+    const pulled = [svg("path", { class: "halo" }), svg("path", { class: "plan" })];
+    let to = null;
+    this._follow(paper, source, (moved) => {
+      to = [share(from[0] + moved[0]), share(from[1] + moved[1])];
+      lines.append(...pulled);
+      for (const path of pulled) path.setAttribute("d", way(to));
+    }, () => this._dropLine(paper, floor, to, ratio));
+  }
+
+  /** The line was let go: on a device, on a full room that opens then, or on nothing. */
+  _dropLine(paper, floor, at, ratio) {
+    const { width } = paper.getBoundingClientRect();
+    const far = ([x, y]) => Math.hypot(x - at[0], (y - at[1]) / ratio) * width;
+    const shown = [...paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)).filter((id) => id !== this._selected);
+    const [near] = shown.sort((a, b) => far(floor.places[a]) - far(floor.places[b]));
+    if (near && far(floor.places[near]) < 34) { this._pick(near); return; }
+    const room = this._roomAt(floor, at);
+    if (room !== null && [...paper.querySelectorAll(".crowd")].some((node) => node.dataset.focus === `crowd ${room}`)) this._openRoom(room);
+    else this._render();
+  }
+
+  /** What the chosen device controls directly, and the way to link more. */
+  _linkFacts() {
+    const texts = this._texts.links;
+    const view = this._senderView();
+    if (!view) return [];
+    const links = this._linksNow();
+    const named = ({ rocker, output, link }) => {
+      const row = this._senderView(rocker);
+      return el("li", {}, el("i"), el("span", {}, row._outputName(output), this._elsewhere(output), el("span", { className: "muted" },
+        ` · ${[rocker && row._rockerName(rocker), row._functionName(link, output)].filter(Boolean).join(", ")}`)));
+    };
+    return [el("div", { className: "linkcard facts" }, el("p", {}, links.length ? texts.now : texts.none), links.length > 0 && el("ul", {}, ...links.map(named)),
+      this._button("run", "mdi:link-variant-plus", texts.start, () => this._startLinking()))];
+  }
+
+  /** On which floor a device is, if not on this one. */
+  _elsewhere(output) {
+    const id = output.key.toUpperCase();
+    if (this._floor.places[id]) return null;
+    const floor = this._gateway.floors.find(({ places }) => places[id]);
+    return el("span", { className: "muted" }, ` (${floor ? [floor.unit, floor.name].filter(Boolean).join(", ") : this._texts.links.off_plan})`);
+  }
+
+  _startLinking() {
+    const [first] = this._linksNow();
+    const { buttons } = this._senderView()._sender;
+    this._link = { step: "pick", rocker: buttons ? first?.rocker ?? "A" : null, task: null, planned: new Map(), note: null, job: null };
+    this._render();
+  }
+
+  _stopLinking() {
+    this._unwatch();
+    this._link = null;
+  }
+
+  /** The outputs of a device that the chosen one can control. */
+  _targets(id) {
+    const view = this._senderView();
+    if (!view) return [];
+    return view._choice.outputs.filter((output) => output.key.toUpperCase() === id && output.writable
+      && (this._taskFor(output) || view._linkOf(output)));
+  }
+
+  /** The functions there are for an output. */
+  _tasksFor(output) {
+    const view = this._senderView();
+    return view._tasks().filter((task) => {
+      view._task = task;
+      return view._fits(output);
+    });
+  }
+
+  /** The chosen function if it suits an output, or the first one that does. */
+  _taskFor(output) {
+    const tasks = this._tasksFor(output);
+    return tasks.find((task) => this._sameTask(task, this._link?.task)) || tasks[0];
+  }
+
+  _sameTask(one, other) {
+    return Boolean(one && other) && one.name === other.name && String(one.roles) === String(other.roles) && Boolean(one.blinds) === Boolean(other.blinds);
+  }
+
+  /** A device was tapped or a line drawn to it: link it, or take its link away. */
+  _pick(id) {
+    const link = this._link;
+    if (link.step !== "pick" || id === this._selected) return;
+    link.note = null;
+    const [output] = this._targets(id);
+    const { planned } = link;
+    const mine = [...planned].filter(([, [other]]) => other.key.toUpperCase() === id);
+    if (mine.length) for (const [key] of mine) planned.delete(key);
+    else if (!output) link.note = this._fill(this._texts.links.unfit, { name: this._nameOf(id) });
+    else this._plan(output);
+    if (!planned.size) link.task = null;
+    this._render();
+  }
+
+  _plan(output) {
+    const link = this._link;
+    const { planned } = link;
+    const key = this._outputKey(output);
+    const now = this._senderView()._linkOf(output);
+    const adding = [...planned.values()].filter(([, add]) => add);
+    const task = this._taskFor(output);
+    if (adding.length && !this._sameTask(task, link.task)) {
+      // One function at a time, and blinds have others than lamps.
+      link.note = this._texts.links.mixed;
+      return;
+    }
+    // One that does something else gets the function that was chosen for the others.
+    const same = now && (!adding.length || String([...now.roles].sort()) === String([...link.task.roles].sort()));
+    if (!same) link.task = task;
+    planned.set(key, [output, !same]);
+  }
+
+  _setTask(task) {
+    this._link.task = task;
+    this._render();
+  }
+
+  _setRocker(rocker) {
+    Object.assign(this._link, { rocker, task: null, note: null, planned: new Map() });
+    this._render();
+  }
+
+  _linkCard() {
+    const link = this._link;
+    const texts = this._texts.links;
+    const view = this._senderView();
+    const close = this._button("btn round", "mdi:close", "", () => {
+      this._stopLinking();
+      this._render();
+    }, { "aria-label": this._texts.close, title: this._texts.close });
+    const head = [this._nameOf(this._selected), link.rocker && view?._rockerName(link.rocker)].filter(Boolean).join(", ");
+    const parts = !view ? [el("p", {}, texts.gone)] : { pick: () => this._pickParts(view), checking: () => this._waitParts(texts.checking), checked: () => this._checkedParts(),
+      writing: () => this._waitParts(texts.writing), done: () => this._doneParts() }[link.step]();
+    return el("div", { className: "card linkcard", role: "group", "aria-label": texts.start },
+      el("div", { className: "row spread" }, el("h2", {}, head), close), ...parts.filter(Boolean),
+      link.note && this._warn(link.note));
+  }
+
+  _warn(...texts) {
+    return el("div", { className: "warn", role: "status" }, icon("mdi:alert"), el("div", {}, ...texts.map((text) => el("p", {}, text))));
+  }
+
+  _pickParts(view) {
+    const texts = this._texts.links;
+    const link = this._link;
+    const sender = view._sender;
+    const chip = (key, on, name, text, onclick) => {
+      const node = this._button("chip", name, text, onclick, { "aria-pressed": String(on) });
+      node.dataset.focus = `link ${key}`;
+      return node;
+    };
+    const used = new Set(view._choice.links.filter((other) => other.source === sender.key).map((other) => other.rocker));
+    const rockers = sender.buttons ? this._rockers.filter(([name]) => sender.four || !["C", "D"].includes(name) || used.has(name)) : [];
+    const planned = [...link.planned.values()];
+    const adding = planned.filter(([, add]) => add).map(([output]) => output);
+    const rows = planned.map(([output, add]) => {
+      const now = view._linkOf(output);
+      const drop = this._button("btn round", "mdi:close", "", () => {
+        link.planned.delete(this._outputKey(output));
+        if (!link.planned.size) link.task = null;
+        link.note = null;
+        this._render();
+      }, { "aria-label": texts.drop, title: texts.drop });
+      return el("li", {}, el("i", { className: add ? "new" : "gone" }), el("span", {}, view._outputName(output), this._elsewhere(output),
+        el("span", { className: "muted" }, ` · ${!add ? texts.remove : now ? this._fill(texts.replaces, { name: view._functionName(now, output) }) : texts.fresh}`)), drop);
+    });
+    const linked = this._linksNow().filter(({ output }) => !link.planned.has(this._outputKey(output)));
+    const kept = linked.map(({ output, link: now }) => el("li", {}, el("i"), el("span", {}, view._outputName(output), this._elsewhere(output),
+      el("span", { className: "muted" }, ` · ${view._functionName(now, output)}`))));
+    // A device with several outputs: which of them.
+    const several = [...new Set(planned.map(([output]) => output.key))].map((key) => this._targets(key.toUpperCase())).filter((outputs) => outputs.length > 1);
+    const tasks = adding.length ? this._tasksFor(adding[0]).filter((task) => !task.any) : [];
+    const chosen = tasks.find((task) => this._sameTask(task, link.task));
+    const what = (task) => (task.what ? this._words(task.what) : view._title(task));
+    // The same can happen at different times.
+    const times = chosen ? tasks.filter((task) => task.when && what(task) === what(chosen)) : [];
+    return [
+      rockers.length > 0 && el("div", { className: "row", role: "group", "aria-label": this._words("Which rocker?") },
+        ...rockers.map(([name]) => chip(`rocker ${name}`, name === link.rocker, null, view._rockerName(name), () => this._setRocker(name)))),
+      el("p", { className: planned.length ? "muted" : "" }, texts.pick),
+      (rows.length > 0 || kept.length > 0) && el("ul", {}, ...rows, ...kept),
+      ...several.map((outputs) => el("div", { className: "row", role: "group", "aria-label": texts.outputs }, ...outputs.map((output) => {
+        const key = this._outputKey(output);
+        return chip(`output ${key}`, link.planned.has(key), null, view._outputName(output), () => {
+          if (!link.planned.delete(key)) this._plan(output);
+          this._render();
+        });
+      }))),
+      tasks.length > 0 && el("h3", {}, this._words("What should it do?")),
+      tasks.length > 0 && el("div", { className: "row" }, ...tasks.filter((task, at) => tasks.findIndex((other) => what(other) === what(task)) === at)
+        .map((task) => chip(`task ${what(task)}`, chosen && what(task) === what(chosen), task.icon, what(task), () => this._setTask(task)))),
+      times.length > 1 && el("h3", {}, texts.when),
+      times.length > 1 ? el("div", { className: "row" }, ...times.map((task) =>
+        chip(`when ${task.when}`, task === chosen, null, this._words(task.when), () => this._setTask(task))))
+        : chosen?.when && el("p", {}, this._fill(this._words("When: {when}"), { when: this._words(chosen.when) })),
+      view._alarm && adding.length > 0 && this._warn(this._words("These functions have not been tried with a real detector yet. Trigger it once after linking and see what the devices do.")),
+      view._contact && adding.length > 0 && this._warn(this._words("This has not been tried with this page yet. Open it once after linking and see whether the blind stays up.")),
+      chosen?.text && el("p", { className: "muted" }, this._words(chosen.text)),
+      planned.length > 0 && el("div", { className: "row" }, this._button("run", "mdi:magnify", texts.check, () => this._check()),
+        this._button("btn", null, texts.discard, () => this._setRocker(link.rocker))),
+    ];
+  }
+
+  _waitParts(text) {
+    return [el("p", { role: "status" }, text)];
+  }
+
+  /** What came of a check or of writing, for each device. */
+  _results(job) {
+    const texts = this._texts.links;
+    const { devices, missing } = job.result;
+    return [...missing.map((name) => this._warn(this._fill(texts.missing, { name }))), ...devices.flatMap((device) => [
+      el("div", { className: "facts" }, el("h3", {}, device.title || device.name),
+        ...device.changes.map((line) => el("p", {}, line)), ...(device.manual || []).map((line) => el("p", {}, line)),
+        !device.changes.length && !device.errors.length && !device.open?.length && !device.manual?.length && el("p", { className: "muted" }, this._words("Is linked this way already."))),
+      device.notes?.length > 0 && job.kind === "link_check" && this._warn(...device.notes),
+      device.open?.length > 0 && this._warn(...device.open),
+      device.errors.length > 0 && this._warn(...device.errors)])].filter(Boolean);
+  }
+
+  _checkedParts() {
+    const texts = this._texts.links;
+    const { job, allowed } = this._link;
+    const changes = job.result.devices.some((device) => device.changes.length);
+    const failed = job.result.missing.length || job.result.devices.some((device) => device.errors.length || device.open?.length);
+    return [el("p", { className: "muted" }, changes ? texts.checked : failed ? texts.partly : texts.unchanged), ...this._results(job),
+      changes && el("p", { className: "muted" }, this._words("The present links of all these devices are saved first, so you can undo this.")),
+      changes && !allowed && this._warn(texts.access),
+      el("div", { className: "row" }, changes && this._button("run", "mdi:upload-network", this._words("Write"), () => this._write(), { disabled: !allowed }),
+        this._button("btn", null, texts.back, () => { this._link.step = "pick"; this._link.job = null; this._render(); }))];
+  }
+
+  _doneParts() {
+    const texts = this._texts.links;
+    const { result } = this._link.job;
+    const wrong = result.missing.length || result.devices.some((device) => device.errors.length || device.open?.length);
+    const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
+    const again = this._button("run", "mdi:check", this._texts.done, () => { this._stopLinking(); this._render(); });
+    return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
+      ...this._results(this._link.job), el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
+  }
+
+  async _check() {
+    const link = this._link;
+    const { entry_id: entry } = this._gateway;
+    const texts = this._texts.links;
+    const { _sender: sender } = this._senderView();
+    const target = (wanted) => [...link.planned.values()].filter(([, add]) => add === wanted)
+      .map(([{ key, channel }]) => ({ device: key, channel: channel === null ? null : channel - 1 }));
+    Object.assign(link, { step: "checking", note: null });
+    this._render();
+    await this._run(link, async () => {
+      const info = await this._ask("info");
+      // The state before writing is encrypted for this password.
+      if (!info.key || info.key.unreadable) throw new Error(texts.password);
+      link.allowed = Boolean(info.gateways.find((gateway) => gateway.entry_id === entry)?.writes_allowed);
+      return this._ask("link_check", { entry_id: entry, sender: sender.key, rocker: link.rocker && this._rockers.find(([name]) => name === link.rocker)[1],
+        roles: link.task?.roles || [], add: target(true), remove: target(false) });
+    }, "checked", "pick");
+  }
+
+  async _write() {
+    const link = this._link;
+    const { id } = link.job;
+    Object.assign(link, { step: "writing", note: null });
+    this._render();
+    await this._run(link, () => this._ask("gateway_restore", { check_id: id }), "done", "pick");
+  }
+
+  _ask(command, data = {}) {
+    return this._send({ type: `${COMMAND_LINKS}/${command}`, language: this._hass.locale?.language || this._hass.language, ...data });
+  }
+
+  /** Start a job of the backup page and wait for its end; it goes on if this page is left. */
+  async _run(link, start, then, back) {
+    const failed = (text) => {
+      if (this._link !== link) return;
+      Object.assign(link, { step: back, note: text || this._texts.errors.other });
+      this._render();
+    };
+    try {
+      const id = await start();
+      if (this._link !== link || !this.isConnected) return;
+      const stop = await this._hass.connection.subscribeMessage((job) => {
+        if (this._link !== link || (job && (job.id !== id || job.state === "running"))) return;
+        this._unwatch();
+        // Home Assistant was started anew meanwhile, or the job failed.
+        if (!job || job.state === "failed") { failed(job?.error || this._texts.links.lost); return; }
+        Object.assign(link, { step: then, job });
+        if (then === "done") {
+          link.planned = new Map();
+          this._read();
+          this._loadLinks();
+        }
+        this._render();
+      }, { type: `${COMMAND_LINKS}/subscribe` });
+      this._watching = stop;
+      // It can have ended before.
+      if (link.step === then || link.step === back || this._link !== link) this._unwatch();
+    } catch (err) {
+      failed(err?.message);
+    }
+  }
+
+  _unwatch() {
+    const stop = this._watching;
+    this._watching = null;
+    if (stop) Promise.resolve(stop()).catch(() => {});
   }
 
   _ago(value) {
@@ -1840,7 +2917,7 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   _side() {
     const texts = this._texts;
-    if (this._mode === "rooms") return el("div", { className: "side" }, this._roomCard(), this._floorCard(), this._filesCard());
+    if (this._mode === "rooms") return el("div", { className: "side" }, (this._room === null || this._drawnFor >= 900) && this._roomCard(), this._floorCard(), this._filesCard());
     const home = this._gateway.loaded ? this._atHome().length : 0;
     const search = el("input", { type: "text", placeholder: texts.search, "aria-label": texts.search, value: this._query || "",
       oninput: () => { this._query = search.value; this._list.replaceChildren(...this._waitingButtons()); } });
@@ -2003,10 +3080,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     const named = (value) => typeof value === "string" && value.trim().replace(/\s+/g, " ").length <= NAME_LENGTH;
     const boxed = (box) => Array.isArray(box) && box.length === 4 && box.every((line) => typeof line === "number" && line >= 0 && line <= 1)
       && box[0] < box[2] && box[1] < box[3];
-    if (!named(name) || !name.trim() || !Array.isArray(rooms) || rooms.length > MOST_ROOMS || !rooms.every((room) => named(room?.name) && boxed(room.box))
+    const pointed = (corner) => Array.isArray(corner) && [2, 3].includes(corner.length)
+      && corner.every((value) => typeof value === "number" && value >= 0 && value <= 1);
+    if (!named(name) || !name.trim() || !Array.isArray(rooms) || rooms.length > MOST_ROOMS || !rooms.every((room) => named(room?.name) && boxed(room.box)
+      && (room.corners === undefined || (Array.isArray(room.corners) && room.corners.length > 2 && room.corners.length <= MOST_CORNERS && room.corners.every(pointed))))
       || !places || typeof places !== "object" || Array.isArray(places)) throw bad;
     const checked = { name, unit, ratio, image_hidden: floor.image_hidden === true,
-      rooms: rooms.map((room) => ({ name: room.name, box: room.box })), places, picture };
+      rooms: rooms.map((room) => ({ name: room.name, box: room.box, ...(room.corners === undefined ? {} : { corners: room.corners }) })), places, picture };
     if (JSON.stringify(checked).length > MESSAGE_BYTES) throw bad;
     return checked;
   }

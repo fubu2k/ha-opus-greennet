@@ -8,7 +8,7 @@ traffic. The page only gets codes and values; its texts are in the frontend.
 from __future__ import annotations
 
 import secrets
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -47,6 +47,7 @@ from ..system_check.checks import (
 # Assistant runs, so the page can tell which device of the plan it is about, and
 # never name another device after a restart.
 DATA_KEYS: HassKey[dict[str, str]] = HassKey(f"{DOMAIN}_link_plan_keys")
+UNKNOWN_PREFIX = "unknown-"
 ROCKERS = {"A0AI": "A", "B0BI": "B", "C0CI": "C", "D0DI": "D", "all": "all"}
 # Roles a link can have (``true`` in its parameters), as the page names them.
 ROLES = (
@@ -66,6 +67,10 @@ SENDER_EEP_PREFIXES = ("F6-", "D5-", "A5-")
 SHOWN_ID_CHARS = 4
 # Values of parameters the page has no words for that mean "not used".
 UNUSED_VALUES = frozenset({"", "0", "false"})
+
+
+def _random_key() -> str:
+    return f"{UNKNOWN_PREFIX}{secrets.token_hex(8)}"
 
 
 def _reception(device: EnOceanDevice) -> tuple[int | None, str | None]:
@@ -253,7 +258,7 @@ class _GatewayPlan:
         if (key := self._by_id.get(folded)) is not None:
             return key
         # The page never gets the full address, so the key is random.
-        key = self._keys.setdefault(folded, f"unknown-{secrets.token_hex(8)}")
+        key = self._keys.setdefault(folded, _random_key())
         self._by_id[folded] = key
         name, area = self._registered(linked.device_id)
         kind = "unknown" if reported_to else _sender_kind(linked.eep)
@@ -343,16 +348,30 @@ def async_describe_sender(
 
 
 @callback
+def async_unknown_key(hass: HomeAssistant, address: str) -> str:
+    """Return the random key that stands for an unknown address in the plan."""
+    return hass.data.setdefault(DATA_KEYS, {}).setdefault(
+        address.casefold(), _random_key()
+    )
+
+
+@callback
 def async_unknown_switch(
-    hass: HomeAssistant, entry: ConfigEntry[Any], key: str
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    key: str,
+    kinds: Collection[str] = ("button",),
 ) -> str | None:
-    """Return the address, in upper case, of an unknown wall switch in the plan."""
+    """Return the address, in upper case, of an unknown wall switch in the plan.
+
+    ``kinds`` says what else it may be.
+    """
     devices, _ = _GatewayPlan(
         hass, entry, _async_gateway_ids(hass), entry.runtime_data.coordinator
     ).build()
     if not any(
         node["key"] == key
-        and node["kind"] == "button"
+        and node["kind"] in kinds
         and node["state"] in ("unknown", "named")
         for node in devices
     ):

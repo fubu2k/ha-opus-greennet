@@ -109,10 +109,11 @@ function fill(doc, sheet) {
   const drawing = (entry) => {
     const svg = shape("svg", "", { viewBox: entry.view.join(" "), role: "img", "aria-label": entry.title });
     svg.append(
-      ...entry.rooms.map(({ box }) => shape("rect", "wall", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] })),
+      ...entry.rooms.map(({ box, path }) => (path ? shape("path", "wall", { d: path })
+        : shape("rect", "wall", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] }))),
       // A room of several parts is named once, in its first part.
       ...entry.rooms.filter((room, index, all) => all.findIndex((other) => other.name === room.name) === index)
-        .map(({ name, box }) => shape("text", "name", { x: box[0] + 10, y: box[1] + 28 }, name)),
+        .map(({ name, label }) => shape("text", "name", { x: label[0], y: label[1] }, name)),
       ...entry.marks.flatMap(({ number, at }) => [shape("circle", "dot", { cx: at[0], cy: at[1], r: 17 }),
         shape("text", "number", { x: at[0], y: at[1] }, number)]));
     return svg;

@@ -69,6 +69,8 @@ class Tab:
 
 DATA_TABS: HassKey[list[Tab]] = HassKey(f"{DOMAIN}_bridge_page_tabs")
 DATA_SHOWN: HassKey[Callable[[], None]] = HassKey(f"{DOMAIN}_bridge_page")
+# The address of the script that knows what a wall switch can do, for other tabs.
+DATA_LINK_MODULE: HassKey[str] = HassKey(f"{DOMAIN}_link_module")
 PANEL_URL_PATH = "opus-backup"
 PANEL_ELEMENT = "opus-bridge-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"

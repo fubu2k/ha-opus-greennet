@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import re
 import stat
 from pathlib import Path
@@ -20,6 +21,7 @@ from custom_components.opus_greennet import async_remove_config_entry_device
 from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
 from custom_components.opus_greennet.const import DOMAIN, EEP_MAPPINGS
+from custom_components.opus_greennet.enocean_device import LinkedDevice, LinkTables
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
     PANEL_FILE,
@@ -27,6 +29,7 @@ from custom_components.opus_greennet.floor_plan import (
     store,
     symbols,
 )
+from custom_components.opus_greennet.link_plan.plan import async_unknown_key
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_system_check import admin, page  # noqa: F401
@@ -121,6 +124,80 @@ async def test_a_floor_with_a_picture_and_devices(
 
     assert (await ask("save_floor", floor_id=floor, name="Cellar"))["floor_id"] == floor
     assert (await _floors(ask))[0]["name"] == "Cellar"
+
+
+async def test_a_wall_switch_that_only_links_name_gets_a_place(
+    hass: HomeAssistant, gateway: FakeGateway, entry: Any, ask: Any
+) -> None:
+    """Its address may be another gateway's, so the page only gets a random key."""
+    known = entry.runtime_data.coordinator.devices
+    switch, stranger = "FEF0AA01", "FEF0AA02"
+    known[DEVICE].link_tables = LinkTables(
+        inbound=(
+            LinkedDevice(device_id=switch, eep="F6-02-01"),
+            LinkedDevice(device_id=OTHER.lower(), eep="D2-01-01"),
+        )
+    )
+    coordinator = entry.runtime_data.coordinator
+    assert store.placeable(coordinator) == {DEVICE, OTHER, f"radio:{switch}"}
+
+    key = async_unknown_key(hass, switch)
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    place = {"floor_id": floor, "at": [0.2, 0.3]}
+    assert await ask("place", device_id=key.upper(), **place) is None
+    answer = await ask("get")
+    assert answer["gateways"][0]["floors"][0]["places"] == {key.upper(): [0.2, 0.3]}
+    assert switch not in json.dumps(answer)
+    # The page cannot name an address itself, nor a key that nobody gave out.
+    for wrong in (f"radio:{switch}", f"radio:{stranger}", "unknown-0123456789abcdef"):
+        assert await ask("place", device_id=wrong, **place) == "not_found"
+    # The file goes to other people, the backup does not.
+    assert (await ask("export"))["floors"][0]["places"] == {}
+    (saved,) = await store.async_export(hass, entry.entry_id)
+    assert saved["places"] == {f"radio:{switch}": [0.2, 0.3]}
+
+    # The gateway lists it by now: the place is the device's.
+    known[switch] = known[DEVICE]
+    assert (await _floors(ask))[0]["places"] == {switch: [0.2, 0.3]}
+    await ask("place", device_id=switch, floor_id=floor, at=[0.5, 0.5])
+    (saved,) = await store.async_export(hass, entry.entry_id)
+    assert saved["places"] == {switch: [0.5, 0.5]}
+    del known[switch]
+
+    # Nobody names it any more: it stays, but is not shown.
+    await ask("place", device_id=key, floor_id=floor, at=[0.2, 0.3])
+    known[DEVICE].link_tables = LinkTables()
+    assert (await _floors(ask))[0]["places"] == {}
+
+
+async def test_rooms_have_any_shape(ask: Any) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    fields = {"floor_id": floor, "image_hidden": False}
+    corners = [[0.4, 0.1], [0.9, 0.1, 0.05], [0.9, 0.9], [0.6, 0.9], [0.6, 0.5]]
+    # The box is made from the corners, whatever was sent.
+    room = {"name": "Living room", "box": [0, 0, 1, 1], "corners": corners}
+    await ask("set_rooms", rooms=[room], **fields)
+    [saved] = await _floors(ask)
+    assert saved["rooms"] == [{**room, "box": [0.4, 0.1, 0.9, 0.9]}]
+    assert (await ask("export"))["floors"][0]["rooms"] == saved["rooms"]
+    # The other way round, from a file somebody wrote.
+    await ask("set_rooms", rooms=[{**room, "corners": corners[::-1]}], **fields)
+    assert (await _floors(ask))[0]["rooms"] == saved["rooms"]
+    for bad in (
+        "x",
+        corners[:2],
+        [*corners, "x"],
+        [*corners, [0.5]],
+        [*corners, [0.5, 1.1]],
+        [*corners, [0.5, 0.5, -0.1]],
+        [*corners, [0.5, 0.5, 0.1, 0.1]],
+        [[0.1, 0.1], [0.1, 0.5], [0.1, 0.9]],
+        [[0.1, 0.1], [0.5, 0.1], [0.9, 0.1]],
+        [[0.5, 0.5]] * (store.MAX_CORNERS + 1),
+    ):
+        rooms = [{**room, "corners": bad}]
+        assert await ask("set_rooms", rooms=rooms, **fields) == "bad_room"
+    assert await _floors(ask) == [saved]
 
 
 async def test_rooms_are_drawn(ask: Any) -> None:

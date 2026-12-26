@@ -19,15 +19,18 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util.hass_dict import HassKey
 
-from ..bridge_page import Tab, async_add_tab, async_serve_module
+from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
+from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
 from ..page_log import logged_async
 from ..protocol import supports_repeater_state
 from ..wire import sendable
 from .store import (
     GATEWAY,
+    RADIO,
     FloorPlanError,
+    Place,
     async_export,
     async_floors,
     async_image,
@@ -39,6 +42,7 @@ from .store import (
     async_set_image,
     async_set_rooms,
     clean_name,
+    placeable,
     valid_device,
     valid_place,
     valid_rooms,
@@ -183,9 +187,38 @@ async def _handle_get(
             "symbols": _symbols(entry),
         }
         with suppress(FloorPlanError):
-            gateway["floors"] = await async_floors(hass, entry.entry_id)
+            floors = await async_floors(hass, entry.entry_id)
+            for floor in floors:
+                floor["places"] = _shown_places(hass, entry, floor["places"])
+            gateway["floors"] = floors
         gateways.append(gateway)
-    connection.send_result(msg["id"], sendable({"gateways": gateways}))
+    # Where the page finds what a wall switch can do; None without the backup tab.
+    links = hass.data.get(DATA_LINK_MODULE)
+    connection.send_result(
+        msg["id"], sendable({"gateways": gateways, "link_module": links})
+    )
+
+
+def _shown_places(
+    hass: HomeAssistant, entry: ConfigEntry[Any], places: dict[str, Place]
+) -> dict[str, Place]:
+    """Return the places as the page names them.
+
+    The address of a sender that only link tables name may be another gateway's,
+    so the page gets the key the link plan has for it.
+    """
+    known: set[str] = set()
+    if entry.state is ConfigEntryState.LOADED:
+        known = placeable(entry.runtime_data.coordinator)
+    shown = {key: at for key, at in places.items() if not key.startswith(RADIO)}
+    for key in places.keys() - shown.keys():
+        address = key.removeprefix(RADIO)
+        if address in known:
+            # The gateway lists it by now.
+            shown.setdefault(address, places[key])
+        elif key in known:
+            shown[async_unknown_key(hass, address).upper()] = places[key]
+    return shown
 
 
 def _symbols(entry: ConfigEntry[Any]) -> dict[str, str]:
@@ -274,6 +307,13 @@ async def _place(
     hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
 ) -> None:
     device = valid_device(msg["device_id"])
+    key = msg["device_id"].lower()
+    if key.startswith(UNKNOWN_PREFIX):
+        address = async_unknown_switch(hass, entry, key, ("button", "sensor"))
+        device = None if address is None else f"{RADIO}{address}"
+    elif device is not None and device.startswith(RADIO):
+        # The page never names an address this way.
+        device = None
     if device is None:
         raise FloorPlanError("not_found")
     if msg["at"] is None:
@@ -281,7 +321,11 @@ async def _place(
         return
     if (at := valid_place(msg["at"])) is None:
         raise FloorPlanError("bad_place")
-    if device != GATEWAY and not _is_known(hass, entry, device):
+    if (
+        device != GATEWAY
+        and not device.startswith(RADIO)
+        and not _is_known(hass, entry, device)
+    ):
         raise FloorPlanError("not_found")
     await async_place(hass, entry.entry_id, msg["floor_id"], device, at)
 
@@ -290,7 +334,13 @@ async def _export(
     hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
 ) -> dict[str, Any]:
     """Send the floors as a file holds them, pictures included."""
-    return sendable({"floors": await async_export(hass, entry.entry_id)})
+    floors = await async_export(hass, entry.entry_id)
+    for floor in floors:
+        # The full address of a sender nobody listed stays here.
+        floor["places"] = {
+            key: at for key, at in floor["places"].items() if not key.startswith(RADIO)
+        }
+    return sendable({"floors": floors})
 
 
 async def _import_floor(

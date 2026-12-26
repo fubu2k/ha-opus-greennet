@@ -9,7 +9,8 @@ sheet is built from an opened backup for one answer and is never stored.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
+from math import acos, hypot, tan
 from typing import Any
 
 from ..const import (
@@ -355,6 +356,51 @@ PLAN_GATEWAY = "gateway"
 PLAN_WIDTH = 1000
 
 
+def _outline(corners: Sequence[Sequence[float]] | None, height: float) -> str | None:
+    """Return the outline of a room that is no rectangle as an SVG path.
+
+    The same shape as on the page: a third number of a corner says how far from
+    it, as a share of the height, a curve begins.
+    """
+    if not corners:
+        return None
+    points = [(x * PLAN_WIDTH, y * height, *rounds) for x, y, *rounds in corners]
+    steps = []
+    for index, (x, y, *rounds) in enumerate(points):
+        ends = (points[index - 1], points[(index + 1) % len(points)])
+        lengths = [hypot(end[0] - x, end[1] - y) for end in ends]
+        steps.append(f"{x:.1f} {y:.1f}")
+        if not rounds or not rounds[0] or min(lengths) < 1:
+            continue
+        # Two curves share the wall between them.
+        halves = [
+            length / (2 if end[2:] else 1)
+            for end, length in zip(ends, lengths, strict=True)
+        ]
+        reach = min(rounds[0] * height, *halves)
+        (a, b), (c, d) = (
+            ((end[0] - x) / length, (end[1] - y) / length)
+            for end, length in zip(ends, lengths, strict=True)
+        )
+        angle = acos(max(-1.0, min(1.0, a * c + b * d)))
+        if not 0.05 <= angle <= 3.1:
+            continue
+        radius, sweep = reach * tan(angle / 2), int(a * d - b * c < 0)
+        steps[-1] = (
+            f"{x + a * reach:.1f} {y + b * reach:.1f}"
+            f"A{radius:.1f} {radius:.1f} 0 0 {sweep}"
+            f" {x + c * reach:.1f} {y + d * reach:.1f}"
+        )
+    return f"M{'L'.join(steps)}Z"
+
+
+def _label(room: Mapping[str, Any], height: float) -> list[float]:
+    """Return where the name of a room begins: at its topmost corner on the left."""
+    corners = room.get("corners") or [room["box"][:2]]
+    x, y = min(((x, y) for x, y, *_ in corners), key=lambda place: (place[1], place[0]))
+    return [round(x * PLAN_WIDTH + 10, 1), round(y * height + 28, 1)]
+
+
 def floor_plans(
     floors: Collection[Mapping[str, Any]], names: Mapping[str, tuple[str, str]]
 ) -> list[dict[str, Any]]:
@@ -370,10 +416,12 @@ def floor_plans(
         rooms = [
             {
                 "name": room["name"],
+                "label": _label(room, height),
                 "box": [
                     round(share * (PLAN_WIDTH, height)[index % 2], 1)
                     for index, share in enumerate(room["box"])
                 ],
+                "path": _outline(room.get("corners"), height),
             }
             for room in floor["rooms"]
         ]

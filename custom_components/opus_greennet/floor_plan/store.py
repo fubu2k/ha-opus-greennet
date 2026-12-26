@@ -16,7 +16,7 @@ import secrets
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from math import isfinite
-from typing import Any, Final, TypedDict
+from typing import Any, Final, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -24,6 +24,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
+from ..coordinator import OpusGreenNetCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +33,10 @@ STORE_VERSION: Final = 1
 # Enough for a house with several apartments.
 MAX_FLOORS: Final = 40
 MAX_ROOMS: Final = 60
+MIN_CORNERS: Final = 3
+MAX_CORNERS: Final = 24
+# Twice the smallest area of a room with corners, as a share of the sheet.
+MIN_AREA: Final = 0.0001
 MAX_NAME_LENGTH: Final = 60
 # Home Assistant takes messages of up to 4 MiB, and base64 adds a third. The
 # page makes a picture smaller until it fits.
@@ -42,6 +47,9 @@ IMAGE_SIDES: Final = range(1, 4001)
 JPEG_START: Final = b"\xff\xd8\xff"
 # Stands for the gateway among the device IDs.
 GATEWAY: Final = "gateway"
+# In front of the address of a wall switch or sensor that is only known from link
+# tables. The page gets a random key for it, a file does not hold it.
+RADIO: Final = "radio:"
 # Width to height of a floor that never had a picture.
 SHEET_RATIO: Final = 1.3333
 # What a file with plans says it is, so that no other file is taken for one.
@@ -66,11 +74,14 @@ class Image(TypedDict):
 class Room(TypedDict):
     """A drawn room: left, top, right and bottom as shares of the picture.
 
-    Several with the same name are shown as one room, for example an L.
+    Several with the same name are shown as one room. Without corners it is a
+    rectangle. Corners go clockwise; a third number makes one round: how far from
+    the corner the curve begins, as a share of the height of the sheet.
     """
 
     name: str
     box: list[float]
+    corners: NotRequired[list[list[float]]]
 
 
 class Floor(TypedDict):
@@ -151,6 +162,24 @@ def valid_place(value: object, length: int = 2) -> Place | None:
     return [round(float(share), 4) for share in value]
 
 
+def _valid_corners(value: object) -> list[list[float]] | None:
+    """Return the corners of a room, None if they make no shape."""
+    if not isinstance(value, list) or not MIN_CORNERS <= len(value) <= MAX_CORNERS:
+        return None
+    corners = []
+    for item in value:
+        length = len(item) if isinstance(item, list) else 0
+        if length not in (2, 3) or (corner := valid_place(item, length)) is None:
+            return None
+        corners.append(corner)
+    around = zip(corners, [*corners[1:], corners[0]], strict=True)
+    area = sum(x * v - u * y for (x, y, *_), (u, v, *_) in around)
+    if abs(area) < MIN_AREA:
+        return None
+    # Clockwise, as the page expects them.
+    return corners if area > 0 else corners[::-1]
+
+
 def valid_rooms(value: object) -> list[Room] | None:
     """Return drawn rooms, None if one of them is none."""
     if not isinstance(value, list) or len(value) > MAX_ROOMS:
@@ -162,7 +191,15 @@ def valid_rooms(value: object) -> list[Room] | None:
         name, box = clean_name(item.get("name")), valid_place(item.get("box"), 4)
         if name is None or box is None or box[0] >= box[2] or box[1] >= box[3]:
             return None
-        rooms.append({"name": name, "box": box})
+        room: Room = {"name": name, "box": box}
+        if (value_corners := item.get("corners")) is not None:
+            if (corners := _valid_corners(value_corners)) is None:
+                return None
+            across, down = [x for x, *_ in corners], [y for _, y, *_ in corners]
+            # The box always is the one around the corners.
+            room["box"] = [min(across), min(down), max(across), max(down)]
+            room["corners"] = corners
+        rooms.append(room)
     return rooms
 
 
@@ -172,7 +209,24 @@ def valid_device(value: object) -> str | None:
         return None
     if value == GATEWAY:
         return value
-    return value.upper() if _DEVICE_RE.fullmatch(value.upper()) else None
+    prefix = RADIO if value.startswith(RADIO) else ""
+    address = value.removeprefix(prefix).upper()
+    return f"{prefix}{address}" if _DEVICE_RE.fullmatch(address) else None
+
+
+def placeable(coordinator: OpusGreenNetCoordinator) -> set[str]:
+    """Return what can have a place besides the gateway.
+
+    These are the devices of the gateway, and the senders their link tables name.
+    """
+    devices = {device_id.upper() for device_id in coordinator.devices}
+    return devices | {
+        f"{RADIO}{linked.device_id.upper()}"
+        for device in coordinator.devices.values()
+        if device.link_tables is not None
+        for linked in device.link_tables.inbound
+        if linked.device_id.upper() not in devices
+    }
 
 
 def _valid_image(value: object) -> Image | None:
@@ -337,11 +391,13 @@ async def async_place(
     """Put a device on a floor, where it is the only time; None takes it away."""
     async with _changing(hass, entry_id) as floors:
         floor = _floor(floors, floor_id)
+        # The gateway can have got to know a sender since it was placed.
+        same = {device, device.removeprefix(RADIO), f"{RADIO}{device}"}
+        for other in floors if at is not None else [floor]:
+            for key in same & other["places"].keys():
+                del other["places"][key]
         if at is None:
-            floor["places"].pop(device, None)
             return
-        for other in floors:
-            other["places"].pop(device, None)
         floor["places"][device] = at
 
 
