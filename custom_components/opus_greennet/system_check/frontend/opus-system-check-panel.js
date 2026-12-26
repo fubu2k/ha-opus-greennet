@@ -961,7 +961,8 @@ class OpusSystemCheckPanel extends HTMLElement {
       : lights.length && percent < 100 ? this._fill(texts.level, { percent }) : texts.on;
     // The LED of the device is red or green while it is on: then the page shows the same colour.
     // The setting is read from its entity while that is enabled, else from the last check.
-    const led = this._hass.states[found.led]?.state ?? this._ledOf(id);
+    const set = this._hass.states[found.led]?.state;
+    const led = set && !["unavailable", "unknown"].includes(set) ? set : this._ledOf(id);
     const tone = ["red", "green"].includes(led) ? `on ${led}` : kind === "light" || lights.length ? "lit" : "on";
     return [tone, Math.max(.25, brightness / 255), null, text, true];
   }
