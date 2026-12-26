@@ -1144,13 +1144,16 @@ function findGarden({ data, width, height }) {
       let off = 0.008 * Math.max(width, height);
       let corners = simpler(line, off);
       while (corners.length > 20) { off *= 1.3; corners = simpler(line, off); }
-      const full = part.part.length / ((part.right - part.left + 1) * (part.bottom - part.top + 1));
+      // With what lies on it, such as a table on the patio.
+      const covered = wallsOf(line).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0) / 2;
+      const full = covered / ((part.right - part.left + 1) * (part.bottom - part.top + 1));
       const round = wallsOf(corners).reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
-      const long = round ** 2 / 4 / part.part.length > 7.5;
+      const long = round ** 2 / 4 / covered > 7.5;
+      const wide = 2 * covered / round > 0.07 * Math.max(width, height);
       const edge = part.left <= 2 || part.top <= 2 || part.right >= width - 3 || part.bottom >= height - 3;
       const boxed = full > 0.86;
       if (boxed) corners = [[part.left, part.top], [part.right + 1, part.top], [part.right + 1, part.bottom + 1], [part.left, part.bottom + 1]];
-      const kind = ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" ? "house" : long ? "path" : ground === "grey" && edge ? "drive" : "patio";
+      const kind = ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" ? "house" : ground === "grey" && edge && (wide || !long) ? "drive" : long ? "path" : "patio";
       // A pool has soft corners, a pond or a winding path no corners at all.
       const bend = kind === "pool" ? 0.15 * Math.min(part.right - part.left, part.bottom - part.top) : boxed || !["pond", "path"].includes(kind) ? 0 : height;
       corners = corners.map(([x, y]) => [x / width, y / height, ...(bend ? [bend / height] : [])]);
@@ -1162,7 +1165,11 @@ function findGarden({ data, width, height }) {
     const roof = found.filter(({ grey, kind, size }) => grey && kind !== "path" && size > 0.07).sort((a, b) => b.size - a.size)[0];
     if (roof) roof.kind = "house";
   }
-  found.sort((a, b) => b.size - a.size).splice(16);
+  found.sort((a, b) => b.size - a.size);
+  // Solar panels are no pool, and a parasol is no patio of its own.
+  const middle = ({ corners }) => { const box = around(corners); return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]; };
+  const areas = found.filter((one, at) => !found.slice(0, at).some((other) => (other.kind === "house" || other.kind === one.kind)
+    && inside({ box: around(other.corners), corners: other.corners }, middle(one)))).slice(0, 16);
   // Trees are darker than the lawn. Light leaves in the middle of one belong to it.
   const dark = mask(width, height, (x, y) => grounds[y * width + x] === "green" && colour(x, y)[1] < lawn * 0.83);
   for (const { part, left, right, top, bottom } of parts(mask(width, height, (x, y) => !dark[y * width + x]))) {
@@ -1172,9 +1179,9 @@ function findGarden({ data, width, height }) {
   for (const [x, y, reach] of trees) {
     const box = [Math.max(0, x - reach) / width, Math.max(0, y - reach) / height, Math.min(width, x + reach) / width, Math.min(height, y + reach) / height];
     const corners = cornersOf({ box }).map((corner) => [...corner, reach / height]);
-    if (possible(corners)) found.push({ kind: "tree", corners, size: 0 });
+    if (possible(corners)) areas.push({ kind: "tree", corners, size: 0 });
   }
-  return found;
+  return areas;
 }
 
 /** The pixels of a picture, with the longer side brought to a size. */
