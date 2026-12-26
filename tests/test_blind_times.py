@@ -1057,7 +1057,7 @@ async def test_the_tab_is_only_there_with_a_blind(
                     "blind-times",
                     "floor-plan",
                     "repeater-trial",
-                    "service",
+                    "support",
                     "without-ha",
                 }
             )

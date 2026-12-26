@@ -62,14 +62,14 @@ async def test_one_page_with_all_tabs(
         ("without-ha", "Without Home Assistant", "Ohne Home Assistant"),
         ("floor-plan", "Floor plan", "Grundriss"),
         ("backup", "Backup", "Sicherung"),
-        ("service", "Service package", "Servicepaket"),
+        ("support", "Support package", "Supportpaket"),
         ("repeater-trial", "Test a repeater", "Repeater testen"),
     ]
     # Those without an entry in the row of tabs are reached from other pages.
     assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == [
         "without-ha",
         "floor-plan",
-        "service",
+        "support",
         "repeater-trial",
     ]
     # The travel times are known, but not shown: this gateway has no blind.

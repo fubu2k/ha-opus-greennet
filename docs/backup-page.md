@@ -5,7 +5,7 @@ opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
 (set up a new device, replace a broken one, link wall switches, copy settings, calibrate a
 blind, test a repeater, look at the reception, find a device, see what works without Home
-Assistant, back up, print the emergency sheet, make a [service package](service-package.md)).
+Assistant, back up, print the emergency sheet, make a [support package](support-package.md)).
 The other tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 

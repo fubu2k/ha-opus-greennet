@@ -2960,6 +2960,7 @@ class OpusGreenNetCoordinator:
         """
         http_status: int | None = None
         gateway_status: int | None = None
+        gateway_code: int | None = None
         message: str | None = None
         if error is None:
             outcome = "ok"
@@ -2981,6 +2982,7 @@ class OpusGreenNetCoordinator:
             outcome = "rejected"
             http_status = error.http_status
             gateway_status = error.gateway_status
+            gateway_code = error.gateway_code
             message = self.mask_gateway_identifiers(error.reason)[:JOURNAL_TEXT_LENGTH]
         else:
             outcome = "error"
@@ -2998,6 +3000,7 @@ class OpusGreenNetCoordinator:
             outcome=outcome,
             http_status=http_status,
             gateway_status=gateway_status,
+            gateway_code=gateway_code,
             message=message,
             duration_ms=duration_ms,
             waited_ms=waited_ms,
