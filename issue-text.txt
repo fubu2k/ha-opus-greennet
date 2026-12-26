@@ -6,17 +6,19 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/53-start-more-tasks.png" alt="The start page" width="760">
 
-**All 40 features on this list are built.** They now all run together in my own Home Assistant with my real gateway (firmware 1.21.30). Below each feature it says exactly what was tested and what was not.
+🎬 **New: a nine-minute video shows how it all looks and feels, from the start page to a floor plan you can link your devices on.** [Watch the preview](https://github.com/kegelmeier/ha-opus-greennet/issues/245#issuecomment-8097699041) and tell me what you think.
 
-It follows on from #238, and the first part is already in #242. **You decide what you want, and in which order.** 40 points are a lot, so nobody expects you to take them all.
+**All 48 features on this list are built.** They now all run together in my own Home Assistant with my real gateway (firmware 1.21.30). Below each feature it says exactly what was tested and what was not.
+
+It follows on from #238, and the first part is already in #242. **You decide what you want, and in which order.** 48 points are a lot, so nobody expects you to take them all.
 
 ## Where to start
 
 1. **Small and on their own:** B4 Find an actuator, B5 Gateway rooms as areas, D2 Who switched it last?, D4 Real product names. They need nothing else from this list, so they can come at any time.
 2. **The core:** A1 Encrypted gateway backup (#242), then B1 System check, A2 Write back to the gateway, A3 with A5 Home Assistant data and undo, B2 Link plan, A4 One password. With these you can save your installation, bring it back and see how it is doing.
-3. **Everything else is optional.** Pick what you like. The column "Builds on" shows what has to be there first.
+3. **Everything else is optional.** Pick what you like. The new interface (F) is the youngest part, and I would plan the floor plan (B7, F3 to F8) for **version 2.0**. The column "Builds on" shows what has to be there first.
 
-**How the pull requests work:** a branch is ready for every part except the six newest (B6, B7, C6, D8, D9, E5), theirs follow when you want them. I open a pull request only when you say yes, and one after the other. Apart from the four small ones, each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Leaving something out or changing the order is no problem, I then rebuild the rest.
+**How the pull requests work:** a branch is ready for every part except the newest ones (B6, B7, C6, D8, D9, E5 and F1 to F8), theirs follow when you want them. I open a pull request only when you say yes, and one after the other. Apart from the four small ones, each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Leaving something out or changing the order is no problem, I then rebuild the rest.
 
 ## Overview
 
@@ -62,10 +64,18 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | E3 | First steps, and everything saved with one button | 🟡 | E1, E2 | – |
 | E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 | E5 | Support package | ⬜ | A7, B2, D3, D7 | – |
+| F1 | Lamps that glow, switches in red or green | ⬜ | B1, E1 | – |
+| F2 | Watch a backup being made | ⬜ | A2, A8 | – |
+| F3 | A plan from any picture, even an electrical plan | ⬜ | B7 | – |
+| F4 | Link devices on the plan | ⬜ | B7, C6 | – |
+| F5 | Change settings on the plan | ⬜ | B7 | – |
+| F6 | Garden and whole house | ⬜ | B7 | – |
+| F7 | The plan shows what happens now | ⬜ | B7, F1 | – |
+| F8 | Save and load your plans | ⬜ | B7 | – |
 
-**Tried for real:** ✅ yes (24) · 🟡 partly, see below (7) · ⬜ simulated gateway only so far (9)
+**Tried for real:** ✅ yes (24) · 🟡 partly, see below (7) · ⬜ simulated gateway only so far (17)
 
-**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) are counting. The other four are installed, but still have to prove themselves, just like D7 and E4.
+**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) are counting. The other four are installed, but still have to prove themselves, just like D7 and E4. **The new interface, F1 to F8, arrived there on the same day.** It is installed too, but what you do on the plan was only tried with the simulated gateway so far.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -237,9 +247,9 @@ Home Assistant is down. Which lights still work? The page tells you for every la
 
 ### B7. Floor plan
 
-Take a photo of your floor plan, and the page finds the rooms, turns them into a clean drawing and puts the devices where they belong. Colours show how well the gateway hears each one, so a weak corner of the house jumps out at you. Several floors, a garage or a flat of its own are no problem. The picture stays in your Home Assistant, and the drawing is on the emergency sheet too.
+Take a photo of your floor plan, and the page finds the rooms, turns them into a clean drawing and puts the devices where they belong. Colours show how well the gateway hears each one, so a weak corner of the house jumps out at you. Several floors, a garage or a flat of its own are no problem. What else the plan can do is in section F. The picture stays in your Home Assistant, and the drawing is on the emergency sheet too.
 
-*Tested:* with invented plans and the simulated gateway. In my own Home Assistant the page opens, more is not tried there yet. A PDF cannot be read, a screenshot of it can. Rooms drawn with thin lines only may have to be drawn by hand.
+*Tested:* with invented plans and the simulated gateway. In my own Home Assistant the page opens, more is not tried there yet. Rooms drawn with thin lines only may have to be drawn by hand.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/57-floor-plan.png" alt="Devices on the floor plan, coloured by reception" width="640">
 
@@ -294,9 +304,9 @@ Does the project file from your installer still match your house? Choose it, and
 
 ### C6. Link wall switches
 
-One press at the front door, and every lamp in the house goes off, even when Home Assistant and the gateway are down. Until now you needed the ConfigTool for that. The page asks one question after the other: which switch, what should it do, which devices. Then it shows what it would write, makes a safety copy, writes and reads it back. Motion detectors can be linked as well.
+One press at the front door, and every lamp in the house goes off, even when Home Assistant and the gateway are down. Until now you needed the ConfigTool for that. The page asks one question after the other: which switch, what should it do, which devices. Then it shows what it would write, makes a safety copy, writes and reads it back. Motion detectors can be linked as well, and a window handle can keep a blind up while the door is open.
 
-*Tested:* real gateway with one socket: switching on and off and "all off" worked with presses on the real button, and undo brought back what was there before. The message after the undo was wrong; that is fixed, but not tried on the real gateway again. Blinds, dimmers, motion detectors and several devices at once: simulated gateway. The very first link of a device cannot be taken back completely on the page, and it says so beforehand.
+*Tested:* real gateway with one socket: switching on and off and "all off" worked with presses on the real button, and undo brought back what was there before. The message after the undo was wrong; that is fixed, but not tried on the real gateway again. A motion detector switched a real light on, and off again after 60 seconds, but only with the light set to "Timer"; a second light did not react, and the brightness limit is not tested. With the window handle fully open, the wall switch left a real blind up; with the window tilted, or with a command from Home Assistant, the blind still went down, so it is no complete protection. Dimmers and several devices at once: simulated gateway. The very first link of a device cannot be taken back completely on the page, and it says so beforehand.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/54-link-function.png" alt="What should the switch do?" width="640">
 
@@ -432,12 +442,89 @@ Something is wrong and you need help? Write what it is about, choose the devices
 
 </details>
 
+## F. The new interface
+
+<details>
+<summary>Show the 8 features with pictures</summary>
+
+### F1. Lamps that glow, switches in red or green
+
+Is the light in the living room still on? Look at the list: a lamp that is on glows, and a switch shows the red or green you chose for its LED. Quiet when nothing happens, alive when something does. If you prefer it still, one switch on the start page turns the animations off.
+
+*Tested:* simulated gateway. It is installed in my own Home Assistant with the real devices. The page shows the LED colour from the settings; whether every real LED looks exactly like that has not been compared yet.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/62-glowing-devices.jpg" alt="A lamp that is on glows, switches show red or green" width="640">
+
+### F2. Watch a backup being made
+
+No more staring at a spinning circle. You see your data travel from the gateway into the backup, which device is being read right now and how many are left. Writing back shows it the other way round.
+
+*Tested:* simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/63-backup-running.jpg" alt="The gateway is being backed up, 15 of 22 devices are done" width="640">
+
+### F3. A plan from any picture, even an electrical plan
+
+A brochure, a yellowed scan, your own drawing by hand: the page finds the rooms, you give them a name. An electrical plan or a PDF works too, then the signs for lamps, switches and sockets are found as well and your devices only have to take their places. It does not do everything for you, but it saves a lot of clicking. No picture at all? Draw it yourself. L-shapes, notches and round rooms are fine.
+
+*Tested:* with invented plans. Thin or crowded drawings may need a helping hand.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/64-rooms-from-picture.jpg" alt="A room found in a picture gets its name" width="640">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/66-electrical-plan.jpg" alt="Devices take the signs found in an electrical plan" width="640">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/65-room-shapes.jpg" alt="A plan with an L-shaped and a round room" width="640">
+
+### F4. Link devices on the plan
+
+This is my favourite. Tap a wall switch, draw a line to the lamp, done. The switch then works directly, even when Home Assistant is down. One switch with several lamps, a motion detector with a light, a switch in the kitchen with the light in the garden house: you see what belongs together, because the lines are right there. Nothing is written before you have seen what would change.
+
+*Tested:* simulated gateway. The linking behind it is the same as in C6, which ran on the real gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/67-link-on-plan.jpg" alt="One wall switch linked with two lamps, before writing" width="640">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/68-link-garden.jpg" alt="A switch in the kitchen controls the light in the garden house" width="640">
+
+### F5. Change settings on the plan
+
+Should the hallway light stay on a little longer? Tap it, change the time, look at the old and the new value, write. A weak corner in the basement? Switch on the repeater of a light in between, right where you see the problem. There is an undo for settings, too.
+
+*Tested:* simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/69-settings-on-plan.jpg" alt="The light now stays on for 600 instead of 180 seconds" width="640">
+
+### F6. Garden and whole house
+
+A picture from above is enough, and house, patio, pool and trees become a clean garden plan. "Whole house" puts all floors on top of each other, so you see everything at a glance, including a switch upstairs that controls a light in the basement.
+
+*Tested:* with an invented house and the simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/70-whole-house.jpg" alt="All floors on top of each other, with a link from the attic to the basement" width="640">
+
+### F7. The plan shows what happens now
+
+Lights glow in their rooms, and a motion detector shows that someone is walking by. If a smoke detector goes off, you see at once in which room, even from the whole house. It is a display, not a replacement for the alarm itself.
+
+*Tested:* simulated gateway, no real alarm.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/71-smoke-on-plan.jpg" alt="Smoke in the kitchen, shown on the plan" width="640">
+
+### F8. Save and load your plans
+
+All your plans in one file. Load it again after a mishap, or take it with you to another Home Assistant.
+
+*Tested:* saved, deleted and loaded again in a test Home Assistant.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/72-save-plans.jpg" alt="Save or load all plans" width="640">
+
+</details>
+
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices. The test branch with all features also passes about 6,220 automated tests.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices. The test branch with all features also passes about 6,270 automated tests.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
-- **Order after the core:** A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7. This is how the branches are built. The six newest come after that, in any order you like. Remembering what is still missing after an interrupted restore (A2) is a small pull request of its own after E1.
+- **Order after the core:** A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7. This is how the branches are built. The newest ones (B6, B7, C6, D8, D9, E5, then F) come after that; F3 to F8 need B7 first. Remembering what is still missing after an interrupted restore (A2) is a small pull request of its own after E1.
 - **Pictures:** they show all features together with an invented installation, so a single pull request looks a little different.
 
 @kegelmeier
