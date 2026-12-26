@@ -116,8 +116,6 @@ export const GERMAN = {
     "Per Wandschalter fährt die Jalousie dann nicht runter. Home Assistant kann sie weiter runterfahren, eine Automation könnte dich also aussperren. Gekippt zählt nicht als offen.",
   "Test every link after setting it up: open the window or door, press down at the wall switch and see whether the blind stays up.":
     "Prüfe jede Verknüpfung nach dem Einrichten: Mach das Fenster oder die Tür auf, drück am Wandschalter auf runter und sieh nach, ob die Jalousie oben bleibt.",
-  "Now test it: use the button or sensor once and see whether every device does what it should.":
-    "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
   "Nothing says what the device does with this link, so it can only be removed here.":
     "Was das Gerät mit dieser Verknüpfung tut, ist nicht dokumentiert. Du kannst sie hier deshalb nur entfernen.",
   "Now: {devices}": "Jetzt: {devices}",
