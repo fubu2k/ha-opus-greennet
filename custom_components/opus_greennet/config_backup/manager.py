@@ -39,6 +39,7 @@ from ..api import (
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..device_notes import device_notes
+from ..without_ha.outputs import async_outputs
 from ..write_access import setting_writes_allowed
 from . import (
     gateway_engine,
@@ -2406,12 +2407,24 @@ class BackupManager:
         self, backup_id: str, password: str
     ) -> dict[str, Any]:
         """Return the emergency sheet of a gateway backup, only for this answer."""
+        # Not from the backup: the family needs what is true today.
+        outputs = {
+            gateway["entry_id"]: gateway["outputs"]
+            for gateway in async_outputs(self.hass)
+        }
         return await self._async_for_paper(
             backup_id,
             password,
             tr("Emergency-sheet"),
             lambda backup, places, gateways, *, mask, notes: masked_texts(
-                emergency_sheet(backup, places, gateways, notes), mask
+                emergency_sheet(
+                    backup,
+                    places,
+                    gateways,
+                    notes,
+                    outputs.get(self._entry_of(source_eurid(backup)) or "", ()),
+                ),
+                mask,
             ),
         )
 

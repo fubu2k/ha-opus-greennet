@@ -94,6 +94,7 @@ const TEXTS = {
       reception: ["Look at the reception", "Signal strength of all devices at a glance"],
       find: ["Find a device", "Switches it briefly, so you see which one it is"],
       links: ["Who controls what?", "Wall switches and the devices they control"],
+      without: ["What works without Home Assistant?", "Which button still switches which lamp or blind"],
       backup: ["Back up now", "Home Assistant and the gateway"],
       sheet: ["Print the emergency sheet", "All devices by room, for the day nothing works"],
     },
@@ -168,6 +169,7 @@ const TEXTS = {
       reception: ["Empfang ansehen", "Funkstärke aller Geräte auf einen Blick"],
       find: ["Gerät finden", "Schaltet es kurz, damit du siehst, welches es ist"],
       links: ["Wer schaltet was?", "Taster und die Geräte, die sie schalten"],
+      without: ["Was geht ohne Home Assistant?", "Welche Taste dann noch welche Lampe oder Jalousie schaltet"],
       backup: ["Jetzt sichern", "Home Assistant und das Gateway"],
       sheet: ["Notfallblatt drucken", "Alle Geräte nach Raum, für den Tag, an dem nichts mehr geht"],
     },
@@ -661,6 +663,7 @@ class OpusStartPanel extends HTMLElement {
       ["mdi:signal", texts.reception, this._url("devices", "/reception")],
       hasGateway && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
       ["mdi:gesture-tap-button", texts.links, this._url("links")],
+      hasGateway && ["mdi:home-off-outline", texts.without, this._url("without-ha")],
       ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
       hasGateway && ["mdi:printer", texts.sheet, this._url("backup", "/sheet")],
     ].filter((task) => task && task[2]);

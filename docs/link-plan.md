@@ -14,6 +14,34 @@ in the sidebar shows these links. It is for administrators.
 
 Names and rooms are those of Home Assistant (the areas of the devices).
 
+## When Home Assistant is down
+
+**What works without Home Assistant?** on **Start**, also linked from this tab, tells for every
+lamp, socket and blind how it can still be switched. Choose **Home Assistant is down** or **The
+gateway is down too**. Each one is marked:
+
+| Mark | Meaning |
+|------|---------|
+| Goes on working (green) | A wall switch, or the button of another actuator, is linked directly to it. |
+| Only at the device (yellow) | No wall switch is linked, but the button on the actuator itself switches it. |
+| Only by app (yellow) | Neither of them. The OPUS app or HomeKit can switch it while the gateway runs. |
+| Only partly (yellow) | Only one direction is certain, for example *central off*, or only a sensor switches it. |
+| Not certain (gray) | It is not known what the button does or whether the linked device still exists, or a blind is locked. |
+| Stops working (red) | Neither of them, and the gateway is down as well. |
+
+- Each button is named with the day it was **last pressed**. *No press seen yet* can mean that no
+  button is mounted there or that it is hidden: press it once. The integration remembers one
+  time per rocker in Home Assistant, from the telegrams that arrive anyway. A press of a wall
+  switch the gateway does not know is usually not reported.
+- **Automations** that name the device, a group with it or its *show as light* helper are listed if
+  they are switched on, also those it only triggers. Automations that name only a room, a label
+  or a script are not found.
+- Wall switches that no actuator listens to need Home Assistant and are listed at the end.
+- Heating zones are not listed. Outputs that are disabled in Home Assistant are left out.
+
+The page only knows what is set up; whether a button really works shows when you press it. It
+sends nothing. The same list is printed on the [emergency sheet](backup-page.md#emergency-sheet).
+
 ## Find a wall switch
 
 **Find a wall switch** tells which switch you are holding. Start the search and

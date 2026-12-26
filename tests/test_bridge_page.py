@@ -24,6 +24,7 @@ from custom_components.opus_greennet.config_backup import PANEL_FILE as BACKUP_F
 from custom_components.opus_greennet.link_plan import PANEL_FILE as LINKS_FILE
 from custom_components.opus_greennet.start_page import PANEL_FILE as START_FILE
 from custom_components.opus_greennet.system_check import PANEL_FILE as CHECK_FILE
+from custom_components.opus_greennet.without_ha import PANEL_FILE as WITHOUT_FILE
 from tests.fake_gateway import FakeGateway
 from tests.ha_helpers import configure_bridge, setup_bridge
 from tests.test_system_check import admin
@@ -57,16 +58,17 @@ async def test_one_page_with_all_tabs(
         ("start", "Start", "Start"),
         ("devices", "Devices", "Geräte"),
         ("links", "Who controls what", "Wer schaltet was"),
+        ("without-ha", "Without Home Assistant", "Ohne Home Assistant"),
         ("backup", "Backup", "Sicherung"),
     ]
-    # Every tab of this gateway has an entry in the row of tabs.
-    assert all(tab["nav"] for tab in config["tabs"])
+    # Reached through links, without an entry in the row of tabs.
+    assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == ["without-ha"]
     # The travel times are known, but not shown: this gateway has no blind.
     assert [tab.path for tab in hass.data[DATA_TABS]][-1] == "blind-times"
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 5
+    assert len(hass.data[DATA_TABS]) == 6
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -109,6 +111,7 @@ async def test_every_script_of_the_page_is_served(
         "async_setup_backup_page",
         "async_setup_system_check",
         "async_setup_link_plan",
+        "async_setup_without_ha",
         "async_setup_bridge_page",
     ],
 )
@@ -131,12 +134,14 @@ async def test_the_gateway_works_when_a_part_of_the_page_fails(
     assert async_panel_exists(hass, PANEL_URL_PATH) is shown
 
 
-@pytest.mark.parametrize("file", [START_FILE, BACKUP_FILE, CHECK_FILE, LINKS_FILE])
+@pytest.mark.parametrize(
+    "file", [START_FILE, BACKUP_FILE, CHECK_FILE, LINKS_FILE, WITHOUT_FILE]
+)
 def test_every_tab_has_a_place_for_the_tabs(file: Any) -> None:
     assert 'el("slot", { name: "tabs" })' in file.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("file", [PANEL_FILE, START_FILE])
+@pytest.mark.parametrize("file", [PANEL_FILE, START_FILE, WITHOUT_FILE])
 def test_the_frame_and_the_start_never_write_html(file: Any) -> None:
     page = file.read_text(encoding="utf-8")
     for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval("):
@@ -166,12 +171,13 @@ def test_a_tab_without_an_entry_names_the_one_to_mark() -> None:
     assert Tab("start", "y-panel", "/y.js", "Start", "Start").as_config()["nav"]
 
 
-def test_the_start_page_says_everything_in_both_languages() -> None:
+@pytest.mark.parametrize("file", [START_FILE, WITHOUT_FILE])
+def test_a_page_says_everything_in_both_languages(file: Any) -> None:
     """Both tables of texts have the same keys and the same placeholders."""
     import json
     import re
 
-    page = START_FILE.read_text(encoding="utf-8")
+    page = file.read_text(encoding="utf-8")
     start = page.index("const TEXTS = ")
     end = page.index("\n};\n", start)
     body = page[start + len("const TEXTS = ") : end] + "}"

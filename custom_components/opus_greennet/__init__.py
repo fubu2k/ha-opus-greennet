@@ -107,6 +107,12 @@ from .system_check.accepted import (
 )
 from .travel_time import async_store_travel_times, local_travel_times
 from .wire import json_body_problem
+from .without_ha import async_setup_without_ha
+from .without_ha.presses import (
+    async_forget_presses,
+    async_remove_presses,
+    async_watch_presses,
+)
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
 _LOGGER = logging.getLogger(__name__)
@@ -206,6 +212,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_setup_start_page,
         async_setup_system_check,
         async_setup_link_plan,
+        async_setup_without_ha,
         async_setup_backup_page,
         async_setup_blind_times,
         async_setup_bridge_page,
@@ -577,6 +584,7 @@ async def async_setup_entry(
             "The accepted findings of the system check could not be loaded: %s",
             type(err).__name__,
         )
+    await async_watch_presses(hass, entry)
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
@@ -654,6 +662,7 @@ async def async_remove_entry(
     async_delete_config_entry_issues(hass, entry.entry_id)
     await switch_name_store(hass, entry.entry_id).async_remove()
     await reception_store(hass, entry.entry_id).async_remove()
+    await async_remove_presses(hass, entry.entry_id)
     await async_remove_accepted(hass, entry.entry_id)
     await async_blind_times(hass).async_entry_removed(entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
@@ -688,6 +697,7 @@ async def async_remove_config_entry_device(
     loaded = entry.state is ConfigEntryState.LOADED
     coordinator = entry.runtime_data.coordinator if loaded else None
     await async_set_accepted(hass, entry.entry_id, child_ids[0], [], coordinator)
+    async_forget_presses(hass, entry.entry_id, child_ids[0])
     # Registry-only stale devices can also be removed when this entry is unloaded.
     if coordinator is not None:
         # Read before forgetting: forgetting clears the gateway's deletion mark.

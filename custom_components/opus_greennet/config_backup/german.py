@@ -441,6 +441,20 @@ GERMAN: dict[str, str] = {
         "zurück."
     ),
     "Switched by": "Geschaltet von",
+    "Not certain, or not at all": "Nicht sicher oder gar nicht",
+    "button on the device": "Taste am Gerät",
+    "button on “{name}”": "Taste an „{name}“",
+    "wall switch “{name}”": "Wandtaster „{name}“",
+    "central up": "Zentral Hoch",
+    "central down": "Zentral Runter",
+    "no press seen yet": "noch kein Druck gesehen",
+    "How to switch without Home Assistant and gateway": (
+        "So schaltest du ohne Home Assistant und Gateway"
+    ),
+    "As set up on the day of printing. Whether a button really works shows when you press it.": (
+        "Stand vom Tag des Drucks. Ob eine Taste wirklich geht, zeigt erst ein Druck darauf."
+    ),
+    "Switch it here": "Hier schalten",
     "Last message": "Letzte Meldung",
     "Signal (dBm)": "Funkstärke (dBm)",
     "Device-list": "Geräteliste",
