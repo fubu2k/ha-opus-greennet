@@ -168,6 +168,7 @@ const TEXTS = {
     signs: { title: "Signs of the electrical plan", text: "Tap a sign on the plan and choose the device that is there.", found: "{number} signs of the electrical plan are waiting under Devices.",
       which: "Which device is here?", nothing: "All devices are on a plan already.", others: "Other devices", wrong: "Is it something else?", remove: "Remove the sign", remove_all: "Remove all signs", label: "Sign: {kind}",
       names: { light: "Lamp", button: "Wall switch", switch: "Wireless switch", socket: "Socket", cover: "Blind switch", motion: "Motion detector", smoke: "Smoke detector", handle: "Window handle or contact", panel: "Room thermostat" } },
+    live: { on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
       later: "The firmware of your gateway can do it. This page will learn it with a later update.",
@@ -316,6 +317,7 @@ const TEXTS = {
     signs: { title: "Zeichen aus dem Elektroplan", text: "Tippe ein Zeichen im Plan an und wähle das Gerät, das dort ist.", found: "{number} Zeichen aus dem Elektroplan warten unter „Geräte“.",
       which: "Welches Gerät ist hier?", nothing: "Alle Geräte sind schon auf einem Plan.", others: "Andere Geräte", wrong: "Ist es etwas anderes?", remove: "Zeichen entfernen", remove_all: "Alle Zeichen entfernen", label: "Zeichen: {kind}",
       names: { light: "Lampe", button: "Wandtaster", switch: "Funktaster", socket: "Steckdose", cover: "Jalousietaster", motion: "Bewegungsmelder", smoke: "Rauchmelder", handle: "Fenstergriff oder Kontakt", panel: "Raumthermostat" } },
+    live: { on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
       later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
@@ -379,8 +381,22 @@ const KIND_ICONS = {
   contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
   meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
 };
+/** Whether movements are switched off, on the page “Start” or in the system. */
+function isCalm() {
+  let off = false;
+  try {
+    off = window.localStorage.getItem("opus_greennet_motion") === "off";
+  } catch (_) {
+    // A browser that keeps nothing moves as usual.
+  }
+  return off || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 /** Devices that belong to a heating; the gateway links them through a zone of its own. */
 const HEATING = ["valve", "heating", "panel", "temperature"];
+/** What a job of the page “Backup” means for the gateway; the others do not touch it. */
+const GATEWAY_JOBS = { gateway_create: "saving", create_all: "saving", gateway_restore: "writing", link_restore: "writing", copy_restore: "writing",
+  gateway_check: "checking", link_check: "checking", copy_check: "checking", copy_read: "checking" };
+const GATEWAY_ICONS = { saving: "mdi:download", writing: "mdi:upload", checking: "mdi:magnify", learning: "mdi:plus", offline: "mdi:router-wireless-off" };
 /** How long the warm air above a radiator takes to rise, in milliseconds. */
 const RISING = 2400;
 // Signs of an electrical plan: their icon, and which of them a device may stand on, the likeliest first.
@@ -590,6 +606,57 @@ const STYLE = `
   .mark.home .dot { border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .mark .repeat { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.72); width: 20px; height: 20px; display: grid; place-items: center;
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
+  /* What is on: a lamp glows and lights its room, a socket is filled with the colour of its LED. The ring stays the reception. */
+  .mark .dot { transition: background-color .4s, color .4s; }
+  .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(30% + 40% * var(--level, 1)), var(--card-background-color)); color: #7a4b00;
+    box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(6px + 16px * var(--level, 1)) rgb(255 193 7 / 75%); }
+  .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
+  .mark.on.red .dot { background: #e53935; color: #fff; } .mark.on.green .dot { background: #43a047; color: #fff; }
+  .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
+  .mark.moving .dot { color: var(--primary-color); box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 55%, transparent); }
+  .drawn .pane { fill: none; stroke: currentColor; stroke-width: 1.6; } .drawn .travel { fill: currentColor; animation: travels .9s linear infinite; } .mark.upward .drawn .travel { animation-direction: reverse; }
+  .mark.ajar .dot { background: color-mix(in srgb, #29b6f6 30%, var(--card-background-color)); color: #01579b; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 14px rgb(41 182 246 / 65%); }
+  .drawn.window { left: 24%; top: 20%; width: 52%; height: 60%; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
+  .drawn .wing { position: absolute; inset: -2px; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%); transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
+  .mark.tilted .wing { transform-origin: bottom; transform: rotateX(-28deg); animation-name: tilt; }
+  .mark.turned .dot { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
+  .lamplight { opacity: 0; transition: opacity .6s; } .lamplight.shines { opacity: calc(.35 + .5 * var(--level, 1)); }
+  .crowd.lit .count { background: color-mix(in srgb, #ffc107 38%, var(--card-background-color)); } .crowd.lit .ring { box-shadow: 0 0 18px rgb(255 193 7 / 80%); }
+  /* An alarm comes before everything else on the plan. */
+  .mark.alarm, .crowd.alarm { z-index: 5; }
+  .mark.alarm .dot { background: #d32f2f; color: #fff; border-color: #fff; box-shadow: 0 0 0 3px #d32f2f, 0 0 26px 8px rgb(211 47 47 / 65%); }
+  .crowd.alarm .ring { box-shadow: 0 0 0 5px #d32f2f, 0 0 30px 10px rgb(211 47 47 / 60%); } .crowd.alarm .count { background: #d32f2f; color: #fff; } .crowd.alarm small { color: #fff; }
+  .wave { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 3px solid #d32f2f; border-radius: 50%; pointer-events: none; animation: wave 2.1s ease-out infinite; }
+  /* A press of a button and news at the gateway: one wave, then it is quiet again. */
+  .ping { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 3px solid var(--primary-color); border-radius: 50%; pointer-events: none; animation: wave .9s ease-out both; }
+  .ping.heard { animation: heard .8s ease-in both; }
+  @keyframes heard { from { transform: scale(2.1); opacity: 0; } 60% { opacity: .85; } to { transform: scale(1); opacity: 0; } }
+  .mark.draws .dot { color: #f9a825; } .mark.draws .dot ha-icon { animation: draws 1.6s ease-in-out infinite; }
+  @keyframes draws { 50% { transform: scale(1.18); filter: drop-shadow(0 0 5px #ffc107); } }
+  /* The gateway at work: a ring turns around it, the other way round while it is written to. */
+  .mark.busy .dot::before { content: ""; position: absolute; inset: calc(var(--size) * -.2); border-radius: 50%; --work: var(--primary-color); background: conic-gradient(transparent 12%, var(--work)); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); animation: turns 1.5s linear infinite; }
+  .mark.busy .dot ha-icon { animation: draws 1.4s ease-in-out infinite; }
+  .mark.writing .dot { background: #ef6c00; } .mark.writing .dot::before { --work: #ef6c00; animation-direction: reverse; }
+  .mark.learning .dot { background: #43a047; } .mark.learning .dot::before { --work: #43a047; animation-duration: 3s; }
+  .mark.offline .dot { background: #757575; } .mark.offline .dot::before { background: none; mask: none; border: 3px dashed var(--bad); animation: none; } .mark.offline .dot ha-icon { animation: none; }
+  @keyframes turns { to { transform: rotate(360deg); } }
+  /* Somebody moves: calm waves, as the detector would send them. */
+  .mark.senses .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 16px color-mix(in srgb, var(--primary-color) 60%, transparent); }
+  .mark.senses .wave { border-width: 2px; border-color: var(--primary-color); }
+  .fumes { position: absolute; left: calc(var(--size) * -.7); bottom: calc(var(--size) * .3); width: calc(var(--size) * 1.4); height: calc(var(--size) * 1.7); overflow: visible; pointer-events: none; }
+  .fumes circle { fill: #59616b; opacity: 0; filter: blur(2px); transform-box: fill-box; transform-origin: center; animation: fumes 3.6s ease-out infinite; }
+  @keyframes wave { from { transform: scale(1); opacity: .9; } to { transform: scale(3); opacity: 0; } }
+  @keyframes fumes { 0% { opacity: 0; transform: translateY(0) scale(.5); } 25% { opacity: .75; } 100% { opacity: 0; transform: translate(6px, -34px) scale(1.7); } }
+  .facts .live.alarm.alarm { background: #d32f2f; color: #fff; }
+  @media (prefers-reduced-motion: reduce) { .wave { display: none; } .fumes circle { animation: none; } }
+  :host([calm]) .wave { display: none; }
+  @keyframes travels { to { transform: translateY(6px); } }
+  @keyframes swing { from { transform: rotateY(-28deg); } to { transform: rotateY(-58deg); } }
+  @keyframes tilt { from { transform: rotateX(-14deg); } to { transform: rotateX(-34deg); } }
+  @keyframes turned { 40% { transform: scale(1.16); } }
+  @media (prefers-reduced-motion: reduce) { .mark .dot, .lamplight { transition: none; } .drawn .travel, .drawn .wing, .mark.turned .dot, .mark.draws .dot ha-icon, .mark.busy .dot ha-icon, .mark.busy .dot::before { animation: none; } .ping { display: none; } }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
+  :host([calm]) .links .run { display: none; }
   /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
   .mark .degrees { font-size: calc(var(--size) * .34); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
   .mark.calm .dot { color: var(--secondary-text-color); }
@@ -600,6 +667,8 @@ const STYLE = `
   @keyframes rising { 0% { opacity: 0; transform: translateY(7px); } 45% { opacity: .95; } 100% { opacity: 0; transform: translateY(-7px); } }
   @keyframes warmth { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
   .crowd .flame { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.55); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--warm); color: #fff; --mdc-icon-size: 16px; }
+  .facts .live { justify-self: start; padding: 2px 12px; border-radius: 12px; font-size: 14px; font-weight: 500; background: var(--soft); } .facts .live[hidden] { display: none; }
+  .facts .live.active { background: color-mix(in srgb, #ffc107 30%, transparent); }
   .facts .state.warm ha-icon { color: var(--warm); }
   @media (prefers-reduced-motion: reduce) { .mark .rising path, .mark.warm .dot::after { animation: none; } }
   .mark .tag { position: absolute; top: calc(var(--size) / 2 + 2px); left: 0; width: max-content; transform: translateX(-50%); display: grid; justify-items: center;
@@ -611,7 +680,7 @@ const STYLE = `
   .mark:focus-visible { outline: none; }
   .mark:focus-visible .dot { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   .mark[aria-pressed=true] { z-index: 3; }
-  .mark[aria-pressed=true] .dot { box-shadow: 0 0 0 4px var(--primary-color); }
+  .mark.mark[aria-pressed=true] .dot { box-shadow: 0 0 0 4px var(--primary-color); }
   .editing .mark { touch-action: none; cursor: grab; }
   .work:not(.editing) .mark { cursor: pointer; }
 
@@ -648,10 +717,10 @@ const STYLE = `
   .door { position: absolute; z-index: 4; transform: translate(-50%, 0); box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 2px solid #0b9bd6;
     border-radius: 20px; background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; font-weight: 500; cursor: pointer; box-shadow: 0 2px 10px rgb(0 0 0 / 18%); --mdc-icon-size: 18px; }
   .door.below { transform: translate(-50%, -100%); } .door ha-icon { flex: none; } .door span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mark.source .dot { box-shadow: 0 0 0 5px #0b9bd6, 0 0 22px 6px rgb(11 155 214 / 55%); }
-  .mark.linked .dot { box-shadow: 0 0 0 4px #0b9bd6; }
-  .mark.new .dot { box-shadow: 0 0 0 4px #ef8300, 0 0 18px 4px rgb(239 131 0 / 45%); }
-  .mark.gone .dot { box-shadow: 0 0 0 4px var(--bad); }
+  .mark.mark.source .dot { box-shadow: 0 0 0 5px #0b9bd6, 0 0 22px 6px rgb(11 155 214 / 55%); }
+  .mark.mark.linked .dot { box-shadow: 0 0 0 4px #0b9bd6; }
+  .mark.mark.new .dot { box-shadow: 0 0 0 4px #ef8300, 0 0 18px 4px rgb(239 131 0 / 45%); }
+  .mark.mark.gone .dot { box-shadow: 0 0 0 4px var(--bad); }
   .picking .mark.source { touch-action: none; cursor: grab !important; }
   .linkcard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
   .linkcard > .spread { flex-wrap: nowrap; align-items: flex-start; } .linkcard > .spread h2 { min-width: 0; overflow-wrap: anywhere; } .linkcard > .spread button { flex: none; }
@@ -1756,6 +1825,12 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._build();
     }
     this._start();
+    if (hass.states !== this._states) {
+      const before = this._states;
+      this._states = hass.states;
+      this._showLive();
+      this._showNews(before);
+    }
   }
 
   set narrow(narrow) {
@@ -1776,6 +1851,8 @@ class OpusFloorPlanPanel extends HTMLElement {
   disconnectedCallback() {
     this._started = false;
     this._resized?.disconnect();
+    Promise.resolve(this._following?.stop?.()).catch(() => {});
+    this._following = this._job = null;
     // A job goes on without the page; what it did shows in the lines.
     this._stopLinking();
     this._reading += 1;
@@ -1792,6 +1869,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (this._drawnFor && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging && !this._editing) this._render();
     });
     this._resized.observe(this);
+    this._followJobs();
     this._read();
   }
 
@@ -2047,6 +2125,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     if (this._list) this._list.scrollTop = listTop;
     this._grow();
+    this._showLive(true);
     this._enter();
     if (!focus) return;
     const again = [...this._content.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focus);
@@ -2386,7 +2465,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const from = this._from;
     this._from = null;
     const node = this._frame?.querySelector(".paper");
-    if (!from || !node || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!from || !node || isCalm()) return;
     const paper = node.getBoundingClientRect();
     const now = this._onScreen(from.parts, paper);
     const scale = from.seen.width / now.width;
@@ -2411,7 +2490,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (rooming ? !fresh && !before.rooms && shown.rooms > 1 : fresh) shown.start = now;
     if (before && !fresh && shown.chosen && shown.chosen !== before.chosen) shown.nod = now;
     if (before && shown.card !== before.card) shown.turn = now;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (isCalm()) return;
     const ease = "cubic-bezier(.2, .8, .2, 1)";
     // The page is drawn anew at any time: a movement then goes on where it was.
     const play = (node, since, frames, delay, duration) => {
@@ -2494,6 +2573,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       warm && el("span", { className: "flame" }, icon("mdi:radiator")));
     node.firstChild.style.background = `conic-gradient(${ring.join(", ")})`;
     node.dataset.focus = `crowd ${key}`;
+    node._ids = ids;
     // In the middle, unless a device that is shown is there.
     const box = roomyBox(parts.reduce((a, b) => (area(b) > area(a) ? b : a)));
     // Below the name of the room, as far as the room reaches.
@@ -2640,7 +2720,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const drawn = ({ box }) => [box[0] * width, box[1] * height, box[2] * width, box[3] * height];
     const line = (room, props = {}) => svg("path", { d: outline(room, width, height), ...props });
     const drawing = svg("svg", { viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
-    drawing.append(svg("defs", {}, ...LEVELS.map((level) => svg("radialGradient", { id: `glow-${level}`, class: `glow ${level}` },
+    drawing.append(svg("defs", {}, svg("radialGradient", { id: "glow-lamp" }, svg("stop", { offset: 0, "stop-color": "#ffc933", "stop-opacity": 0.85 }), svg("stop", { offset: 1, "stop-color": "#ffc933", "stop-opacity": 0 })), ...LEVELS.map((level) => svg("radialGradient", { id: `glow-${level}`, class: `glow ${level}` },
       svg("stop", { offset: 0, "stop-opacity": 0.55 }), svg("stop", { offset: 0.45, "stop-opacity": 0.24 }), svg("stop", { offset: 1, "stop-opacity": 0 })))));
     if (over) {
       drawing.append(svg("g", { class: "over", "stroke-width": thick / 2 }, ...floor.rooms.map((room) => line(room))), glow);
@@ -3828,7 +3908,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _raise() {
     this._shown = null;
     const since = performance.now() - (this._raised ?? -Infinity);
-    if (since > 2200 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (since > 2200 || isCalm()) return;
     const play = (node, frames, delay, duration) => {
       if (since >= delay + duration) return;
       node.animate(frames, { delay, duration, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" }).currentTime = since;
@@ -3894,10 +3974,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     mark.classList.toggle("above", Boolean(this._above?.has(id)));
     const [width, height] = sizeOf(ratio);
     const light = this._light(id, at, glow, ratio);
+    const lamp = svg("circle", { class: "lamplight", r: 190, fill: "url(#glow-lamp)" });
+    if (!home && ["light", "switch"].includes(this._kind(id))) glow.append(lamp);
+    mark._lamp = lamp;
     const show = (place) => {
       mark.style.left = `${place[0] * 100}%`;
       mark.style.top = `${place[1] * 100}%`;
-      if (light) { light.setAttribute("cx", place[0] * width); light.setAttribute("cy", place[1] * height); }
+      for (const node of [light, lamp]) if (node) { node.setAttribute("cx", place[0] * width); node.setAttribute("cy", place[1] * height); }
     };
     show(at);
     mark.addEventListener("click", (event) => {
@@ -3915,6 +3998,238 @@ class OpusFloorPlanPanel extends HTMLElement {
     });
     this._drag(sheet, mark, id, show);
     return mark;
+  }
+
+  /** What Home Assistant has for each device: its outputs and the entity with the colour of its LED. */
+  _outputs() {
+    const entities = this._hass.entities || {};
+    if (this._outputsOf !== entities) {
+      this._outputsOf = entities;
+      this._byDevice = new Map();
+      // Every entity of the gateway's devices, also those that only measure.
+      this._ownOf = new Map();
+      for (const entity of Object.values(entities)) {
+        if (!entity.device_id) continue;
+        const [domain] = entity.entity_id.split(".");
+        const own = entity.platform === "opus_greennet";
+        // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
+        const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain)) || (domain === "light" && entity.platform === "switch_as_x"));
+        const led = own && domain === "select" && entity.translation_key === "led_color";
+        const alarm = own && domain === "binary_sensor" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"));
+        if (own) {
+          if (!this._ownOf.has(entity.device_id)) this._ownOf.set(entity.device_id, []);
+          this._ownOf.get(entity.device_id).push(entity);
+        }
+        if (!output && !led && !alarm) continue;
+        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], alarms: [], led: null });
+        const found = this._byDevice.get(entity.device_id);
+        if (led) found.led = entity.entity_id;
+        else (alarm ? found.alarms : found.outputs).push(entity.entity_id);
+      }
+    }
+    return this._byDevice;
+  }
+
+  /** What the gateway is busy with, or that it only listens. */
+  _gatewayLive() {
+    const texts = this._texts.live;
+    const id = this._gateway?.live_gateway;
+    this._outputs();
+    const own = id && this._ownOf.get(id) || [];
+    const lost = own.map((entity) => this._hass.states?.[entity.entity_id]).filter(Boolean);
+    const ends = own.find((entity) => entity.translation_key === "learn_mode_end");
+    const learn = ends && this._hass.states?.[ends.entity_id];
+    // The job does not name its gateway, so with several of them it is not shown.
+    const job = this._job?.state === "running" && this._gateways.length === 1 ? GATEWAY_JOBS[this._job.kind] : null;
+    const doing = lost.length && lost.every(({ state }) => state === "unavailable") ? "offline" : job || (learn && Date.parse(learn.state) > Date.now() ? "learning" : null);
+    return doing ? { tone: `busy ${doing}`, level: 1, text: texts[doing], icon: GATEWAY_ICONS[doing], on: true } : { tone: "", level: 1, text: texts.listening, icon: "mdi:router-wireless" };
+  }
+
+  /** Follow the jobs of the page “Backup” while this page is open. */
+  async _followJobs() {
+    const mine = this._following = {};
+    try {
+      const stop = await this._hass.connection.subscribeMessage((job) => {
+        if (this._following !== mine) return;
+        const before = this._job?.state;
+        this._job = job && { kind: job.kind, state: job.state };
+        if (before !== this._job?.state) this._showLive();
+      }, { type: `${COMMAND_LINKS}/subscribe` });
+      if (this._following === mine) mine.stop = stop;
+      else Promise.resolve(stop()).catch(() => {});
+    } catch (err) {
+      // Without the backup page there are no jobs.
+      if (err?.code !== "unknown_command") window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+    }
+  }
+
+  /** A short wave where a button was pressed, and at the gateway for any news from a device. */
+  _showNews(before) {
+    if (!before || !this._frame || !this._gateway?.live || isCalm()) return;
+    this._outputs();
+    const now = this._hass.states;
+    const ping = (mark, name) => {
+      if (!mark || mark.querySelector(".ping")) return;
+      const wave = el("span", { className: `ping ${name}` });
+      wave.addEventListener("animationend", () => wave.remove());
+      mark.prepend(wave);
+    };
+    let heard = false;
+    for (const [id, { id: registered }] of Object.entries(this._gateway.live)) {
+      const news = (this._ownOf.get(registered) || []).filter(({ entity_id: name }) => before[name] && now[name] && before[name] !== now[name]
+        && !["unavailable", "unknown"].includes(now[name].state) && before[name].state !== "unavailable");
+      if (!news.length) continue;
+      heard = true;
+      if (news.some(({ entity_id: name }) => name.startsWith("event."))) ping(this._markOf(id), "pressed");
+    }
+    if (heard) ping(this._markOf(GATEWAY), "heard");
+  }
+
+  _markOf(id) {
+    return [...this._frame.querySelectorAll(".mark")].find((mark) => mark.dataset.focus === `mark ${id}`);
+  }
+
+  /** What a device is doing right now, or null: the classes of its mark, how bright it is, a word and another icon. */
+  _liveOf(id) {
+    if (id === GATEWAY) return this._gatewayLive();
+    const live = this._gateway?.live?.[id];
+    const all = live && this._hass.states && this._outputs();
+    const texts = this._texts.live;
+    if (all && ["meter", "clamp"].includes(this._kind(id))) {
+      const power = (this._ownOf.get(live.id) || []).map(({ entity_id: name }) => this._hass.states[name]).find((state) => state?.attributes.device_class === "power" && Number.isFinite(Number(state.state)));
+      if (power) return { tone: Number(power.state) > 0 ? "draws" : "", level: 1, icon: null, on: Number(power.state) > 0,
+        text: this._fill(texts.draws, { power: `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 }).format(Number(power.state))} ${power.attributes.unit_of_measurement || ""}`.trim() }) };
+    }
+    const found = all?.get(live.id);
+    if (!found) return null;
+    const known = (state) => state && !["unavailable", "unknown"].includes(state.state);
+    const kind = this._kind(id);
+    if (kind === "input" && found.alarms.length) {
+      const high = found.alarms.some((entity) => this._hass.states[entity]?.state === "on");
+      return { tone: high ? "on" : "", level: 1, text: high ? texts.on : texts.off, icon: null, on: high };
+    }
+    const classes = { smoke: ["smoke", "heat"], leak: ["moisture"], motion: ["motion", "occupancy"],
+      handle: ["window", "door", "opening"], contact: ["window", "door", "garage_door", "opening"] }[kind];
+    if (classes) {
+      const sensors = found.alarms.map((entity) => this._hass.states[entity]).filter((state) => known(state) && classes.includes(state.attributes.device_class));
+      const alarm = sensors.some(({ state }) => state === "on");
+      if (["handle", "contact"].includes(kind)) {
+        if (!sensors.length) return null;
+        // A window handle has a sensor of its own for each position.
+        const tilted = alarm && sensors.every(({ state, entity_id: name }) => state !== "on" || this._hass.entities[name]?.translation_key === "handle_tilt");
+        return { tone: alarm ? `ajar${tilted ? " tilted" : ""}` : "", level: 1, text: tilted ? texts.tilted : alarm ? texts.open : texts.closed, icon: null, on: alarm, wing: alarm };
+      }
+      if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: alarm ? texts.motion : texts.still, icon: null, waves: alarm } : null;
+      return alarm ? { tone: `alarm ${kind}`, level: 1, text: texts[kind], icon: null, alarm: true } : null;
+    }
+    const states = found.outputs.map((entity) => this._hass.states[entity]).filter(known);
+    const of = (domain) => states.filter((state) => state.entity_id.startsWith(`${domain}.`));
+    const covers = of("cover");
+    if (covers.length) {
+      const cover = covers.find(({ state }) => ["opening", "closing"].includes(state)) || covers[0];
+      if (["opening", "closing"].includes(cover.state)) return { tone: `moving ${cover.state === "opening" ? "upward" : "downward"}`, level: 1, text: texts[cover.state], icon: null, slats: true };
+      const shut = covers.every(({ state, attributes }) => state === "closed" || attributes.current_position === 0);
+      const at = covers.length === 1 ? cover.attributes.current_position : undefined;
+      return { tone: "", level: 1, icon: shut ? "mdi:window-shutter" : "mdi:window-shutter-open",
+        text: shut ? texts.closed : Number.isFinite(at) && at < 100 ? this._fill(texts.position, { percent: Math.round(at) }) : texts.open };
+    }
+    // A switch that is shown as a light counts once, as the light.
+    const lights = of("light");
+    const outputs = lights.length ? lights : of("switch");
+    if (!outputs.length) return null;
+    const on = outputs.filter(({ state }) => state === "on");
+    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: null };
+    const bright = Math.max(...on.map(({ attributes }) => attributes.brightness ?? 255)) / 255;
+    const set = this._hass.states[found.led];
+    const led = known(set) ? set.state : live.led;
+    const lamp = lights.length > 0;
+    return { tone: ["red", "green"].includes(led) ? `on ${led}` : lamp ? "lit" : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
+      text: lamp && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
+  }
+
+  /** Show what is on without drawing the plan again. */
+  _showLive(fresh = false) {
+    if (!this._frame || !this._gateways || !this._hass?.states) return;
+    for (const mark of this._frame.querySelectorAll(".mark")) {
+      const id = mark.dataset.focus.slice(5);
+      const now = this._liveOf(id);
+      const key = now ? `${now.tone} ${now.level} ${now.text}` : "";
+      if (mark._live === key) continue;
+      const before = mark._tone;
+      mark._live = key;
+      mark._tone = now?.tone || "";
+      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "upward", "downward", "draws", "busy", ...Object.keys(GATEWAY_ICONS));
+      mark.querySelectorAll(".wave, .fumes, .drawn").forEach((node) => node.remove());
+      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing() : null;
+      if (drawn) mark.querySelector(".dot").append(drawn);
+      if (now?.alarm || now?.waves) mark.prepend(...this._alarm(id));
+      if (now?.tone) mark.classList.add(...now.tone.split(" "));
+      mark.style.setProperty("--level", String(now?.level ?? 1));
+      mark._lamp?.classList.toggle("shines", Boolean(now?.lamp && now.on));
+      mark._lamp?.style.setProperty("--level", String(now?.level ?? 1));
+      const sign = mark.querySelector(".dot ha-icon");
+      if (sign && now?.icon) sign.setAttribute("icon", now.icon);
+      mark._label ??= mark.getAttribute("aria-label");
+      const label = [mark._label, now?.text].filter(Boolean).join(", ");
+      mark.title = label;
+      mark.setAttribute("aria-label", label);
+      // Only a change that happens while somebody looks is shown with a little jump.
+      if (!fresh && before !== mark._tone && !now?.slats) { void mark.offsetWidth; mark.classList.add("turned"); }
+    }
+    for (const crowd of this._frame.querySelectorAll(".crowd")) {
+      const lamps = (crowd._ids || []).filter((id) => { const now = this._liveOf(id); return now?.on && now.lamp; }).length;
+      crowd.classList.toggle("lit", lamps > 0);
+      crowd._label ??= crowd.getAttribute("aria-label");
+      const alarm = (crowd._ids || []).find((id) => this._liveOf(id)?.alarm);
+      if (Boolean(alarm) !== crowd.classList.contains("alarm")) {
+        crowd.classList.toggle("alarm", Boolean(alarm));
+        crowd.querySelectorAll(".wave, .fumes").forEach((node) => node.remove());
+        if (alarm) crowd.prepend(...this._alarm(alarm));
+      }
+      const label = alarm ? `${this._liveOf(alarm).text} ${crowd._label}` : lamps ? `${this._fill(this._texts.live.lamps, { number: lamps })}, ${crowd._label}` : crowd._label;
+      crowd.title = label;
+      crowd.setAttribute("aria-label", label);
+    }
+    const line = this._content.querySelector(".facts .live");
+    if (line) this._liveLine(line, this._selected);
+  }
+
+  /** A blind on its way: its slats travel through the window. */
+  _slats() {
+    const slats = svg("g", { class: "travel" }, ...[-6, 0, 6, 12, 18, 24].map((y) => svg("rect", { x: 5, y: y + 1, width: 14, height: 3.6, rx: 1 })));
+    slats.style.animationDelay = `-${performance.now() % 900}ms`;
+    return svg("svg", { class: "drawn", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("rect", { class: "pane", x: 4, y: 4, width: 16, height: 16, rx: 1.5 }),
+      svg("svg", { x: 0, y: 4.6, width: 24, height: 14.8, viewBox: "0 4.6 24 14.8" }, slats));
+  }
+
+  /** A window that stands open or is tilted: its wing swings a little. */
+  _wing() {
+    return el("span", { className: "drawn window" }, el("span", { className: "wing" }));
+  }
+
+  /** Rings around a device that raises the alarm, and smoke above a smoke detector. */
+  _alarm(id) {
+    const waves = [0, -700, -1400].map((late) => {
+      const wave = el("span", { className: "wave" });
+      wave.style.animationDelay = `${late - (performance.now() % 2100)}ms`;
+      return wave;
+    });
+    if (this._kind(id) !== "smoke") return waves;
+    const puffs = [[9, 7, 0], [18, 8, -900], [26, 6, -1800], [15, 6, -2700]].map(([x, size, late]) => {
+      const puff = svg("circle", { cx: x, cy: 34, r: size });
+      puff.style.animationDelay = `${late - (performance.now() % 3600)}ms`;
+      return puff;
+    });
+    return [...waves, svg("svg", { class: "fumes", viewBox: "0 0 36 44", "aria-hidden": "true" }, ...puffs)];
+  }
+
+  _liveLine(line, id) {
+    const now = this._liveOf(id);
+    line.hidden = !now;
+    line.textContent = now?.text || "";
+    line.classList.toggle("alarm", Boolean(now?.alarm));
+    line.classList.toggle("active", Boolean(now?.on || now?.waves || now?.slats));
+    return line;
   }
 
   _rising() {
@@ -4130,7 +4445,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const close = this._button("btn round", "mdi:close", "", () => { this._selected = null; this._render(); }, { "aria-label": texts.close, title: texts.close });
     const box = (...children) => el("div", { className: "card facts", role: "status" },
       el("div", { className: "row spread" }, el("h2", {}, this._nameOf(id)), close), ...children);
-    if (id === GATEWAY) return box(el("p", {}, texts.gateway_text));
+    if (id === GATEWAY) return box(this._liveLine(el("span", { className: "live" }), id), el("p", {}, texts.gateway_text));
     const device = this._device(id);
     if (device?.state === "radio") return box(el("p", {}, texts.radio), ...this._linkFacts());
     if (!device || device.state !== "known") return box(el("p", {}, texts.deleted));
@@ -4144,7 +4459,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       typeof repeater === "number" && this._fill(texts.now_repeater, { dbm: repeater }),
     ].filter(Boolean).join(" · ");
     const repeats = this._gateway.repeaters.some((other) => other.toUpperCase() === id);
-    return box(el("p", { className: "muted" }, [texts.kinds[this._kind(id)], this._roomOf(device)].filter(Boolean).join(" · ")), ...this._heatParts(id),
+    return box(el("p", { className: "muted" }, [texts.kinds[this._kind(id)], this._roomOf(device)].filter(Boolean).join(" · ")), this._liveLine(el("span", { className: "live" }), id), ...this._heatParts(id),
       el("div", { className: `state ${level}` }, icon(LEVEL_ICONS[level]), texts.levels[level]),
       texts.advice[level] && el("p", {}, texts.advice[level]),
       lines && el("p", {}, lines),

@@ -19,6 +19,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.util.hass_dict import HassKey
 
 from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
@@ -78,6 +79,8 @@ READER_FILES = tuple(
 )
 REPEATER_ACTIVE = ("level_1", "level_2")
 REPEATER_OFF = "off"
+# Colours of an LED that the page shows for a device that is on.
+LED_SHOWN = ("green", "red")
 
 _ENTRY: dict[str | vol.Marker, Any] = {vol.Required("entry_id"): str}
 _FLOOR: dict[str | vol.Marker, Any] = {**_ENTRY, vol.Required("floor_id"): str}
@@ -222,6 +225,13 @@ async def _handle_get(
             "symbols": _symbols(entry),
             # Temperatures and valves, for the devices of the heating.
             "heating": _heating(entry),
+            # Where the page finds in Home Assistant whether a device is on.
+            "live": _live(hass, entry),
+            "live_gateway": (
+                entry.runtime_data.gateway_device_id
+                if entry.state is ConfigEntryState.LOADED
+                else None
+            ),
             # Whether its firmware could link them; the page does not do it yet.
             "heating_zones": _heating_zones(entry),
         }
@@ -276,6 +286,32 @@ def _symbols(entry: ConfigEntry[Any]) -> dict[str, str]:
         device_id.upper(): symbol(device)
         for device_id, device in coordinator.devices.items()
     }
+
+
+def _live(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:
+    """Return the ID of each device in Home Assistant and the colour of its LED.
+
+    The page shows a device that is on in this colour. Any other setting, and a
+    device that never reported one, keeps the usual look.
+    """
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    registry = dr.async_get(hass)
+    found: dict[str, dict[str, Any]] = {}
+    for device_id, device in coordinator.devices.items():
+        registered = registry.async_get_device_by_identifier(
+            (DOMAIN, f"{coordinator.eag_id}_{device_id}"), entry.entry_id
+        )
+        if registered is None:
+            continue
+        channel = device.channels.get(0)
+        colour = channel.led_color if channel is not None else None
+        found[device_id.upper()] = {
+            "id": registered.id,
+            "led": colour if colour in LED_SHOWN else None,
+        }
+    return found
 
 
 def _heating(entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:

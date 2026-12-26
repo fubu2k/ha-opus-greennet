@@ -525,6 +525,48 @@ def test_only_what_is_known_to_heat_is_warm(
     assert state.get("warm") is warm
 
 
+async def test_the_page_finds_what_a_device_is_doing(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    devices = entry.runtime_data.coordinator.devices
+    devices[DEVICE].get_or_create_channel(0).led_color = "green"
+    devices[OTHER].get_or_create_channel(0).led_color = "blue"
+    live = (await ask("get"))["gateways"][0]["live"]
+    registry = dr.async_get(hass)
+    for device_id, led in ((DEVICE, "green"), (OTHER, None)):
+        registered = registry.async_get(live[device_id]["id"])
+        assert registered is not None
+        assert (DOMAIN, f"{EURID}_{device_id}") in registered.identifiers
+        # Only red and green are shown on the page.
+        assert live[device_id]["led"] == led
+    shown = (await ask("get"))["gateways"][0]["live_gateway"]
+    assert shown == entry.runtime_data.gateway_device_id
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert (await ask("get"))["gateways"][0]["live"] == {}
+
+
+def test_the_gateway_shows_only_jobs_there_are() -> None:
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    jobs = re.search(r"const GATEWAY_JOBS = \{(.*?)\};", text, re.DOTALL)
+    assert jobs is not None
+    manager = (PANEL_FILE.parents[2] / "config_backup/manager.py").read_text("utf-8")
+    for kind, doing in re.findall(r"(\w+): \"(\w+)\"", jobs[1]):
+        assert f'"{kind}"' in manager, kind
+        # A word in both languages.
+        words = re.findall(r"^    live: \{ (.*) \},$", text, re.MULTILINE)
+        assert [f'{doing}: "' in line for line in words] == [True, True], doing
+
+
+def test_the_plan_keeps_still_if_movements_are_off() -> None:
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    # The switch on the page “Start” reaches the styles and the script.
+    assert ":host([calm]) *, " in text
+    start = PANEL_FILE.parents[2] / "start_page/frontend/opus-start-panel.js"
+    (key,) = re.findall(r'MOTION_KEY = "(\w+)"', start.read_text(encoding="utf-8"))
+    assert f'getItem("{key}") === "off"' in text
+    assert text.count('prefers-reduced-motion: reduce)").matches') == 1
+
+
 async def test_the_devices_that_repeat_are_named(entry: Any, ask: Any) -> None:
     devices = entry.runtime_data.coordinator.devices
     assert (await ask("get"))["gateways"][0]["repeaters"] == []

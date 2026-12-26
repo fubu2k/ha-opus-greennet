@@ -167,6 +167,29 @@ to see which one it is. Such a place is part of the backup, but not of a downloa
 
 If your device is set to reduce motion, the lines stand still.
 
+### What a device is doing
+
+The ring around a device is always its reception. Inside the ring, and around it, the plan shows
+what the device is doing, as soon as Home Assistant knows it:
+
+| Device | On the plan |
+| --- | --- |
+| Lamp | Glows and lights its room, brighter or darker with the dimmer |
+| Switching actuator, socket | Filled while it is on; red or green if its LED is set to that colour |
+| Smoke or heat detector | Red, with rings and smoke; the room is red too if its devices are shown as one number |
+| Water detector | Red, with rings |
+| Motion detector | Calm waves while it reports movement |
+| Window handle, contact | An open window, tilted if the handle says so |
+| Blind | Slats that travel up or down while it moves |
+| Wall switch | One wave when it is pressed |
+| Power meter, current clamp | Its symbol pulses while power is drawn |
+| Gateway | One wave for news from a device. A ring turns while it is backed up (down arrow), written to (orange, up arrow), checked, or ready to learn devices. Grey if it cannot be reached |
+
+A wave at the gateway does not tell which way a message took. With several gateways a running backup
+is not shown, because it does not name its gateway. The travel of a blind is worked out from its travel time, like in Home Assistant. Only devices of
+the gateway are on the plan, so a smoke detector of another system does not show here. The plan
+replaces no alarm. The switch *Animations* on the page *Start* stops all movement; the colours stay.
+
 ### Heating
 
 Radiator thermostats, heating controls, room thermostats and temperature sensors have a place on the
