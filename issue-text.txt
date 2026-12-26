@@ -26,7 +26,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | A2 | Write back to the gateway | ✅ | A1, B1 | – |
 | A3 | Back up and restore Home Assistant data | 🟡 | A2 | – |
 | A4 | One password, signed backups | ✅ | A3 | – |
-| A5 | Safety copy and undo | 🟡 | A2 | with A3 |
+| A5 | Safety copy and undo | ✅ | A2 | with A3 |
 | A6 | What changed between two backups | ✅ | A4 | – |
 | A7 | Emergency sheet and device list | ✅ | A6 | – |
 | A8 | Automatic backups | ✅ | A7 | – |
@@ -63,7 +63,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
 | E5 | Support package | ⬜ | A7, B2, D3, D7 | – |
 
-**Tried for real:** ✅ yes (23) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (9)
+**Tried for real:** ✅ yes (24) · 🟡 partly, see below (7) · ⬜ simulated gateway only so far (9)
 
 **The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) are counting. The other four are installed, but still have to prove themselves, just like D7 and E4.
 
@@ -94,7 +94,7 @@ A device was deleted by accident? Learn it in again, tick it in the backup, done
 
 Delete the gateway entry in Home Assistant, and your "switch as light" helpers vanish with it. I learned that the hard way. This brings helpers, names, areas, automations and dashboards around your OPUS devices back, instead of an evening of clicking.
 
-*Tested:* full restore in a disposable Home Assistant connected to my real gateway, which was only read. Not yet in my own Home Assistant.
+*Tested:* full restore in a disposable Home Assistant connected to my real gateway, which was only read. In my own Home Assistant only the name of one device so far.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/03-helper-restored.png" alt="A deleted helper is back" width="640">
 
@@ -110,7 +110,7 @@ Set a password once and forget about it until you need a backup. New backups the
 
 Trying things out should not be scary. Before the page writes anything, it saves how things are right now; without that copy it does not write at all. If you do not like the result, press Undo.
 
-*Tested:* undo on the real gateway, everything was as before. Undoing a Home Assistant restore: simulated gateway.
+*Tested:* undo on the real gateway, everything was as before. In my own Home Assistant as well, on my phone: I wrote back the name of one device, the safety copy was made by itself, and undo brought the old name back. Undoing changed automations, helpers or dashboards: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/05-undo.png" alt="What an undo would set back" width="640">
 
