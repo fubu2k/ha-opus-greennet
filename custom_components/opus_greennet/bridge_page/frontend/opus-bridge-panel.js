@@ -21,6 +21,9 @@ const REPORTS_MS = 60000;
 // The address of each script when this page was loaded.
 const FIRST = new Map();
 
+// Kept in the browser: "off" if the user wants a page that stands still.
+const MOTION_KEY = "opus_greennet_motion";
+
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
     color: var(--primary-text-color); }
@@ -38,6 +41,7 @@ const STYLE = `
     transform: translateX(var(--line-left, 0)); background: currentColor; border-radius: 3px 3px 0 0; }
   nav.slide.moving::after { transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1); }
   @media (prefers-reduced-motion: reduce) { nav.slide.moving::after, a { transition: none; } }
+  nav.calm.slide.moving::after, nav.calm a { transition: none; }
   a:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
   .bar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px;
     background: var(--app-header-background-color, var(--primary-color));
@@ -96,12 +100,15 @@ class OpusBridgePanel extends HTMLElement {
   }
 
   connectedCallback() {
+    this._onMotion = () => this._calm();
+    window.addEventListener("opus-motion", this._onMotion);
     window.addEventListener("error", this._onError);
     window.addEventListener("unhandledrejection", this._onRejection);
     window.addEventListener("opus-page-error", this._onCaught);
   }
 
   disconnectedCallback() {
+    window.removeEventListener("opus-motion", this._onMotion);
     window.removeEventListener("error", this._onError);
     window.removeEventListener("unhandledrejection", this._onRejection);
     window.removeEventListener("opus-page-error", this._onCaught);
@@ -252,6 +259,18 @@ class OpusBridgePanel extends HTMLElement {
     requestAnimationFrame(() => this._slide());
   }
 
+  /** Whoever switched the animations off on the start page sees none, on any tab. */
+  _calm() {
+    let off = false;
+    try {
+      off = window.localStorage.getItem(MOTION_KEY) === "off";
+    } catch {
+      // Without a store the animations stay on.
+    }
+    this._nav.classList.toggle("calm", off);
+    this._content?.toggleAttribute("calm", off);
+  }
+
   /** Put the line under the open tab; from the second time on it moves there. */
   _slide(still = false) {
     const nav = this._nav;
@@ -290,6 +309,7 @@ class OpusBridgePanel extends HTMLElement {
     content.hass = this._hass;
     content.narrow = this._narrow;
     content.pages = this._pages;
+    this._calm();
     [, content.route] = this._find();
     this._shown = tab.path;
     this._mark();

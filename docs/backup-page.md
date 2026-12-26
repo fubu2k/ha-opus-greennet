@@ -18,6 +18,11 @@ not come or the check fails. **Start** also names what is wrong with the backups
 last one is damaged or incomplete, the automatic one did not work, or the copies do not
 reach the network storage. That is the same as the sensor **Backup state** tells.
 
+The page moves softly: the mark of the open tab and of a chosen view slides, folds
+open gently and tiles answer to the finger. **Animations** at the bottom of **Start**
+switches all of that off for this browser; it is on by default. Whoever asked the
+system for less motion sees none either way.
+
 Whoever begins finds **First steps** on **Start**: set a password, make the first
 backup, switch on the automatic one, assign the devices to rooms. What is done gets a
 tick. The list is gone for good once everything is done or you press **Hide**; Home

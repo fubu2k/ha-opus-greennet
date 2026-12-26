@@ -2,7 +2,10 @@
 
 The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
 (administrators only) lists every device by room, with what it is and the result
-of the system check. Filters show only one result or one kind of device. Opening
+of the system check. Filters show only one result; **Device type** folds out the
+filters by kind of device. A lamp that is on glows, the more the brighter it is, a
+socket that is on is filled, and a blind shows whether it is open and when it
+moves; the page reads this from Home Assistant and sends nothing. Opening
 a device shows what stands out, what you can do with it (find it, copy its
 settings, replace it, see who controls it, calibrate a blind), its note, its data,
 its [reception over the last days](#reception-over-the-last-days) and its radio log. **Reception** at the top shows how well the gateway hears

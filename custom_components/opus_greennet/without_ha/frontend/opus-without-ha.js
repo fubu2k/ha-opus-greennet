@@ -163,6 +163,7 @@ const STYLE = `
   .chip ha-icon, .state ha-icon { color: var(--tone); }
   .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 26px;
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
   /* The chosen answer is marked by a field that moves over to it. */
   .modes { position: relative; }
   .modes.slide button, .modes.slide button[aria-pressed=true] { position: relative; z-index: 1; background: none; transition: color .22s; }

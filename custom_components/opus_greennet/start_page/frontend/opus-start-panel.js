@@ -47,6 +47,7 @@ const TEXTS = {
     only_ha: "The gateway is missing", only_gateway: "Home Assistant is missing",
     waiting: "This waits for you",
     tasks: "What would you like to do?",
+    motion: "Animations", motion_hint: "Soft movement on this page, and lamps that glow when they are on.",
     go_on: "Go on", look: "Look", open: "Open",
     accept: "Fine for me", accept_label: "{name}: fine for me", not_saved: "This could not be saved. Please try again.",
     accepted_one: "1 device ticked off as fine", accepted: "{number} devices ticked off as fine", show: "Show",
@@ -128,6 +129,7 @@ const TEXTS = {
     only_ha: "Das Gateway fehlt noch", only_gateway: "Home Assistant fehlt noch",
     waiting: "Das wartet auf dich",
     tasks: "Was möchtest du tun?",
+    motion: "Animationen", motion_hint: "Sanfte Bewegung auf dieser Seite, und Lampen, die leuchten, wenn sie an sind.",
     go_on: "Weitermachen", look: "Ansehen", open: "Öffnen",
     accept: "Für mich ok", accept_label: "{name}: für mich ok", not_saved: "Das ließ sich nicht speichern. Bitte versuche es noch einmal.",
     accepted_one: "1 Gerät als ok abgehakt", accepted: "{number} Geräte als ok abgehakt", show: "Anzeigen",
@@ -255,6 +257,16 @@ const STYLE = `
   main.first > :nth-child(3) { animation-delay: .08s; }
   main.first > :nth-child(n+4) { animation-delay: .12s; }
   main.first .head .badge { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) .1s backwards; }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
+  .setting { display: flex; align-items: center; gap: 16px; margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); cursor: pointer; }
+  .setting .name { font-size: 15px; }
+  .setting input { flex: none; appearance: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; cursor: pointer;
+    background: color-mix(in srgb, var(--primary-text-color) 25%, transparent); position: relative; transition: background-color .2s; }
+  .setting input::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.4, 0, .2, 1); }
+  .setting input:checked { background: var(--primary-color); }
+  .setting input:checked::after { transform: translateX(20px); }
+  .setting input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   @keyframes come { from { opacity: 0; transform: translateY(10px); } }
   @keyframes pop { from { opacity: 0; transform: scale(.6); } }
   @media (prefers-reduced-motion: reduce) {
@@ -303,19 +315,23 @@ const openFindings = ({ findings }) => findings.filter((finding) => !finding.acc
 const MORE_KEY = "opus_greennet_more_tasks";
 
 /** Read from the storage of the browser tab; it can be switched off. */
-function remembered(key) {
+// Kept in the browser: "off" if the user wants a page that stands still. The frame reads it too.
+const MOTION_KEY = "opus_greennet_motion";
+
+/** What this browser remembers: for this visit, or with `lasting` for good. */
+function remembered(key, lasting = false) {
   try {
-    return window.sessionStorage.getItem(key);
+    return (lasting ? window.localStorage : window.sessionStorage).getItem(key);
   } catch (err) {
     return null;
   }
 }
 
-function remember(key, value) {
+function remember(key, value, lasting = false) {
   try {
-    window.sessionStorage.setItem(key, value);
+    (lasting ? window.localStorage : window.sessionStorage).setItem(key, value);
   } catch (err) {
-    // Then the fold starts closed.
+    // Then it starts as it always does.
   }
 }
 
@@ -805,6 +821,18 @@ class OpusStartPanel extends HTMLElement {
     return ["good", "mdi:check-circle-outline", texts.all_good, texts.nothing_waits];
   }
 
+  /** A switch for whoever wants a page that stands still; it is kept in this browser. */
+  _motion() {
+    const box = el("input", { type: "checkbox", role: "switch", "data-key": "motion", checked: remembered(MOTION_KEY, true) !== "off" });
+    box.addEventListener("change", () => {
+      remember(MOTION_KEY, box.checked ? "" : "off", true);
+      window.dispatchEvent(new CustomEvent("opus-motion"));
+    });
+    return el("label", { className: "setting" },
+      el("span", { className: "tight" }, el("span", { className: "name" }, this._texts.motion),
+        el("span", { className: "muted" }, this._texts.motion_hint)), box);
+  }
+
   _render() {
     if (!this._main) return;
     const texts = this._texts;
@@ -840,7 +868,7 @@ class OpusStartPanel extends HTMLElement {
         this._link(list, {}, texts.show)));
     }
     if (steps) parts.push(...this._stepsCard(steps));
-    parts.push(el("h2", {}, texts.tasks), this._tasks());
+    parts.push(el("h2", {}, texts.tasks), this._tasks(), this._motion());
     this._main.replaceChildren(...parts);
     if (!this._cameIn) {
       // The page comes in once, with its first drawing; what is drawn again later just stands there.

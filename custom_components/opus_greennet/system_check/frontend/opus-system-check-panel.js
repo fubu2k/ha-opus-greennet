@@ -31,6 +31,8 @@ const TEXTS = {
     reception_failed: "The reception could not be loaded. Reload the page to try again.",
     kinds: { light: "Lights", switch: "Switching actuators", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
+    live: { on: "On", off: "Off", some: "{on} of {all} on", level: "On · {percent} %", open: "Open", closed: "Closed",
+      position: "{percent} % open", opening: "Opening", closing: "Closing" },
     kind: { light: "Light", switch: "Switching actuator for a lamp or socket", cover: "Blind or shutter", climate: "Heating",
       button: "Wall switch", sensor: "Sensor", motion: "Motion detector", unknown: "Device" },
     actions: { label: "What you can do", copy: "Copy settings", replace: "Replace", links: "Who controls this device?",
@@ -167,6 +169,8 @@ const TEXTS = {
     reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
     kinds: { light: "Licht", switch: "Schaltaktoren", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
+    live: { on: "An", off: "Aus", some: "{on} von {all} an", level: "An · {percent} %", open: "Offen", closed: "Geschlossen",
+      position: "{percent} % offen", opening: "Fährt hoch", closing: "Fährt runter" },
     kind: { light: "Licht", switch: "Schaltaktor für Lampe oder Steckdose", cover: "Jalousie oder Rollladen", climate: "Heizung",
       button: "Taster", sensor: "Sensor", motion: "Bewegungsmelder", unknown: "Gerät" },
     actions: { label: "Was du tun kannst", copy: "Einstellungen übertragen", replace: "Austauschen", links: "Wer schaltet dieses Gerät?",
@@ -369,6 +373,25 @@ const STYLE = `
   .tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
     background: color-mix(in srgb, var(--primary-color) 12%, transparent); color: var(--primary-color);
     --mdc-icon-size: 22px; }
+  /* A lamp that is on glows, a socket that is on is green, a blind shows whether it is open. */
+  .tile { transition: background-color .4s, color .4s, box-shadow .4s; }
+  .tile.lit { background: color-mix(in srgb, #ffc107 calc(16% + 26% * var(--level, 1)), var(--card-background-color)); color: #f59f00;
+    box-shadow: 0 0 calc(4px + 14px * var(--level, 1)) color-mix(in srgb, #ffc107 calc(25% + 40% * var(--level, 1)), transparent); }
+  .tile.lit ha-icon { filter: drop-shadow(0 0 3px rgba(255, 193, 7, .75)); }
+  .tile.on { background: var(--primary-color); color: var(--text-primary-color, #fff);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 45%, transparent); }
+  .tile.off { background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
+  .tile.turned { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
+  .tile.moving ha-icon { animation: moving 1.1s ease-in-out infinite; }
+  @keyframes turned { 40% { transform: scale(1.16); } }
+  @keyframes moving { 50% { transform: translateY(-3px); } }
+  .live { margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 500; white-space: nowrap;
+    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
+  .live.active { background: color-mix(in srgb, #ffc107 28%, transparent); color: var(--primary-text-color); }
+  .tile.on + .tight .live.active { background: color-mix(in srgb, var(--primary-color) 18%, transparent); }
+  .live:empty { display: none; }
+  @media (prefers-reduced-motion: reduce) { .tile, .tile.turned, .tile.moving ha-icon { transition: none; animation: none; } }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
   .actions { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
   .actions a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
     background: var(--soft); color: inherit; text-decoration: none; font-weight: 500; font-size: 14px;
@@ -509,6 +532,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
     if (this._plan?.isConnected) this._plan.hass = hass;
+    if (hass.states !== this._states) {
+      this._states = hass.states;
+      this._showLive();
+    }
     const locale = `${hass.locale?.language}|${hass.locale?.time_format}|${hass.locale?.time_zone}`;
     if (this._language !== locale) {
       this._language = locale;
@@ -841,10 +868,82 @@ class OpusSystemCheckPanel extends HTMLElement {
     // Somebody may be writing a note while the page is drawn again.
     const { dataset, selectionStart, selectionEnd } = this.shadowRoot.activeElement || {};
     this._result.replaceChildren(...this._gateways.map((gateway) => this._gateway(gateway)));
+    this._showLive();
     if (!dataset?.note) return;
     const field = [...this._result.querySelectorAll("textarea")].find((node) => node.dataset.note === dataset.note);
     field?.focus();
     field?.setSelectionRange(selectionStart, selectionEnd);
+  }
+
+  /** The outputs of each device in Home Assistant, by the ID of the device there. */
+  _outputs() {
+    const entities = this._hass.entities || {};
+    if (this._outputsOf !== entities) {
+      this._outputsOf = entities;
+      this._byDevice = new Map();
+      for (const entity of Object.values(entities)) {
+        const domain = entity.entity_id.split(".")[0];
+        if (!entity.device_id || !["light", "switch", "cover"].includes(domain)) continue;
+        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, []);
+        this._byDevice.get(entity.device_id).push(entity.entity_id);
+      }
+    }
+    return this._byDevice;
+  }
+
+  /** What a device is doing right now: [class of its tile, level, icon, text, lively]. */
+  _liveOf(id, kind) {
+    const texts = this._texts.live;
+    const states = (this._outputs().get(id) || []).map((entity) => this._hass.states[entity])
+      .filter((state) => state && !["unavailable", "unknown"].includes(state.state));
+    if (kind === "cover") {
+      const [cover] = states.filter((state) => state.entity_id.startsWith("cover."));
+      if (!cover) return null;
+      const position = cover.attributes.current_position;
+      const moving = ["opening", "closing"].includes(cover.state);
+      const shut = cover.state === "closed" || position === 0;
+      const text = moving ? texts[cover.state] : shut ? texts.closed
+        : Number.isFinite(position) && position < 100 ? this._fill(texts.position, { percent: Math.round(position) }) : texts.open;
+      return [moving ? "moving" : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving];
+    }
+    if (!["light", "switch"].includes(kind) || !states.length) return null;
+    // A switch that is shown as a light counts once, as the light.
+    const lights = states.filter((state) => state.entity_id.startsWith("light."));
+    const outputs = lights.length ? lights : states.filter((state) => state.entity_id.startsWith("switch."));
+    if (!outputs.length) return null;
+    const on = outputs.filter((state) => state.state === "on");
+    if (!on.length) return ["off", 1, null, texts.off, false];
+    const brightness = Math.max(...on.map((state) => state.attributes.brightness ?? 255));
+    const percent = Math.max(1, Math.round(brightness / 2.55));
+    const text = on.length < outputs.length ? this._fill(texts.some, { on: on.length, all: outputs.length })
+      : lights.length && percent < 100 ? this._fill(texts.level, { percent }) : texts.on;
+    return [kind === "light" || lights.length ? "lit" : "on", Math.max(.25, brightness / 255), null, text, true];
+  }
+
+  /** Show on each device what it is doing, without drawing the list again. */
+  _showLive() {
+    if (!this._hass?.states || !this._result) return;
+    for (const tile of this._result.querySelectorAll(".tile[data-device]")) {
+      const { device, kind } = tile.dataset;
+      const now = device ? this._liveOf(device, kind) : null;
+      const key = JSON.stringify(now);
+      if (tile.dataset.live === key) continue;
+      const before = tile.dataset.live;
+      tile.dataset.live = key;
+      const [tone, level, name, text, lively] = now || ["", 1, null, "", false];
+      tile.classList.remove("lit", "on", "off", "moving", "turned");
+      if (tone) tile.classList.add(tone);
+      tile.style.setProperty("--level", String(level));
+      tile.firstElementChild.setAttribute("icon", name || KIND_ICONS[kind]);
+      const word = tile.parentElement.querySelector(".live");
+      word.textContent = text;
+      word.classList.toggle("active", lively);
+      // Only a change that happens while the user looks is shown with a little jump.
+      if (before !== undefined && now && tone !== "moving") {
+        void tile.offsetWidth;
+        tile.classList.add("turned");
+      }
+    }
   }
 
   _gateway(gateway) {
@@ -933,8 +1032,9 @@ class OpusSystemCheckPanel extends HTMLElement {
       el("span", {}, texts.status[device.status]));
     const card = el("details", { className: "card device", open: this._open.has(key) },
       el("summary", {},
-        el("span", { className: "tile" }, el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
-        el("span", { className: "tight" }, el("span", { className: "name" }, device.name),
+        el("span", { className: "tile", "data-device": device.registry_id || "", "data-kind": kind },
+          el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
+        el("span", { className: "tight" }, el("span", { className: "name" }, device.name, el("span", { className: "live" })),
           el("span", { className: "muted" }, [texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
