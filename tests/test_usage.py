@@ -251,6 +251,7 @@ def test_a_late_answer_adds_no_standstill(counter: UsageCounter, clock: Clock) -
     counter.reported(DEVICE, _functions(position="100"), AT)
     assert _result(counter) == (1, 40)
     # The run is over, so a move without a connection is a new one.
+    clock.now += 60
     counter.interrupted()
     counter.reported(DEVICE, _functions(position="0"), AT, listed=True)
     assert _result(counter) == (2, 40)
@@ -269,6 +270,48 @@ def test_a_run_that_was_answered_is_not_cut_off(
     clock.now += 60
     counter.reported(DEVICE, _functions(position="0"), AT, listed=True)
     assert _result(counter) == (2, 40)
+
+
+def test_a_run_cut_off_right_after_an_answer_counts_once(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 10
+    counter.queried(DEVICE, 0)
+    counter.reported(DEVICE, _functions(position="50"), AT)
+    clock.now += 2
+    counter.interrupted()
+    clock.now += 30
+    # Neither text nor the slats alone are the end of the run.
+    counter.reported(DEVICE, _functions(position="noChange"), AT)
+    counter.reported(DEVICE, _functions(angle="20"), AT)
+    clock.now += 10
+    counter.reported(DEVICE, _functions(position="100"), AT)
+    assert _result(counter) == (1, 10)
+
+
+def test_slats_after_a_late_end_are_no_new_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    counter.reported(DEVICE, _functions(position="0", angle="0"), AT)
+    counter.reported(DEVICE, _functions(position="unknown"), AT)
+    clock.now += 2000
+    counter.reported(DEVICE, _functions(position="100", angle="0"), AT)
+    clock.now += 2
+    counter.reported(DEVICE, _functions(position="100", angle="50"), AT)
+    assert _result(counter) == (1, 0)
+
+
+def test_a_travel_time_that_is_too_short_loses_no_run(
+    counter: UsageCounter, clock: Clock
+) -> None:
+    for position in ("0", "unknown", "100"):
+        counter.reported(
+            DEVICE, _functions(position=position), AT, travel_time=lambda _: 5.0
+        )
+        clock.now += 60
+    assert _result(counter) == (1, 60)
 
 
 def test_an_old_state_passed_on_is_no_new_run(
@@ -578,3 +621,20 @@ async def test_a_type_only_the_profile_tells_counts_from_the_start(
     coordinator = entry.runtime_data.coordinator
     assert coordinator.devices[DEVICE].entity_type == "switch"
     assert coordinator.usage.of(DEVICE)[0].running_since is not None
+
+
+async def test_what_waits_for_the_profiles_is_dropped_with_the_connection(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [device_object(DEVICE, "D2-01-14")]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+    coordinator._uncounted = []
+    # Without a profile nobody knows its type.
+    await gateway.push(
+        telegram(DEVICE, [{"key": "switch", "value": "on", "channel": "0"}])
+    )
+    await wait_until(lambda: coordinator._uncounted)
+    assert coordinator.usage.of(DEVICE) == {}
+    coordinator._stream_lost()
+    assert coordinator._uncounted == []

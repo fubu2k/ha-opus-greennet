@@ -1069,6 +1069,9 @@ class OpusGreenNetCoordinator:
         """Note that no telegrams arrive until the stream is open again."""
         self._stream_connected = False
         self.usage.interrupted()
+        if self._uncounted is not None:
+            # The next device list tells the state anew.
+            self._uncounted.clear()
 
     def stream_diagnostics(self) -> dict[str, object]:
         """Return cached stream facts for diagnostics.
@@ -2166,8 +2169,8 @@ class OpusGreenNetCoordinator:
                 self.last_changes.reported(
                     device_id, functions, received_at, dt_util.utcnow()
                 )
-                self._count_usage(device_id, functions)
         if not is_outbound:
+            self._count_usage(device_id, functions)
             self._record_confirmed_feedback(device_id, functions)
         applied = functions
         if is_outbound:

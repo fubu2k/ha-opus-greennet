@@ -30,6 +30,7 @@ from .last_change import (
     AFTERMATH_SECONDS,
     COVER_KEYS,
     QUERY_SECONDS,
+    RUN_SECONDS,
     OutputValue,
     by_channel,
     is_on,
@@ -95,13 +96,21 @@ class Usage:
             and now - self.running_since > self.longest_run
         )
 
-    def moving(self, now: float) -> bool:
+    def _moving(self, now: float) -> bool:
         """Return whether a blind is on its way, as far as anybody knows."""
         return (
             self.cover
             and self.running_since is not None
             and self.answered_at is None
             and not self._overdue(now)
+        )
+
+    def unfinished(self, now: float) -> bool:
+        """Return whether the end of a counted run can still be reported."""
+        return self._moving(now) or (
+            # It may not have arrived yet when it answered.
+            self.answered_at is not None
+            and now - self.answered_at <= RUN_MARGIN_SECONDS
         )
 
     def stop(self, now: float) -> None:
@@ -111,7 +120,7 @@ class Usage:
 
     def interrupt(self, now: float) -> None:
         """Stop the clock, because the connection is gone."""
-        if self.moving(now):
+        if self.unfinished(now):
             self.cut_off_at = now
         self.stop(now)
 
@@ -131,7 +140,7 @@ class Usage:
         if not telegram and over_at is not None and now - over_at <= AFTERMATH_SECONDS:
             # The gateway passed on an old state after the end of the run.
             return
-        if self.moving(now):
+        if self._moving(now):
             return
         # The report of the last run's end was missed.
         self.stop(now)
@@ -144,6 +153,8 @@ class Usage:
         self, position: float | None, angle: float | None, now: float, *, telegram: bool
     ) -> None:
         """Take the reported position of a blind that stands still."""
+        if position is None and angle is None:
+            return
         moved = any(
             before is not None and after is not None and before != after
             for before, after in ((self.position, position), (self.angle, angle))
@@ -164,12 +175,13 @@ class Usage:
                 if not self._overdue(now):
                     # This is the end, whatever was answered on the way.
                     self.answered_at = None
-                    self.ended_at = now
                 self.stop(now)
+                self.ended_at = now
         elif self.cut_off_at is not None:
-            # The end of a run that is counted already.
-            self.cut_off_at = None
-            self.ended_at = now
+            if position is not None:
+                # The end of a run that is counted already.
+                self.cut_off_at = None
+                self.ended_at = now
         elif moved and (
             self.ended_at is None or now - self.ended_at > AFTERMATH_SECONDS
         ):
@@ -282,7 +294,8 @@ class UsageCounter:
                 if not listed:
                     seconds = travel_time(channel) if travel_time else None
                     usage.longest_run = (
-                        2 * seconds + RUN_MARGIN_SECONDS
+                        # The time somebody entered can be too short.
+                        max(RUN_SECONDS, 2 * seconds + RUN_MARGIN_SECONDS)
                         if seconds
                         else LONGEST_RUN_SECONDS
                     )
@@ -363,7 +376,7 @@ class UsageCounter:
                     "on": usage.on,
                     "position": usage.position,
                     "angle": usage.angle,
-                    "cut_off": usage.cut_off_at is not None or usage.moving(now),
+                    "cut_off": usage.cut_off_at is not None or usage.unfinished(now),
                 }
                 for channel, usage in outputs.items()
             }
