@@ -27,6 +27,8 @@ const STICKY = 0.012;
 const WALL = 0.03;
 // Keep in step with store.py.
 const MOST_ROOMS = 60;
+// MAX_FLOORS in store.py.
+const MOST_FLOORS = 40;
 // The longer side of the picture in which walls are looked for.
 const SEEN = 700;
 // What is shorter than this share of the picture is taken for text or furniture.
@@ -63,7 +65,7 @@ const TEXTS = {
       same_one: "A plan with this name exists already.", same: "{number} plans with these names exist already.",
       replace: "Replace", add: "Add as well", loaded_one: "1 plan was loaded.", loaded: "{number} plans were loaded.",
       left_out_one: "1 device does not exist here and is missing on the plans.", left_out: "{number} devices do not exist here and are missing on the plans.",
-      first: "Load plans from a file" },
+      first: "Load plans from a file", working: "Working on the plans …" },
     floors: "Floors", add_floor: "Add a plan", units: "Apartments", main_unit: "House",
     add: { title: "Another floor, a garage or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
       new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a floor of its own." },
@@ -146,7 +148,7 @@ const TEXTS = {
       same_one: "Einen Plan mit diesem Namen gibt es schon.", same: "{number} Pläne mit diesen Namen gibt es schon.",
       replace: "Ersetzen", add: "Zusätzlich anlegen", loaded_one: "1 Plan wurde geladen.", loaded: "{number} Pläne wurden geladen.",
       left_out_one: "1 Gerät gibt es hier nicht, es fehlt auf den Plänen.", left_out: "{number} Geräte gibt es hier nicht, sie fehlen auf den Plänen.",
-      first: "Pläne aus einer Datei laden" },
+      first: "Pläne aus einer Datei laden", working: "Die Pläne werden verarbeitet …" },
     floors: "Stockwerke", add_floor: "Plan hinzufügen", units: "Wohnungen", main_unit: "Haus",
     add: { title: "Noch ein Stockwerk, eine Garage oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
       new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigenes Stockwerk." },
@@ -276,6 +278,7 @@ const STYLE = `
   .views a, .views button { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border: 0; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; background: transparent; }
   .views [aria-current], .views [aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .plans { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
   .units .chip { border-radius: 12px; }
   .empty input { width: min(100%, 320px); }
   .empty { display: grid; gap: 12px; padding: 28px 24px; justify-items: start; }
@@ -367,7 +370,6 @@ const STYLE = `
     .intro { display: none; }
     .tools { flex-wrap: nowrap; } .tools .views button { padding: 0 11px; } .tools > button { padding: 0 14px; }
     /* One line however many floors there are. */
-    .plans { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
     .floors-row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 3px 16px; } .floors-row .chip { flex: none; }
   }
 `;
@@ -801,6 +803,8 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Read places and strengths; from Home Assistant only, the gateway is not asked. */
   async _read() {
     clearTimeout(this._timer);
+    // A change can end after the page was left; coming back reads anew.
+    if (!this.isConnected) return;
     // Until everything is saved, the answer would undo it.
     this._later = Boolean(this._sending);
     if (this._later) {
@@ -964,6 +968,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (this._error) parts.push(el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"),
       el("p", {}, texts.errors[this._error] || texts.errors.other)));
     if (this._busy === "picture") parts.push(el("p", { role: "status" }, texts.saving_picture));
+    if (this._busy === "file") parts.push(el("p", { role: "status" }, texts.files.working));
     if (this._busy === "looking") parts.push(el("p", { role: "status" }, texts.rooms.looking));
     if (!gateway.floors.length) return [...parts, this._empty()];
     if (this._adding) return [...parts, this._floors(), this._empty()];
@@ -1174,7 +1179,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._editing = this._adding = false;
     this._forgetNew();
     this._selected = this._room = this._asking = null;
-    this._error = null;
+    // The question counted the plans of this gateway.
+    this._error = this._incoming = null;
     this._query = "";
     this._draft = null;
   }
@@ -1989,9 +1995,15 @@ class OpusFloorPlanPanel extends HTMLElement {
         throw bad;
       }
     }
-    const { name, unit, ratio, rooms, places } = floor;
+    const { name, unit, ratio, rooms = [], places = {} } = floor;
+    // The same rules as in store.py, but before the first plan is sent.
+    const named = (value) => typeof value === "string" && value.trim().replace(/\s+/g, " ").length <= NAME_LENGTH;
+    const boxed = (box) => Array.isArray(box) && box.length === 4 && box.every((line) => typeof line === "number" && line >= 0 && line <= 1)
+      && box[0] < box[2] && box[1] < box[3];
+    if (!named(name) || !name.trim() || !Array.isArray(rooms) || rooms.length > MOST_ROOMS || !rooms.every((room) => named(room?.name) && boxed(room.box))
+      || !places || typeof places !== "object" || Array.isArray(places)) throw bad;
     const checked = { name, unit, ratio, image_hidden: floor.image_hidden === true,
-      rooms: Array.isArray(rooms) ? rooms.map((room) => ({ name: room?.name, box: room?.box })) : rooms, places, picture };
+      rooms: rooms.map((room) => ({ name: room.name, box: room.box })), places, picture };
     if (JSON.stringify(checked).length > MESSAGE_BYTES) throw bad;
     return checked;
   }
@@ -2012,6 +2024,11 @@ class OpusFloorPlanPanel extends HTMLElement {
       // All of them first: a file with one broken plan loads nothing.
       const checked = [];
       for (const floor of floors) checked.push(await this._checked(floor));
+      await this._saved;
+      // Those that are replaced need no room; the second of two with the same name does.
+      const present = new Set(replace ? this._gateway.floors.map(key) : []);
+      const added = checked.filter((floor) => !present.delete(key(floor))).length;
+      if (this._gateway.floors.length + added > MOST_FLOORS) throw { code: "too_many" };
       for (const floor of checked) {
         // Two plans of the file with the same name both stay.
         const answer = await this._send({ type: `${COMMAND}/import_floor`, entry_id: entryId, floor, replace: replace && !taken.has(key(floor)) });
@@ -2030,6 +2047,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._floorId = first;
       this._editing = this._adding = false;
       this._selected = this._room = null;
+      this._drawn.clear();
     }
     await this._read();
   }
@@ -2041,6 +2059,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._error = this._note = null;
     this._busy = busy;
     this._render();
+    // What was moved just before belongs to it, for example in a file with all plans.
+    await this._saved;
     try {
       return await this._send(message);
     } catch (err) {
