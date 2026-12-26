@@ -33,6 +33,21 @@ STORE_VERSION: Final = 1
 # Enough for a house with several apartments.
 MAX_FLOORS: Final = 40
 MAX_ROOMS: Final = 60
+# Signs of an electrical plan that no device was put on yet.
+MAX_SIGNS: Final = 300
+SIGN_KINDS: Final = frozenset(
+    {
+        "light",
+        "button",
+        "switch",
+        "socket",
+        "cover",
+        "motion",
+        "smoke",
+        "handle",
+        "panel",
+    }
+)
 MIN_CORNERS: Final = 3
 MAX_CORNERS: Final = 24
 # Twice the smallest area of a room with corners, as a share of the sheet.
@@ -84,6 +99,13 @@ class Room(TypedDict):
     corners: NotRequired[list[list[float]]]
 
 
+class Sign(TypedDict):
+    """A sign of an electrical plan: what it stands for and where it is."""
+
+    kind: str
+    at: Place
+
+
 class Floor(TypedDict):
     """One floor. A place is a share of the width and of the height."""
 
@@ -98,6 +120,7 @@ class Floor(TypedDict):
     image_hidden: bool
     rooms: list[Room]
     places: dict[str, Place]
+    signs: NotRequired[list[Sign]]
 
 
 class Picture(TypedDict):
@@ -117,6 +140,7 @@ class SavedFloor(TypedDict):
     image_hidden: bool
     rooms: list[Room]
     places: dict[str, Place]
+    signs: NotRequired[list[Sign]]
     picture: Picture | None
 
 
@@ -203,6 +227,21 @@ def valid_rooms(value: object) -> list[Room] | None:
     return rooms
 
 
+def valid_signs(value: object) -> list[Sign] | None:
+    """Return the signs of an electrical plan, None if one of them is none."""
+    if not isinstance(value, list) or len(value) > MAX_SIGNS:
+        return None
+    signs: list[Sign] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            return None
+        kind, at = item.get("kind"), valid_place(item.get("at"))
+        if not isinstance(kind, str) or kind not in SIGN_KINDS or at is None:
+            return None
+        signs.append({"kind": kind, "at": at})
+    return signs
+
+
 def valid_device(value: object) -> str | None:
     """Return what can have a place, in upper case like the stored IDs."""
     if not isinstance(value, str):
@@ -271,18 +310,19 @@ def valid_floors(value: object) -> list[Floor]:
             for key, at in (places if isinstance(places, Mapping) else {}).items()
             if (device := valid_device(key)) and (place := valid_place(at))
         }
-        floors.append(
-            {
-                "id": floor_id,
-                "name": name,
-                "unit": clean_name(item.get("unit")) or "",
-                "image": _valid_image(item.get("image")),
-                "ratio": _valid_ratio(item.get("ratio")),
-                "image_hidden": item.get("image_hidden") is True,
-                "rooms": valid_rooms(item.get("rooms")) or [],
-                "places": found,
-            }
-        )
+        floor: Floor = {
+            "id": floor_id,
+            "name": name,
+            "unit": clean_name(item.get("unit")) or "",
+            "image": _valid_image(item.get("image")),
+            "ratio": _valid_ratio(item.get("ratio")),
+            "image_hidden": item.get("image_hidden") is True,
+            "rooms": valid_rooms(item.get("rooms")) or [],
+            "places": found,
+        }
+        if signs := valid_signs(item.get("signs")):
+            floor["signs"] = signs
+        floors.append(floor)
     return floors
 
 
@@ -383,6 +423,17 @@ async def async_set_rooms(
     async with _changing(hass, entry_id) as floors:
         floor = _floor(floors, floor_id)
         floor["rooms"], floor["image_hidden"] = rooms, hidden
+
+
+async def async_set_signs(
+    hass: HomeAssistant, entry_id: str, floor_id: str, signs: list[Sign]
+) -> None:
+    """Replace the signs of a floor that wait for their devices."""
+    async with _changing(hass, entry_id) as floors:
+        floor = _floor(floors, floor_id)
+        floor.pop("signs", None)
+        if signs:
+            floor["signs"] = signs
 
 
 async def async_place(
@@ -533,17 +584,18 @@ async def async_export(hass: HomeAssistant, entry_id: str) -> list[SavedFloor]:
             data := await async_image(hass, entry_id, image["id"])
         ) is not None:
             picture = {"data": data, "width": image["width"], "height": image["height"]}
-        saved.append(
-            {
-                "name": floor["name"],
-                "unit": floor["unit"],
-                "ratio": floor["ratio"],
-                "image_hidden": floor["image_hidden"],
-                "rooms": floor["rooms"],
-                "places": floor["places"],
-                "picture": picture,
-            }
-        )
+        kept: SavedFloor = {
+            "name": floor["name"],
+            "unit": floor["unit"],
+            "ratio": floor["ratio"],
+            "image_hidden": floor["image_hidden"],
+            "rooms": floor["rooms"],
+            "places": floor["places"],
+            "picture": picture,
+        }
+        if signs := floor.get("signs"):
+            kept["signs"] = signs
+        saved.append(kept)
     return saved
 
 
@@ -572,7 +624,7 @@ def valid_saved(value: object) -> SavedFloor | None:
             "width": size["width"],
             "height": size["height"],
         }
-    return {
+    floor: SavedFloor = {
         "name": name,
         "unit": clean_name(value.get("unit")) or "",
         "ratio": _valid_ratio(value.get("ratio")),
@@ -585,6 +637,9 @@ def valid_saved(value: object) -> SavedFloor | None:
         },
         "picture": kept,
     }
+    if signs := valid_signs(value.get("signs")):
+        floor["signs"] = signs
+    return floor
 
 
 def same_floor(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
@@ -663,6 +718,8 @@ async def async_import(
                 "rooms": saved["rooms"],
                 "places": places,
             }
+            if signs := saved.get("signs"):
+                floor["signs"] = signs
             if present is None:
                 floors.append(floor)
             else:

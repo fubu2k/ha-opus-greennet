@@ -7,7 +7,8 @@ sidebar, or at the top of the tab **Devices**. It is for administrators.
 ## From a picture to the plan
 
 1. **Choose a picture:** a scan, a screenshot or a photo of your floor plan. You can choose
-   several at once; each becomes a floor. A PDF cannot be read, take a screenshot of it.
+   several at once; each becomes a floor. A PDF works too: with several pages you choose the ones
+   that show a plan. It is read in the browser, and only the picture of the page is kept.
 2. **Check the rooms:** the page looks for the walls and suggests all rooms. Tap a
    room to choose its name from your areas and the rooms of the gateway. Drag a wall that is in the
    wrong place by its round handle; the room on its other side goes along.
@@ -20,6 +21,23 @@ You can also begin without a picture, or draw by hand when the page makes nothin
 yourself** you tap what there is, such as the kitchen or, in the garden, the patio, the lawn and a
 tree. It is put where there is still space, and you drag it to its place and size. An annexe that is on the same
 picture can simply be drawn as a room next to the house.
+
+## Electrical plans
+
+An electrical plan already tells where lamps, wall switches, sockets and detectors are. Choose it
+like any other picture, best as the PDF from the electrician. Besides the rooms the page looks for
+the usual signs: lamp, wall switch, wireless switch, switch for blinds, socket, motion detector,
+smoke detector, window handle and room thermostat.
+
+- They wait under **Edit > Devices** as pale, dashed signs. Tap one and choose the device that is
+  there; devices that fit are at the top, those of the same room first.
+- **Put devices into their rooms** uses fitting signs first. Which of two lamps in a room is which,
+  the plan does not tell, so check them.
+- **Is it something else?** corrects a sign. Signs without a device can be removed, one or all.
+- Signs only show while you edit.
+
+The page may miss signs or see some where there are none. Coloured plans at full size work best. On
+a photo or a small screenshot it finds the rooms at most.
 
 ## Floors and apartments
 
@@ -148,6 +166,18 @@ last four characters of its address; press **Find it by pressing** in the tab **
 to see which one it is. Such a place is part of the backup, but not of a downloaded file.
 
 If your device is set to reduce motion, the lines stand still.
+
+### Heating
+
+Radiator thermostats, heating controls, room thermostats and temperature sensors have a place on the
+plan too. A thermostat or sensor shows its temperature instead of a symbol.
+
+- **While a radiator heats**, warm air rises above it, and the thermostats and sensors of its room glow.
+  Only a device that reports it moves: a radiator valve that is open, or an electric heating with
+  power on. A heating mode alone moves nothing, because it only says that heating is allowed.
+- Tap a device for the valve, the temperature and the temperature it is set to.
+- **Link heating** is locked. The gateway joins sensors and valves in a heating zone, and creating
+  one needs gateway firmware 2.1. Nothing is written for the heating from this page yet.
 
 ## Switch a repeater on the plan
 

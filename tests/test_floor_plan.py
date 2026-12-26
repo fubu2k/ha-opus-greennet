@@ -26,11 +26,17 @@ from custom_components.opus_greennet.const import (
     DOMAIN,
     EEP_MAPPINGS,
 )
-from custom_components.opus_greennet.enocean_device import LinkedDevice, LinkTables
+from custom_components.opus_greennet.enocean_device import (
+    EnOceanDevice,
+    LinkedDevice,
+    LinkTables,
+)
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
     PANEL_FILE,
+    READER_FILES,
     async_setup_floor_plan,
+    heating,
     store,
     symbols,
 )
@@ -206,6 +212,39 @@ async def test_rooms_have_any_shape(ask: Any) -> None:
     assert await _floors(ask) == [saved]
 
 
+async def test_the_signs_of_an_electrical_plan_wait_for_their_devices(
+    ask: Any,
+) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    assert "signs" not in (await _floors(ask))[0]
+    signs = [
+        {"kind": "light", "at": [0.5, 0.25]},
+        {"kind": "smoke", "at": [0.1, 0.9]},
+    ]
+    await ask("set_signs", floor_id=floor, signs=signs)
+    assert (await _floors(ask))[0]["signs"] == signs
+    for bad in (
+        "x",
+        ["x"],
+        [{"kind": "siren", "at": [0.5, 0.5]}],
+        [{"kind": ["light"], "at": [0.5, 0.5]}],
+        [{"kind": "light", "at": [0.5, 1.1]}],
+        [{"kind": "light"}],
+        signs * store.MAX_SIGNS,
+    ):
+        assert await ask("set_signs", floor_id=floor, signs=bad) == "bad_sign"
+    assert await ask("set_signs", floor_id="0" * 32, signs=signs) == "not_found"
+    # They go along with a file and come back.
+    saved = (await ask("export"))["floors"]
+    assert saved[0]["signs"] == signs
+    await ask("remove_floor", floor_id=floor)
+    await ask("import_floor", floor=saved[0], replace=False)
+    assert (await _floors(ask))[0]["signs"] == signs
+    [again] = await _floors(ask)
+    await ask("set_signs", floor_id=again["id"], signs=[])
+    assert "signs" not in (await _floors(ask))[0]
+
+
 async def test_rooms_are_drawn(ask: Any) -> None:
     floor = (await ask("save_floor", name="A"))["floor_id"]
     rooms = [
@@ -350,6 +389,7 @@ async def test_only_administrators(
             ("move_floor", {**fields, "to": 0}),
             ("set_image", {**fields, "image": None}),
             ("set_rooms", {**fields, "rooms": [], "image_hidden": False}),
+            ("set_signs", {**fields, "signs": []}),
             ("place", {**fields, "device_id": "gateway", "at": None}),
             ("export", {"entry_id": entry.entry_id}),
             (
@@ -415,6 +455,74 @@ async def test_places_wait_for_the_gateway(
     assert (
         await ask("place", floor_id=floor, device_id=DEVICE, at=[0, 0]) == "not_found"
     )
+
+
+async def test_the_heating_tells_what_it_does(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    page: Any,  # noqa: F811
+) -> None:
+    states = {
+        "temperature": 20.46,
+        "temperatureSetpoint": 21,
+        "valve": 40,
+    }
+    reported = [{"key": key, "value": value} for key, value in states.items()]
+    gateway.devices = [
+        device_object(DEVICE, "A5-20-06", friendly_id="Heizkörper", states=reported),
+        device_object(OTHER, "D2-01-01", friendly_id="Licht"),
+        device_object("0581AB03", "A5-04-01", friendly_id="Fühler"),
+    ]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+
+    async def shown() -> dict[str, Any]:
+        async with page() as call:
+            answer = await call(type=f"{COMMAND}/get")
+        return dict(answer["result"]["gateways"][0])
+
+    found = await shown()
+    assert found["heating"][DEVICE] == {
+        "temperature": 20.5,
+        "target": 21,
+        "valve": 40,
+        "warm": True,
+    }
+    # A lamp has nothing to do with it, and a silent sensor has nothing to tell.
+    assert OTHER not in found["heating"]
+    assert found["heating"]["0581AB03"] == {}
+    assert found["heating_zones"] is False
+    coordinator.gateway_info["version"] = "GATEWAY v2.1.002"
+    coordinator.devices[DEVICE].channels[0].readings["valve"] = 0.0
+    found = await shown()
+    assert found["heating"][DEVICE]["warm"] is False
+    assert found["heating_zones"] is True
+
+
+@pytest.mark.parametrize(
+    ("eep", "values", "warm"),
+    [
+        ("D1-4B-07", {"power_state": "active"}, True),
+        ("D1-4B-07", {"power_state": "inactive"}, False),
+        ("D1-4B-07", {"heater_mode": "heating"}, None),
+        ("D2-35-00", {"readings": {"nominalValue": 60.0}}, True),
+        ("D2-35-00", {}, None),
+        # A plan for the next hour and a mode are no heat.
+        ("D1-4B-03", {"valve_position": 80.0, "heater_mode": "heating"}, None),
+        ("D1-4B-05", {"heater_mode": "heating"}, None),
+    ],
+)
+def test_only_what_is_known_to_heat_is_warm(
+    eep: str, values: dict[str, Any], warm: bool | None
+) -> None:
+    device = EnOceanDevice(DEVICE, "Heizung", [{"eep": eep}])
+    channel = device.get_or_create_channel(0)
+    for name, value in values.items():
+        setattr(channel, name, value)
+    state = heating.heating_state(device)
+    assert state is not None
+    assert state.get("warm") is warm
 
 
 async def test_the_devices_that_repeat_are_named(entry: Any, ask: Any) -> None:
@@ -826,3 +934,21 @@ def test_the_trees_of_a_garden_are_drawn_without_a_name() -> None:
         [{"name": "Garten", "ratio": 1.5, "rooms": rooms, "places": {}}], {}
     )
     assert [room["name"] for room in plan["rooms"]] == ["", "", "Baumhaus"]
+
+
+def test_the_page_and_the_reader_know_the_same_signs() -> None:
+    reader = PANEL_FILE.with_name("opus-electric-plan.js").read_text("utf-8")
+    script = PANEL_FILE.read_text("utf-8")
+    icons = script.split("const SIGN_ICONS = {", 1)[1].split("};", 1)[0]
+    assert set(re.findall(r"(\w+): \"mdi:", icons)) == store.SIGN_KINDS
+    assert f"const MOST_SIGNS = {store.MAX_SIGNS};" in script
+    for kind in store.SIGN_KINDS:
+        assert f'"{kind}"' in reader
+
+
+def test_what_the_page_loads_itself_is_served() -> None:
+    scripts = [file for file in READER_FILES if file.suffix == ".js"]
+    texts = "".join(file.read_text("utf-8") for file in (PANEL_FILE, *scripts))
+    for file in READER_FILES:
+        assert file.is_file()
+        assert file.name in texts, file.name
