@@ -122,7 +122,6 @@ export const GERMAN = {
   "Now: {devices}": "Jetzt: {devices}",
   "{names} and {number} more": "{names} und {number} weitere",
   "Function": "Funktion",
-  "Devices": "Geräte",
   "Next": "Weiter",
   "Change function": "Funktion ändern",
   "Linked now": "Jetzt verknüpft",

@@ -12,7 +12,6 @@ export const GERMAN = {
   "Learn in": "Anlernen",
   "Name and room": "Name und Raum",
   "Reception": "Empfang",
-  "Backup": "Sicherung",
   "Overview": "Übersicht",
   "Switching actuator for a lamp or socket": "Schaltaktor für Lampe oder Steckdose",
   "Dimmer": "Dimmer",
