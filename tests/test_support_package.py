@@ -688,7 +688,8 @@ def test_the_page() -> None:
         assert unsafe not in script
     assert f"MOST_AFFECTED = {MOST_AFFECTED};" in script
     assert f"LONGEST_PROBLEM = {LONGEST_PROBLEM};" in script
-    assert 'el("slot", { name: "tabs" })' in script
+    assert "backButton(" in script
+    assert 'name: "tabs"' not in script
     english, german = (
         re.findall(
             r"^    (\w+): ",

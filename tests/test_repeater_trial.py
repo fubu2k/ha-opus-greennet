@@ -1053,8 +1053,10 @@ def test_the_page_never_writes_html(file: Path) -> None:
         assert forbidden not in source
 
 
-def test_the_page_has_a_place_for_the_tabs() -> None:
-    assert 'el("slot", { name: "tabs" })' in PANEL_FILE.read_text(encoding="utf-8")
+def test_the_page_is_left_by_the_arrow_in_its_header() -> None:
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert "backButton(" in script
+    assert 'name: "tabs"' not in script
 
 
 def test_the_devices_are_asked_about_once_an_hour() -> None:

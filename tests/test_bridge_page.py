@@ -146,10 +146,19 @@ async def test_the_gateway_works_when_a_part_of_the_page_fails(
 
 
 @pytest.mark.parametrize(
-    "file", [START_FILE, BACKUP_FILE, CHECK_FILE, LINKS_FILE, WITHOUT_FILE, PLAN_FILE]
+    "file", [START_FILE, BACKUP_FILE, CHECK_FILE, LINKS_FILE, PLAN_FILE]
 )
 def test_every_tab_has_a_place_for_the_tabs(file: Any) -> None:
     assert 'el("slot", { name: "tabs" })' in file.read_text(encoding="utf-8")
+
+
+def test_a_task_has_the_arrow_back_in_place_of_the_tabs() -> None:
+    """A task is left the same way everywhere: by the arrow in its header."""
+    page = WITHOUT_FILE.read_text(encoding="utf-8")
+    assert 'className: "back"' in page
+    assert "this._leave()" in page
+    assert 'name: "tabs"' not in page
+    assert "ha-menu-button" not in page
 
 
 @pytest.mark.parametrize("file", [PANEL_FILE, START_FILE, WITHOUT_FILE, PLAN_FILE])

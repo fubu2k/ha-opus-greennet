@@ -7,7 +7,6 @@
  */
 
 const COMMAND = "opus_greennet/repeater_trial";
-const TITLE = "Opus GreenNet Bridge";
 const RETRY_MS = 3000;
 
 const TEXTS = {
@@ -234,13 +233,13 @@ const STYLE = `
   .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
     height: var(--header-height, 56px); padding: 0 12px; font-size: 20px;
     background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
+  .bar .back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer; }
   .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, h3, p, ul, ol, fieldset { margin: 0; padding: 0; list-style: none; border: 0; min-width: 0; }
   h1 { font-size: 24px; font-weight: 500; line-height: 1.3; }
-  .back { justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 40px;
-    margin: -8px 0 -4px -6px; padding: 0 10px 0 4px; border-radius: 20px; color: var(--primary-color); text-decoration: none; font-weight: 500; }
   h2, legend { font-size: 18px; font-weight: 500; line-height: 1.3; padding: 0; }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   ha-icon { flex: none; }
@@ -306,8 +305,6 @@ const STYLE = `
   thead th { border-top: 0; color: var(--secondary-text-color); font-size: 14px; }
   tbody th { color: var(--secondary-text-color); font-size: 14px; }
   @media (max-width: 480px) { main { padding: 16px 12px 40px; } .card { padding: 16px; } .row button.primary { width: 100%; } }
-  /* A finger needs 44 px; a mouse keeps the denser controls. */
-  @media (pointer: coarse) { .back { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */
@@ -323,16 +320,10 @@ function el(tag, props = {}, ...children) {
 
 const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
 
-/** The way back to where the task was opened; the frame hands over `pages`. */
-function backLink(pages, text) {
-  const href = pages?.from || pages?.url;
-  if (!href) return null;
-  return el("a", { className: "back", href, onclick: (event) => {
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    window.history.pushState(null, "", href);
-    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-  } }, el("ha-icon", { icon: "mdi:chevron-left", "aria-hidden": "true" }), text);
+/** The arrow in the header that leads back to where the page was opened. */
+function backButton(text, leave) {
+  return el("button", { className: "back", type: "button", title: text, "aria-label": text, onclick: leave },
+    el("ha-icon", { icon: "mdi:arrow-left", "aria-hidden": "true" }));
 }
 const TONES = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information" };
 const note = (tone, ...children) => el("div", { className: `note ${tone}` }, icon(TONES[tone]), el("div", {}, ...children));
@@ -365,7 +356,6 @@ class OpusRepeaterTrialPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (this._menu) this._menu.hass = hass;
     const language = hass.locale?.language || hass.language || "";
     if (this._language !== language) {
       this._language = language;
@@ -377,7 +367,6 @@ class OpusRepeaterTrialPanel extends HTMLElement {
 
   set narrow(narrow) {
     this._narrow = narrow;
-    if (this._menu) this._menu.narrow = narrow;
   }
 
   connectedCallback() {
@@ -470,16 +459,18 @@ class OpusRepeaterTrialPanel extends HTMLElement {
     return new Date(value).toLocaleString(this._texts === TEXTS.de ? this._language : "en", all);
   }
 
+  /** Back to where the page was opened. */
+  _leave() {
+    window.history.pushState(null, "", this.pages?.from || this.pages?.url || "/");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
   _build() {
-    this._menu = el("ha-menu-button");
-    this._menu.hass = this._hass;
-    this._menu.narrow = this._narrow;
     this._main = el("main");
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
-      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
-      // The frame of the page puts its tabs here.
-      el("slot", { name: "tabs" }),
+      el("div", { className: "bar" }, backButton(this._texts.back, () => this._leave()),
+        el("div", { className: "title", role: "heading", "aria-level": "1" }, this._texts.heading)),
       this._main,
     );
     this._render();
@@ -496,8 +487,7 @@ class OpusRepeaterTrialPanel extends HTMLElement {
     const texts = this._texts;
     // A question takes the place of its button, and the other way round.
     const focused = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
-    const parts = [backLink(this.pages, texts.back),
-      el("div", { className: "tight" }, el("h1", {}, texts.heading), el("p", { className: "muted" }, texts.intro))].filter(Boolean);
+    const parts = [el("p", { className: "muted" }, texts.intro)];
     if (this._lost) parts.push(note("bad", el("p", { role: "alert" }, texts.failed)));
     if (this._error) parts.push(note("bad", el("p", { role: "alert" }, this._error)));
     if (this._state) {

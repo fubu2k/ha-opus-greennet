@@ -8,7 +8,6 @@
  */
 
 const COMMAND = "opus_greennet/without_ha/get";
-const TITLE = "Opus GreenNet Bridge";
 // After a restart Home Assistant answers before this integration is ready.
 const RETRY_MS = 3000;
 const RETRIES = 40;
@@ -22,7 +21,7 @@ const TEXTS = {
     runs: { wall: "Wall switches linked directly to a device", own: "Buttons on the device itself",
       app: "OPUS app and HomeKit, if they are connected to the gateway",
       home: "Automations, dashboards and voice control of Home Assistant" },
-    loading: "Loading …", refresh: "Refresh", again: "Try again", back: "Who controls what", leave: "Back",
+    loading: "Loading …", refresh: "Refresh", again: "Try again", leave: "Back",
     failed: "This could not be loaded.",
     no_gateway: "No gateway is set up.",
     offline: "{name} is not connected yet, so its devices are missing here.",
@@ -69,7 +68,7 @@ const TEXTS = {
     runs: { wall: "Wandtaster, die direkt verknüpft sind", own: "Tasten direkt am Gerät",
       app: "OPUS-App und HomeKit, wenn sie mit dem Gateway verbunden sind",
       home: "Automationen, Dashboards und Sprachsteuerung von Home Assistant" },
-    loading: "Wird geladen …", refresh: "Aktualisieren", again: "Noch einmal versuchen", back: "Wer schaltet was", leave: "Zurück",
+    loading: "Wird geladen …", refresh: "Aktualisieren", again: "Noch einmal versuchen", leave: "Zurück",
     failed: "Das ließ sich nicht laden.",
     no_gateway: "Es ist kein Gateway eingerichtet.",
     offline: "{name} ist noch nicht verbunden, darum fehlen seine Geräte hier.",
@@ -133,6 +132,8 @@ const STYLE = `
   .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
     height: var(--header-height, 56px); padding: 0 12px; font-size: 20px;
     background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
+  .bar .back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer; }
   .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button, select { font: inherit; color: inherit; cursor: pointer; }
   .icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%;
@@ -145,8 +146,6 @@ const STYLE = `
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   .muted { color: var(--secondary-text-color); font-size: 14px; }
   .intro { display: grid; gap: 6px; }
-  .back { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 36px;
-    color: var(--primary-color); text-decoration: none; }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 20px;
     padding: 16px 18px; min-width: 0; }
   .sum { display: grid; gap: 12px; }
@@ -199,7 +198,7 @@ const STYLE = `
   a:focus-visible, button:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   @media (max-width: 600px) { main { padding: 14px 10px 40px; } .card { padding: 14px; border-radius: 18px; } }
   /* A finger needs 44 px; a mouse keeps the denser controls. */
-  @media (pointer: coarse) { .back, .chip { min-height: 44px; border-radius: 22px; } }
+  @media (pointer: coarse) { .chip { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */
@@ -232,7 +231,6 @@ class OpusWithoutHa extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (this._menu) this._menu.hass = hass;
     const language = hass.locale?.language || hass.language || "en";
     if (language !== this._language) {
       this._language = language;
@@ -243,7 +241,6 @@ class OpusWithoutHa extends HTMLElement {
 
   set narrow(narrow) {
     this._narrow = narrow;
-    if (this._menu) this._menu.narrow = narrow;
   }
 
   /** The address of the page and its tabs, from the frame. */
@@ -269,17 +266,15 @@ class OpusWithoutHa extends HTMLElement {
 
   _build() {
     const refresh = this._texts.refresh;
-    this._menu = el("ha-menu-button");
-    this._menu.hass = this._hass;
-    this._menu.narrow = this._narrow;
     this._main = el("main");
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
-      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE),
+      el("div", { className: "bar" },
+        el("button", { className: "back", type: "button", title: this._texts.leave, "aria-label": this._texts.leave, onclick: () => this._leave() },
+          icon("mdi:arrow-left")),
+        el("div", { className: "title", role: "heading", "aria-level": "1" }, this._texts.title),
         el("button", { className: "icon", type: "button", title: refresh, "aria-label": refresh, onclick: () => this._load() },
           icon("mdi:refresh"))),
-      // The frame of the page puts its tabs here.
-      el("slot", { name: "tabs" }),
       this._main,
     );
     this._render();
@@ -313,7 +308,7 @@ class OpusWithoutHa extends HTMLElement {
   _render() {
     const texts = this._texts;
     const focused = this.shadowRoot.activeElement?.dataset.key;
-    const parts = [this._intro()];
+    const parts = [];
     if (this._failed) {
       parts.push(el("p", { role: "alert" }, texts.failed),
         el("button", { className: "btn", type: "button", onclick: () => this._load() }, texts.again));
@@ -359,18 +354,11 @@ class OpusWithoutHa extends HTMLElement {
     place(at);
   }
 
-  _intro() {
+  /** Back to where the page was opened, which is not always the plan. */
+  _leave() {
     const plan = this._pages?.tabs.some((tab) => tab.path === "links") && `${this._pages.url}/links`;
-    // Back to where the page was opened, which is not always the plan.
-    const links = this._pages?.from || plan;
-    return el("div", { className: "intro" },
-      links && el("a", { className: "back", href: links, onclick: (event) => {
-        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-        event.preventDefault();
-        window.history.pushState(null, "", links);
-        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-      } }, icon("mdi:chevron-left"), links === plan ? this._texts.back : this._texts.leave),
-      el("h1", {}, this._texts.title));
+    window.history.pushState(null, "", this._pages?.from || plan || this._pages?.url || "/");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
   /** What has failed, and what that means in general. */
