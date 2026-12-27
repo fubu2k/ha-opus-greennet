@@ -373,6 +373,15 @@ const STYLE = `
   .selecting .link { opacity: .14; }
   .selecting .link.on { opacity: 1; }
   .link.on .line { stroke-width: 4; }
+  /* On the chosen lines light points run from the button to what it switches. */
+  .link .run { visibility: hidden; stroke: var(--card-background-color); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 17; }
+  .link.on:not(.odd) .run { visibility: visible; animation: run 1s linear infinite; }
+  @keyframes run { to { stroke-dashoffset: -18; } }
+  :host([calm]) .link .run { display: none; }
+  @media (prefers-reduced-motion: reduce) { .link .run { display: none; } }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
 
   .pill { justify-self: center; position: relative; padding: 4px 12px; border-radius: 14px; font-size: 13px;
     line-height: 1.3; text-align: center; overflow-wrap: anywhere; border: 1.5px solid var(--strong);
@@ -826,7 +835,7 @@ class OpusLinkPlan extends HTMLElement {
     }
     if (!this._gateways || !this._gateways.length) {
       this._closeHunt();
-      this._main.replaceChildren(el("p", { className: "empty" },
+      this._main.replaceChildren(el("p", { className: this._gateways ? "empty" : "empty waiting" },
         this._gateways ? t("No gateway is set up.") : t("Loading …")));
       return;
     }
@@ -1421,7 +1430,9 @@ class OpusLinkPlan extends HTMLElement {
     const dot = svg("circle", { class: "dot", r: 4 });
     // Only the last piece has the colour of the device; the trunk is shared.
     const base = kind.startsWith("signal") ? svg("path", { class: "base" }) : null;
-    const group = svg("g", { class: `link ${kind}` }, ...(base ? [base] : []), line, dot);
+    // Reception is no way anything is switched, so nothing runs there.
+    const run = base ? null : svg("path", { class: "run" });
+    const group = svg("g", { class: `link ${kind}` }, ...(base ? [base] : []), line, ...(run ? [run] : []), dot);
     let hit = null;
     if (target) {
       hit = svg("path", { class: "hit" });
@@ -1429,7 +1440,7 @@ class OpusLinkPlan extends HTMLElement {
       group.append(hit);
     }
     this._lines.append(group);
-    this._shown.push({ ...lit, group, base, line, dot, hit, from, spot, to });
+    this._shown.push({ ...lit, group, base, line, run, dot, hit, from, spot, to });
   }
 
   _state(device) {
@@ -1468,7 +1479,7 @@ class OpusLinkPlan extends HTMLElement {
         trunk: Math.max(column.right, a.right) - origin.left,
         x2: b.left - origin.left, y2: b.top + b.height / 2 - origin.top };
     });
-    this._shown.forEach(({ from, base, line, dot, hit }, index) => {
+    this._shown.forEach(({ from, base, line, run, dot, hit }, index) => {
       const { stacked, x1, y1, trunk, x2, y2 } = spots[index];
       const middle = trunk + Math.min(18, (x2 - trunk) / 2);
       const bend = Math.min(12, Math.abs(y2 - y1) / 2, Math.abs(x2 - middle));
@@ -1489,6 +1500,7 @@ class OpusLinkPlan extends HTMLElement {
       const path = `${start}${bent}H${x2}`;
       base?.setAttribute("d", start);
       line.setAttribute("d", base ? `M${turn}${bent}H${x2}` : path);
+      run?.setAttribute("d", path);
       hit?.setAttribute("d", path);
       // A knot only where a line divides.
       dot.setAttribute("r", !stacked && children.get(from) > 1 ? 4 : 0);

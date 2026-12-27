@@ -226,6 +226,17 @@ const STYLE = `
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 16px; padding: 20px; }
   .stack { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
   .tight { display: grid; gap: 2px; min-width: 0; }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  .headline { display: flex; align-items: center; gap: 16px; }
+  /* The repeater under test sends on while it is switched on today. */
+  .relay { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: 8px; border-radius: 50%;
+    background: var(--tint); color: var(--secondary-text-color); }
+  .relay.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .relay span { position: absolute; inset: 0; border: 2px solid var(--primary-color); border-radius: 50%; opacity: 0;
+    animation: relays 2.7s ease-out infinite; animation-delay: var(--late); }
+  @keyframes relays { from { transform: scale(1); opacity: .8; } to { transform: scale(1.7); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .waiting, .relay span { animation: none; } }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   button, select { font: inherit; color: inherit; }
   button { cursor: pointer; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500; background: var(--tint); }
@@ -471,7 +482,7 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       else if (trial.state === "done") parts.push(...this._result(trial));
       else parts.push(...this._running(trial));
     } else if (!this._lost) {
-      parts.push(el("p", { className: "muted", role: "status" }, texts.starting));
+      parts.push(el("p", { className: "muted waiting", role: "status" }, texts.starting));
     }
     this._main.replaceChildren(...parts);
     if (focused) {
@@ -605,9 +616,13 @@ class OpusRepeaterTrialPanel extends HTMLElement {
           [this._button(texts.restore, () => this._send("step", { step: "restore" }), "primary", "restore")]))];
     }
     const today = plan[Math.min(day, plan.length - 1)];
+    const sends = Boolean(today.on && trial.set && !trial.missing);
+    const wave = (ms) => { const node = el("span"); node.style.setProperty("--late", `${ms - (Date.now() % 2700)}ms`); return node; };
     return [el("section", { className: "card stack" },
-      el("div", { className: "tight" }, el("h2", {}, texts.running_title),
-        el("p", { className: "muted" }, this._fill(texts.running, { day: Math.min(day + 1, plan.length), days: plan.length }))),
+      el("div", { className: "headline" },
+        el("div", { className: `relay${sends ? " on" : ""}`, "aria-hidden": "true" }, ...(sends ? [0, -900, -1800].map(wave) : []), icon("mdi:access-point-network")),
+        el("div", { className: "tight" }, el("h2", {}, texts.running_title),
+          el("p", { className: "muted" }, this._fill(texts.running, { day: Math.min(day + 1, plan.length), days: plan.length })))),
       trial.missing ? note("warn", el("p", { role: "status" }, this._fill(texts.missing, { name })))
         : trial.set ? el("p", { role: "status" }, this._fill(texts.today[today.on ? "on" : "off"], { name }))
         : trial.waits ? null

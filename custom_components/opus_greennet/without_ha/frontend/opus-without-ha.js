@@ -170,6 +170,9 @@ const STYLE = `
   .modes.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
     transform: translateX(var(--field-left, 0)); border-radius: 22px; background: var(--primary-color); }
   .modes.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
   @media (prefers-reduced-motion: reduce) { .modes.slide.moving::before, .modes.slide button { transition: none; } }
   .modes button { min-height: 44px; padding: 6px 12px; border: 0; border-radius: 22px; background: transparent; line-height: 1.25; }
   .modes button[aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; }
@@ -313,7 +316,7 @@ class OpusWithoutHa extends HTMLElement {
       parts.push(el("p", { role: "alert" }, texts.failed),
         el("button", { className: "btn", type: "button", onclick: () => this._load() }, texts.again));
     } else if (!this._gateways) {
-      parts.push(el("p", { className: "muted", role: "status" }, texts.loading));
+      parts.push(el("p", { className: "muted waiting", role: "status" }, texts.loading));
     } else if (!this._gateways.length) {
       parts.push(el("p", {}, texts.no_gateway));
     } else {

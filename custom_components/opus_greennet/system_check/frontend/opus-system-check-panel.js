@@ -32,7 +32,13 @@ const TEXTS = {
     kinds: { light: "Lights", switch: "Switching actuators", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
     live: { on: "On", off: "Off", some: "{on} of {all} on", level: "On · {percent} %", open: "Open", closed: "Closed",
-      position: "{percent} % open", opening: "Opening", closing: "Closing" },
+      position: "{percent} % open", opening: "Opening", closing: "Closing", tilted: "Tilted", smoke: "Smoke detected!", leak: "Water detected!",
+      motion: "Movement detected", still: "No movement", draws: "{value} now", warm: "Heating" },
+    // Named more exactly than by the kind of its entities; the same words as on the floor plan.
+    symbols: { valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
+      temperature: "Temperature and humidity sensor", plug: "Plug-in socket", timer: "Time switch", wind: "Wind sensor", clamp: "Current clamp",
+      contact: "Window or door contact", handle: "Window handle", leak: "Water detector", input: "Module for contacts", meter: "Consumption meter",
+      multisensor: "Sensor for several values", control: "Control unit in the distribution board" },
     kind: { light: "Light", switch: "Switching actuator for a lamp or socket", cover: "Blind or shutter", climate: "Heating",
       button: "Wall switch", sensor: "Sensor", motion: "Motion detector", unknown: "Device" },
     actions: { label: "What you can do", copy: "Copy settings", replace: "Replace", links: "Who controls this device?",
@@ -170,7 +176,12 @@ const TEXTS = {
     kinds: { light: "Licht", switch: "Schaltaktoren", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
     live: { on: "An", off: "Aus", some: "{on} von {all} an", level: "An · {percent} %", open: "Offen", closed: "Geschlossen",
-      position: "{percent} % offen", opening: "Fährt hoch", closing: "Fährt runter" },
+      position: "{percent} % offen", opening: "Fährt hoch", closing: "Fährt runter", tilted: "Gekippt", smoke: "Rauch erkannt!", leak: "Wasser erkannt!",
+      motion: "Bewegung erkannt", still: "Keine Bewegung", draws: "{value} gerade", warm: "Heizt" },
+    symbols: { valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
+      temperature: "Temperatur- und Feuchtesensor", plug: "Zwischenstecker", timer: "Zeitschaltuhr", wind: "Windwarner", clamp: "Strommessklemme",
+      contact: "Fenster- oder Türkontakt", handle: "Fenstergriff", leak: "Wassermelder", input: "Modul für Schaltkontakte", meter: "Verbrauchszähler",
+      multisensor: "Sensor für mehrere Messwerte", control: "Steuereinheit im Verteiler" },
     kind: { light: "Licht", switch: "Schaltaktor für Lampe oder Steckdose", cover: "Jalousie oder Rollladen", climate: "Heizung",
       button: "Taster", sensor: "Sensor", motion: "Bewegungsmelder", unknown: "Gerät" },
     actions: { label: "Was du tun kannst", copy: "Einstellungen übertragen", replace: "Austauschen", links: "Wer schaltet dieses Gerät?",
@@ -307,6 +318,20 @@ const KIND_ICONS = {
   button: "mdi:light-switch", sensor: "mdi:access-point", motion: "mdi:motion-sensor", unknown: "mdi:help-circle-outline",
 };
 const KINDS = Object.keys(KIND_ICONS);
+/** What a device is, where that says more than its kind: the icons of the floor plan. */
+const SYMBOL_ICONS = {
+  ...KIND_ICONS, plug: "mdi:power-socket-de", timer: "mdi:timer-outline", wind: "mdi:weather-windy", clamp: "mdi:current-ac",
+  valve: "mdi:radiator", heating: "mdi:heating-coil", panel: "mdi:thermostat", smoke: "mdi:smoke-detector", temperature: "mdi:thermometer",
+  contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
+  meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
+};
+/** Which binary sensors tell about a device, by what it is. */
+const SENSES = { smoke: ["smoke", "heat"], leak: ["moisture"], motion: ["motion", "occupancy"],
+  handle: ["window", "door", "opening"], contact: ["window", "door", "garage_door", "opening"] };
+const HEATS = ["valve", "heating", "climate"];
+/** What only measures or reports: its values are shown, and a gentle wave when one is new. */
+const MEASURES = ["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"];
+const SVG = "http://www.w3.org/2000/svg";
 const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
 const RECEPTION = "reception";
 const ACCEPTED = "accepted";
@@ -386,15 +411,56 @@ const STYLE = `
   .tile.on.green + .tight .live.active { background: rgba(67, 160, 71, .2); }
   .tile.off { background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
   .tile.turned { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
-  .tile.moving ha-icon { animation: moving 1.1s ease-in-out infinite; }
+  .tile { position: relative; }
+  .tile.moving { box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 45%, transparent); }
+  .tile.moving ha-icon, .tile.ajar ha-icon { visibility: hidden; }
+  /* A blind on its way: its slats travel through the window. */
+  .tile .slats { position: absolute; inset: 7px; width: 26px; height: 26px; fill: currentColor; }
+  .slats .pane { fill: none; stroke: currentColor; stroke-width: 1.6; }
+  .slats .travel { animation: travels .9s linear infinite; }
+  .tile.upward .travel { animation-direction: reverse; }
+  /* A window that stands open or is tilted: its wing swings a little. */
+  .tile.ajar { background: color-mix(in srgb, #29b6f6 30%, var(--card-background-color)); color: #01579b; box-shadow: 0 0 14px rgb(41 182 246 / 55%); }
+  .tile .window { position: absolute; left: 11px; top: 9px; width: 18px; height: 22px; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
+  .window span { position: absolute; inset: -2px; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%);
+    transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
+  .tile.tilted .window span { transform-origin: bottom; transform: rotateX(-28deg); animation-name: tilt; }
+  /* Waves: red for an alarm, calm while somebody moves, a single one when a button is pressed. */
+  .wave { position: absolute; inset: 0; border: 2px solid var(--primary-color); border-radius: 12px; pointer-events: none;
+    animation: wave 2.1s ease-out infinite; animation-delay: var(--late, 0ms); }
+  .wave.once { animation: wave .9s ease-out both; }
+  .wave.once.soft { border-width: 1px; }
+  .tile.senses { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .tile.alarm { background: #d32f2f; color: #fff; box-shadow: 0 0 20px 4px rgb(211 47 47 / 55%); }
+  .tile.alarm .wave { border-color: #d32f2f; }
+  .tile .fumes { position: absolute; left: -4px; bottom: 26px; width: 48px; height: 58px; overflow: visible; pointer-events: none; }
+  .fumes circle { fill: #59616b; opacity: 0; filter: blur(2px); transform-box: fill-box; transform-origin: center;
+    animation: fumes 3.6s ease-out infinite; animation-delay: var(--late, 0ms); }
+  .tile.draws { color: #f9a825; background: color-mix(in srgb, #ffc107 16%, transparent); }
+  .tile.draws ha-icon { animation: draws 1.6s ease-in-out infinite; }
+  .tile.warm { color: #f4511e; background: color-mix(in srgb, #f4511e 14%, transparent); }
+  .tile .rising { position: absolute; left: 4px; bottom: 30px; width: 32px; height: 26px; overflow: visible; pointer-events: none; }
+  .rising path { fill: none; stroke: #f4511e; stroke-width: 2.6; stroke-linecap: round; opacity: .9;
+    animation: rising 2.4s ease-in-out infinite; animation-delay: var(--late, 0ms); }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  .live.alarm.alarm { background: #d32f2f; color: #fff; }
+  @keyframes travels { to { transform: translateY(6px); } }
+  @keyframes swing { from { transform: rotateY(-28deg); } to { transform: rotateY(-58deg); } }
+  @keyframes tilt { from { transform: rotateX(-14deg); } to { transform: rotateX(-34deg); } }
+  @keyframes wave { from { transform: scale(1); opacity: .9; } to { transform: scale(1.9); opacity: 0; } }
+  @keyframes fumes { 0% { opacity: 0; transform: translateY(0) scale(.5); } 25% { opacity: .75; } 100% { opacity: 0; transform: translate(5px, -20px) scale(1.5); } }
+  @keyframes draws { 50% { transform: scale(1.18); filter: drop-shadow(0 0 5px #ffc107); } }
+  @keyframes rising { 0% { opacity: 0; transform: translateY(7px); } 45% { opacity: .95; } 100% { opacity: 0; transform: translateY(-7px); } }
   @keyframes turned { 40% { transform: scale(1.16); } }
-  @keyframes moving { 50% { transform: translateY(-3px); } }
   .live { margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 500; white-space: nowrap;
     background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
   .live.active { background: color-mix(in srgb, #ffc107 28%, transparent); color: var(--primary-text-color); }
   .tile.on + .tight .live.active { background: color-mix(in srgb, var(--primary-color) 18%, transparent); }
   .live:empty { display: none; }
-  @media (prefers-reduced-motion: reduce) { .tile, .tile.turned, .tile.moving ha-icon { transition: none; animation: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .waiting { animation: none; } .tile { transition: none; } .tile, .tile * { animation: none !important; } .wave { display: none; } }
+  :host([calm]) .wave { display: none; }
   :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .actions { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
   .actions a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
@@ -537,8 +603,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (this._menu) this._menu.hass = hass;
     if (this._plan?.isConnected) this._plan.hass = hass;
     if (hass.states !== this._states) {
+      const before = this._states;
       this._states = hass.states;
       this._showLive();
+      this._showPresses(before);
     }
     const locale = `${hass.locale?.language}|${hass.locale?.time_format}|${hass.locale?.time_zone}`;
     if (this._language !== locale) {
@@ -818,6 +886,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._passCalm();
     this._button.textContent = this._running ? texts.checking : texts.again;
     this._button.disabled = this._running;
+    this._button.classList.toggle("waiting", this._running);
     this._state.textContent = this._error ? texts.failed : "";
     this._state.hidden = !this._error;
     const devices = this._devices;
@@ -919,20 +988,144 @@ class OpusSystemCheckPanel extends HTMLElement {
         // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
         const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain))
           || (domain === "light" && entity.platform === "switch_as_x"));
-        const led = own && domain === "select" && entity.translation_key === "led_color";
-        if (!output && !led) continue;
-        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], led: null });
+        if (!output && !own) continue;
+        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], senses: [], events: [], values: [], led: null });
         const found = this._byDevice.get(entity.device_id);
-        if (led) found.led = entity.entity_id;
-        else found.outputs.push(entity.entity_id);
+        if (output) found.outputs.push(entity.entity_id);
+        else if (domain === "select" && entity.translation_key === "led_color") found.led = entity.entity_id;
+        else if (domain === "event") found.events.push(entity.entity_id);
+        else if (domain === "climate" || (domain === "sensor" && !entity.entity_category)) found.values.push(entity.entity_id);
+        // Water of the last days is no water now.
+        else if (domain === "binary_sensor" && entity.translation_key !== "past_leak_detection" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"))) found.senses.push(entity.entity_id);
       }
     }
     return this._byDevice;
   }
 
-  /** What a device is doing right now: [class of its tile, level, icon, text, lively]. */
-  _liveOf(id, kind) {
+  /** What a detector, a meter or a heating tells right now; undefined for any other device. */
+  _sensedBy(id, symbol) {
     const texts = this._texts.live;
+    const found = this._outputs().get(id);
+    if (!found) return null;
+    const known = (list) => list.map((entity) => this._hass.states[entity])
+      .filter((state) => state && !["unavailable", "unknown"].includes(state.state));
+    const value = (state, number = state.state) => `${new Intl.NumberFormat(this._numberLanguage, { maximumFractionDigits: 1 })
+      .format(Number(number))} ${state.attributes.unit_of_measurement || ""}`.trim();
+    const measured = (what) => known(found.values).find((state) => state.attributes.device_class === what && Number.isFinite(Number(state.state)));
+    if (MEASURES.includes(symbol)) {
+      // Some of these also have a detector for water or a contact.
+      const on = known(found.senses).filter((state) => state.state === "on").map((state) => state.attributes.device_class);
+      if (on.includes("moisture")) return ["alarm leak", 1, "mdi:water-alert", texts.leak, true, "waves"];
+      if (symbol === "multisensor" && on.some((what) => SENSES.contact.includes(what))) return ["ajar", 1, null, texts.open, true, "window"];
+    }
+    if (SENSES[symbol]) {
+      const sensors = known(found.senses).filter((state) => SENSES[symbol].includes(state.attributes.device_class));
+      if (!sensors.length) return null;
+      const on = sensors.filter((state) => state.state === "on");
+      if (["handle", "contact"].includes(symbol)) {
+        // A window handle has a sensor of its own for each position.
+        const tilted = on.length > 0 && on.every((state) => this._hass.entities[state.entity_id]?.translation_key === "handle_tilt");
+        return on.length ? [`ajar${tilted ? " tilted" : ""}`, 1, null, tilted ? texts.tilted : texts.open, true, "window"] : ["", 1, null, texts.closed, false];
+      }
+      if (symbol === "motion") return on.length ? ["senses", 1, null, texts.motion, true, "waves"] : ["", 1, null, texts.still, false];
+      return on.length ? [`alarm ${symbol}`, 1, null, texts[symbol], true, symbol === "smoke" ? "smoke" : "waves"] : null;
+    }
+    if (symbol === "input") {
+      const inputs = known(found.senses);
+      if (!inputs.length) return null;
+      return inputs.some((state) => state.state === "on") ? ["on", 1, null, texts.on, true] : ["", 1, null, texts.off, false];
+    }
+    if (["meter", "clamp"].includes(symbol)) {
+      // Most clamps only tell the current, some of them per phase.
+      const currents = known(found.values).filter((state) => state.attributes.device_class === "current" && Number.isFinite(Number(state.state)));
+      const power = measured("power") || currents.toSorted((a, b) => Number(b.state) - Number(a.state))[0];
+      if (!power) return null;
+      const draws = Number(power.state) > 0;
+      return [draws ? "draws" : "", 1, null, this._fill(texts.draws, { value: value(power) }), draws];
+    }
+    if ([...HEATS, ...MEASURES].includes(symbol)) {
+      const warm = this._isWarm(id, symbol);
+      const sensor = measured("temperature");
+      const climate = known(found.values).find((state) => Number.isFinite(state.attributes.current_temperature));
+      const degrees = climate ? value({ attributes: { unit_of_measurement: this._hass.config?.unit_system?.temperature } }, climate.attributes.current_temperature)
+        : sensor && value(sensor);
+      const more = MEASURES.includes(symbol) ? ["humidity", "illuminance"].map(measured).filter(Boolean).map((state) => value(state)) : [];
+      const text = [degrees, ...more, warm && HEATS.includes(symbol) && texts.warm].filter(Boolean).join(" · ");
+      return text || warm ? [warm ? "warm" : "", 1, null, text, warm, warm && HEATS.includes(symbol) ? "warmth" : null] : null;
+    }
+    return undefined;
+  }
+
+  /** Whether a heating heats, or for a thermostat, one in its room. */
+  _isWarm(id, symbol) {
+    const heats = (device) => {
+      // A radiator thermostat tells how far its valve is open, that is newer than the last check.
+      const valve = device.symbol === "valve" && (this._outputs().get(device.registry_id)?.values || [])
+        .find((entity) => this._hass.entities[entity]?.translation_key === "valve_position");
+      const open = valve ? Number.parseFloat(this._hass.states[valve]?.state) : Number.NaN;
+      if (Number.isFinite(open)) return open > 0;
+      const action = (this._outputs().get(device.registry_id)?.values || []).map((entity) => this._hass.states[entity]?.attributes.hvac_action).find(Boolean);
+      return action ? action === "heating" : device.heating?.warm === true;
+    };
+    const device = this._devices.find((one) => one.registry_id === id);
+    if (!device) return false;
+    if (HEATS.includes(symbol)) return heats(device);
+    return Boolean(device.room) && this._devices.some((other) => other.room === device.room && HEATS.includes(other.symbol) && heats(other));
+  }
+
+  /** The moving part on the tile of a device. */
+  _moving(what) {
+    const draw = (tag, attributes, ...children) => {
+      const node = document.createElementNS(SVG, tag);
+      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+      node.append(...children);
+      return node;
+    };
+    const late = (node, ms) => { node.style.setProperty("--late", `${ms}ms`); return node; };
+    const waves = () => [0, -700, -1400].map((ms) => late(el("span", { className: "wave" }), ms));
+    if (what === "slats") {
+      const slats = draw("g", { class: "travel" }, ...[-6, 0, 6, 12, 18, 24].map((y) => draw("rect", { x: 5, y: y + 1, width: 14, height: 3.6, rx: 1 })));
+      return [draw("svg", { class: "slats extra", viewBox: "0 0 24 24", "aria-hidden": "true" }, draw("rect", { class: "pane", x: 4, y: 4, width: 16, height: 16, rx: 1.5 }),
+        draw("svg", { x: 0, y: 4.6, width: 24, height: 14.8, viewBox: "0 4.6 24 14.8" }, slats))];
+    }
+    if (what === "window") return [el("span", { className: "window extra" }, el("span"))];
+    if (what === "waves") return waves();
+    if (what === "smoke") {
+      return [...waves(), draw("svg", { class: "fumes extra", viewBox: "0 0 36 44", "aria-hidden": "true" },
+        ...[[9, 7, 0], [18, 8, -900], [26, 6, -1800], [15, 6, -2700]].map(([cx, r, ms]) => late(draw("circle", { cx, cy: 34, r }), ms)))];
+    }
+    if (what === "warmth") {
+      return [draw("svg", { class: "rising extra", viewBox: "0 0 32 26", "aria-hidden": "true" },
+        ...[[6, 0], [16, -800], [26, -1600]].map(([x, ms]) => late(draw("path", { d: `M${x} 24 q-5 -5 0 -10 t0 -10` }), ms)))];
+    }
+    return [];
+  }
+
+  /** A short wave where a button was just pressed, and a gentle one where a new value came in. */
+  _showPresses(before) {
+    if (!before || !this._result || this.hasAttribute("calm")) return;
+    for (const tile of this._result.querySelectorAll(".tile[data-device]")) {
+      const found = this._outputs().get(tile.dataset.device);
+      if (!found) continue;
+      const news = (entity) => {
+        const [was, now] = [before[entity], this._hass.states[entity]];
+        // The first state after a restart is no press.
+        return was && now && was.state !== now.state && was.state !== "unavailable" && !["unavailable", "unknown"].includes(now.state);
+      };
+      const pressed = found.events.some(news);
+      if (!pressed && !(MEASURES.includes(tile.dataset.symbol) && found.values.some(news))) continue;
+      tile.querySelector(".wave.once")?.remove();
+      const wave = el("span", { className: `wave once${pressed ? "" : " soft"}` });
+      wave.addEventListener("animationend", () => wave.remove());
+      tile.append(wave);
+    }
+  }
+
+  /** What a device is doing right now: [classes of its tile, level, icon, text, lively, what moves]. */
+  _liveOf(id, kind, symbol) {
+    const texts = this._texts.live;
+    const sensed = this._sensedBy(id, symbol);
+    if (sensed !== undefined) return sensed;
     const found = this._outputs().get(id) || { outputs: [], led: null };
     const states = found.outputs.map((entity) => this._hass.states[entity])
       .filter((state) => state && !["unavailable", "unknown"].includes(state.state));
@@ -946,7 +1139,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       const shut = covers.every((state) => state.state === "closed" || state.attributes.current_position === 0);
       const text = moving ? texts[cover.state] : shut ? texts.closed
         : Number.isFinite(position) && position < 100 ? this._fill(texts.position, { percent: Math.round(position) }) : texts.open;
-      return [moving ? "moving" : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving];
+      return [moving ? `moving ${cover.state === "opening" ? "upward" : "downward"}` : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving, moving ? "slats" : null];
     }
     if (!["light", "switch"].includes(kind) || !states.length) return null;
     // A switch that is shown as a light counts once, as the light.
@@ -971,25 +1164,28 @@ class OpusSystemCheckPanel extends HTMLElement {
   _showLive() {
     if (!this._hass?.states || !this._result) return;
     for (const tile of this._result.querySelectorAll(".tile[data-device]")) {
-      const { device, kind } = tile.dataset;
-      const now = device ? this._liveOf(device, kind) : null;
+      const { device, kind, symbol } = tile.dataset;
+      const now = device ? this._liveOf(device, kind, symbol) : null;
       const key = JSON.stringify(now);
       if (tile.dataset.live === key) continue;
       const before = tile.dataset.live;
       tile.dataset.live = key;
-      const [tone, level, name, text, lively] = now || ["", 1, null, "", false];
-      tile.classList.remove("lit", "on", "red", "green", "off", "moving", "turned");
+      const [tone, level, name, text, lively, moves] = now || ["", 1, null, "", false];
+      tile.classList.remove("lit", "on", "red", "green", "off", "moving", "upward", "downward", "turned", "ajar", "tilted", "senses", "alarm", "smoke", "leak", "draws", "warm");
+      tile.querySelectorAll(".extra, .wave:not(.once)").forEach((node) => node.remove());
+      tile.append(...this._moving(moves));
       if (tone) tile.classList.add(...tone.split(" "));
       tile.style.setProperty("--level", String(level));
-      tile.firstElementChild.setAttribute("icon", name || KIND_ICONS[kind]);
+      tile.firstElementChild.setAttribute("icon", name || SYMBOL_ICONS[symbol] || KIND_ICONS[kind]);
       const word = tile.parentElement.querySelector(".live");
       word.textContent = text;
       word.classList.toggle("active", lively);
+      word.classList.toggle("alarm", tone.startsWith("alarm"));
       // Only a change that happens while the user looks is shown with a little jump.
       const was = tile.dataset.tone;
       tile.dataset.tone = tone;
       // A lamp that gets brighter or a blind on its way does not jump again.
-      if (before !== undefined && now && tone !== "moving" && was !== tone) {
+      if (before !== undefined && now && !tone.startsWith("moving") && was !== tone) {
         void tile.offsetWidth;
         tile.classList.add("turned");
       }
@@ -1075,6 +1271,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       body.append(this._lastDays(gateway, device), this._log(gateway, device));
     }
     const kind = KIND_ICONS[device.kind] ? device.kind : "unknown";
+    const symbol = device.symbol !== "unknown" && SYMBOL_ICONS[device.symbol] ? device.symbol : kind;
     // What stands out is named without opening the card.
     const finding = openFindings(device)[0] || device.findings.find((item) => !item.accepted);
     const first = finding && this._fill(texts.findings[finding.code][0], finding.values);
@@ -1082,10 +1279,10 @@ class OpusSystemCheckPanel extends HTMLElement {
       el("span", {}, texts.status[device.status]));
     const card = el("details", { className: "card device", open: this._open.has(key) },
       el("summary", {},
-        el("span", { className: "tile", "data-device": device.registry_id || "", "data-kind": kind },
-          el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" })),
+        el("span", { className: "tile", "data-device": device.registry_id || "", "data-kind": kind, "data-symbol": symbol },
+          el("ha-icon", { icon: SYMBOL_ICONS[symbol], "aria-hidden": "true" })),
         el("span", { className: "tight" }, el("span", { className: "name" }, device.name, el("span", { className: "live" })),
-          el("span", { className: "muted" }, [texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
+          el("span", { className: "muted" }, [texts.symbols[symbol] || texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
     card.addEventListener("toggle", () => {
@@ -1359,7 +1556,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const key = `${gateway.entry_id}|${device.device_id}`;
     const content = el("div", { className: "log" });
     const draw = async () => {
-      if (!content.childNodes.length) content.append(el("p", { className: "muted", role: "status" }, texts.loading));
+      if (!content.childNodes.length) content.append(el("p", { className: "muted waiting", role: "status" }, texts.loading));
       try {
         const answer = await this._loadDays();
         const node = document.createElement("opus-reception-days");
@@ -1422,7 +1619,7 @@ class OpusSystemCheckPanel extends HTMLElement {
 
   _logContent(log, read, show) {
     const texts = this._texts.log;
-    if (log.loading) return [el("p", { className: "muted", role: "status" }, texts.loading)];
+    if (log.loading) return [el("p", { className: "muted waiting", role: "status" }, texts.loading)];
     const again = el("button", { type: "button", className: "again", onclick: read }, texts.again);
     if (log.failed) return [el("p", { role: "status" }, texts.no_answer), el("div", {}, again)];
     if (!log.total) return [el("p", {}, texts.nothing), el("div", {}, again)];

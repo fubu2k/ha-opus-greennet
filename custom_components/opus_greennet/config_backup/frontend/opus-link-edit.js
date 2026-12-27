@@ -659,7 +659,7 @@ export class LinkEditView {
     const start = page._button(t("Find it by pressing"), () => this._startHunt(), { name: "mdi:gesture-tap-button", disabled: page._busy });
     if (!hunt) return el("div", {}, start);
     if (hunt.listening) {
-      return el("div", { className: "stack" }, page._note("info", t("Now press the wall switch. It works as usual: whatever it controls will switch.")),
+      return el("div", { className: "stack" }, page._listens("mdi:gesture-tap-button"), page._note("info", t("Now press the wall switch. It works as usual: whatever it controls will switch.")),
         el("div", {}, page._button(t("Stop searching"), () => { this.close(); page._render(); }, { name: "mdi:stop" })));
     }
     if (!hunt.press) {

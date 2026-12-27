@@ -694,6 +694,15 @@ const STYLE = `
   @keyframes travel { from { left: 0; opacity: 0; } 15%, 85% { opacity: 1; } to { left: calc(100% - 10px); opacity: 0; } }
   @keyframes take { 0%, 78%, 100% { transform: scale(1); } 90% { transform: scale(1.1); } }
   .count { margin: 0; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  /* The gateway listens: waves come in to its sign. */
+  .listens { position: relative; flex: none; display: grid; place-items: center; width: 72px; height: 72px; }
+  .listens span:not(.badge) { position: absolute; inset: 4px; border: 2px solid var(--primary-color); border-radius: 50%; opacity: 0;
+    animation: listens 2.4s ease-in infinite; animation-delay: var(--late); }
+  @keyframes listens { from { transform: scale(1.25); opacity: 0; } 50% { opacity: .7; } to { transform: scale(.6); opacity: 0; } }
+  .steps li::before { transition: background-color .4s; }
+  @media (prefers-reduced-motion: reduce) { .waiting, .listens span { animation: none; } }
   /* A job that ends while the user looks: its sign comes in once. */
   .badge.pop { animation: pop .5s ease-out; }
   @keyframes pop { from { transform: scale(.6); opacity: .3; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
@@ -1723,19 +1732,19 @@ class OpusBackupPanel extends HTMLElement {
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
       else if (this._selected === HISTORY) {
-        parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === COPY) {
-        parts.push(...(this._copy?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._copy?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === LINKS) {
-        parts.push(...(this._links?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._links?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === PROJECT) {
-        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === SETUP) {
-        parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._setup?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === REPLACE) parts.push(...this._replaceStart());
       else if (this._selected === SHEET) parts.push(...this._sheetStart());
@@ -2267,6 +2276,17 @@ class OpusBackupPanel extends HTMLElement {
     }
     return el("div", { className: "head" }, sign,
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
+  }
+
+  /** A sign that the gateway waits for a device to be heard. */
+  _listens(name) {
+    return el("div", { className: "listens", "aria-hidden": "true" },
+      ...[0, -800, -1600].map((ms) => {
+        const wave = el("span");
+        // Drawn anew meanwhile: the waves go on where they were.
+        wave.style.setProperty("--late", `${ms - (Date.now() % 2400)}ms`);
+        return wave;
+      }), badge(name, "", true));
   }
 
   /** What moves while a job runs: where the data goes, and how far it is where the log counts. */

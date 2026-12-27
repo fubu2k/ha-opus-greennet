@@ -278,6 +278,10 @@ const STYLE = `
   .list { padding: 6px 20px; }
   .hint { margin: -8px 4px 0; }
   .hint a { display: inline-block; padding: 8px 4px; color: var(--primary-color); }
+  /* Still being checked: the sign breathes until there is an answer. */
+  .badge.waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .badge.waiting { animation: none; } }
   .btn ha-icon { margin-right: 6px; --mdc-icon-size: 20px; }
   .item { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 12px 0;
     border-top: 1px solid var(--divider-color); }
@@ -337,7 +341,7 @@ function remember(key, value, lasting = false) {
 
 const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
 const badge = (name, tone = "", small = false) =>
-  el("div", { className: `badge ${tone}${small ? " small" : ""}` }, icon(name));
+  el("div", { className: `badge ${tone}${small ? " small" : ""}${name === "mdi:progress-clock" ? " waiting" : ""}` }, icon(name));
 
 class OpusStartPanel extends HTMLElement {
   constructor() {
