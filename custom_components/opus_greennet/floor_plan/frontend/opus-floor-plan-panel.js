@@ -21,6 +21,8 @@ const NAME_LENGTH = 60;
 const IMAGE_BYTES = 1500000;
 const IMAGE_SIDES = [2400, 1800, 1300, 900];
 const ZOOMS = [1, 1.5, 2, 3, 4];
+// Width and height in pixels that a device with its name in two lines takes on a phone.
+const NAME_SPACE = [82, 72];
 const STEP = 0.01;
 // Rooms: the smallest side, and how near walls stick to each other.
 const ROOM_SIDE = 0.03;
@@ -385,6 +387,8 @@ const KIND_ICONS = {
   contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
   meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
 };
+// They only tell something from time to time: values, or that they are there.
+const TELLING = new Set(["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"]);
 /** Whether movements are switched off, on the page “Start” or in the system. */
 function isCalm() {
   let off = false;
@@ -634,6 +638,8 @@ const STYLE = `
   .wave { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 3px solid #d32f2f; border-radius: 50%; pointer-events: none; animation: wave 2.1s ease-out infinite; }
   /* A press of a button and news at the gateway: one wave, then it is quiet again. */
   .ping { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 3px solid var(--primary-color); border-radius: 50%; pointer-events: none; animation: wave .9s ease-out both; }
+  .ping.told { border-width: 2px; border-color: color-mix(in srgb, var(--primary-color) 70%, transparent); animation-name: told; }
+  @keyframes told { from { transform: scale(1); opacity: .8; } to { transform: scale(1.9); opacity: 0; } }
   .ping.heard { animation: heard .8s ease-in both; }
   @keyframes heard { from { transform: scale(2.1); opacity: 0; } 60% { opacity: .85; } to { transform: scale(1); opacity: 0; } }
   .mark.draws .dot { color: #f9a825; } .mark.draws .dot ha-icon { animation: draws 1.6s ease-in-out infinite; }
@@ -647,7 +653,7 @@ const STYLE = `
   @keyframes turns { to { transform: rotate(360deg); } }
   /* Somebody moves: calm waves, as the detector would send them. */
   .mark.senses .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 16px color-mix(in srgb, var(--primary-color) 60%, transparent); }
-  .mark.senses .wave { border-width: 2px; border-color: var(--primary-color); }
+  .crowd.senses .wave, .mark.senses .wave { border-width: 2px; border-color: var(--primary-color); }
   .fumes { position: absolute; left: calc(var(--size) * -.7); bottom: calc(var(--size) * .3); width: calc(var(--size) * 1.4); height: calc(var(--size) * 1.7); overflow: visible; pointer-events: none; }
   .fumes circle { fill: #59616b; opacity: 0; filter: blur(2px); transform-box: fill-box; transform-origin: center; animation: fumes 3.6s ease-out infinite; }
   @keyframes wave { from { transform: scale(1); opacity: .9; } to { transform: scale(3); opacity: 0; } }
@@ -664,6 +670,7 @@ const STYLE = `
   :host([calm]) .links .run { display: none; }
   /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
   .mark .degrees { font-size: calc(var(--size) * .34); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
   .mark.warm .dot { color: var(--warm); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
@@ -702,9 +709,11 @@ const STYLE = `
   .crumb { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .crumb h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .crumb .muted { flex: none; }
+  .crumb .btn { flex: none; white-space: nowrap; }
   .open .mark { --size: clamp(34px, 7cqw, 58px); }
-  .open .mark .tag .name { max-width: clamp(76px, 20cqw, 170px); white-space: normal; text-align: center; display: -webkit-box;
+  .open .mark .tag .name { max-width: min(var(--space, 170px), clamp(76px, 20cqw, 170px)); white-space: normal; text-align: center; display: -webkit-box;
     -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+  .open.tight .mark .tag { padding: 1px 4px; font-size: 11px; } .open.tight .mark .tag .name { max-width: var(--space, 120px); -webkit-line-clamp: 3; }
 
   /* Direct links: solid and running where there is one, dashed where one is only planned. */
   .links { --link: #0b9bd6; --plan: #ef8300; z-index: 1; }
@@ -796,6 +805,7 @@ const STYLE = `
     .intro { display: none; }
     .tools { flex-wrap: nowrap; } .tools .views button { padding: 0 11px; } .tools > button { padding: 0 14px; }
     /* One line however many floors there are. */
+    .crumb { gap: 8px; } .crumb .btn { padding: 0 12px; } .crumb h2 { font-size: 18px; }
     .floors-row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 3px 16px; } .floors-row .chip { flex: none; }
   }
 `;
@@ -2660,11 +2670,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!opened.length) this._open = null;
     const [left, top, right, bottom] = opened.length ? this._around(opened, whole) : plain ? this._extent(floor) : [0, 0, 1, 1];
     const ratio = whole * (right - left) / (bottom - top);
+    // On a phone an open room is as large as the names of its devices need; what does not fit is a swipe away.
+    const fitting = Math.min((this._content.clientWidth || 800) - 2, this._tall * ratio);
+    const spread = this._small && opened.length ? this._spread(floor, [left, top, right, bottom], fitting, fitting / ratio) : 1;
     const paper = el("div", { className: "paper" });
     this._setBox(paper, [-left, -top, 1 - left, 1 - top].map((line, wall) => line / (wall % 2 ? bottom - top : right - left)));
     const sheet = el("div", { className: "sheet", role: "group", "aria-label": this._fill(texts.plan_label, { name: floor.name }) }, paper);
     // A tall picture is not wider than what fits on the screen.
-    sheet.style.width = `calc(min(100%, max(var(--least, 380px), 100vh - var(--away, 350px)) * ${ratio}) * ${ZOOMS[this._zoom]})`;
+    sheet.style.width = `calc(min(100%, max(var(--least, 380px), 100vh - var(--away, 350px)) * ${ratio}) * ${ZOOMS[this._zoom] * spread})`;
     sheet.style.aspectRatio = String(ratio);
     if (floor.image && !plain) {
       const picture = this._picture(floor.image);
@@ -2677,10 +2690,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (opened.length) places = places.filter(([, at]) => at[0] >= left && at[0] <= right && at[1] >= top && at[1] <= bottom);
     this._drawnFor = this._content.clientWidth;
     const beside = this._editing || this._selected !== null ? this._besideWidth : 0;
-    const wide = Math.min((this._drawnFor || 800) - beside, this._tall * ratio) * ZOOMS[this._zoom];
+    const wide = Math.min((this._drawnFor || 800) - beside, this._tall * ratio) * ZOOMS[this._zoom] * spread;
     const crowds = this._editing || opened.length ? new Map()
       : this._crowds(floor, places, wide / (right - left), wide / ratio / (bottom - top), Math.min(50, Math.max(26, wide * 0.06)));
     sheet.classList.toggle("open", opened.length > 0);
+    sheet.classList.toggle("tight", this._small);
     const glow = svg("g", { class: "glow" });
     paper.append(this._walls(floor, whole, over, glow, Math.max(right - left, bottom - top), isOutside(floor.name)), ...this._labels(floor, over));
     sheet.classList.toggle("aiming", rooming || (this._editing && this._selected !== null));
@@ -2722,19 +2736,29 @@ class OpusFloorPlanPanel extends HTMLElement {
     const next = ([id, at], way) => Math.min(76, ...single.filter(([other, there]) => other !== id && Math.abs(there[0] - at[0]) * across < 70
       && (there[1] - at[1]) * way > 0).map(([, there]) => (there[1] - at[1]) * way * down));
     // Not at the upper edge, where a name would be cut off.
-    this._above = new Set(single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
+    this._above = new Set(spread > 1 ? [] : single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
     paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
       ...single.map(([id, at]) => {
         const mark = this._mark(paper, id, at, glow, whole);
         // As wide as the space to the next device in the same row.
         const beside = single.filter(([other, there]) => other !== id && Math.abs(there[1] - at[1]) * down < 36).map(([, there]) => Math.abs(there[0] - at[0]) * across);
-        mark.style.setProperty("--space", `${Math.round(Math.min(120, Math.max(48, Math.min(...beside) - 16)))}px`);
+        mark.style.setProperty("--space", `${Math.round(Math.min(opened.length ? 170 : 120, Math.max(48, Math.min(...beside) - (opened.length && this._small ? 10 : 16))))}px`);
         return mark;
       }));
     if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
     this._frame = el("div", { className: "frame" }, sheet);
     return this._frame;
+  }
+
+  /** How much larger a room has to be so that no name covers the device or the name next to it. */
+  _spread(floor, [left, top, right, bottom], wide, high) {
+    const spots = Object.entries(floor.places).filter(([, [x, y]]) => x >= left && x <= right && y >= top && y <= bottom)
+      // A long name takes a third line.
+      .map(([id, [x, y]]) => [(x - left) / (right - left) * wide, (y - top) / (bottom - top) * high,
+        NAME_SPACE[1] + (id !== GATEWAY && this._shortName(this._nameOf(id), this._open).length > 20 ? 14 : 0)]).sort((a, b) => a[1] - b[1]);
+    const needs = spots.flatMap(([x, y, tall], at) => spots.slice(at + 1).map(([u, v]) => Math.min(NAME_SPACE[0] / Math.abs(x - u), tall / Math.abs(y - v))));
+    return Math.min(2, Math.max(1, ...needs));
   }
 
   /** A room with a little of what is around it. */
@@ -4178,7 +4202,11 @@ class OpusFloorPlanPanel extends HTMLElement {
         && !["unavailable", "unknown"].includes(now[name].state) && before[name].state !== "unavailable");
       if (!news.length) continue;
       heard = true;
-      if (news.some(({ entity_id: name }) => name.startsWith("event."))) ping(this._markOf(id), "pressed");
+      const pressed = news.some(({ entity_id: name }) => name.startsWith("event."));
+      // Behind the circle of a full room it is the room that shows it.
+      if (pressed || TELLING.has(this._kind(id))) {
+        ping(this._markOf(id) || [...this._frame.querySelectorAll(".crowd")].find(({ _ids: ids }) => ids?.includes(id)), pressed ? "pressed" : "told");
+      }
     }
     if (heard) ping(this._markOf(GATEWAY), "heard");
   }
@@ -4194,10 +4222,15 @@ class OpusFloorPlanPanel extends HTMLElement {
     const all = live && this._hass.states && this._outputs();
     const texts = this._texts.live;
     if (all && ["meter", "clamp"].includes(this._kind(id))) {
-      const power = (this._ownOf.get(live.id) || []).map(({ entity_id: name }) => this._hass.states[name]).find((state) => state?.attributes.device_class === "power" && Number.isFinite(Number(state.state)));
+      const measured = (name) => (this._ownOf.get(live.id) || []).map(({ entity_id: entity }) => this._hass.states[entity])
+        .filter((state) => state?.attributes.device_class === name && Number.isFinite(Number(state.state)))
+        .reduce((most, state) => (!most || Number(state.state) > Number(most.state) ? state : most), null);
+      // A clamp may tell the current only; of three phases the highest counts.
+      const power = measured("power") || measured("current");
       if (power) return { tone: Number(power.state) > 0 ? "draws" : "", level: 1, icon: null, on: Number(power.state) > 0,
         text: this._fill(texts.draws, { power: `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 }).format(Number(power.state))} ${power.attributes.unit_of_measurement || ""}`.trim() }) };
     }
+    if (all && TELLING.has(this._kind(id))) return this._told(id, live.id);
     const found = all?.get(live.id);
     if (!found) return null;
     const known = (state) => state && !["unavailable", "unknown"].includes(state.state);
@@ -4246,6 +4279,25 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Show what is on without drawing the plan again. */
+  /** What a device that measures shows: water first, then an open contact, then its values. */
+  _told(id, registered) {
+    const texts = this._texts.live;
+    const own = (this._ownOf.get(registered) || []).map((entity) => [entity, this._hass.states[entity.entity_id]])
+      .filter(([, state]) => state && !["unavailable", "unknown"].includes(state.state));
+    const flag = (name) => own.find(([entity, { attributes }]) => entity.entity_id.startsWith("binary_sensor.") && attributes.device_class === name
+      // Water within the last two weeks is no water now.
+      && entity.translation_key !== "past_leak_detection")?.[1].state;
+    if (flag("moisture") === "on") return { tone: "alarm leak", level: 1, text: texts.leak, icon: null, alarm: true };
+    const format = new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 });
+    // The temperature of the devices of the heating stands on its own already.
+    const values = [...(this._gateway.heating?.[id] ? [] : ["temperature"]), "humidity", "illuminance"].map((name) => own.find(([entity, { state, attributes }]) =>
+      entity.entity_id.startsWith("sensor.") && attributes.device_class === name && Number.isFinite(Number(state)))?.[1])
+      .filter(Boolean).map(({ state, attributes }) => `${format.format(Number(state))} ${attributes.unit_of_measurement || ""}`.trim());
+    const contact = flag("opening");
+    const text = [contact && (contact === "on" ? texts.open : texts.closed), ...values].filter(Boolean).join(" · ");
+    if (!text) return null;
+    return contact === "on" ? { tone: "ajar", level: 1, text, icon: null, on: true, wing: true } : { tone: "", level: 1, text, icon: null };
+  }
   _showLive(fresh = false) {
     if (!this._frame || !this._gateways || !this._hass?.states) return;
     for (const mark of this._frame.querySelectorAll(".mark")) {
@@ -4258,7 +4310,9 @@ class OpusFloorPlanPanel extends HTMLElement {
       mark._tone = now?.tone || "";
       mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "upward", "downward", "draws", "busy", ...Object.keys(GATEWAY_ICONS));
       mark.querySelectorAll(".wave, .fumes, .drawn").forEach((node) => node.remove());
-      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing() : null;
+      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing()
+        // Water is not told by a temperature.
+        : now?.alarm && mark.querySelector(".degrees") ? el("span", { className: "drawn warns" }, icon("mdi:water-alert")) : null;
       if (drawn) mark.querySelector(".dot").append(drawn);
       if (now?.alarm || now?.waves) mark.prepend(...this._alarm(id));
       if (now?.tone) mark.classList.add(...now.tone.split(" "));
@@ -4283,6 +4337,12 @@ class OpusFloorPlanPanel extends HTMLElement {
         crowd.classList.toggle("alarm", Boolean(alarm));
         crowd.querySelectorAll(".wave, .fumes").forEach((node) => node.remove());
         if (alarm) crowd.prepend(...this._alarm(alarm));
+      }
+      const senses = !alarm && (crowd._ids || []).some((id) => this._liveOf(id)?.waves);
+      if (senses !== crowd.classList.contains("senses")) {
+        crowd.classList.toggle("senses", senses);
+        if (!alarm) crowd.querySelectorAll(".wave").forEach((node) => node.remove());
+        if (senses) crowd.prepend(...this._alarm(null));
       }
       const label = alarm ? `${this._liveOf(alarm).text} ${crowd._label}` : lamps ? `${this._fill(this._texts.live.lamps, { number: lamps })}, ${crowd._label}` : crowd._label;
       crowd.title = label;
