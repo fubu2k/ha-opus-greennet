@@ -32,6 +32,7 @@ const STYLE = `
     color: var(--app-header-text-color, #fff); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
   a { flex: none; display: grid; place-items: center; min-height: 48px; padding: 0 16px; font-size: 15px;
     font-weight: 500; color: inherit; text-decoration: none; opacity: .75; border-bottom: 3px solid transparent; }
+  @media (max-width: 400px) { nav { padding: 0 4px; } a { padding: 0 11px; } }
   a:hover { opacity: 1; }
   a[aria-current] { opacity: 1; border-bottom-color: currentColor; }
   a { transition: opacity .2s; }
