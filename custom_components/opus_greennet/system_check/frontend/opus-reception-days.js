@@ -174,6 +174,8 @@ const STYLE = `
   th, td { text-align: left; font-weight: 400; padding: 6px 8px 6px 0; border-top: 1px solid var(--divider-color); vertical-align: top; }
   thead th { color: var(--quiet); border-top: 0; }
   @container (max-width: 520px) { .old { display: none !important; } }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { button { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */

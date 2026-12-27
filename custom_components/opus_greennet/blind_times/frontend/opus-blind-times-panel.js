@@ -355,6 +355,8 @@ const STYLE = `
     .card { padding: 16px; }
     .blind-row button { width: 100%; }
   }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .back { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */

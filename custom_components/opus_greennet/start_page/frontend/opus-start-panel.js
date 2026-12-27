@@ -852,6 +852,8 @@ class OpusStartPanel extends HTMLElement {
       el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
     const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button",
       onclick: () => this._load() }, texts.again)), this._status()].filter(Boolean);
+    // The tasks stand above what comes and goes, so they never move under a finger.
+    parts.push(el("h2", {}, texts.tasks), this._tasks());
     if (waiting.length) {
       parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
         el("div", { className: "item" }, badge(item.name, item.tone, true),
@@ -872,7 +874,7 @@ class OpusStartPanel extends HTMLElement {
         this._link(list, {}, texts.show)));
     }
     if (steps) parts.push(...this._stepsCard(steps));
-    parts.push(el("h2", {}, texts.tasks), this._tasks(), this._motion());
+    parts.push(this._motion());
     this._main.replaceChildren(...parts);
     if (!this._cameIn) {
       // The page comes in once, with its first drawing; what is drawn again later just stands there.

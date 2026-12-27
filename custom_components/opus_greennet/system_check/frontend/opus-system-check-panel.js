@@ -545,6 +545,8 @@ const STYLE = `
     border-top: 1px solid var(--divider-color); --mdc-icon-size: 20px; }
   .log li ha-icon { color: var(--secondary-text-color); }
   .log li.received ha-icon { color: var(--primary-color); }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .filters button, .views a, .again, .log label { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */
@@ -1255,6 +1257,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     const texts = this._texts;
     const key = `${gateway.entry_id}|${device.device_id}`;
     const body = el("div", { className: "body" });
+    // Most cards are never opened: what is inside is built when a card opens.
+    const fill = () => {
+    if (body.childElementCount) return;
     if (device.findings.length) {
       body.append(el("ul", {}, ...device.findings.map((finding) => {
         const [what, todo] = texts.findings[finding.code];
@@ -1278,6 +1283,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
       body.append(this._lastDays(gateway, device), this._log(gateway, device));
     }
+    };
+    if (this._open.has(key)) fill();
     const kind = KIND_ICONS[device.kind] ? device.kind : "unknown";
     const symbol = device.symbol !== "unknown" && SYMBOL_ICONS[device.symbol] ? device.symbol : kind;
     // What stands out is named without opening the card.
@@ -1293,7 +1300,10 @@ class OpusSystemCheckPanel extends HTMLElement {
           el("span", { className: "muted" }, [texts.symbols[symbol] || texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
+    // Before the card opens, so that it unfolds with its content.
+    card.firstElementChild.addEventListener("click", fill);
     card.addEventListener("toggle", () => {
+      if (card.open) fill();
       if (card.open) this._open.add(key);
       else this._open.delete(key);
     });

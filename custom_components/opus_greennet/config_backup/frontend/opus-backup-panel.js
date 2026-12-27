@@ -754,6 +754,8 @@ const STYLE = `
     main { padding: 16px 12px 40px; gap: 14px; } .cards { gap: 14px; } .card { padding: 18px; border-radius: 18px; }
     .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
   }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .chip { min-height: 44px; border-radius: 22px; } summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-block: 0; } }
 `;
 
 const ICONS = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information" };

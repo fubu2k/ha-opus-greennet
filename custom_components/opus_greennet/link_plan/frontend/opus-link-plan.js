@@ -495,6 +495,8 @@ const STYLE = `
     .fork .tile, .leaves .tile { width: 36px; height: 36px; border-radius: 12px; --mdc-icon-size: 20px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .views button, .chip, .details li button { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */
