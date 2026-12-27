@@ -322,7 +322,7 @@ const KINDS = Object.keys(KIND_ICONS);
 const SYMBOL_ICONS = {
   ...KIND_ICONS, plug: "mdi:power-socket-de", timer: "mdi:timer-outline", wind: "mdi:weather-windy", clamp: "mdi:current-ac",
   valve: "mdi:radiator", heating: "mdi:heating-coil", panel: "mdi:thermostat", smoke: "mdi:smoke-detector", temperature: "mdi:thermometer",
-  contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
+  contact: "mdi:window-closed-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
   meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
   siren: "mdi:alarm-light-outline",
 };
@@ -424,8 +424,13 @@ const STYLE = `
   .tile.figure { align-content: center; --mdc-icon-size: 18px; }
   .tile .percent { font-size: 10px; line-height: 1.1; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
   .percent b { font-size: 12px; font-weight: 700; }
-  /* A window that stands open or is tilted: its wing swings a little. */
-  .tile.ajar { background: color-mix(in srgb, #29b6f6 30%, var(--card-background-color)); color: color-mix(in srgb, #0288d1 60%, var(--primary-text-color)); box-shadow: 0 0 14px rgb(41 182 246 / 55%); }
+  /* A window that stands open is orange, a tilted one light blue: its wing swings a little. A closed one has a green tick. */
+  .tile.ajar { --glow: #ff9800; background: color-mix(in srgb, var(--glow) 30%, var(--card-background-color)); color: color-mix(in srgb, #e65100 65%, var(--primary-text-color));
+    box-shadow: 0 0 14px color-mix(in srgb, var(--glow) 55%, transparent); }
+  .tile.ajar.tilted { --glow: #81d4fa; background: color-mix(in srgb, var(--glow) 45%, var(--card-background-color)); color: color-mix(in srgb, #0288d1 60%, var(--primary-text-color)); }
+  .tile .tick { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+    background: #2e7d32; color: #fff; border: 2px solid var(--card-background-color); --mdc-icon-size: 12px; box-sizing: border-box; line-height: 0; }
+  .tick ha-icon { display: flex; width: 12px; height: 12px; }
   .tile .window { position: absolute; left: 11px; top: 9px; width: 18px; height: 22px; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
   .window span { position: absolute; inset: -2px; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%);
     transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
@@ -1064,7 +1069,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (["handle", "contact"].includes(symbol)) {
         // A window handle has a sensor of its own for each position.
         const tilted = on.length > 0 && on.every((state) => this._hass.entities[state.entity_id]?.translation_key === "handle_tilt");
-        return on.length ? [`ajar${tilted ? " tilted" : ""}`, 1, null, tilted ? texts.tilted : texts.open, true, "window"] : ["", 1, "mdi:window-closed-variant", texts.closed, false];
+        return on.length ? [`ajar${tilted ? " tilted" : ""}`, 1, null, tilted ? texts.tilted : texts.open, true, "window"] : ["", 1, null, texts.closed, false, "tick"];
       }
       if (symbol === "motion") return on.length ? ["senses", 1, null, texts.motion, true, "waves"] : ["", 1, null, texts.still, false];
       return on.length ? [`alarm ${symbol}`, 1, null, texts[symbol], true, symbol === "smoke" ? "smoke" : "waves"] : null;
@@ -1147,6 +1152,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     if (what === "window") return [el("span", { className: "window extra" }, el("span"))];
     if (what === "waves") return waves();
+    if (what === "tick") return [el("span", { className: "tick extra" }, el("ha-icon", { icon: "mdi:check", "aria-hidden": "true" }))];
     if (what === "siren") return [...waves(), el("span", { className: "beam extra" })];
     if (what === "smoke") {
       return [...waves(), draw("svg", { class: "fumes extra", viewBox: "0 0 36 44", "aria-hidden": "true" },
@@ -1194,7 +1200,9 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (!covers.length) return null;
       // Several blinds on one device: one that moves shows, and it is closed only if all are.
       const cover = covers.find((state) => ["opening", "closing"].includes(state.state)) || covers[0];
-      const position = covers.length === 1 ? cover.attributes.current_position : undefined;
+      // Several of them have one number only if all are open equally far.
+      const positions = new Set(covers.map((state) => state.attributes.current_position));
+      const position = positions.size === 1 ? cover.attributes.current_position : undefined;
       const moving = ["opening", "closing"].includes(cover.state);
       const shut = covers.every((state) => state.state === "closed" || state.attributes.current_position === 0);
       const text = moving ? texts[cover.state] : shut ? texts.closed
