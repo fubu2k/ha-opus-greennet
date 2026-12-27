@@ -207,7 +207,7 @@ const STYLE = `
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, p { margin: 0; }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
     color: var(--secondary-text-color); margin: 8px 4px -8px; }
   p { line-height: 1.5; overflow-wrap: anywhere; }
@@ -215,7 +215,7 @@ const STYLE = `
   .tight { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .head { display: flex; gap: 16px; align-items: center; min-width: 0; }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
-    border-radius: 20px; padding: 18px 20px; min-width: 0; }
+    border-radius: var(--opus-card-radius, 20px); padding: 18px 20px; min-width: 0; }
   .badge { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px;
     background: var(--tint); color: var(--primary-color); --mdc-icon-size: 26px; }
   .badge.good { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
@@ -514,6 +514,7 @@ class OpusStartPanel extends HTMLElement {
         const { gateways } = await this._hass.connection.sendMessagePromise({ type: CHECK, entry_ids: starting });
         fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         // The next attempt may work.
       }
       if (reading !== this._latest) return;
@@ -583,6 +584,7 @@ class OpusStartPanel extends HTMLElement {
     try {
       await this._hass.connection.sendMessagePromise({ type: "frontend/set_user_data", key: STEPS_KEY, value: true });
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       // Then they are back with the next visit.
     }
   }

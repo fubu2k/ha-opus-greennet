@@ -618,7 +618,8 @@ export class LinkEditView {
         { type: FIND, entry_id: this._entry }, { resubscribe: false });
       hunt.stop = () => Promise.resolve(stop()).catch(() => {});
       if (!hunt.listening) this._end(hunt);
-    } catch {
+    } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       hunt.failed = hunt.listening;
       hunt.listening = false;
       this._page._render();

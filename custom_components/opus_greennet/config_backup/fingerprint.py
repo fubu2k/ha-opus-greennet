@@ -48,6 +48,9 @@ class Changes:
     firmware: list[str] = field(default_factory=list)
     # The gateway has something again that the last backup lacks.
     filled: bool = False
+    # By device ID: values that differ, but are no newer than the known ones. Only
+    # for the debug log.
+    held: dict[str, list[str]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
         """Return whether there is anything to back up."""
@@ -209,12 +212,14 @@ def _is_older(before: Mapping[str, Any], now: Mapping[str, Any], part: str) -> b
 
 def _merge_device(
     before: dict[str, Any], now: dict[str, Any], clock: bool
-) -> tuple[bool, bool]:
+) -> tuple[bool, bool, list[str]]:
     """Fill ``now`` with what is only known from before.
 
-    Return whether it differs, and whether it has what the last backup lacks.
+    Return whether it differs, whether it has what the last backup lacks, and which
+    values are left out because they are no newer.
     """
     differs = False
+    held: list[str] = []
     parts = now["parts"]
     carried = set(now["carried"])
     for part, old in before["parts"].items():
@@ -222,8 +227,13 @@ def _merge_device(
             clock and part != OWN and _is_older(before, now, part)
         ):
             # Not readable at the moment, or an older state than the saved one.
-            if parts.get(part) != old:
+            if (values := parts.get(part)) != old:
                 carried.add(part)
+                held += [
+                    f"{part} {key}".rstrip()
+                    for key in sorted({*old, *(values or {})})
+                    if values is not None and old.get(key) != values.get(key)
+                ]
             parts[part] = old
             if time := before["times"].get(part):
                 now["times"][part] = time
@@ -241,7 +251,7 @@ def _merge_device(
         name not in carried and name.partition(" ")[0] not in whole
         for name in before.get("carried", [])
     )
-    return differs, filled
+    return differs, filled, held
 
 
 def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
@@ -268,7 +278,9 @@ def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
         if (old := saved.get(key)) is None:
             changes.new.append(device["name"])
             continue
-        differs, filled = _merge_device(old, device, now.get("clock", True))
+        differs, filled, held = _merge_device(old, device, now.get("clock", True))
+        if held:
+            changes.held[key] = held
         changes.filled |= filled
         if differs:
             changes.changed.append(device["name"])

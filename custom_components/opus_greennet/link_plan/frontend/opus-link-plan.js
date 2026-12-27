@@ -1636,7 +1636,8 @@ class OpusLinkPlan extends HTMLElement {
       try {
         await this._hass.callWS({ type: COMMAND_NAME, entry_id: entry, key: device.key, name: naming.sent });
         await this._load();
-      } catch {
+      } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         error.textContent = t("The name could not be saved. Refresh the page and try again.");
       } finally {
         busy = false;

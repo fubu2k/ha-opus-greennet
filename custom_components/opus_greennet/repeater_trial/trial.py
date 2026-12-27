@@ -223,9 +223,13 @@ class RepeaterTrial:
         """Tell every open page."""
         if (trial := self.trial) is not None:
             _LOGGER.debug(
-                "Repeater trial: %s state=%s day=%s original=%s problem=%s outcome=%s",
+                "Repeater trial: %s state=%s %s=%s of %d, set for %s, original=%s "
+                "problem=%s outcome=%s",
                 log_text(trial["device_id"]),
                 trial["state"],
+                "part" if trial.get("short") else "day",
+                self._day(trial),
+                len(trial["plan"]),
                 trial["day"],
                 log_text(trial["original"]),
                 trial["problem"],
@@ -473,6 +477,14 @@ class RepeaterTrial:
                 raise TrialError("disk")
             persistent_notification.async_dismiss(self.hass, NOTIFICATION)
             self._start_timer()
+            _LOGGER.debug(
+                "Repeater trial: begins with %s, short=%s, plan=%s, times=%s, asks %s",
+                log_text(device_id),
+                days == SHORT,
+                "".join("1" if on else "0" for on in plan),
+                self.trial["times"],
+                log_text(", ".join(asked)),
+            )
         self._tick_soon()
 
     async def async_cancel(self) -> None:
@@ -604,10 +616,13 @@ class RepeaterTrial:
         if trial["state"] == RUNNING and day >= len(trial["plan"]):
             await self._async_end(trial, "finished")
         entry, coordinator = self._loaded(trial["entry_id"])
-        if self._radio_is_needed(coordinator) or self._stream_leaves_out(
+        if (needed := self._radio_is_needed(coordinator)) or self._stream_leaves_out(
             trial, coordinator
         ):
-            _LOGGER.debug("Repeater trial: now is no time to use the radio")
+            _LOGGER.debug(
+                "Repeater trial: now is no time to use the radio: %s",
+                needed or "the gateway leaves out answers",
+            )
             self.async_changed()
             return
         if trial["state"] == RESTORING and self._is_untouched(trial):
@@ -615,6 +630,10 @@ class RepeaterTrial:
             return
         device = coordinator.get_device(trial["device_id"])
         if device is None or coordinator.device_deleted_on_gateway(trial["device_id"]):
+            _LOGGER.debug(
+                "Repeater trial: the gateway does not list %s",
+                log_text(trial["device_id"]),
+            )
             # It can be listed again later, and then it still has to be set back.
             if trial["state"] == RESTORING:
                 self._raise_issue(trial)
@@ -650,18 +669,21 @@ class RepeaterTrial:
         if due:
             await self._async_round(trial, coordinator)
 
-    def _radio_is_needed(self, coordinator: OpusGreenNetCoordinator) -> bool:
-        """Return whether now is no time to ask or write."""
+    def _radio_is_needed(self, coordinator: OpusGreenNetCoordinator) -> str | None:
+        """Return why now is no time to ask or write, for the debug log."""
         from ..config_backup import DATA_MANAGER
 
         manager = self.hass.data.get(DATA_MANAGER)
         times = self.hass.data.get(DATA_BLIND_TIMES)
-        return (
-            dt_util.now().hour in BUSY_HOURS
-            or not (coordinator.available and coordinator.listening)
-            or (manager is not None and manager.running)
-            or (times is not None and times.measuring)
-        )
+        if dt_util.now().hour in BUSY_HOURS:
+            return "the gateway is busy at this hour"
+        if not (coordinator.available and coordinator.listening):
+            return "the gateway is not connected"
+        if manager is not None and manager.running:
+            return "a backup job is running"
+        if times is not None and times.measuring:
+            return "a blind is being measured"
+        return None
 
     @staticmethod
     def _stream_leaves_out(trial: Trial, coordinator: OpusGreenNetCoordinator) -> bool:
@@ -748,6 +770,12 @@ class RepeaterTrial:
                 trial["others"][device.device_id] = mode
             elif mode != before:
                 changed = True
+                _LOGGER.debug(
+                    "Repeater trial: another repeater %s was switched from %s to %s",
+                    log_text(device.device_id),
+                    log_text(before),
+                    log_text(mode),
+                )
         return changed
 
     async def _async_set_for(
@@ -763,6 +791,7 @@ class RepeaterTrial:
         known = before is not None and not trial["problem"]
         if not known or self._wanted(trial, before or 0) != wanted:
             if not setting_writes_allowed(entry):
+                _LOGGER.debug("Repeater trial: waits for write access")
                 self.async_changed()
                 return False
             # Until the device has confirmed, nothing is known about it.
@@ -796,6 +825,7 @@ class RepeaterTrial:
             or self._wanted(trial, trial["day"] or 0) != trial["original"]
         ):
             if not setting_writes_allowed(entry):
+                _LOGGER.debug("Repeater trial: waits for write access to set it back")
                 self._raise_issue(trial)
                 self.async_changed()
                 return
@@ -868,6 +898,21 @@ class RepeaterTrial:
                 NOTIFICATION,
             )
         await self._async_save()
+        # Last, so that nothing depends on it.
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            days = self._known_days(trial)
+            verdict, verdicts = evaluate(days, list(trial["watched"]))
+            _LOGGER.debug(
+                "Repeater trial: over, restored=%s verdict=%s", restored, verdict
+            )
+            for device_id, each in verdicts.items():
+                _LOGGER.debug(
+                    "Repeater trial: %s verdict=%s with=%s without=%s",
+                    log_text(device_id),
+                    each,
+                    totals(days, device_id, True),
+                    totals(days, device_id, False),
+                )
 
     # -- asking --------------------------------------------------------------
 
@@ -883,10 +928,15 @@ class RepeaterTrial:
                 or self._radio_is_needed(coordinator)
                 or self._stream_leaves_out(trial, coordinator)
             ):
+                _LOGGER.debug("Repeater trial: the round ends before all were asked")
                 break
             if coordinator.get_device(
                 device_id
             ) is None or coordinator.device_deleted_on_gateway(device_id):
+                _LOGGER.debug(
+                    "Repeater trial: %s is not asked, the gateway does not list it",
+                    log_text(device_id),
+                )
                 continue
             answer = await self._async_ask(coordinator, device_id)
             _LOGGER.debug(
@@ -951,11 +1001,15 @@ class RepeaterTrial:
                     device_id, still_needed=sending
                 )
             if delivery is not CommandDelivery.SENT:
+                _LOGGER.debug("Repeater trial: the request was not sent: %s", delivery)
                 return None
             sent = True
             async with asyncio.timeout(ANSWER_SECONDS):
                 await answered.wait()
         except HomeAssistantError as err:
+            _LOGGER.debug(
+                "Repeater trial: the request failed: %s", error_text(self.hass, err)
+            )
             if not answer and (
                 certainly_refused(err)
                 or err.translation_key
@@ -964,6 +1018,7 @@ class RepeaterTrial:
                 return None
         except TimeoutError:
             if not answer and not sent:
+                _LOGGER.debug("Repeater trial: the request did not go out in time")
                 return None
         finally:
             stop()
@@ -972,6 +1027,12 @@ class RepeaterTrial:
             or not (coordinator.available and coordinator.listening)
             or coordinator.outages != outages
         ):
+            _LOGGER.debug(
+                "Repeater trial: %s",
+                "an answer without its strength or way"
+                if incomplete
+                else "the connection to the gateway was interrupted",
+            )
             return None
         return answer
 

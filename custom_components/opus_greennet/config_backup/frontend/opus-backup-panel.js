@@ -578,12 +578,12 @@ const STYLE = `
     white-space: nowrap; }
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
-  .card { background: var(--card-background-color); border-radius: 20px; padding: 24px; min-width: 0;
+  .card { background: var(--card-background-color); border-radius: var(--opus-card-radius, 20px); padding: 24px; min-width: 0;
     border: 1px solid var(--divider-color); }
   .cards { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
   .cards > .card { display: flex; flex-direction: column; gap: 16px; }
   h1, h2, h3, p, ul, ol { margin: 0; }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 18px; font-weight: 500; line-height: 1.3; }
   h3 { font-size: 15px; font-weight: 500; }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
@@ -1234,6 +1234,7 @@ class OpusBackupPanel extends HTMLElement {
         else this._render();
       } catch (err) {
         if (!save.isConnected) return this._fail(err);
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }
@@ -1272,6 +1273,7 @@ class OpusBackupPanel extends HTMLElement {
         if (save.isConnected) this._dialog.close();
       } catch (err) {
         if (!save.isConnected) return this._fail(err);
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }
@@ -1333,6 +1335,7 @@ class OpusBackupPanel extends HTMLElement {
         gone.textContent = names.length ? t("The next automatic backup would delete: {backups}", { backups: names.join("; ") })
           : t("The next automatic backup would delete nothing.");
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         if (number === asked) complain(err.message || t("Unknown error"));
       }
     };
@@ -1352,6 +1355,7 @@ class OpusBackupPanel extends HTMLElement {
         await this._refresh();
       } catch (err) {
         if (!save.isConnected) return this._fail(err);
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }
@@ -2058,6 +2062,7 @@ class OpusBackupPanel extends HTMLElement {
           await this._refresh();
         } catch (err) {
           if (!save.isConnected) return this._fail(err);
+          window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
           save.disabled = false;
           error.lastChild.textContent = err.message || t("Unknown error");
           error.hidden = false;
@@ -2093,6 +2098,7 @@ class OpusBackupPanel extends HTMLElement {
           await this._refresh();
         } catch (err) {
           if (!own.isConnected) return this._fail(err);
+          window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
           own.disabled = false;
           error.lastChild.textContent = err.message || t("Unknown error");
           error.hidden = false;

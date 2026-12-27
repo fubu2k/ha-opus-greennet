@@ -44,6 +44,8 @@ const STYLE = `
   @media (prefers-reduced-motion: reduce) { nav.slide.moving::after, a { transition: none; } }
   nav.calm.slide.moving::after, nav.calm a { transition: none; }
   a:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+  /* One set of measures for every page of the frame; custom properties reach into their shadow roots. */
+  :host { --opus-title-size: 22px; --opus-control-height: 44px; --opus-card-radius: 20px; }
   .bar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px;
     background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); font-size: 20px; }
@@ -213,6 +215,7 @@ class OpusBridgePanel extends HTMLElement {
       else if (FIRST.get(path) !== url) this._outdated = true;
     }
     if (!this._outdated) return;
+    this._report("outdated", new Error("Scripts from before an update are in use"));
     const [text, reload] = this._old.children;
     text.textContent = this._texts.old;
     reload.textContent = this._texts.reload;

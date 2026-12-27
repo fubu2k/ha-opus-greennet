@@ -360,7 +360,7 @@ const STYLE = `
   .row > p { flex: 1 1 280px; }
   .gateway { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
-    border-radius: 16px; padding: 16px; }
+    border-radius: var(--opus-card-radius, 20px); padding: 16px; }
   button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
@@ -370,7 +370,7 @@ const STYLE = `
     background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .filters { display: flex; flex-wrap: wrap; gap: 8px; }
   .filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
-    border-radius: 20px; border: 1px solid var(--divider-color); background: var(--card-background-color);
+    border-radius: var(--opus-card-radius, 20px); border: 1px solid var(--divider-color); background: var(--card-background-color);
     --mdc-icon-size: 18px; }
   .filters button[aria-pressed=true] { border-color: var(--primary-color); background: var(--soft);
     box-shadow: inset 0 0 0 1px var(--primary-color); }
@@ -470,7 +470,7 @@ const STYLE = `
   .top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
   .views { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 24px;
     background: var(--card-background-color); }
-  .views a { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border-radius: 20px;
+  .views a { display: grid; place-items: center; min-height: var(--opus-control-height, 44px); padding: 0 22px; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; }
   .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   /* The chosen view is marked by a field that moves over to it. */
@@ -548,7 +548,7 @@ const STYLE = `
   .log .way strong { display: block; font-weight: 500; }
   .log label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
   .log input { width: 20px; min-height: 20px; padding: 0; accent-color: var(--primary-color); }
-  .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
+  .again { min-height: var(--opus-control-height, 44px); padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
     background: transparent; }
   .log ol { margin: 0; padding: 0; list-style: none; max-height: 480px; overflow-y: auto; }
   .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 10px; padding: 10px 4px;
@@ -580,6 +580,9 @@ const icon = (status) => el("ha-icon", { icon: STATUS_ICONS[status], className: 
 class OpusSystemCheckPanel extends HTMLElement {
   constructor() {
     super();
+    // The rooms of the list with their cards, and what the search looks for in each card.
+    this._rooms = [];
+    this._words = new WeakMap();
     this.attachShadow({ mode: "open" });
     this._language = null;
     this._gateways = null;
@@ -737,7 +740,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._menu.narrow = this._narrow;
     this._button = el("button", { className: "again", onclick: () => this._check() });
     this._search = el("input", { type: "search", placeholder: texts.search, value: query,
-      "aria-label": texts.search, oninput: () => this._renderResult() });
+      "aria-label": texts.search, oninput: () => this._find() });
     this._filters = el("div", { className: "filters" });
     this._kinds = el("div", { className: "filters" });
     this._result = el("div", { className: "gateway" });
@@ -843,6 +846,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND, entry_ids: starting });
         fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         // The next attempt may work.
       }
       if (check !== this._latest) return;
@@ -974,7 +978,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     // Somebody may be writing a note while the page is drawn again.
     const { dataset, selectionStart, selectionEnd } = this.shadowRoot.activeElement || {};
+    this._words = new WeakMap();
+    this._rooms = [];
     this._result.replaceChildren(...this._gateways.map((gateway) => this._gateway(gateway)));
+    this._find();
     this._showLive();
     if (!dataset?.note) return;
     const field = [...this._result.querySelectorAll("textarea")].find((node) => node.dataset.note === dataset.note);
@@ -1235,20 +1242,36 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (gateway.devices.every((device) => device.status === "ok")) {
       section.append(el("div", { className: "card device" }, icon("ok"), el("p", {}, texts.all_good)));
     }
-    const query = this._search.value.trim().toLowerCase();
     const shown = gateway.devices.filter((device) => (!this._filter || matches(device, this._filter))
-      && (!this._kind || device.kind === this._kind)
-      && [device.name, device.gateway_name, device.room, device.device_id, device.note]
-        .some((text) => text.toLowerCase().includes(query)));
+      && (!this._kind || device.kind === this._kind));
     // By room, those without one at the end; inside a room what stands out comes first.
     const rooms = [...new Set(shown.map((device) => device.room || ""))]
       .sort((a, b) => (!a) - (!b) || a.localeCompare(b, this._numberLanguage));
     for (const room of rooms) {
-      section.append(el("h3", {}, room || texts.no_room),
-        ...shown.filter((device) => (device.room || "") === room).map((device) => this._device(gateway, device)));
+      const heading = el("h3", {}, room || texts.no_room);
+      const cards = shown.filter((device) => (device.room || "") === room).map((device) => {
+        const card = this._device(gateway, device);
+        this._words.set(card, [device.name, device.gateway_name, device.room, device.device_id, device.note]
+          .map((text) => text.toLowerCase()));
+        return card;
+      });
+      this._rooms.push([section, heading, cards]);
+      section.append(heading, ...cards);
     }
-    if (!shown.length) section.append(el("p", { className: "muted" }, texts.no_match));
+    section.append(el("p", { className: "muted nothing", hidden: true }, texts.no_match));
     return section;
+  }
+
+  /** Show what fits the search. The cards stay as they are, so typing does not draw the list again. */
+  _find() {
+    const query = this._search.value.trim().toLowerCase();
+    const found = new Set();
+    for (const [section, heading, cards] of this._rooms) {
+      for (const card of cards) card.hidden = !this._words.get(card).some((text) => text.includes(query));
+      heading.hidden = cards.every((card) => card.hidden);
+      if (!heading.hidden) found.add(section);
+    }
+    for (const node of this._result.querySelectorAll(".nothing")) node.hidden = found.has(node.parentElement);
   }
 
   /** Where the user can go on with this device. */
@@ -1275,30 +1298,30 @@ class OpusSystemCheckPanel extends HTMLElement {
     const body = el("div", { className: "body" });
     // Most cards are never opened: what is inside is built when a card opens.
     const fill = () => {
-    if (body.childElementCount) return;
-    if (device.findings.length) {
-      body.append(el("ul", {}, ...device.findings.map((finding) => {
-        const [what, todo] = texts.findings[finding.code];
-        return el("li", { className: finding.accepted ? "accepted" : "" }, el("strong", {}, this._fill(what, finding.values)), " ", this._fill(todo, finding.values),
-          finding.accepted ? el("span", { className: "done" }, el("ha-icon", { icon: "mdi:check", "aria-hidden": "true" }),
-            texts.accept.done) : null);
-      })));
-      const accept = this._acceptBox(gateway, device, key);
-      if (accept) body.append(accept);
-    } else {
-      body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
-    }
-    const actions = this._actions(device);
-    if (actions) body.append(actions);
-    // A device that was not taken over yet cannot have a note.
-    if (device.actuator || device.note) body.append(this._note(gateway, device));
-    body.append(el("h4", {}, texts.more));
-    if (["light", "switch", "cover"].includes(device.kind)) body.append(this._usage(gateway, device));
-    body.append(this._details(gateway, device));
-    // The gateway keeps nothing on a device it does not list.
-    if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
-      body.append(this._lastDays(gateway, device), this._log(gateway, device));
-    }
+      if (body.childElementCount) return;
+      if (device.findings.length) {
+        body.append(el("ul", {}, ...device.findings.map((finding) => {
+          const [what, todo] = texts.findings[finding.code];
+          return el("li", { className: finding.accepted ? "accepted" : "" }, el("strong", {}, this._fill(what, finding.values)), " ", this._fill(todo, finding.values),
+            finding.accepted ? el("span", { className: "done" }, el("ha-icon", { icon: "mdi:check", "aria-hidden": "true" }),
+              texts.accept.done) : null);
+        })));
+        const accept = this._acceptBox(gateway, device, key);
+        if (accept) body.append(accept);
+      } else {
+        body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
+      }
+      const actions = this._actions(device);
+      if (actions) body.append(actions);
+      // A device that was not taken over yet cannot have a note.
+      if (device.actuator || device.note) body.append(this._note(gateway, device));
+      body.append(el("h4", {}, texts.more));
+      if (["light", "switch", "cover"].includes(device.kind)) body.append(this._usage(gateway, device));
+      body.append(this._details(gateway, device));
+      // The gateway keeps nothing on a device it does not list.
+      if (!device.findings.some(({ code }) => code === "not_listed" || code === "not_added")) {
+        body.append(this._lastDays(gateway, device), this._log(gateway, device));
+      }
     };
     if (this._open.has(key)) fill();
     const kind = KIND_ICONS[device.kind] ? device.kind : "unknown";
