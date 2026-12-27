@@ -60,6 +60,12 @@ const NAME_HINTS = [/erdgeschoss|ground|(?:^|[^a-z])eg(?![a-z])/i, /obergeschoss
 const isOutside = (name) => NAME_HINTS[5].test(name) && !NAME_HINTS.slice(0, 4).some((words) => words.test(name));
 // Rooms with less than this between them still count as neighbours, in shares of the plan.
 const JOIN_GAP = 0.03;
+/** How far from a wall the middle of a device is that hangs there, as a share of the house. */
+const WALL_SIDE = 0.045;
+/** Devices that are part of a wall, and what tells that it is a door and not a window. */
+const IN_WALL = new Set(["cover", "handle", "contact"]);
+const DOOR = /tür|\btor\b|(garagen|hof|roll|schiebe)tor|door|\bgate\b/i;
+const HOUSE_DOOR = /haus|eingang|front|entrance|entry|main|terrass|patio|balkon|balcon|garage|garten|garden|keller|cellar|hof/i;
 // A building of its own next to the house, not a floor of it.
 const APART = /garage|carport|garten\s*-?haus|garden\s*-?house|schuppen|shed|nebengeb/i;
 // The view from the side: how far the back is moved to the right, and how flat the floors lie.
@@ -105,8 +111,8 @@ const TEXTS = {
     rooms: {
       intro: "Tap a room to choose its name. Is one missing? Tap where it is.", blank: "Choose the rooms under “Draw it yourself” or tap where one is. Then drag their walls.",
       chosen: "Choose the name. Is a wall or a corner in the wrong place? Drag it.",
-      shape: "Drag a wall by its round handle, a corner by its square one. The small arc in a corner makes it round: drag or tap it.",
-      form: "Shape of the room", all_round: "All corners round", notch: "Notch", dot: "Set a point", dot_where: "Tap a wall where the new point should be. You can drag it right away.", notch_where: "Where is the notch? Tap that corner or wall in the plan.", notch_corner: "Notch at corner {number}",
+      shape: "Drag a wall by its round handle, a corner by its square one. Tap a corner to make it round.",
+      form: "Shape of the room", all_round: "All corners round", one_round: "Round a corner", bow_where: "Tap the arc in the corner that should be round, or drag it.", notch: "Notch", dot: "Set a point", dot_where: "Tap a wall where the new point should be. You can drag it right away.", notch_where: "Where is the notch? Tap that corner or wall in the plan.", notch_corner: "Notch at corner {number}",
       notch_wall: "Notch in this wall: {wall}", notch_drag: "Drag the square handle of the notch until it fits.", notch_gone: "Remove the notch", bow: "Make corner {number} round",
       this_wall: "This wall", bend: "Bend the wall", bend_text: "For an L-shaped room: bend the wall, then drag one half of it. The step in between can be moved as well.",
       this_corner: "This corner", pointed: "Pointed", round: "Round", how_round: "How round", remove_corner: "Remove the corner", corner_label: "corner {number}",
@@ -131,7 +137,7 @@ const TEXTS = {
       again: "Look for areas in the picture", seen: "The page made this out. Is something wrong? Tap it to rename, move or delete it.",
       intro: "Tap an area to choose its name. Is one missing? Tap where it is.", blank: "Choose the areas under “Draw it yourself” or tap where one is. Then drag their edges.",
       chosen: "Choose the name. Is an edge or a corner in the wrong place? Drag it.",
-      shape: "Drag an edge by its round handle, a corner by its square one. The small arc in a corner makes it round: drag or tap it.",
+      shape: "Drag an edge by its round handle, a corner by its square one. Tap a corner to make it round.",
       form: "Shape of the area", dot_where: "Tap an edge where the new point should be. You can drag it right away.", notch_where: "Where is the notch? Tap that corner or edge in the plan.", notch_wall: "Notch in this edge: {wall}",
       this_wall: "This edge", bend: "Bend the edge", bend_text: "For an L-shaped area: bend the edge, then drag one half of it. The step in between can be moved as well.",
       start: "Name the areas", next: "Next area", name: "Name of the area", split: "Split the area", another: "Add a new area", join: "Join", marked: "{number} areas are marked.", join_keys: "Several at once: hold Ctrl and click the areas.", join_where: "Tap the area that belongs to it. Both become one.", join_none: "No other area lies next to it. Drag the area to the other one until they touch.", join_not: "These areas cannot be joined: they have to touch along a straight edge.", apart: "Make it an area of its own", none: "Area", fresh: "Area {number}",
@@ -172,6 +178,7 @@ const TEXTS = {
     signs: { title: "Signs of the electrical plan", text: "Tap a sign on the plan and choose the device that is there.", found: "{number} signs of the electrical plan are waiting under Devices.",
       which: "Which device is here?", nothing: "All devices are on a plan already.", others: "Other devices", wrong: "Is it something else?", remove: "Remove the sign", remove_all: "Remove all signs", label: "Sign: {kind}",
       names: { light: "Lamp", button: "Wall switch", switch: "Wireless switch", socket: "Socket", cover: "Blind switch", motion: "Motion detector", smoke: "Smoke detector", handle: "Window handle or contact", panel: "Room thermostat" } },
+    walls: { start: "Move to the walls", text: "Switches, sockets and the heating usually are at a wall. Lamps and sensors stay where they are.", back: "Back to where they were", done: "They are at the walls now. You can still drag each one freely, for example a switch under a table." },
     live: { on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
@@ -194,7 +201,7 @@ const TEXTS = {
       check: "Check", discard: "Discard", checking: "Checking. Nothing is written yet …", writing: "Writing and reading back. This can take a minute …",
       checked: "Nothing is written yet. This would change:", unchanged: "There is nothing to change.", back: "Back",
       access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.",
-      password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.",
+      password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.", to_password: "Set a password",
       test: "Now test it: use the button or sensor once and see whether every device does what it should.",
       written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
       lost: "The connection was lost. Please look at the links before you try again.", gone: "This device can no longer be linked.",
@@ -256,8 +263,8 @@ const TEXTS = {
     rooms: {
       intro: "Tippe einen Raum an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Wähle die Räume unter „Selbst zeichnen“ oder tippe dorthin, wo einer ist. Zieh dann ihre Wände zurecht.",
       chosen: "Wähle den Namen. Sitzt eine Wand oder Ecke falsch? Zieh sie zurecht.",
-      shape: "Wände ziehst du am runden Griff, Ecken am eckigen. Der kleine Bogen in einer Ecke macht sie rund: ziehen oder antippen.",
-      form: "Form des Raums", all_round: "Alle Ecken rund", notch: "Einbuchtung", dot: "Punkt setzen", dot_where: "Tippe auf die Wand, wo der neue Punkt hin soll. Du kannst ihn gleich ziehen.", notch_where: "Wo ist die Einbuchtung? Tippe im Plan auf die Ecke oder Wand.", notch_corner: "Einbuchtung an Ecke {number}",
+      shape: "Wände ziehst du am runden Griff, Ecken am eckigen. Tippe eine Ecke an, um sie rund zu machen.",
+      form: "Form des Raums", all_round: "Alle Ecken rund", one_round: "Ecke rund machen", bow_where: "Tippe auf den Bogen in der Ecke, die rund werden soll, oder ziehe ihn.", notch: "Einbuchtung", dot: "Punkt setzen", dot_where: "Tippe auf die Wand, wo der neue Punkt hin soll. Du kannst ihn gleich ziehen.", notch_where: "Wo ist die Einbuchtung? Tippe im Plan auf die Ecke oder Wand.", notch_corner: "Einbuchtung an Ecke {number}",
       notch_wall: "Einbuchtung in dieser Wand: {wall}", notch_drag: "Zieh den eckigen Griff der Einbuchtung, bis sie passt.", notch_gone: "Einbuchtung entfernen", bow: "Ecke {number} rund machen",
       this_wall: "Diese Wand", bend: "Wand teilen", bend_text: "Für einen L-förmigen Raum: Wand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
       this_corner: "Diese Ecke", pointed: "Eckig", round: "Rund", how_round: "Wie rund", remove_corner: "Ecke entfernen", corner_label: "Ecke {number}",
@@ -282,7 +289,7 @@ const TEXTS = {
       again: "Bereiche im Bild suchen", seen: "Das hat die Seite erkannt. Stimmt etwas nicht? Tippe es an, um es umzubenennen, zu verschieben oder zu löschen.",
       intro: "Tippe einen Bereich an und wähle seinen Namen. Fehlt einer? Tippe dorthin, wo er ist.", blank: "Wähle die Bereiche unter „Selbst zeichnen“ oder tippe dorthin, wo einer ist. Zieh dann ihre Ränder zurecht.",
       chosen: "Wähle den Namen. Sitzt ein Rand oder eine Ecke falsch? Zieh sie zurecht.",
-      shape: "Ränder ziehst du am runden Griff, Ecken am eckigen. Der kleine Bogen in einer Ecke macht sie rund: ziehen oder antippen.",
+      shape: "Ränder ziehst du am runden Griff, Ecken am eckigen. Tippe eine Ecke an, um sie rund zu machen.",
       form: "Form des Bereichs", dot_where: "Tippe auf den Rand, wo der neue Punkt hin soll. Du kannst ihn gleich ziehen.", notch_where: "Wo ist die Einbuchtung? Tippe im Plan auf die Ecke oder den Rand.", notch_wall: "Einbuchtung in diesem Rand: {wall}",
       this_wall: "Dieser Rand", bend: "Rand teilen", bend_text: "Für einen L-förmigen Bereich: Rand teilen, dann eine Hälfte ziehen. Auch die Stufe dazwischen lässt sich verschieben.",
       start: "Bereiche benennen", next: "Nächster Bereich", name: "Name des Bereichs", split: "Bereich teilen", another: "Neuen Bereich hinzufügen", join: "Zusammenfügen", marked: "{number} Bereiche sind markiert.", join_keys: "Mehrere auf einmal: Strg halten und die Bereiche anklicken.", join_where: "Tippe den Bereich an, der dazugehört. Aus beiden wird einer.", join_none: "Daneben liegt kein anderer Bereich. Zieh den Bereich an den anderen, bis sie sich berühren.", join_not: "Diese Bereiche lassen sich nicht zusammenfügen: Sie müssen sich an einer geraden Kante berühren.", apart: "Eigener Bereich", none: "Bereich", fresh: "Bereich {number}",
@@ -323,6 +330,7 @@ const TEXTS = {
     signs: { title: "Zeichen aus dem Elektroplan", text: "Tippe ein Zeichen im Plan an und wähle das Gerät, das dort ist.", found: "{number} Zeichen aus dem Elektroplan warten unter „Geräte“.",
       which: "Welches Gerät ist hier?", nothing: "Alle Geräte sind schon auf einem Plan.", others: "Andere Geräte", wrong: "Ist es etwas anderes?", remove: "Zeichen entfernen", remove_all: "Alle Zeichen entfernen", label: "Zeichen: {kind}",
       names: { light: "Lampe", button: "Wandtaster", switch: "Funktaster", socket: "Steckdose", cover: "Jalousietaster", motion: "Bewegungsmelder", smoke: "Rauchmelder", handle: "Fenstergriff oder Kontakt", panel: "Raumthermostat" } },
+    walls: { start: "An die Wände rücken", text: "Taster, Steckdosen und Heizung sind meist an einer Wand. Lampen und Sensoren bleiben, wo sie sind.", back: "Zurück, wie es war", done: "Sie sind jetzt an den Wänden. Du kannst trotzdem jedes Gerät frei ziehen, zum Beispiel einen Taster unter den Tisch." },
     live: { on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
@@ -345,7 +353,7 @@ const TEXTS = {
       check: "Prüfen", discard: "Verwerfen", checking: "Wird geprüft. Noch wird nichts geschrieben …", writing: "Wird geschrieben und zurückgelesen. Das kann eine Minute dauern …",
       checked: "Noch ist nichts geschrieben. Das würde sich ändern:", unchanged: "Es gibt nichts zu ändern.", back: "Zurück",
       access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
-      password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.",
+      password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.", to_password: "Passwort festlegen",
       test: "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
       written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
       lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
@@ -510,6 +518,9 @@ const STYLE = `
   .wide .work.editing > .side, .wide .work.beside > .side, .wide .work.beside > .card { position: sticky; top: calc(var(--header-height, 56px) + 60px);
     max-height: max(300px, 100vh - var(--work-top, 300px) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .wide .work.editing .waiting, .wide .work.beside .waiting, .wide .work.editing .choices { max-height: none; overflow: visible; }
+  /* The next step stays in reach while the names above it scroll. */
+  .wide .work.editing > .side .actions { position: sticky; bottom: -1px; z-index: 1; margin: 0 -4px; padding: 10px 4px 4px; background: var(--card-background-color);
+    box-shadow: 0 -10px 10px -10px rgb(0 0 0 / 25%); }
   main.editing { padding-top: 16px; padding-bottom: 16px; }
   main.editing .views.main, main.editing .intro, main.editing .units { display: none; }
   main.editing .floors-row { flex-wrap: nowrap; overflow-x: auto; padding: 3px; scrollbar-width: none; } main.editing .floors-row .chip { flex: none; }
@@ -560,8 +571,13 @@ const STYLE = `
     pointer-events: none; font-size: clamp(11px, 2.3cqw, 20px); font-weight: 600;
     /* Still readable where a device is in the way. */
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
+  .sheet .label.wide { width: auto !important; padding-left: 0; padding-right: 0; transform: translateX(-50%); overflow: visible; }
   .sheet .label.middle { padding: 0; transform: translate(-50%, -50%); }
-  .sheet .label.far { display: none; }
+  .sheet .label.far, .sheet.open.tight .label { display: none; }
+  /* More of the room is a swipe away: that side fades out. */
+  .frame.more-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
+  .frame.more-right { mask-image: linear-gradient(to left, transparent, #000 28px); }
+  .frame.more-left.more-right { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   /* An open room ends softly where its neighbours begin. */
   .sheet.open::after { content: ""; position: absolute; inset: 0; pointer-events: none;
     box-shadow: inset 0 0 clamp(10px, 3cqw, 26px) clamp(6px, 1.8cqw, 16px) var(--card-background-color); }
@@ -571,7 +587,7 @@ const STYLE = `
   .room.joins { background: color-mix(in srgb, var(--good) 32%, transparent); animation: joins 1.2s ease-in-out infinite alternate; }
   .room.apart { background: color-mix(in srgb, var(--card-background-color) 60%, transparent); }
   @keyframes joins { to { background: color-mix(in srgb, var(--good) 14%, transparent); } }
-  @media (prefers-reduced-motion: reduce) { .room.joins { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .room.joins { animation: none; } .window * { transition: none; } }
   .room[aria-pressed=true] { z-index: 2; cursor: move; touch-action: none; }
   .paper > svg.chosen { z-index: 2; }
   .chosen path { fill: color-mix(in srgb, var(--primary-color) 30%, transparent); stroke: var(--primary-color); stroke-width: 3; vector-effect: non-scaling-stroke;
@@ -587,6 +603,8 @@ const STYLE = `
   .handle.bow { z-index: 4; width: 34px; height: 34px; margin: -17px; cursor: move; }
   .handle.bow::after { inset: 4px; border: 0; background: var(--primary-color); z-index: -1; }
   .handle.bow svg { width: 14px; height: 14px; display: block; margin: auto; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+  /* A finger needs more than a mouse. */
+  @media (pointer: coarse) { .handle.corner, .handle.bow { width: 44px; height: 44px; margin: -22px; } .handle.corner::after { inset: 14px; } .handle.bow::after { inset: 8px; } }
   .handle.dent { z-index: 5; cursor: pointer; display: grid; place-items: center; color: #fff; --mdc-icon-size: 18px; }
   .handle.dent::after { inset: 6px; border: 2px solid #fff; background: var(--near); z-index: -1; }
   @media (prefers-reduced-motion: no-preference) { .handle.dent::after { animation: dent 1.4s ease-in-out infinite alternate; } }
@@ -606,6 +624,16 @@ const STYLE = `
   .mark { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 1; }
   .mark { --size: clamp(26px, 6cqw, 50px); }
   .mark.home { --size: clamp(32px, 7.4cqw, 60px); }
+  /* A blind stands in the wall: a window with its switch in the middle. */
+  .mark.inwall { --size: clamp(24px, 4.4cqw, 34px); }
+  .window .glass { fill: #cfeaf8; stroke: #fff; } .window .sill { stroke: rgb(255 255 255 / 75%); fill: none; }
+  .window .leaf { fill: none; stroke: #546e7a; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1), stroke .4s; } .window.sashes .leaf { stroke: #fff; }
+  .window.open .leaf { stroke: #ff8f00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
+  .window.tilted .leaf { transform: rotate(12deg); } .window.tilted .leaf.right { transform: rotate(-12deg); }
+  .window.doorway .glass { fill: #d7ccc8; } .window.doorway .leaf { stroke: #6d4c41; } .window.doorway.open .leaf { stroke: #ff8f00; transform: rotate(70deg); }
+  .window .swing { fill: none; stroke: #ff8f00; stroke-dasharray: 8 8; opacity: 0; transition: opacity .5s; } .window.doorway.open .swing { opacity: .8; }
+  .mark.at-right .tag { left: auto; right: calc(var(--size) / -2); transform: none; } .mark.at-left .tag { left: calc(var(--size) / -2); transform: none; }
+  .window .shutter { fill: #78909c; transition: transform .8s; } .window.moves .glass { stroke: var(--primary-color); }
   /* Small on a phone, but still easy to hit. */
   .mark::before { content: ""; position: absolute; width: 40px; height: 40px; left: -20px; top: -20px; }
   .mark .dot { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size);
@@ -617,7 +645,7 @@ const STYLE = `
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
   /* What is on: a lamp glows and lights its room, a socket is filled with the colour of its LED. The ring stays the reception. */
   .mark .dot { transition: background-color .4s, color .4s; }
-  .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(30% + 40% * var(--level, 1)), var(--card-background-color)); color: #7a4b00;
+  .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(30% + 40% * var(--level, 1)), #fff8e1); color: #7a4b00;
     box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(6px + 16px * var(--level, 1)) rgb(255 193 7 / 75%); }
   .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
   .mark.on.red .dot { background: #e53935; color: #fff; } .mark.on.green .dot { background: #43a047; color: #fff; }
@@ -774,6 +802,7 @@ const STYLE = `
   .house .mark, .house .crowd { --size: var(--dot); z-index: 3; }
   .house .crowd { --size: calc(var(--dot) * 1.25); } .house .crowd small { display: none; } .house .crowd .count { font-size: calc(var(--size) * .4); }
   .house .mark::before { width: 34px; height: 34px; left: -17px; top: -17px; }
+  .house .mark.inwall { --size: calc(var(--dot) * .8); }
   .house .mark .tag { font-size: 11px; }
   .storey-name { position: absolute; z-index: 3; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--primary-text-color);
     font-size: 15px; font-weight: 600; cursor: pointer; --mdc-icon-size: 18px; }
@@ -798,6 +827,8 @@ const STYLE = `
   .waiting h3 { padding-top: 8px; }
   .waiting button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px; text-align: left;
     border: 1px solid transparent; border-radius: 12px; background: var(--soft); overflow-wrap: anywhere; --mdc-icon-size: 20px; }
+  .carried { position: fixed; z-index: 9; width: 40px; height: 40px; margin: -20px; display: grid; place-items: center; border-radius: 50%; pointer-events: none;
+    background: var(--card-background-color); color: var(--primary-color); box-shadow: 0 0 0 2px var(--primary-color), 0 4px 14px rgb(0 0 0 / 40%); }
   .waiting button ha-icon { flex: none; color: var(--primary-color); }
   .waiting button[aria-pressed=true] { border-color: var(--primary-color); font-weight: 500; }
   @media (max-width: 600px) {
@@ -1365,7 +1396,7 @@ function groundOf(red, green, blue) {
   const hue = (most === red ? (green - blue) / span + (green < blue ? 6 : 0) : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) * 60;
   if (hue >= 170 && hue < 240) return strong > 0.24 ? "water" : "grey";
   if (hue >= 50 && hue < 170) return "green";
-  if (hue >= 24 && hue < 50) return strong < 0.55 && light > 0.45 ? "stone" : null;
+  if (hue >= 24 && hue < 50) return strong < 0.55 && light > 0.45 ? "stone" : strong >= 0.4 && light > 0.2 ? "soil" : null;
   return hue < 24 || hue >= 340 ? (strong > 0.3 ? "roof" : "stone") : null;
 }
 
@@ -1623,7 +1654,7 @@ function findGarden({ data, width, height }) {
     return withoutThin(mask(width, height, (x, y) => { const [sum, places] = full(x, y, reach); return sum === places; }), width, height, 2);
   };
   const found = [];
-  for (const ground of ["water", "roof", "stone", "grey"]) {
+  for (const ground of ["water", "roof", "stone", "grey", "soil"]) {
     for (const part of parts(tidy(mask(width, height, (x, y) => grounds[y * width + x] === ground), 2))) {
       const size = part.part.length / count;
       // Much blue along the upper edge is the sky: this is no picture from above.
@@ -1642,7 +1673,9 @@ function findGarden({ data, width, height }) {
       const edge = part.left <= 2 || part.top <= 2 || part.right >= width - 3 || part.bottom >= height - 3;
       const boxed = full > 0.86;
       if (boxed) corners = [[part.left, part.top], [part.right + 1, part.top], [part.right + 1, part.bottom + 1], [part.left, part.bottom + 1]];
-      const kind = ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" ? "house" : ground === "grey" && edge && (wide || !long) ? "drive" : long ? "path" : "patio";
+      // Bare earth has a clear shape only where somebody dug a bed; the rest is shadow and leaves.
+      if (ground === "soil" && (full < 0.75 || size > 0.2)) continue;
+      const kind = ground === "soil" ? "bed" : ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" ? "house" : ground === "grey" && edge && (wide || !long) ? "drive" : long ? "path" : "patio";
       // A pool has soft corners, a pond or a winding path no corners at all.
       const bend = kind === "pool" ? 0.15 * Math.min(part.right - part.left, part.bottom - part.top) : boxed || !["pond", "path"].includes(kind) ? 0 : height;
       corners = corners.map(([x, y]) => [x / width, y / height, ...(bend ? [bend / height] : [])]);
@@ -1845,6 +1878,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._states = hass.states;
       this._showLive();
       this._showNews(before);
+      // Not under somebody's finger, and not while something is being typed.
+      if (this._frame && !this._dragging && !["input", "select"].includes(this.shadowRoot.activeElement?.localName) && this._heatNow() !== this._heatDrawn) this._render();
     }
   }
 
@@ -2162,6 +2197,15 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     if (this._list) this._list.scrollTop = listTop;
     this._grow();
+    if (this._outside && this._frame && !this._house) {
+      // Around a small area there is only lawn: its name may be wider than itself.
+      for (const label of this._frame.querySelectorAll(".label:not(.middle)")) {
+        if (label.scrollWidth <= label.clientWidth) continue;
+        label.style.left = `${(label.offsetLeft + label.offsetWidth / 2) / label.offsetParent.clientWidth * 100}%`;
+        label.classList.add("wide");
+      }
+    }
+    this._heatDrawn = this._heatNow();
     this._showLive(true);
     this._enter();
     if (!focus) return;
@@ -2428,6 +2472,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   _leave() {
+    this._movedBack = null;
     this._farther();
     if (this._gateway?.floors) this._finishRooms();
     this._editing = this._adding = false;
@@ -2608,16 +2653,278 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Full rooms with their devices, by room: too many to show them side by side. */
+  _isDoor(id) {
+    return ["handle", "contact"].includes(this._kind(id)) && DOOR.test(this._nameOf(id)) && !/fenster|window/i.test(this._nameOf(id));
+  }
+
+  /** The parts of the walls with nothing behind them, or those between two rooms; lengths count in heights of the sheet. */
+  _outerWalls(floor, inner = false) {
+    if (isOutside(floor.name) || !floor.rooms.length) return [];
+    const ratio = this._ratio(floor);
+    const box = around(floor.rooms.flatMap(({ box: [left, top, right, bottom] }) => [[left, top], [right, bottom]]));
+    const big = Math.max((box[2] - box[0]) * ratio, box[3] - box[1]);
+    const free = ([x, y]) => !floor.rooms.some((room) => inside(room, [x / ratio, y]));
+    return floor.rooms.flatMap((room) => {
+      const corners = cornersOf(room);
+      return wallsOf(corners).flatMap(([a, b]) => {
+        const way = [(b[0] - a[0]) * ratio, b[1] - a[1]];
+        const long = Math.hypot(...way);
+        if (long < 0.06 * big) return [];
+        const along = way.map((value) => value / long);
+        const out = [along[1], -along[0]];
+        const at = (far) => [a[0] * ratio + along[0] * far, a[1] + along[1] * far];
+        // A window stands in a straight wall, not in a round corner.
+        const [first, last] = [(a[2] || 0) + 0.01 * big, long - (b[2] || 0) - 0.01 * big];
+        const parts = [];
+        const steps = 48;
+        for (let step = 0; step < steps; step += 1) {
+          const [from, to] = [step, step + 1].map((edge) => first + (last - first) * edge / steps);
+          const [x, y] = at((from + to) / 2);
+          // Between two rooms a gap may be left; behind it is still a room.
+          const outer = [0.004, JOIN_GAP / 2, JOIN_GAP].every((off) => free([x + out[0] * off, y + out[1] * off]));
+          if (to <= from || outer === inner) continue;
+          const before = parts.at(-1);
+          if (before && Math.abs(before[1] - from) < 1e-9) before[1] = to;
+          else parts.push([from, to]);
+        }
+        return parts.filter(([from, to]) => to - from >= 0.06 * big)
+          .map(([from, to]) => ({ key: this._keyOf(floor, room), from, long: to - from, along, out, big, start: at(from) }));
+      });
+    });
+  }
+
+  /** Where blinds, windows and doors are shown: in the outer wall of their room that is nearest. What is saved stays as it is. */
+  _windows(floor) {
+    this._windowsOf ??= new WeakMap();
+    const blinds = Object.keys(floor.places).filter((id) => id !== GATEWAY && IN_WALL.has(this._kind(id))).sort();
+    const key = JSON.stringify([floor.name, this._ratio(floor), floor.rooms, blinds.map((id) => [id, this._nameOf(id)]), floor.places]);
+    const known = this._windowsOf.get(floor);
+    if (known?.key === key) return known.found;
+    const found = new Map();
+    this._windowsOf.set(floor, { key, found });
+    if (!blinds.length) return found;
+    const ratio = this._ratio(floor);
+    // A door can also lead to the next room.
+    const between = blinds.some((id) => this._isDoor(id)) ? this._outerWalls(floor, true).map((wall) => ({ ...wall, inner: true })) : [];
+    const walls = [...this._outerWalls(floor), ...between].map((wall) => ({ ...wall, space: Math.max(1, Math.floor(wall.long / (0.075 * wall.big))), blinds: [] }));
+    for (const id of blinds) {
+      const at = floor.places[id];
+      const room = this._roomAt(floor, at);
+      const inside = this._isDoor(id) && !HOUSE_DOOR.test(this._nameOf(id));
+      const near = walls.filter((wall) => wall.key === room && (inside || !wall.inner)).map((wall) => {
+        const [x, y] = [at[0] * ratio - wall.start[0], at[1] - wall.start[1]];
+        const far = Math.min(wall.long, Math.max(0, x * wall.along[0] + y * wall.along[1]));
+        return { wall, far, off: Math.hypot(x - wall.along[0] * far, y - wall.along[1] * far) };
+      }).filter(({ wall, off }) => !wall.inner || off < 0.06 * wall.big).sort((a, b) => a.off - b.off).find(({ wall }) => wall.blinds.length < wall.space);
+      if (near) near.wall.blinds.push([near.far, id]);
+    }
+    for (const { long, along, out, big, start, blinds: own } of walls) {
+      const each = Math.min(0.13 * big, long / (own.length || 1));
+      own.sort((a, b) => a[0] - b[0]);
+      // None covers its neighbour, and none hangs over the corner.
+      const spots = own.map(([far]) => far);
+      spots.forEach((far, at) => { spots[at] = Math.max(far, at ? spots[at - 1] + each : each / 2); });
+      for (let at = spots.length - 1; at >= 0; at -= 1) spots[at] = Math.min(spots[at], at < spots.length - 1 ? spots[at + 1] - each : long - each / 2);
+      own.forEach(([, id], at) => found.set(id, { at: [(start[0] + along[0] * spots[at]) / ratio, start[1] + along[1] * spots[at]],
+        turn: Math.atan2(along[1], along[0]) * 180 / Math.PI, out, half: each * 0.46, pane: true }));
+    }
+    // What is right beside a window makes way for it.
+    const big = walls[0]?.big;
+    for (const [id, [x, y]] of Object.entries(floor.places)) {
+      if (found.has(id)) continue;
+      const apart = (one, two) => Math.hypot((one[0] - two[0]) * ratio, one[1] - two[1]);
+      const far = ({ at }) => apart(at, [x, y]);
+      // Above the lower wall and below the upper one there are names in between.
+      const space = ({ out }) => (Math.abs(out[1]) > 0.5 ? 0.1 : 0.08) * big;
+      const [near] = [...found.values()].filter((one) => one.pane && far(one) < space(one) * 0.95).sort((a, b) => far(a) - far(b));
+      if (!near) continue;
+      const { at, out } = near;
+      const along = (x - at[0]) * ratio * -out[1] + (y - at[1]) * out[0];
+      const others = [...Object.entries(floor.places).filter(([other]) => other !== id && !found.has(other)).map(([, place]) => place), ...[...found.values()].map((one) => one.at)];
+      const room = this._roomAt(floor, [x, y]);
+      // Straight into the room, or a little to the side where another device is.
+      const spots = [0, 0.05, -0.05, 0.1, -0.1].map((side) => [at[0] * ratio - out[0] * space(near) - out[1] * (along + side * big), at[1] - out[1] * space(near) + out[0] * (along + side * big)])
+        .map(([u, v]) => [share(u / ratio), share(v)]).filter((spot) => this._roomAt(floor, spot) === room)
+        .map((spot) => [spot, Math.min(0.075 * big, ...others.map((other) => apart(other, spot)))]);
+      if (spots.length) found.set(id, { at: spots.reduce((a, b) => (b[1] > a[1] + 1e-9 ? b : a))[0], up: out[1] > 0.5 });
+    }
+    return found;
+  }
+
+  /** The window or the door of a device, null for one that stands in the room. */
+  _paneOf(floor, id) {
+    const found = this._windows(floor).get(id);
+    return found?.pane ? found : null;
+  }
+
+  /** Where a device is shown, which for a blind is its window. */
+  _spotOf(floor, id) {
+    return (floor.places[id] && this._windows(floor).get(id)?.at) || floor.places[id];
+  }
+
+  /** Whether a device usually hangs at a wall. Lamps and sensors can be anywhere, also a switch that is glued on. */
+  _wallish(id) {
+    const kind = this._kind(id);
+    if (["button", "plug", "panel", "valve", "heating", "timer"].includes(kind)) return true;
+    if (kind !== "switch") return false;
+    if (/steckdose|socket|outlet/i.test(this._nameOf(id))) return true;
+    // A switch that Home Assistant shows as a light is a lamp.
+    const live = this._gateway.live?.[id];
+    const outputs = (live && this._hass?.states && this._outputs().get(live.id)?.outputs) || [];
+    return !outputs.some((entity) => entity.startsWith("light."));
+  }
+
+  /** A device that is let go near a wall lies against it; further away it stays where it is. */
+  _toWall(floor, id, at) {
+    if (!at || id === GATEWAY || !this._wallish(id)) return at;
+    const ratio = this._ratio(floor);
+    const room = this._roomAt(floor, at);
+    const [near] = this._roomWalls(floor, room).map((wall) => {
+      const [x, y] = [at[0] * ratio - wall.start[0], at[1] - wall.start[1]];
+      const edge = Math.min(WALL_SIDE * wall.big, wall.long / 2);
+      const far = Math.min(wall.long - edge, Math.max(edge, x * wall.along[0] + y * wall.along[1]));
+      return { off: Math.hypot(x - wall.along[0] * far, y - wall.along[1] * far) / wall.big, at: this._behind(wall, far, ratio, WALL_SIDE) };
+    }).sort((a, b) => a.off - b.off);
+    return near && near.off < 0.075 && this._roomAt(floor, near.at) === room ? near.at : at;
+  }
+
+  _roomWalls(floor, room) {
+    return room === null ? [] : [...this._outerWalls(floor), ...this._outerWalls(floor, true).map((wall) => ({ ...wall, inner: true }))].filter(({ key }) => key === room);
+  }
+
+  /** Free places along the walls of a room: the nearest one for a device that has a place, or one apart from the others. */
+  _besideWall(floor, room, id, from) {
+    const ratio = this._ratio(floor);
+    const walls = this._roomWalls(floor, room);
+    if (!walls.length) return null;
+    const { big } = walls[0];
+    const apart = (one, two) => Math.hypot((one[0] - two[0]) * ratio, one[1] - two[1]) / big;
+    const all = Object.keys(floor.places).filter((other) => other !== id).map((other) => [other, this._spotOf(floor, other)]);
+    const panes = all.filter(([other]) => this._paneOf(floor, other)).map(([, at]) => at);
+    const others = all.map(([, at]) => at);
+    const box = roomyBox(floor.rooms.filter((one) => this._keyOf(floor, one) === room).reduce((a, b) => (area(b) > area(a) ? b : a)));
+    const heats = ["valve", "heating"].includes(this._kind(id));
+    const spots = walls.flatMap((wall) => {
+      const steps = Math.max(1, Math.floor((wall.long - 2 * WALL_SIDE * big) / (0.03 * big)));
+      return Array.from({ length: steps + 1 }, (_, step) => WALL_SIDE * big + step * (wall.long - 2 * WALL_SIDE * big) / steps)
+        .map((far) => [wall, this._behind(wall, far, ratio, WALL_SIDE)]);
+    }).filter(([, at]) => this._roomAt(floor, at) === room);
+    const rated = spots.map(([wall, at]) => {
+      const free = Math.min(1, ...others.map((other) => apart(other, at)), ...panes.map((other) => apart(other, at) - 0.015));
+      if (free < 0.08) return null;
+      // The name of the room is in its upper left corner.
+      const named = (at[0] - box[0]) * ratio < 0.2 * big && at[1] - box[1] < 0.08 * big ? 0.3 : 0;
+      // A radiator is at the outer wall, best near the window; a switch rather is not.
+      const fits = heats ? (wall.inner ? 0.4 : 0) + Math.min(0.3, ...panes.map((other) => apart(other, at))) : wall.inner ? 0 : 0.08;
+      return [at, from ? apart(from, at) + named * 0.3 : named + fits - Math.min(0.2, free)];
+    }).filter(Boolean);
+    return rated.length ? rated.reduce((a, b) => (b[1] < a[1] - 1e-9 ? b : a))[0] : null;
+  }
+
+  /** The devices of this plan that hang at a wall but stand in the middle of a room. */
+  _offWall(floor) {
+    const known = Object.keys(floor.places).filter((id) => id !== GATEWAY && this._wallish(id));
+    if (isOutside(floor.name) || !known.length) return [];
+    const ratio = this._ratio(floor);
+    const walls = new Map();
+    return known.filter((id) => {
+      const at = floor.places[id];
+      const room = this._roomAt(floor, at);
+      if (room === null) return false;
+      if (!walls.has(room)) walls.set(room, this._roomWalls(floor, room));
+      return walls.get(room).length > 0 && !walls.get(room).some((wall) => {
+        const [x, y] = [at[0] * ratio - wall.start[0], at[1] - wall.start[1]];
+        const far = Math.min(wall.long, Math.max(0, x * wall.along[0] + y * wall.along[1]));
+        return Math.hypot(x - wall.along[0] * far, y - wall.along[1] * far) < 0.075 * wall.big;
+      });
+    });
+  }
+
+  _allToWalls() {
+    const floor = this._floor;
+    const moved = [];
+    for (const id of this._offWall(floor)) {
+      const from = floor.places[id];
+      const at = this._besideWall(floor, this._roomAt(floor, from), id, from);
+      if (!at) continue;
+      moved.push([id, from]);
+      this._place(id, at);
+    }
+    this._movedBack = { floor: floor.id, moved };
+    this._selected = null;
+    this._render();
+  }
+
+  /** Everything that is usually at a wall goes there with one tap, and back. */
+  _wallsCard() {
+    const texts = this._texts.walls;
+    const floor = this._floor;
+    const back = this._movedBack?.floor === floor.id && this._movedBack.moved.length > 0;
+    // Where the walls are full, asking again helps nobody.
+    if (!back && (this._movedBack?.floor === floor.id || !this._offWall(floor).length)) return null;
+    const button = back ? this._button("btn", "mdi:undo", texts.back, () => {
+      for (const [id, at] of this._movedBack.moved) if (this._floor.places[id]) this._place(id, at);
+      this._movedBack = null;
+      this._render();
+    }) : this._button("btn", "mdi:wall", texts.start, () => this._allToWalls());
+    button.dataset.focus = "walls";
+    return el("div", { className: "card" }, el("p", { className: "muted" }, back ? texts.done : texts.text), el("div", {}, button));
+  }
+
+  /** The nearest place inside the house for a blind, a window or a door that was let go on the wall or in front of it. */
+  _indoors(floor, id, at) {
+    if (!IN_WALL.has(this._kind(id)) || this._roomAt(floor, at) !== null) return at;
+    const ratio = this._ratio(floor);
+    const [near] = this._outerWalls(floor).map((wall) => {
+      const [x, y] = [at[0] * ratio - wall.start[0], at[1] - wall.start[1]];
+      const far = Math.min(wall.long, Math.max(0, x * wall.along[0] + y * wall.along[1]));
+      return { off: Math.hypot(x - wall.along[0] * far, y - wall.along[1] * far), at: this._behind(wall, far, ratio) };
+    }).sort((a, b) => a.off - b.off);
+    return near && near.off < 0.12 ? near.at : at;
+  }
+
+  /** A place in the room, just behind a wall. */
+  _behind({ start, along, out, big }, far, ratio, deep = 0.03) {
+    return [(start[0] + along[0] * far - out[0] * deep * big) / ratio, start[1] + along[1] * far - out[1] * deep * big].map(share);
+  }
+
+  /** Windows and doors, drawn into the walls. */
+  _panes(floor, thick, width, height) {
+    return svg("g", { class: "windows" }, ...[...this._windows(floor)].filter(([, { pane }]) => pane).map(([id, { at, turn, half }]) => {
+      const [wide, high] = [half * height, thick * 2.1];
+      const kind = this._kind(id) === "cover" ? "blind" : this._isDoor(id) ? "doorway" : "sashes";
+      const leaf = (x, long, props) => {
+        const node = svg("path", { class: "leaf", d: `M${x} 0h${long}`, "stroke-width": thick * 0.7, ...props });
+        node.style.transformOrigin = `${x}px 0`;
+        return node;
+      };
+      const pane = svg("g", { class: `window ${kind}`, transform: `translate(${at[0] * width} ${at[1] * height}) rotate(${turn})`, "data-window": id },
+        svg("rect", { class: "glass", x: -wide, y: -thick * 1.6, width: wide * 2, height: high, rx: thick * 0.3, "stroke-width": thick * 0.3 }));
+      if (kind === "blind") {
+        const shutter = svg("rect", { class: "shutter", x: -wide, y: -thick * 1.6, width: wide * 2, height: high, rx: thick * 0.3 });
+        shutter.style.transformOrigin = `${-wide}px 0`;
+        pane.append(shutter, svg("path", { class: "sill", "stroke-width": thick * 0.3, d: `M${-wide} ${-thick * 0.55}H${wide}` }));
+      } else if (kind === "doorway") {
+        // The usual sign of a plan: the leaf and the way it takes.
+        const [x, y] = [70, 0].map((degrees) => [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)]).map(([u, v]) => `${-wide + u * wide * 2} ${v * wide * 2}`);
+        pane.append(svg("path", { class: "swing", "stroke-width": thick * 0.25, d: `M${y}A${wide * 2} ${wide * 2} 0 0 1 ${x}` }), leaf(-wide, wide * 2));
+      } else pane.append(leaf(-wide, wide), leaf(wide, -wide, { class: "leaf right" }));
+      return pane;
+    }));
+  }
+
   _crowds(floor, places, paperWidth, paperHeight, size) {
     const crowds = new Map();
     for (const key of new Set(floor.rooms.map((room) => this._keyOf(floor, room)))) {
-      const ids = places.map(([id]) => id).filter((id) => id !== GATEWAY && this._roomAt(floor, floor.places[id]) === key);
+      const ids = places.map(([id]) => id).filter((id) => id !== GATEWAY && this._roomAt(floor, floor.places[id]) === key
+        // A blind is in the wall and leaves the room free; only a finger needs more space.
+        && (this._small || !this._paneOf(floor, id)));
       const parts = floor.rooms.filter((room) => this._keyOf(floor, room) === key);
       const space = parts.reduce((sum, room) => sum + area(room), 0) * paperWidth * paperHeight;
       // On a phone also where a finger would hit two devices at once; the room shows them apart when it is tapped.
       const apart = this._house ? 40 : 48;
       const close = this._small && ids.some((id, at) => ids.slice(at + 1).some((other) => {
-        const [a, b] = [floor.places[id], floor.places[other]];
+        const [a, b] = [this._spotOf(floor, id), this._spotOf(floor, other)];
         return Math.hypot((a[0] - b[0]) * paperWidth, (a[1] - b[1]) * paperHeight) < apart;
       }));
       if (close || ids.length >= CROWD && space / ids.length < (ROOMY * size) ** 2) crowds.set(key, { ids, parts });
@@ -2637,7 +2944,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       return [`var(${LEVEL_COLOURS[level]}) ${start}% ${end - gap}%`, ...(gap ? [`var(--card-background-color) ${end - gap}% ${end}%`] : [])];
     });
     const name = key.startsWith("#") ? this._roomTexts.none : key;
-    const warm = ids.some((id) => this._gateway.heating?.[id]?.warm === true);
+    const warm = ids.some((id) => this._heatOf(id)?.warm === true);
     const label = [name, this._fill(texts.crowd, { number: ids.length }), ...(warm ? [texts.heat.warm] : []), ...found.map(([level, number]) => `${number} ${texts.levels[level]}`)].join(", ");
     const node = el("button", { type: "button", className: "crowd", title: label, "aria-label": `${label}. ${this._outside ? texts.areas.open : texts.open_room}` },
       el("span", { className: "ring" }, el("span", { className: "count" }, String(ids.length), el("small", {}, texts.crowd_word))),
@@ -2703,7 +3010,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     } else if (!plain) sheet.classList.add("blank");
     const over = !plain;
     // While the gateway is not loaded, nobody knows the devices.
-    let places = rooming ? [] : Object.entries(floor.places).filter(([id]) => id === GATEWAY || this._gateway.loaded);
+    let places = rooming ? [] : Object.keys(floor.places).filter((id) => id === GATEWAY || this._gateway.loaded).map((id) => [id, this._spotOf(floor, id)]);
     if (opened.length) places = places.filter(([, at]) => at[0] >= left && at[0] <= right && at[1] >= top && at[1] <= bottom);
     this._drawnFor = this._content.clientWidth;
     const beside = this._editing || this._selected !== null ? this._besideWidth : 0;
@@ -2715,6 +3022,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const glow = svg("g", { class: "glow" });
     paper.append(this._walls(floor, whole, over, glow, Math.max(right - left, bottom - top), isOutside(floor.name)), ...this._labels(floor, over));
     sheet.classList.toggle("aiming", rooming || (this._editing && this._selected !== null));
+    this._paper = paper;
     const tapped = (event) => {
       const box = paper.getBoundingClientRect();
       return [share((event.clientX - box.left) / box.width), share((event.clientY - box.top) / box.height)];
@@ -2754,6 +3062,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       && (there[1] - at[1]) * way > 0).map(([, there]) => (there[1] - at[1]) * way * down));
     // Not at the upper edge, where a name would be cut off.
     this._above = new Set(spread > 1 ? [] : single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
+    // At the lower wall the name goes into the room as well.
+    for (const [id, { out, pane, up }] of this._windows(floor)) if (up) this._above.add(id); else if (!pane) continue; else if (out[1] > 0.5) this._above.add(id); else if (out[1] < -0.5) this._above.delete(id);
     paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
       ...single.map(([id, at]) => {
         const mark = this._mark(paper, id, at, glow, whole);
@@ -2764,13 +3074,20 @@ class OpusFloorPlanPanel extends HTMLElement {
       }));
     if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
-    this._frame = el("div", { className: "frame" }, sheet);
+    const frame = el("div", { className: "frame" }, sheet);
+    const edges = () => {
+      frame.classList.toggle("more-left", frame.scrollLeft > 4);
+      frame.classList.toggle("more-right", frame.scrollWidth - frame.clientWidth - frame.scrollLeft > 4);
+    };
+    frame.addEventListener("scroll", edges, { passive: true });
+    requestAnimationFrame(edges);
+    this._frame = frame;
     return this._frame;
   }
 
   /** How much larger a room has to be so that no name covers the device or the name next to it. */
   _spread(floor, [left, top, right, bottom], wide, high) {
-    const spots = Object.entries(floor.places).filter(([, [x, y]]) => x >= left && x <= right && y >= top && y <= bottom)
+    const spots = Object.keys(floor.places).map((id) => [id, this._spotOf(floor, id)]).filter(([, [x, y]]) => x >= left && x <= right && y >= top && y <= bottom)
       // A long name takes a third line.
       .map(([id, [x, y]]) => [(x - left) / (right - left) * wide, (y - top) / (bottom - top) * high,
         NAME_SPACE[1] + (id !== GATEWAY && this._shortName(this._nameOf(id), this._open).length > 20 ? 14 : 0)]).sort((a, b) => a[1] - b[1]);
@@ -2815,6 +3132,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       svg("stop", { offset: 0, "stop-opacity": 0.55 }), svg("stop", { offset: 0.45, "stop-opacity": 0.24 }), svg("stop", { offset: 1, "stop-opacity": 0 })))));
     if (over) {
       drawing.append(svg("g", { class: "over", "stroke-width": thick / 2 }, ...floor.rooms.map((room) => line(room))), glow);
+      if (!(this._editing && this._mode === "rooms")) drawing.append(this._panes(floor, thick, width, height));
       return drawing;
     }
     const grow = (box, by) => [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
@@ -2860,7 +3178,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     const clip = svg("clipPath", { id: "inside" }, ...floor.rooms.map((room) => line(room)));
     glow.setAttribute("clip-path", "url(#inside)");
-    drawing.append(clip, home, glow);
+    drawing.append(clip, home, glow, this._panes(floor, thick, width, height));
     return drawing;
   }
 
@@ -3039,7 +3357,9 @@ class OpusFloorPlanPanel extends HTMLElement {
       ...corners.filter((_, at) => !own.includes(at)).map((corner) => corner[axis])];
     const named = (text) => this._fill(texts.wall, { name: room.name || texts.none, wall: text });
     if (this._denting === "join" || this._markedRooms.length) return [];
-    if (this._denting) return this._denting === "dot" ? [this._dotLayer(sheet, floor, index)] : this._dents(floor, index);
+    // Round corners have handles of their own; all at once would lie on each other.
+    const rounding = this._denting === "bow";
+    if (this._denting && !rounding) return this._denting === "dot" ? [this._dotLayer(sheet, floor, index)] : this._dents(floor, index);
     const handle = (kind, at, text, moved, keys, save, tap) => {
       const node = el("button", { type: "button", className: `handle ${kind}`, "aria-label": named(text), title: named(text),
         "aria-pressed": String(this._piece === `${kind[0]}${at}`) });
@@ -3063,7 +3383,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     };
     const arrows = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
     const walls = wallsOf(corners).map((wall, at) => {
-      if (together(...wall)) return null;
+      if (rounding || together(...wall)) return null;
       const along = alongOf(wall);
       const own = [at, (at + 1) % corners.length];
       const way = [(wall[1][0] - wall[0][0]) * ratio, wall[1][1] - wall[0][1]];
@@ -3088,7 +3408,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     });
     const points = corners.map((corner, at) => {
       const own = this._pairOf(corners, at);
-      if (own[0] !== at) return null;
+      if (rounding || own[0] !== at) return null;
       const moved = (by, reach) => {
         const to = [0, 1].map((axis) => nearest(share(corner[axis] + by[axis]), lines(axis, own), reach));
         const next = corners.map((other, one) => (own.includes(one) ? [...to, ...other.slice(2)] : other));
@@ -3107,8 +3427,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     });
     // Inside a corner with enough space: the arc that makes it round.
     const bows = corners.map((corner, at) => {
+      if (!rounding && this._piece !== `c${at}`) return null;
       const bow = this._pairOf(corners, at).length === 1 && bowOf(corners, at, ratio);
-      if (!bow || bow.short * high < 100) return null;
+      if (!bow || bow.short * high < (rounding ? 60 : 100)) return null;
       const [x, y, now = 0] = corner;
       const reach = Math.min(now, bow.most);
       const bent = (value) => corners.map((other, one) => (one === at ? [x, y, ...(value ? [value] : [])] : other));
@@ -3116,7 +3437,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         const value = Math.min(bow.most, Math.max(0, reach + (by[0] * ratio * bow.way[0] + by[1] * bow.way[1]) / bow.lean));
         return bent(value * high < 6 ? 0 : value);
       };
-      const save = (next) => { this._piece = `c${at}`; this._setRoom(floor, index, shaped(room, next)); };
+      const save = (next) => { if (!rounding) this._piece = `c${at}`; this._setRoom(floor, index, shaped(room, next)); };
       const node = handle("bow", at, this._fill(texts.bow, { number: at + 1 }), moved, arrows, save, () => save(bent(now ? 0 : bow.most / 2)));
       node.setAttribute("aria-pressed", String(now > 0));
       const arc = svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d: "M2 14A12 12 0 0 1 14 2" }));
@@ -3236,6 +3557,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     const save = (next) => { this._denting = false; this._setRoom(floor, index, shaped(room, next)); };
     const rounding = this._button("chip", "mdi:rounded-corner", texts.all_round, () => save(bent(round ? 0 : 0.6)), { "aria-pressed": String(round) });
     rounding.dataset.focus = "all round";
+    const single = this._button("chip", "mdi:vector-radius", texts.one_round, () => { this._denting = this._denting !== "bow" && "bow"; this._arm(); },
+      { "aria-pressed": String(this._denting === "bow") });
+    single.dataset.focus = "one round";
     const notch = this._button("chip", "mdi:vector-polyline-plus", texts.notch, () => { this._denting = this._denting !== "notch" && "notch"; this._arm(); },
       { "aria-pressed": String(this._denting === "notch"), disabled: corners.length + 2 > MOST_CORNERS });
     notch.dataset.focus = "notch";
@@ -3258,7 +3582,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     join.dataset.focus = "join";
     const split = this._button("chip", "mdi:arrow-split-vertical", texts.split, () => this._split(floor, index), { disabled: floor.rooms.length >= MOST_ROOMS });
     split.dataset.focus = "split";
-    const chips = el("div", { className: "choices" }, join, split, rounding, notch, dot);
+    const chips = el("div", { className: "choices" }, join, split, single, rounding, notch, dot);
     if (short) return [el("h2", {}, texts.form), chips];
     return [el("h2", {}, texts.form), chips,
       this._denting && el("p", { role: "status" }, this._denting !== "join" ? texts[`${this._denting}_where`]
@@ -3671,7 +3995,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       free.length > 0 && el("div", { className: "choices" }, ...free.map(chip)), own,
       taken.length > 0 && more, !this._piece && el("p", { className: "muted" }, texts.shape),
       !this._piece && floor.rooms.length > 1 && el("p", { className: "muted" }, texts.join_keys),
-      el("div", { className: "row" }, this._nextButton(floor),
+      el("div", { className: "row actions" }, this._nextButton(floor),
         this._button("btn", "mdi:plus", texts.another, () => { this._room = null; this._denting = false; this._building = true; this._render(); }),
         part && this._button("btn", "mdi:vector-difference", texts.apart,
           () => this._setRoom(floor, index, { ...room, name: this._freshName(floor.rooms) })),
@@ -3788,8 +4112,20 @@ class OpusFloorPlanPanel extends HTMLElement {
       });
       if (taken.size) this._saveSigns(floor, floor.signs.filter((sign) => !taken.has(sign)));
       if (!rest.length) continue;
-      const spots = this._spots(floor, room, rest.length, ratio);
-      rest.forEach(({ id }, number) => this._place(id, spots[number % spots.length]));
+      // Blinds, windows and doors go to the longest outer wall of the room, side by side.
+      const [wall] = this._outerWalls(floor).filter(({ key }) => key === this._keyOf(floor, room)).sort((a, b) => b.long - a.long);
+      const blinds = wall ? rest.filter(({ id }) => IN_WALL.has(this._kind(id))) : [];
+      blinds.forEach(({ id }, number) => this._place(id, this._behind(wall, wall.long * (number + 0.5) / blinds.length, ratio)));
+      // Switches, sockets and the heating hang at a wall, lamps and sensors stay in the room.
+      const others = rest.filter((device) => {
+        if (blinds.includes(device)) return false;
+        const at = this._wallish(device.id) && this._besideWall(floor, this._keyOf(floor, room), device.id, null);
+        if (at) this._place(device.id, at);
+        return !at;
+      });
+      if (!others.length) continue;
+      const spots = this._spots(floor, room, others.length, ratio);
+      others.forEach(({ id }, number) => this._place(id, spots[number % spots.length]));
     }
     this._selected = null;
     this._render();
@@ -3810,7 +4146,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       all = Array.from({ length: cells }, (_, cell) => [box[0] + width * (cell % columns + 0.5) / columns,
         box[1] + height * (Math.floor(cell / columns) + 0.5) / rows].map((value) => Math.round(value * 10000) / 10000));
       const free = all.filter((at) => !smaller.some((other) => inside(other, at))
-        && !taken.some((other) => Math.hypot((other[0] - at[0]) * ratio, other[1] - at[1]) < 0.05));
+        && !taken.some((other) => Math.hypot((other[0] - at[0]) * ratio, other[1] - at[1]) < 0.07));
       if (free.length >= number) return free;
     }
     return all;
@@ -3841,9 +4177,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     const wide = Math.max(280, (this._drawnFor || 800) - (card ? this._besideWidth : 0) - 2);
     const two = wide >= 640 && floors.length > 0 && beside.length > 0;
     const pad = wide >= 640 ? 22 : 12;
-    const columns = two ? [[floors, pad, wide * 0.56 - pad], [beside, wide * 0.56 + pad, wide * 0.44 - 2 * pad]] : [[[...floors, ...beside], pad, wide - 2 * pad]];
+    let columns = two ? [[floors, pad, wide * 0.56 - pad], [beside, wide * 0.56 + pad, wide * 0.44 - 2 * pad]] : [[[...floors, ...beside], pad, wide - 2 * pad]];
     // Smaller where that brings all floors into the window at once; on a phone the page is scrolled.
-    const arranged = (small) => columns.flatMap(([list, x, room]) => {
+    const arranged = (smalls = []) => columns.flatMap(([list, x, room], number) => {
+      const small = smalls[number] ?? 1;
       let y = 14;
       const column = list.map((floor) => {
         const outside = isOutside(floor.name);
@@ -3859,10 +4196,23 @@ class OpusFloorPlanPanel extends HTMLElement {
       for (const level of column) level.end = y;
       return column;
     });
-    let levels = arranged(1);
-    const names = 14 + 56 * Math.max(...columns.map(([list]) => list.length));
-    const fits = (window.innerHeight - 350 - names) / (Math.max(...levels.map(({ end }) => end)) - names);
-    if (wide >= 640 && fits < 1) levels = arranged(Math.max(0.66, fits));
+    const size = Math.min(34, Math.max(22, columns[0][2] * 0.05));
+    let levels = arranged();
+    if (wide >= 640) {
+      const fit = ([list]) => {
+        const names = 14 + 56 * list.length;
+        const end = Math.max(...levels.filter(({ floor }) => list.includes(floor)).map((level) => level.end));
+        return Math.min(1, Math.max(0.66, (window.innerHeight - 350 - names) / (end - names)));
+      };
+      const small = fit(columns[0]);
+      if (two && small < 1) {
+        // What the house does not need is for the garden.
+        const room = columns[0][2] * small;
+        columns = [[floors, pad, room], [beside, room + 3 * pad, wide - room - 4 * pad]];
+        levels = arranged();
+        levels = arranged([1, fit(columns[1])]);
+      } else levels = arranged(columns.map(fit));
+    }
     const total = Math.max(...levels.map(({ end }) => end));
     // The garden lies at the foot of the house.
     if (two) for (const level of levels) level.y += total - level.end;
@@ -3870,7 +4220,6 @@ class OpusFloorPlanPanel extends HTMLElement {
     const back = svg("svg", { class: "storeys", viewBox: `0 0 ${wide} ${total}`, "aria-hidden": "true" });
     const house = el("div", { className: "house", role: "group", "aria-label": this._texts.house_label }, back);
     house.style.height = `${total}px`;
-    const size = Math.min(34, Math.max(22, columns[0][2] * 0.05));
     house.style.setProperty("--dot", `${size}px`);
     // Fine lines down the corners hold the floors together.
     const stack = levels.filter(({ floor }) => floors.includes(floor));
@@ -3907,7 +4256,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       plan.append(...drawing.childNodes);
       storey.append(plan);
       back.append(storey);
-      const places = Object.entries(floor.places).filter(([id]) => id === GATEWAY || this._gateway.loaded);
+      const places = Object.keys(floor.places).filter((id) => id === GATEWAY || this._gateway.loaded).map((id) => [id, this._spotOf(floor, id)]);
       const crowds = this._crowds(floor, places, ratio * scale, scale * FLAT * 1.3, size);
       const hidden = new Set([...crowds.values()].flatMap(({ ids }) => ids.filter((id) => id !== this._selected && !ends.has(id))));
       const single = places.filter(([id]) => !hidden.has(id));
@@ -4092,7 +4441,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const repeats = this._gateway.repeaters.some((other) => other.toUpperCase() === id);
     const name = this._nameOf(id);
     const value = dbm === null ? "–" : `${dbm} dBm`;
-    const heat = this._gateway.heating?.[id];
+    const heat = this._heatOf(id);
     const source = heat && ["valve", "heating"].includes(this._kind(id));
     const warm = Boolean(heat) && this._isWarm(id);
     // A thermostat shows the temperature of its room.
@@ -4100,11 +4449,15 @@ class OpusFloorPlanPanel extends HTMLElement {
     const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(texts.heat.now, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : KIND_ICONS[this._kind(id)]) : el("span", { className: "degrees" }, degrees)),
+      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._isDoor(id) ? "mdi:door" : KIND_ICONS[this._kind(id)]) : el("span", { className: "degrees" }, degrees)),
       warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name, this._open ?? this._roomAt(this._homeOf(id), at))),
         this._names && !home && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
+    const pane = !home && this._paneOf(this._homeOf(id), id);
+    mark.classList.toggle("inwall", Boolean(pane));
+    // At the side of the sheet the name goes into the room.
+    if (pane && !this._house && Math.abs(pane.out[0]) > 0.5) mark.classList.add(pane.out[0] > 0 ? "at-right" : "at-left");
     mark.classList.toggle("warm", warm);
     mark.classList.toggle("calm", heat?.warm === false);
     // The page is drawn anew at any time; the movement goes on where it was.
@@ -4131,8 +4484,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key] || [];
       if (x === undefined) return;
       event.preventDefault();
-      const now = this._floor.places[id];
-      this._put(id, [share(now[0] + x * STEP), share(now[1] + y * STEP)], true);
+      const now = this._spotOf(this._floor, id);
+      this._put(id, [share(now[0] + x * STEP), share(now[1] + y * STEP)], true, true);
     });
     this._drag(sheet, mark, id, show);
     return mark;
@@ -4275,10 +4628,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     const covers = of("cover");
     if (covers.length) {
       const cover = covers.find(({ state }) => ["opening", "closing"].includes(state)) || covers[0];
-      if (["opening", "closing"].includes(cover.state)) return { tone: `moving ${cover.state === "opening" ? "upward" : "downward"}`, level: 1, text: texts[cover.state], icon: null, slats: true };
+      if (["opening", "closing"].includes(cover.state)) return { tone: `moving ${cover.state === "opening" ? "upward" : "downward"}`, level: 1, text: texts[cover.state], icon: null, slats: true,
+        shut: Number.isFinite(cover.attributes.current_position) ? 1 - cover.attributes.current_position / 100 : 0.5 };
       const shut = covers.every(({ state, attributes }) => state === "closed" || attributes.current_position === 0);
       const at = covers.length === 1 ? cover.attributes.current_position : undefined;
-      return { tone: "", level: 1, icon: shut ? "mdi:window-shutter" : "mdi:window-shutter-open",
+      return { tone: "", level: 1, shut: shut ? 1 : Number.isFinite(at) ? 1 - at / 100 : 0, icon: shut ? "mdi:window-shutter" : "mdi:window-shutter-open",
         text: shut ? texts.closed : Number.isFinite(at) && at < 100 ? this._fill(texts.position, { percent: Math.round(at) }) : texts.open };
     }
     // A switch that is shown as a light counts once, as the light.
@@ -4344,6 +4698,14 @@ class OpusFloorPlanPanel extends HTMLElement {
       mark.setAttribute("aria-label", label);
       // Only a change that happens while somebody looks is shown with a little jump.
       if (!fresh && before !== mark._tone && !now?.slats) { void mark.offsetWidth; mark.classList.add("turned"); }
+    }
+    for (const pane of this._frame.querySelectorAll(".window")) {
+      const now = this._liveOf(pane.dataset.window);
+      const shutter = pane.querySelector(".shutter");
+      if (shutter) shutter.style.transform = `scaleX(${now?.shut ?? 0})`;
+      pane.classList.toggle("open", Boolean(now?.wing));
+      pane.classList.toggle("tilted", Boolean(now?.wing) && now.tone.includes("tilted"));
+      pane.classList.toggle("moves", Boolean(now?.slats));
     }
     for (const crowd of this._frame.querySelectorAll(".crowd")) {
       const lamps = (crowd._ids || []).filter((id) => { const now = this._liveOf(id); return now?.on && now.lamp; }).length;
@@ -4416,12 +4778,44 @@ class OpusFloorPlanPanel extends HTMLElement {
     return svg("svg", { class: "rising", viewBox: "0 0 32 26", "aria-hidden": "true" }, ...lines);
   }
 
+  /** What a device of the heating tells; its entities are newer than the last reading. */
+  _heatOf(id) {
+    const heat = this._gateway?.heating?.[id];
+    const live = this._gateway?.live?.[id];
+    if (!heat || !live || !this._hass?.states) return heat;
+    this._outputs();
+    const own = (this._ownOf.get(live.id) || []).map((entity) => [entity, this._hass.states[entity.entity_id]])
+      .filter(([, state]) => state && !["unavailable", "unknown"].includes(state.state));
+    const sensor = (...names) => own.find(([entity, { state }]) => entity.entity_id.startsWith("sensor.") && names.includes(entity.translation_key)
+      && Number.isFinite(Number.parseFloat(state)))?.[1];
+    const now = { ...heat };
+    const climate = this._hass.config?.unit_system?.temperature === "°C" && own.find(([entity]) => entity.entity_id.startsWith("climate."))?.[1].attributes;
+    const measured = own.find(([entity, { state, attributes }]) => entity.entity_id.startsWith("sensor.") && attributes.device_class === "temperature"
+      && attributes.unit_of_measurement === "°C" && Number.isFinite(Number.parseFloat(state)) && !/setpoint|feed|outdoor/.test(entity.translation_key || ""))?.[1];
+    const degrees = Number.isFinite(climate?.current_temperature) ? climate.current_temperature : measured && Number.parseFloat(measured.state);
+    if (typeof heat.temperature === "number" && Number.isFinite(degrees)) now.temperature = degrees;
+    if (typeof heat.target === "number" && Number.isFinite(climate?.temperature)) now.target = climate.temperature;
+    const valve = typeof heat.valve === "number" && sensor("valve_position");
+    if (valve) Object.assign(now, { valve: Number.parseFloat(valve.state), warm: Number.parseFloat(valve.state) > 0 });
+    const load = this._kind(id) === "heating" && typeof heat.warm === "boolean" && (sensor("load") || sensor("power"));
+    if (load) now.warm = Number.parseFloat(load.state) > 0;
+    return now;
+  }
+
+  /** What the plan shows of the heating, to tell whether it has to be drawn anew. */
+  _heatNow() {
+    return Object.keys(this._gateway?.heating || {}).map((id) => {
+      const { temperature, target, valve, warm } = this._heatOf(id);
+      return [id, ...[temperature, target, valve].map((value) => value?.toFixed(1)), warm].join(" ");
+    }).join("|");
+  }
+
   /** Whether a radiator heats, or for a thermostat, one in its room. */
   _isWarm(id) {
     const heating = this._gateway.heating || {};
-    if (["valve", "heating"].includes(this._kind(id))) return heating[id]?.warm === true;
+    if (["valve", "heating"].includes(this._kind(id))) return this._heatOf(id)?.warm === true;
     const room = this._roomOf(this._device(id));
-    return Boolean(room) && Object.keys(heating).some((other) => heating[other].warm === true && this._roomOf(this._device(other)) === room);
+    return Boolean(room) && Object.keys(heating).some((other) => this._heatOf(other)?.warm === true && this._roomOf(this._device(other)) === room);
   }
 
   _degrees(text, values) {
@@ -4431,7 +4825,7 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   /** What the chosen device of a heating tells, and that linking it has to wait for the gateway. */
   _heatParts(id) {
-    const heat = this._gateway.heating?.[id];
+    const heat = this._heatOf(id);
     if (!heat) return [];
     const texts = this._texts.heat;
     const told = typeof heat.warm === "boolean";
@@ -4520,14 +4914,58 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._relay = null;
     this._stopTuning();
     this._render();
+    // Below the plan the card would open out of sight.
+    if (this._selected && !this._wide) {
+      requestAnimationFrame(() => this._content.querySelector(".card.facts")?.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" }));
+    }
     if (this._selected && !this._editing) this._loadLinks();
+  }
+
+  /** Pull a device out of the list onto the plan. A finger scrolls the list and taps instead. */
+  _carry(node, id) {
+    node.addEventListener("pointerdown", (event) => {
+      if (event.button || event.pointerType === "touch" || this._dragging) return;
+      this._dropped = false;
+      this._dragging = true;
+      node.setPointerCapture(event.pointerId);
+      let sign = null;
+      const moving = (next) => {
+        if (!sign && Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 6) return;
+        if (!sign) {
+          sign = el("div", { className: "carried" }, icon(id === GATEWAY ? "mdi:router-wireless" : KIND_ICONS[this._kind(id)]));
+          this.shadowRoot.append(sign);
+        }
+        sign.style.left = `${next.clientX}px`;
+        sign.style.top = `${next.clientY}px`;
+      };
+      const end = (next) => {
+        for (const [type, listener] of [["pointermove", moving], ["pointerup", end], ["pointercancel", end]]) node.removeEventListener(type, listener);
+        this._dragging = false;
+        const stale = this._stale;
+        this._stale = false;
+        sign?.remove();
+        if (sign) {
+          // The click that follows chooses nothing.
+          this._dropped = true;
+          setTimeout(() => { this._dropped = false; });
+        }
+        const [seen, box] = [this._frame, this._paper].map((part) => part.getBoundingClientRect());
+        const within = ({ left, right, top, bottom }) => next.clientX > left && next.clientX < right && next.clientY > top && next.clientY < bottom;
+        if (sign && next.type === "pointerup" && within(seen) && within(box)) {
+          this._put(id, [share((next.clientX - box.left) / box.width), share((next.clientY - box.top) / box.height)]);
+        } else if (stale) setTimeout(() => this._render());
+      };
+      node.addEventListener("pointermove", moving);
+      node.addEventListener("pointerup", end);
+      node.addEventListener("pointercancel", end);
+    });
   }
 
   /** Move a device with the mouse or a finger. */
   _drag(sheet, mark, id, show) {
     let to = null;
     this._follow(sheet, mark, (way) => {
-      const start = this._floor.places[id];
+      const start = this._spotOf(this._floor, id);
       to = [share(start[0] + way[0]), share(start[1] + way[1])];
       show(to);
     }, () => this._put(id, to, true));
@@ -4686,6 +5124,26 @@ class OpusFloorPlanPanel extends HTMLElement {
     return this._link || this._tune;
   }
 
+  /** Without a password nothing can be written; that is told before somebody chooses everything. */
+  async _lookForPassword() {
+    if (this._locked === false) return;
+    let info;
+    // Checking asks again and tells what is wrong.
+    try { info = await this._ask("info"); } catch { return; }
+    const locked = !info.key || Boolean(info.key.unreadable);
+    if (locked === this._locked) return;
+    this._locked = locked;
+    if (this._flow && this.isConnected && !this._dragging) this._render();
+  }
+
+  _passwordNote(text) {
+    if (!this._locked) return null;
+    const link = this._url("backup");
+    const note = this._warn(text);
+    if (link) note.lastElementChild.append(this._anchor(link, { className: "btn" }, this._texts.links.to_password));
+    return note;
+  }
+
   _stopTuning() {
     if (!this._tune) return;
     this._unwatch();
@@ -4720,6 +5178,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     tune.step = "pick";
     if (this.isConnected) this._render();
+    if (tune.fields) this._lookForPassword();
   }
 
   _tuneCard() {
@@ -4730,7 +5189,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const parts = { reading: () => this._waitParts(texts.reading), pick: () => this._tunePick(tune), checking: () => this._waitParts(this._texts.links.checking),
       checked: () => this._tuneChecked(tune), writing: () => this._waitParts(this._texts.links.writing), done: () => this._tuneDone(tune) }[tune.step]();
     return el("div", { className: "card linkcard", role: "group", "aria-label": texts.title },
-      el("div", { className: "row spread" }, el("h2", {}, this._nameOf(tune.id)), close), ...parts.filter(Boolean), tune.note && this._warn(tune.note));
+      el("div", { className: "row spread" }, el("h2", {}, this._nameOf(tune.id)), close), ...parts.filter(Boolean),
+      tune.note && !(this._locked && tune.note === texts.password) && this._warn(tune.note));
   }
 
   _tunePick(tune) {
@@ -4738,7 +5198,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!tune.fields) return [el("div", { className: "row" }, again)];
     const check = this._button("run", "mdi:magnify", this._texts.links.check, () => this._checkSettings());
     check.dataset.focus = "check";
-    return [el("p", { className: "muted" }, this._texts.tune.pick), tune.form, el("div", { className: "row" }, check, again)];
+    return [this._passwordNote(this._texts.tune.password), el("p", { className: "muted" }, this._texts.tune.pick), tune.form, el("div", { className: "row" }, check, again)];
   }
 
   _tuneChecked(tune) {
@@ -4783,7 +5243,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     await this._run(tune, async () => {
       const info = await this._ask("info");
       // The state before writing is encrypted for this password.
-      if (!info.key || info.key.unreadable) throw new Error(this._texts.tune.password);
+      this._locked = !info.key || Boolean(info.key.unreadable);
+      if (this._locked) throw new Error(this._texts.tune.password);
       tune.allowed = Boolean(info.gateways.find((gateway) => gateway.entry_id === tune.entry)?.writes_allowed);
       return this._ask("device_check", { entry_id: tune.entry, device: tune.id, parameters });
     }, "checked", "pick");
@@ -4875,7 +5336,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       else mark.classList.toggle("off", !picking || !this._targets(id).length);
     }
     const doors = this._doors(floor, ends, view);
-    const from = floor.places[this._selected] || doors[0]?.at;
+    const from = this._spotOf(floor, this._selected) || doors[0]?.at;
     if (!from) return;
     const [width, height] = sizeOf(ratio);
     const lines = svg("svg", { class: "links", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
@@ -4887,7 +5348,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     };
     const kinds = { linked: ["base", "run"], new: ["plan"], gone: ["gone"] };
     for (const [id, kind] of ends) {
-      const to = floor.places[id];
+      const to = this._spotOf(floor, id);
       if (to && id !== this._selected) lines.append(...["halo", ...kinds[kind]].map((name) => svg("path", { class: name, d: way(to) })));
     }
     for (const { at, kind } of floor.places[this._selected] ? doors : []) {
@@ -4949,8 +5410,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const { width } = paper.getBoundingClientRect();
     const far = ([x, y]) => Math.hypot(x - at[0], (y - at[1]) / ratio) * width;
     const shown = [...paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)).filter((id) => id !== this._selected);
-    const [near] = shown.sort((a, b) => far(floor.places[a]) - far(floor.places[b]));
-    if (near && far(floor.places[near]) < 34) { this._pick(near); return; }
+    const [near] = shown.sort((a, b) => far(this._spotOf(floor, a)) - far(this._spotOf(floor, b)));
+    if (near && far(this._spotOf(floor, near)) < 34) { this._pick(near); return; }
     const room = this._roomAt(floor, at);
     if (room !== null && [...paper.querySelectorAll(".crowd")].some((node) => node.dataset.focus === `crowd ${room}`)) this._openRoom(room);
     else this._render();
@@ -4986,6 +5447,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const { buttons } = this._senderView()._sender;
     this._link = { step: "pick", rocker: buttons ? first?.rocker ?? "A" : null, task: null, planned: new Map(), note: null, job: null };
     this._render();
+    this._lookForPassword();
   }
 
   _stopLinking() {
@@ -5161,7 +5623,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     check.dataset.focus = "check";
     // The same can happen at different times.
     const times = chosen ? tasks.filter((task) => task.when && what(task) === what(chosen)) : [];
-    return [
+    return [this._passwordNote(texts.password),
       rockers.length > 0 && el("div", { className: "row", role: "group", "aria-label": this._words("Which rocker?") },
         ...rockers.map(([name]) => chip(`rocker ${name}`, name === link.rocker, null, view._rockerName(name), () => this._setRocker(name)))),
       el("p", { className: planned.length ? "muted" : "" }, texts.pick),
@@ -5248,7 +5710,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     await this._run(link, async () => {
       const info = await this._ask("info");
       // The state before writing is encrypted for this password.
-      if (!info.key || info.key.unreadable) throw new Error(texts.password);
+      this._locked = !info.key || Boolean(info.key.unreadable);
+      if (this._locked) throw new Error(texts.password);
       link.allowed = Boolean(info.gateways.find((gateway) => gateway.entry_id === entry)?.writes_allowed);
       return this._ask("link_check", { entry_id: entry, sender: sender.key, rocker: link.rocker && this._rockers.find(([name]) => name === link.rocker)[1],
         roles: link.task?.roles || [], add: target(true), remove: target(false), ...(tune.length && { settings, tune }) });
@@ -5352,7 +5815,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._list = el("div", { className: "waiting" }, ...this._waitingButtons());
     const sign = this._signCard();
     if (sign) return el("div", { className: "side" }, this._wide && sign);
-    return el("div", { className: "side" },
+    return el("div", { className: "side" }, this._gateway.loaded && this._wallsCard(),
       this._gateway.loaded && !this._waiting.length && el("div", { className: "card" }, el("p", {}, texts.all_placed)),
       this._gateway.loaded && this._waiting.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.list),
         home > 0 && this._button("run", "mdi:auto-fix", this._fill(home === 1 ? this._roomTexts.fill_one : this._roomTexts.fill, { number: home }), () => this._fillRooms()),
@@ -5369,6 +5832,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const head = device.room !== null && device.room !== room ? [el("h3", {}, device.room || texts.no_room)] : [];
       room = device.room;
       const node = this._button("", device.id === GATEWAY ? "mdi:router-wireless" : KIND_ICONS[this._kind(device.id)], device.name, () => {
+        if (this._dropped) return;
         // The next one is chosen by itself, so a tap on it must not let it go again.
         this._selected = device.id;
         this._render();
@@ -5376,6 +5840,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._frame.scrollIntoView({ block: "nearest" });
       }, { "aria-pressed": String(this._selected === device.id) });
       node.dataset.focus = `waiting ${device.id}`;
+      this._carry(node, device.id);
       return [...head, node];
     });
   }
@@ -5593,10 +6058,17 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Put a device somewhere on this floor; null takes it off the plan. */
-  _put(id, at, keep = false) {
+  _ontoWall(id, at, exact) {
+    const place = this._ontoSign(id, at);
+    const inside = this._indoors(this._floor, id, place);
+    // The sign of an electrical plan and the arrow keys are exact.
+    return exact || place !== at ? inside : this._toWall(this._floor, id, inside);
+  }
+
+  _put(id, at, keep = false, exact = false) {
     const wasWaiting = this._waiting;
     const index = wasWaiting.findIndex((device) => device.id === id);
-    this._place(id, at ? this._ontoSign(id, at) : at);
+    this._place(id, at ? this._ontoWall(id, at, exact) : at);
     if (!keep) {
       // Go on with the next one in the same room.
       const next = at && index >= 0 ? wasWaiting[index + 1] : null;
