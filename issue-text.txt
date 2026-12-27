@@ -43,7 +43,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | B4 | Find an actuator | ✅ | – | – |
 | B5 | Gateway rooms as areas | ✅ | – | – |
 | B6 | What works without Home Assistant | ⬜ | A7, B2 | – |
-| B7 | Floor plan | ⬜ | A7, B2, D7 | – |
+| B7 | Floor plan | 🟡 | A7, B2, D7 | – |
 | C1 | Measure blind travel times | 🟡 | B1, C4 | – |
 | C2 | Copy settings to several actuators | ✅ | A7, A12 | – |
 | C3 | Templates for settings | ✅ | C2 | – |
@@ -62,20 +62,20 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | E1 | A start page that begins with what you want to do | ✅ | B1, B2, B4, A12, C1, C2, C4 | – |
 | E2 | Tick off what is fine | ✅ | B1, E1 | – |
 | E3 | First steps, and everything saved with one button | 🟡 | E1, E2 | – |
-| E4 | A message on your phone when something is wrong | ⬜ | A10, A11, E2 | – |
+| E4 | A message on your phone when something is wrong | ✅ | A10, A11, E2 | – |
 | E5 | Support package | ⬜ | A7, B2, D3, D7 | – |
 | F1 | Lamps that glow, switches in red or green | ⬜ | B1, E1 | – |
 | F2 | Watch a backup being made | ⬜ | A2, A8 | – |
 | F3 | A plan from any picture, even an electrical plan | ⬜ | B7 | – |
-| F4 | Link devices on the plan | ⬜ | B7, C6 | – |
-| F5 | Change settings on the plan | ⬜ | B7 | – |
+| F4 | Link devices on the plan | 🟡 | B7, C6 | – |
+| F5 | Change settings on the plan | ✅ | B7 | – |
 | F6 | Garden and whole house | ⬜ | B7 | – |
 | F7 | The plan shows what happens now | ⬜ | B7, F1 | – |
 | F8 | Save and load your plans | ⬜ | B7 | – |
 
-**Tried for real:** ✅ yes (26) · 🟡 partly, see below (6) · ⬜ simulated gateway only so far (16)
+**Tried for real:** ✅ yes (28) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (12)
 
-**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The other four are installed, but still have to prove themselves, just like D7 and E4. **The new interface, F1 to F8, arrived there on the same day.** It is installed too, but what you do on the plan was only tried with the simulated gateway so far.
+**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The floor plan (B7) shows my own home. B6, D8 and E5 are installed, but still have to prove themselves, just like D7. **The new interface, F1 to F8, arrived there on the same day.** Changing a setting and linking a wall switch on the plan already worked with my real gateway (F4, F5), the rest was only tried with the simulated one so far.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -170,7 +170,7 @@ A backup on the same SD card that just died does not help anyone. Choose a netwo
 
 Did someone rename a device, or is one missing? You get one clear notification the next morning instead of wondering months later. If the change was yours, press "This is wanted" and that is it.
 
-*Tested:* real gateway. I made four changes on purpose, one LED colour and three removed links, and the next morning all four were reported. A change made on the page itself was rightly not reported. There were also two false alarms, for devices that did not answer that night. That is fixed and tested, but the fix is not in my own Home Assistant yet.
+*Tested:* real gateway. I made four changes on purpose, one LED colour and three removed links, and the next morning all four were reported. A change made on the page itself was rightly not reported. There were also two false alarms, for devices that did not answer that night. That is fixed and installed, but the next nights have to confirm it.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/11-unexpected-changes.png" alt="Unexpected changes" width="420">
 
@@ -249,7 +249,7 @@ Home Assistant is down. Which lights still work? The page tells you for every la
 
 Take a photo of your floor plan, and the page finds the rooms, turns them into a clean drawing and puts the devices where they belong. Colours show how well the gateway hears each one, so a weak corner of the house jumps out at you. Several floors, a garage or a flat of its own are no problem. What else the plan can do is in section F. The picture stays in your Home Assistant, and the drawing is on the emergency sheet too.
 
-*Tested:* with invented plans and the simulated gateway. In my own Home Assistant the page opens, more is not tried there yet. Rooms drawn with thin lines only may have to be drawn by hand.
+*Tested:* I use it for my own home, with my real devices on the plan. How well the rooms are found was tried with invented plans. Rooms drawn with thin lines only may have to be drawn by hand.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/57-floor-plan.png" alt="Devices on the floor plan, coloured by reception" width="640">
 
@@ -428,7 +428,7 @@ New here? Four small steps on the start page get you going: set a password, make
 
 You should not have to open a page to find out that a backup failed. Three sensors tell you how the installation is doing, how the backups are doing and when the last one was made. A ready-made blueprint, one in English and one in German, turns them into a message on your phone. Each thing is reported once, and short dropouts and what you ticked off stay quiet.
 
-*Tested:* simulated gateway. The sensors and both blueprints have been in my own Home Assistant since December 26. No message has been sent to a real phone yet.
+*Tested:* my own Home Assistant with the real gateway: the message arrived on my iPhone. The first try failed, because an internal name was too long for iPhones. That is fixed in both blueprints. Android phones: not tried.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/51-sensors.png" alt="The three sensors" width="460">
 
@@ -479,7 +479,7 @@ A brochure, a yellowed scan, your own drawing by hand: the page finds the rooms,
 
 This is my favourite. Tap a wall switch, draw a line to the lamp, done. The switch then works directly, even when Home Assistant is down. One switch with several lamps, a motion detector with a light, a switch in the kitchen with the light in the garden house: you see what belongs together, because the lines are right there. Nothing is written before you have seen what would change.
 
-*Tested:* simulated gateway. The linking behind it is the same as in C6, which ran on the real gateway.
+*Tested:* real gateway: a wall switch linked with a device on the plan, read back and removed again, everything as before. The press on that button was not tried here, in C6 it was. Motion detectors, several lamps at once and the garden: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/67-link-on-plan.jpg" alt="One wall switch linked with two lamps, before writing" width="640">
 
@@ -489,7 +489,7 @@ This is my favourite. Tap a wall switch, draw a line to the lamp, done. The swit
 
 Should the hallway light stay on a little longer? Tap it, change the time, look at the old and the new value, write. A weak corner in the basement? Switch on the repeater of a light in between, right where you see the problem. There is an undo for settings, too.
 
-*Tested:* simulated gateway.
+*Tested:* real gateway: the LED colour of a light changed on the plan, read back and set back. Other settings, the repeater and undo: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/69-settings-on-plan.jpg" alt="The light now stays on for 600 instead of 180 seconds" width="640">
 
