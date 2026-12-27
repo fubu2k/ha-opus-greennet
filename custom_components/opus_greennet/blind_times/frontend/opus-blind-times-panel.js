@@ -515,8 +515,14 @@ class OpusBlindTimesPanel extends HTMLElement {
     return this._fill(this._texts.seconds, { value: number });
   }
 
-  /** Back to where the page was opened. */
+  /** Back to where the page was opened; from a chosen blind first back to the list. */
   _leave() {
+    if (this._chosen) {
+      this._chosen = null;
+      this._error = null;
+      this._render();
+      return;
+    }
     window.history.pushState(null, "", this.pages?.from || this.pages?.url || "/");
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
