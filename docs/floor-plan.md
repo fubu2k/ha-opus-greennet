@@ -95,8 +95,11 @@ a photo or a small screenshot it finds the rooms at most.
   switched outside. It needs no rooms: choose a picture and put the devices straight onto it. Where
   a house has rooms, a garden has **Areas**. On a coloured picture from above the page makes out
   the patio, a pool or pond, paths, the driveway, the house, a garage or garden house and trees by their colours and draws
-  them on a lawn. It can be wrong, for example with shadows or a grey roof: tap an area to rename,
-  move or delete it. A coloured drawing on paper works as well: buildings in red, beds in brown, the
+  them on a lawn. A plan from a garden planner works best: there it also finds beds, a house or
+  garage with an anthracite roof and a patio of wood or terracotta, tells the patio from the path
+  that leads onto it and takes what is paved in front of the garage for the driveway. It can be
+  wrong, for example with shadows, a grey roof or a pond that is drawn dark green: tap an area to
+  rename, move or delete it. A coloured drawing on paper works as well: buildings in red, beds in brown, the
   lawn in green or light blue, with lines around every area. A photo taken from the ground or without colours is only shown, and you can
   draw areas by hand. **Picture** switches between your picture and the drawing.
 - **Movements:** a plan draws itself when it is opened. With *reduce motion* set on your device it

@@ -1219,13 +1219,18 @@ function groundOf(red, green, blue) {
   const [light, strong] = [most / 255, most ? (most - least) / most : 0];
   // Paper, and what is too dark to tell.
   if (light < 0.12 || (light > 0.92 && strong < 0.12)) return null;
-  if (strong < 0.13) return "grey";
+  // Anthracite, as on a flat roof or a garage in a drawn plan.
   const span = most - least;
-  const hue = (most === red ? (green - blue) / span + (green < blue ? 6 : 0) : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) * 60;
+  const hue = span ? (most === red ? (green - blue) / span + (green < blue ? 6 : 0) : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) * 60 : 0;
+  // Anthracite, as on a flat roof or a garage in a drawn plan; a dark pond is rather green.
+  if (strong < 0.25 && light < 0.42 && (strong < 0.08 || hue < 50 || hue >= 170)) return "slate";
+  if (strong < 0.13) return "grey";
   if (hue >= 170 && hue < 240) return strong > 0.24 ? "water" : "grey";
   if (hue >= 50 && hue < 170) return "green";
-  if (hue >= 24 && hue < 50) return strong < 0.55 && light > 0.45 ? "stone" : strong >= 0.4 && light > 0.2 ? "soil" : null;
-  return hue < 24 || hue >= 340 ? (strong > 0.3 ? "roof" : "stone") : null;
+  // Pale sand is gravel or paving, bright terracotta and wood are a patio, darker brown is earth.
+  if (hue >= 24 && hue < 50) return strong < 0.36 ? (light > 0.45 ? "stone" : null) : light >= 0.7 ? "tile" : light > 0.2 ? "soil" : null;
+  if (hue >= 24 && hue < 340) return null;
+  return strong <= 0.3 ? "stone" : hue >= 18 && hue < 24 && light >= 0.7 ? "tile" : "roof";
 }
 
 /** The outer line of a connected part, clockwise, as corners of its pixels. */
@@ -1472,6 +1477,8 @@ function findGarden({ data, width, height }) {
       if (grounds[y * width + x] === "green") lights.push(green);
     }
   }
+  // A picture without colours tells nothing: grey may be a roof, a lawn or water.
+  if (grounds.filter((ground) => ground && ground !== "grey" && ground !== "slate").length < 0.03 * count) return [];
   const lawn = lights.sort((a, b) => a - b)[Math.floor(lights.length * 0.65)] || 0;
   const parts = (spots) => [...connected(spots, width, height, false)];
   // Close small gaps, such as joints and shadows, and drop what is thin.
@@ -1481,10 +1488,26 @@ function findGarden({ data, width, height }) {
     const full = squares(wide, width, height);
     return withoutThin(mask(width, height, (x, y) => { const [sum, places] = full(x, y, reach); return sum === places; }), width, height, 2);
   };
+  // A path that leads onto the patio is of the same stone: what is wide is the patio, the rest the path.
+  const widest = Math.round(0.03 * Math.max(width, height));
+  const split = (spots) => {
+    // Joints, planks and a table on it do not make a patio narrow.
+    const whole = tidy(spots, 4);
+    const all = squares(whole, width, height);
+    const middles = mask(width, height, (x, y) => { const [sum, places] = all(x, y, widest); return sum === places; });
+    const near = squares(middles, width, height);
+    const wide = mask(width, height, (x, y) => whole[y * width + x] === 1 && near(x, y, widest + 1)[0] > 0);
+    return [wide, withoutThin(mask(width, height, (x, y) => spots[y * width + x] === 1 && !wide[y * width + x]), width, height, 2)];
+  };
   const found = [];
-  for (const ground of ["water", "roof", "stone", "grey", "soil"]) {
-    for (const part of parts(tidy(mask(width, height, (x, y) => grounds[y * width + x] === ground), 2))) {
+  for (const ground of ["water", "roof", "slate", "stone", "tile", "grey", "soil"]) {
+    // Flowers stand on a bed, so its gaps are wider.
+    const spots = tidy(mask(width, height, (x, y) => grounds[y * width + x] === ground), ground === "soil" ? 3 : 2);
+    const pieces = ["stone", "tile", "grey"].includes(ground) ? split(spots).flatMap((piece, thin) => parts(piece).map((part) => ({ ...part, thin: thin === 1 }))) : parts(spots);
+    for (const part of pieces) {
       const size = part.part.length / count;
+      // What is left beside a parasol or between stepping stones is no path.
+      if (part.thin && Math.max(part.right - part.left, part.bottom - part.top) < 0.18 * Math.max(width, height)) continue;
       // Much blue along the upper edge is the sky: this is no picture from above.
       if (ground === "water" && part.top <= 2 && part.right - part.left > 0.6 * width) return [];
       if (size < 0.004 || size > 0.7) continue;
@@ -1498,16 +1521,24 @@ function findGarden({ data, width, height }) {
       const round = wallsOf(corners).reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
       const long = round ** 2 / 4 / covered > 7.5;
       const wide = 2 * covered / round > 0.07 * Math.max(width, height);
+      // Gravel as wide as a garden path is one, however short the piece between two beds is.
+      const narrow = 2 * covered / round < 0.06 * Math.max(width, height) && full <= 0.86;
       const edge = part.left <= 2 || part.top <= 2 || part.right >= width - 3 || part.bottom >= height - 3;
       const boxed = full > 0.86;
       if (boxed) corners = [[part.left, part.top], [part.right + 1, part.top], [part.right + 1, part.bottom + 1], [part.left, part.bottom + 1]];
       // Bare earth has a clear shape only where somebody dug a bed; the rest is shadow and leaves.
-      if (ground === "soil" && (full < 0.75 || size > 0.2)) continue;
-      const kind = ground === "soil" ? "bed" : ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" ? "house" : ground === "grey" && edge && (wide || !long) ? "drive" : long ? "path" : "patio";
+      // A drawn bed winds along the fence, but it is earth all over.
+      const solid = part.part.length / covered > 0.6 && 2 * covered / round > 0.02 * Math.max(width, height);
+      if (ground === "soil" && ((full < 0.75 && !solid) || size > 0.2)) continue;
+      // Red flowers are no roof, and a dark car or a shadow is no garage.
+      if (ground === "roof" && full < 0.7 && size < 0.03) continue;
+      const dark = ground === "slate" && full > 0.8 && size >= 0.006;
+      const paved = ground === "grey" || ground === "slate";
+      const kind = ground === "soil" ? "bed" : ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" || dark ? "house" : paved && edge && (wide || !long) ? "drive" : part.thin || (long && !wide) || (ground === "stone" && narrow) ? "path" : "patio";
       // A pool has soft corners, a pond or a winding path no corners at all.
       const bend = kind === "pool" ? 0.15 * Math.min(part.right - part.left, part.bottom - part.top) : boxed || !["pond", "path"].includes(kind) ? 0 : height;
       corners = corners.map(([x, y]) => [x / width, y / height, ...(bend ? [bend / height] : [])]);
-      if (possible(corners)) found.push({ kind, corners, size, grey: ground === "grey" });
+      if (possible(corners)) found.push({ kind, corners, size, grey: ground === "grey" || ground === "tile", paved });
     }
   }
   // A grey roof can only be told from paving by its size.
@@ -1517,17 +1548,33 @@ function findGarden({ data, width, height }) {
   }
   found.sort((a, b) => b.size - a.size);
   // Solar panels are no pool, and a parasol is no patio of its own.
-  const middle = ({ corners }) => { const box = around(corners); return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]; };
-  const areas = found.filter((one, at) => !found.slice(0, at).some((other) => (other.kind === "house" || other.kind === one.kind)
-    && inside({ box: around(other.corners), corners: other.corners }, middle(one)))).slice(0, 16);
+  // A path that winds around the house is not on it: most of its corners have to lie on the other.
+  const onTop = (one, other) => {
+    const under = { box: around(other.corners), corners: other.corners };
+    return one.corners.filter((corner) => inside(under, corner)).length > one.corners.length / 2;
+  };
+  // A brown table on the patio is no bed either.
+  const areas = found.filter((one, at) => !found.slice(0, at).some((other) => (other.kind === "house" || other.kind === one.kind
+    || (other.kind === "patio" && one.kind === "bed")) && onTop(one, other))).slice(0, 16);
   nameBuildings(areas);
+  // What is paved in front of the garage is the driveway.
+  const garages = areas.filter(({ kind }) => kind === "garage").map(({ corners }) => around(corners));
+  const gap = 0.02;
+  for (const area of areas) {
+    if (!area.paved || area.kind === "house" || area.kind === "garage" || area.kind === "shed") continue;
+    const box = around(area.corners);
+    if (garages.some((garage) => Math.min(box[2], garage[2]) - Math.max(box[0], garage[0]) > -gap && Math.min(box[3], garage[3]) - Math.max(box[1], garage[1]) > -gap)) area.kind = "drive";
+  }
   // Trees are darker than the lawn. Light leaves in the middle of one belong to it.
   const dark = mask(width, height, (x, y) => grounds[y * width + x] === "green" && colour(x, y)[1] < lawn * 0.83);
   for (const { part, left, right, top, bottom } of parts(mask(width, height, (x, y) => !dark[y * width + x]))) {
     if (part.length < 0.01 * count && left > 0 && top > 0 && right < width - 1 && bottom < height - 1) for (const at of part) dark[at] = 1;
   }
-  const trees = circles(withoutThin(dark, width, height, 2), width, height, 0.018 * Math.max(width, height), 24);
+  const trees = circles(withoutThin(dark, width, height, 2), width, height, 0.03 * Math.max(width, height), 12);
+  // What grows on a bed belongs to the bed.
+  const beds = areas.filter(({ kind }) => kind === "bed" || kind === "house").map(({ corners }) => ({ box: around(corners), corners }));
   for (const [x, y, reach] of trees) {
+    if (beds.some((bed) => inside(bed, [x / width, y / height]))) continue;
     const box = [Math.max(0, x - reach) / width, Math.max(0, y - reach) / height, Math.min(width, x + reach) / width, Math.min(height, y + reach) / height];
     const corners = cornersOf({ box }).map((corner) => [...corner, reach / height]);
     if (possible(corners)) areas.push({ kind: "tree", corners, size: 0 });
