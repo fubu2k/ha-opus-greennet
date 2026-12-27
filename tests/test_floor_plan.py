@@ -245,6 +245,45 @@ async def test_the_signs_of_an_electrical_plan_wait_for_their_devices(
     assert "signs" not in (await _floors(ask))[0]
 
 
+async def test_windows_and_doors_are_kept(ask: Any) -> None:
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    openings = [
+        {"kind": "window", "at": [0.5, 0.1], "wide": 0.12},
+        {"kind": "door", "at": [0.1, 0.5], "wide": 0.08},
+        {"kind": "blind", "at": [0.9, 0.5], "wide": 1.0},
+    ]
+    await ask("set_openings", floor_id=floor, openings=openings)
+    assert (await _floors(ask))[0]["openings"] == openings
+    window = openings[0]
+    for bad in (
+        "x",
+        ["x"],
+        [{**window, "kind": "gate"}],
+        [{**window, "kind": ["door"]}],
+        [{**window, "at": [0.5, 1.1]}],
+        [{**window, "wide": 0}],
+        [{**window, "wide": 1.1}],
+        [{**window, "wide": True}],
+        [{**window, "wide": "1"}],
+        [{"kind": "door", "at": [0.5, 0.5]}],
+        openings * store.MAX_OPENINGS,
+    ):
+        answer = await ask("set_openings", floor_id=floor, openings=bad)
+        assert answer == "bad_opening"
+    assert (
+        await ask("set_openings", floor_id="0" * 32, openings=openings) == "not_found"
+    )
+    # They go along with a file and come back.
+    saved = (await ask("export"))["floors"]
+    assert saved[0]["openings"] == openings
+    await ask("remove_floor", floor_id=floor)
+    await ask("import_floor", floor=saved[0], replace=False)
+    [again] = await _floors(ask)
+    assert again["openings"] == openings
+    await ask("set_openings", floor_id=again["id"], openings=[])
+    assert "openings" not in (await _floors(ask))[0]
+
+
 async def test_rooms_are_drawn(ask: Any) -> None:
     floor = (await ask("save_floor", name="A"))["floor_id"]
     rooms = [
@@ -390,6 +429,7 @@ async def test_only_administrators(
             ("set_image", {**fields, "image": None}),
             ("set_rooms", {**fields, "rooms": [], "image_hidden": False}),
             ("set_signs", {**fields, "signs": []}),
+            ("set_openings", {**fields, "openings": []}),
             ("place", {**fields, "device_id": "gateway", "at": None}),
             ("export", {"entry_id": entry.entry_id}),
             (
