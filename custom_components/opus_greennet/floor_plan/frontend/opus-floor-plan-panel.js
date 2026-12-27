@@ -269,6 +269,8 @@ const TEXTS = {
       failed: "The device did not confirm it. It may be out of reach. Please try again." },
     notes: ["The colour belongs to the device itself. It says nothing about the places around it.",
       "The gateway does not say which repeater passes a message on, so the plan shows no radio paths."],
+    dashboard: { title: "Dashboard for the house", text: "Your floor plan as a page of its own in the sidebar, to switch lights, blinds and more. Devices of other brands can be added there. Nothing of OPUS can be changed there.",
+      show: "Show as a dashboard of its own", everybody: "All users of your Home Assistant see it, with the plans and pictures.", open: "Open the dashboard" },
     kinds: { siren: "Alarm system or siren", valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
       temperature: "Temperature and humidity sensor", plug: "Plug-in socket", timer: "Time switch", wind: "Wind sensor", clamp: "Current clamp", contact: "Window or door contact", handle: "Window handle", leak: "Water detector",
       input: "Module for contacts", meter: "Consumption meter", multisensor: "Sensor for several values", control: "Control unit in the distribution board",
@@ -429,6 +431,8 @@ const TEXTS = {
       failed: "Das Gerät hat es nicht bestätigt. Vielleicht ist es gerade nicht erreichbar. Bitte versuche es noch einmal." },
     notes: ["Die Farbe gilt für das Gerät selbst. Über die Stellen daneben sagt sie nichts.",
       "Welcher Repeater eine Nachricht weitergibt, verrät das Gateway nicht. Funkwege zeigt der Plan deshalb nicht."],
+    dashboard: { title: "Haus-Dashboard", text: "Dein Grundriss als eigene Seite in der Seitenleiste, um Lampen, Jalousien und mehr zu schalten. Geräte anderer Hersteller kannst du dort ergänzen. An OPUS lässt sich dort nichts verstellen.",
+      show: "Als eigenes Dashboard zeigen", everybody: "Alle Benutzer deines Home Assistant sehen es, mit den Plänen und Bildern.", open: "Dashboard öffnen" },
     kinds: { siren: "Alarmanlage oder Sirene", valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
       temperature: "Temperatur- und Feuchtesensor", plug: "Zwischenstecker", timer: "Zeitschaltuhr", wind: "Windwarner", clamp: "Strommessklemme", contact: "Fenster- oder Türkontakt", handle: "Fenstergriff", leak: "Wassermelder",
       input: "Modul für Schaltkontakte", meter: "Verbrauchszähler", multisensor: "Sensor für mehrere Messwerte", control: "Steuereinheit im Verteiler",
@@ -549,6 +553,7 @@ const STYLE = `
   .chip[aria-pressed=true] { border-color: var(--primary-color); background: var(--soft); font-weight: 500;
     box-shadow: inset 0 0 0 1px var(--primary-color); }
   .danger { color: var(--bad); }
+  .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; font-weight: 500; } .side .switch input { flex: none; width: 22px; min-width: 0; height: 22px; padding: 0; min-height: 0; margin: 0; accent-color: var(--primary-color); }
   .round { width: 44px; padding: 0; }
   input, select { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); min-width: 0; }
@@ -2590,6 +2595,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._piece = null;
     this._basis = "last";
     this._names = false;
+    // Whether the plan is about the reception; the house dashboard is not.
+    this._strengths = true;
+    // Classes for what only the house dashboard shows.
+    this._tones = [];
     this._zoom = 0;
     // The room that fills the plan, and where the last one was on the screen.
     this._open = null;
@@ -2742,6 +2751,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (mine !== this._reading) return;
       this._linkModule = plans.link_module;
       this._trial = Boolean(plans.repeater_trial);
+      this._dashboard = plans.house;
       this._gateways = plans.gateways.map((gateway) => {
         const known = devices.gateways.find((item) => item.entry_id === gateway.entry_id);
         return { ...gateway, title: known?.title || "", loaded: Boolean(known?.loaded), limits: known?.signal_limits,
@@ -3847,7 +3857,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     let places = rooming ? [] : Object.keys(floor.places).filter((id) => id === GATEWAY || this._gateway.loaded).map((id) => [id, this._spotOf(floor, id)]);
     if (opened.length) places = places.filter(([, at]) => at[0] >= left && at[0] <= right && at[1] >= top && at[1] <= bottom);
     this._drawnFor = this._content.clientWidth;
-    const beside = this._editing || this._selected !== null ? this._besideWidth : 0;
+    const beside = this._editing || this._selected !== null || !this._strengths ? this._besideWidth : 0;
     const wide = Math.min((this._drawnFor || 800) - beside, this._tall * ratio) * ZOOMS[this._zoom] * spread;
     const crowds = this._editing || opened.length ? new Map()
       : this._crowds(floor, places, wide / (right - left), wide / ratio / (bottom - top), Math.min(50, Math.max(26, wide * 0.06)));
@@ -5555,6 +5565,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     return /^[\s\-_.:,/]+\S/.test(rest) ? rest.replace(/^[\s\-_.:,/]+/, "") : name;
   }
 
+  _iconOf(id) {
+    return this._isDoor(id) ? "mdi:door" : KIND_ICONS[this._kind(id)];
+  }
+
   _mark(sheet, id, at, glow, ratio) {
     const texts = this._texts;
     const home = id === GATEWAY;
@@ -5571,10 +5585,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(texts.heat.now, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._isDoor(id) ? "mdi:door" : KIND_ICONS[this._kind(id)]) : el("span", { className: "degrees" }, degrees)),
+      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._iconOf(id)) : el("span", { className: "degrees" }, degrees)),
       warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name, this._open ?? this._roomAt(this._homeOf(id), at))),
-        this._names && !home && el("span", {}, value)));
+        this._names && !home && this._strengths && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
     const pane = !home && this._paneOf(this._homeOf(id), id);
     mark.classList.toggle("inwall", Boolean(pane));
@@ -5613,6 +5627,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     return mark;
   }
 
+  _deviceOf(entity) {
+    return entity.device_id;
+  }
+
+  _isOwn(entity) {
+    return entity.platform === "opus_greennet";
+  }
+
   /** What Home Assistant has for each device: its outputs and the entity with the colour of its LED. */
   _outputs() {
     const entities = this._hass.entities || {};
@@ -5622,20 +5644,21 @@ class OpusFloorPlanPanel extends HTMLElement {
       // Every entity of the gateway's devices, also those that only measure.
       this._ownOf = new Map();
       for (const entity of Object.values(entities)) {
-        if (!entity.device_id) continue;
+        const device = this._deviceOf(entity);
+        if (!device) continue;
         const [domain] = entity.entity_id.split(".");
-        const own = entity.platform === "opus_greennet";
+        const own = this._isOwn(entity);
         // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
         const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain)) || (domain === "light" && entity.platform === "switch_as_x"));
         const led = own && domain === "select" && entity.translation_key === "led_color";
         const alarm = own && domain === "binary_sensor" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"));
         if (own) {
-          if (!this._ownOf.has(entity.device_id)) this._ownOf.set(entity.device_id, []);
-          this._ownOf.get(entity.device_id).push(entity);
+          if (!this._ownOf.has(device)) this._ownOf.set(device, []);
+          this._ownOf.get(device).push(entity);
         }
         if (!output && !led && !alarm) continue;
-        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], alarms: [], led: null });
-        const found = this._byDevice.get(entity.device_id);
+        if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [], led: null });
+        const found = this._byDevice.get(device);
         if (led) found.led = entity.entity_id;
         else (alarm ? found.alarms : found.outputs).push(entity.entity_id);
       }
@@ -5822,7 +5845,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
+      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.
@@ -7003,7 +7026,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _side() {
     const texts = this._texts;
     if (this._mode === "rooms") return el("div", { className: "side" }, (this._room === null || this._wide) && this._roomCard());
-    if (this._mode === "plan") return el("div", { className: "side" }, this._floorCard(), this._filesCard());
+    if (this._mode === "plan") return el("div", { className: "side" }, this._floorCard(), this._dashboardCard(), this._filesCard());
     const home = this._gateway.loaded ? this._atHome().length : 0;
     const search = el("input", { type: "text", placeholder: texts.search, "aria-label": texts.search, value: this._query || "",
       oninput: () => { this._query = search.value; this._list.replaceChildren(...this._waitingButtons()); } });
@@ -7090,6 +7113,24 @@ class OpusFloorPlanPanel extends HTMLElement {
           this._button("btn", "mdi:image-plus", floor.image ? texts.other_picture : texts.picture, () => this._choose(false), { disabled }),
           floor.image && this._button("btn", null, texts.no_picture, ask("picture"), { disabled }),
           this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : texts.remove, ask("floor"), { disabled })));
+  }
+
+  /** The same plan as a page of its own to switch from, for everybody at home. */
+  _dashboardCard() {
+    // Missing where the page could not be set up.
+    if (typeof this._dashboard !== "boolean") return null;
+    const texts = this._texts.dashboard;
+    const on = this._dashboard;
+    const box = el("input", { type: "checkbox", checked: on, disabled: Boolean(this._busy), onchange: async () => {
+      const answer = await this._change({ type: "opus_greennet/house/show", on: !on });
+      if (!answer) return;
+      this._dashboard = answer.shown;
+      this._render();
+    } });
+    box.dataset.focus = "dashboard";
+    return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
+      el("label", { className: "switch" }, box, texts.show), on && el("p", { className: "muted" }, texts.everybody),
+      on && this._anchor("/opus-house", { className: "btn" }, texts.open));
   }
 
   /** All plans as a file, and back. */
@@ -7523,3 +7564,6 @@ class OpusFloorPlanPanel extends HTMLElement {
 if (!customElements.get("opus-floor-plan-panel")) {
   customElements.define("opus-floor-plan-panel", OpusFloorPlanPanel);
 }
+
+// The house dashboard draws the same plan.
+export { KIND_ICONS, OpusFloorPlanPanel, STYLE, area, el, icon, inside, isCalm, isOutside, share, sizeOf, svg, wordsOf };

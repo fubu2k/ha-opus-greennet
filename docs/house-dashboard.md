@@ -1,0 +1,54 @@
+# House dashboard
+
+The house dashboard shows your [floor plan](floor-plan.md) as a page of its own in the sidebar, to
+look at and to switch from every day, for example on a tablet at the wall. Rooms, devices, symbols
+and animations are those of the floor plan.
+
+## Switch it on
+
+It is off at first. Open **Floor plan > Edit > Plan** and tick **Show as a dashboard of its own**.
+**My home** then appears in the sidebar; you can drag it to its place like any other entry.
+
+All users of your Home Assistant see the page, with the plans and pictures. Only administrators can
+switch it on or off and add devices.
+
+## Switch devices
+
+- A tap on a lamp switches it. Hold it to only open its controls.
+- Everything else opens a card with buttons first, so that no fridge goes off by accident: blinds with
+  up, stop, down and position, heating with its temperature, sockets with on and off.
+- Locks, garage doors and gates ask once more.
+- An output marked as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) shows its state
+  and is never switched from here.
+- **In the house now** lists lights that are on, open windows and doors, alarms and devices that are
+  not reachable.
+
+## Devices of other brands
+
+An administrator opens **Add devices**. The page lists what else Home Assistant has, each with the room that
+fits its area or its name. Check the rooms and take them over with one click. If more than one room fits,
+you choose. These devices have a square symbol, can be dragged to their place and can be taken off again.
+
+They are only on this dashboard: not in the floor plan of OPUS, not in its links, files or backups of the gateway.
+
+## Which automation switches what
+
+**Show automations** draws a dotted line from what starts an automation to what it switches. The card
+of a device names them; administrators can open them from there. Automations are only read. If one works out its
+targets in a template when it runs, the page says that it does not know all of them.
+
+## On a tablet
+
+- **Full screen** hides the sidebar. After three minutes without a touch the page dims and shows
+  the time; a tap or an alarm brings it back.
+- Create a user without administrator rights for the tablet.
+- Browsers only let a page keep the screen on over HTTPS. Otherwise use the setting of the tablet or its kiosk app.
+
+## What it cannot do
+
+Nothing of OPUS can be set up or changed from here: no plan, link, setting or name. Devices are
+switched with the actions of Home Assistant, as from any other dashboard. Those of other
+brands go on working while the gateway is not reachable.
+
+The page keeps its settings in `.storage/opus_greennet.house`, which is part of the backups of Home
+Assistant. Switching it off keeps the places of the added devices for the next time.

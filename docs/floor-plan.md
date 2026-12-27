@@ -304,6 +304,7 @@ gets a neutral one.
 
 - The rooms are recognised in your browser. Pictures and places stay in Home Assistant, in
   `.storage/opus_greennet.floor_plan*`, and are sent only to signed-in administrators.
+  With the [house dashboard](house-dashboard.md) switched on, all signed-in users see the plans and pictures.
 - The page makes a picture smaller before saving. This also removes what a photo tells about
   the place where it was taken.
 - The files are part of the backups of Home Assistant. They are deleted with the floor or with the

@@ -64,6 +64,8 @@ custom_components/opus_greennet/
 │                         # store.py keeps floors and pictures; the page's JS file finds the rooms in a picture
 │                         # opus-electric-plan.js reads the signs of electrical plans; opus-pdf*.js and the .wasm
 │                         # files are pdf.js 6.5.438 (Apache 2.0, see opus-pdf-LICENSE), unchanged
+├── house/                # House dashboard (see docs/house-dashboard.md)
+│                         # store.py keeps the places of other devices, automations.py reads what switches what
 ├── light.py, switch.py, cover.py, climate.py, lock.py
 ├── sensor.py, binary_sensor.py, binary_sensor_descriptions.py
 ├── event.py              # Rocker switches and actuator buttons

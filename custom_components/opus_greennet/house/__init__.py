@@ -1,0 +1,449 @@
+"""House dashboard: the floor plan to look at and to switch from, for every day.
+
+A page of its own in the sidebar, off until an administrator switches it on in
+the floor plan. It takes the rooms and the devices from there and shows devices
+of other integrations beside them. Everything is switched by the actions of Home
+Assistant. No command here writes to a gateway, to a device or to the floor plan,
+so nothing of OPUS can be changed from this page.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any, Final
+
+import probatio as vol
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util.hass_dict import HassKey
+
+from ..alarm_outputs import alarm_outputs
+from ..bridge_page import async_serve_module
+from ..const import CONF_EAG_ID, DOMAIN
+from ..coordinator import OpusGreenNetCoordinator
+from ..floor_plan import DATA_PLAN_MODULE
+from ..floor_plan.alarm import async_alarm_choice, shown_symbol
+from ..floor_plan.heating import heating_state
+from ..floor_plan.store import (
+    Floor,
+    FloorPlanError,
+    Place,
+    async_floors,
+    async_image,
+    valid_place,
+)
+from ..floor_plan.symbols import SIREN, UNKNOWN
+from ..page_log import logged_async
+from ..wire import sendable
+from .automations import async_automations
+from .store import DATA_HOUSE, HouseError, HouseStore, Known, valid_key
+
+_LOGGER = logging.getLogger(__name__)
+
+COMMAND = f"{DOMAIN}/house"
+PANEL_URL_PATH = "opus-house"
+PANEL_ELEMENT = "opus-house-panel"
+PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
+TITLES: Final = {"de": "Mein Haus", "en": "My home"}
+# The addresses of the script of this page and of the plan it draws.
+DATA_MODULES: HassKey[dict[str, str]] = HassKey(f"{DOMAIN}_house_modules")
+
+
+async def async_setup_house(hass: HomeAssistant) -> None:
+    """Register the commands once, and show the page if it is switched on.
+
+    It draws with the script of the floor plan and needs that one first.
+    """
+    if DATA_HOUSE in hass.data or (plan := hass.data.get(DATA_PLAN_MODULE)) is None:
+        return
+    hass.data[DATA_HOUSE] = store = HouseStore(hass)
+    await store.async_load()
+    for command in (_get, _image, _automations, _show, _place):
+        websocket_api.async_register_command(hass, command)
+
+    @callback
+    def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry.domain == DOMAIN:
+            _update_panel(hass)
+
+    hass.data[DATA_MODULES] = {
+        "module_url": await async_serve_module(hass, PANEL_FILE),
+        "plan_module": plan,
+    }
+    async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed)
+    _update_panel(hass)
+
+
+@callback
+def _update_panel(hass: HomeAssistant) -> None:
+    """Show the page in the sidebar, or take it away."""
+    # Only importable where the frontend is installed.
+    from homeassistant.components.frontend import (
+        async_panel_exists,
+        async_register_built_in_panel,
+        async_remove_panel,
+    )
+
+    wanted = hass.data[DATA_HOUSE].shown and bool(_entries(hass))
+    if wanted == async_panel_exists(hass, PANEL_URL_PATH):
+        return
+    if not wanted:
+        async_remove_panel(hass, PANEL_URL_PATH)
+        return
+    modules = hass.data[DATA_MODULES]
+    async_register_built_in_panel(
+        hass,
+        component_name="custom",
+        sidebar_title=TITLES["de" if hass.config.language[:2] == "de" else "en"],
+        sidebar_icon="mdi:floor-plan",
+        frontend_url_path=PANEL_URL_PATH,
+        config={
+            "_panel_custom": {
+                "name": PANEL_ELEMENT,
+                "embed_iframe": False,
+                "trust_external": False,
+                "module_url": modules["module_url"],
+            },
+            "plan_module": modules["plan_module"],
+        },
+        # Also for the user of a tablet at the wall.
+        require_admin=False,
+    )
+
+
+@callback
+def _entries(hass: HomeAssistant) -> list[ConfigEntry[Any]]:
+    return hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    )
+
+
+def _shown_store(hass: HomeAssistant) -> HouseStore:
+    """Return the store while the page is switched on; without it nobody asks."""
+    store = hass.data[DATA_HOUSE]
+    if not store.shown:
+        raise HouseError("not_shown")
+    return store
+
+
+async def _floors(hass: HomeAssistant) -> list[tuple[ConfigEntry[Any], Floor]]:
+    found: list[tuple[ConfigEntry[Any], Floor]] = []
+    for entry in _entries(hass):
+        try:
+            floors = await async_floors(hass, entry.entry_id)
+        except FloorPlanError:
+            continue
+        found += [(entry, floor) for floor in floors]
+    return found
+
+
+@callback
+def _registered(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
+    """Return the ID in Home Assistant of each device of a gateway.
+
+    It comes from the registry, so it is known without the gateway.
+    """
+    prefix = f"{entry.data.get(CONF_EAG_ID)}_"
+    return {
+        identifier[1].removeprefix(prefix).upper(): device.id
+        for device in dr.async_entries_for_config_entry(
+            dr.async_get(hass), entry.entry_id
+        )
+        for identifier in device.identifiers
+        if identifier[0] == DOMAIN and identifier[1].startswith(prefix)
+    }
+
+
+@callback
+def _told(
+    hass: HomeAssistant, entry: ConfigEntry[Any], ids: dict[str, str]
+) -> tuple[dict[str, Known], dict[str, Any], dict[str, str]]:
+    """Return what a loaded gateway knows: kinds, heating and colours of LEDs."""
+    known: dict[str, Known] = {}
+    heating: dict[str, Any] = {}
+    leds: dict[str, str] = {}
+    if entry.state is not ConfigEntryState.LOADED:
+        return known, heating, leds
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    for device_id, device in coordinator.devices.items():
+        if (key := ids.get(device_id.upper())) is None:
+            continue
+        known[key] = {
+            "symbol": shown_symbol(entry, device),
+            "alarms": [
+                one
+                for one in async_alarm_choice(hass, entry, coordinator.eag_id, device)
+                if one["entity"]
+            ],
+        }
+        if (state := heating_state(device)) is not None:
+            heating[key] = state
+        channel = device.channels.get(0)
+        if channel is not None and channel.led_color in ("green", "red"):
+            leds[key] = channel.led_color
+    return known, heating, leds
+
+
+@callback
+def _config_of(
+    hass: HomeAssistant, entity: er.RegistryEntry
+) -> ConfigEntry[Any] | None:
+    if entity.config_entry_id is None:
+        return None
+    return hass.config_entries.async_get_entry(entity.config_entry_id)
+
+
+@callback
+def _sirens(
+    hass: HomeAssistant, entry: ConfigEntry[Any], ids: dict[str, str]
+) -> tuple[set[str], set[str]]:
+    """Return the devices and the switches an alarm system hangs on.
+
+    From what the user said, not from what the gateway told, so that it holds at
+    any time: the page never offers to switch them.
+    """
+    entities = er.async_get(hass)
+    devices: set[str] = set()
+    switches: set[str] = set()
+    for output in alarm_outputs(entry):
+        address, _, channel = output.partition("_")
+        if (key := ids.get(address)) is None:
+            continue
+        devices.add(key)
+        own = er.async_entries_for_device(entities, key)
+        named = [
+            entity
+            for entity in own
+            if entity.platform == DOMAIN and entity.domain == "switch"
+        ]
+        several = any(entity.unique_id.endswith("_ch0") for entity in named)
+        for entity in named:
+            if several and not entity.unique_id.endswith(f"_ch{channel}"):
+                continue
+            switches.add(entity.entity_id)
+            # The same output, shown by Home Assistant as another kind of device.
+            switches.update(
+                other.entity_id
+                for other in own
+                if other.platform == "switch_as_x"
+                and (config := _config_of(hass, other)) is not None
+                and config.options.get("entity_id") in (entity.entity_id, entity.id)
+            )
+    return devices, switches
+
+
+def _fail(
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    err: HouseError | FloorPlanError,
+) -> None:
+    connection.send_error(msg["id"], err.code, err.code)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/get"})
+@websocket_api.async_response
+@logged_async
+async def _get(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send the floors with the devices on them, named as in Home Assistant.
+
+    Every user may ask, so no address of a device and no gateway is in it.
+    """
+    try:
+        store = _shown_store(hass)
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+    floors: list[dict[str, Any]] = []
+    known: dict[str, Known] = {}
+    heating: dict[str, Any] = {}
+    leds: dict[str, str] = {}
+    locked: set[str] = set()
+    own: set[str] = set()
+    waiting = False
+    by_entry: dict[str, dict[str, str]] = {}
+    for entry in _entries(hass):
+        ids = by_entry[entry.entry_id] = _registered(hass, entry)
+        own.update(ids.values())
+        told, warm, colours = _told(hass, entry, ids)
+        waiting = waiting or entry.state is not ConfigEntryState.LOADED
+        for key in ids.values():
+            # What it told before counts while it cannot be asked.
+            if (one := told.get(key) or store.known.get(key)) is not None:
+                known[key] = one
+        heating |= warm
+        leds |= colours
+        devices, switches = _sirens(hass, entry, ids)
+        locked |= switches
+        for key in devices:
+            known.setdefault(key, {"symbol": SIREN, "alarms": []})
+    store.async_remember(known)
+    for entry, floor in await _floors(hass):
+        ids = by_entry.get(entry.entry_id, {})
+        places: dict[str, Place] = {
+            ids[device]: at for device, at in floor["places"].items() if device in ids
+        }
+        floors.append(
+            {
+                **{key: value for key, value in floor.items() if key != "signs"},
+                "entry_id": entry.entry_id,
+                "places": {**store.places.get(floor["id"], {}), **places},
+            }
+        )
+    connection.send_result(
+        msg["id"],
+        sendable(
+            {
+                "floors": floors,
+                "own": sorted(own),
+                "symbols": {
+                    key: known[key]["symbol"] if key in known else UNKNOWN
+                    for key in sorted(own)
+                },
+                "alarms": {
+                    key: one["alarms"] for key, one in known.items() if one["alarms"]
+                },
+                "locked": sorted(locked),
+                "heating": heating,
+                "leds": leds,
+                "waiting": waiting,
+                # Whether this user may add devices of other integrations.
+                "admin": connection.user.is_admin,
+            }
+        ),
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{COMMAND}/image", vol.Required("image_id"): str}
+)
+@websocket_api.async_response
+@logged_async
+async def _image(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send the picture of a floor that is shown."""
+    try:
+        _shown_store(hass)
+        for entry, floor in await _floors(hass):
+            image = floor["image"]
+            if image is None or image["id"] != msg["image_id"]:
+                continue
+            data = await async_image(hass, entry.entry_id, image["id"])
+            if data is not None:
+                connection.send_result(msg["id"], {"data": data})
+                return
+        raise HouseError("not_found")
+    except (HouseError, FloorPlanError) as err:
+        _fail(connection, msg, err)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/automations"})
+@websocket_api.async_response
+@logged_async
+async def _automations(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send which automation switches what."""
+    try:
+        _shown_store(hass)
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+    connection.send_result(
+        msg["id"], {"automations": async_automations(hass, connection.user)}
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{COMMAND}/show", vol.Required("on"): bool}
+)
+@websocket_api.async_response
+@logged_async
+async def _show(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Switch the page in the sidebar on or off."""
+    try:
+        await hass.data[DATA_HOUSE].async_show(msg["on"])
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+    _update_panel(hass)
+    connection.send_result(msg["id"], {"shown": msg["on"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{COMMAND}/place",
+        vol.Required("floor_id"): str,
+        # Checked below: Home Assistant logs what a schema refuses.
+        vol.Required("places"): object,
+    }
+)
+@websocket_api.async_response
+@logged_async
+async def _place(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Put devices of other integrations on a floor; None takes one away."""
+    try:
+        store = _shown_store(hass)
+        floors = {floor["id"] for _, floor in await _floors(hass)}
+        if msg["floor_id"] not in floors:
+            raise HouseError("not_found")
+        changes = _changes(hass, msg["places"])
+        await store.async_place(msg["floor_id"], changes, floors)
+    except (HouseError, FloorPlanError) as err:
+        _fail(connection, msg, err)
+        return
+    connection.send_result(msg["id"])
+
+
+@callback
+def _changes(hass: HomeAssistant, wanted: object) -> dict[str, Place | None]:
+    """Return the places if all of them are for devices of other integrations."""
+    if not isinstance(wanted, dict):
+        raise HouseError("bad_place")
+    devices = dr.async_get(hass)
+    changes: dict[str, Place | None] = {}
+    for name, at in wanted.items():
+        if (key := valid_key(name)) is None:
+            raise HouseError("bad_place")
+        place = None
+        if at is not None:
+            if (place := valid_place(at)) is None:
+                raise HouseError("bad_place")
+            device = devices.async_get(key)
+            known = hass.states.get(key) if "." in key else device
+            # The devices of a gateway have their places in the floor plan.
+            if known is None or (
+                device is not None
+                and any(identifier[0] == DOMAIN for identifier in device.identifiers)
+            ):
+                raise HouseError("not_found")
+        changes[key] = place
+    return changes

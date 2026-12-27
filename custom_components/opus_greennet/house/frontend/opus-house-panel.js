@@ -1,0 +1,966 @@
+/**
+ * House dashboard of the Opus GreenNet integration: the floor plan to switch
+ * from, also with devices of other integrations, for example on a tablet.
+ *
+ * It draws with the script of the floor plan, so rooms, symbols and movements
+ * are the same. Everything is switched by actions of Home Assistant. The page
+ * can only send the commands of the dashboard itself: nothing of OPUS can be
+ * changed here. Everything that comes from Home Assistant is set as text.
+ */
+
+const COMMAND = "opus_greennet/house";
+const PLAN_IMAGE = "opus_greennet/floor_plan/image";
+const EDITOR = "/opus-backup/floor-plan";
+const REFRESH_MS = 60000;
+const RETRY_MS = 3000;
+/** Automations change rarely. */
+const AUTOMATIONS_MS = 300000;
+/** How long nobody has to touch the screen until it gets dark in full screen. */
+const DARK_MS = 180000;
+/** A finger that stays this long only chooses the device. */
+const HOLD_MS = 500;
+/** An automation with more lines than this only shows them for a chosen device. */
+const MOST_LINES = 12;
+const FULL_KEY = "opus_greennet_house_full";
+const LINES_KEY = "opus_greennet_house_lines";
+/** Above the plan and below it. */
+const AWAY = 128;
+
+/** The only actions this page ever calls. */
+const ACTIONS = {
+  light: ["turn_on", "turn_off"], switch: ["turn_on", "turn_off"], cover: ["open_cover", "close_cover", "stop_cover", "set_cover_position"],
+  climate: ["set_temperature", "turn_on", "turn_off"], fan: ["turn_on", "turn_off"], humidifier: ["turn_on", "turn_off"],
+  media_player: ["turn_on", "turn_off", "media_play_pause", "volume_set"], vacuum: ["start", "pause", "return_to_base"],
+  lawn_mower: ["start_mowing", "pause", "dock"], lock: ["lock", "unlock"],
+};
+/** Kinds the floor plan has no symbol for. */
+const MORE_ICONS = { tv: "mdi:television", speaker: "mdi:speaker", vacuum: "mdi:robot-vacuum", mower: "mdi:robot-mower", fan: "mdi:fan", lock: "mdi:lock",
+  garage: "mdi:garage", aircon: "mdi:air-conditioner", humidifier: "mdi:air-humidifier", dishwasher: "mdi:dishwasher", washer: "mdi:washing-machine",
+  dryer: "mdi:tumble-dryer", fridge: "mdi:fridge-outline", oven: "mdi:stove", coffee: "mdi:coffee-maker" };
+const APPLIANCES = [["dishwasher", /sp(ü|ue)lmaschine|geschirrsp|dishwasher/i], ["dryer", /trockner|dryer/i], ["washer", /waschmaschine|washing|washer/i],
+  ["fridge", /k(ü|ue)hlschrank|gefrier|fridge|freezer/i], ["oven", /backofen|\bofen\b|\bherd\b|\boven\b|stove|cooktop|kochfeld/i], ["coffee", /kaffee|coffee|espresso/i]];
+const SOCKET = /steckdose|socket|outlet|plug/i;
+const SENSOR_KINDS = { smoke: "smoke", heat: "smoke", moisture: "leak", motion: "motion", occupancy: "motion", window: "contact", door: "contact", garage_door: "contact", opening: "contact" };
+const GUARDED = ["garage", "gate", "door"];
+const HOUSE_DOOR = /haust|eingangst|front ?door|entrance/i;
+const RUNNING = /^(run|running|in_use|cleaning|on|active|program_running|läuft)$/i;
+
+const TEXTS = {
+  en: {
+    title: "My home", loading: "Loading …", failed: "No connection to Home Assistant. The page keeps trying by itself.", not_shown: "This dashboard is switched off. An administrator can show it in the floor plan, under Edit > Plan.",
+    no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Show automations",
+    add: "Add devices", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
+    open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
+    start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", sure: "Really do this?", yes: "Yes", no: "No",
+    siren: "An alarm system hangs here. This page only shows it and never switches it.", nothing: "This device only reports, there is nothing to switch.", away: "Not reachable at the moment.",
+    refused: "That did not work. Perhaps the device is not reachable, or this user may not switch it.",
+    switched_by: "Switched by", switches: "Starts", off: "switched off", starts_by: "Starts through {names}", acts_on: "Switches {names}", by_time: "Starts without a device, for example by the time",
+    partly: "Some of it is only worked out when it runs.", edit: "Open the automation",
+    now: "In the house now", missing: "Not reachable", lamps: "Lights on", windows: "Windows open", doors: "Doors open", front_door: "Front door", alarm: "Alarm system", open: "open", closed: "closed", quiet: "quiet", raised: "Alarm!",
+    smoke: "Smoke", leak: "Water", none: "None", all_closed: "All closed",
+    offer: "Devices of other brands", offer_text: "Found in Home Assistant, with the room it belongs to by its area or its name. Check the rooms, then take them over. Nothing changes in OPUS or at the devices.",
+    skip: "Do not show", take: "Take over {number}", take_one: "Take over 1", move: "Drag a square symbol to move it.", rest: "{number} without a matching room", empty: "Home Assistant has no other devices that could be shown here.",
+    remove: "Take off the plan", kinds: { tv: "TV", speaker: "Speaker", vacuum: "Robot vacuum", mower: "Robot mower", fan: "Fan", lock: "Door lock", garage: "Garage door", aircon: "Air conditioner", humidifier: "Humidifier",
+      dishwasher: "Dishwasher", washer: "Washing machine", dryer: "Dryer", fridge: "Fridge", oven: "Oven", coffee: "Coffee machine" }, runs: "Running",
+    count: "{number} devices", dark: "Tap to go on",
+  },
+  de: {
+    title: "Mein Haus", loading: "Lade …", failed: "Keine Verbindung zu Home Assistant. Die Seite versucht es von selbst weiter.", not_shown: "Dieses Dashboard ist ausgeschaltet. Ein Administrator kann es im Grundriss unter „Bearbeiten > Plan“ einschalten.",
+    no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen zeigen",
+    add: "Geräte ergänzen", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
+    open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
+    start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
+    siren: "Hier hängt eine Alarmanlage. Diese Seite zeigt sie nur an und schaltet sie nie.", nothing: "Dieses Gerät meldet nur, hier gibt es nichts zu schalten.", away: "Gerade nicht erreichbar.",
+    refused: "Das hat nicht geklappt. Vielleicht ist das Gerät nicht erreichbar, oder dieser Benutzer darf es nicht schalten.",
+    switched_by: "Wird geschaltet von", switches: "Löst aus", off: "ausgeschaltet", starts_by: "Startet durch {names}", acts_on: "Schaltet {names}", by_time: "Startet ohne Gerät, zum Beispiel nach der Uhrzeit",
+    partly: "Einen Teil rechnet sie erst beim Ablauf aus.", edit: "Automation öffnen",
+    now: "Jetzt im Haus", missing: "Nicht erreichbar", lamps: "Lampen an", windows: "Fenster offen", doors: "Türen offen", front_door: "Haustür", alarm: "Alarmanlage", open: "offen", closed: "zu", quiet: "ruhig", raised: "Alarm!",
+    smoke: "Rauch", leak: "Wasser", none: "Keine", all_closed: "Alle zu",
+    offer: "Geräte anderer Hersteller", offer_text: "Aus Home Assistant, mit dem Raum, der nach Bereich oder Name passt. Prüfe die Räume und übernimm sie dann. An OPUS und an den Geräten ändert sich nichts.",
+    skip: "Nicht zeigen", take: "{number} übernehmen", take_one: "1 übernehmen", move: "Ein eckiges Symbol kannst du an seinen Platz ziehen.", rest: "{number} ohne passenden Raum", empty: "In Home Assistant gibt es keine weiteren Geräte, die hierher passen.",
+    remove: "Aus dem Plan nehmen", kinds: { tv: "Fernseher", speaker: "Lautsprecher", vacuum: "Saugroboter", mower: "Mähroboter", fan: "Ventilator", lock: "Türschloss", garage: "Garagentor", aircon: "Klimagerät", humidifier: "Luftbefeuchter",
+      dishwasher: "Spülmaschine", washer: "Waschmaschine", dryer: "Trockner", fridge: "Kühlschrank", oven: "Herd oder Backofen", coffee: "Kaffeemaschine" }, runs: "Läuft",
+    count: "{number} Geräte", dark: "Zum Weitermachen antippen",
+  },
+};
+
+const HOUSE_STYLE = `
+  main { max-width: none; padding: 10px 20px 20px; gap: 10px; }
+  .top { display: flex; align-items: center; gap: 10px; padding: 10px 20px 0; flex-wrap: wrap; }
+  .top .clock { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 10px 0 4px; }
+  .top .floors-row { flex: 1 1 auto; min-width: 0; }
+  .top .chip { min-height: 44px; border-radius: 22px; }
+  .top .chip[aria-pressed=true] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .wide .work.beside { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
+  .wide .work.beside > .side { top: 0; max-height: calc(100vh - 84px); }
+  .side { display: grid; gap: 14px; align-content: start; }
+  .side h2 { font-size: 18px; font-weight: 600; } .side .card { display: grid; gap: 10px; border-radius: 18px; }
+  .frame { border: 0; background: none; max-height: none; border-radius: 0; padding: 10px 6px; }
+  .sheet:not(.open) { overflow: visible; }
+  .mark .dot { border-color: color-mix(in srgb, var(--primary-text-color) 18%, var(--card-background-color)); border-width: 2px; }
+  .mark.square .dot { border-radius: 26%; } .mark.square .ping, .mark.square .wave { border-radius: 26%; }
+  .mark.quiet .tag { display: none; } .sheet.open .mark.quiet .tag { display: grid; }
+  .mark.away { opacity: .45; }
+  .mark.drives .dot ha-icon { animation: drives 2.4s ease-in-out infinite; } @keyframes drives { 25% { transform: translateX(3px) rotate(12deg); } 75% { transform: translateX(-3px) rotate(-12deg); } }
+  .mark.spins .dot ha-icon { animation: turns 1.6s linear infinite; }
+  .mark.plays .dot ha-icon { animation: plays .9s ease-in-out infinite alternate; } @keyframes plays { to { transform: scale(1.16); } }
+  .mark.runs .dot ha-icon { animation: runs .5s linear infinite alternate; } @keyframes runs { from { transform: translateX(-.7px); } to { transform: translateX(.7px); } }
+  .mark.unlocked .dot { background: #ff9800; color: #3e2723; }
+  .toggle { min-height: 52px; border-radius: 15px; width: 100%; }
+  .level { position: relative; display: block; height: 56px; border-radius: 15px; overflow: hidden; background: color-mix(in srgb, var(--primary-text-color) 12%, var(--card-background-color)); }
+  .level::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--at); background: var(--fill, #ffc93c); }
+  .level b { position: absolute; left: 16px; top: 0; line-height: 56px; pointer-events: none; font-size: 17px; }
+  .level.lit b { color: #4a3500; }
+  .level input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; touch-action: pan-y; }
+  .level:focus-within { outline: 3px solid var(--primary-color); outline-offset: 2px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .three .btn { min-height: 56px; border-radius: 15px; padding: 0 6px; flex-direction: column; gap: 0; font-size: 13px; }
+  .degree { display: flex; align-items: center; justify-content: space-between; } .degree b { font-size: 22px; } .degree .btn { width: 56px; height: 56px; border-radius: 15px; }
+  .item { display: flex; align-items: center; gap: 12px; min-height: 36px; } .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .item small { display: block; color: var(--secondary-text-color); font-size: 13px; line-height: 1.35; }
+  .item.bad { color: var(--bad); font-weight: 600; } .item ha-icon { flex: none; --mdc-icon-size: 22px; } .item a { display: grid; place-items: center; width: 44px; height: 44px; color: inherit; }
+  .offer { display: grid; gap: 6px; } .offer select { width: 100%; } .offer + .offer { border-top: 1px solid var(--divider-color); padding-top: 10px; }
+  .offer p { display: flex; gap: 8px; align-items: center; } details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 500; }
+  .auto { z-index: 1; } .auto path { fill: none; stroke: #a56be0; stroke-width: 3.5; stroke-dasharray: .1 9; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .75; animation: flows 1.4s linear infinite; }
+  .auto path.faint { opacity: .16; animation: none; } .auto path.strong { opacity: 1; stroke-width: 4.5; } @keyframes flows { to { stroke-dashoffset: -18.2; } }
+  .dark { position: fixed; inset: 0; z-index: 20; border: 0; padding: 0; width: 100%; background: rgb(0 0 0 / 93%); color: #9aa7b2; display: grid; place-content: center; text-align: center; }
+  .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; translate: var(--x, 0) var(--y, 0); }
+  @media (prefers-reduced-motion: reduce) { .mark .dot ha-icon, .auto path { animation: none !important; } }
+  @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
+`;
+
+const stored = (key) => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (_) {
+    // A browser that keeps nothing starts anew each time.
+    return null;
+  }
+};
+const keep = (key, value) => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch (_) {
+    // It holds until the page is left.
+  }
+};
+
+/** The page itself; the classes and helpers it builds on come from the script of the floor plan. */
+function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOutside, sizeOf, svg }) {
+  if (customElements.get("opus-house-view")) return;
+
+  class OpusHouseView extends OpusFloorPlanPanel {
+    constructor() {
+      super();
+      this._names = true;
+      this._strengths = false;
+      this._tones = ["drives", "spins", "plays", "runs", "unlocked", "away"];
+      this._automations = [];
+      this._showsLines = stored(LINES_KEY) !== "off";
+      this._offering = false;
+      this._choicesFor = new Map();
+      // What needs a second tap, for example to unlock a door.
+      this._sure = null;
+      this._refused = false;
+      this._touched = Date.now();
+    }
+
+    connectedCallback() {
+      super.connectedCallback();
+      this.toggleAttribute("calm", isCalm());
+      this._ticking = setInterval(() => this._tick(), 5000);
+      this._wake = () => { this._touched = Date.now(); };
+      for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, this._wake, true);
+      this._seenAgain = () => { if (!document.hidden && this._full) this._stayOn(); };
+      document.addEventListener("visibilitychange", this._seenAgain);
+      if (stored(FULL_KEY) === "on") this._setFull(true, false);
+    }
+
+    disconnectedCallback() {
+      super.disconnectedCallback();
+      clearInterval(this._ticking);
+      clearTimeout(this._holding);
+      for (const type of ["pointerdown", "keydown"]) window.removeEventListener(type, this._wake, true);
+      document.removeEventListener("visibilitychange", this._seenAgain);
+      // The other pages get their menu back; the setting stays for the next visit.
+      if (this._full) this._setFull(false, false);
+    }
+
+    get _say() {
+      return this._german ? TEXTS.de : TEXTS.en;
+    }
+
+    /** Nothing but the commands of this page ever leaves it. */
+    _send(message) {
+      if (message.type === PLAN_IMAGE) return super._send({ type: `${COMMAND}/image`, image_id: message.image_id });
+      if (message.type.startsWith(`${COMMAND}/`)) return super._send(message);
+      return Promise.reject(Object.assign(new Error("Not possible on this page"), { code: "not_possible" }));
+    }
+
+    // The page has no jobs of the gateway, no links and no settings.
+    _followJobs() {}
+
+    _loadLinks() {}
+
+    _ends() {
+      return new Map();
+    }
+
+    _signal() {
+      return { level: "none", dbm: null };
+    }
+
+    // -- reading ------------------------------------------------------------------
+
+    async _read() {
+      clearTimeout(this._timer);
+      if (!this.isConnected) return;
+      this._later = Boolean(this._sending);
+      if (this._later) { this._render(); return; }
+      const mine = ++this._reading;
+      this._fetching = true;
+      let wait = REFRESH_MS;
+      try {
+        const answer = await this._send({ type: `${COMMAND}/get` });
+        if (mine !== this._reading) return;
+        this._adopt(answer);
+        this._lost = this._off = false;
+        if (answer.waiting) wait = RETRY_MS * 5;
+      } catch (err) {
+        if (mine !== this._reading) return;
+        this._off = err?.code === "not_shown";
+        // While Home Assistant starts, the commands do not exist yet.
+        this._lost = !this._off && err?.code !== "unknown_command";
+        if (this._off) this._gateways = null;
+        else wait = RETRY_MS;
+      }
+      this._fetching = false;
+      if (this._dragging) this._stale = true;
+      // A choice or a slider under a finger stays as it is.
+      else if (!this._sliding && !this._offering) this._render();
+      this._timer = setTimeout(() => this._read(), wait);
+      if (!this._off && !this._lost && Date.now() - (this._automationsAt || 0) > AUTOMATIONS_MS) this._readAutomations();
+    }
+
+    async _readAutomations() {
+      this._automationsAt = Date.now();
+      try {
+        const { automations } = await this._send({ type: `${COMMAND}/automations` });
+        const idOf = (entity) => this._idOf(this._hass.entities?.[entity]?.device_id || entity);
+        this._automations = automations.map((one) => ({ ...one,
+          starts: new Set([...one.from[0].map(idOf), ...one.from[1].map((id) => this._idOf(id))]),
+          acts: new Set([...one.to[0].map(idOf), ...one.to[1].map((id) => this._idOf(id))]) }));
+        if (!this._dragging && !this._sliding && !this._offering) this._render();
+      } catch (_) {
+        // The page works without them; the next reading tries again.
+        this._automationsAt = Date.now() - AUTOMATIONS_MS + REFRESH_MS;
+      }
+    }
+
+    /** The plan writes all IDs in capitals. */
+    _idOf(key) {
+      return key.toUpperCase();
+    }
+
+    _adopt(answer) {
+      this._answer = answer;
+      this._admin = answer.admin;
+      this._own = new Set(answer.own.map((key) => this._idOf(key)));
+      this._sirens = new Set(answer.locked);
+      const big = (map) => Object.fromEntries(Object.entries(map).map(([key, value]) => [this._idOf(key), value]));
+      const floors = answer.floors.map((floor) => ({ ...floor, places: big(floor.places) }));
+      const placed = [...new Set([...answer.own, ...answer.floors.flatMap((floor) => Object.keys(floor.places))])];
+      this._gateways = [{ entry_id: "house", title: "", loaded: true, floors, repeaters: [], repeater_modes: {}, settable: [],
+        symbols: big(answer.symbols), alarms: big(answer.alarms), heating: big(answer.heating), live: {}, devices: [] }];
+      this._outputsOf = null;
+      for (const key of placed) this._know(key);
+      for (const floor of floors) {
+        // A device that is gone from Home Assistant leaves no empty symbol.
+        for (const id of Object.keys(floor.places)) if (!this._device(id)) delete floor.places[id];
+      }
+    }
+
+    /** Make a device of Home Assistant known to the plan. */
+    _know(key) {
+      const gateway = this._gateways[0];
+      const id = this._idOf(key);
+      if (gateway.devices.some((device) => device.id === id)) return;
+      const about = this._named(key);
+      if (!about) return;
+      const own = this._own.has(id);
+      if (!own) gateway.symbols[id] = this._foreignKind(key, about.name);
+      gateway.devices.push({ id, key, ...about, state: "known", kind: gateway.symbols[id] });
+      gateway.live[id] = { id: key, led: this._answer.leds[key] || null };
+    }
+
+    /** The name and the room of a device, or of an entity without a device. */
+    _named(key) {
+      const areas = this._hass.areas || {};
+      const device = this._hass.devices?.[key];
+      if (device) return { name: device.name_by_user || device.name || key, area: areas[device.area_id]?.name || "" };
+      const state = key.includes(".") && this._hass.states[key];
+      if (!state) return null;
+      return { name: state.attributes.friendly_name || key, area: areas[this._hass.entities?.[key]?.area_id]?.name || "" };
+    }
+
+    // -- devices of other integrations ----------------------------------------------
+
+    /** The entities of a device that say or do something; settings are none of them. */
+    _entitiesOf(key) {
+      const entities = this._hass.entities || {};
+      if (this._groupsOf !== entities) {
+        this._groupsOf = entities;
+        this._groups = new Map();
+        for (const entity of Object.values(entities)) {
+          if (entity.entity_category || entity.hidden) continue;
+          const device = entity.device_id || entity.entity_id;
+          if (!this._groups.has(device)) this._groups.set(device, []);
+          this._groups.get(device).push(entity.entity_id);
+        }
+      }
+      return this._groups.get(key) || (key.includes(".") && this._hass.states[key] ? [key] : []);
+    }
+
+    /** What a device of another integration is; null for one that does not belong on a plan. */
+    _foreignKind(key, name) {
+      const names = this._entitiesOf(key);
+      const states = names.map((entity) => this._hass.states[entity]).filter(Boolean);
+      const has = (domain) => states.find((state) => state.entity_id.startsWith(`${domain}.`));
+      const appliance = APPLIANCES.find(([, words]) => words.test(name));
+      if (appliance && (has("switch") || has("sensor") || has("binary_sensor"))) return appliance[0];
+      if (has("vacuum")) return "vacuum";
+      if (has("lawn_mower")) return "mower";
+      if (has("alarm_control_panel") || has("siren")) return "siren";
+      if (has("lock")) return "lock";
+      const player = has("media_player");
+      if (player) return player.attributes.device_class === "tv" || /\btv\b|fernseh|television/i.test(name) ? "tv" : "speaker";
+      const climate = has("climate");
+      if (climate) return (climate.attributes.hvac_modes || []).includes("cool") ? "aircon" : "climate";
+      if (has("fan")) return "fan";
+      if (has("humidifier")) return "humidifier";
+      const cover = has("cover");
+      if (cover) return GUARDED.includes(cover.attributes.device_class) ? "garage" : "cover";
+      if (has("light")) return "light";
+      const output = has("switch");
+      if (output) return output.attributes.device_class === "outlet" || SOCKET.test(name) ? "plug" : "switch";
+      for (const state of states) {
+        const kind = state.entity_id.startsWith("binary_sensor.") && SENSOR_KINDS[state.attributes.device_class];
+        if (kind) return kind;
+      }
+      return states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && ["temperature", "humidity"].includes(attributes.device_class)) ? "temperature" : null;
+    }
+
+    /** What could be added: devices of other integrations without a place. */
+    get _waiting() {
+      const { areas = {}, devices = {}, entities = {} } = this._hass;
+      const placed = new Set(this._gateway.floors.flatMap((floor) => Object.keys(floor.places)));
+      const found = Object.values(devices).filter(({ id, entry_type: type }) => type !== "service" && !this._own.has(this._idOf(id))).map(({ id }) => id);
+      // Without a device only what is in a room: groups and helpers would be there twice.
+      found.push(...Object.values(entities).filter((entity) => !entity.device_id && entity.area_id && areas[entity.area_id] && !entity.hidden && !entity.entity_category
+        && (entity.entity_id.split(".")[0] in ACTIONS)).map((entity) => entity.entity_id));
+      return found.filter((key) => !placed.has(this._idOf(key))).map((key) => {
+        const { name, area } = this._named(key) || {};
+        return name ? { id: this._idOf(key), key, name, room: area, kind: this._foreignKind(key, name) } : null;
+      }).filter((device) => device?.kind).sort((a, b) => a.name.localeCompare(b.name, this._german ? "de" : "en", { numeric: true }));
+    }
+
+    _deviceOf(entity) {
+      return entity.device_id || entity.entity_id;
+    }
+
+    _isOwn(entity) {
+      const id = this._idOf(this._deviceOf(entity));
+      return super._isOwn(entity) || (!this._own?.has(id) && Boolean(this._gateways?.[0].live[id]));
+    }
+
+    _kind(id) {
+      const kind = this._gateway.symbols?.[id];
+      return kind in MORE_ICONS ? kind : super._kind(id);
+    }
+
+    _isLamp(id) {
+      const found = this._outputs().get(this._gateway.live[id]?.id);
+      return Boolean(found?.outputs.some((entity) => entity.startsWith("light.")));
+    }
+
+    _iconOf(id) {
+      const kind = this._kind(id);
+      if (kind in MORE_ICONS) return MORE_ICONS[kind];
+      if (kind === "switch") {
+        if (this._isLamp(id)) return KIND_ICONS.light;
+        if (SOCKET.test(this._nameOf(id))) return KIND_ICONS.plug;
+      }
+      return super._iconOf(id);
+    }
+
+    _statesOf(id, domain) {
+      const key = this._gateway.live[id]?.id;
+      return key ? this._entitiesOf(key).filter((entity) => !domain || entity.startsWith(`${domain}.`)).map((entity) => this._hass.states[entity]).filter(Boolean) : [];
+    }
+
+    _liveOf(id) {
+      const kind = this._kind(id);
+      const states = this._statesOf(id);
+      // While Home Assistant starts, a device of the gateway has no states yet.
+      const missing = states.length ? states.every(({ state }) => state === "unavailable") : this._own.has(id) && this._entitiesOf(this._gateway.live[id]?.id).length > 0;
+      if (missing) return { tone: "away", level: 1, text: this._say.away, icon: null };
+      const told = (state) => this._hass.formatEntityState?.(state) || state.state;
+      const of = (domain) => states.find((state) => state.entity_id.startsWith(`${domain}.`));
+      if (kind === "siren" && !this._own.has(id)) {
+        const siren = of("alarm_control_panel") || of("siren");
+        if (!siren) return null;
+        const raised = siren.state === "triggered" || (siren.entity_id.startsWith("siren.") && siren.state === "on");
+        return raised ? { tone: "alarm siren", level: 1, text: this._say.raised, icon: "mdi:alarm-light", alarm: true } : { tone: "", level: 1, text: told(siren), icon: "mdi:alarm-light-outline" };
+      }
+      if (!(kind in MORE_ICONS)) return super._liveOf(id);
+      const state = { tv: of("media_player"), speaker: of("media_player"), vacuum: of("vacuum"), mower: of("lawn_mower"), fan: of("fan"), lock: of("lock"),
+        aircon: of("climate"), humidifier: of("humidifier"), garage: of("cover") }[kind];
+      const plain = (one, tone, on = Boolean(tone)) => ({ tone, level: 1, text: told(one), icon: null, on });
+      if (!state) {
+        // An appliance: it runs while it draws power or says so.
+        const power = states.find(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && attributes.device_class === "power");
+        const said = states.find(({ entity_id: entity, state: value }) => /^(binary_)?sensor\./.test(entity) && RUNNING.test(value));
+        const output = of("switch");
+        const runs = power && Number.isFinite(Number(power.state)) ? Number(power.state) > 5 : Boolean(said);
+        if (runs) return { tone: "on runs", level: 1, text: this._say.runs, icon: null, on: true };
+        return output ? plain(output, output.state === "on" ? "on" : "") : power || said ? { tone: "", level: 1, text: told(power || said), icon: null } : null;
+      }
+      const value = state.state;
+      if (["tv", "speaker"].includes(kind)) return plain(state, value === "playing" ? "on plays" : ["off", "standby", "idle", "unknown"].includes(value) ? "" : "on");
+      if (["vacuum", "mower"].includes(kind)) return plain(state, ["cleaning", "returning", "mowing"].includes(value) ? "on drives" : "");
+      if (kind === "fan") return plain(state, value === "on" ? "on spins" : "");
+      if (kind === "lock") return { ...plain(state, value === "locked" || value === "unknown" ? "" : "unlocked"), icon: value === "locked" ? "mdi:lock" : "mdi:lock-open-variant" };
+      if (kind === "garage") return { ...plain(state, value === "closed" || value === "unknown" ? "" : "unlocked"), icon: value === "closed" ? "mdi:garage" : "mdi:garage-open" };
+      if (kind === "aircon") {
+        const { current_temperature: now, temperature } = state.attributes;
+        const degrees = [now, temperature].filter(Number.isFinite).map((number) => `${this._number(number)}°`).join(" → ");
+        return { ...plain(state, value === "off" || value === "unknown" ? "" : "on"), text: [told(state), degrees].filter(Boolean).join(", ") };
+      }
+      return plain(state, value === "on" ? "on" : "");
+    }
+
+    _number(value) {
+      return new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 }).format(value);
+    }
+
+    // -- switching ------------------------------------------------------------------
+
+    /** What of a device can be switched here. Never what an alarm system hangs on. */
+    _switchable(id) {
+      if (this._kind(id) === "siren" && !this._own.has(id)) return [];
+      return this._statesOf(id).filter(({ entity_id: entity }) => entity.split(".")[0] in ACTIONS && !this._sirens.has(entity));
+    }
+
+    async _act(state, action, data = {}) {
+      const { entity_id: entity } = state;
+      const [domain] = entity.split(".");
+      const known = this._switchable(this._selected || "").some((one) => one.entity_id === entity);
+      if (!known || !ACTIONS[domain]?.includes(action) || this._sirens.has(entity)) return;
+      this._sure = null;
+      this._refused = false;
+      try {
+        await this._hass.callService(domain, action, data, { entity_id: entity }, false);
+      } catch (_) {
+        // The page says so, and Home Assistant logs a failed action itself.
+        this._refused = true;
+      }
+      this._refresh(true);
+    }
+
+    _tapDevice(id) {
+      const lamps = this._offering ? [] : this._switchable(id).filter(({ entity_id: entity, state }) => entity.startsWith("light.") && ["on", "off"].includes(state));
+      const held = this._held;
+      this._held = false;
+      this._refused = false;
+      this._sure = null;
+      // A lamp is switched by the tap itself. Everything else has buttons, so that no fridge goes off by accident.
+      if (lamps.length === 1 && !held) {
+        this._selected = id;
+        this._render();
+        this._act(lamps[0], lamps[0].state === "on" ? "turn_off" : "turn_on");
+        return;
+      }
+      this._selected = this._selected === id && !held && !lamps.length ? null : id;
+      this._render();
+      if (this._selected && !this._wide) requestAnimationFrame(() => this._content.querySelector(".control")?.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" }));
+    }
+
+    _mark(sheet, id, at, glow, ratio) {
+      const mark = super._mark(sheet, id, at, glow, ratio);
+      const kind = this._kind(id);
+      const device = this._device(id);
+      const degrees = mark.querySelector(".degrees")?.textContent;
+      const label = [device?.name, device?.area, degrees].filter(Boolean).join(", ");
+      mark.title = label;
+      mark.setAttribute("aria-label", label);
+      const foreign = !this._own.has(id);
+      mark.classList.toggle("square", foreign);
+      mark.classList.toggle("quiet", mark.classList.contains("inwall") || ["motion", "leak", "siren", "smoke"].includes(kind));
+      mark.addEventListener("pointerdown", (event) => {
+        if (event.button) return;
+        this._held = false;
+        clearTimeout(this._holding);
+        this._holding = setTimeout(() => { this._held = true; }, HOLD_MS);
+      });
+      for (const type of ["pointerup", "pointercancel", "pointerleave"]) mark.addEventListener(type, () => clearTimeout(this._holding));
+      mark.addEventListener("contextmenu", (event) => event.preventDefault());
+      if (this._offering && foreign) {
+        mark.style.touchAction = "none";
+        this._drag(sheet, mark, id, (place) => { mark.style.left = `${place[0] * 100}%`; mark.style.top = `${place[1] * 100}%`; });
+      }
+      return mark;
+    }
+
+    /** Only devices of other integrations have a place that belongs to this page. */
+    _place(id, at, floor = this._floor) {
+      if (!this._admin || this._own.has(id)) return;
+      const key = this._gateway.live[id]?.id;
+      if (!key) return;
+      for (const other of this._gateway.floors) if (at || other === floor) delete other.places[id];
+      if (at) floor.places[id] = at;
+      if (this._batch) {
+        if (!this._batch.has(floor.id)) this._batch.set(floor.id, {});
+        this._batch.get(floor.id)[key] = at;
+      } else this._sendLater(id, { type: `${COMMAND}/place`, floor_id: floor.id, places: { [key]: at } });
+    }
+
+    _saveSigns() {}
+
+    _crowd(...of) {
+      const node = super._crowd(...of);
+      const key = node.dataset.focus.slice(6);
+      node.firstChild.style.background = "color-mix(in srgb, var(--primary-color) 55%, var(--card-background-color))";
+      const label = [key.startsWith("#") ? "" : key, this._fill(this._say.count, { number: node._ids.length })].filter(Boolean).join(", ");
+      node.title = label;
+      node.setAttribute("aria-label", label);
+      return node;
+    }
+
+    // -- automations ----------------------------------------------------------------
+
+    _drawing() {
+      const frame = super._drawing();
+      if (this._showsLines) this._drawLines();
+      return frame;
+    }
+
+    /** Dotted lines from what starts an automation to what it switches. */
+    _drawLines() {
+      const floor = this._floor;
+      const [width, height] = sizeOf(this._ratio(floor));
+      const shown = new Set([...this._paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)));
+      const pairs = new Map();
+      for (const { entity_id: entity, starts, acts } of this._automations) {
+        if (this._hass.states[entity]?.state === "off") continue;
+        const from = [...starts].filter((id) => shown.has(id));
+        const to = [...acts].filter((id) => shown.has(id));
+        const many = from.length * to.length > MOST_LINES;
+        for (const one of from) {
+          for (const other of to) {
+            const chosen = one === this._selected || other === this._selected;
+            if (one !== other && (!many || chosen)) pairs.set(`${one} ${other}`, [one, other, chosen]);
+          }
+        }
+      }
+      if (!pairs.size) return;
+      const any = [...pairs.values()].some(([, , chosen]) => chosen);
+      const lines = svg("svg", { class: "auto", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
+      for (const [one, other, chosen] of pairs.values()) {
+        const [[x1, y1], [x2, y2]] = [one, other].map((id) => this._spotOf(floor, id)).map(([x, y]) => [x * width, y * height]);
+        const long = Math.hypot(x2 - x1, y2 - y1) || 1;
+        const bend = Math.min(60, long * 0.16) / long;
+        lines.append(svg("path", { class: chosen ? "strong" : any ? "faint" : "", d: `M${x1} ${y1} Q${(x1 + x2) / 2 - (y2 - y1) * bend} ${(y1 + y2) / 2 + (x2 - x1) * bend} ${x2} ${y2}` }));
+      }
+      this._paper.querySelector("svg").after(lines);
+    }
+
+    _automationCards(id) {
+      const words = this._say;
+      // Also what is not on the plan has a name in Home Assistant.
+      const names = (ids, [entities, devices]) => {
+        const known = [...new Set([...[...ids].map((one) => this._device(one)?.name), ...[...entities, ...devices].filter((key) => !this._device(this._idOf(this._hass.entities?.[key]?.device_id || key)))
+          .map((key) => this._named(this._hass.entities?.[key]?.device_id || key)?.name)].filter(Boolean))];
+        return known.length > 3 ? `${known.slice(0, 3).join(", ")} +${known.length - 3}` : known.join(", ");
+      };
+      const card = (title, found, about) => found.length > 0 && el("div", { className: "card" }, el("h2", {}, title), ...found.map((one) => {
+        const state = this._hass.states[one.entity_id];
+        const link = one.edit && this._anchor(`/config/automation/edit/${encodeURIComponent(one.edit)}`, { title: words.edit, "aria-label": words.edit }, "");
+        if (link) link.append(icon("mdi:open-in-new"));
+        return el("div", { className: "item" }, icon("mdi:robot-outline"), el("span", {}, state?.attributes.friendly_name || one.entity_id,
+          state?.state === "off" && ` (${words.off})`, el("small", {}, about(one)), one.partly && el("small", {}, words.partly)), link);
+      }));
+      return [card(words.switched_by, this._automations.filter(({ acts }) => acts.has(id)), ({ starts, from }) => (names(starts, from) ? this._fill(words.starts_by, { names: names(starts, from) }) : words.by_time)),
+        card(words.switches, this._automations.filter(({ starts }) => starts.has(id)), ({ acts, to }) => (names(acts, to) ? this._fill(words.acts_on, { names: names(acts, to) }) : ""))];
+    }
+
+    // -- cards beside the plan ------------------------------------------------------
+
+    _slider({ value, min = 0, max = 100, step = 1, label, shown, fill, lit }, done) {
+      const box = el("label", { className: `level${lit ? " lit" : ""}` });
+      const text = el("b", {}, shown(value));
+      const input = el("input", { type: "range", min, max, step, "aria-label": label });
+      input.value = value;
+      const paint = () => { box.style.setProperty("--at", `${(input.value - min) / (max - min) * 100}%`); text.textContent = shown(Number(input.value)); };
+      if (fill) box.style.setProperty("--fill", fill);
+      input.addEventListener("pointerdown", () => { this._sliding = true; });
+      for (const type of ["pointerup", "pointercancel"]) input.addEventListener(type, () => { this._sliding = false; });
+      input.addEventListener("input", paint);
+      input.addEventListener("change", () => { this._sliding = false; done(Number(input.value)); });
+      paint();
+      box.append(input, text);
+      return box;
+    }
+
+    /** A button that asks first where a wrong tap would open the house. */
+    _guarded(state, action, sign, text) {
+      const words = this._say;
+      const key = `${state.entity_id} ${action}`;
+      if (this._sure !== key) return this._button("btn toggle", sign, text, () => { this._sure = key; this._refresh(true); });
+      return el("div", { role: "alert", className: "row" }, el("p", {}, `${text}: ${words.sure}`), this._button("run", null, words.yes, () => this._act(state, action)),
+        this._button("btn", null, words.no, () => { this._sure = null; this._refresh(true); }));
+    }
+
+    _controls(id, state) {
+      const words = this._say;
+      const { entity_id: entity, attributes, state: value } = state;
+      const [domain] = entity.split(".");
+      if (value === "unavailable") return [];
+      const can = (feature) => Boolean((attributes.supported_features || 0) & feature);
+      const toggle = () => this._button(`${value === "on" ? "btn" : "run"} toggle`, "mdi:power", value === "on" ? words.turn_off : words.turn_on, () => this._act(state, value === "on" ? "turn_off" : "turn_on"));
+      const percent = (number) => `${Math.round(number)} %`;
+      if (domain === "light") {
+        const dims = (attributes.supported_color_modes || []).some((mode) => !["onoff", "unknown"].includes(mode));
+        const bright = value === "on" ? Math.max(1, Math.round((attributes.brightness ?? 255) / 2.55)) : 0;
+        return [dims && this._slider({ value: bright, label: this._nameOf(id), shown: percent, lit: bright > 12 }, (to) => (to ? this._act(state, "turn_on", { brightness_pct: to }) : this._act(state, "turn_off"))), toggle()];
+      }
+      if (domain === "cover") {
+        const guarded = GUARDED.includes(attributes.device_class);
+        const move = (action, sign, text) => this._button("btn", sign, text, () => this._act(state, action));
+        const at = attributes.current_position;
+        if (guarded) return [value !== "open" && this._guarded(state, "open_cover", "mdi:arrow-up", words.up), can(8) && move("stop_cover", "mdi:stop", words.stop), value !== "closed" && this._guarded(state, "close_cover", "mdi:arrow-down", words.down)];
+        return [el("div", { className: "three" }, move("open_cover", "mdi:arrow-up", words.up), move("stop_cover", "mdi:stop", words.stop), move("close_cover", "mdi:arrow-down", words.down)),
+          can(4) && Number.isFinite(at) && this._slider({ value: at, label: this._nameOf(id), fill: "color-mix(in srgb, var(--primary-color) 45%, transparent)", shown: (number) => this._fill(words.open_percent, { percent: Math.round(number) }) },
+            (to) => this._act(state, "set_cover_position", { position: to }))];
+      }
+      if (domain === "climate") {
+        const { temperature, min_temp: least = 7, max_temp: most = 35, target_temp_step: step = 0.5 } = attributes;
+        const set = (way) => this._act(state, "set_temperature", { temperature: Math.min(most, Math.max(least, Math.round((temperature + way * step) * 10) / 10)) });
+        const round = (sign, text, way) => this._button("btn", sign, "", () => set(way), { "aria-label": text, title: text });
+        return [Number.isFinite(temperature) && el("div", { className: "degree" }, round("mdi:minus", words.cooler, -1), el("b", { title: this._fill(words.target, { value: `${this._number(temperature)}°` }) }, `${this._number(temperature)}°`), round("mdi:plus", words.warmer, 1)),
+          can(256) && value === "off" && this._button("run toggle", "mdi:power", words.turn_on, () => this._act(state, "turn_on")),
+          can(128) && value !== "off" && this._button("btn toggle", "mdi:power", words.turn_off, () => this._act(state, "turn_off"))];
+      }
+      if (domain === "media_player") {
+        const off = ["off", "standby"].includes(value);
+        return [!off && can(16385) && this._button("run toggle", "mdi:play-pause", words.play, () => this._act(state, "media_play_pause")),
+          !off && can(4) && Number.isFinite(attributes.volume_level) && this._slider({ value: Math.round(attributes.volume_level * 100), label: words.volume, fill: "color-mix(in srgb, var(--primary-color) 45%, transparent)", shown: (number) => `${words.volume} ${percent(number)}` },
+            (to) => this._act(state, "volume_set", { volume_level: to / 100 })),
+          off ? can(128) && this._button("run toggle", "mdi:power", words.turn_on, () => this._act(state, "turn_on")) : can(256) && this._button("btn toggle", "mdi:power", words.turn_off, () => this._act(state, "turn_off"))];
+      }
+      if (domain === "vacuum" || domain === "lawn_mower") {
+        const busy = ["cleaning", "mowing"].includes(value);
+        const [start, back] = domain === "vacuum" ? ["start", "return_to_base"] : ["start_mowing", "dock"];
+        return [busy ? this._button("btn toggle", "mdi:pause", words.pause, () => this._act(state, "pause")) : this._button("run toggle", "mdi:play", words.start, () => this._act(state, start)),
+          value !== "docked" && this._button("btn toggle", "mdi:home-import-outline", words.home, () => this._act(state, back))];
+      }
+      if (domain === "lock") return [value === "locked" ? this._guarded(state, "unlock", "mdi:lock-open-variant", words.unlock) : this._button("run toggle", "mdi:lock", words.lock, () => this._act(state, "lock"))];
+      return [toggle()];
+    }
+
+    _controlCard(id) {
+      const words = this._say;
+      const device = this._device(id);
+      if (!device) return null;
+      const states = this._switchable(id).filter(({ state }) => state !== "unavailable");
+      const several = states.length > 1;
+      const siren = this._kind(id) === "siren";
+      const now = this._liveOf(id);
+      const kinds = this._texts.kinds;
+      const kind = words.kinds[this._kind(id)] || (this._isLamp(id) ? kinds.light : kinds[this._kind(id)]);
+      const close = this._button("btn round", "mdi:close", "", () => { this._selected = null; this._render(); }, { "aria-label": words.close, title: words.close });
+      return el("div", { className: "card facts control" }, el("div", { className: "row spread" }, el("h2", {}, device.name), close),
+        el("p", { className: "muted" }, [kind, device.area].filter(Boolean).join(" · ")),
+        now && el("p", {}, now.text), ...this._heatParts(id),
+        ...states.flatMap((state) => [several && el("h3", {}, this._entityName(state, device.name)), ...this._controls(id, state)]),
+        siren && el("p", { className: "muted" }, words.siren), !siren && !this._switchable(id).length && el("p", { className: "muted" }, words.nothing),
+        this._refused && el("p", { role: "alert" }, words.refused),
+        this._offering && !this._own.has(id) && this._button("btn danger", "mdi:close-circle-outline", words.remove, () => { this._place(id, null); this._selected = null; this._render(); }));
+    }
+
+    _entityName(state, device) {
+      const name = state.attributes.friendly_name || state.entity_id;
+      return name.startsWith(device) && name.length > device.length ? name.slice(device.length).trim() : name;
+    }
+
+    /** What matters at a glance: what is on, what is open, and whether everything is quiet. */
+    _nowCard() {
+      const words = this._say;
+      const ids = this._gateway.floors.flatMap((floor) => Object.keys(floor.places));
+      const live = ids.map((id) => [id, this._kind(id), this._liveOf(id)]);
+      const row = (sign, text, value, bad = false) => el("div", { className: `item${bad ? " bad" : ""}` }, icon(sign), el("span", {}, text), el("b", {}, value));
+      const lamps = live.filter(([, , now]) => now?.on && now.lamp).length;
+      const wings = live.filter(([, kind, now]) => ["handle", "contact"].includes(kind) && now && now.tone !== "away");
+      const front = wings.filter(([id]) => this._isDoor(id) && HOUSE_DOOR.test(this._nameOf(id)));
+      const doors = wings.filter((one) => this._isDoor(one[0]) && !front.includes(one));
+      const windows = wings.filter(([id]) => !this._isDoor(id));
+      const sirens = live.filter(([, kind, now]) => kind === "siren" && now && now.tone !== "away");
+      const away = live.filter(([, , now]) => now?.tone === "away").length;
+      const open = (list) => list.filter(([, , now]) => now.on).length;
+      const warned = ["smoke", "leak"].map((kind) => [kind, live.find(([, , now]) => now?.alarm && now.tone.includes(kind))]).filter(([, one]) => one);
+      return el("div", { className: "card now" }, el("h2", {}, words.now),
+        ...warned.map(([kind, [id]]) => row(kind === "smoke" ? "mdi:smoke-detector-alert" : "mdi:water-alert", words[kind], this._device(id)?.area || this._nameOf(id), true)),
+        sirens.some(([, , now]) => now.alarm) && row("mdi:alarm-light", words.alarm, words.raised, true),
+        row(lamps ? "mdi:lightbulb-on" : "mdi:lightbulb-outline", words.lamps, lamps ? String(lamps) : words.none),
+        windows.length > 0 && row(open(windows) ? "mdi:window-open-variant" : "mdi:window-closed-variant", words.windows, open(windows) ? String(open(windows)) : words.all_closed),
+        doors.length > 0 && row(open(doors) ? "mdi:door-open" : "mdi:door-closed", words.doors, open(doors) ? String(open(doors)) : words.all_closed),
+        front.length > 0 && row(open(front) ? "mdi:door-open" : "mdi:door-closed", words.front_door, open(front) ? words.open : words.closed),
+        sirens.length > 0 && !sirens.some(([, , now]) => now.alarm) && row("mdi:shield-home", words.alarm, words.quiet),
+        away > 0 && row("mdi:lan-disconnect", words.missing, String(away)));
+    }
+
+    /** The devices that Home Assistant has besides OPUS, each with the room that fits. */
+    _offerCard() {
+      const words = this._say;
+      const homes = this._homes();
+      const rooms = this._gateway.floors.flatMap((floor) => [...new Set(floor.rooms.map(({ name }) => name).filter(Boolean))].map((name) => ({ floor, name })));
+      const keyOf = ({ floor, name }) => `${floor.id} ${name}`;
+      const chosen = (device) => this._choicesFor.get(device.id) ?? (device.sure ? keyOf(device.choices[0]) : "");
+      const take = this._button("run toggle", "mdi:check", "", () => this._takeOver(homes.map((device) => [device, rooms.find((room) => keyOf(room) === chosen(device))]).filter(([, room]) => room)));
+      const count = () => {
+        const number = homes.filter((device) => chosen(device)).length;
+        take.lastChild.textContent = number === 1 ? words.take_one : this._fill(words.take, { number });
+        take.disabled = !number;
+      };
+      take.append(document.createTextNode(""));
+      const row = (device) => {
+        const select = el("select", { "aria-label": device.name, onchange: () => { this._choicesFor.set(device.id, select.value); count(); } }, el("option", { value: "" }, words.skip),
+          // What may fit comes first.
+          ...[...device.choices, ...rooms.filter((room) => !device.choices.some((other) => keyOf(other) === keyOf(room)))].map((room) => el("option", { value: keyOf(room) }, this._gateway.floors.length > 1 ? `${room.name} · ${room.floor.name}` : room.name)));
+        select.value = chosen(device);
+        return el("div", { className: "offer" }, el("p", {}, icon(MORE_ICONS[device.kind] || KIND_ICONS[device.kind]), device.name), select);
+      };
+      const [fits, rest] = [homes.filter((device) => device.choices.length), homes.filter((device) => !device.choices.length)];
+      count();
+      return el("div", { className: "card" }, el("h2", {}, words.offer), el("p", { className: "muted" }, homes.length ? words.offer_text : words.empty),
+        this._gateway.floors.some(({ places }) => Object.keys(places).some((id) => !this._own.has(id))) && el("p", { className: "muted" }, words.move),
+        homes.length > 0 && take, ...fits.map(row), rest.length > 0 && el("details", {}, el("summary", {}, this._fill(words.rest, { number: rest.length })), ...rest.map(row)));
+    }
+
+    /** Put the confirmed devices into their rooms, where the floor plan would put its own. */
+    async _takeOver(found) {
+      this._batch = new Map();
+      for (const [{ key }] of found) this._know(key);
+      for (const floor of this._gateway.floors) {
+        const here = found.filter(([, room]) => room.floor === floor).map(([device, { name }]) => ({ ...device, room: name }));
+        if (here.length) this._fillRooms(floor, here, []);
+      }
+      const batch = this._batch;
+      this._batch = null;
+      this._choicesFor.clear();
+      for (const [floor, places] of batch) this._sendLater(`batch ${floor}`, { type: `${COMMAND}/place`, floor_id: floor, places });
+      this._render();
+    }
+
+    _cards() {
+      const id = this._selected;
+      const error = this._error && el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"), el("p", {}, this._texts.errors[this._error] || this._texts.errors.other));
+      const about = id !== null && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : this._automationCards(id))] : [];
+      return [error, ...about, this._offering ? this._offerCard() : this._nowCard()].filter(Boolean);
+    }
+
+    /** Draw the cards anew when something they show has changed. */
+    _refresh(now = false) {
+      if (!this._cardsNode?.isConnected || this._sliding || this._offering && !now) return;
+      const ids = this._gateway.floors.flatMap((floor) => Object.keys(floor.places));
+      const key = JSON.stringify([ids.map((id) => { const live = this._liveOf(id); return live && [live.tone, live.text]; }),
+        this._selected && this._switchable(this._selected).map(({ state, attributes }) => [state, attributes.brightness, attributes.current_position, attributes.temperature, attributes.volume_level])]);
+      if (!now && key === this._sideKey) return;
+      this._sideKey = key;
+      const focus = this.shadowRoot.activeElement;
+      const at = [...this._cardsNode.querySelectorAll("button, input")].indexOf(focus);
+      const top = this._cardsNode.scrollTop;
+      this._cardsNode.replaceChildren(...this._cards());
+      this._cardsNode.scrollTop = top;
+      if (at >= 0) this._cardsNode.querySelectorAll("button, input")[at]?.focus({ preventScroll: true });
+    }
+
+    _showLive(fresh = false) {
+      super._showLive(fresh);
+      if (this._gateways) this._refresh();
+      const lost = this._hass?.connected === false;
+      if (this._banner) this._banner.hidden = !lost && !this._lost;
+    }
+
+    // -- frame of the page ----------------------------------------------------------
+
+    _build() {
+      this._head = el("div", { className: "top" });
+      this._content = el("div", { className: "stage" });
+      this._banner = el("p", { role: "status", hidden: true }, this._say.failed);
+      this._main = el("main", {}, this._banner, this._content);
+      this._main.style.setProperty("--away", `${AWAY}px`);
+      this._main.style.setProperty("--least", "260px");
+      this._night = el("button", { type: "button", className: "dark", hidden: true, "aria-label": this._say.dark, onclick: () => { this._night.hidden = true; } }, el("b", {}));
+      this.shadowRoot.replaceChildren(el("style", { textContent: STYLE + HOUSE_STYLE }), this._head, this._main, this._night);
+      this._render();
+    }
+
+    _render() {
+      if (this._off || !this._gateways) {
+        this._frame = null;
+        this._head.replaceChildren(...this._headParts([]));
+        this._content.replaceChildren(el("p", { className: "muted", role: "status" }, this._off ? this._say.not_shown : this._lost ? this._say.failed : this._say.loading));
+        return;
+      }
+      this._head.replaceChildren(...this._headParts(this._gateway.floors));
+      super._render();
+    }
+
+    get _tall() {
+      return Math.max(260, window.innerHeight - AWAY);
+    }
+
+    get _besideWidth() {
+      return this._wide ? 320 : 0;
+    }
+
+    _fit() {
+      this._content.classList.toggle("wide", this._wide);
+      return false;
+    }
+
+    _clock() {
+      return new Intl.DateTimeFormat(this._german ? "de" : "en", { hour: "2-digit", minute: "2-digit" }).format(new Date());
+    }
+
+    _headParts(floors) {
+      const words = this._say;
+      this._menu = el("ha-menu-button");
+      this._menu.hass = this._hass;
+      this._menu.narrow = this._narrow;
+      this._menu.hidden = Boolean(this._full);
+      this._time = el("div", { className: "clock" }, this._clock());
+      const tool = (sign, text, run, props = {}) => {
+        const node = this._button("chip tool", sign, el("span", { className: "words" }, text), run, { title: text, "aria-label": text, ...props });
+        node.dataset.focus = `tool ${sign}`;
+        return node;
+      };
+      const units = new Set(floors.map(({ unit }) => unit)).size > 1;
+      return [this._menu, this._time, el("div", { className: "row floors-row", role: "group", "aria-label": this._texts.floors }, ...floors.map((floor) => {
+        const node = this._button("chip", isOutside(floor.name) ? "mdi:tree-outline" : null, units && floor.unit ? `${floor.unit}: ${floor.name}` : floor.name, () => {
+          this._floorId = floor.id;
+          this._selected = this._open = null;
+          this._zoom = 0;
+          this._render();
+        }, { "aria-pressed": String(floor === this._floor) });
+        node.dataset.focus = `floor ${floor.id}`;
+        return node;
+      })), el("span", { className: "space" }),
+      floors.length > 0 && this._admin && (!this._full || this._offering) && tool(this._offering ? "mdi:check" : "mdi:plus", this._offering ? words.done : words.add, () => { this._offering = !this._offering; this._selected = null; this._choicesFor.clear(); this._render(); }, { "aria-pressed": String(this._offering) }),
+      floors.length > 0 && tool("mdi:transit-connection-variant", words.lines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); }, { "aria-pressed": String(this._showsLines) }),
+      tool(this._full ? "mdi:fullscreen-exit" : "mdi:fullscreen", this._full ? words.leave_full : words.full, () => this._setFull(!this._full))].filter(Boolean);
+    }
+
+    _parts() {
+      if (!this._gateway.floors.length) {
+        return [el("div", { className: "card empty" }, el("p", {}, this._say.no_floor), this._admin && this._anchor(EDITOR, { className: "btn" }, this._say.draw))];
+      }
+      const stage = el("div", { className: "stage" }, this._crumb(), this._drawing());
+      this._cardsNode = el("div", { className: "side" }, ...this._cards());
+      this._sideKey = null;
+      return [el("div", { className: "work beside" }, stage, this._cardsNode)];
+    }
+
+    // -- a tablet at the wall ---------------------------------------------------------
+
+    /** Hide the menu of Home Assistant; the browser fills the screen only after a tap. */
+    _setFull(on, tapped = true) {
+      this._full = on;
+      window.dispatchEvent(new CustomEvent("hass-kiosk-mode", { detail: { enable: on } }));
+      if (tapped) {
+        keep(FULL_KEY, on ? "on" : "off");
+        const root = document.documentElement;
+        if (on) root.requestFullscreen?.().catch(() => {});
+        else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      }
+      if (on) this._stayOn();
+      else {
+        this._lock?.release().catch(() => {});
+        this._lock = null;
+        if (this._night) this._night.hidden = true;
+      }
+      if (this._head) this._render();
+    }
+
+    /** Ask the tablet to leave its screen on, where the browser can. */
+    async _stayOn() {
+      try {
+        this._lock = await navigator.wakeLock?.request("screen");
+      } catch (_) {
+        // Then the setting of the tablet decides.
+      }
+    }
+
+    _tick() {
+      if (this._time) this._time.textContent = this._clock();
+      if (!this._night || !this._gateways) return;
+      const alarm = this._gateway.floors.some((floor) => Object.keys(floor.places).some((id) => this._liveOf(id)?.alarm));
+      const dark = Boolean(this._full) && !alarm && !this._offering && Date.now() - this._touched > DARK_MS;
+      if (dark && this._night.hidden && (this._selected !== null || this._open !== null)) {
+        this._selected = this._open = null;
+        this._render();
+      }
+      this._night.hidden = !dark;
+      if (!dark) return;
+      this._night.firstChild.textContent = this._clock();
+      // Nothing stays on the same spot of the screen for hours.
+      const minute = Math.floor(Date.now() / 60000);
+      this._night.style.setProperty("--x", `${(minute % 7 - 3) * 4}vw`);
+      this._night.style.setProperty("--y", `${(minute % 5 - 2) * 5}vh`);
+    }
+  }
+
+  customElements.define("opus-house-view", OpusHouseView);
+}
+
+/** What Home Assistant opens; it loads the script of the floor plan and shows the page. */
+class OpusHousePanel extends HTMLElement {
+  set hass(hass) {
+    this._hass = hass;
+    if (this._view) this._view.hass = hass;
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    if (this._view) this._view.narrow = narrow;
+  }
+
+  set panel(panel) {
+    this._panel = panel;
+    this._load();
+  }
+
+  connectedCallback() {
+    this._load();
+  }
+
+  async _load() {
+    const address = this._panel?.config?.plan_module;
+    if (!address || this._loading || this._view) return;
+    this._loading = true;
+    try {
+      define(await import(address));
+      this._view = document.createElement("opus-house-view");
+      this._view.narrow = this._narrow;
+      this._view.hass = this._hass;
+      this.replaceChildren(this._view);
+    } catch (_) {
+      // Home Assistant restarts or the network is away.
+      setTimeout(() => { this._loading = false; this._load(); }, RETRY_MS);
+      return;
+    }
+    this._loading = false;
+  }
+}
+
+if (!customElements.get("opus-house-panel")) {
+  customElements.define("opus-house-panel", OpusHousePanel);
+}
