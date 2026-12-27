@@ -140,13 +140,13 @@ const STYLE = `
     background: transparent; }
   main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 18px;
     grid-template-columns: minmax(0, 1fr); }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 17px; font-weight: 600; }
   h3 { font-size: 16px; font-weight: 500; }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   .muted { color: var(--secondary-text-color); font-size: 14px; }
   .intro { display: grid; gap: 6px; }
-  .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 20px;
+  .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: var(--opus-card-radius, 20px);
     padding: 16px 18px; min-width: 0; }
   .sum { display: grid; gap: 12px; }
   .sum strong { font-size: 18px; font-weight: 600; }
@@ -155,7 +155,7 @@ const STYLE = `
   .works { --tone: var(--works); } .device, .app, .partly { --tone: var(--limited); }
   .unsure { --tone: var(--unsure); } .none { --tone: var(--none); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 20px;
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--opus-control-height, 44px); padding: 0 14px; border-radius: 20px;
     border: 1px solid var(--divider-color); background: transparent; --mdc-icon-size: 18px; }
   .chip[aria-pressed=true] { border-color: var(--primary-color); font-weight: 600;
     background: color-mix(in srgb, var(--primary-color) 14%, transparent); }

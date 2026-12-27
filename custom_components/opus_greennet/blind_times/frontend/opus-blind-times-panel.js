@@ -245,20 +245,20 @@ const STYLE = `
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, h3, p, ul, ol { margin: 0; padding: 0; list-style: none; }
-  h1 { font-size: 24px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 22px; font-weight: 500; line-height: 1.3; }
   h3 { font-size: 15px; font-weight: 500; color: var(--secondary-text-color); }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   .muted { color: var(--secondary-text-color); font-size: 14px; }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
-    border-radius: 16px; padding: 20px; }
+    border-radius: var(--opus-card-radius, 20px); padding: 20px; }
   .stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   .tight { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .name { font-size: 17px; font-weight: 500; overflow-wrap: anywhere; }
   .value { font-weight: 600; color: var(--primary-color); }
   button, input { font: inherit; color: inherit; }
-  button { cursor: pointer; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500;
+  button { cursor: pointer; min-height: var(--opus-control-height, 44px); padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500;
     background: var(--tint); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--primary-color);

@@ -239,12 +239,12 @@ const STYLE = `
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, h3, p, ul, ol, fieldset { margin: 0; padding: 0; list-style: none; border: 0; min-width: 0; }
-  h1 { font-size: 24px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2, legend { font-size: 18px; font-weight: 500; line-height: 1.3; padding: 0; }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   ha-icon { flex: none; }
   .muted { color: var(--secondary-text-color); font-size: 14px; }
-  .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 16px; padding: 20px; }
+  .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: var(--opus-card-radius, 20px); padding: 20px; }
   .stack { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
   .tight { display: grid; gap: 2px; min-width: 0; }
   .waiting { animation: breathe 1.6s ease-in-out infinite; }
@@ -260,7 +260,7 @@ const STYLE = `
   @media (prefers-reduced-motion: reduce) { .waiting, .relay span { animation: none; } }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   button, select { font: inherit; color: inherit; }
-  button { cursor: pointer; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500; background: var(--tint); }
+  button { cursor: pointer; min-height: var(--opus-control-height, 44px); padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500; background: var(--tint); }
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }

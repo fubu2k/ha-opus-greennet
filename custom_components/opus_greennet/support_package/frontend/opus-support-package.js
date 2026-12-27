@@ -111,13 +111,13 @@ const STYLE = `
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
   h1, p, fieldset, legend { margin: 0; padding: 0; border: 0; min-width: 0; }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   p { line-height: 1.5; overflow-wrap: anywhere; }
   /* Afloat it is a part of the grid, not of the border. */
   legend { float: left; width: 100%; }
   .muted { color: var(--secondary-text-color); font-size: 14px; line-height: 1.45; }
   .card { display: grid; gap: 8px; background: var(--card-background-color);
-    border: 1px solid var(--divider-color); border-radius: 20px; padding: 18px 20px; }
+    border: 1px solid var(--divider-color); border-radius: var(--opus-card-radius, 20px); padding: 18px 20px; }
   .label { font-weight: 500; font-size: 16px; }
   input, textarea, select { width: 100%; min-height: 48px; padding: 12px 16px; border-radius: 12px;
     border: 1px solid var(--divider-color); background: var(--primary-background-color);
@@ -131,7 +131,7 @@ const STYLE = `
   .device input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .device span { min-width: 0; overflow-wrap: anywhere; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; }
-  button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px;
+  button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--opus-control-height, 44px); padding: 0 22px;
     border-radius: 24px; border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--divider-color);
     color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
   button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: none; }

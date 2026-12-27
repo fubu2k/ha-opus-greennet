@@ -360,7 +360,7 @@ const STYLE = `
   .row > p { flex: 1 1 280px; }
   .gateway { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
-    border-radius: 16px; padding: 16px; }
+    border-radius: var(--opus-card-radius, 20px); padding: 16px; }
   button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
@@ -370,7 +370,7 @@ const STYLE = `
     background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .filters { display: flex; flex-wrap: wrap; gap: 8px; }
   .filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
-    border-radius: 20px; border: 1px solid var(--divider-color); background: var(--card-background-color);
+    border-radius: var(--opus-card-radius, 20px); border: 1px solid var(--divider-color); background: var(--card-background-color);
     --mdc-icon-size: 18px; }
   .filters button[aria-pressed=true] { border-color: var(--primary-color); background: var(--soft);
     box-shadow: inset 0 0 0 1px var(--primary-color); }
@@ -470,7 +470,7 @@ const STYLE = `
   .top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
   .views { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 24px;
     background: var(--card-background-color); }
-  .views a { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border-radius: 20px;
+  .views a { display: grid; place-items: center; min-height: var(--opus-control-height, 44px); padding: 0 22px; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; }
   .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   /* The chosen view is marked by a field that moves over to it. */
@@ -548,7 +548,7 @@ const STYLE = `
   .log .way strong { display: block; font-weight: 500; }
   .log label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
   .log input { width: 20px; min-height: 20px; padding: 0; accent-color: var(--primary-color); }
-  .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
+  .again { min-height: var(--opus-control-height, 44px); padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
     background: transparent; }
   .log ol { margin: 0; padding: 0; list-style: none; max-height: 480px; overflow-y: auto; }
   .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 10px; padding: 10px 4px;
