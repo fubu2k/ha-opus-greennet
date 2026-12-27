@@ -28,6 +28,7 @@ const TEXTS = {
     no_time: "No travel time yet",
     in_ha: "This motor does not store a travel time. The result is kept in Home Assistant only.",
     measure: "Measure",
+    to_settings: "Open the settings",
     problems: {
       not_writable: "Home Assistant cannot change the travel time of this type of blind.",
       not_read: "The travel time is not known yet. Press Read settings on the page of the device first.",
@@ -130,6 +131,7 @@ const TEXTS = {
     no_time: "Noch keine Fahrzeit",
     in_ha: "Dieser Motor speichert keine Fahrzeit. Das Ergebnis bleibt nur in Home Assistant.",
     measure: "Einmessen",
+    to_settings: "Zu den Einstellungen",
     problems: {
       not_writable: "Bei diesem Jalousie-Typ kann Home Assistant die Fahrzeit nicht ändern.",
       not_read: "Die Fahrzeit ist noch nicht bekannt. Drücke zuerst auf der Seite des Geräts auf Einstellungen lesen.",
@@ -596,7 +598,9 @@ class OpusBlindTimesPanel extends HTMLElement {
     const texts = this._texts;
     const { blinds, starting } = this._state;
     if (!blinds.length) return [el("div", { className: "card" }, starting ? texts.starting : texts.none)];
-    return blinds.map((blind) => {
+    // What stops all of them is said once, with the way to change it.
+    const shared = blinds.length > 1 && blinds.every((blind) => blind.problem === "write_access");
+    const cards = blinds.map((blind) => {
       const title = blind.channels > 1 ? `${blind.name} (${blind.channel})` : blind.name;
       const measure = this._button(texts.measure, () => {
         this._chosen = { ...blind, title };
@@ -614,9 +618,15 @@ class OpusBlindTimesPanel extends HTMLElement {
           el("div", { className: "name" }, title),
           blind.room ? el("div", { className: "muted" }, blind.room) : null,
           this._stored(blind),
-          blind.problem ? el("div", { className: "muted" }, texts.problems[blind.problem]) : null),
-        measure);
+          blind.problem && !shared ? el("div", { className: "muted" }, texts.problems[blind.problem]) : null),
+        shared ? null : measure);
     });
+    if (!shared) return cards;
+    return [note("warn", el("p", {}, texts.problems.write_access),
+      el("div", {}, this._button(texts.to_settings, () => {
+        window.history.pushState(null, "", "/config/integrations/integration/opus_greennet");
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      }, "primary", "to-settings"))), ...cards];
   }
 
   _stored(blind) {

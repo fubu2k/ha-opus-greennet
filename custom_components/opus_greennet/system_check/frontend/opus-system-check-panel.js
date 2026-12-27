@@ -500,8 +500,20 @@ const STYLE = `
     details.device > .body { padding-left: 16px; }
     details.device > summary > .state span { display: none; }
     .views { flex: 1 1 100%; } .views a { flex: 1 1 auto; padding: 0 8px; }
-    a.run { flex: 1 1 100%; justify-content: center; }
+    /* The tools take one row each; the first device stands in the upper half. */
+    .row { display: none; }
+    .bar button.icon { display: grid; }
+    .filters { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px; padding: 2px 12px; scrollbar-width: none; }
+    .filters button { flex: none; }
+    a.run { position: fixed; z-index: 3; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      min-height: 56px; border-radius: 28px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
+    main { padding-bottom: 96px; }
   }
+  .bar .icon.turning ha-icon { animation: turn 1s linear infinite; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .bar .icon.turning ha-icon { animation: none; opacity: .5; } }
+  .bar .icon { display: none; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 50%;
+    background: none; color: inherit; cursor: pointer; }
   .name { font-weight: 500; overflow-wrap: anywhere; }
   ul { padding: 0; list-style: none; display: grid; gap: 8px; }
   li strong { font-weight: 500; }
@@ -758,7 +770,10 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._list, this._daysBox, this._receptionBox);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
-      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
+      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE),
+        // On a phone the check is started up here, so the devices come sooner.
+        this._again = el("button", { className: "icon", type: "button", title: texts.again, "aria-label": texts.again,
+          onclick: () => this._check() }, el("ha-icon", { icon: "mdi:refresh", "aria-hidden": "true" }))),
       // The frame of the page puts its tabs here.
       el("slot", { name: "tabs" }),
       this._main,
@@ -889,6 +904,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._button.textContent = this._running ? texts.checking : texts.again;
     this._button.disabled = this._running;
     this._button.classList.toggle("waiting", this._running);
+    this._again.disabled = this._running;
+    this._again.classList.toggle("turning", this._running);
+    this._again.setAttribute("aria-label", this._running ? texts.checking : texts.again);
     this._state.textContent = this._error ? texts.failed : "";
     this._state.hidden = !this._error;
     const devices = this._devices;
