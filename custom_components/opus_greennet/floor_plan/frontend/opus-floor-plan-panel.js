@@ -74,7 +74,7 @@ const OPENING_ICONS = { window: "mdi:window-closed-variant", blind: "mdi:window-
 const IN_WALL = new Set(["cover", "handle", "contact"]);
 /** What usually hangs at a wall or is behind one, in its box or in the distribution board. A switching actuator is one unless it is a lamp. */
 const AT_WALL = new Set(["button", "plug", "timer", "panel", "valve", "heating", "climate", "input", "meter", "clamp", "control", "siren"]);
-const DOOR = /tür|\btor\b|(garagen|hof|roll|schiebe)tor|door|\bgate\b/i;
+const DOOR = /tür|tuer|eingang|entrance|\btor\b|(garagen|hof|roll|schiebe)tor|door|\bgate\b/i;
 const HOUSE_DOOR = /haus|eingang|front|entrance|entry|main|terrass|patio|balkon|balcon|garage|garten|garden|keller|cellar|hof/i;
 // A building of its own next to the house, not a floor of it.
 const APART = /garage|carport|garten\s*-?haus|garden\s*-?house|schuppen|shed|nebengeb/i;
@@ -684,6 +684,7 @@ const STYLE = `
   .mark .drawn.tick { left: auto; top: auto; right: -14%; bottom: -14%; width: 46%; height: 46%; display: grid; place-items: center; line-height: 0; border-radius: 50%; background: #2e7d32; color: #fff; box-shadow: 0 0 0 1.5px var(--card-background-color); }
   .mark .drawn.tick ha-icon { --mdc-icon-size: calc(var(--size) * .3); display: flex; width: calc(var(--size) * .3); height: calc(var(--size) * .3); visibility: visible; }
   .drawn.window { left: 24%; top: 20%; width: 52%; height: 60%; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
+  .drawn.window.entry { left: 30%; top: 14%; width: 40%; height: 72%; } .drawn.entry .wing { background: #8d6e63; } .drawn.entry .wing::after { content: ""; position: absolute; right: 12%; top: 46%; width: 2.5px; height: 2.5px; border-radius: 50%; background: #fff; }
   .drawn .wing { position: absolute; inset: -2px; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%); transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
   .mark.tilted .wing { transform-origin: bottom; transform: rotateX(-28deg); animation-name: tilt; }
   .mark.turned .dot { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
@@ -2838,8 +2839,16 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Full rooms with their devices, by room: too many to show them side by side. */
+  /** Whether Home Assistant was told that the contact is at a door. */
+  _shownAsDoor(id) {
+    const live = this._gateway?.live?.[id];
+    const own = live && this._hass?.states ? this._outputs().get(live.id)?.alarms || [] : [];
+    return own.some((entity) => ["door", "garage_door"].includes(this._hass.states[entity]?.attributes.device_class));
+  }
+
   _isDoor(id) {
-    return ["handle", "contact"].includes(this._kind(id)) && DOOR.test(this._nameOf(id)) && !/fenster|window/i.test(this._nameOf(id));
+    if (!["handle", "contact"].includes(this._kind(id)) || /fenster|window/i.test(this._nameOf(id))) return false;
+    return DOOR.test(this._nameOf(id)) || this._shownAsDoor(id);
   }
 
   /** The parts of the walls with nothing behind them, or those between two rooms; lengths count in heights of the sheet. */
@@ -2882,7 +2891,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _windows(floor) {
     this._windowsOf ??= new WeakMap();
     const blinds = Object.keys(floor.places).filter((id) => id !== GATEWAY && IN_WALL.has(this._kind(id))).sort();
-    const key = JSON.stringify([floor.name, this._ratio(floor), floor.rooms, floor.openings, blinds.map((id) => [id, this._nameOf(id)]), floor.places]);
+    const key = JSON.stringify([floor.name, this._ratio(floor), floor.rooms, floor.openings, blinds.map((id) => [id, this._nameOf(id), this._isDoor(id)]), floor.places]);
     const known = this._windowsOf.get(floor);
     if (known?.key === key) return known.found;
     const found = new Map();
@@ -2893,7 +2902,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const spot = this._inWall(floor, one.at, one.wide, one.kind);
       return spot ? [{ ...spot, index, kind: one.kind, devices: [] }] : [];
     });
-    if (!blinds.length) return found;
+    if (!blinds.length && !found.openings.length) return found;
     for (const id of blinds) {
       const at = floor.places[id];
       this._openingFor(floor, found.openings, id, this._roomAt(floor, at), at)?.devices.push(id);
@@ -2931,13 +2940,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     // What is right beside a window makes way for it.
     const big = walls[0]?.big;
+    const empty = found.openings.filter(({ devices }) => !devices.length);
     for (const [id, [x, y]] of Object.entries(floor.places)) {
       if (found.has(id)) continue;
       const apart = (one, two) => Math.hypot((one[0] - two[0]) * ratio, one[1] - two[1]);
       const far = ({ at }) => apart(at, [x, y]);
       // Above the lower wall and below the upper one there are names in between.
       const space = ({ out }) => (Math.abs(out[1]) > 0.5 ? 0.1 : 0.08) * big;
-      const [near] = [...found.values()].filter((one) => one.pane && far(one) < space(one) * 0.95).sort((a, b) => far(a) - far(b));
+      const [near] = [...[...found.values()].filter(({ pane }) => pane), ...empty].filter((one) => far(one) < space(one) * 0.95).sort((a, b) => far(a) - far(b));
       if (!near) continue;
       const { at, out } = near;
       const along = (x - at[0]) * ratio * -out[1] + (y - at[1]) * out[0];
@@ -5109,7 +5119,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       mark._tone = now?.tone || "";
       mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
-      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing() : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
+      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.
         : now?.alarm && mark.querySelector(".degrees") ? el("span", { className: "drawn warns" }, icon("mdi:water-alert")) : null;
       if (drawn) mark.querySelector(".dot").append(drawn);
@@ -5173,8 +5183,8 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** A window that stands open or is tilted: its wing swings a little. */
-  _wing() {
-    return el("span", { className: "drawn window" }, el("span", { className: "wing" }));
+  _wing(door = false) {
+    return el("span", { className: `drawn window${door ? " entry" : ""}` }, el("span", { className: "wing" }));
   }
 
   /** Rings around a device that raises the alarm, and smoke above a smoke detector. */

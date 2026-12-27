@@ -23,7 +23,7 @@ shows the room large. Links and device settings can be opened there as everywher
 Blinds, window handles and contacts are drawn as windows in the outer wall of their room, the front
 door and other door contacts as doors. A blind shows how far it is closed, a window or door how it
 stands. Drag them along the wall or to another one; a door can also be put into a wall between two
-rooms. A contact counts as a door when its name says so, such as *Front door*.
+rooms. A contact counts as a door when its name says so, such as *Front door*, or when it is shown as a door in Home Assistant.
 
 Switches, sockets, the heating, meters and modules for switch contacts are put against a wall, a
 smoke detector into the middle of the room and a wind sensor in front of the house. Lamps and other
