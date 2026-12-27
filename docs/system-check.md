@@ -4,12 +4,13 @@ The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
 (administrators only) lists every device by room, with what it is and the result
 of the system check. Filters show only one result; **Device type** folds out the
 filters by kind of device. A lamp that is on glows, the more the brighter it is, a
-socket that is on is filled, and a blind shows whether it is open and when it
-moves; the page reads this from Home Assistant and sends nothing. A switch whose
+socket that is on is filled, and a blind shows when it moves and
+how far it is open, as a number on its sign (100 % is fully open; without a reported
+position, or with several blinds on one device, there is no number); the page reads this from Home Assistant and sends nothing. A switch whose
 LED colour is set to red or green is shown in that colour while it is on (the page
 goes by the setting; what the LED does on the device itself was not checked). A smoke
 or water detector turns red while it raises the alarm, a motion detector sends waves
-while somebody moves, an open or tilted window swings, a current clamp pulses while
+while somebody moves, an open or tilted window swings while a closed one shows a closed window, a current clamp pulses while
 something draws power, and warm air rises above a radiator whose valve is open. An actuator
 that the floor plan knows as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) turns red with a turning light while its output is on. A wall
 switch shows a short wave when it is pressed, a sensor its values and a gentle wave when

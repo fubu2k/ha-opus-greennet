@@ -420,8 +420,12 @@ const STYLE = `
   .slats .pane { fill: none; stroke: currentColor; stroke-width: 1.6; }
   .slats .travel { animation: travels .9s linear infinite; }
   .tile.upward .travel { animation-direction: reverse; }
+  /* How far a blind is open, below its sign. */
+  .tile.figure { align-content: center; --mdc-icon-size: 18px; }
+  .tile .percent { font-size: 10px; line-height: 1.1; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .percent b { font-size: 12px; font-weight: 700; }
   /* A window that stands open or is tilted: its wing swings a little. */
-  .tile.ajar { background: color-mix(in srgb, #29b6f6 30%, var(--card-background-color)); color: #01579b; box-shadow: 0 0 14px rgb(41 182 246 / 55%); }
+  .tile.ajar { background: color-mix(in srgb, #29b6f6 30%, var(--card-background-color)); color: color-mix(in srgb, #0288d1 60%, var(--primary-text-color)); box-shadow: 0 0 14px rgb(41 182 246 / 55%); }
   .tile .window { position: absolute; left: 11px; top: 9px; width: 18px; height: 22px; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
   .window span { position: absolute; inset: -2px; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%);
     transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
@@ -1060,7 +1064,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (["handle", "contact"].includes(symbol)) {
         // A window handle has a sensor of its own for each position.
         const tilted = on.length > 0 && on.every((state) => this._hass.entities[state.entity_id]?.translation_key === "handle_tilt");
-        return on.length ? [`ajar${tilted ? " tilted" : ""}`, 1, null, tilted ? texts.tilted : texts.open, true, "window"] : ["", 1, null, texts.closed, false];
+        return on.length ? [`ajar${tilted ? " tilted" : ""}`, 1, null, tilted ? texts.tilted : texts.open, true, "window"] : ["", 1, "mdi:window-closed-variant", texts.closed, false];
       }
       if (symbol === "motion") return on.length ? ["senses", 1, null, texts.motion, true, "waves"] : ["", 1, null, texts.still, false];
       return on.length ? [`alarm ${symbol}`, 1, null, texts[symbol], true, symbol === "smoke" ? "smoke" : "waves"] : null;
@@ -1175,7 +1179,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
   }
 
-  /** What a device is doing right now: [classes of its tile, level, icon, text, lively, what moves]. */
+  /** What a device is doing right now: [classes of its tile, level, icon, text, lively, what moves, percent on its sign]. */
   _liveOf(id, kind, symbol) {
     const texts = this._texts.live;
     const sensed = this._sensedBy(id, symbol);
@@ -1195,7 +1199,9 @@ class OpusSystemCheckPanel extends HTMLElement {
       const shut = covers.every((state) => state.state === "closed" || state.attributes.current_position === 0);
       const text = moving ? texts[cover.state] : shut ? texts.closed
         : Number.isFinite(position) && position < 100 ? this._fill(texts.position, { percent: Math.round(position) }) : texts.open;
-      return [moving ? `moving ${cover.state === "opening" ? "upward" : "downward"}` : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving, moving ? "slats" : null];
+      // How far it is open stands on its sign. On the way the reported position may still be the old one.
+      const figure = !moving && Number.isFinite(position) ? String(Math.round(position)) : null;
+      return [moving ? `moving ${cover.state === "opening" ? "upward" : "downward"}` : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving, moving ? "slats" : null, figure];
     }
     if (!["light", "switch"].includes(kind) || !states.length) return null;
     // A switch that is shown as a light counts once, as the light.
@@ -1226,10 +1232,13 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (tile.dataset.live === key) continue;
       const before = tile.dataset.live;
       tile.dataset.live = key;
-      const [tone, level, name, text, lively, moves] = now || ["", 1, null, "", false];
+      const [tone, level, name, text, lively, moves, figure] = now || ["", 1, null, "", false];
       tile.classList.remove("lit", "on", "red", "green", "off", "moving", "upward", "downward", "turned", "ajar", "tilted", "senses", "alarm", "smoke", "leak", "draws", "warm", "siren");
       tile.querySelectorAll(".extra, .wave:not(.once)").forEach((node) => node.remove());
       tile.append(...this._moving(moves));
+      tile.classList.toggle("figure", Boolean(figure));
+      // The words next to it say the same.
+      if (figure) tile.append(el("span", { className: "percent extra", "aria-hidden": "true" }, el("b", {}, figure), " %"));
       if (tone) tile.classList.add(...tone.split(" "));
       tile.style.setProperty("--level", String(level));
       tile.firstElementChild.setAttribute("icon", name || SYMBOL_ICONS[symbol] || KIND_ICONS[kind]);
