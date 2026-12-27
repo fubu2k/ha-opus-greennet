@@ -78,11 +78,14 @@ const SAME_ROOM = [["living", /^(wohn(en|zimmer|bereich|raum)?|living(room)?|lou
 const NO_ROOM = /^(room|zimmer|raum|the|der|die|das|im|in|am|und|and)$/;
 /** What follows the room in one word, as in "Küchenfenster". */
 const ROOM_AND_DEVICE = /^[ns]?(fenster|tuer|licht|lampe|leuchte|jalousie|rolll?aden|steckdose|schalter|taster|sensor|melder|heizung|thermostat|griff|kontakt|window|door|light|lamp|blind|sensor)/;
+/** Words that tell what a device is and not where; the rest of its name may tell the window. */
+const WINDOW_WORDS = /griff|kontakt|contact|handle|fenster|window|jalousie|roll?ladn?en|rollo|blind|shutter|sensor|^tuer$|^door$/;
 /** Questions about rooms that are shown at the same time. */
 const QUESTIONS = 3;
 /** The words of a name in lower case and without accents, those for the same room alike. */
 function wordsOf(name) {
-  return (name || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  // "WohnenEssen" is two words.
+  return (name || "").replace(/([a-zäöüß])(?=[A-ZÄÖÜ])/g, "$1 ").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .split(/[^a-z0-9]+/).filter((word) => word && !NO_ROOM.test(word)).map((word) => SAME_ROOM.find(([, words]) => words.test(word))?.[0] || word);
 }
 /** Have an error or a failed attempt written to the debug log; the frame of the page sends it. */
@@ -216,7 +219,7 @@ const TEXTS = {
       search: "Look for them in the picture", found: "{number} more found.", nothing: "The page found no more in the picture. Draw them yourself.", remove: "Remove", what: "What is here?",
       names: { window: "Window", blind: "Window with blind", door: "Door" }, label: "{kind}, {room}" },
     homes: { title: "Where do these belong?", text: "Tap the room. The device is put there, and you can drag it afterwards.", area: "Area in Home Assistant: {room}", later: "Not now", more_one: "Then 1 more comes.", more: "Then {number} more come." },
-    walls: { start: "Move to the walls", text: "Switches, sockets, the heating and meters usually are at a wall. Lamps and sensors stay where they are.", back: "Back to where they were", done: "They are at the walls now. You can still drag each one freely, for example a switch under a table." },
+    walls: { start: "Arrange the devices anew", text: "Blinds and handles go into the windows, switches and sockets to the walls, detectors to the middle. This also moves devices that you placed yourself.", back: "Back to where they were", done: "The devices are arranged anew. You can still drag each one freely, for example a switch under a table." },
     live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
@@ -376,7 +379,7 @@ const TEXTS = {
       search: "Im Bild danach suchen", found: "{number} weitere gefunden.", nothing: "Die Seite hat im Bild keine weiteren gefunden. Zeichne sie selbst ein.", remove: "Entfernen", what: "Was ist hier?",
       names: { window: "Fenster", blind: "Fenster mit Jalousie", door: "Tür" }, label: "{kind}, {room}" },
     homes: { title: "Wohin gehören diese Geräte?", text: "Tippe den Raum an. Das Gerät kommt dorthin, danach kannst du es noch ziehen.", area: "Bereich in Home Assistant: {room}", later: "Jetzt nicht", more_one: "Danach kommt noch 1 Gerät.", more: "Danach kommen noch {number} Geräte." },
-    walls: { start: "An die Wände rücken", text: "Taster, Steckdosen, Heizung und Zähler sind meist an einer Wand. Lampen und Sensoren bleiben, wo sie sind.", back: "Zurück, wie es war", done: "Sie sind jetzt an den Wänden. Du kannst trotzdem jedes Gerät frei ziehen, zum Beispiel einen Taster unter den Tisch." },
+    walls: { start: "Geräte neu anordnen", text: "Jalousien und Griffe kommen in die Fenster, Taster und Steckdosen an die Wände, Melder in die Mitte. Das verschiebt auch Geräte, die du selbst gesetzt hast.", back: "Zurück, wie es war", done: "Die Geräte sind neu angeordnet. Du kannst trotzdem jedes frei ziehen, zum Beispiel einen Taster unter den Tisch." },
     live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
@@ -2878,6 +2881,41 @@ class OpusFloorPlanPanel extends HTMLElement {
     return DOOR.test(this._nameOf(id)) || this._shownAsDoor(id);
   }
 
+  /** Tells whether a place beside the rooms is outdoors, or a space that they enclose, such as a room nobody drew. */
+  _openAround(floor) {
+    this._opens ??= new WeakMap();
+    const ratio = this._ratio(floor);
+    const key = JSON.stringify([ratio, floor.rooms]);
+    const known = this._opens.get(floor);
+    if (known?.key === key) return known.open;
+    const box = around(floor.rooms.flatMap(({ box: [left, top, right, bottom] }) => [[left * ratio, top], [right * ratio, bottom]]));
+    const [left, top] = [box[0] - 0.1, box[1] - 0.1];
+    const cells = 72;
+    const step = Math.max(box[2] - box[0], box[3] - box[1], 0.1) / cells + 0.2 / cells;
+    // What is narrower than the gap between two rooms is no way out.
+    const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map((way) => way.map((value) => value * JOIN_GAP * 0.6));
+    const reached = new Uint8Array(cells * cells);
+    const ways = [[0, 0]];
+    while (ways.length) {
+      const [column, row] = ways.pop();
+      if (column < 0 || row < 0 || column >= cells || row >= cells || reached[row * cells + column]) continue;
+      const [x, y] = [left + (column + 0.5) * step, top + (row + 0.5) * step];
+      if (near.some(([across, down]) => floor.rooms.some((room) => inside(room, [(x + across) / ratio, y + down])))) continue;
+      reached[row * cells + column] = 1;
+      ways.push([column + 1, row], [column - 1, row], [column, row + 1], [column, row - 1]);
+    }
+    const open = ([x, y]) => {
+      const [column, row] = [Math.floor((x - left) / step), Math.floor((y - top) / step)];
+      for (const [across, down] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const [u, v] = [column + across, row + down];
+        if (u < 0 || v < 0 || u >= cells || v >= cells || reached[v * cells + u]) return true;
+      }
+      return false;
+    };
+    this._opens.set(floor, { key, open });
+    return open;
+  }
+
   /** The parts of the walls with nothing behind them, or those between two rooms; lengths count in heights of the sheet. */
   _outerWalls(floor, inner = false) {
     if (isOutside(floor.name) || !floor.rooms.length) return [];
@@ -2885,6 +2923,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const box = around(floor.rooms.flatMap(({ box: [left, top, right, bottom] }) => [[left, top], [right, bottom]]));
     const big = Math.max((box[2] - box[0]) * ratio, box[3] - box[1]);
     const free = ([x, y]) => !floor.rooms.some((room) => inside(room, [x / ratio, y]));
+    const open = this._openAround(floor);
     return floor.rooms.flatMap((room) => {
       const corners = cornersOf(room);
       return wallsOf(corners).flatMap(([a, b]) => {
@@ -2902,7 +2941,8 @@ class OpusFloorPlanPanel extends HTMLElement {
           const [from, to] = [step, step + 1].map((edge) => first + (last - first) * edge / steps);
           const [x, y] = at((from + to) / 2);
           // Between two rooms a gap may be left; behind it is still a room.
-          const outer = [0.004, JOIN_GAP / 2, JOIN_GAP, 0.045, 0.06].every((off) => free([x + out[0] * off, y + out[1] * off]));
+          const outer = [0.004, JOIN_GAP / 2, JOIN_GAP, 0.045, 0.06].every((off) => free([x + out[0] * off, y + out[1] * off]))
+            && open([x + out[0] * 0.06, y + out[1] * 0.06]);
           if (to <= from || outer === inner) continue;
           const before = parts.at(-1);
           if (before && Math.abs(before[1] - from) < 1e-9) before[1] = to;
@@ -2998,10 +3038,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     // The door to the patio is often drawn like a window.
     const kinds = cover ? ["blind", "window", "door"] : door ? ["door", ...(outside ? ["window", "blind"] : [])] : ["window", "blind"];
     const far = (one) => (at ? Math.hypot((one.at[0] - at[0]) * ratio, one.at[1] - at[1]) / one.big : 0);
+    const alike = (one) => one.devices.filter((other) => (this._kind(other) === "cover") === cover).length;
     return openings.filter((one) => one.rooms.has(room) && kinds.includes(one.kind) && !(outside && one.inner)
-      // One window can have a blind and a handle, but not two of the same.
-      && !one.devices.some((other) => (this._kind(other) === "cover") === cover) && far(one) < Math.max(0.15, one.half / one.big + 0.05))
-      .sort((a, b) => far(a) + kinds.indexOf(a.kind) * 0.04 - far(b) - kinds.indexOf(b.kind) * 0.04)[0] || null;
+      // One window has one blind; a wide one can have two handles.
+      && alike(one) < (cover || door || one.half * 2 < 0.15 * one.big ? 1 : 2) && far(one) < Math.max(0.15, one.half / one.big + 0.05))
+      .sort((a, b) => alike(a) - alike(b) || far(a) + kinds.indexOf(a.kind) * 0.04 - far(b) - kinds.indexOf(b.kind) * 0.04)[0] || null;
   }
 
   _paneOf(floor, id) {
@@ -3045,7 +3086,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Free places along the walls of a room: the nearest one for a device that has a place, or one apart from the others. */
-  _besideWall(floor, room, id, from) {
+  _besideWall(floor, room, id) {
     const ratio = this._ratio(floor);
     const walls = this._roomWalls(floor, room);
     if (!walls.length) return null;
@@ -3070,57 +3111,35 @@ class OpusFloorPlanPanel extends HTMLElement {
       const named = (at[0] - box[0]) * ratio < 0.2 * big && at[1] - box[1] < 0.08 * big ? 0.3 : 0;
       // A radiator is at the outer wall, best near the window; a switch rather is not.
       const fits = heats ? (wall.inner ? 0.4 : 0) + Math.min(0.3, ...panes.map((other) => apart(other, at))) : wall.inner ? 0 : 0.08;
-      return [at, from ? apart(from, at) + named * 0.3 : named + fits - Math.min(0.2, free)];
+      return [at, named + fits - Math.min(0.2, free)];
     }).filter(Boolean);
     return rated.length ? rated.reduce((a, b) => (b[1] < a[1] - 1e-9 ? b : a))[0] : null;
   }
 
-  /** The devices of this plan that hang at a wall but stand in the middle of a room. */
-  _offWall(floor) {
-    const known = Object.keys(floor.places).filter((id) => id !== GATEWAY && this._wallish(id));
-    if (isOutside(floor.name) || !known.length) return [];
-    const ratio = this._ratio(floor);
-    const walls = new Map();
-    return known.filter((id) => {
-      const at = floor.places[id];
-      const room = this._roomAt(floor, at);
-      if (room === null) return false;
-      if (!walls.has(room)) walls.set(room, this._roomWalls(floor, room));
-      return walls.get(room).length > 0 && !walls.get(room).some((wall) => {
-        const [x, y] = [at[0] * ratio - wall.start[0], at[1] - wall.start[1]];
-        const far = Math.min(wall.long, Math.max(0, x * wall.along[0] + y * wall.along[1]));
-        return Math.hypot(x - wall.along[0] * far, y - wall.along[1] * far) < 0.075 * wall.big;
-      });
-    });
-  }
-
-  _allToWalls() {
+  /** Put all devices of a floor to where such devices usually are, each in the room where it is. */
+  _arrangeAnew() {
     const floor = this._floor;
-    const moved = [];
-    for (const id of this._offWall(floor)) {
-      const from = floor.places[id];
-      const at = this._besideWall(floor, this._roomAt(floor, from), id, from);
-      if (!at) continue;
-      moved.push([id, from]);
-      this._place(id, at);
-    }
-    this._movedBack = { floor: floor.id, moved };
-    this._selected = null;
-    this._render();
+    const names = new Set(floor.rooms.map(({ name }) => name).filter(Boolean));
+    const moved = Object.entries(floor.places).filter(([id]) => id !== GATEWAY);
+    const devices = moved.map(([id, at]) => ({ id, name: this._nameOf(id), room: this._roomAt(floor, at) })).filter(({ room }) => names.has(room));
+    for (const { id } of devices) delete floor.places[id];
+    this._movedBack = { floor: floor.id, moved: moved.filter(([id]) => !floor.places[id]) };
+    // The signs are for devices that have no place yet.
+    this._fillRooms(floor, devices, []);
   }
 
-  /** Everything that is usually at a wall goes there with one tap, and back. */
+
+  /** Arrange the devices of this plan anew with one tap, and back. */
   _wallsCard() {
     const texts = this._texts.walls;
     const floor = this._floor;
     const back = this._movedBack?.floor === floor.id && this._movedBack.moved.length > 0;
-    // Where the walls are full, asking again helps nobody.
-    if (!back && (this._movedBack?.floor === floor.id || !this._offWall(floor).length)) return null;
+    if (!back && (isOutside(floor.name) || !Object.entries(floor.places).some(([id, at]) => id !== GATEWAY && typeof this._roomAt(floor, at) === "string" && !this._roomAt(floor, at).startsWith("#")))) return null;
     const button = back ? this._button("btn", "mdi:undo", texts.back, () => {
       for (const [id, at] of this._movedBack.moved) if (this._floor.places[id]) this._place(id, at);
       this._movedBack = null;
       this._render();
-    }) : this._button("btn", "mdi:wall", texts.start, () => this._allToWalls());
+    }) : this._button("btn", "mdi:auto-fix", texts.start, () => this._arrangeAnew());
     button.dataset.focus = "walls";
     return el("div", { className: "card" }, el("p", { className: "muted" }, back ? texts.done : texts.text), el("div", {}, button));
   }
@@ -4112,9 +4131,12 @@ class OpusFloorPlanPanel extends HTMLElement {
   _openingsIn(picture, floor, rooms, covers = []) {
     const ratio = this._ratio(floor);
     const pixels = pixelsOf(picture, SEEN_ROOMS);
+    const plan = { ...floor, rooms };
     const apart = (one, two) => Math.hypot((one[0] - two[0]) * ratio, one[1] - two[1]);
     const found = findOpenings(pixels, rooms).slice(0, MOST_OPENINGS).map(({ kind, from, to }) => (
-      { kind, at: [0, 1].map((axis) => share((from[axis] + to[axis]) / 2)), wide: Math.min(1, Math.round(apart(from, to) * 10000) / 10000) }));
+      { kind, at: [0, 1].map((axis) => share((from[axis] + to[axis]) / 2)), wide: Math.min(1, Math.round(apart(from, to) * 10000) / 10000) }))
+      // Cupboards between two rooms have lines like a window.
+      .filter(({ kind, at, wide }) => kind !== "window" || !this._inWall(plan, at, wide, kind)?.inner);
     const windows = found.filter(({ kind }) => kind === "window");
     for (const at of covers) {
       const [near] = windows.filter((one) => apart(one.at, at) < one.wide / 2 + 0.08).sort((a, b) => apart(a.at, at) - apart(b.at, at));
@@ -4517,7 +4539,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     const level = (text) => NAME_HINTS.slice(0, 4).findIndex((words) => words.test(text));
     // "Flur OG" is the hall of the upper floor.
     const plain = (text) => wordsOf(text).filter((word) => !/^([ekoud]g|erdgeschoss|obergeschoss|dachgeschoss|untergeschoss|keller)$/.test(word));
-    const area = device.room && Object.values(this._hass?.areas || {}).find(({ name }) => name === device.room);
+    const areas = Object.values(this._hass?.areas || {});
+    const area = device.room && areas.find(({ name }) => name === device.room);
+    // Where areas have floors, one without is rather a group such as "Alarm system" than a room.
+    const group = area && !area.floor_id && areas.some(({ floor_id: on }) => on);
     const hint = [device.room, area && this._hass.floors?.[area.floor_id]?.name, device.name].map((text) => level(text || "")).find((at) => at >= 0)
       // The front door is on the ground floor.
       ?? (/haust(ü|ue)r|front door/i.test(device.name) ? 0 : -1);
@@ -4542,7 +4567,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       // "Bad oben" rather than "Bad".
       const most = Math.max(...named.map(([, own]) => own.length));
       const best = named.filter(([, own]) => own.length === most).map(([room]) => room);
-      return answer(best, !device.room && !NAMED_AFTER_OTHERS.has(this._kind(device.id)));
+      return answer(best, (!device.room || group) && !NAMED_AFTER_OTHERS.has(this._kind(device.id)));
     }
     const whole = (text) => text.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
     const parts = whole(device.name).split(/[^a-z0-9]+/);
@@ -4606,13 +4631,13 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Spread devices in their rooms, so that each only has to be moved a little. */
-  _fillRooms(floor = this._floor, waiting = this._atHome()) {
+  _fillRooms(floor = this._floor, waiting = this._atHome(), signs = floor.signs || []) {
     const ratio = this._ratio(floor);
     for (const name of new Set(waiting.map((device) => device.room))) {
       const devices = waiting.filter((device) => device.room === name);
       const room = floor.rooms.filter((other) => other.name === name).reduce((a, b) => (area(b) > area(a) ? b : a));
       // An electrical plan tells where in the room they are.
-      const free = (floor.signs || []).filter(({ at }) => this._roomAt(floor, at) === name);
+      const free = signs.filter(({ at }) => this._roomAt(floor, at) === name);
       const taken = new Set();
       const rest = devices.filter(({ id }) => {
         const kinds = SIGNS_FOR[this._kind(id)] || [];
@@ -4628,8 +4653,15 @@ class OpusFloorPlanPanel extends HTMLElement {
       const [wall] = this._outerWalls(floor).filter(({ key }) => key === this._keyOf(floor, room)).sort((a, b) => b.long - a.long);
       const inWall = wall ? rest.filter(({ id }) => IN_WALL.has(this._kind(id))) : [];
       const drawn = this._windows(floor).openings.map((one) => ({ ...one, devices: [...one.devices] }));
-      const blinds = inWall.filter(({ id }) => {
-        const one = this._openingFor(floor, drawn, id, this._keyOf(floor, room));
+      // The handle "Terrace" belongs to the window with the blind "Terrace".
+      const place = wordsOf(name);
+      const own = new Map(inWall.map(({ id }) => [id, wordsOf(this._nameOf(id)).filter((word) => word.length > 2 && !place.includes(word) && !WINDOW_WORDS.test(word))]));
+      const shares = (id, other) => (this._kind(id) === "cover") !== (this._kind(other) === "cover") && own.get(id).some((word) => own.get(other)?.includes(word));
+      const paired = (id) => inWall.some(({ id: other }) => shares(id, other));
+      const order = [...inWall].sort((a, b) => (this._kind(b.id) === "cover") - (this._kind(a.id) === "cover") || paired(b.id) - paired(a.id));
+      const blinds = order.filter(({ id }) => {
+        const key = this._keyOf(floor, room);
+        const one = this._openingFor(floor, drawn.filter(({ devices }) => devices.some((other) => shares(id, other))), id, key) || this._openingFor(floor, drawn, id, key);
         if (!one) return true;
         one.devices.push(id);
         // A little into the room, so that it stays a device of this one.
@@ -4652,7 +4684,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       // Switches, sockets and the heating hang at a wall, lamps and sensors stay in the room.
       const others = rest.filter((device) => {
         if (inWall.includes(device) || winds.includes(device) || centred.has(device)) return false;
-        const at = (this._wallish(device.id) || STARTS_AT_WALL.has(this._kind(device.id))) && this._besideWall(floor, this._keyOf(floor, room), device.id, null);
+        const at = (this._wallish(device.id) || STARTS_AT_WALL.has(this._kind(device.id))) && this._besideWall(floor, this._keyOf(floor, room), device.id);
         if (at) this._place(device.id, at, floor);
         return !at;
       });
@@ -6422,7 +6454,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._list = el("div", { className: "waiting" }, ...this._waitingButtons());
     const sign = this._signCard();
     if (sign) return el("div", { className: "side" }, this._wide && sign);
-    return el("div", { className: "side" }, this._gateway.loaded && !home && this._askCard(), this._gateway.loaded && this._wallsCard(),
+    return el("div", { className: "side" }, this._gateway.loaded && !home && this._askCard(),
       this._gateway.loaded && !this._waiting.length && el("div", { className: "card" }, el("p", {}, texts.all_placed)),
       this._gateway.loaded && this._waiting.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.list),
         home > 0 && this._button("run", "mdi:auto-fix", this._fill(home === 1 ? this._roomTexts.fill_one : this._roomTexts.fill, { number: home }), () => {
@@ -6431,7 +6463,7 @@ class OpusFloorPlanPanel extends HTMLElement {
           const side = this.shadowRoot.querySelector(".homes")?.parentElement;
           if (side) side.scrollTop = 0;
         }),
-        home > 0 && el("p", { className: "muted" }, this._roomTexts.fill_text), search, this._list), this._signsCard());
+        home > 0 && el("p", { className: "muted" }, this._roomTexts.fill_text), search, this._list), this._gateway.loaded && this._wallsCard(), this._signsCard());
   }
 
   _waitingButtons() {

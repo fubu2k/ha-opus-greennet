@@ -35,8 +35,9 @@ Switches, sockets, the heating, meters and modules for switch contacts are put a
 and motion detectors near the middle of the room and a wind sensor in front of the house. Temperature
 sensors and water detectors begin at a wall, lamps and other sensors in the room. Near a
 wall a device lies against it, anywhere else it stays where you let go, such as a glued-on switch
-under a table. On a plan you arranged earlier, **Move to the walls** does this for all of them at
-once, and **Back to where they were** undoes it.
+under a table. **Arrange the devices anew**, below the list, does all of this for a plan you arranged
+earlier, also for devices you placed yourself; **Back to where they were** undoes it. A handle joins the blind
+whose name shares a word with it, such as *Handle couch* and *Blind couch*.
 
 **Windows and doors** drawn in the walls of your picture are found together with the rooms: a gap with
 lines across it is a window, one with an arc a door. A window beside a switch for blinds in an
