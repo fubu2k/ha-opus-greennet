@@ -387,6 +387,8 @@ const KIND_ICONS = {
   contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
   meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
 };
+// They only tell something from time to time: values, or that they are there.
+const TELLING = new Set(["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"]);
 /** Whether movements are switched off, on the page “Start” or in the system. */
 function isCalm() {
   let off = false;
@@ -636,6 +638,8 @@ const STYLE = `
   .wave { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 3px solid #d32f2f; border-radius: 50%; pointer-events: none; animation: wave 2.1s ease-out infinite; }
   /* A press of a button and news at the gateway: one wave, then it is quiet again. */
   .ping { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 3px solid var(--primary-color); border-radius: 50%; pointer-events: none; animation: wave .9s ease-out both; }
+  .ping.told { border-width: 2px; border-color: color-mix(in srgb, var(--primary-color) 70%, transparent); animation-name: told; }
+  @keyframes told { from { transform: scale(1); opacity: .8; } to { transform: scale(1.9); opacity: 0; } }
   .ping.heard { animation: heard .8s ease-in both; }
   @keyframes heard { from { transform: scale(2.1); opacity: 0; } 60% { opacity: .85; } to { transform: scale(1); opacity: 0; } }
   .mark.draws .dot { color: #f9a825; } .mark.draws .dot ha-icon { animation: draws 1.6s ease-in-out infinite; }
@@ -649,7 +653,7 @@ const STYLE = `
   @keyframes turns { to { transform: rotate(360deg); } }
   /* Somebody moves: calm waves, as the detector would send them. */
   .mark.senses .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 16px color-mix(in srgb, var(--primary-color) 60%, transparent); }
-  .mark.senses .wave { border-width: 2px; border-color: var(--primary-color); }
+  .crowd.senses .wave, .mark.senses .wave { border-width: 2px; border-color: var(--primary-color); }
   .fumes { position: absolute; left: calc(var(--size) * -.7); bottom: calc(var(--size) * .3); width: calc(var(--size) * 1.4); height: calc(var(--size) * 1.7); overflow: visible; pointer-events: none; }
   .fumes circle { fill: #59616b; opacity: 0; filter: blur(2px); transform-box: fill-box; transform-origin: center; animation: fumes 3.6s ease-out infinite; }
   @keyframes wave { from { transform: scale(1); opacity: .9; } to { transform: scale(3); opacity: 0; } }
@@ -666,6 +670,7 @@ const STYLE = `
   :host([calm]) .links .run { display: none; }
   /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
   .mark .degrees { font-size: calc(var(--size) * .34); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
   .mark.warm .dot { color: var(--warm); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
@@ -4197,7 +4202,11 @@ class OpusFloorPlanPanel extends HTMLElement {
         && !["unavailable", "unknown"].includes(now[name].state) && before[name].state !== "unavailable");
       if (!news.length) continue;
       heard = true;
-      if (news.some(({ entity_id: name }) => name.startsWith("event."))) ping(this._markOf(id), "pressed");
+      const pressed = news.some(({ entity_id: name }) => name.startsWith("event."));
+      // Behind the circle of a full room it is the room that shows it.
+      if (pressed || TELLING.has(this._kind(id))) {
+        ping(this._markOf(id) || [...this._frame.querySelectorAll(".crowd")].find(({ _ids: ids }) => ids?.includes(id)), pressed ? "pressed" : "told");
+      }
     }
     if (heard) ping(this._markOf(GATEWAY), "heard");
   }
@@ -4213,10 +4222,15 @@ class OpusFloorPlanPanel extends HTMLElement {
     const all = live && this._hass.states && this._outputs();
     const texts = this._texts.live;
     if (all && ["meter", "clamp"].includes(this._kind(id))) {
-      const power = (this._ownOf.get(live.id) || []).map(({ entity_id: name }) => this._hass.states[name]).find((state) => state?.attributes.device_class === "power" && Number.isFinite(Number(state.state)));
+      const measured = (name) => (this._ownOf.get(live.id) || []).map(({ entity_id: entity }) => this._hass.states[entity])
+        .filter((state) => state?.attributes.device_class === name && Number.isFinite(Number(state.state)))
+        .reduce((most, state) => (!most || Number(state.state) > Number(most.state) ? state : most), null);
+      // A clamp may tell the current only; of three phases the highest counts.
+      const power = measured("power") || measured("current");
       if (power) return { tone: Number(power.state) > 0 ? "draws" : "", level: 1, icon: null, on: Number(power.state) > 0,
         text: this._fill(texts.draws, { power: `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 }).format(Number(power.state))} ${power.attributes.unit_of_measurement || ""}`.trim() }) };
     }
+    if (all && TELLING.has(this._kind(id))) return this._told(id, live.id);
     const found = all?.get(live.id);
     if (!found) return null;
     const known = (state) => state && !["unavailable", "unknown"].includes(state.state);
@@ -4265,6 +4279,25 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Show what is on without drawing the plan again. */
+  /** What a device that measures shows: water first, then an open contact, then its values. */
+  _told(id, registered) {
+    const texts = this._texts.live;
+    const own = (this._ownOf.get(registered) || []).map((entity) => [entity, this._hass.states[entity.entity_id]])
+      .filter(([, state]) => state && !["unavailable", "unknown"].includes(state.state));
+    const flag = (name) => own.find(([entity, { attributes }]) => entity.entity_id.startsWith("binary_sensor.") && attributes.device_class === name
+      // Water within the last two weeks is no water now.
+      && entity.translation_key !== "past_leak_detection")?.[1].state;
+    if (flag("moisture") === "on") return { tone: "alarm leak", level: 1, text: texts.leak, icon: null, alarm: true };
+    const format = new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 });
+    // The temperature of the devices of the heating stands on its own already.
+    const values = [...(this._gateway.heating?.[id] ? [] : ["temperature"]), "humidity", "illuminance"].map((name) => own.find(([entity, { state, attributes }]) =>
+      entity.entity_id.startsWith("sensor.") && attributes.device_class === name && Number.isFinite(Number(state)))?.[1])
+      .filter(Boolean).map(({ state, attributes }) => `${format.format(Number(state))} ${attributes.unit_of_measurement || ""}`.trim());
+    const contact = flag("opening");
+    const text = [contact && (contact === "on" ? texts.open : texts.closed), ...values].filter(Boolean).join(" · ");
+    if (!text) return null;
+    return contact === "on" ? { tone: "ajar", level: 1, text, icon: null, on: true, wing: true } : { tone: "", level: 1, text, icon: null };
+  }
   _showLive(fresh = false) {
     if (!this._frame || !this._gateways || !this._hass?.states) return;
     for (const mark of this._frame.querySelectorAll(".mark")) {
@@ -4277,7 +4310,9 @@ class OpusFloorPlanPanel extends HTMLElement {
       mark._tone = now?.tone || "";
       mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "upward", "downward", "draws", "busy", ...Object.keys(GATEWAY_ICONS));
       mark.querySelectorAll(".wave, .fumes, .drawn").forEach((node) => node.remove());
-      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing() : null;
+      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing()
+        // Water is not told by a temperature.
+        : now?.alarm && mark.querySelector(".degrees") ? el("span", { className: "drawn warns" }, icon("mdi:water-alert")) : null;
       if (drawn) mark.querySelector(".dot").append(drawn);
       if (now?.alarm || now?.waves) mark.prepend(...this._alarm(id));
       if (now?.tone) mark.classList.add(...now.tone.split(" "));
@@ -4302,6 +4337,12 @@ class OpusFloorPlanPanel extends HTMLElement {
         crowd.classList.toggle("alarm", Boolean(alarm));
         crowd.querySelectorAll(".wave, .fumes").forEach((node) => node.remove());
         if (alarm) crowd.prepend(...this._alarm(alarm));
+      }
+      const senses = !alarm && (crowd._ids || []).some((id) => this._liveOf(id)?.waves);
+      if (senses !== crowd.classList.contains("senses")) {
+        crowd.classList.toggle("senses", senses);
+        if (!alarm) crowd.querySelectorAll(".wave").forEach((node) => node.remove());
+        if (senses) crowd.prepend(...this._alarm(null));
       }
       const label = alarm ? `${this._liveOf(alarm).text} ${crowd._label}` : lamps ? `${this._fill(this._texts.live.lamps, { number: lamps })}, ${crowd._label}` : crowd._label;
       crowd.title = label;
