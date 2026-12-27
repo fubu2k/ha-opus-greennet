@@ -770,6 +770,8 @@ const OPENING_SURE = 0.35;
 /** From how likely on, on average, clearly drawn openings make a plan a clean one, and how much a clear window or door counts there. */
 const CLEAN_PLAN = 0.4;
 const CLEAR_COUNTS = [1.5, 1];
+/** Openings in one line of a wall: how far their lines are apart at most, how sure the one window is, how likely the other at least, and how sure that makes it: enough to ask, on foreign plans it was right once in six. */
+const TWIN = [0.015, 0.7, 0.12, 0.4];
 /** A likelihood after one more sign for it. */
 const surer = (sure, sign) => 1 / (1 + (1 - sure) / sure * Math.exp(-sign));
 
@@ -993,10 +995,22 @@ function findOpenings(pixels, rooms, eager = false) {
       one.kind = door > window ? "door" : "window";
       one.sure = Math.max(window, door);
     }
+    // In one wall the windows are drawn alike: in a room without a window, what looks like a sure one, as wide and in the same line, is asked about.
+    const behind = ({ gap: [axis, begin, end, first, last] }) => rooms.filter((room) => [first - reach, last + reach]
+      .some((across) => inside(room, axis ? [across / width, (begin + end) / 2 / height] : [(begin + end) / 2 / width, across / height])));
+    const lit = new Set(found.filter((one) => one.kind === "window" && one.sure >= SURE).flatMap(behind));
+    const inLine = (one, other) => one.gap[0] === other.gap[0] && Math.abs(one.gap[3] + one.gap[4] - other.gap[3] - other.gap[4]) < 2 * TWIN[0] * side;
+    const twins = found.filter((one) => one.kind === "window" && one.sure < SURE && one.signs[0] > TWIN[2] && behind(one).length === 1 && !lit.has(behind(one)[0]) && found.some((other) => other.kind === "window" && other.sure >= TWIN[1] && inLine(one, other)
+      && Math.abs(one.gap[2] - one.gap[1] - other.gap[2] + other.gap[1]) < 0.2 * (other.gap[2] - other.gap[1])));
+    for (const one of twins) one.sure = Math.max(one.sure, TWIN[3]);
   }
   // Both rooms beside a wall tell of the same door.
   const same = (one, other) => { const [p, q] = [one, other].map(({ from, to }) => [(from[0] + to[0]) / 2 * width, (from[1] + to[1]) / 2 * height]); return Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.03 * side; };
-  return found.filter(({ sure }) => !rooms.length || sure > OPENING_SURE).sort((one, other) => other.sure - one.sure).filter((one, at, all) => !all.slice(0, at).some((other) => same(one, other)));
+  // Two doors in one wall have a piece of wall between them; without one the second is the arc of the first.
+  const touching = (one, other) => one.kind === "door" && other.kind === "door" && one.gap && other.gap && one.gap[0] === other.gap[0]
+    && Math.abs(one.gap[3] + one.gap[4] - other.gap[3] - other.gap[4]) < 2 * TWIN[0] * side && Math.max(one.gap[1], other.gap[1]) - Math.min(one.gap[2], other.gap[2]) < TWIN[0] * side;
+  return found.filter(({ sure }) => !rooms.length || sure > OPENING_SURE).sort((one, other) => other.sure - one.sure)
+    .filter((one, at, all) => !all.slice(0, at).some((other) => same(one, other) || (rooms.length && touching(one, other))));
 }
 
 /** How much of the picture these rooms take, a place in two of them counted once. */
@@ -1099,7 +1113,7 @@ function roomsIn({ pixels, closer, part, drawn, names = [] }) {
   const written = names.map(([x, y]) => [Math.floor((x - left) / size[0] * closer.width), Math.floor((y - top) / size[1] * closer.height)])
     .filter(([x, y]) => x >= 0 && y >= 0 && x < closer.width && y < closer.height);
   const grown = grownRooms(closer, openings, rooms, written);
-  const lined = withoutHoles(joined(joined(grown.map(({ boxes }) => boxes))));
+  const lined = withoutHoles(joined(joined(grown.map(({ boxes }) => boxes))), rooms);
   const seen = onSheet(lined);
   if (coveredBy(drawn) > coveredBy(seen) * 1.3) return drawn.map((boxes) => ({ boxes, sure: 1, options: [] }));
   // The walls of what is only offered keep to those of the rooms.
@@ -1229,12 +1243,14 @@ function joined(rooms) {
 
 /** How wide, as a part of the plan, a place between rooms is that goes to one of them: more than a wall, less than a room. */
 const HOLE = [0.03, 0.065];
+/** How much of a room that closed walls show one room has at least, and how much of it is empty at most, for the rest to go to it. */
+const CUT_OFF = [0.6, 0.35];
 
 /**
  * Rooms without the holes between them. A kitchen unit or a cupboard that is drawn densely is left out of its room;
  * what the rooms enclose and is too narrow for a room of its own goes to the room it lies along most.
  */
-function withoutHoles(rooms) {
+function withoutHoles(rooms, known = []) {
   const side = 240;
   const cells = new Int16Array(side * side);
   rooms.forEach((boxes, room) => {
@@ -1245,19 +1261,28 @@ function withoutHoles(rooms) {
   const seen = new Uint8Array(side * side);
   const result = rooms.map((boxes) => [...boxes]);
   const lines = [0, 1].map((axis) => rooms.flat().flatMap((box) => [box[axis], box[axis + 2]]));
+  // Outside is what is reached from the edge without squeezing through: a strip between two rooms that ends at the
+  // outer wall is a hole as well.
+  const reach = Math.ceil(HOLE[1] * side / 2);
+  const empty = squares(cells.map((room) => (room ? 0 : 1)), side, side);
+  const roomy = mask(side, side, (x, y) => { const [sum, count] = empty(x, y, reach); return sum === count; });
+  const far = new Uint8Array(side * side);
+  const next = (at) => { const x = at % side; return [x > 0 ? at - 1 : -1, x < side - 1 ? at + 1 : -1, at - side, at + side].filter((to) => to >= 0 && to < side * side); };
+  const way = [];
+  for (let at = 0; at < roomy.length; at += 1) {
+    const x = at % side;
+    if (roomy[at] && (x === 0 || x === side - 1 || at < side || at >= side * (side - 1))) { far[at] = 1; way.push(at); }
+  }
+  for (let step = 0; step < way.length; step += 1) for (const to of next(way[step])) if (roomy[to] && !far[to]) { far[to] = 1; way.push(to); }
+  const reached = squares(far, side, side);
+  const outside = mask(side, side, (x, y) => reached(x, y, reach)[0] > 0);
   for (let start = 0; start < cells.length; start += 1) {
-    if (cells[start] || seen[start]) continue;
+    if (cells[start] || seen[start] || outside[start]) continue;
     const hole = [start];
-    let open = false;
     seen[start] = 1;
-    for (let next = 0; next < hole.length; next += 1) {
-      const at = hole[next];
-      const x = at % side;
-      const y = (at - x) / side;
-      if (x === 0 || y === 0 || x === side - 1 || y === side - 1) { open = true; continue; }
-      for (const to of [at - 1, at + 1, at - side, at + side]) if (!cells[to] && !seen[to]) { seen[to] = 1; hole.push(to); }
+    for (let step = 0; step < hole.length; step += 1) {
+      for (const to of next(hole[step])) if (!cells[to] && !seen[to] && !outside[to]) { seen[to] = 1; hole.push(to); }
     }
-    if (open) continue;
     // A hole around a corner is two strips. Anything wider than a strip is a room that was not found.
     const left = new Uint8Array(side * side);
     for (const at of hole) left[at] = 1;
@@ -1298,6 +1323,43 @@ function withoutHoles(rooms) {
       const meets = rooms[most].some((one) => [0, 1].some((axis) => along(one, axis) > 0.01 && Math.abs(along(one, 1 - axis)) < 0.006));
       const covers = rooms.flat().some((one) => along(one, 0) > 0.012 && along(one, 1) > 0.012);
       if (meets && !covers && box[2] - box[0] > 0.01 && box[3] - box[1] > 0.01) result[most].push(box);
+    }
+  }
+  // Closed walls show a room whole where furniture at its wall has cut a corner off: the rest of such a room goes to
+  // the one that has most of it.
+  const paint = (boxes, value, into) => {
+    for (const [left, top, right, bottom] of boxes) {
+      for (let y = Math.max(0, Math.round(top * side)); y < Math.min(side, Math.round(bottom * side)); y += 1) into.fill(value, y * side + Math.max(0, Math.round(left * side)), y * side + Math.min(side, Math.round(right * side)));
+    }
+  };
+  const taken = new Int16Array(side * side);
+  result.forEach((boxes, room) => paint(boxes, room + 1, taken));
+  for (const whole of known) {
+    const shown = new Uint8Array(side * side);
+    paint(whole, 1, shown);
+    const shares = new Map();
+    let [all, free] = [0, 0];
+    for (let at = 0; at < shown.length; at += 1) {
+      if (!shown[at]) continue;
+      all += 1;
+      if (taken[at]) shares.set(taken[at] - 1, (shares.get(taken[at] - 1) || 0) + 1);
+      else free += 1;
+    }
+    const [most, sum] = [...shares].sort((one, other) => other[1] - one[1])[0] ?? [0, 0];
+    if (!all || sum < CUT_OFF[0] * all || free > CUT_OFF[1] * all) continue;
+    const left = shown.map((value, at) => (value && !taken[at] ? 1 : 0));
+    for (let turn = 0; turn < 3; turn += 1) {
+      const [, corner] = largestBox(left, side, side);
+      // Less is the wall between the two.
+      if (!corner || Math.min(corner[2] - corner[0], corner[3] - corner[1]) <= HOLE[0] * side) break;
+      for (let y = corner[1]; y < corner[3]; y += 1) left.fill(0, y * side + corner[0], y * side + corner[2]);
+      const nearest = (lines, line) => lines.reduce((best, one) => (Math.abs(one - line) < Math.abs(best - line) ? one : best), Infinity);
+      const box = corner.map((line, wall) => {
+        const own = nearest(result[most].flatMap((one) => [one[wall % 2], one[wall % 2 + 2]]), line / side);
+        return Math.abs(own - line / side) <= 4 / side ? own : line / side;
+      });
+      result[most].push(box);
+      paint([box], most + 1, taken);
     }
   }
   return result;

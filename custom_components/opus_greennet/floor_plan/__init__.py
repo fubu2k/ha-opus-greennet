@@ -124,7 +124,16 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
     )
     _register(hass, "move_floor", {**_FLOOR, vol.Required("to"): int}, _move_floor)
     _register(hass, "remove_floor", _FLOOR, _remove_floor)
-    _register(hass, "set_image", {**_FLOOR, vol.Required("image"): object}, _set_image)
+    _register(
+        hass,
+        "set_image",
+        {
+            **_FLOOR,
+            vol.Required("image"): object,
+            vol.Optional("turned"): vol.All(int, vol.Range(0, 3)),
+        },
+        _set_image,
+    )
     _register(
         hass,
         "set_rooms",
@@ -542,7 +551,13 @@ async def _set_image(
             raise FloorPlanError("no_image")
         picture = (picture["data"], picture.get("width"), picture.get("height"))
     return {
-        "image": await async_set_image(hass, entry.entry_id, msg["floor_id"], picture)
+        "image": await async_set_image(
+            hass,
+            entry.entry_id,
+            msg["floor_id"],
+            picture,
+            turned=int(msg.get("turned", 0)),
+        )
     }
 
 

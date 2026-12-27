@@ -252,6 +252,68 @@ async def test_the_signs_of_an_electrical_plan_wait_for_their_devices(
     assert "signs" not in (await _floors(ask))[0]
 
 
+async def test_a_picture_that_lies_on_its_side_is_turned_with_all_on_it(
+    ask: Any,
+) -> None:
+    """A plan that was scanned sideways: one tap, and nothing has to be redone."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    await ask("set_image", floor_id=floor, image=PICTURE)
+    rooms = [
+        {"name": "Bath", "box": [0.1, 0.2, 0.4, 0.5]},
+        {
+            "name": "Hall",
+            "box": [0.4, 0.2, 0.9, 0.8],
+            "corners": [[0.4, 0.2, 0.06], [0.9, 0.2], [0.9, 0.8], [0.4, 0.8]],
+        },
+    ]
+    await ask("set_rooms", floor_id=floor, rooms=rooms, image_hidden=True)
+    await ask("place", floor_id=floor, device_id=DEVICE, at=[0.2, 0.3])
+    await ask("set_signs", floor_id=floor, signs=[{"kind": "light", "at": [0.5, 0.25]}])
+    window = {"kind": "window", "at": [0.5, 0.2], "wide": 0.12}
+    await ask("set_openings", floor_id=floor, openings=[window])
+
+    upright = {**PICTURE, "width": 600, "height": 800}
+    answer = await ask("set_image", floor_id=floor, image=upright, turned=True)
+    assert (answer["image"]["width"], answer["image"]["height"]) == (600, 800)
+    [turned] = await _floors(ask)
+    assert turned["ratio"] == 0.75
+    # Who looked at the rooms alone still does.
+    assert turned["image_hidden"] is True
+    assert turned["rooms"][0] == {"name": "Bath", "box": [0.5, 0.1, 0.8, 0.4]}
+    assert turned["rooms"][1]["box"] == [0.2, 0.4, 0.8, 0.9]
+    # The curve is a share of the height, which was the width before.
+    assert turned["rooms"][1]["corners"] == [
+        [0.8, 0.4, 0.045],
+        [0.8, 0.9],
+        [0.2, 0.9],
+        [0.2, 0.4],
+    ]
+    assert turned["places"] == {DEVICE: [0.7, 0.2]}
+    assert turned["signs"] == [{"kind": "light", "at": [0.75, 0.5]}]
+    assert turned["openings"] == [{"kind": "window", "at": [0.8, 0.5], "wide": 0.09}]
+
+    # To the left it is three quarters, and then it is as it was.
+    await ask("set_image", floor_id=floor, image=PICTURE, turned=3)
+    assert await ask("set_image", floor_id=floor, image=PICTURE, turned=4) == (
+        "invalid_format"
+    )
+    [back] = await _floors(ask)
+    assert back["rooms"] == rooms
+    assert back["places"] == {DEVICE: [0.2, 0.3]}
+    assert back["openings"] == [window]
+
+    # A floor without a picture turns as well, but a picture does not come or go.
+    assert await ask("set_image", floor_id=floor, image=None, turned=True) == "no_image"
+    await ask("set_image", floor_id=floor, image=None)
+    assert await ask("set_image", floor_id=floor, image=PICTURE, turned=True) == (
+        "no_image"
+    )
+    await ask("set_image", floor_id=floor, image=None, turned=True)
+    [bare] = await _floors(ask)
+    assert bare["ratio"] == 0.75
+    assert bare["rooms"][0]["box"] == [0.5, 0.1, 0.8, 0.4]
+
+
 async def test_windows_and_doors_are_kept(ask: Any) -> None:
     floor = (await ask("save_floor", name="A"))["floor_id"]
     openings = [
@@ -1255,8 +1317,14 @@ def test_a_strip_between_rooms_goes_to_the_room_beside_it() -> None:
         // A place as wide as a room stays empty: there a room was not found.
         const wide = [[[0.1, 0.1, 0.3, 0.9]], [[0.5, 0.1, 0.9, 0.9]],
           [[0.3, 0.1, 0.5, 0.2]], [[0.3, 0.8, 0.5, 0.9]]];
+        // The strip may end at the outer wall.
+        // A corner that closed walls show belongs to its room.
+        const open = [[[0.1, 0.1, 0.3, 0.6]], living, below];
+        const cut = [[[0.3, 0.1, 0.9, 0.5], [0.1, 0.3, 0.3, 0.5]],
+          [[0.1, 0.5, 0.9, 0.9]]];
         console.log(JSON.stringify([withoutHoles([kitchen, living, below]),
-          withoutHoles(wide)]));
+          withoutHoles(wide), withoutHoles(open), withoutHoles(cut),
+          withoutHoles(cut, [[[0.1, 0.1, 0.9, 0.5]]])]));
     """
     done = subprocess.run(  # noqa: S603
         [node, "--input-type=module", "-e", script],
@@ -1265,11 +1333,38 @@ def test_a_strip_between_rooms_goes_to_the_room_beside_it() -> None:
         check=True,
         timeout=60,
     )
-    (kitchen, living, below), wide = json.loads(done.stdout)
+    (kitchen, living, below), wide, at_wall, cut, whole = json.loads(done.stdout)
+    assert [0.3, 0.1, 0.35, 0.6] in at_wall[0]
+    assert len(cut[0]) == 2
+    assert [0.1, 0.1, 0.3, 0.3] in whole[0]
+    assert len(whole[1]) == 1
     assert [0.3, 0.2, 0.35, 0.6] in kitchen
     assert len(living) == 1
     assert len(below) == 1
     assert [len(room) for room in wide] == [1, 1, 1, 1]
+
+
+def test_a_door_is_drawn_once_and_a_room_gets_its_window() -> None:
+    """The arc of a door was a second door, and a small room had no window."""
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
+    # The second of two doors without wall between them is left out.
+    assert "(rooms.length && touching(one, other))" in reader
+    # Only a room that has no window yet gets the one that looks like its neighbour.
+    assert "behind(one).length === 1 && !lit.has(behind(one)[0])" in reader
+    assert "other.sure >= TWIN[1] && inLine(one, other)" in reader
+
+
+def test_the_page_turns_a_plan_to_both_sides() -> None:
+    script = PANEL_FILE.read_text("utf-8")
+    # Left is three quarters clockwise for the server.
+    assert '[["left", 3], ["right", 1]]' in script
+    assert "floor_id: floor.id, image, turned: quarters }" in script
+    for text in ('turn_left: "Turn left"', 'turn_left: "Nach links drehen"'):
+        assert text in script
+    # In the card of the floor and where the rooms were just read.
+    assert script.count("...this._turnButtons(floor)") == 3
+    # While a question about a room is open its place must not move away.
+    assert "this._busy || waits || this._asked(floor)" in script
 
 
 def test_no_method_of_the_page_is_written_twice() -> None:

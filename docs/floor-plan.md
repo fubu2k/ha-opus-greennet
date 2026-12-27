@@ -13,6 +13,8 @@ shows the room large. Links and device settings can be opened there as everywher
 1. **Choose a picture:** a scan, a screenshot or a photo of your floor plan. You can choose
    several at once; each becomes a floor. A PDF works too: with several pages you choose the ones
    that show a plan. It is read in the browser, and only the picture of the page is kept.
+   A plan that was scanned on its side is set upright with **Turn left** or **Turn right**: rooms,
+   windows, doors and devices turn along, nothing has to be read again.
 2. **Check the rooms:** the page looks for the walls and suggests all rooms. Tap a
    room to choose its name from your areas and the rooms of the gateway. Drag a wall that is in the
    wrong place by its round handle; the room on its other side goes along.

@@ -201,7 +201,7 @@ const TEXTS = {
     list: "Not on a plan yet", search: "Search for a device or room", no_match: "No device matches.",
     no_room: "No room yet",
     floor: { title: "This floor", name: "Name", save: "Save name", suggest: "Suggestions", earlier: "Move forward", later: "Move back",
-      unit: "Name of the apartment", save_unit: "Save", picture: "Choose a picture", other_picture: "Choose another picture",
+      unit: "Name of the apartment", save_unit: "Save", picture: "Choose a picture", other_picture: "Choose another picture", turn_left: "Turn left", turn_right: "Turn right",
       no_picture: "Remove the picture", remove: "Delete this floor",
       sure: "Delete “{name}” with its picture and all places?", sure_picture: "Remove the picture? The devices keep their places.", yes: "Yes, delete", yes_picture: "Yes, remove" },
     plan_label: "Plan of {name}",
@@ -365,7 +365,7 @@ const TEXTS = {
     list: "Noch auf keinem Plan", search: "Gerät oder Raum suchen", no_match: "Kein Gerät passt dazu.",
     no_room: "Noch ohne Raum",
     floor: { title: "Dieses Stockwerk", name: "Name", save: "Name speichern", suggest: "Vorschläge", earlier: "Nach vorn", later: "Nach hinten",
-      unit: "Name der Wohnung", save_unit: "Speichern", picture: "Bild wählen", other_picture: "Anderes Bild wählen",
+      unit: "Name der Wohnung", save_unit: "Speichern", picture: "Bild wählen", other_picture: "Anderes Bild wählen", turn_left: "Nach links drehen", turn_right: "Nach rechts drehen",
       no_picture: "Bild entfernen", remove: "Stockwerk löschen",
       sure: "„{name}“ mit Bild und allen Plätzen löschen?", sure_picture: "Bild entfernen? Die Geräte behalten ihre Plätze.", yes: "Ja, löschen", yes_picture: "Ja, entfernen" },
     plan_label: "Plan von {name}",
@@ -574,7 +574,7 @@ const STYLE = `
   .chip { min-height: 40px; padding: 0 16px; font-weight: 400; }
   .chip[aria-pressed=true] { border-color: var(--primary-color); background: var(--soft); font-weight: 500;
     box-shadow: inset 0 0 0 1px var(--primary-color); }
-  .danger { color: var(--bad); }
+  .danger { color: var(--bad); } .danger.full { border-color: var(--bad); background: var(--bad); color: #fff; }
   .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; font-weight: 500; } .side .switch input { flex: none; width: 22px; min-width: 0; height: 22px; padding: 0; min-height: 0; margin: 0; accent-color: var(--primary-color); }
   .round { width: 44px; padding: 0; }
   input, select { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--divider-color);
@@ -2017,7 +2017,20 @@ class OpusFloorPlanPanel extends HTMLElement {
     };
     return el("div", { className: "row spread tools" }, this._editing
       ? el("div", { className: "views", role: "group", "aria-label": texts.modes.label }, mode("rooms"), mode("devices"), mode("plan"))
-      : el("div", { className: "views", role: "group", "aria-label": texts.basis.label }, choose("last"), choose("days")), !this._small && edit);
+      : el("div", { className: "views", role: "group", "aria-label": texts.basis.label }, choose("last"), choose("days")),
+    !this._small && el("div", { className: "row" }, this._editing && this._deleteButton(), edit));
+  }
+
+  /** Always in sight while editing: it opens the card of the floor, which asks once more. */
+  _deleteButton() {
+    const node = this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : this._texts.floor.remove, () => {
+      this._setMode("plan");
+      this._asking = "floor";
+      this._render();
+      this.shadowRoot.querySelector(".side [role=alert]")?.scrollIntoView({ block: "nearest" });
+    }, { disabled: Boolean(this._busy) });
+    node.dataset.focus = "delete floor";
+    return node;
   }
 
   /** How the plan is shown, right under it. */
@@ -3967,7 +3980,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         loaded && (this._asking === "rooms"
           ? el("div", { className: "row" }, el("p", { role: "alert" }, texts.sure), this._button("btn danger", null, texts.yes, look(false), { disabled: Boolean(this._busy) }),
             this._button("btn", null, this._texts.cancel, () => { this._asking = null; this._render(); }))
-          : el("div", {}, this._button("btn", "mdi:auto-fix", texts.again, look(size > 0), { disabled: Boolean(this._busy) }))));
+          : el("div", { className: "row" }, this._button("btn", "mdi:auto-fix", texts.again, look(size > 0), { disabled: Boolean(this._busy) }), ...this._turnButtons(floor))),
+        !loaded && size > 0 && el("div", { className: "row" }, ...this._turnButtons(floor)));
     }
     // All parts of an L get the name.
     const setName = (name) => {
@@ -6103,19 +6117,20 @@ class OpusFloorPlanPanel extends HTMLElement {
     unit.dataset.focus = "unit";
     const ask = (what) => () => { this._asking = what; this._render(); };
     const picture = this._asking === "picture";
-    return el("div", { className: "card" }, el("h2", {}, this._outside ? this._texts.areas.card : texts.title), name,
+    const sure = (picture || this._asking === "floor") && el("div", { className: "row" }, el("p", { role: "alert" }, picture ? texts.sure_picture : this._fill(texts.sure, { name: floor.name })),
+      this._button("btn danger full", "mdi:delete-outline", picture ? texts.yes_picture : texts.yes, () => (picture ? this._setImage(floor.id, null) : this._removeFloor(floor)), { disabled }),
+      this._button("btn", null, this._texts.cancel, ask(null)));
+    return el("div", { className: "card" }, el("h2", {}, this._outside ? this._texts.areas.card : texts.title), sure, name,
       usual.length > 0 && el("div", { className: "choices", role: "group", "aria-label": texts.suggest }, ...usual),
       el("div", {}, save),
       beside.length > 1 && el("div", { className: "row" }, move(-1, "mdi:arrow-left", texts.earlier), move(1, "mdi:arrow-right", texts.later)),
       this._units.length > 1 && el("h3", {}, texts.unit), this._units.length > 1 && unit,
       this._units.length > 1 && el("div", {}, this._button("btn", null, texts.save_unit, () => this._renameUnit(floor.unit, unit.value), { disabled })),
-      picture || this._asking === "floor" ? el("div", { className: "row" }, el("p", { role: "alert" }, picture ? texts.sure_picture : this._fill(texts.sure, { name: floor.name })),
-        this._button("btn danger", null, picture ? texts.yes_picture : texts.yes, () => (picture ? this._setImage(floor.id, null) : this._removeFloor(floor)), { disabled }),
-        this._button("btn", null, this._texts.cancel, ask(null)))
-        : el("div", { className: "row" },
-          this._button("btn", "mdi:image-plus", floor.image ? texts.other_picture : texts.picture, () => this._choose(false), { disabled }),
-          floor.image && this._button("btn", null, texts.no_picture, ask("picture"), { disabled }),
-          this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : texts.remove, ask("floor"), { disabled })));
+      !sure && el("div", { className: "row" },
+        this._button("btn", "mdi:image-plus", floor.image ? texts.other_picture : texts.picture, () => this._choose(false), { disabled }),
+        ...this._turnButtons(floor),
+        floor.image && this._button("btn", null, texts.no_picture, ask("picture"), { disabled }),
+        this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : texts.remove, ask("floor"), { disabled })));
   }
 
   /** The same plan as a page of its own to switch from, for everybody at home. */
@@ -6423,6 +6438,46 @@ class OpusFloorPlanPanel extends HTMLElement {
   async _removeFloor(floor) {
     this._asking = this._selected = this._room = null;
     await this._change({ type: `${COMMAND}/remove_floor`, entry_id: this._gateway.entry_id, floor_id: floor.id });
+  }
+
+  /** For a plan that was scanned on its side; missing while there is nothing to turn, off while a question is open. */
+  _turnButtons(floor) {
+    if (!floor.image && !floor.rooms.length) return [];
+    const waits = floor.image && !this._picture(floor.image).node;
+    return [["left", 3], ["right", 1]].map(([way, quarters]) => {
+      const node = this._button("btn", `mdi:rotate-${way}`, this._texts.floor[`turn_${way}`], () => this._turn(floor, quarters), { disabled: Boolean(this._busy || waits || this._asked(floor)) });
+      node.dataset.focus = `turn ${way}`;
+      return node;
+    });
+  }
+
+  /** Turn the plan by quarters clockwise; rooms, devices, signs, windows and doors turn along with the picture. */
+  async _turn(floor, quarters) {
+    let image = null;
+    if (floor.image) {
+      const { node } = this._picture(floor.image);
+      if (!node) return;
+      this._busy = "picture";
+      this._render();
+      try {
+        await node.decode();
+        const lying = el("canvas", { width: node.naturalHeight, height: node.naturalWidth });
+        const context = lying.getContext("2d");
+        context.translate(quarters === 1 ? lying.width : 0, quarters === 1 ? 0 : lying.height);
+        context.rotate(quarters === 1 ? Math.PI / 2 : -Math.PI / 2);
+        context.drawImage(node, 0, 0);
+        const { data, canvas } = await shrink(lying);
+        image = { data, width: canvas.width, height: canvas.height };
+      } catch (err) {
+        tell(err);
+        this._busy = false;
+        this._error = err?.code in this._texts.errors ? err.code : "no_image";
+        this._render();
+        return;
+      }
+    }
+    this._room = this._piece = this._marking = this._pane = null;
+    await this._change({ type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floor.id, image, turned: quarters }, "picture");
   }
 
   async _setImage(floorId, image) {

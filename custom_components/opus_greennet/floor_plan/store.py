@@ -558,13 +558,50 @@ def _decoded(data: str) -> bytes:
     return content
 
 
+def _turned(floor: Floor) -> None:
+    """Turn all that is on a floor a quarter clockwise, as its picture is turned.
+
+    Widths and curves are shares of the height, which is the old width now.
+    """
+    ratio = floor["ratio"]
+
+    def place(at: Place) -> Place:
+        return [round(1 - at[1], 4), at[0]]
+
+    def length(value: float) -> float:
+        return round(min(1.0, value / ratio), 4)
+
+    for room in floor["rooms"]:
+        left, top, right, bottom = room["box"]
+        room["box"] = [round(1 - bottom, 4), left, round(1 - top, 4), right]
+        if "corners" in room:
+            room["corners"] = [
+                [*place(corner[:2]), *(length(curve) for curve in corner[2:])]
+                for corner in room["corners"]
+            ]
+    floor["places"] = {device: place(at) for device, at in floor["places"].items()}
+    for sign in floor.get("signs", []):
+        sign["at"] = place(sign["at"])
+    for opening in floor.get("openings", []):
+        opening["at"] = place(opening["at"])
+        opening["wide"] = length(opening["wide"])
+    floor["ratio"] = _valid_ratio(1 / ratio)
+
+
 async def async_set_image(
     hass: HomeAssistant,
     entry_id: str,
     floor_id: str,
     picture: tuple[str, int, int] | None,
+    *,
+    turned: int = 0,
 ) -> Image | None:
-    """Give a floor a picture (data, width, height) or none; the places stay."""
+    """Give a floor a picture (data, width, height) or none; the places stay.
+
+    ``turned`` says that it is the old picture turned by so many quarters
+    clockwise: then rooms, places, signs, windows and doors turn with it in the
+    same step.
+    """
     image: Image | None = None
     data = ""
     if picture is not None:
@@ -588,11 +625,17 @@ async def async_set_image(
                     raise FloorPlanError("save_failed") from err
                 if await async_image(hass, entry_id, image["id"]) != data:
                     raise FloorPlanError("save_failed")
+            if turned:
+                if (floor["image"] is None) != (image is None):
+                    raise FloorPlanError("no_image")
+                for _ in range(turned % 4):
+                    _turned(floor)
             old, floor["image"] = floor["image"], image
             if image is not None:
                 floor["ratio"] = _valid_ratio(image["width"] / image["height"])
             # A new picture is shown, or nobody could see whether the rooms fit.
-            floor["image_hidden"] = False
+            if not turned:
+                floor["image_hidden"] = False
     except FloorPlanError:
         await _async_drop_image(hass, entry_id, image)
         raise
