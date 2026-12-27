@@ -21,6 +21,8 @@ const NAME_LENGTH = 60;
 const IMAGE_BYTES = 1500000;
 const IMAGE_SIDES = [2400, 1800, 1300, 900];
 const ZOOMS = [1, 1.5, 2, 3, 4];
+// Width and height in pixels that a device with its name in two lines takes on a phone.
+const NAME_SPACE = [82, 72];
 const STEP = 0.01;
 // Rooms: the smallest side, and how near walls stick to each other.
 const ROOM_SIDE = 0.03;
@@ -702,9 +704,11 @@ const STYLE = `
   .crumb { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .crumb h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .crumb .muted { flex: none; }
+  .crumb .btn { flex: none; white-space: nowrap; }
   .open .mark { --size: clamp(34px, 7cqw, 58px); }
-  .open .mark .tag .name { max-width: clamp(76px, 20cqw, 170px); white-space: normal; text-align: center; display: -webkit-box;
+  .open .mark .tag .name { max-width: min(var(--space, 170px), clamp(76px, 20cqw, 170px)); white-space: normal; text-align: center; display: -webkit-box;
     -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+  .open.tight .mark .tag { padding: 1px 4px; font-size: 11px; } .open.tight .mark .tag .name { max-width: var(--space, 120px); -webkit-line-clamp: 3; }
 
   /* Direct links: solid and running where there is one, dashed where one is only planned. */
   .links { --link: #0b9bd6; --plan: #ef8300; z-index: 1; }
@@ -796,6 +800,7 @@ const STYLE = `
     .intro { display: none; }
     .tools { flex-wrap: nowrap; } .tools .views button { padding: 0 11px; } .tools > button { padding: 0 14px; }
     /* One line however many floors there are. */
+    .crumb { gap: 8px; } .crumb .btn { padding: 0 12px; } .crumb h2 { font-size: 18px; }
     .floors-row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 3px 16px; } .floors-row .chip { flex: none; }
   }
 `;
@@ -2660,11 +2665,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!opened.length) this._open = null;
     const [left, top, right, bottom] = opened.length ? this._around(opened, whole) : plain ? this._extent(floor) : [0, 0, 1, 1];
     const ratio = whole * (right - left) / (bottom - top);
+    // On a phone an open room is as large as the names of its devices need; what does not fit is a swipe away.
+    const fitting = Math.min((this._content.clientWidth || 800) - 2, this._tall * ratio);
+    const spread = this._small && opened.length ? this._spread(floor, [left, top, right, bottom], fitting, fitting / ratio) : 1;
     const paper = el("div", { className: "paper" });
     this._setBox(paper, [-left, -top, 1 - left, 1 - top].map((line, wall) => line / (wall % 2 ? bottom - top : right - left)));
     const sheet = el("div", { className: "sheet", role: "group", "aria-label": this._fill(texts.plan_label, { name: floor.name }) }, paper);
     // A tall picture is not wider than what fits on the screen.
-    sheet.style.width = `calc(min(100%, max(var(--least, 380px), 100vh - var(--away, 350px)) * ${ratio}) * ${ZOOMS[this._zoom]})`;
+    sheet.style.width = `calc(min(100%, max(var(--least, 380px), 100vh - var(--away, 350px)) * ${ratio}) * ${ZOOMS[this._zoom] * spread})`;
     sheet.style.aspectRatio = String(ratio);
     if (floor.image && !plain) {
       const picture = this._picture(floor.image);
@@ -2677,10 +2685,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (opened.length) places = places.filter(([, at]) => at[0] >= left && at[0] <= right && at[1] >= top && at[1] <= bottom);
     this._drawnFor = this._content.clientWidth;
     const beside = this._editing || this._selected !== null ? this._besideWidth : 0;
-    const wide = Math.min((this._drawnFor || 800) - beside, this._tall * ratio) * ZOOMS[this._zoom];
+    const wide = Math.min((this._drawnFor || 800) - beside, this._tall * ratio) * ZOOMS[this._zoom] * spread;
     const crowds = this._editing || opened.length ? new Map()
       : this._crowds(floor, places, wide / (right - left), wide / ratio / (bottom - top), Math.min(50, Math.max(26, wide * 0.06)));
     sheet.classList.toggle("open", opened.length > 0);
+    sheet.classList.toggle("tight", this._small);
     const glow = svg("g", { class: "glow" });
     paper.append(this._walls(floor, whole, over, glow, Math.max(right - left, bottom - top), isOutside(floor.name)), ...this._labels(floor, over));
     sheet.classList.toggle("aiming", rooming || (this._editing && this._selected !== null));
@@ -2722,19 +2731,29 @@ class OpusFloorPlanPanel extends HTMLElement {
     const next = ([id, at], way) => Math.min(76, ...single.filter(([other, there]) => other !== id && Math.abs(there[0] - at[0]) * across < 70
       && (there[1] - at[1]) * way > 0).map(([, there]) => (there[1] - at[1]) * way * down));
     // Not at the upper edge, where a name would be cut off.
-    this._above = new Set(single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
+    this._above = new Set(spread > 1 ? [] : single.filter((place) => (place[1][1] - top) * down > 64 && next(place, 1) < next(place, -1)).map(([id]) => id));
     paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
       ...single.map(([id, at]) => {
         const mark = this._mark(paper, id, at, glow, whole);
         // As wide as the space to the next device in the same row.
         const beside = single.filter(([other, there]) => other !== id && Math.abs(there[1] - at[1]) * down < 36).map(([, there]) => Math.abs(there[0] - at[0]) * across);
-        mark.style.setProperty("--space", `${Math.round(Math.min(120, Math.max(48, Math.min(...beside) - 16)))}px`);
+        mark.style.setProperty("--space", `${Math.round(Math.min(opened.length ? 170 : 120, Math.max(48, Math.min(...beside) - (opened.length && this._small ? 10 : 16))))}px`);
         return mark;
       }));
     if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
     this._frame = el("div", { className: "frame" }, sheet);
     return this._frame;
+  }
+
+  /** How much larger a room has to be so that no name covers the device or the name next to it. */
+  _spread(floor, [left, top, right, bottom], wide, high) {
+    const spots = Object.entries(floor.places).filter(([, [x, y]]) => x >= left && x <= right && y >= top && y <= bottom)
+      // A long name takes a third line.
+      .map(([id, [x, y]]) => [(x - left) / (right - left) * wide, (y - top) / (bottom - top) * high,
+        NAME_SPACE[1] + (id !== GATEWAY && this._shortName(this._nameOf(id), this._open).length > 20 ? 14 : 0)]).sort((a, b) => a[1] - b[1]);
+    const needs = spots.flatMap(([x, y, tall], at) => spots.slice(at + 1).map(([u, v]) => Math.min(NAME_SPACE[0] / Math.abs(x - u), tall / Math.abs(y - v))));
+    return Math.min(2, Math.max(1, ...needs));
   }
 
   /** A room with a little of what is around it. */
