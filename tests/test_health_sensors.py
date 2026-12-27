@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -265,6 +266,7 @@ async def test_the_system_state_follows_check_ticks_and_outages(
 async def test_no_answer_and_unread_ticks_change_nothing(
     hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger=health_sensors.__name__)
     gateway.devices = [_device()]
     entry = await setup_bridge(hass, gateway)
     coordinator = entry.runtime_data.coordinator
@@ -282,6 +284,11 @@ async def test_no_answer_and_unread_ticks_change_nothing(
     ):
         assert (await _look(hass)).state == "unknown"
     assert "The state of the installation is not known" in caplog.text
+    assert "system_state: waits for the end of the setup" in caplog.text
+    assert "system_state: nothing found out reason=" in caplog.text
+    gateway.devices = [_device()]
+    await _look(hass)
+    assert "system_state: looked state=ok since=None devices=1" in caplog.text
 
 
 class _Clock:

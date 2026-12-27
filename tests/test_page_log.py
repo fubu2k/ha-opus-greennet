@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -269,3 +271,19 @@ async def test_every_command_of_the_page_is_logged(
             files.add(step.__code__.co_filename)
             step = getattr(step, "__wrapped__", None)
         assert page_log.__file__ in files, name
+
+
+def test_every_caught_error_of_the_page_is_passed_on() -> None:
+    """Or the comment next to it says why it is not worth a line."""
+    silent = []
+    for file in sorted(Path(page_log.__file__).parent.rglob("frontend/opus-*.js")):
+        if file.name.startswith(("opus-pdf", "opus-floor-plan", "opus-electric")):
+            continue
+        rows = file.read_text(encoding="utf-8").splitlines()
+        for number, row in enumerate(rows):
+            if not re.search(r"\} catch( \(\w+\))? \{", row):
+                continue
+            block = "\n".join(rows[number + 1 : number + 4])
+            if not re.search(r"opus-page-error|_fail\(|_report\(|throw |//", block):
+                silent.append(f"{file.name}:{number + 1}")
+    assert silent == ["opus-start-panel.js:329"]  # A browser without a store.

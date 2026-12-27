@@ -213,6 +213,7 @@ class OpusBridgePanel extends HTMLElement {
       else if (FIRST.get(path) !== url) this._outdated = true;
     }
     if (!this._outdated) return;
+    this._report("outdated", new Error("Scripts from before an update are in use"));
     const [text, reload] = this._old.children;
     text.textContent = this._texts.old;
     reload.textContent = this._texts.reload;

@@ -843,6 +843,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND, entry_ids: starting });
         fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         // The next attempt may work.
       }
       if (check !== this._latest) return;

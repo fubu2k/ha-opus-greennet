@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -352,8 +353,13 @@ def test_the_parts_of_a_day_leave_out_the_busy_hours() -> None:
 
 
 async def test_a_trial_of_one_day(
-    gateway: FakeGateway, clock: Clock, trial: RepeaterTrial, entry: ConfigEntry
+    gateway: FakeGateway,
+    clock: Clock,
+    trial: RepeaterTrial,
+    entry: ConfigEntry,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger=trial_module.__name__)
     await _start(trial, entry, 1)
     ticks = 0
     while trial.active:
@@ -366,6 +372,11 @@ async def test_a_trial_of_one_day(
     assert (state["short"], state["outcome"]) == (True, "finished")
     assert (state["verdict"], state["restored"]) == ("helps", True)
     assert [part["asked"] for part in state["plan"]] == [11] * 10
+    # The log tells how it was planned, where it is and how it ended.
+    assert f"begins with {REPEATER}, short=True, plan=1001011010" in caplog.text
+    assert "state=running part=3 of 10, set for 3" in caplog.text
+    assert "over, restored=True verdict=helps" in caplog.text
+    assert f"{WEAK} verdict=helps with=" in caplog.text
 
 
 async def test_a_trial_saved_before_there_were_short_ones(
@@ -856,13 +867,16 @@ async def test_nothing_happens_at_a_bad_time(
     trial: RepeaterTrial,
     entry: ConfigEntry,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger=trial_module.__name__)
     await trial.async_start(entry.entry_id, REPEATER, [WEAK], 8)
     with monkeypatch.context() as patch:
         patch.setattr(trial_module, "BUSY_HOURS", tuple(range(24)))
         await trial.async_tick()
         state: Any = trial.async_state()["trial"]
         assert state["waits"] == "later"
+    assert "to use the radio: the gateway is busy at this hour" in caplog.text
     assert _modes(gateway) == []
     await hass.config_entries.async_unload(entry.entry_id)
     await trial.async_tick()

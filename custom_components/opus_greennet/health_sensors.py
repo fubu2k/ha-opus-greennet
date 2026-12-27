@@ -101,6 +101,16 @@ class _HealthSensor(SensorEntity):
             self._failing_since = now
         self._outdated = self._outdated or now - self._failing_since >= UNKNOWN_AFTER
 
+    @callback
+    def _log(self, text: str, **values: object) -> None:
+        """Write what a look has found out to the debug log."""
+        _LOGGER.debug(
+            "Health sensor %s: %s%s",
+            self.translation_key,
+            text,
+            "".join(f" {name}={value}" for name, value in values.items()),
+        )
+
     async def _async_safely(self, look: Callable[[], Awaitable[None]]) -> None:
         async with self._look_lock:
             try:
@@ -276,11 +286,17 @@ class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
         ticks_known = self._coordinator.accepted_findings is not None
         if not ticks_known and self._entry.state is not ConfigEntryState.LOADED:
             # They are read at the end of the setup.
+            self._log("waits for the end of the setup")
             return
         result = await async_check_gateway(self.hass, self._entry)
         devices = result["devices"]
         if not isinstance(devices, list):
             # Not asked or no usable answer: that says nothing about the devices.
+            self._log(
+                "nothing found out",
+                reason=result.get("reason"),
+                failing_since=self._failing_since,
+            )
             if self._coordinator.available:
                 self._failed()
             else:
@@ -294,6 +310,15 @@ class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
         )
         self._known = True
         self._worked()
+        self._log(
+            "looked",
+            state=self.native_value,
+            since=self.extra_state_attributes["since"],
+            devices=len(devices),
+            standing_out=len(self._devices.names()),
+            unexpected_changes=len(self._changes),
+            ticks_known=ticks_known,
+        )
 
 
 class _BackupSensor(_HealthSensor):
@@ -367,6 +392,12 @@ class OpusGreenNetBackupStateSensor(_BackupSensor, RestoreEntity):
         self._since = {state: self._since.get(state, now) for state in shown}
         self._known = True
         self._worked()
+        self._log(
+            "looked",
+            state=self.native_value,
+            found=[state.value for state in sorted(health.found)],
+            undecided=[state.value for state in sorted(health.undecided)],
+        )
 
 
 class OpusGreenNetLastBackupSensor(_BackupSensor):
@@ -403,3 +434,8 @@ class OpusGreenNetLastBackupSensor(_BackupSensor):
     async def _async_look(self) -> None:
         self._health = await self._async_health()
         self._worked()
+        self._log(
+            "looked",
+            gateway=self._health.gateway,
+            home_assistant=self._health.home_assistant,
+        )

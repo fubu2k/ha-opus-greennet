@@ -474,6 +474,7 @@ export class SettingsCopyView {
           page._fail(err);
           return;
         }
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }

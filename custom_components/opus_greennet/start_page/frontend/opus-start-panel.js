@@ -514,6 +514,7 @@ class OpusStartPanel extends HTMLElement {
         const { gateways } = await this._hass.connection.sendMessagePromise({ type: CHECK, entry_ids: starting });
         fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         // The next attempt may work.
       }
       if (reading !== this._latest) return;
@@ -583,6 +584,7 @@ class OpusStartPanel extends HTMLElement {
     try {
       await this._hass.connection.sendMessagePromise({ type: "frontend/set_user_data", key: STEPS_KEY, value: true });
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       // Then they are back with the next visit.
     }
   }
