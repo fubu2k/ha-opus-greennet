@@ -205,8 +205,8 @@ what the device is doing, as soon as Home Assistant knows it:
 | Smoke or heat detector | Red, with rings and smoke; the room is red too if its devices are shown as one number |
 | Water detector | Red, with rings |
 | Motion detector | Calm waves while it reports movement |
-| Window handle, contact | An open window, tilted if the handle says so |
-| Blind | Slats that travel up or down while it moves |
+| Window handle, contact | Orange with an open window; light blue and tilted if the handle says so; a green tick when closed. Without a report there is no tick |
+| Blind | How far it is open as a number, 100 % is fully open; slats that travel up or down while it moves |
 | Wall switch | One wave when it is pressed |
 | Sensor for temperature, room panel, multisensor and others that only report | A small wave when a value changes; the text tells humidity and light. A multisensor with an open contact shows an open window, a temperature sensor that detects water raises the alarm of a water detector |
 | Room shown as a circle | Shows an alarm, movement, and the waves of the devices in it |

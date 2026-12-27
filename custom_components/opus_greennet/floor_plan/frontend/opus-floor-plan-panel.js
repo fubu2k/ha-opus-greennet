@@ -654,7 +654,7 @@ const STYLE = `
   .window .glass { fill: #cfeaf8; stroke: #fff; } .window .sill { stroke: rgb(255 255 255 / 75%); fill: none; }
   .window .leaf { fill: none; stroke: #546e7a; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1), stroke .4s; } .window.sashes .leaf { stroke: #fff; }
   .window.open .leaf { stroke: #ff8f00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
-  .window.tilted .leaf { transform: rotate(12deg); } .window.tilted .leaf.right { transform: rotate(-12deg); }
+  .window.tilted .leaf { stroke: #0288d1; transform: rotate(12deg); } .window.tilted .leaf.right { transform: rotate(-12deg); }
   .window.doorway .glass { fill: #d7ccc8; } .window.doorway .leaf { stroke: #6d4c41; } .window.doorway.open .leaf { stroke: #ff8f00; transform: rotate(70deg); }
   .window .sill.unknown { stroke: #78909c; }
   .window .swing { fill: none; stroke: #ff8f00; stroke-dasharray: 8 8; opacity: 0; transition: opacity .5s; } .window.doorway.open .swing { opacity: .8; }
@@ -678,7 +678,11 @@ const STYLE = `
   .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
   .mark.moving .dot { color: var(--primary-color); box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 55%, transparent); }
   .drawn .pane { fill: none; stroke: currentColor; stroke-width: 1.6; } .drawn .travel { fill: currentColor; animation: travels .9s linear infinite; } .mark.upward .drawn .travel { animation-direction: reverse; }
-  .mark.ajar .dot { background: color-mix(in srgb, #29b6f6 30%, var(--card-background-color)); color: #01579b; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 14px rgb(41 182 246 / 65%); }
+  /* Open is orange, tilted light blue, closed keeps its look with a green tick; without a report there is no tick. */
+  .mark.ajar .dot { background: #ff9800; color: #3e2723; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 14px rgb(255 152 0 / 70%); }
+  .mark.ajar.tilted .dot { background: #81d4fa; color: #01579b; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 14px rgb(41 182 246 / 65%); }
+  .mark .drawn.tick { left: auto; top: auto; right: -14%; bottom: -14%; width: 46%; height: 46%; display: grid; place-items: center; border-radius: 50%; background: #2e7d32; color: #fff; box-shadow: 0 0 0 1.5px var(--card-background-color); }
+  .mark .drawn.tick ha-icon { --mdc-icon-size: calc(var(--size) * .3); visibility: visible; }
   .drawn.window { left: 24%; top: 20%; width: 52%; height: 60%; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
   .drawn .wing { position: absolute; inset: -2px; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%); transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
   .mark.tilted .wing { transform-origin: bottom; transform: rotateX(-28deg); animation-name: tilt; }
@@ -729,6 +733,11 @@ const STYLE = `
   .mark .degrees { font-size: calc(var(--size) * .34); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
   .mark .measured { color: var(--primary-text-color); display: grid; place-items: center; font-size: calc(var(--size) * .24); line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .mark .measured b { font-size: 1.35em; }
   .mark.measures .dot ha-icon { display: none; } .mark.measures.draws .measured { animation: draws 1.6s ease-in-out infinite; }
+  /* A blind: how far it is open as a number, and its slats as far down as they are. */
+  .mark.blind .measured { font-size: calc(var(--size) * .27); line-height: .95; } .mark.blind.inwall { --size: clamp(32px, 6cqw, 42px); }
+  /* Too small for a number in the whole house; there the slats tell it. */
+  .house .mark.blind.inwall { --size: calc(var(--dot) * .8); } .house .mark.blind .measured { display: none; } .house .mark.blind .dot ha-icon { display: flex; }
+  .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
   .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
   .mark.warm .dot { color: var(--warm); }
@@ -5035,7 +5044,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         if (!sensors.length) return null;
         // A window handle has a sensor of its own for each position.
         const tilted = alarm && sensors.every(({ state, entity_id: name }) => state !== "on" || this._hass.entities[name]?.translation_key === "handle_tilt");
-        return { tone: alarm ? `ajar${tilted ? " tilted" : ""}` : "", level: 1, text: tilted ? texts.tilted : alarm ? texts.open : texts.closed, icon: null, on: alarm, wing: alarm };
+        return { tone: alarm ? `ajar${tilted ? " tilted" : ""}` : "shutin", level: 1, text: tilted ? texts.tilted : alarm ? texts.open : texts.closed, icon: null, on: alarm, wing: alarm };
       }
       if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: alarm ? texts.motion : texts.still, icon: null, waves: alarm } : null;
       return alarm ? { tone: `alarm ${kind}`, level: 1, text: texts[kind], icon: null, alarm: true } : null;
@@ -5048,8 +5057,10 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (["opening", "closing"].includes(cover.state)) return { tone: `moving ${cover.state === "opening" ? "upward" : "downward"}`, level: 1, text: texts[cover.state], icon: null, slats: true,
         shut: Number.isFinite(cover.attributes.current_position) ? 1 - cover.attributes.current_position / 100 : 0.5 };
       const shut = covers.every(({ state, attributes }) => state === "closed" || attributes.current_position === 0);
-      const at = covers.length === 1 ? cover.attributes.current_position : undefined;
+      // Two blinds at one actuator have one number only while they are equally far open.
+      const at = covers.every(({ attributes }) => attributes.current_position === cover.attributes.current_position) ? cover.attributes.current_position : undefined;
       return { tone: "", level: 1, shut: shut ? 1 : Number.isFinite(at) ? 1 - at / 100 : 0, icon: shut ? "mdi:window-shutter" : "mdi:window-shutter-open",
+        value: Number.isFinite(at) ? [String(Math.round(at)), "%"] : null, blind: Number.isFinite(at),
         text: shut ? texts.closed : Number.isFinite(at) && at < 100 ? this._fill(texts.position, { percent: Math.round(at) }) : texts.open };
     }
     // A switch that is shown as a light counts once, as the light.
@@ -5096,9 +5107,9 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
+      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
-      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing()
+      const drawn = now?.slats ? this._slats() : now?.wing ? this._wing() : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.
         : now?.alarm && mark.querySelector(".degrees") ? el("span", { className: "drawn warns" }, icon("mdi:water-alert")) : null;
       if (drawn) mark.querySelector(".dot").append(drawn);
@@ -5109,6 +5120,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       mark._lamp?.style.setProperty("--level", String(now?.level ?? 1));
       mark.querySelector(".measured")?.remove();
       mark.classList.toggle("measures", Boolean(now?.value));
+      mark.classList.toggle("blind", Boolean(now?.blind));
+      if (now?.blind) mark.style.setProperty("--shut", `${Math.round(now.shut * 100)}%`);
       if (now?.value) mark.querySelector(".dot").append(el("span", { className: "measured" }, el("b", {}, now.value[0]), now.value[1]));
       const sign = mark.querySelector(".dot ha-icon");
       if (sign && now?.icon) sign.setAttribute("icon", now.icon);
