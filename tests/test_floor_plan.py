@@ -1178,6 +1178,47 @@ def test_a_device_takes_the_sign_that_its_name_tells() -> None:
     assert plain == [["wall", [0.5, 0.5]], ["ceiling", [0.12, 0.5]]]
 
 
+def test_the_plan_of_a_garden_planner_is_read() -> None:
+    """Flat colours: a red roof, an anthracite garage, earth, gravel and wood."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").as_uri()
+    script = f"""
+        const {{ findGarden }} = await import({json.dumps(reader)});
+        const [width, height] = [300, 200];
+        const data = new Uint8ClampedArray(width * height * 4).fill(255);
+        const fill = ([left, top, right, bottom], colour) => {{
+          for (let y = top; y < bottom; y += 1) {{
+            for (let x = left; x < right; x += 1) data.set(colour, (y * width + x) * 4);
+          }}
+        }};
+        fill([0, 0, width, height], [124, 160, 62]);
+        fill([60, 30, 160, 100], [153, 74, 53]);
+        fill([160, 40, 210, 100], [58, 63, 69]);
+        fill([170, 100, 200, 200], [150, 150, 150]);
+        fill([60, 100, 160, 140], [192, 134, 86]);
+        fill([104, 140, 116, 200], [208, 180, 149]);
+        fill([10, 20, 40, 180], [140, 100, 66]);
+        const kinds = (found) => found.map(({{ kind }}) => kind).sort();
+        const colours = kinds(findGarden({{ data, width, height }}));
+        for (let at = 0; at < data.length; at += 4) data.fill(data[at + 1], at, at + 3);
+        const grey = kinds(findGarden({{ data, width, height }}));
+        console.log(JSON.stringify([colours, grey]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    colours, grey = json.loads(done.stdout)
+    assert colours == ["bed", "drive", "garage", "house", "path", "patio"]
+    # Without colours nothing can be told apart, so nothing is guessed.
+    assert grey == []
+
+
 def test_a_drawn_pdf_names_the_rooms() -> None:
     """The words of the page are read with it and never trusted as more than a name."""
     script = PANEL_FILE.read_text("utf-8")
