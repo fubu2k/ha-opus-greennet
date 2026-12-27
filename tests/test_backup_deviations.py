@@ -33,7 +33,7 @@ from tests.test_backup_automatic import (
     FIRST,
     KEEP,
     LAST_NIGHT,
-    NIGHT,
+    NEXT_NIGHT,
     PASSWORD,
     SECOND,
     _actuator,
@@ -213,6 +213,7 @@ async def test_a_value_that_is_set_back_is_no_deviation(
     await _night(watched)
     assert _told(hass)
     gateway.devices = gone
+    gone[0]["configuration"]["lastUpdateTime"] = NEXT_NIGHT
     await _night(watched)
     assert await _found(watched) == {} and _told(hass) is None
 
@@ -231,6 +232,7 @@ async def test_a_silent_actuator_is_not_missing(
     assert await _found(watched) == {} and _told(hass) is None
     # A change that was seen before stays while it does not answer.
     _set(whole, "timer", 9)
+    whole["configuration"]["lastUpdateTime"] = NEXT_NIGHT
     gateway.devices[0] = copy.deepcopy(whole)
     await _night(watched)
     for part in ("configuration", "linkTables"):
@@ -314,6 +316,7 @@ async def test_an_added_and_a_removed_setting_are_changes(
     parameters = gateway.devices[0]["configuration"]["parameters"]
     del parameters[0]
     parameters.append({"key": "somethingNew", "value": 1})
+    gateway.devices[0]["configuration"]["lastUpdateTime"] = NEXT_NIGHT
     for _ in range(2):
         await _night(watched)
         assert await _found(watched) == {"Light 1": ["changed: somethingNew, Timer"]}
@@ -819,7 +822,7 @@ async def test_an_older_value_after_a_newer_one_is_no_change(
     gateway.devices[0]["configuration"]["lastUpdateTime"] = LAST_NIGHT
     await _night(watched)
     assert await _found(watched) == {}
-    gateway.devices[0]["configuration"]["lastUpdateTime"] = NIGHT
+    gateway.devices[0]["configuration"]["lastUpdateTime"] = NEXT_NIGHT
     await _night(watched)
     assert await _found(watched) == {"Light 1": ["changed: Timer"]}
 
@@ -1018,6 +1021,7 @@ async def test_ids_and_odd_keys_do_not_reach_the_file(
     parameters = gateway.devices[0]["configuration"]["parameters"]
     parameters.append({"key": f"x{gateway.eurid}", "value": 1})
     parameters.append({"key": "bad\ud83d", "value": 1})
+    gateway.devices[0]["configuration"]["lastUpdateTime"] = NEXT_NIGHT
     gateway.devices.append({"deviceId": "0511C0DE", "eeps": []})
     await _night(watched)
     assert await _found(watched) == {
