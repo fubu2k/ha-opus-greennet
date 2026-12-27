@@ -12,7 +12,6 @@ const COMMAND = "opus_greennet/support_package";
 const CHECK = "opus_greennet/system_check";
 // Answers without asking the gateway: the devices Home Assistant knows.
 const KNOWN = `${CHECK}/reception`;
-const TITLE = "Opus GreenNet Bridge";
 // The same as in report.py.
 const MOST_AFFECTED = 5;
 const LONGEST_PROBLEM = 2000;
@@ -105,20 +104,20 @@ const STYLE = `
     height: var(--header-height, 56px); padding: 0 12px; font-size: 20px;
     background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); }
+  .bar button.back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; box-shadow: none; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer; }
   .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; }
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
   h1, p, fieldset, legend { margin: 0; padding: 0; border: 0; min-width: 0; }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
-  .back { justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 40px;
-    margin: -8px 0 -4px -6px; padding: 0 10px 0 4px; border-radius: 20px; color: var(--primary-color); text-decoration: none; font-weight: 500; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   p { line-height: 1.5; overflow-wrap: anywhere; }
   /* Afloat it is a part of the grid, not of the border. */
   legend { float: left; width: 100%; }
   .muted { color: var(--secondary-text-color); font-size: 14px; line-height: 1.45; }
   .card { display: grid; gap: 8px; background: var(--card-background-color);
-    border: 1px solid var(--divider-color); border-radius: 20px; padding: 18px 20px; }
+    border: 1px solid var(--divider-color); border-radius: var(--opus-card-radius, 20px); padding: 18px 20px; }
   .label { font-weight: 500; font-size: 16px; }
   input, textarea, select { width: 100%; min-height: 48px; padding: 12px 16px; border-radius: 12px;
     border: 1px solid var(--divider-color); background: var(--primary-background-color);
@@ -132,7 +131,7 @@ const STYLE = `
   .device input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .device span { min-width: 0; overflow-wrap: anywhere; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; }
-  button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px;
+  button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--opus-control-height, 44px); padding: 0 22px;
     border-radius: 24px; border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--divider-color);
     color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
   button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: none; }
@@ -144,8 +143,6 @@ const STYLE = `
     .card { padding: 14px 16px; }
     .row button { flex: 1 1 100%; }
   }
-  /* A finger needs 44 px; a mouse keeps the denser controls. */
-  @media (pointer: coarse) { .back { min-height: 44px; border-radius: 22px; } }
 `;
 
 const PAPER = `
@@ -180,17 +177,10 @@ const PAPER = `
   @media screen and (max-width: 600px) { dl { grid-template-columns: 1fr 1fr; } table { min-width: 520px; } }
 `;
 
-/** Create an element; children are nodes or plain text. */
-/** The way back to where the task was opened; the frame hands over `pages`. */
-function backLink(pages, text) {
-  const href = pages?.from || pages?.url;
-  if (!href) return null;
-  return el("a", { className: "back", href, onclick: (event) => {
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    window.history.pushState(null, "", href);
-    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-  } }, el("ha-icon", { icon: "mdi:chevron-left", "aria-hidden": "true" }), text);
+/** The arrow in the header that leads back to where the page was opened. */
+function backButton(text, leave) {
+  return el("button", { className: "back", type: "button", title: text, "aria-label": text, onclick: leave },
+    el("ha-icon", { icon: "mdi:arrow-left", "aria-hidden": "true" }));
 }
 
 function el(tag, props = {}, ...children) {
@@ -256,7 +246,6 @@ class OpusSupportPackage extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (this._menu) this._menu.hass = hass;
     const language = hass.locale?.language || hass.language || "en";
     if (language !== this._language) {
       this._language = language;
@@ -267,11 +256,6 @@ class OpusSupportPackage extends HTMLElement {
 
   set narrow(narrow) {
     this._narrow = narrow;
-    if (this._menu) this._menu.narrow = narrow;
-  }
-
-  set pages(pages) {
-    this._pages = pages;
   }
 
   set route(route) {
@@ -308,16 +292,18 @@ class OpusSupportPackage extends HTMLElement {
     return /^de\b/i.test(this._language || "") ? TEXTS.de : TEXTS.en;
   }
 
+  /** Back to where the page was opened. */
+  _leave() {
+    window.history.pushState(null, "", this._pages?.from || this._pages?.url || "/");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
   _build() {
-    this._menu = el("ha-menu-button");
-    this._menu.hass = this._hass;
-    this._menu.narrow = this._narrow;
     this._main = el("main");
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
-      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
-      // The frame of the page puts its tabs here.
-      el("slot", { name: "tabs" }),
+      el("div", { className: "bar" }, backButton(this._texts.leave, () => this._leave()),
+        el("div", { className: "title", role: "heading", "aria-level": "1" }, this._texts.title)),
       this._main,
     );
     this._render();
@@ -369,14 +355,6 @@ class OpusSupportPackage extends HTMLElement {
   /** The frame hands the addresses over after the form was drawn. */
   set pages(pages) {
     this._pages = pages;
-    this._placeBack();
-  }
-
-  _placeBack() {
-    const href = this._pages?.from || this._pages?.url || "";
-    if (!this._backPlace || this._backPlace.dataset.href === href) return;
-    this._backPlace.dataset.href = href;
-    this._backPlace.replaceChildren(...[backLink(this._pages, this._texts.leave)].filter(Boolean));
   }
 
   _render() {
@@ -400,9 +378,7 @@ class OpusSupportPackage extends HTMLElement {
     };
     const line = { maxLength: LONGEST_CONTACT, autocomplete: "off" };
     this._refresh();
-    this._backPlace = el("div", { style: "display: contents" });
-    this._placeBack();
-    return [this._backPlace, el("h1", {}, texts.title), el("p", {}, texts.intro), this._gatewayPlace,
+    return [el("p", {}, texts.intro), this._gatewayPlace,
       write("problem", "textarea", { maxLength: LONGEST_PROBLEM }), this._devices,
       write("since", "input", line),
       write("by_hand", "select", {}, ...Object.entries(texts.by_hand_options).map(([value, text]) => el("option", { value }, text))),
