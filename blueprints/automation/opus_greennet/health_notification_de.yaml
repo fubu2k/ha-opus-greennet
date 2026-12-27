@@ -168,7 +168,8 @@ actions:
     message: "{{ message }}"
     data:
       # One message per automation that is replaced, not a pile of them.
-      tag: "opus_greennet_health_{{ this.entity_id }}"
+      # Hashed, because iPhones get no message at all with a tag above 64 characters.
+      tag: "opus_greennet_{{ this.entity_id | md5 }}"
       url: /opus-backup/start
       clickAction: /opus-backup/start
   - alias: Weitere Aktionen

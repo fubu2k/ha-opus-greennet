@@ -13,6 +13,7 @@ import json
 import shutil
 from collections.abc import Callable
 from datetime import timedelta
+from hashlib import md5
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -495,7 +496,10 @@ async def test_each_automation_has_a_message_of_its_own(
     messages = await phone()
     await _look(hass)
     (entity_id,) = hass.states.async_entity_ids(["automation"])
-    assert messages[0]["data"]["tag"] == f"opus_greennet_health_{entity_id}"
+    tag = messages[0]["data"]["tag"]
+    assert tag == f"opus_greennet_{md5(entity_id.encode()).hexdigest()}"
+    # Apple refuses the whole message above that.
+    assert len(tag) <= 64
 
 
 def test_the_phone_message_is_the_same_in_both_languages() -> None:
