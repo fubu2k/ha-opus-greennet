@@ -186,6 +186,8 @@ what the device is doing, as soon as Home Assistant knows it:
 | Window handle, contact | An open window, tilted if the handle says so |
 | Blind | Slats that travel up or down while it moves |
 | Wall switch | One wave when it is pressed |
+| Sensor for temperature, room panel, multisensor and others that only report | A small wave when a value changes; the text tells humidity and light. A multisensor with an open contact shows an open window, a temperature sensor that detects water raises the alarm of a water detector |
+| Room shown as a circle | Shows an alarm, movement, and the waves of the devices in it |
 | Power meter, current clamp | Its symbol pulses while power is drawn |
 | Gateway | One wave for news from a device. A ring turns while it is backed up (down arrow), written to (orange, up arrow), checked, or ready to learn devices. Grey if it cannot be reached |
 
