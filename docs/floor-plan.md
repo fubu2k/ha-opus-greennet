@@ -45,7 +45,8 @@ electrical plan becomes a window with a blind; other blinds cannot be told from 
 them yourself. Under **Edit > Rooms** you tap a window or door to say what it is or to remove it, drag
 it along the walls, and draw missing ones. **Look for them in the picture** searches a plan whose rooms
 are drawn already. Blinds, handles and contacts of the room take their place there. Clear plans with filled
-or hatched walls work best; where walls are only two thin lines, the page finds few or none.
+walls work best; with hatched walls more is missing, and in a pale picture or one with walls of two thin lines
+the page finds little. A garage door may be taken for a window. Look through the result once and correct it.
 
 The picture is hidden then and a plain drawing remains. **Picture** shows it again.
 
@@ -61,6 +62,8 @@ like any other picture, best as the PDF from the electrician. Besides the rooms 
 the usual signs: lamp, wall switch, wireless switch, switch for blinds, socket, motion detector,
 smoke detector, window handle and room thermostat.
 
+- On a black and white sheet a square with a line from corner to corner can be a wireless switch or a smoke
+  detector. At a wall it is taken for a switch, alone in the room for a detector.
 - They wait under **Edit > Devices** as pale, dashed signs. Tap one and choose the device that is
   there; devices that fit are at the top, those of the same room first.
 - **Put devices into their rooms** uses fitting signs first. Which of two lamps in a room is which,
@@ -135,7 +138,8 @@ become one room when they get the same name.
 - **A small room is missing** inside a large one: tap into it. It may lie on top of the large one.
 - **A room is missing:** tap where it is.
 
-The page recognises walls that are drawn dark or filled. With walls of
+The page recognises walls that are drawn dark or filled, also in a colour of their own, and white walls
+between coloured floors. A photo can take ten seconds or more. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
 photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
 

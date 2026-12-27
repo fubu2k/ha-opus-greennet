@@ -1283,7 +1283,17 @@ async function pageOf(pdf, number, side) {
 
 /** Sum and number of the values in a square around a place, quickly for any size. */
 function squares(values, width, height) {
-  // Sums of everything above and to the left.
+  const row = width + 1;
+  const sums = sumsOf(values, width, height);
+  return (x, y, reach) => {
+    const [left, right] = [Math.max(0, x - reach), Math.min(width, x + reach + 1)];
+    const [top, bottom] = [Math.max(0, y - reach) * row, Math.min(height, y + reach + 1) * row];
+    return [sums[bottom + right] - sums[top + right] - sums[bottom + left] + sums[top + left], (right - left) * (bottom - top) / row];
+  };
+}
+
+/** Sums of everything above and to the left, with an empty row and column before. */
+function sumsOf(values, width, height) {
   const row = width + 1;
   const sums = new Float64Array(row * (height + 1));
   for (let y = 0; y < height; y += 1) {
@@ -1293,12 +1303,32 @@ function squares(values, width, height) {
       sums[(y + 1) * row + x + 1] = sums[y * row + x + 1] + sum;
     }
   }
-  return (x, y, reach) => {
-    const [left, right] = [Math.max(0, x - reach), Math.min(width, x + reach + 1)];
-    const [top, bottom] = [Math.max(0, y - reach) * row, Math.min(height, y + reach + 1) * row];
-    return [sums[bottom + right] - sums[top + right] - sums[bottom + left] + sums[top + left], (right - left) * (bottom - top) / row];
-  };
+  return sums;
 }
+
+/** The share of the values in the square around each place, for the whole picture at once. */
+function shares(sums, width, height, reach) {
+  const row = width + 1;
+  const result = new Float64Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const [from, to] = [Math.max(0, y - reach), Math.min(height, y + reach + 1)];
+    const [top, bottom] = [from * row, to * row];
+    for (let x = 0; x < width; x += 1) {
+      const left = x > reach ? x - reach : 0;
+      const right = x + reach < width ? x + reach + 1 : width;
+      result[y * width + x] = (sums[bottom + right] - sums[top + right] - sums[bottom + left] + sums[top + left]) / ((right - left) * (to - from));
+    }
+  }
+  return result;
+}
+
+/** How closely walls are looked for: how much is blurred, and what is too thin. */
+const LOOKS = [[5, 4], [2, 2], [1, 2]];
+/** The same where only the walls are left in the picture. */
+const CLEAN_LOOKS = [[2, 2], [1, 1], [0, 1]];
+/** How much a wall counts for each look: around a room it speaks for the room, inside against it. */
+const SURE_AROUND = [0.2, 0.5, 0.4];
+const SURE_INSIDE = [1, 1, 0.4];
 
 /** Ask a yes or no question about each place. */
 function mask(width, height, test) {
@@ -1307,42 +1337,66 @@ function mask(width, height, test) {
   return result;
 }
 
+/** Places on a quarter of a circle. */
+const QUARTER = Array.from({ length: 23 }, (_, part) => (part + 1) / 24 * Math.PI / 2).map((angle) => [Math.cos(angle), Math.sin(angle)]);
+
 /** What is darker than its surroundings, whatever the light on a photo. */
 function darkSpots({ data, width, height }, blur, reach, limit) {
   const grey = new Float32Array(width * height);
   for (let at = 0; at < grey.length; at += 1) grey[at] = 0.3 * data[at * 4] + 0.59 * data[at * 4 + 1] + 0.11 * data[at * 4 + 2];
-  const around = squares(grey, width, height);
-  const mean = (x, y, size) => { const [sum, count] = around(x, y, size); return sum / count; };
-  return mask(width, height, (x, y) => mean(x, y, blur) < limit * mean(x, y, reach));
+  const sums = sumsOf(grey, width, height);
+  const [near, far] = [shares(sums, width, height, blur), shares(sums, width, height, reach)];
+  const result = new Uint8Array(width * height);
+  for (let at = 0; at < result.length; at += 1) if (near[at] < limit * far[at]) result[at] = 1;
+  return result;
 }
+
+/** The walls of a picture at one look; asked for several times, so they are kept. */
+function heavyParts(pixels, blur, thin) {
+  if (!KEPT.has(pixels)) KEPT.set(pixels, new Map());
+  const looks = KEPT.get(pixels);
+  const key = `${blur} ${thin}`;
+  if (!looks.has(key)) looks.set(key, withoutThin(darkSpots(pixels, blur, 100, 0.9), pixels.width, pixels.height, thin));
+  return looks.get(key);
+}
+const KEPT = new WeakMap();
 
 /** Drop everything that is thinner than a square of this reach. */
 function withoutThin(spots, width, height, reach) {
-  const inside = squares(spots, width, height);
-  const cores = squares(mask(width, height, (x, y) => { const [sum, count] = inside(x, y, reach); return sum === count; }), width, height);
-  return mask(width, height, (x, y) => cores(x, y, reach)[0] > 0);
+  const full = shares(sumsOf(spots, width, height), width, height, reach);
+  const cores = new Uint8Array(width * height);
+  for (let at = 0; at < cores.length; at += 1) if (full[at] === 1) cores[at] = 1;
+  const near = shares(sumsOf(cores, width, height), width, height, reach);
+  const result = new Uint8Array(width * height);
+  for (let at = 0; at < result.length; at += 1) if (near[at] > 0) result[at] = 1;
+  return result;
 }
 
 /** The connected parts of a mask with their outermost lines. */
 function* connected(spots, width, height, corners) {
   const seen = new Uint8Array(width * height);
-  for (let start = 0; start < spots.length; start += 1) {
+  const queue = new Int32Array(width * height);
+  for (let start = 0; start < seen.length; start += 1) {
     if (!spots[start] || seen[start]) continue;
     seen[start] = 1;
-    const part = [start];
+    queue[0] = start;
+    let count = 1;
     let [left, right, top, bottom] = [width, 0, height, 0];
-    for (let next = 0; next < part.length; next += 1) {
-      const x = part[next] % width;
-      const y = (part[next] - x) / width;
-      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
-      for (let up = Math.max(0, y - 1); up <= Math.min(height - 1, y + 1); up += 1) {
-        for (let side = Math.max(0, x - 1); side <= Math.min(width - 1, x + 1); side += 1) {
+    for (let next = 0; next < count; next += 1) {
+      const x = queue[next] % width;
+      const y = (queue[next] - x) / width;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+      for (let up = y > 0 ? y - 1 : 0; up <= y + 1 && up < height; up += 1) {
+        for (let side = x > 0 ? x - 1 : 0; side <= x + 1 && side < width; side += 1) {
           const at = up * width + side;
-          if (spots[at] && !seen[at] && (corners || up === y || side === x)) { seen[at] = 1; part.push(at); }
+          if (spots[at] && !seen[at] && (corners || up === y || side === x)) { seen[at] = 1; queue[count] = at; count += 1; }
         }
       }
     }
-    yield { part, left, right, top, bottom };
+    yield { part: queue.slice(0, count), left, right, top, bottom };
   }
 }
 
@@ -1354,6 +1408,50 @@ function longParts(dark, width, height, length, inner = false) {
     if (Math.max(right - left, bottom - top) >= length) for (const at of part) walls[at] = 1;
   }
   return walls;
+}
+
+/** What is wall: long straight pieces, and solid stumps between windows, but no writing. */
+function wallParts(dark, width, height, length, inner) {
+  const walls = new Uint8Array(width * height);
+  const straight = length * 0.6;
+  const pieces = [...connected(dark, width, height, true)];
+  // A line drawn around the whole sheet is no wall: the house stands in it, with paper on all sides.
+  const frames = (one) => {
+    const [across, down] = [one.right - one.left, one.bottom - one.top];
+    if (Math.min(across, down) < Math.max(width, height) * 0.4) return false;
+    if (!pieces.some((other) => (other.right - other.left) * (other.bottom - other.top) > 0.35 * across * down
+      && Math.min((other.left - one.left) / across, (one.right - other.right) / across, (other.top - one.top) / down, (one.bottom - other.bottom) / down) > 0.03)) return false;
+    const rim = 0.012 * Math.max(width, height);
+    return one.part.every((at) => { const x = at % width; const y = Math.floor(at / width); return Math.min(x - one.left, one.right - x, y - one.top, one.bottom - y) <= rim; });
+  };
+  for (const piece of pieces) {
+    const { part, left, right, top, bottom } = piece;
+    if (frames(piece)) continue;
+    if (inner && (!left || !top || right === width - 1 || bottom === height - 1)) continue;
+    const [across, down] = [right - left + 1, bottom - top + 1];
+    const [narrow, full] = [Math.min(across, down), part.length / (across * down)];
+    const stump = narrow > length * 0.18 && full > 0.92;
+    const writing = narrow < length * 0.45 && full < 0.8;
+    if (!stump && (writing || Math.max(across, down) < length || !hasRun(part, dark, width, height, straight))) continue;
+    for (const at of part) walls[at] = 1;
+  }
+  return walls;
+}
+
+/** Whether these points hold a straight piece of that length, at any angle a wall is drawn. */
+function hasRun(part, dark, width, height, length) {
+  const steps = [1, width, width + 1, width - 1];
+  for (const at of part) {
+    // Only where a piece may begin, or every point would be followed.
+    if (at % 3) continue;
+    for (const step of steps) {
+      const most = step > 1 && step !== width ? length / Math.SQRT2 : length;
+      let count = 0;
+      while (count < most && dark[at + count * step]) count += 1;
+      if (count >= most) return true;
+    }
+  }
+  return false;
 }
 
 /** Close doors and windows: gaps between two pieces of wall in the same line. */
@@ -1372,6 +1470,51 @@ function closed(walls, width, height, piece, gap) {
           end = at;
         }
         begin = -1;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Doors beside a corner and wide windows: a wall that just ends goes on to the
+ * next wall if that is near, or as far as a thin line in the picture leads.
+ */
+function carriedOn(walls, ink, width, height, piece, near, far) {
+  const result = walls.slice();
+  const lines = [[height, width, width, 1], [width, height, 1, width]];
+  for (const [count, length, across, along] of lines) {
+    // How far the wall reaches to both sides at one point.
+    const breadth = (line, at) => {
+      let sum = 1;
+      for (const way of [-1, 1]) for (let one = line + way; one >= 0 && one < count && sum <= piece && walls[one * across + at * along]; one += way) sum += 1;
+      return sum;
+    };
+    for (let line = 0; line < count; line += 1) {
+      const runs = [];
+      let begin = -1;
+      for (let at = 0; at <= length; at += 1) {
+        const wall = at < length && walls[line * across + at * along];
+        if (wall && begin < 0) begin = at;
+        if (!wall && begin >= 0) { runs.push([begin, at]); begin = -1; }
+      }
+      for (let at = 1; at < runs.length; at += 1) {
+        const [one, two] = [runs[at - 1], runs[at]];
+        const gap = two[0] - one[1];
+        if (gap >= far) continue;
+        const broad = [breadth(line, one[1] - 1), breadth(line, two[0])];
+        const ends = broad.map((value) => value < piece);
+        if (!ends[0] && !ends[1]) continue;
+        const long = [one, two].map(([from, to]) => to - from >= piece);
+        // Two walls in one line belong together over a wider gap than a wall and one that crosses.
+        let fill = long[0] && long[1] ? gap < 1.5 * near : gap < near && ((ends[0] && long[0]) || (ends[1] && long[1]));
+        // The line of a window is between two ends of a thick wall, the ridge of a roof is not.
+        if (!fill && [0, 1].every((side) => long[side] || (ends[side] && broad[side] > piece * 0.25))) {
+          let drawn = 0;
+          for (let step = one[1]; step < two[0]; step += 1) drawn += [-1, 0, 1].some((off) => ink[(line + off) * across + step * along]);
+          fill = drawn > 0.9 * gap;
+        }
+        if (fill) for (let step = one[1]; step < two[0]; step += 1) result[line * across + step * along] = 1;
       }
     }
   }
@@ -1399,14 +1542,125 @@ function largestBox(cells, width, height) {
 }
 
 /** All rooms that can be made out in a picture; each is a list of boxes, more than one for an L. */
-function findRooms(pixels) {
+function findRooms(pixels, openings = findOpenings(pixels, [], true), whole = null) {
+  const clean = whole !== null;
   const { width, height } = pixels;
   const long = Math.max(width, height);
-  const thick = withoutThin(darkSpots(pixels, 5, 100, 0.9), width, height, 4);
-  // Around a photographed sheet is a dark table, but a tightly cut plan has its walls at the edge.
-  const rooms = roomsBetween(longParts(thick, width, height, long * 0.055, true), width, height);
-  // Twice, for a line that lay just outside of a group before the others moved.
-  return joined(joined(rooms.length > 1 ? rooms : roomsBetween(longParts(thick, width, height, long * 0.055), width, height)));
+  const ink = darkSpots(whole ?? pixels, 0, Math.round(long / 90), 0.9);
+  // A window or a door that is drawn as one shuts the wall it is in.
+  const shut = new Uint8Array(width * height);
+  for (const { gap: [axis, begin, end, first, last] } of openings) {
+    const [middle, half] = [(first + last) / 2, Math.max(1, (last - first) / 4)];
+    for (let across = Math.round(middle - half); across <= middle + half; across += 1) {
+      for (let along = Math.round(begin) - 2; along <= end + 2; along += 1) shut[axis ? along * width + across : across * width + along] = 1;
+    }
+  }
+  // Heavy walls hide the furniture; where walls are thin, only a closer look finds them.
+  const look = ([blur, thin]) => {
+    const thick = heavyParts(pixels, blur, thin);
+    const between = (inner) => {
+      const walls = wallParts(thick, width, height, long * (clean ? 0.022 : 0.055), inner).map((wall, at) => wall | shut[at]);
+      const lines = carriedOn(walls, ink, width, height, long * 0.03, long * 0.08, long * 0.35);
+      return { walls, rooms: halfOpen(lines, enclosed(lines, width, height), width, height) };
+    };
+    // Around a photographed sheet is a dark table, but a tightly cut plan has its walls at the edge.
+    const seen = between(true);
+    const { walls, rooms } = seen.rooms.length > 1 ? seen : between(false);
+    // Twice, for a line that lay just outside of a group before the others moved.
+    return { walls, rooms: joined(joined(rooms)) };
+  };
+  // Lines of measures around the house are not as heavy as its walls.
+  const heavy = withoutThin(darkSpots(pixels, 1, 100, 0.9), width, height, Math.round(long * 0.007)).map((wall, at) => wall | shut[at]);
+  // Where the walls are heavy enough by themselves, gaps need no closer look, also those of a double door.
+  const plain = () => {
+    const thick = heavyParts(pixels, ...LOOKS[0]);
+    const between = (inner) => joined(joined(roomsBetween(longParts(thick, width, height, long * 0.055, inner), width, height, 0.155)));
+    const seen = between(true);
+    return seen.length > 1 ? seen : between(false);
+  };
+  const rooms = (whole ? [LOOKS, CLEAN_LOOKS] : [LOOKS]).map((looks) => indoorsOnly(likely(looks.map(look), width, height, plain()), heavy, width, height))
+    .reduce((one, other) => (coveredBy(other) > 1.05 * coveredBy(one) ? other : one));
+  if (rooms.length > 2) return rooms;
+  // Walls that are only drawn as two thin lines.
+  const thin = look([0, 0]).rooms;
+  return thin.length > 2 && coveredBy(thin) > 1.3 * coveredBy(rooms) ? thin : rooms;
+}
+
+/** Of the rooms that several looks at one picture found, those that have walls around them and none inside, each place once. */
+function indoorsOnly(rooms, walls, width, height) {
+  // How many of its four sides have a heavy wall somewhere beyond the room.
+  const sides = rooms.map((boxes) => {
+    const [left, top] = [0, 1].map((side) => Math.min(...boxes.map((box) => box[side])) * [width, height][side]);
+    const [right, bottom] = [2, 3].map((side) => Math.max(...boxes.map((box) => box[side])) * [width, height][side - 2]);
+    const count = [0, 0, 0, 0];
+    const parts = [0.15, 0.32, 0.5, 0.68, 0.85];
+    for (const part of parts) {
+      const [x, y] = [Math.round(left + part * (right - left)), Math.round(top + part * (bottom - top))];
+      const [column, line] = [(from, to) => { for (let at = Math.max(0, from); at < Math.min(height, to); at += 1) if (walls[at * width + x]) return 1; return 0; },
+        (from, to) => { for (let at = Math.max(0, from); at < Math.min(width, to); at += 1) if (walls[y * width + at]) return 1; return 0; }];
+      const slack = Math.round(0.012 * Math.max(width, height));
+      count[0] += line(0, Math.round(left) + slack);
+      count[1] += line(Math.round(right) - slack, width);
+      count[2] += column(0, Math.round(top) + slack);
+      count[3] += column(Math.round(bottom) - slack, height);
+    }
+    return count.filter(Boolean).length;
+  });
+  const inside = rooms.filter((_, at) => sides[at] > 1);
+  // Where the walls are thin there is nothing heavy to go by.
+  return coveredBy(inside) > 0.4 * coveredBy(rooms) ? inside : rooms;
+}
+
+function likely(looks, width, height, more) {
+  const long = Math.max(width, height);
+  const walls = looks.map((look) => squares(look.walls, width, height));
+  const step = Math.max(2, Math.round(long * 0.004));
+  const near = Math.round(long * 0.008);
+  const size = ([left, top, right, bottom]) => Math.max(0, right - left) * Math.max(0, bottom - top);
+  // The boxes of a room lie beside each other, so their shares add up.
+  const both = (one, other) => one.reduce((sum, a) => sum + other.reduce((more, b) => more + size([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]), 0), 0);
+  const whole = coveredBy(looks.flatMap(({ rooms }) => rooms)) / 40000;
+  const found = [...looks.map(({ rooms }) => rooms), more].flatMap((all) => all.map((boxes) => {
+    const within = (x, y) => boxes.some((box) => x > box[0] * width && x < box[2] * width && y > box[1] * height && y < box[3] * height);
+    const deep = (x, y, off) => within(x - off, y) && within(x + off, y) && within(x, y - off) && within(x, y + off);
+    const [rim, inner] = [[], []];
+    const [left, top] = [0, 1].map((wall) => Math.min(...boxes.map((box) => box[wall])) * [width, height][wall]);
+    const [right, bottom] = [2, 3].map((wall) => Math.max(...boxes.map((box) => box[wall])) * [width, height][wall - 2]);
+    for (let y = top - step; y <= bottom + step; y += step) {
+      for (let x = left - step; x <= right + step; x += step) {
+        if (!within(x, y)) continue;
+        if (!deep(x, y, step * 1.5)) rim.push([Math.round(x), Math.round(y)]);
+        else if (deep(x, y, near * 2)) inner.push([Math.round(x), Math.round(y)]);
+      }
+    }
+    const walled = (places, wall, reach) => places.filter(([x, y]) => wall(x, y, reach)[0] > 0).length / Math.max(1, places.length);
+    const area = both(boxes, boxes);
+    const again = looks.filter((look) => look.rooms.some((other) => { const common = both(boxes, other); return common > 0.8 * (area + both(other, other) - common); })).length;
+    const sure = walls.reduce((sum, wall, at) => sum + SURE_AROUND[at] * walled(rim, wall, near) - SURE_INSIDE[at] * walled(inner, wall, 1), 0);
+    return { boxes, part: area / whole, heavy: walled(rim, walls[0], near), sure: sure + 0.1 * again + 0.7 * Math.min(0.2, area / whole), area };
+  }));
+  // A cupboard or a bed has the outline of a small room, but no heavy walls around it, if the plan has them at all.
+  const large = found.filter(({ part }) => part >= 0.05).map(({ heavy }) => heavy).sort((one, other) => one - other);
+  const drawn = large[Math.floor(large.length / 2)] > 0.8;
+  const real = found.filter(({ sure, part, heavy }) => sure > 0.6 && (!drawn || part >= 0.05 || heavy >= (part < 0.02 ? 0.86 : 0.83)))
+    .sort((one, other) => other.sure - one.sure);
+  const rooms = [];
+  // What is left between them may be a room with few walls of its own, such as an open living room.
+  const open = found.filter((room) => !real.includes(room) && room.sure > 0.4 && room.part >= 0.05).sort((one, other) => other.sure - one.sure);
+  // More than half a house in one room is rather two rooms with a wide door between them, if they are there as well.
+  const split = (room) => {
+    const parts = found.filter((other) => other.part >= 0.1 && other.area < 0.95 * room.area && other.sure > 0.5 && both(room.boxes, other.boxes) > 0.6 * other.area);
+    return parts.some((one, at) => parts.slice(at + 1).some((other) => both(one.boxes, other.boxes) < 0.05 * Math.min(one.area, other.area)
+      && both(room.boxes, one.boxes) + both(room.boxes, other.boxes) > 0.8 * room.area));
+  };
+  for (const room of [...real, ...open]) {
+    if (room.part > 0.5 && split(room)) continue;
+    const clash = rooms.filter((other) => both(room.boxes, other.boxes) >= 0.13 * Math.min(room.area, other.area));
+    // A small room may lie in a large one, which goes around it.
+    const around = clash.every((other) => other.area < 0.25 * room.area && both(room.boxes, other.boxes) > 0.6 * other.area) && clash.reduce((sum, { area }) => sum + area, 0) < 0.35 * room.area;
+    if (around) rooms.push(room);
+  }
+  return rooms.map(({ boxes }) => boxes);
 }
 
 /** How dark a place is against the paper around it, 0 to 1, as a function of an axis and the place along and across. */
@@ -1428,8 +1682,42 @@ function depthsOf({ data, width, height }, ink) {
   };
 }
 
-/** Windows and doors that are drawn into the straight walls of these rooms: gaps in what is dark, with fine lines or an arc. */
-function findOpenings(pixels, rooms) {
+/** Gaps between two pieces of wall in one line, which may be windows or doors. */
+function gapsIn(pixels) {
+  const { width, height } = pixels;
+  const long = Math.max(width, height);
+  const found = [];
+  for (const [blur, thin] of LOOKS) {
+    const walls = wallParts(heavyParts(pixels, blur, thin), width, height, long * 0.055, false);
+    for (const axis of [0, 1]) {
+      const [count, length] = axis ? [width, height] : [height, width];
+      const [across, along] = axis ? [1, width] : [width, 1];
+      const wall = (line, at) => at >= 0 && at < length && line >= 0 && line < count && walls[line * across + at * along] === 1;
+      let open = [];
+      for (let line = 0; line <= count; line += 1) {
+        const next = [];
+        if (line < count) {
+          let end = -1;
+          for (let at = 1; at < length; at += 1) {
+            if (wall(line, at - 1) && !wall(line, at)) end = at;
+            if (end < 0 || !wall(line, at) || wall(line, at - 1)) continue;
+            const wide = at - end;
+            if (wide < long * 0.02 || wide > long * 0.3) continue;
+            const same = open.find((one) => Math.abs(one.begin - end) < 4 && Math.abs(one.end - at) < 4);
+            if (same) open.splice(open.indexOf(same), 1);
+            next.push(same ? { ...same, last: line } : { axis, begin: end, end: at, first: line, last: line });
+          }
+        }
+        for (const one of open) if (one.last - one.first >= 3 && one.last - one.first < long * 0.05 && !found.some((other) => other.axis === axis && Math.abs(other.begin - one.begin) < 6 && Math.abs(other.end - one.end) < 6 && other.first <= one.last && one.first <= other.last)) found.push(one);
+        open = next;
+      }
+    }
+  }
+  return found;
+}
+
+/** Windows and doors in the walls of these rooms. */
+function findOpenings(pixels, rooms, eager = false) {
   const { width, height } = pixels;
   const side = Math.max(width, height);
   const size = [width, height];
@@ -1437,16 +1725,117 @@ function findOpenings(pixels, rooms) {
   const ink = darkSpots(pixels, 0, Math.round(side / 90), 0.9);
   const depth = depthsOf(pixels, ink);
   const spot = (spots, axis, along, across) => {
-    const [x, y] = (axis ? [across, along] : [along, across]).map(Math.round);
+    const [x, y] = axis ? [Math.round(across), Math.round(along)] : [Math.round(along), Math.round(across)];
     return x >= 0 && y >= 0 && x < width && y < height && spots[y * width + x] === 1;
   };
   // A little off still counts, no line is drawn exactly.
-  const inked = (axis, along, across, off = 1) => {
-    for (let one = -off; one <= off; one += 1) for (let two = -off; two <= off; two += 1) if (spot(ink, axis, along + one, across + two)) return true;
-    return false;
-  };
+  const around = squares(ink, width, height);
+  const loose = mask(width, height, (x, y) => around(x, y, 1)[0] > 0);
+  const inked = (axis, along, across, off = 1) => spot(off ? loose : ink, axis, along, across);
   const indoors = (axis, along, across) => rooms.some((room) => inside(room, axis ? [across / width, along / height] : [along / width, across / height]));
   const found = [];
+  // What is in a gap of a wall: `line` is the middle of the wall, `first` and `last` its two faces.
+  const reach = Math.round(1.5 * WALL * side);
+  const judge = (axis, line, begin, end, first, last) => {
+    const share = line / size[1 - axis];
+    const wide = end - begin;
+    const middle = (begin + end) / 2;
+    const [before, after] = [-1, 1].map((way) => indoors(axis, middle, line + way * 0.04 * side));
+    const outer = !before || !after;
+    // In a thick outer wall the window sits anywhere in its depth, so look further out there.
+    const [least, edge] = [first - (before ? 2 : reach / 2), last + (after ? 2 : reach / 2)];
+    const covered = (across, loose) => { let count = 0; for (let along = begin + 2; along < end - 2; along += 1) count += inked(axis, along, across, loose); return count / (wide - 4); };
+    let lines = 0;
+    for (let across = least; across <= edge; across += 1) lines = Math.max(lines, covered(across, 1));
+    // The arc of a door, or the two of a double one, on either side of the wall.
+    const bases = [];
+    for (let base = least; base <= edge + 3; base += 4) bases.push(base);
+    const arc = (radius, hinge, way, framed = false) => Math.max(...bases.flatMap((base) => [-1, 1].flatMap((out) => [0.92, 0.96, 1, 1.04, 1.08].map((stretch) => {
+      const on = (reached, most = QUARTER.length) => {
+        let missed = 0;
+        for (const [cos, sin] of QUARTER) {
+          if (inked(axis, hinge + way * cos * reached, base + out * sin * reached)) continue;
+          missed += 1;
+          if (missed > most) return 0;
+        }
+        return 1 - missed / QUARTER.length;
+      };
+      // Nearly nothing is an arc, so stop as soon as it is clear.
+      const hit = on(radius * stretch, 2);
+      if (!hit) return 0;
+      // In a hatched area every arc would hit something.
+      const crowded = Math.max(0, on(0.82 * radius * stretch) - 0.55);
+      if (!framed) return hit - crowded;
+      // Beside a frame the open leaf has to be there as well, as a line from the hinge to the arc.
+      const leaf = Math.max(...[-0.004, 0, 0.004].map((off) => {
+        let count = 0;
+        for (let part = 2; part < 23; part += 1) count += inked(axis, hinge + off * side, base + out * part / 24 * radius * stretch);
+        return count / 21;
+      }));
+      return leaf > 0.85 ? hit - crowded : 0;
+    }))));
+    // Between the wall and the leaf there may be a frame.
+    const one = Math.max(arc(wide, begin, 1), arc(wide, end, -1), ...[0.004, 0.008].map((frame) => frame * side).flatMap((inset) => [
+      arc(wide - 2 * inset, begin + inset, 1, true), arc(wide - 2 * inset, end - inset, -1, true), arc(wide - inset, begin, 1, true), arc(wide - inset, end, -1, true),
+    ]));
+    const two = Math.min(arc(wide / 2, begin, 1), arc(wide / 2, end, -1));
+    // The wall beside the opening: how far it goes on, and how thick it is.
+    const centre = Math.round((first + last) / 2);
+    const beside = [[begin, -1], [end, 1]].map(([from, way]) => {
+      let [run, thick] = [0, 1];
+      while (run < 0.3 * side && [-2, 0, 2].some((off) => spot(solid, axis, from + way * (run + 3), centre + off))) run += 1;
+      for (const out of [-1, 1]) for (let step = 1; step < 0.1 * side && spot(solid, axis, from + way * 4, centre + out * step); step += 1) thick += 1;
+      return { run, thick };
+    });
+    const [run, thick] = ["run", "thick"].map((key) => beside.map((end) => end[key]).sort((a, b) => a - b));
+    // The lines of a window lie beside each other; one line alone can be anything.
+    let [drawn, was] = [0, false];
+    for (let across = least; across <= edge; across += 1) {
+      const now = covered(across, 0) > 0.8;
+      if (now && !was) drawn += 1;
+      was = now;
+    }
+    // The two halves of a sliding window are drawn side by side, so no line goes all along.
+    let double = 0;
+    for (let along = begin + 2; along < end - 2; along += 1) {
+      let [crossed, on] = [0, false];
+      for (let across = least; across <= edge; across += 1) {
+        const now = inked(axis, along, across, 0);
+        if (now && !on) crossed += 1;
+        on = now;
+      }
+      double += crossed > 1;
+    }
+    // Beside another wall there is no window, only the paper between the two.
+    let [beam, thickest] = [0, 0];
+    for (let across = least - 0.012 * side; across <= edge + 0.012 * side; across += 1) {
+      let count = 0;
+      for (let along = begin + 2; along < end - 2; along += 1) count += spot(solid, axis, along, across);
+      beam = count > 0.9 * (wide - 4) ? beam + 1 : 0;
+      thickest = Math.max(thickest, beam);
+    }
+    let [dark, all] = [0, 0];
+    for (let along = begin + 3; along < end - 3; along += 1) {
+      for (let across = first + 1; across < last; across += 1) {
+        all += 1;
+        dark += spot(ink, axis, along, across);
+      }
+    }
+    // Beside a door the wall goes on; an arc without one is a car, a bath or a staircase. To close a room (`eager`) it
+    // is worth a try all the same.
+    const held = 0.3 * Math.min(1, run[1] / (0.05 * side));
+    const door = (one > 0.93 || (!outer && two > 0.96)) && wide > 0.027 * side && wide < 0.09 * side && (eager || (run[0] > 0.0035 * side && Math.max(one, outer ? 0 : two) + held > 1.03));
+    const window = thickest < 0.018 * side && (drawn >= 2 || (outer && drawn && run[0] > 0.02 * side && double > 0.85 * (wide - 4))) && lines > 0.85 && run[1] > 0.022 * side && (run[0] > 0.015 * side || thick[1] < 0.03 * side)
+      && thick[0] > 0.7 * Math.min(thick[1], 1.2 * (last - first + 1)) && wide < 0.24 * side && dark < 0.5 * all;
+    const sure = [
+      window ? lines + 0.3 * Math.min(1, run[0] / (0.03 * side)) - (one > 0.93 ? 0.5 : 0) : 0,
+      door ? Math.max(one, outer ? 0 : two) + held : 0,
+    ];
+    if (!window && !door) return;
+    const kind = sure[1] > sure[0] ? "door" : "window";
+    const point = (along) => (axis ? [share, along / height] : [along / width, share]);
+    found.push({ kind, from: point(begin), to: point(end), sure: Math.max(...sure), gap: [axis, begin, end, first, last] });
+  };
   // Walls in one line count as one, which tells better what is wall and what is not.
   const lines = [];
   for (const [a, b] of rooms.flatMap((room) => wallsOf(cornersOf(room)))) {
@@ -1470,7 +1859,6 @@ function findOpenings(pixels, rooms) {
       const long = Math.round(to - from);
       if (long < 0.06 * side) continue;
       // Where exactly the wall is, and how thick. The line of a room at the outside may lie on its inner face.
-      const reach = Math.round(1.5 * WALL * side);
       const shares = Array.from({ length: 2 * reach + 1 }, (_, at) => {
         let count = 0;
         for (let step = 0; step < long; step += 2) count += spot(solid, axis, from + step, line - reach + at);
@@ -1502,71 +1890,221 @@ function findOpenings(pixels, rooms) {
         const wide = end - begin;
         // At a corner it is no window but a wall that goes on elsewhere.
         if (start < 2 || step > long - 2 || wide < 0.025 * side || wide > 0.3 * side) continue;
-        const middle = (begin + end) / 2;
-        const [before, after] = [-1, 1].map((way) => indoors(axis, middle, line + way * 0.04 * side));
-        const outer = !before || !after;
-        // In a thick outer wall the window sits anywhere in its depth, so look further out there.
-        const [least, edge] = [first - (before ? 2 : reach / 2), last + (after ? 2 : reach / 2)];
-        const covered = (across, loose) => { let count = 0; for (let along = begin + 2; along < end - 2; along += 1) count += inked(axis, along, across, loose); return count / (wide - 4); };
-        let lines = 0;
-        for (let across = least; across <= edge; across += 1) lines = Math.max(lines, covered(across, 1));
-        // The arc of a door, or the two of a double one, on either side of the wall.
-        const bases = [];
-        for (let base = least; base <= edge + 3; base += 4) bases.push(base);
-        const arc = (radius, hinge, way) => Math.max(...bases.flatMap((base) => [-1, 1].flatMap((out) => [0.92, 0.96, 1, 1.04, 1.08].map((stretch) => {
-          let count = 0;
-          for (let part = 1; part < 24; part += 1) {
-            const angle = part / 24 * Math.PI / 2;
-            count += inked(axis, hinge + way * Math.cos(angle) * radius * stretch, base + out * Math.sin(angle) * radius * stretch);
-          }
-          return count / 23;
-        }))));
-        const swing = Math.max(arc(wide, begin, 1), arc(wide, end, -1), Math.min(arc(wide / 2, begin, 1), arc(wide / 2, end, -1)));
-        const door = swing > (outer ? 0.8 : 0.72) || (!outer && wide < 0.09 * side);
-        const kind = door ? "door" : outer && lines > 0.75 ? "window" : null;
-        if (!kind) continue;
-        const point = (along) => (axis ? [share, along / height] : [along / width, share]);
-        found.push({ kind, from: point(begin), to: point(end), sure: Math.max(swing, lines) });
+        judge(axis, line, begin, end, first, last);
       }
     }
   }
+  for (const { axis, begin, end, first, last } of gapsIn(pixels)) judge(axis, (first + last) / 2, begin, end, first, last);
   // Both rooms beside a wall tell of the same door.
   const same = (one, other) => { const [p, q] = [one, other].map(({ from, to }) => [(from[0] + to[0]) / 2 * width, (from[1] + to[1]) / 2 * height]); return Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.03 * side; };
-  return found.sort((one, other) => other.sure - one.sure).filter((one, at, all) => !all.slice(0, at).some((other) => same(one, other)))
-    .map(({ kind, from, to }) => ({ kind, from, to }));
+  return found.sort((one, other) => other.sure - one.sure).filter((one, at, all) => !all.slice(0, at).some((other) => same(one, other)));
+}
+
+/** How much of the picture these rooms take, a place in two of them counted once. */
+function coveredBy(rooms) {
+  const boxes = rooms.flat();
+  let count = 0;
+  for (let y = 0.5; y < 200; y += 1) for (let x = 0.5; x < 200; x += 1) count += boxes.some((box) => x > box[0] * 200 && x < box[2] * 200 && y > box[1] * 200 && y < box[3] * 200);
+  return count;
+}
+
+/** Where on the sheet the plan is: architects leave much of the paper empty. */
+function planOn(pixels) {
+  const { width, height } = pixels;
+  const thick = withoutThin(darkSpots(pixels, 1, 100, 0.9), width, height, 2);
+  const box = [width, height, 0, 0];
+  for (const { left, right, top, bottom } of connected(thick, width, height, true)) {
+    // A table around the sheet reaches all its edges, a plan that is cut tightly only one or two.
+    const cut = [!left, !top, right === width - 1, bottom === height - 1].filter(Boolean).length;
+    if (cut > 2 || (cut && Math.min(right - left, bottom - top) < Math.max(width, height) * 0.05) || Math.max(right - left, bottom - top) < Math.max(width, height) * 0.05) continue;
+    [left, top].forEach((line, at) => { box[at] = Math.min(box[at], line); });
+    [right, bottom].forEach((line, at) => { box[at + 2] = Math.max(box[at + 2], line); });
+  }
+  if (box[2] <= box[0]) return [0, 0, 1, 1];
+  const rim = 0.05 * Math.max(box[2] - box[0], box[3] - box[1]);
+  return [Math.max(0, (box[0] - rim) / width), Math.max(0, (box[1] - rim) / height), Math.min(1, (box[2] + rim) / width), Math.min(1, (box[3] + rim) / height)];
+}
+
+/** The rooms of a picture, looked at closely where the plan is; `drawn` are those of an electrical plan. */
+function whiteWalls({ data, width, height }) {
+  const turned = new Uint8ClampedArray(data.length).fill(255);
+  let [floor, black] = [0, 0];
+  for (let at = 0; at < data.length; at += 4) {
+    const [least, most] = [Math.min(data[at], data[at + 1], data[at + 2]), Math.max(data[at], data[at + 1], data[at + 2])];
+    if (least >= 225) turned.fill(0, at, at + 3);
+    else floor += 4;
+    if (most < 70) black += 4;
+  }
+  return floor > 0.5 * data.length && black < 0.12 * data.length ? { data: turned, width, height } : null;
+}
+
+function filledWalls({ data, width, height }) {
+  const long = Math.max(width, height);
+  const colours = new Map();
+  const key = (at) => [0, 1, 2].reduce((sum, part) => sum * 32 + (data[at * 4 + part] >> 3), 0);
+  const plain = (at) => { const parts = [data[at * 4], data[at * 4 + 1], data[at * 4 + 2]]; return Math.max(...parts) < 185 && Math.max(...parts) - Math.min(...parts) < 30; };
+  for (let at = 3; at < width * height; at += 3) {
+    if (!plain(at) || key(at) !== key(at - 3)) continue;
+    colours.set(key(at), (colours.get(key(at)) ?? 0) + 1);
+  }
+  let best = { bars: 0.012 * width * height, spots: null };
+  for (const [colour] of [...colours].sort((one, other) => other[1] - one[1]).slice(0, 5)) {
+    const middle = [(colour >> 10) * 8 + 4, (colour >> 5 & 31) * 8 + 4, (colour & 31) * 8 + 4];
+    // Everything else is black as well, so black tells nothing about walls.
+    if (Math.max(...middle) < 40) continue;
+    const spots = new Uint8Array(width * height);
+    for (let at = 0; at < spots.length; at += 1) spots[at] = middle.every((value, part) => Math.abs(value - data[at * 4 + part]) < 20) ? 1 : 0;
+    // How far the colour goes on from each spot, lying and standing: a wall is long one way and narrow the other.
+    const [lying, standing] = [new Uint16Array(spots.length), new Uint16Array(spots.length)];
+    for (const [runs, lines, length, along, across] of [[lying, height, width, 1, width], [standing, width, height, width, 1]]) {
+      for (let line = 0; line < lines; line += 1) {
+        for (let from = 0; from < length; from += 1) {
+          let to = from;
+          while (to < length && spots[line * across + to * along]) to += 1;
+          for (let step = from; step < to; step += 1) runs[line * across + step * along] = to - from;
+          from = to;
+        }
+      }
+    }
+    let bars = 0;
+    for (let at = 0; at < spots.length; at += 1) {
+      const [narrow, far] = [Math.min(lying[at], standing[at]), Math.max(lying[at], standing[at])];
+      if (narrow > 0.004 * long && narrow < 0.035 * long && far > 0.05 * long) bars += 1;
+    }
+    if (bars > best.bars) best = { bars, spots };
+  }
+  if (!best.spots) return null;
+  const drawn = new Uint8ClampedArray(data.length).fill(255);
+  // Without the outlines of basins and doors, which often have the same colour.
+  withoutThin(best.spots, width, height, 2).forEach((spot, at) => { if (spot) drawn.fill(0, at * 4, at * 4 + 3); });
+  return { data: drawn, width, height };
+}
+
+async function roomsIn(picture, drawn = []) {
+  const part = planOn(planPixels(picture, SEEN_ROOMS));
+  const [left, top, right, bottom] = part;
+  const size = [right - left, bottom - top];
+  const pixels = planPixels(picture, SEEN_ROOMS, part);
+  const openings = findOpenings(pixels, [], true);
+  // A photo takes some seconds; the page stays usable between the steps.
+  const pause = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+  await pause();
+  let rooms = findRooms(pixels, openings);
+  // Walls in a colour of their own tell better what is wall and what is furniture.
+  for (const [wallsOnly, few] of [[filledWalls, 1], [whiteWalls, 2]]) {
+    await pause();
+    const walls = wallsOnly(pixels);
+    if (!walls) continue;
+    const found = findRooms(walls, [...openings, ...findOpenings(walls, [], true)], few === 1 ? pixels : null);
+    if (found.length > few && coveredBy(found) > 0.92 * coveredBy(rooms)) { rooms = found; break; }
+  }
+  const seen = rooms.map((boxes) => boxes.map((box) => box.map((line, wall) => share(part[wall % 2] + line * size[wall % 2]))));
+  return coveredBy(drawn) > coveredBy(seen) * 1.3 ? drawn : seen;
 }
 
 /** The rooms between walls, as lists of boxes. */
-function roomsBetween(pieces, width, height) {
+function roomsBetween(pieces, width, height, gap = 0.12) {
   const long = Math.max(width, height);
-  const walls = closed(pieces, width, height, long * 0.03, long * 0.12);
+  return enclosed(closed(pieces, width, height, long * 0.03, long * gap), width, height).rooms;
+}
+
+/** The rooms between these walls and which places they take. */
+function enclosed(walls, width, height) {
+  const long = Math.max(width, height);
   const free = withoutThin(walls.map((wall) => 1 - wall), width, height, 4);
+  const taken = new Uint8Array(width * height);
   const rooms = [];
+  for (const { part, left, right, top, bottom } of connected(free, width, height, false)) {
+    const small = part.length < width * height * 0.0025 || Math.min(right - left, bottom - top) < long * 0.025;
+    // What reaches the edge is outside, and nearly everything is the sheet of paper.
+    if (small || part.length > width * height * 0.6 || !left || !top || right === width - 1 || bottom === height - 1) continue;
+    const boxes = partsOf(part, width, height);
+    if (!boxes.length) continue;
+    rooms.push(boxes);
+    for (const at of part) taken[at] = 1;
+  }
+  return { rooms, taken, free };
+}
+
+/** Rooms with an opening that no line closes: as if the walls were thicker, until the opening is shut. */
+function halfOpen(walls, { rooms, taken, free }, width, height) {
+  const long = Math.max(width, height);
+  const more = [];
+  const inWall = sumsOf(walls, width, height);
+  // How far to go from each place until a wall comes, in all four directions: outside there is none.
+  const shut = [0, 1, 2, 3].map(() => new Uint8Array(width * height));
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      if (walls[at] || (x && shut[0][at - 1])) shut[0][at] = 1;
+      if (walls[at] || (y && shut[1][at - width])) shut[1][at] = 1;
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const at = y * width + x;
+      if (walls[at] || (x < width - 1 && shut[2][at + 1])) shut[2][at] = 1;
+      if (walls[at] || (y < height - 1 && shut[3][at + width])) shut[3][at] = 1;
+    }
+  }
+  for (const share of [0.02, 0.035, 0.05, 0.07]) {
+    const reach = Math.round(long * share);
+    const wide = shares(inWall, width, height, reach).map((wall, at) => (wall || taken[at] ? 0 : 1));
+    for (const { part, left, right, top, bottom } of connected(wide, width, height, false)) {
+      if (part.length < 200) continue;
+      if (shut.some((side) => { let count = 0; for (const at of part) count += side[at]; return count < 0.8 * part.length; })) continue;
+      const core = new Uint8Array(width * height);
+      for (const at of part) core[at] = 1;
+      const near = squares(core, width, height);
+      const whole = [];
+      for (let y = Math.max(0, top - reach); y <= Math.min(height - 1, bottom + reach); y += 1) {
+        for (let x = Math.max(0, left - reach); x <= Math.min(width - 1, right + reach); x += 1) {
+          const at = y * width + x;
+          if (free[at] && !taken[at] && near(x, y, reach)[0]) whole.push(at);
+        }
+      }
+      if (whole.length < width * height * 0.008) continue;
+      const boxes = partsOf(whole, width, height);
+      if (!boxes.length) continue;
+      more.push(boxes);
+      for (const at of whole) taken[at] = 1;
+    }
+  }
+  return [...rooms, ...more];
+}
+
+/** A room as few boxes; without furniture and corners it is hardly ever more. */
+function partsOf(part, width, height) {
+  const long = Math.max(width, height);
   // Coarse squares are enough for the shape; a rim keeps the edge out of the way.
   const [cell, rim] = [8, 4];
   const [across, down] = [Math.ceil(width / cell) + 2 * rim, Math.ceil(height / cell) + 2 * rim];
-  for (const { part, left, right, top, bottom } of connected(free, width, height, false)) {
-    const small = part.length < width * height * 0.005 || Math.min(right - left, bottom - top) < long * 0.035;
-    // What reaches the edge is outside, and nearly everything is the sheet of paper.
-    if (small || part.length > width * height * 0.6 || !left || !top || right === width - 1 || bottom === height - 1) continue;
-    const counts = new Uint8Array(across * down);
-    for (const at of part) counts[(Math.floor(at / width / cell) + rim) * across + Math.floor(at % width / cell) + rim] += 1;
-    // Furniture that is drawn into the room does not cut into it.
-    const wide = squares(counts.map((count) => (count > cell * cell / 2 ? 1 : 0)), across, down);
-    const filled = squares(mask(across, down, (x, y) => wide(x, y, 3)[0] > 0), across, down);
-    const cells = mask(across, down, (x, y) => { const [sum, count] = filled(x, y, 3); return sum === count; });
-    const least = Math.max(20, 0.06 * cells.reduce((sum, value) => sum + value, 0));
-    const boxes = [];
-    while (boxes.length < 4) {
-      const [area, box] = largestBox(cells, across, down);
-      if (area < least || Math.min(box[2] - box[0], box[3] - box[1]) < 4) break;
-      for (let y = box[1]; y < box[3]; y += 1) cells.fill(0, y * across + box[0], y * across + box[2]);
-      boxes.push(box.map((line, wall) => (line - rim) * cell / (wall % 2 ? height : width)));
-    }
-    // The hollow inside of a thick wall is no room.
-    if (boxes.some((box) => Math.min((box[2] - box[0]) * width, (box[3] - box[1]) * height) >= long * 0.05)) rooms.push(boxes);
+  const counts = new Uint8Array(across * down);
+  for (const at of part) counts[(Math.floor(at / width / cell) + rim) * across + Math.floor(at % width / cell) + rim] += 1;
+  // Furniture that is drawn into the room does not cut into it.
+  const wide = squares(counts.map((count) => (count > cell * cell / 2 ? 1 : 0)), across, down);
+  const filled = squares(mask(across, down, (x, y) => wide(x, y, 3)[0] > 0), across, down);
+  const cells = mask(across, down, (x, y) => { const [sum, count] = filled(x, y, 3); return sum === count; });
+  const least = Math.max(20, 0.06 * cells.reduce((sum, value) => sum + value, 0));
+  const boxes = [];
+  while (boxes.length < 4) {
+    const [area, box] = largestBox(cells, across, down);
+    if (area < least || Math.min(box[2] - box[0], box[3] - box[1]) < 4) break;
+    for (let y = box[1]; y < box[3]; y += 1) cells.fill(0, y * across + box[0], y * across + box[2]);
+    boxes.push(box.map((line, wall) => (line - rim) * cell / (wall % 2 ? height : width)));
   }
-  return rooms;
+  // What a cooker or a cupboard has cut off belongs to the same room, so it goes on up to it.
+  for (const [at, box] of boxes.entries()) {
+    const apart = (other, axis) => Math.max(other[axis] - box[axis + 2], box[axis] - other[axis + 2]);
+    const others = boxes.slice(0, at);
+    if (!at || others.some((other) => apart(other, 0) <= 0.001 && apart(other, 1) <= 0.001)) continue;
+    const [gap, axis, other] = others.flatMap((one) => [0, 1].filter((way) => apart(one, 1 - way) < -0.02).map((way) => [apart(one, way), way, one])).sort((one, two) => one[0] - two[0])[0] ?? [1];
+    if (gap > 0.08) continue;
+    if (other[axis] > box[axis]) box[axis + 2] = other[axis];
+    else box[axis] = other[axis + 2];
+  }
+  // The hollow inside of a thick wall is no room.
+  return boxes.some((box) => Math.min((box[2] - box[0]) * width, (box[3] - box[1]) * height) >= long * 0.035) ? boxes : [];
 }
 
 /** Make one line of the two sides of each wall. */
@@ -1908,14 +2446,29 @@ function findGarden({ data, width, height }) {
 }
 
 /** The pixels of a picture, with the longer side brought to a size. */
-function pixelsOf(picture, side) {
-  const [width, height] = [picture.naturalWidth || picture.width, picture.naturalHeight || picture.height];
+function pixelsOf(picture, side, [left, top, right, bottom] = [0, 0, 1, 1]) {
+  const [whole, high] = [picture.naturalWidth || picture.width, picture.naturalHeight || picture.height];
+  const [width, height] = [(right - left) * whole, (bottom - top) * high];
   const scale = side / Math.max(width, height);
   const canvas = el("canvas", { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) });
   const context = canvas.getContext("2d");
   context.imageSmoothingQuality = "high";
-  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  context.drawImage(picture, left * whole, top * high, width, height, 0, 0, canvas.width, canvas.height);
   return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** The pixels of a plan; one with light lines on black, as drawing programs show it, is turned round and keeps its hues. */
+function planPixels(...of) {
+  const pixels = pixelsOf(...of);
+  const { data } = pixels;
+  let black = 0;
+  for (let at = 0; at < data.length; at += 4) if (Math.max(data[at], data[at + 1], data[at + 2]) < 50) black += 4;
+  if (black < 0.6 * data.length) return pixels;
+  for (let at = 0; at < data.length; at += 4) {
+    const turn = 255 - Math.max(data[at], data[at + 1], data[at + 2]) - Math.min(data[at], data[at + 1], data[at + 2]);
+    for (let part = at; part < at + 3; part += 1) data[part] += turn;
+  }
+  return pixels;
 }
 
 /** The areas of a garden, whether the picture is a photo from above or a drawing on paper. */
@@ -4073,7 +4626,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (garden) found = gardenIn(picture);
       else {
         ({ rooms: found, signs } = await this._readSigns(picture));
-        if (!found.length) found = findRooms(pixelsOf(picture, SEEN_ROOMS));
+        found = await roomsIn(picture, found);
       }
     } finally {
       this._busy = false;
@@ -4115,7 +4668,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const none = { rooms: [], signs: [] };
     try {
       const reader = await import(partOfPage("opus-electric-plan.js"));
-      const pixels = pixelsOf(picture, Math.min(reader.SHEET_SIDE, Math.max(picture.naturalWidth || picture.width, picture.naturalHeight || picture.height)));
+      const pixels = planPixels(picture, Math.min(reader.SHEET_SIDE, Math.max(picture.naturalWidth || picture.width, picture.naturalHeight || picture.height)));
       const { signs, lines } = await inWorker("opus-electric-plan.js", pixels);
       if (!signs.length) return none;
       const rooms = reader.findPlanRooms(lines, signs, { longParts, closed, roomsBetween, joined });
@@ -4130,10 +4683,14 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Where a device stands already, the sign has done its work. */
   _openingsIn(picture, floor, rooms, covers = []) {
     const ratio = this._ratio(floor);
-    const pixels = pixelsOf(picture, SEEN_ROOMS);
+    // As close as for the rooms, or the windows of a small plan on a large sheet are too small.
+    const part = planOn(planPixels(picture, SEEN_ROOMS));
+    const size = [part[2] - part[0], part[3] - part[1]];
+    const near = rooms.map((room) => shaped(room, cornersOf(room).map((corner) => corner.map((line, axis) => (line - part[axis]) / size[axis]))));
     const plan = { ...floor, rooms };
     const apart = (one, two) => Math.hypot((one[0] - two[0]) * ratio, one[1] - two[1]);
-    const found = findOpenings(pixels, rooms).slice(0, MOST_OPENINGS).map(({ kind, from, to }) => (
+    const found = findOpenings(planPixels(picture, SEEN_ROOMS, part), near).map((one) => ({ kind: one.kind, from: one.from.map((line, axis) => part[axis] + line * size[axis]), to: one.to.map((line, axis) => part[axis] + line * size[axis]) }))
+      .slice(0, MOST_OPENINGS).map(({ kind, from, to }) => (
       { kind, at: [0, 1].map((axis) => share((from[axis] + to[axis]) / 2)), wide: Math.min(1, Math.round(apart(from, to) * 10000) / 10000) }))
       // Cupboards between two rooms have lines like a window.
       .filter(({ kind, at, wide }) => kind !== "window" || !this._inWall(plan, at, wide, kind)?.inner);
