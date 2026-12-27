@@ -17,7 +17,18 @@ shows the room large. Links and device settings can be opened there as everywher
    room to choose its name from your areas and the rooms of the gateway. Drag a wall that is in the
    wrong place by its round handle; the room on its other side goes along.
 3. **Arrange the devices:** devices whose area is drawn are already in their room.
-   Drag each to its real place, by hand or with the arrow keys. The others wait in a list.
+   Drag each to its real place, by hand or with the arrow keys. The others wait in a list; with
+   the mouse you can pull them from there onto the plan.
+
+Blinds, window handles and contacts are drawn as windows in the outer wall of their room, the front
+door and other door contacts as doors. A blind shows how far it is closed, a window or door how it
+stands. Drag them along the wall or to another one; a door can also be put into a wall between two
+rooms. A contact counts as a door when its name says so, such as *Front door*.
+
+Switches, sockets and the heating are put against a wall, lamps and sensors stay in the room. Near a
+wall a device lies against it, anywhere else it stays where you let go, such as a glued-on switch
+under a table. On a plan you arranged earlier, **Move to the walls** does this for all of them at
+once, and **Back to where they were** undoes it.
 
 The picture is hidden then and a plain drawing remains. **Picture** shows it again.
 
@@ -81,7 +92,8 @@ one, tap it under **Edit > Rooms**:
 - **Walls** have a round handle, **corners** a square one. Drag them, or move them with the arrow
   keys. They stick to the walls of other rooms and to right angles, so slanted walls are possible,
   but straight ones stay straight.
-- **A round corner:** drag or tap the small arc in the corner. **All corners round** does the whole
+- **A round corner:** tap the corner, or choose **Round a corner**, and drag or tap the arc that
+  appears. **All corners round** does the whole
   room; with the slider at its end a square room becomes a circle.
 - **An L or a notch:** choose **Notch** and tap the corner or wall where it is. Then drag the inner
   corner of the notch until it fits; its walls stay straight. **Remove the notch** undoes it.
