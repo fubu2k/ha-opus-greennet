@@ -2175,8 +2175,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (this._dragging) this._stale = true;
     else if (typed?._was === undefined || typed.value === typed._was) this._render();
     this._timer = setTimeout(() => this._read(), wait);
-    // Back from setting the password, the rules for linking are not there yet.
-    if (this._link && !this._choices.has(this._gateway?.entry_id)) this._loadLinks();
+    // Back from the page “Backup”: the rules for linking are not there yet, nor whether a password is set.
+    if (this._link && !this._choices.has(this._gateway?.entry_id)) {
+      this._loadLinks();
+      this._lookForPassword();
+    }
   }
 
   /** Wall switches and sensors that the gateway does not list; links of other devices name them. */
