@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
 import stat
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1129,6 +1131,60 @@ def test_the_page_gets_from_the_reader_what_it_gives() -> None:
     for name in names:
         assert re.search(rf"^(?:const|function) {name}\b", reader, re.M), name
         assert not re.search(rf"^(?:const|function) {name}\b", script, re.M), name
+
+
+def test_a_device_takes_the_sign_that_its_name_tells() -> None:
+    """Two lamps in a room: the one called ceiling is the one in the middle."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").as_uri()
+    script = f"""
+        const {{ signsFor }} = await import({json.dumps(reader)});
+        const signs = [["light", 0.5, 0.5], ["light", 0.12, 0.5],
+          ["button", 0.9, 0.2], ["button", 0.15, 0.85], ["socket", 0.3, 0.1],
+          ["cover", 0.5, 0.05]].map(([kind, x, y]) => ({{ kind, at: [x, y] }}));
+        const button = ["button", "switch", "cover"];
+        const wants = [["wall", ["light"], "living wandlampe"],
+          ["ceiling", ["light"], "living decke"],
+          ["relay", ["light", "socket"], "living steckdose tv"],
+          ["blind", button, "taster jalousie"], ["door", button, "taster"],
+          ["bed", button, "taster bett"], ["late", ["light"], "living licht"]]
+          .map(([id, kinds, name]) => ({{ id, kinds, name }}));
+        const middle = [0.5, 0.5];
+        const found = signsFor(wants, signs, middle, [[0.95, 0.2]], 1.4);
+        const bare = wants.slice(0, 2).map((want) => ({{ ...want, name: "" }}));
+        const plain = signsFor(bare, signs, middle, [], 1);
+        const places = (all) => [...all].map(([id, {{ at }}]) => [id, at]);
+        console.log(JSON.stringify([places(found), places(plain)]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    found, plain = json.loads(done.stdout)
+    assert dict(found) == {
+        "wall": [0.12, 0.5],
+        "ceiling": [0.5, 0.5],
+        "relay": [0.3, 0.1],
+        "blind": [0.5, 0.05],
+        "door": [0.9, 0.2],
+        "bed": [0.15, 0.85],
+    }
+    # Without a word the order of the devices and of the plan decides.
+    assert plain == [["wall", [0.5, 0.5]], ["ceiling", [0.12, 0.5]]]
+
+
+def test_a_drawn_pdf_names_the_rooms() -> None:
+    """The words of the page are read with it and never trusted as more than a name."""
+    script = PANEL_FILE.read_text("utf-8")
+    assert "await page.getTextContent()" in script
+    assert "this._namedByPlan(rooms, picture.words)" in script
+    assert "text.slice(0, NAME_LENGTH)" in script
+    assert "str.length <= PLAN_WORD" in script
 
 
 def test_no_method_of_the_page_is_written_twice() -> None:

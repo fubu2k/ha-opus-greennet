@@ -13,7 +13,7 @@ const partOfPage = (name) => { const url = new URL(name, import.meta.url); url.s
 const {
   ROOM_SIDE, WALL, boxArea, share, cornersOf, wallsOf, together, around, alongOf, area, shaped, inside,
   possible, mask, darkSpots, longParts, closed, SURE, planOn, roomsBetween, joined, findDrawn, findGarden,
-  distances,
+  distances, signsFor,
 } = await import(partOfPage("opus-plan-reader.js"));
 
 const COMMAND = "opus_greennet/floor_plan";
@@ -488,6 +488,9 @@ const SIGNS_FOR = { light: ["light"], switch: ["light", "socket"], plug: ["socke
 const ON_SIGN = 0.014;
 const PDF_BYTES = 80e6;
 const PDF_PAGES = 30;
+/** Words of a page that are looked at for the names of rooms, and how long one may be. */
+const PLAN_WORDS = 600;
+const PLAN_WORD = 40;
 // The same for looking for all rooms at once, where a wall may be drawn finer.
 const SEEN_ROOMS = 1400;
 /** How closely a plan is looked at when its rooms grow together, in pixels of the longer side. */
@@ -1251,12 +1254,25 @@ async function openPdf(file) {
 }
 
 /** One page of a PDF as a picture. */
-async function pageOf(pdf, number, side) {
+async function pageOf(pdf, number, side, words = false) {
   const page = await pdf.getPage(number);
   const size = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: side / Math.max(size.width, size.height) });
   const canvas = el("canvas", { width: Math.max(1, Math.round(viewport.width)), height: Math.max(1, Math.round(viewport.height)) });
   await page.render({ canvas, viewport, background: "#fff" }).promise;
+  // What is written on a drawn plan tells the names of its rooms; a scan has no writing to read.
+  if (words) {
+    try {
+      const { items } = await page.getTextContent();
+      canvas.words = items.filter(({ str }) => str?.trim() && str.length <= PLAN_WORD).slice(0, PLAN_WORDS).map(({ str, transform, width }) => {
+        const [x, y] = viewport.convertToViewportPoint(transform[4] + (width || 0) / 2, transform[5]);
+        return { text: str.trim(), at: [x / canvas.width, y / canvas.height] };
+      });
+    } catch (err) {
+      // The plan is read without the names then.
+      tell(err);
+    }
+  }
   page.cleanup();
   return canvas;
 }
@@ -3498,9 +3514,40 @@ class OpusFloorPlanPanel extends HTMLElement {
       else if (!unsure || beside(rooms, one.at)) own.push(one);
       else asks.find(({ options }) => options && beside(options[0], one.at))?.openings.push(one);
     }
-    if (rooms.length) this._saveRooms(floor, rooms);
+    if (rooms.length) this._saveRooms(floor, this._namedByPlan(rooms, picture.words));
     if (rooms.length || own.length) this._saveOpenings(floor, own);
     this._doubt(floor, asks);
+  }
+
+  /** Rooms take the names that are written in them on the plan, in the words of Home Assistant where these are known. */
+  _namedByPlan(rooms, words) {
+    if (!words?.length) return rooms;
+    const known = [...new Set(this._gateway.devices.map((device) => this._roomOf(device)).filter((name) => name && name.length <= NAME_LENGTH))];
+    const used = new Set();
+    const names = new Map();
+    for (const name of new Set(rooms.map((room) => room.name))) {
+      const parts = rooms.filter((room) => room.name === name);
+      // A smaller room on this one has its own name.
+      const written = words.filter(({ at }) => parts.some((part) => inside(part, at))
+        && !rooms.some((other) => other.name !== name && inside(other, at) && area(other) < area(parts[0])));
+      const found = written.map(({ text }) => this._roomWord(text, known)).find((word) => word && !used.has(word));
+      if (!found) continue;
+      used.add(found);
+      names.set(name, found);
+    }
+    return rooms.map((room) => (names.has(room.name) ? { ...room, name: names.get(room.name) } : room));
+  }
+
+  /** The name of a room that a word on a plan stands for, or null: "Kochen" is the "Küche" of Home Assistant. */
+  _roomWord(text, known) {
+    const words = wordsOf(text);
+    if (!words.length || words.length > 3) return null;
+    const same = known.filter((name) => wordsOf(name).join(" ") === words.join(" "));
+    if (same.length === 1) return same[0];
+    const kinds = words.filter((word) => SAME_ROOM.some(([kind]) => kind === word));
+    if (!kinds.length) return null;
+    const close = known.filter((name) => kinds.every((word) => wordsOf(name).includes(word)));
+    return close.length === 1 ? close[0] : text.slice(0, NAME_LENGTH);
   }
 
   /** Ask about what was not made out for sure, rooms first; an answer is only needed for as long as the page is open. */
@@ -4136,14 +4183,17 @@ class OpusFloorPlanPanel extends HTMLElement {
       const room = floor.rooms.filter((other) => other.name === name).reduce((a, b) => (area(b) > area(a) ? b : a));
       // An electrical plan tells where in the room they are.
       const free = signs.filter(({ at }) => this._roomAt(floor, at) === name);
-      const taken = new Set();
+      // From the top left, like reading, so that the same plan always gives the same places.
+      free.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]);
+      const space = roomyBox(room);
+      const doors = (floor.openings || []).filter(({ kind }) => kind === "door").map(({ at }) => at);
+      const found = signsFor(devices.map(({ id }) => ({ id, kinds: SIGNS_FOR[this._kind(id)] || [], name: wordsOf(this._nameOf(id)).join(" ") })),
+        free, [(space[0] + space[2]) / 2, (space[1] + space[3]) / 2], doors, ratio);
+      const taken = new Set(found.values());
       const rest = devices.filter(({ id }) => {
-        const kinds = SIGNS_FOR[this._kind(id)] || [];
-        const sign = kinds.flatMap((kind) => free.filter((one) => one.kind === kind && !taken.has(one)))[0];
-        if (!sign) return true;
-        taken.add(sign);
-        this._place(id, sign.at, floor);
-        return false;
+        const sign = found.get(id);
+        if (sign) this._place(id, sign.at, floor);
+        return !sign;
       });
       if (taken.size) this._saveSigns(floor, floor.signs.filter((sign) => !taken.has(sign)));
       if (!rest.length) continue;
@@ -6374,7 +6424,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     try {
       pdf = await openPdf(file);
       if (pdf.numPages === 1) {
-        const canvas = await pageOf(pdf, 1, IMAGE_SIDES[0]);
+        const canvas = await pageOf(pdf, 1, IMAGE_SIDES[0], true);
         this._busy = false;
         pdf.loadingTask.destroy();
         await this._take(rest, [...items, { source: canvas, name: file.name }]);
@@ -6402,7 +6452,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._render();
       const drawn = [];
       try {
-        for (const number of [...chosen].sort((a, b) => a - b)) drawn.push({ source: await pageOf(pdf, number, IMAGE_SIDES[0]), name: chosen.size > 1 ? "" : name });
+        for (const number of [...chosen].sort((a, b) => a - b)) drawn.push({ source: await pageOf(pdf, number, IMAGE_SIDES[0], true), name: chosen.size > 1 ? "" : name });
       } catch (err) {
         window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         this._error = "no_pdf";
@@ -6463,6 +6513,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       return null;
     }
     const { canvas, data } = image;
+    canvas.words = file.words;
     const floorId = known || await this._addFloor(added);
     if (!floorId || !await this._setImage(floorId, { data, width: canvas.width, height: canvas.height })) return null;
     // The rooms of the picture before this one may still be on their way.

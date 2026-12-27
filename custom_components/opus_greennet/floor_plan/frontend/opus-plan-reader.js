@@ -1553,10 +1553,56 @@ function distances(walls, width, height) {
   return far;
 }
 
+// -- which sign of an electrical plan a device takes ---------------------------------
+
+/** Words in a name, in the forms of the page, that tell where in its room a device is. */
+const AT_A_WALL = /wand|wall|spiegel|mirror|nacht|bett|bed|lese|reading|schrank|cabinet/;
+const AT_A_DOOR = /tuer|door|eingang|entrance/;
+const IN_THE_MIDDLE = /decke|ceiling|haupt|main|mitte|middle|centre|center/;
+/** Names that tell the sign better than the kind of device does. */
+const SIGN_WORDS = { socket: /steckdose|socket|outlet|plug/, cover: /jalousie|rolll?aden|rollo|blind|shutter|markise|awning/, light: /licht|lampe|leuchte|light|lamp|spot/ };
+
+/**
+ * The sign for each device of a room: `wants` are `{ id, kinds, name }` with the likeliest kind first,
+ * `signs` are `{ kind, at }`, `middle` is the middle of the room and `doors` are the places of its doors.
+ * A ceiling lamp takes the lamp nearest the middle, a wall lamp the one farthest from it and a wall switch
+ * the one beside a door; where nothing tells them apart, the order of the plan decides, from the top left.
+ */
+function signsFor(wants, signs, middle, doors, ratio) {
+  const far = (a, b) => Math.hypot((a[0] - b[0]) * ratio, a[1] - b[1]);
+  const pairs = [];
+  wants.forEach((want, first) => {
+    const told = Object.keys(SIGN_WORDS).filter((kind) => want.kinds.includes(kind) && SIGN_WORDS[kind].test(want.name));
+    const kinds = [...told, ...want.kinds.filter((kind) => !told.includes(kind))];
+    signs.forEach((sign, second) => {
+      const rank = kinds.indexOf(sign.kind);
+      if (rank < 0) return;
+      const central = far(sign.at, middle);
+      const door = doors.length ? Math.min(...doors.map((one) => far(sign.at, one))) : 0;
+      const [wall, entrance, ceiling] = [AT_A_WALL, AT_A_DOOR, IN_THE_MIDDLE].map((words) => words.test(want.name));
+      let place = 0;
+      if (sign.kind === "light") place = wall && !ceiling ? -central : central;
+      else if (sign.kind === "button" || sign.kind === "switch") place = wall && !entrance ? -door : door;
+      else if (sign.kind === "motion" || sign.kind === "smoke") place = central;
+      // A name that tells the place goes first where two devices want the same sign.
+      pairs.push({ want, sign, cost: rank * 10 + place, sure: wall || entrance || ceiling || told.length > 0, first, second });
+    });
+  });
+  pairs.sort((a, b) => a.cost - b.cost || b.sure - a.sure || a.first - b.first || a.second - b.second);
+  const taken = new Map();
+  const used = new Set();
+  for (const { want, sign } of pairs) {
+    if (taken.has(want.id) || used.has(sign)) continue;
+    taken.set(want.id, sign);
+    used.add(sign);
+  }
+  return taken;
+}
+
 export {
   ROOM_SIDE, WALL, boxArea, share, cornersOf, wallsOf, together, around, alongOf, area, shaped, inside,
   possible, mask, darkSpots, longParts, closed, SURE, planOn, roomsBetween, joined, findDrawn, findGarden,
-  distances,
+  distances, signsFor,
 };
 
 // -- as a worker ------------------------------------------------------------------

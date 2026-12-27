@@ -72,8 +72,15 @@ smoke detector, window handle and room thermostat.
   detector. At a wall it is taken for a switch, alone in the room for a detector.
 - They wait under **Edit > Devices** as pale, dashed signs. Tap one and choose the device that is
   there; devices that fit are at the top, those of the same room first.
-- **Put devices into their rooms** uses fitting signs first. Which of two lamps in a room is which,
-  the plan does not tell, so check them.
+- **Put devices into their rooms** uses fitting signs first. Where a room has several, the name of
+  the device decides: a lamp called "ceiling" or without a hint takes the lamp nearest the middle, one
+  called "wall", "mirror" or "bed" the one farthest from it, a wall switch the sign beside a door, a
+  switch called "blind" the sign at the window and an actuator called "socket" a socket. Without such
+  a word the order of the plan decides, so check them.
+- A PDF that was drawn on a computer also tells the names of the rooms. A room takes the name that is
+  written in it, in the words of Home Assistant where they mean the same ("Kochen" becomes your
+  "Küche"), so its devices find their room without naming it first. A scanned plan has no writing
+  that can be read, there you tap the names.
 - **Is it something else?** corrects a sign. Signs without a device can be removed, one or all.
 - Signs only show while you edit.
 
