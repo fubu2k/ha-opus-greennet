@@ -1110,3 +1110,13 @@ def test_what_the_page_loads_itself_is_served() -> None:
     for file in READER_FILES:
         assert file.is_file()
         assert file.name in texts, file.name
+
+
+def test_kinds_with_a_first_place_exist() -> None:
+    """A kind that is misspelled would just land anywhere in its room."""
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    kinds = text.split("const KIND_ICONS = {", 1)[1].split("};", 1)[0]
+    for name in ("STARTS_AT_WALL", "STARTS_IN_MIDDLE", "NAMED_AFTER_OTHERS"):
+        (listed,) = re.findall(rf"const {name} = new Set\(\[(.*?)\]\);", text)
+        for kind in re.findall(r'"(\w+)"', listed):
+            assert re.search(rf"\b{kind}: ", kinds), (name, kind)

@@ -16,7 +16,9 @@ shows the room large. Links and device settings can be opened there as everywher
 2. **Check the rooms:** the page looks for the walls and suggests all rooms. Tap a
    room to choose its name from your areas and the rooms of the gateway. Drag a wall that is in the
    wrong place by its round handle; the room on its other side goes along.
-3. **Arrange the devices:** devices whose area is drawn are already in their room.
+3. **Arrange the devices:** devices whose area is drawn are already in their room. Without an area
+   the name decides, such as *Motion detector kitchen*. Small differences do not matter: *Living room*
+   and *living-room*, or *Hall* and *Hallway*, are the same.
    Drag each to its real place, by hand or with the arrow keys. The others wait in a list; with
    the mouse you can pull them from there onto the plan.
 
@@ -25,9 +27,13 @@ door and other door contacts as doors. A blind shows how far it is closed, a win
 stands. Drag them along the wall or to another one; a door can also be put into a wall between two
 rooms. A contact counts as a door when its name says so, such as *Front door*, or when it is shown as a door in Home Assistant.
 
-Switches, sockets, the heating, meters and modules for switch contacts are put against a wall, a
-smoke detector into the middle of the room and a wind sensor in front of the house. Lamps and other
-sensors stay in the room. Near a
+**Where do these belong?** asks when the room is not certain, for example because there is a hall on two
+floors, or because a wall switch is only named after what it switches. Tap the room, or **Not now**.
+Neither changes the area in Home Assistant, and devices you placed yourself stay where they are.
+
+Switches, sockets, the heating, meters and modules for switch contacts are put against a wall, smoke
+and motion detectors near the middle of the room and a wind sensor in front of the house. Temperature
+sensors and water detectors begin at a wall, lamps and other sensors in the room. Near a
 wall a device lies against it, anywhere else it stays where you let go, such as a glued-on switch
 under a table. On a plan you arranged earlier, **Move to the walls** does this for all of them at
 once, and **Back to where they were** undoes it.
