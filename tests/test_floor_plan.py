@@ -1112,6 +1112,47 @@ def test_what_the_page_loads_itself_is_served() -> None:
         assert file.name in texts, file.name
 
 
+def test_the_page_gets_from_the_reader_what_it_gives() -> None:
+    """A name that is missing on one side leaves the whole script empty."""
+    script = PANEL_FILE.read_text("utf-8")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
+    pattern = r"^%s \{\n(.*?)\n\}%s"
+    (taken,) = re.findall(
+        pattern
+        % ("const", r' = await import\(partOfPage\("opus-plan-reader\.js"\)\);'),
+        script,
+        re.S | re.M,
+    )
+    (given,) = re.findall(pattern % ("export", ";"), reader, re.S | re.M)
+    names = re.findall(r"\w+", taken)
+    assert names == re.findall(r"\w+", given)
+    for name in names:
+        assert re.search(rf"^(?:const|function) {name}\b", reader, re.M), name
+        assert not re.search(rf"^(?:const|function) {name}\b", script, re.M), name
+
+
+def test_no_method_of_the_page_is_written_twice() -> None:
+    """The second one silently replaces the first."""
+    script = PANEL_FILE.read_text("utf-8").split("class OpusFloorPlanPanel", 1)[1]
+    names = re.findall(r"^  (?:async )?(_?\w+)\([^;\n]*\) \{$", script, re.M)
+    assert len(names) > 100
+    assert sorted(names) == sorted(set(names))
+
+
+def test_a_question_about_a_picture_has_all_its_texts() -> None:
+    script = PANEL_FILE.read_text("utf-8")
+    texts = re.findall(r"^    maybe: \{(.*?)\},$", script, re.S | re.M)
+    english, german = (re.findall(r"(\w+): \"", text) for text in texts)
+    assert english == german
+    used = set(
+        re.findall(
+            r"\btexts\.(\w+)",
+            script.split("  _maybeNodes(", 1)[1].split("  async _readSigns", 1)[0],
+        )
+    )
+    assert used <= set(english)
+
+
 def test_kinds_with_a_first_place_exist() -> None:
     """A kind that is misspelled would just land anywhere in its room."""
     text = PANEL_FILE.read_text(encoding="utf-8")

@@ -61,9 +61,10 @@ custom_components/opus_greennet/
 │                         # outputs.py rates each output, presses.py remembers the last button
 │                         # presses, automations.py finds the automations that are missing
 ├── floor_plan/           # Floor plan, reached from the devices (see docs/floor-plan.md)
-│                         # store.py keeps floors and pictures; the page's JS file finds the rooms in a picture
-│                         # opus-electric-plan.js reads the signs of electrical plans; opus-pdf*.js and the .wasm
-│                         # files are pdf.js 6.5.438 (Apache 2.0, see opus-pdf-LICENSE), unchanged
+│                         # store.py keeps floors and pictures
+│                         # opus-plan-reader.js finds rooms, windows and doors in a picture, in a worker, and knows
+│                         # the shapes of rooms; opus-electric-plan.js reads the signs of electrical plans;
+│                         # opus-pdf*.js and the .wasm files are pdf.js 6.5.438 (Apache 2.0, see opus-pdf-LICENSE), unchanged
 ├── house/                # House dashboard (see docs/house-dashboard.md)
 │                         # store.py keeps the places of other devices, automations.py reads what switches what
 ├── light.py, switch.py, cover.py, climate.py, lock.py
@@ -137,6 +138,10 @@ request. Report your gateway firmware, the device EEP and what you observed,
 with redacted diagnostics, in the pinned beta issue or a new issue.
 
 ## Contributing
+
+See the [project instructions for coding agents](../AGENTS.md) and
+[lessons from hardware and CI](quality/lessons-learned.md) for guidance on
+reviewing changes and choosing regression tests.
 
 - Open pull requests against `main`, one topic per pull request.
 - Pull requests contain no version bump and no CHANGELOG entry; both are part

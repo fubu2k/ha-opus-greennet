@@ -48,6 +48,12 @@ are drawn already. Blinds, handles and contacts of the room take their place the
 walls work best; with hatched walls more is missing, and in a pale picture or one with walls of two thin lines
 the page finds little. A garage door may be taken for a window. Look through the result once and correct it.
 
+**When the page is not sure**, it asks instead of guessing. The place is dashed on the plan, and beside it
+you read *Is this a room?*, *Is this a window?* or *Is this a door?*. Answer with one tap. For a room there may be
+**Show another suggestion**, for example two rooms instead of one. Tap a question mark to answer that one
+first, or **Leave out all the others**. Nothing is drawn without your answer, and there are at most five
+questions for a picture. A clear plan often brings none.
+
 The picture is hidden then and a plain drawing remains. **Picture** shows it again.
 
 You can also begin without a picture, or draw by hand when the page makes nothing out. Under **Draw it
@@ -139,7 +145,8 @@ become one room when they get the same name.
 - **A room is missing:** tap where it is.
 
 The page recognises walls that are drawn dark or filled, also in a colour of their own, and white walls
-between coloured floors. A photo can take ten seconds or more. With walls of
+between coloured floors, and it copes with many scanned plans. It takes some seconds, on a phone or with a photo
+longer; the page can be used meanwhile. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
 photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
 
