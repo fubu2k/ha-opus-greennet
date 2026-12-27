@@ -1011,12 +1011,15 @@ class OpusSystemCheckPanel extends HTMLElement {
       .filter((state) => state && !["unavailable", "unknown"].includes(state.state));
     const value = (state, number = state.state) => `${new Intl.NumberFormat(this._numberLanguage, { maximumFractionDigits: 1 })
       .format(Number(number))} ${state.attributes.unit_of_measurement || ""}`.trim();
-    const measured = (what) => known(found.values).find((state) => state.attributes.device_class === what && Number.isFinite(Number(state.state)));
+    // A set, feed or outdoor temperature is not the one of the room.
+    const measured = (what) => known(found.values).find((state) => state.attributes.device_class === what && Number.isFinite(Number(state.state))
+      && !/setpoint|feed|outdoor/.test(this._hass.entities[state.entity_id]?.translation_key || ""));
+    let contact = null;
     if (MEASURES.includes(symbol)) {
       // Some of these also have a detector for water or a contact.
       const on = known(found.senses).filter((state) => state.state === "on").map((state) => state.attributes.device_class);
       if (on.includes("moisture")) return ["alarm leak", 1, "mdi:water-alert", texts.leak, true, "waves"];
-      if (symbol === "multisensor" && on.some((what) => SENSES.contact.includes(what))) return ["ajar", 1, null, texts.open, true, "window"];
+      contact = symbol === "multisensor" && known(found.senses).find((state) => state.attributes.device_class === "opening");
     }
     if (SENSES[symbol]) {
       const sensors = known(found.senses).filter((state) => SENSES[symbol].includes(state.attributes.device_class));
@@ -1044,13 +1047,15 @@ class OpusSystemCheckPanel extends HTMLElement {
       return [draws ? "draws" : "", 1, null, this._fill(texts.draws, { value: value(power) }), draws];
     }
     if ([...HEATS, ...MEASURES].includes(symbol)) {
-      const warm = this._isWarm(id, symbol);
+      const warm = [...HEATS, "panel", "temperature"].includes(symbol) && this._isWarm(id, symbol);
       const sensor = measured("temperature");
       const climate = known(found.values).find((state) => Number.isFinite(state.attributes.current_temperature));
       const degrees = climate ? value({ attributes: { unit_of_measurement: this._hass.config?.unit_system?.temperature } }, climate.attributes.current_temperature)
         : sensor && value(sensor);
       const more = MEASURES.includes(symbol) ? ["humidity", "illuminance"].map(measured).filter(Boolean).map((state) => value(state)) : [];
-      const text = [degrees, ...more, warm && HEATS.includes(symbol) && texts.warm].filter(Boolean).join(" · ");
+      const open = contact?.state === "on";
+      const text = [contact && (open ? texts.open : texts.closed), degrees, ...more, warm && HEATS.includes(symbol) && texts.warm].filter(Boolean).join(" · ");
+      if (open) return ["ajar", 1, null, text, true, "window"];
       return text || warm ? [warm ? "warm" : "", 1, null, text, warm, warm && HEATS.includes(symbol) ? "warmth" : null] : null;
     }
     return undefined;
@@ -1059,12 +1064,15 @@ class OpusSystemCheckPanel extends HTMLElement {
   /** Whether a heating heats, or for a thermostat, one in its room. */
   _isWarm(id, symbol) {
     const heats = (device) => {
-      // A radiator thermostat tells how far its valve is open, that is newer than the last check.
-      const valve = device.symbol === "valve" && (this._outputs().get(device.registry_id)?.values || [])
-        .find((entity) => this._hass.entities[entity]?.translation_key === "valve_position");
-      const open = valve ? Number.parseFloat(this._hass.states[valve]?.state) : Number.NaN;
-      if (Number.isFinite(open)) return open > 0;
-      const action = (this._outputs().get(device.registry_id)?.values || []).map((entity) => this._hass.states[entity]?.attributes.hvac_action).find(Boolean);
+      const values = this._outputs().get(device.registry_id)?.values || [];
+      const states = values.map((entity) => this._hass.states[entity]).filter(Boolean);
+      // A device that cannot be reached tells nothing about now.
+      if (states.length && states.every((state) => state.state === "unavailable")) return false;
+      // The valve of a radiator and the load of an electric heating are newer than the last check.
+      const names = { valve: ["valve_position"], heating: ["load", "power"] }[device.symbol] || [];
+      const tells = names.flatMap((name) => values.filter((entity) => this._hass.entities[entity]?.translation_key === name));
+      if (tells.length) return Number.parseFloat(tells.map((entity) => this._hass.states[entity]?.state).find((state) => Number.isFinite(Number.parseFloat(state)))) > 0;
+      const action = states.map((state) => state.attributes.hvac_action).find(Boolean);
       return action ? action === "heating" : device.heating?.warm === true;
     };
     const device = this._devices.find((one) => one.registry_id === id);

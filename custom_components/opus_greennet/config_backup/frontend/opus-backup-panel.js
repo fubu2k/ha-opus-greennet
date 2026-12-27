@@ -702,7 +702,7 @@ const STYLE = `
     animation: listens 2.4s ease-in infinite; animation-delay: var(--late); }
   @keyframes listens { from { transform: scale(1.25); opacity: 0; } 50% { opacity: .7; } to { transform: scale(.6); opacity: 0; } }
   .steps li::before { transition: background-color .4s; }
-  @media (prefers-reduced-motion: reduce) { .waiting, .listens span { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .waiting, .listens span:not(.badge) { animation: none; } }
   /* A job that ends while the user looks: its sign comes in once. */
   .badge.pop { animation: pop .5s ease-out; }
   @keyframes pop { from { transform: scale(.6); opacity: .3; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
