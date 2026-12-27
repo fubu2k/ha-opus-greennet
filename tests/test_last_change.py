@@ -695,9 +695,11 @@ async def test_a_command_in_the_queue_hides_no_other_controller(
     sensor = await wait_for_entity(hass, "sensor", f"{EURID}_{DEVICE}_last_changed_by")
     switch = await wait_for_entity(hass, "switch", f"{EURID}_{DEVICE}")
     coordinator = entry.runtime_data.coordinator
+    waiting = asyncio.Event()
     release = asyncio.Event()
 
     async def queued(*args: object, **options: object) -> None:
+        waiting.set()
         await release.wait()
         raise HomeAssistantError("cancelled")
 
@@ -707,7 +709,7 @@ async def test_a_command_in_the_queue_hides_no_other_controller(
                 "switch", "turn_on", {"entity_id": switch}, blocking=True
             )
         )
-        await wait_until(lambda: DEVICE in coordinator._command_waiters)  # noqa: SLF001
+        await waiting.wait()
         await gateway.push(telegram(DEVICE, _state("on"), direction="to"))
         await gateway.push(telegram(DEVICE, _state("on")))
         await wait_until(lambda: hass.states.get(sensor).state == "other_controller")
