@@ -2153,6 +2153,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     if (cardTop && cards()) cards().scrollTop = cardTop;
     if (this._frame) { this._frame.scrollLeft = scrollLeft; this._frame.scrollTop = scrollTop; }
+    if (this._opening) this._toDevices();
+    this._opening = false;
     // On a phone the rows of plans are wider than the screen: the chosen one stays in view.
     for (const row of this._content.querySelectorAll(".floors-row")) {
       const chosen = row.querySelector("[aria-pressed='true']");
@@ -2490,6 +2492,20 @@ class OpusFloorPlanPanel extends HTMLElement {
     return this._open === null ? [] : floor.rooms.filter((room) => this._keyOf(floor, room) === this._open);
   }
 
+  /** Where an open room is wider than the screen, its devices come first, not what is around it. */
+  _toDevices() {
+    const frame = this._frame;
+    if (!frame || frame.scrollWidth <= frame.clientWidth + 1) return;
+    const { left } = frame.getBoundingClientRect();
+    const { places } = this._floor;
+    const inside = [...frame.querySelectorAll(".mark")].filter(({ dataset }) => this._roomAt(this._floor, places[dataset.focus.slice(5)]) === this._open);
+    const sides = inside.flatMap((mark) => [...mark.querySelectorAll(".dot, .tag")]).map((node) => node.getBoundingClientRect()).map((box) => [box.left - left + frame.scrollLeft, box.right - left + frame.scrollLeft]);
+    if (!sides.length) return;
+    const [from, to] = [Math.min(...sides.map(([start]) => start)), Math.max(...sides.map(([, end]) => end))];
+    // In the middle, or from the first device on if not all of them fit.
+    frame.scrollLeft = Math.min(from - 8, (from + to - frame.clientWidth) / 2);
+  }
+
   /** Let a room grow until it fills the plan; null shows the whole floor again. */
   _openRoom(key) {
     const about = key ?? this._open;
@@ -2497,6 +2513,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const paper = this._frame.querySelector(".paper").getBoundingClientRect();
     this._from = parts.length ? { parts, seen: this._onScreen(parts, paper) } : null;
     this._open = key;
+    this._opening = key !== null;
     this._zoom = 0;
     this._render();
     this.shadowRoot.querySelector(key === null ? `[data-focus="crowd ${CSS.escape(about)}"]` : "[data-focus=whole]")?.focus({ preventScroll: true });
