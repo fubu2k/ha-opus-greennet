@@ -18,7 +18,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 2. **The core:** A1 Encrypted gateway backup (#242), then B1 System check, A2 Write back to the gateway, A3 with A5 Home Assistant data and undo, B2 Link plan, A4 One password. With these you can save your installation, bring it back and see how it is doing.
 3. **Everything else is optional.** Pick what you like. The new interface (F) is the youngest part, and I would plan the floor plan (B7, F3 to F8) for **version 2.0**. The column "Builds on" shows what has to be there first.
 
-**How the pull requests work:** a branch is ready for every part except the newest ones (B6, B7, C6, D8, D9, E5 and F1 to F8), theirs follow when you want them. All branches are up to date with **1.3.0b8**, and #242 fits it without changes. I open a pull request only when you say yes, and one after the other. Apart from the four small ones, each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Leaving something out or changing the order is no problem, I then rebuild the rest.
+**How the pull requests work:** a branch is ready for every part except the newest ones (B6, B7, C6, D8, D9, E5 and F1 to F8), theirs follow when you want them. All branches merge cleanly into the new release **1.3.0**, and so does #242. I open a pull request only when you say yes, and one after the other. Apart from the four small ones, each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Leaving something out or changing the order is no problem, I then rebuild the rest.
 
 ## Overview
 
@@ -521,7 +521,7 @@ All your plans in one file. Load it again after a mishap, or take it with you to
 
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and still on top of 1.3.0b7. With 1.3.0b8 everything has run with the simulated gateway only so far. The test branch with all features also passes about 6,330 automated tests.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and still on top of 1.3.0b7. With the code of 1.3.0 everything has run with the simulated gateway only so far. The test branch with all features also passes about 6,330 automated tests.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
 - **Order after the core:** A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7. This is how the branches are built. The newest ones (B6, B7, C6, D8, D9, E5, then F) come after that; F3 to F8 need B7 first. Remembering what is still missing after an interrupted restore (A2) is a small pull request of its own after E1.
