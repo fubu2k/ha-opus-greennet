@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import aiohttp
@@ -195,7 +196,6 @@ def test_a_tab_without_an_entry_names_the_one_to_mark() -> None:
 def test_a_page_says_everything_in_both_languages(file: Any) -> None:
     """Both tables of texts have the same keys and the same placeholders."""
     import json
-    import re
 
     page = file.read_text(encoding="utf-8")
     start = page.index("const TEXTS = ")
@@ -224,8 +224,6 @@ def test_a_page_says_everything_in_both_languages(file: Any) -> None:
 
 def test_the_start_page_keeps_few_tasks_in_sight() -> None:
     """A new task goes into a group of the fold, not next to the six."""
-    import re
-
     page = START_FILE.read_text(encoding="utf-8")
     tasks = page[page.index("  _tasks() {") :]
     tasks = tasks[: tasks.index("\n  }\n")]
@@ -260,3 +258,12 @@ def test_a_repair_names_the_fold_its_task_is_in(
         naming = [text for text in texts if f"**{task}**" in text]
         assert naming
         assert all(f"**{fold}**" in text for text in naming)
+
+
+def test_the_list_and_the_floor_plan_take_the_same_contacts_for_doors() -> None:
+    rules = [
+        re.findall(r"^const DOOR = .+$", file.read_text(encoding="utf-8"), re.MULTILINE)
+        for file in (CHECK_FILE, PLAN_FILE)
+    ]
+    assert len(rules[0]) == 1
+    assert rules[0] == rules[1]

@@ -10,7 +10,7 @@ position, or with several blinds on one device that differ, there is no number);
 LED colour is set to red or green is shown in that colour while it is on (the page
 goes by the setting; what the LED does on the device itself was not checked). A smoke
 or water detector turns red while it raises the alarm, a motion detector sends waves
-while somebody moves, an open window is orange and a tilted one light blue, both with a wing that swings, while a closed one has a green tick, a current clamp pulses while
+while somebody moves, an open window is orange and a tilted one light blue, both with a wing that swings, while a closed one has a green tick, a contact or handle on a door shows a door, a current clamp pulses while
 something draws power, and warm air rises above a radiator whose valve is open. An actuator
 that the floor plan knows as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) turns red with a turning light while its output is on. A wall
 switch shows a short wave when it is pressed, a sensor its values and a gentle wave when

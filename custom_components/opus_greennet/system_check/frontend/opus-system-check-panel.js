@@ -329,6 +329,8 @@ const SYMBOL_ICONS = {
 /** Which binary sensors tell about a device, by what it is. */
 const SENSES = { smoke: ["smoke", "heat"], leak: ["moisture"], motion: ["motion", "occupancy"],
   handle: ["window", "door", "opening"], contact: ["window", "door", "garage_door", "opening"] };
+/** A contact or handle with such a name is on a door; the same rule as on the floor plan. */
+const DOOR = /tür|tuer|eingang|entrance|\btor\b|(garagen|hof|roll|schiebe)tor|door|\bgate\b/i;
 const HEATS = ["valve", "heating", "climate"];
 /** What only measures or reports: its values are shown, and a gentle wave when one is new. */
 const MEASURES = ["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"];
@@ -434,6 +436,10 @@ const STYLE = `
   .tile .window { position: absolute; left: 11px; top: 9px; width: 18px; height: 22px; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
   .window span { position: absolute; inset: -2px; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%);
     transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
+  /* A door is narrower and has a knob. */
+  .tile .window.entry { left: 12px; top: 7px; width: 16px; height: 26px; }
+  .tile .entry span { background: #8d6e63; }
+  .entry span::after { content: ""; position: absolute; right: 2px; top: 46%; width: 3px; height: 3px; border-radius: 50%; background: #fff; }
   .tile.tilted .window span { transform-origin: bottom; transform: rotateX(-28deg); animation-name: tilt; }
   /* Waves: red for an alarm, calm while somebody moves, a single one when a button is pressed. */
   .wave { position: absolute; inset: 0; border: 2px solid var(--primary-color); border-radius: 12px; pointer-events: none;
@@ -1069,7 +1075,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (["handle", "contact"].includes(symbol)) {
         // A window handle has a sensor of its own for each position.
         const tilted = on.length > 0 && on.every((state) => this._hass.entities[state.entity_id]?.translation_key === "handle_tilt");
-        return on.length ? [`ajar${tilted ? " tilted" : ""}`, 1, null, tilted ? texts.tilted : texts.open, true, "window"] : ["", 1, null, texts.closed, false, "tick"];
+        return on.length ? [`ajar${tilted ? " tilted" : ""}`, 1, null, tilted ? texts.tilted : texts.open, true, this._isDoor(id, symbol) ? "door" : "window"] : ["", 1, null, texts.closed, false, "tick"];
       }
       if (symbol === "motion") return on.length ? ["senses", 1, null, texts.motion, true, "waves"] : ["", 1, null, texts.still, false];
       return on.length ? [`alarm ${symbol}`, 1, null, texts[symbol], true, symbol === "smoke" ? "smoke" : "waves"] : null;
@@ -1100,6 +1106,15 @@ class OpusSystemCheckPanel extends HTMLElement {
       return text || warm ? [warm ? "warm" : "", 1, null, text, warm, warm && HEATS.includes(symbol) ? "warmth" : null] : null;
     }
     return undefined;
+  }
+
+  /** Whether a contact or handle is on a door: its name says so, or Home Assistant shows it as one. */
+  _isDoor(id, symbol) {
+    if (!["handle", "contact"].includes(symbol)) return false;
+    const name = this._devices.find((device) => device.registry_id === id)?.name || "";
+    if (/fenster|window/i.test(name)) return false;
+    return DOOR.test(name) || (this._outputs().get(id)?.senses || [])
+      .some((entity) => ["door", "garage_door"].includes(this._hass.states[entity]?.attributes.device_class));
   }
 
   /** What an alarm system on an actuator does; undefined if there is none, or if another output has more to tell. */
@@ -1150,7 +1165,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       return [draw("svg", { class: "slats extra", viewBox: "0 0 24 24", "aria-hidden": "true" }, draw("rect", { class: "pane", x: 4, y: 4, width: 16, height: 16, rx: 1.5 }),
         draw("svg", { x: 0, y: 4.6, width: 24, height: 14.8, viewBox: "0 4.6 24 14.8" }, slats))];
     }
-    if (what === "window") return [el("span", { className: "window extra" }, el("span"))];
+    if (["window", "door"].includes(what)) return [el("span", { className: `window extra${what === "door" ? " entry" : ""}` }, el("span"))];
     if (what === "waves") return waves();
     if (what === "tick") return [el("span", { className: "tick extra" }, el("ha-icon", { icon: "mdi:check", "aria-hidden": "true" }))];
     if (what === "siren") return [...waves(), el("span", { className: "beam extra" })];
@@ -1249,7 +1264,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       if (figure) tile.append(el("span", { className: "percent extra", "aria-hidden": "true" }, el("b", {}, figure), " %"));
       if (tone) tile.classList.add(...tone.split(" "));
       tile.style.setProperty("--level", String(level));
-      tile.firstElementChild.setAttribute("icon", name || SYMBOL_ICONS[symbol] || KIND_ICONS[kind]);
+      tile.firstElementChild.setAttribute("icon", name || (device && this._isDoor(device, symbol) ? "mdi:door" : SYMBOL_ICONS[symbol]) || KIND_ICONS[kind]);
       const word = tile.parentElement.querySelector(".live");
       word.textContent = text;
       word.classList.toggle("active", lively);
