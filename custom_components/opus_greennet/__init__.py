@@ -44,6 +44,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from .alarm_outputs import async_forget_alarms
 from .api import (
     GENERATION_LEGACY,
     OpusApiError,
@@ -717,6 +718,7 @@ async def async_remove_config_entry_device(
         async_store_travel_times(hass, entry, child_ids[0], {})
     if child_ids[0].upper() in device_notes(entry):
         async_set_note(hass, entry, child_ids[0], "")
+    async_forget_alarms(hass, entry, child_ids[0])
     loaded = entry.state is ConfigEntryState.LOADED
     coordinator = entry.runtime_data.coordinator if loaded else None
     await async_set_accepted(hass, entry.entry_id, child_ids[0], [], coordinator)

@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
+from ..alarm_outputs import valid_outputs
 from ..floor_plan.store import same_floor
 from .gateway_engine import as_object
 from .ha_engine import (
@@ -457,6 +458,16 @@ def by_hand(backup: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
                             "Kept out of 'Find an actuator' since the restore: "
                             "{names}. Allow them again by hand if you want that.",
                             names=", ".join(added),
+                        )
+                    )
+                alarms = valid_outputs(item.get("alarm_outputs"))
+                shown = valid_outputs(current.get("alarm_outputs")) - alarms
+                if "alarm_outputs" in item and shown:
+                    lines.append(
+                        tr(
+                            "Shown as an alarm system since the restore: {names}. "
+                            "Change it on the floor plan if you want that.",
+                            names=", ".join(sorted(shown)),
                         )
                     )
                 continue

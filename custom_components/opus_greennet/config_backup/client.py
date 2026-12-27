@@ -24,6 +24,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util.aiohttp import MockRequest
 from yarl import URL
 
+from ..alarm_outputs import alarm_outputs, async_store_alarms
 from ..const import CONF_FIND_EXCLUDED, DOMAIN
 from ..device_notes import async_store_notes, device_notes
 from ..floor_plan.store import (
@@ -157,6 +158,26 @@ class InternalClient:
                 entry, options={**entry.options, CONF_FIND_EXCLUDED: sorted(known)}
             )
         return sorted(known)
+
+    async def alarm_outputs(self, entry_id: str) -> list[str]:
+        """Return the outputs that an alarm system is connected to."""
+        return await self._on_hass_loop(self._async_alarm_outputs(entry_id))
+
+    async def add_alarm_outputs(self, entry_id: str, outputs: Iterable[str]) -> None:
+        """Add outputs to them; nothing is ever taken off."""
+        await self._on_hass_loop(
+            self._async_alarm_outputs(entry_id, frozenset(outputs))
+        )
+
+    async def _async_alarm_outputs(
+        self, entry_id: str, add: frozenset[str] = frozenset()
+    ) -> list[str]:
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            return []
+        if add:
+            async_store_alarms(self._hass, entry, alarm_outputs(entry) | add)
+        return sorted(alarm_outputs(entry))
 
     async def gateway_travel_times(self, entry_id: str) -> Any:
         """Return the travel times of blinds that were entered in Home Assistant."""

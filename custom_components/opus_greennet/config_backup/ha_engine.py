@@ -34,6 +34,7 @@ from urllib.parse import quote
 
 from homeassistant.util import slugify
 
+from ..alarm_outputs import valid_outputs
 from ..device_notes import valid_notes
 from ..floor_plan.store import SavedFloor, same_floor, valid_saved
 from .texts import BAD, GOOD, WARN, tr, when_text
@@ -853,6 +854,7 @@ async def gateway_record(
     if entry.get("supports_options"):
         record["options"] = await read_entry_options(client, entry["entry_id"])
     record["find_excluded"] = await client.find_excluded(entry["entry_id"])
+    record["alarm_outputs"] = await client.alarm_outputs(entry["entry_id"])
     record["travel_times"] = travel_times(
         await client.gateway_travel_times(entry["entry_id"])
     )
@@ -2923,13 +2925,27 @@ class Restorer:
                 )
                 if not self.dry_run:
                     await self.client.exclude_from_find(target["entry_id"], excluded)
+            alarms = await self.missing_alarms(target, saved)
+            if alarms and allowed:
+                self.report.action(
+                    tr("Gateway settings applied"),
+                    tr(
+                        "{label}: show as an alarm system: {names}",
+                        label=label,
+                        names=", ".join(alarms),
+                    ),
+                )
+                if not self.dry_run:
+                    await self.client.add_alarm_outputs(target["entry_id"], alarms)
             times = await self.travel_times_to_set(target["entry_id"], saved)
             if times is not None and allowed:
                 await self.set_travel_times(target, *times, label)
             notes = await self.notes_to_set(target["entry_id"], saved)
             if notes is not None and allowed:
                 await self.set_notes(target, *notes, label)
-            if (changes or options or excluded or times or notes) and not allowed:
+            if (
+                changes or options or excluded or alarms or times or notes
+            ) and not allowed:
                 self.differs(label)
             await self.restore_floor_plans(target, saved, label)
 
@@ -3014,6 +3030,19 @@ class Restorer:
             if isinstance(key, str) and FIND_OUTPUT_RE.fullmatch(key)
         }
         return sorted(named - {*present})
+
+    async def missing_alarms(
+        self, target: dict[str, Any], saved: dict[str, Any]
+    ) -> list[str]:
+        """Return the outputs that were an alarm system and are not now.
+
+        One added since the backup stays: it is kept from being switched.
+        """
+        wanted = valid_outputs(saved.get("alarm_outputs"))
+        if not wanted:
+            return []
+        present = await self.client.alarm_outputs(target["entry_id"])
+        return sorted(wanted - {*present})
 
     async def travel_times_to_set(
         self, entry_id: str, saved: dict[str, Any]
@@ -5037,6 +5066,7 @@ GATEWAY_COMPARE_FIELDS = (
     "pref_disable_new_entities",
     "pref_disable_polling",
     "find_excluded",
+    "alarm_outputs",
 )
 
 
@@ -5399,7 +5429,8 @@ class Comparison:
                 name
                 for name in GATEWAY_COMPARE_FIELDS
                 # A backup from before it was saved says nothing about it.
-                if name in saved and (name != "find_excluded" or name in match)
+                if name in saved
+                and (name not in ("find_excluded", "alarm_outputs") or name in match)
             ]
             self._diff_records("Gateways", saved["title"], before, after, fields)
 

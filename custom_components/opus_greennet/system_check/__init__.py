@@ -30,9 +30,9 @@ from ..device_notes import (
     clean_note,
     device_notes,
 )
+from ..floor_plan.alarm import async_alarm_choice, shown_symbol
 from ..floor_plan.heating import heating_state
 from ..floor_plan.symbols import UNKNOWN as UNKNOWN_SYMBOL
-from ..floor_plan.symbols import symbol
 from ..page_log import error_text, logged, logged_async
 from ..protocol import metadata_text
 from ..wire import JsonObject, sendable
@@ -479,7 +479,17 @@ def _device_result(
         "usage": coordinator.usage.as_list(device_id),
         "led_color": _led_color(device),
         # What it is and whether it heats, told the same way as on the floor plan.
-        "symbol": symbol(device) if device else UNKNOWN_SYMBOL,
+        "symbol": shown_symbol(entry, device) if device else UNKNOWN_SYMBOL,
+        # The switches of an alarm system: it is raised while one of them is on.
+        "alarm_entities": [
+            output["entity"]
+            for output in (
+                async_alarm_choice(hass, entry, coordinator.eag_id, device)
+                if device
+                else []
+            )
+            if output["alarm"] and output["entity"]
+        ],
         "heating": heating_state(device) if device else None,
         "settings_read_at": settings_read_at.isoformat() if settings_read_at else None,
     }

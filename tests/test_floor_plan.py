@@ -18,6 +18,10 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
 from custom_components.opus_greennet import async_remove_config_entry_device
+from custom_components.opus_greennet.alarm_outputs import (
+    alarm_outputs,
+    async_forget_alarms,
+)
 from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.config_backup.emergency_sheet import floor_plans
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
@@ -31,6 +35,7 @@ from custom_components.opus_greennet.enocean_device import (
     LinkedDevice,
     LinkTables,
 )
+from custom_components.opus_greennet.find_actuator import ActuatorFinder
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
     PANEL_FILE,
@@ -430,6 +435,15 @@ async def test_only_administrators(
             ("set_rooms", {**fields, "rooms": [], "image_hidden": False}),
             ("set_signs", {**fields, "signs": []}),
             ("set_openings", {**fields, "openings": []}),
+            (
+                "set_alarm",
+                {
+                    "entry_id": entry.entry_id,
+                    "device_id": DEVICE,
+                    "channel": 0,
+                    "on": True,
+                },
+            ),
             ("place", {**fields, "device_id": "gateway", "at": None}),
             ("export", {"entry_id": entry.entry_id}),
             (
@@ -563,6 +577,50 @@ def test_only_what_is_known_to_heat_is_warm(
     state = heating.heating_state(device)
     assert state is not None
     assert state.get("warm") is warm
+
+
+async def test_an_alarm_system_hangs_on_an_output(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    """The user says it for each output; it is shown and never switched by a search."""
+    device = entry.runtime_data.coordinator.devices[DEVICE]
+    gateway = (await ask("get"))["gateways"][0]
+    outputs = gateway["alarms"][DEVICE]
+    assert [output["alarm"] for output in outputs] == [False] * device.channel_count
+    assert outputs[0]["entity"].startswith("switch.")
+    before = gateway["symbols"][DEVICE]
+    finder = ActuatorFinder(hass, entry, entry.runtime_data.coordinator)
+    assert finder.excluded == frozenset()
+
+    answer = await ask("set_alarm", device_id=DEVICE, channel=0, on=True)
+    assert answer["symbol"] == "siren"
+    assert answer["outputs"][0]["alarm"] is True
+    assert entry.options["alarm_outputs"] == [f"{DEVICE}_0"]
+    assert (await ask("get"))["gateways"][0]["symbols"][DEVICE] == "siren"
+    assert finder.excluded == {f"{device.device_id}_0"}
+
+    for wrong in ({"channel": 9}, {"channel": -1}, {"device_id": "FFFFFF00"}):
+        fields = {"device_id": DEVICE, "channel": 0, "on": True} | wrong
+        assert await ask("set_alarm", **fields) == "not_found"
+    answer = await ask("set_alarm", device_id=DEVICE, channel=0, on=False)
+    assert answer["symbol"] == before
+    assert "alarm_outputs" not in entry.options
+    assert finder.excluded == frozenset()
+
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            "alarm_outputs": [f"{DEVICE}_0", 5, "x", "FFFFFF00_1"],
+        },
+    )
+    assert alarm_outputs(entry) == {f"{DEVICE}_0", "FFFFFF00_1"}
+    async_forget_alarms(hass, entry, DEVICE.lower())
+    assert entry.options["alarm_outputs"] == ["FFFFFF00_1"]
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert (await ask("get"))["gateways"][0]["alarms"] == {}
+    gone = await ask("set_alarm", device_id=DEVICE, channel=0, on=True)
+    assert gone == "not_found"
 
 
 async def test_the_page_finds_what_a_device_is_doing(

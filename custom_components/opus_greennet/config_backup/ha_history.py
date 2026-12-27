@@ -80,6 +80,7 @@ def _field_name(name: str) -> str:
         "pref_disable_new_entities": tr("New entities disabled"),
         "pref_disable_polling": tr("Polling disabled"),
         "find_excluded": tr("Kept out of 'Find an actuator'"),
+        "alarm_outputs": tr("Alarm systems"),
         "sequence": tr("Actions"),
         "title": "Name",
         "travel_times": tr("Travel times of blinds"),

@@ -73,7 +73,7 @@ const MOST_OPENINGS = 200;
 const OPENING_ICONS = { window: "mdi:window-closed-variant", blind: "mdi:window-shutter", door: "mdi:door" };
 const IN_WALL = new Set(["cover", "handle", "contact"]);
 /** What usually hangs at a wall or is behind one, in its box or in the distribution board. A switching actuator is one unless it is a lamp. */
-const AT_WALL = new Set(["button", "plug", "timer", "panel", "valve", "heating", "climate", "input", "meter", "clamp", "control"]);
+const AT_WALL = new Set(["button", "plug", "timer", "panel", "valve", "heating", "climate", "input", "meter", "clamp", "control", "siren"]);
 const DOOR = /tür|\btor\b|(garagen|hof|roll|schiebe)tor|door|\bgate\b/i;
 const HOUSE_DOOR = /haus|eingang|front|entrance|entry|main|terrass|patio|balkon|balcon|garage|garten|garden|keller|cellar|hof/i;
 // A building of its own next to the house, not a floor of it.
@@ -194,7 +194,7 @@ const TEXTS = {
       search: "Look for them in the picture", found: "{number} more found.", nothing: "The page found no more in the picture. Draw them yourself.", remove: "Remove", what: "What is here?",
       names: { window: "Window", blind: "Window with blind", door: "Door" }, label: "{kind}, {room}" },
     walls: { start: "Move to the walls", text: "Switches, sockets, the heating and meters usually are at a wall. Lamps and sensors stay where they are.", back: "Back to where they were", done: "They are at the walls now. You can still drag each one freely, for example a switch under a table." },
-    live: { on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
+    live: { siren: "Alarm!", quiet: "No alarm", on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
       later: "The firmware of your gateway can do it. This page will learn it with a later update.",
@@ -219,7 +219,7 @@ const TEXTS = {
       password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.", to_password: "Set a password",
       test: "Now test it: use the button or sensor once and see whether every device does what it should.",
       written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
-      lost: "The connection was lost. Please look at the links before you try again.", gone: "This device can no longer be linked.",
+      lost: "The connection was lost. Please look at the links before you try again.", loading: "Reading the links …", gone: "This device can no longer be linked.",
     },
     tune: {
       start: "Settings", title: "Settings of the device", reading: "Reading the settings from the device …", pick: "Change what you like. Nothing is written before you have checked it.",
@@ -232,6 +232,8 @@ const TEXTS = {
     days_count: "{telegrams} telegrams on {days} of the last 7 days", days_none: "Nothing was counted in the last 7 days.",
     days_failed: "The last 7 days could not be loaded.",
     close: "Close",
+    alarm: { title: "What is connected?", one: "Alarm system or siren", output: "Output {number}: alarm system or siren",
+      text: "While this output is on, the plan shows an alarm. It is never switched when you look for a device or choose all of them.", failed: "This could not be stored. Please try again." },
     relay: { on: "Switch the repeater on", off: "Switch the repeater off", yes_on: "Switch on now", yes_off: "Switch off now", no: "Cancel",
       ask_on: "The device then passes on the radio messages of others. That helps devices behind it that are heard badly. Switch on only as many repeaters as needed: too many get in each other's way.",
       ask_off: "The device then no longer passes on the radio messages of others. Devices that are only heard through it may no longer answer.",
@@ -241,7 +243,7 @@ const TEXTS = {
       failed: "The device did not confirm it. It may be out of reach. Please try again." },
     notes: ["The colour belongs to the device itself. It says nothing about the places around it.",
       "The gateway does not say which repeater passes a message on, so the plan shows no radio paths."],
-    kinds: { valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
+    kinds: { siren: "Alarm system or siren", valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
       temperature: "Temperature and humidity sensor", plug: "Plug-in socket", timer: "Time switch", wind: "Wind sensor", clamp: "Current clamp", contact: "Window or door contact", handle: "Window handle", leak: "Water detector",
       input: "Module for contacts", meter: "Consumption meter", multisensor: "Sensor for several values", control: "Control unit in the distribution board",
       light: "Light", switch: "Switching actuator for a lamp or socket", cover: "Blind or shutter", climate: "Heating control", button: "Wall switch",
@@ -351,7 +353,7 @@ const TEXTS = {
       search: "Im Bild danach suchen", found: "{number} weitere gefunden.", nothing: "Die Seite hat im Bild keine weiteren gefunden. Zeichne sie selbst ein.", remove: "Entfernen", what: "Was ist hier?",
       names: { window: "Fenster", blind: "Fenster mit Jalousie", door: "Tür" }, label: "{kind}, {room}" },
     walls: { start: "An die Wände rücken", text: "Taster, Steckdosen, Heizung und Zähler sind meist an einer Wand. Lampen und Sensoren bleiben, wo sie sind.", back: "Zurück, wie es war", done: "Sie sind jetzt an den Wänden. Du kannst trotzdem jedes Gerät frei ziehen, zum Beispiel einen Taster unter den Tisch." },
-    live: { on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
+    live: { siren: "Alarm!", quiet: "Kein Alarm", on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
       later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
@@ -376,7 +378,7 @@ const TEXTS = {
       password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.", to_password: "Passwort festlegen",
       test: "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
       written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
-      lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
+      lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", loading: "Verknüpfungen werden gelesen …", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
     },
     tune: {
       start: "Einstellungen", title: "Einstellungen des Geräts", reading: "Die Einstellungen werden vom Gerät gelesen …", pick: "Ändere, was du möchtest. Geschrieben wird erst, nachdem du es geprüft hast.",
@@ -389,6 +391,8 @@ const TEXTS = {
     days_count: "{telegrams} Telegramme an {days} der letzten 7 Tage", days_none: "In den letzten 7 Tagen wurde nichts gezählt.",
     days_failed: "Die letzten 7 Tage ließen sich nicht laden.",
     close: "Schließen",
+    alarm: { title: "Was ist angeschlossen?", one: "Alarmanlage oder Sirene", output: "Ausgang {number}: Alarmanlage oder Sirene",
+      text: "Solange der Ausgang an ist, zeigt der Plan einen Alarm. Bei „Gerät finden“ und „alle auswählen“ bleibt er immer außen vor.", failed: "Das ließ sich nicht speichern. Bitte noch einmal versuchen." },
     relay: { on: "Repeater einschalten", off: "Repeater ausschalten", yes_on: "Jetzt einschalten", yes_off: "Jetzt ausschalten", no: "Abbrechen",
       ask_on: "Das Gerät gibt dann die Funknachrichten anderer weiter. Das hilft Geräten dahinter, die schlecht gehört werden. Schalte nur so viele Repeater ein wie nötig: Zu viele stören sich gegenseitig.",
       ask_off: "Das Gerät gibt dann keine Funknachrichten anderer mehr weiter. Geräte, die nur über es gehört werden, antworten dann vielleicht nicht mehr.",
@@ -398,7 +402,7 @@ const TEXTS = {
       failed: "Das Gerät hat es nicht bestätigt. Vielleicht ist es gerade nicht erreichbar. Bitte versuche es noch einmal." },
     notes: ["Die Farbe gilt für das Gerät selbst. Über die Stellen daneben sagt sie nichts.",
       "Welcher Repeater eine Nachricht weitergibt, verrät das Gateway nicht. Funkwege zeigt der Plan deshalb nicht."],
-    kinds: { valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
+    kinds: { siren: "Alarmanlage oder Sirene", valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
       temperature: "Temperatur- und Feuchtesensor", plug: "Zwischenstecker", timer: "Zeitschaltuhr", wind: "Windwarner", clamp: "Strommessklemme", contact: "Fenster- oder Türkontakt", handle: "Fenstergriff", leak: "Wassermelder",
       input: "Modul für Schaltkontakte", meter: "Verbrauchszähler", multisensor: "Sensor für mehrere Messwerte", control: "Steuereinheit im Verteiler",
       light: "Licht", switch: "Schaltaktor für Lampe oder Steckdose", cover: "Jalousie oder Rollladen", climate: "Heizungssteuerung", button: "Wandtaster",
@@ -414,6 +418,7 @@ const KIND_ICONS = {
   valve: "mdi:radiator", heating: "mdi:heating-coil", panel: "mdi:thermostat", smoke: "mdi:smoke-detector", temperature: "mdi:thermometer",
   contact: "mdi:window-open-variant", handle: "mdi:window-closed-variant", leak: "mdi:water-alert", input: "mdi:electric-switch",
   meter: "mdi:meter-electric", multisensor: "mdi:radar", control: "mdi:chip",
+  siren: "mdi:alarm-light-outline",
 };
 // They only tell something from time to time: values, or that they are there.
 const TELLING = new Set(["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"]);
@@ -708,8 +713,11 @@ const STYLE = `
   @keyframes wave { from { transform: scale(1); opacity: .9; } to { transform: scale(3); opacity: 0; } }
   @keyframes fumes { 0% { opacity: 0; transform: translateY(0) scale(.5); } 25% { opacity: .75; } 100% { opacity: 0; transform: translate(6px, -34px) scale(1.7); } }
   .facts .live.alarm.alarm { background: #d32f2f; color: #fff; }
-  @media (prefers-reduced-motion: reduce) { .wave { display: none; } .fumes circle { animation: none; } }
-  :host([calm]) .wave { display: none; }
+  /* The turning light of an alarm system. */
+  .beam { position: absolute; left: calc(var(--size) * -1.6); top: calc(var(--size) * -1.6); width: calc(var(--size) * 3.2); height: calc(var(--size) * 3.2); border-radius: 50%; pointer-events: none; animation: turns 1.8s linear infinite;
+    background: conic-gradient(rgb(255 23 23 / 75%), transparent 16% 34%, rgb(255 23 23 / 75%) 50%, transparent 66% 84%, rgb(255 23 23 / 75%)); -webkit-mask: radial-gradient(circle, #000 30%, transparent 70%); mask: radial-gradient(circle, #000 30%, transparent 70%); }
+  @media (prefers-reduced-motion: reduce) { .wave, .beam { display: none; } .fumes circle { animation: none; } }
+  :host([calm]) .wave, :host([calm]) .beam { display: none; }
   @keyframes travels { to { transform: translateY(6px); } }
   @keyframes swing { from { transform: rotateY(-28deg); } to { transform: rotateY(-58deg); } }
   @keyframes tilt { from { transform: rotateX(-14deg); } to { transform: rotateX(-34deg); } }
@@ -2167,6 +2175,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (this._dragging) this._stale = true;
     else if (typed?._was === undefined || typed.value === typed._was) this._render();
     this._timer = setTimeout(() => this._read(), wait);
+    // Back from setting the password, the rules for linking are not there yet.
+    if (this._link && !this._choices.has(this._gateway?.entry_id)) this._loadLinks();
   }
 
   /** Wall switches and sensors that the gateway does not list; links of other devices name them. */
@@ -4997,6 +5007,14 @@ class OpusFloorPlanPanel extends HTMLElement {
         text: this._fill(texts.draws, { power: `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 }).format(Number(power.state))} ${power.attributes.unit_of_measurement || ""}`.trim() }) };
     }
     if (all && TELLING.has(this._kind(id))) return this._told(id, live.id);
+    // Something that is switched and wakes the house: it counts before all other outputs.
+    const alarms = all && this._gateway.alarms?.[id]?.filter(({ alarm }) => alarm);
+    if (alarms?.length) {
+      const raised = alarms.some(({ entity }) => this._hass.states[entity]?.state === "on");
+      if (raised) return { tone: "alarm siren", level: 1, text: texts.siren, icon: "mdi:alarm-light", alarm: true };
+      const heard = alarms.some(({ entity }) => ["on", "off"].includes(this._hass.states[entity]?.state));
+      if (alarms.length === this._gateway.alarms[id].length) return heard ? { tone: "", level: 1, text: texts.quiet, icon: "mdi:alarm-light-outline" } : null;
+    }
     const found = all?.get(live.id);
     if (!found) return null;
     const known = (state) => state && !["unavailable", "unknown"].includes(state.state);
@@ -5075,8 +5093,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "upward", "downward", "draws", "busy", ...Object.keys(GATEWAY_ICONS));
-      mark.querySelectorAll(".wave, .fumes, .drawn").forEach((node) => node.remove());
+      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
+      mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing()
         // Water is not told by a temperature.
         : now?.alarm && mark.querySelector(".degrees") ? el("span", { className: "drawn warns" }, icon("mdi:water-alert")) : null;
@@ -5113,7 +5131,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const alarm = (crowd._ids || []).find((id) => this._liveOf(id)?.alarm);
       if (Boolean(alarm) !== crowd.classList.contains("alarm")) {
         crowd.classList.toggle("alarm", Boolean(alarm));
-        crowd.querySelectorAll(".wave, .fumes").forEach((node) => node.remove());
+        crowd.querySelectorAll(".wave, .beam, .fumes").forEach((node) => node.remove());
         if (alarm) crowd.prepend(...this._alarm(alarm));
       }
       const senses = !alarm && (crowd._ids || []).some((id) => this._liveOf(id)?.waves);
@@ -5150,6 +5168,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       wave.style.animationDelay = `${late - (performance.now() % 2100)}ms`;
       return wave;
     });
+    if (this._kind(id) === "siren") return [...waves, el("span", { className: "beam" })];
     if (this._kind(id) !== "smoke") return waves;
     const puffs = [[9, 7, 0], [18, 8, -900], [26, 6, -1800], [15, 6, -2700]].map(([x, size, late]) => {
       const puff = svg("circle", { cx: x, cy: 34, r: size });
@@ -5477,7 +5496,39 @@ class OpusFloorPlanPanel extends HTMLElement {
       lines && el("p", {}, lines),
       days ? el("p", { className: "muted" }, values?.values.telegrams ? this._fill(texts.days_count, values.values) : texts.days_none)
         : device.last_seen && el("p", { className: "muted" }, this._fill(texts.heard, { when: this._ago(device.last_seen) })),
-      repeats && el("p", { className: "muted" }, texts.repeater), ...this._relayParts(id), ...this._linkFacts(), this._heatLock(id), this._tuneButton(id));
+      repeats && el("p", { className: "muted" }, texts.repeater), ...this._relayParts(id), ...this._linkFacts(), ...this._alarmParts(id), this._heatLock(id), this._tuneButton(id));
+  }
+
+  /** An actuator does not know what hangs on it; an alarm system gets a look of its own. */
+  _alarmParts(id) {
+    const texts = this._texts.alarm;
+    const outputs = this._gateway.alarms?.[id];
+    if (this._editing || this._link || !outputs?.length) return [];
+    const failed = this._alarmNote === id && this._warn(texts.failed);
+    return [el("h3", {}, texts.title), el("div", { className: "row" }, ...outputs.map(({ channel, alarm }) => {
+      const button = this._button("btn", alarm ? "mdi:checkbox-marked" : "mdi:checkbox-blank-outline", outputs.length > 1 ? this._fill(texts.output, { number: channel + 1 }) : texts.one,
+        () => this._setAlarm(id, channel, !alarm), { "aria-pressed": String(alarm) });
+      button.dataset.focus = `alarm ${channel}`;
+      return button;
+    })), outputs.some(({ alarm }) => alarm) && el("p", { className: "muted" }, texts.text), failed].filter(Boolean);
+  }
+
+  async _setAlarm(id, channel, on) {
+    const gateway = this._gateway;
+    this._alarmNote = null;
+    try {
+      const { symbol, outputs } = await this._send({ type: `${COMMAND}/set_alarm`, entry_id: gateway.entry_id, device_id: id, channel, on });
+      // The plan may have been read again meanwhile.
+      const now = this._gateways?.find(({ entry_id: entry }) => entry === gateway.entry_id) || gateway;
+      now.symbols[id] = symbol;
+      now.alarms[id] = outputs;
+      // Whether it is chosen together with the others has changed as well.
+      this._loadLinks();
+    } catch (err) {
+      tell(err);
+      this._alarmNote = id;
+    }
+    if (this.isConnected) this._render();
   }
 
   /** Switch the repeater of the chosen device, after a question; the device confirms it or nothing has changed. */
@@ -5693,6 +5744,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._choices.delete(entry);
       }
     }
+    this._linksRead = true;
     if (this.isConnected && !this._dragging) this._render();
   }
 
@@ -5988,7 +6040,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._render();
     }, { "aria-label": this._texts.close, title: this._texts.close });
     const head = [this._nameOf(this._selected), link.rocker && view?._rockerName(link.rocker)].filter(Boolean).join(", ");
-    const parts = !view ? [el("p", {}, texts.gone)] : { pick: () => this._pickParts(view), checking: () => this._waitParts(texts.checking), checked: () => this._checkedParts(),
+    const parts = !view ? (this._linksRead ? [el("p", {}, texts.gone)] : this._waitParts(texts.loading)) : { pick: () => this._pickParts(view), checking: () => this._waitParts(texts.checking), checked: () => this._checkedParts(),
       writing: () => this._waitParts(texts.writing), done: () => this._doneParts() }[link.step]();
     return el("div", { className: "card linkcard", role: "group", "aria-label": texts.start },
       el("div", { className: "row spread" }, el("h2", {}, head), close), ...parts.filter(Boolean),

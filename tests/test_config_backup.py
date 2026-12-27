@@ -844,6 +844,22 @@ async def test_the_client_only_adds_to_the_excluded_actuators(
     assert await run(client.find_excluded("unknown")) == []
 
 
+async def test_the_client_only_adds_to_the_alarm_systems(
+    hass: HomeAssistant, admin: User
+) -> None:
+    client = InternalClient(hass, admin)
+    ours = _entry(DOMAIN, {}, {"alarm_outputs": ["019D0002_0", 5]})
+    hass.config_entries._entries[ours.entry_id] = ours
+
+    async def run(call: Any) -> Any:
+        return await hass.async_add_executor_job(lambda: asyncio.run(call))
+
+    assert await run(client.alarm_outputs(ours.entry_id)) == ["019D0002_0"]
+    await run(client.add_alarm_outputs(ours.entry_id, ["019d0001_1", "wrong"]))
+    assert ours.options["alarm_outputs"] == ["019D0001_1", "019D0002_0"]
+    assert await run(client.alarm_outputs("unknown")) == []
+
+
 async def test_internal_client_sends_the_command_it_was_given(
     hass: HomeAssistant, admin: User
 ) -> None:

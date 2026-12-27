@@ -210,6 +210,7 @@ what the device is doing, as soon as Home Assistant knows it:
 | Wall switch | One wave when it is pressed |
 | Sensor for temperature, room panel, multisensor and others that only report | A small wave when a value changes; the text tells humidity and light. A multisensor with an open contact shows an open window, a temperature sensor that detects water raises the alarm of a water detector |
 | Room shown as a circle | Shows an alarm, movement, and the waves of the devices in it |
+| Actuator with an alarm system | Red with waves and a turning light while its output is on |
 | Power meter, current clamp | The present power or current as a number, which pulses while power is drawn |
 | Gateway | One wave for news from a device. A ring turns while it is backed up (down arrow), written to (orange, up arrow), checked, or ready to learn devices. Grey if it cannot be reached |
 
@@ -229,6 +230,16 @@ plan too. A thermostat or sensor shows its temperature instead of a symbol.
 - Tap a device for the valve, the temperature and the temperature it is set to.
 - **Link heating** is locked. The gateway joins sensors and valves in a heating zone, and creating
   one needs gateway firmware 2.1. Nothing is written for the heating from this page yet.
+
+## Show an alarm system or a siren
+
+An actuator does not tell what hangs on it. Tap it and choose **Alarm system or siren** under
+**What is connected?**; an actuator with two outputs asks for each of them. It then gets a sign of
+its own, and while the output is on the plan shows a red alarm with a turning light. With movements
+switched off the red colour stays.
+
+This only changes what is shown. Such an output is never switched by **Find an actuator** and never
+chosen together with all others. Home Assistant backups contain the choice.
 
 ## Switch a repeater on the plan
 

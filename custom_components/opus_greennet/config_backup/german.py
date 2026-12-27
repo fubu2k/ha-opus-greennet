@@ -636,6 +636,9 @@ GERMAN: dict[str, str] = {
     "{label}: keep out of 'Find an actuator': {names}": (
         "{label}: von „Gerät finden“ ausgenommen: {names}"
     ),
+    "Alarm systems": "Alarmanlagen",
+    "{label}: show as an alarm system: {names}": "{label}: als Alarmanlage zeigen: {names}",
+    "Shown as an alarm system since the restore: {names}. Change it on the floor plan if you want that.": "Seit dem Zurückspielen als Alarmanlage gezeigt: {names}. Bei Bedarf im Grundriss ändern.",
     "Kept out of 'Find an actuator'": "Von „Gerät finden“ ausgenommen",
     "The options flow ended with {type}": "Optionsfluss endete mit {type}",
     (

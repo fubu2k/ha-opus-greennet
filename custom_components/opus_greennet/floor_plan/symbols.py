@@ -74,8 +74,10 @@ BY_PRODUCT: Final[dict[str, str]] = {
     "004010000028": "leak",
     "004010000042": "plug",
 }
+# Nothing announces it: the user says that an alarm system hangs on an actuator.
+SIREN: Final = "siren"
 SYMBOLS: Final = frozenset(
-    {*BY_EEP.values(), *BY_TYPE.values(), *BY_PRODUCT.values(), UNKNOWN}
+    {*BY_EEP.values(), *BY_TYPE.values(), *BY_PRODUCT.values(), SIREN, UNKNOWN}
 )
 
 

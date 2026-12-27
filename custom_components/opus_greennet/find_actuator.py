@@ -32,6 +32,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
+from .alarm_outputs import is_alarm
 from .api import OpusConnectionError, OpusResponseError, RadioHold
 from .const import (
     CONF_FIND_EXCLUDED,
@@ -243,10 +244,16 @@ class ActuatorFinder:
     @property
     def excluded(self) -> frozenset[str]:
         """Return the keys of the outputs the user excluded."""
+        # Something that wakes the whole street is never switched to find it.
+        alarms = {
+            output.key
+            for output in self.outputs().values()
+            if is_alarm(self._entry, output.device_id, output.channel)
+        }
         stored = self._entry.options.get(CONF_FIND_EXCLUDED)
         if not isinstance(stored, list | tuple):
-            return frozenset()
-        return frozenset(key for key in stored if isinstance(key, str))
+            return frozenset(alarms)
+        return frozenset(key for key in stored if isinstance(key, str)) | alarms
 
     def outputs(self) -> dict[str, Output]:
         """Return every output that could be searched, by its key."""

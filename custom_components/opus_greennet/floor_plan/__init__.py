@@ -22,6 +22,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util.hass_dict import HassKey
 
+from ..alarm_outputs import alarm_outputs, async_store_alarms
 from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
 from ..coordinator import OpusGreenNetCoordinator
@@ -31,6 +32,7 @@ from ..protocol import supports_heating_zones, supports_repeater_state
 from ..system_check.checks import can_be_watched, can_repeat, repeater_of
 from ..wire import sendable
 from ..write_access import setting_writes_allowed
+from .alarm import async_alarm_choice, can_be_alarm, shown_symbol
 from .heating import heating_state
 from .store import (
     GATEWAY,
@@ -58,7 +60,6 @@ from .store import (
     valid_saved,
     valid_signs,
 )
-from .symbols import symbol
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -150,6 +151,17 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         {**_ENTRY, vol.Required("device_id"): str, vol.Required("on"): bool},
         _set_repeater,
     )
+    _register(
+        hass,
+        "set_alarm",
+        {
+            **_ENTRY,
+            vol.Required("device_id"): str,
+            vol.Required("channel"): int,
+            vol.Required("on"): bool,
+        },
+        _set_alarm,
+    )
     _register(hass, "export", _ENTRY, _export)
     _register(
         hass,
@@ -235,6 +247,8 @@ async def _handle_get(
             "heating": _heating(entry),
             # Where the page finds in Home Assistant whether a device is on.
             "live": _live(hass, entry),
+            # What can be an alarm system, output by output.
+            "alarms": _alarms(hass, entry),
             "live_gateway": (
                 entry.runtime_data.gateway_device_id
                 if entry.state is ConfigEntryState.LOADED
@@ -291,8 +305,21 @@ def _symbols(entry: ConfigEntry[Any]) -> dict[str, str]:
         return {}
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     return {
-        device_id.upper(): symbol(device)
+        device_id.upper(): shown_symbol(entry, device)
         for device_id, device in coordinator.devices.items()
+    }
+
+
+def _alarms(
+    hass: HomeAssistant, entry: ConfigEntry[Any]
+) -> dict[str, list[dict[str, Any]]]:
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return {
+        device_id.upper(): outputs
+        for device_id, device in coordinator.devices.items()
+        if (outputs := async_alarm_choice(hass, entry, coordinator.eag_id, device))
     }
 
 
@@ -521,6 +548,29 @@ async def _set_signs(
     if (signs := valid_signs(msg["signs"])) is None:
         raise FloorPlanError("bad_sign")
     await async_set_signs(hass, entry.entry_id, msg["floor_id"], signs)
+
+
+async def _set_alarm(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep that an alarm system hangs on an output; the device is not asked."""
+    if entry.state is not ConfigEntryState.LOADED:
+        raise FloorPlanError("not_found")
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    device = coordinator.get_device(msg["device_id"])
+    if (
+        device is None
+        or not can_be_alarm(device)
+        or msg["channel"] not in range(device.channel_count)
+    ):
+        raise FloorPlanError("not_found")
+    key = f"{device.device_id.upper()}_{msg['channel']}"
+    chosen = alarm_outputs(entry)
+    async_store_alarms(hass, entry, chosen | {key} if msg["on"] else chosen - {key})
+    return {
+        "symbol": shown_symbol(entry, device),
+        "outputs": async_alarm_choice(hass, entry, coordinator.eag_id, device),
+    }
 
 
 async def _set_openings(

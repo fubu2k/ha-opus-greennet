@@ -70,6 +70,7 @@ class _Home:
         self.times: Any = None
         self.times_kept = True
         self.notes: dict[str, str] = {}
+        self.alarms: list[str] = []
         self.plans: Any = []
         self.templates: Any = []
         self.template_answer: Any = None
@@ -85,6 +86,14 @@ class _Home:
     async def exclude_from_find(self, entry_id: str, outputs: Any) -> None:
         """Keep more actuators out of the search."""
         self.excluded = sorted({*self.excluded, *outputs})
+
+    async def alarm_outputs(self, entry_id: str) -> list[str]:
+        """Return the outputs with an alarm system."""
+        return self.alarms
+
+    async def add_alarm_outputs(self, entry_id: str, outputs: Any) -> None:
+        """Mark more outputs."""
+        self.alarms = sorted({*self.alarms, *outputs})
 
     async def gateway_travel_times(self, entry_id: str) -> Any:
         """Return the travel times that the gateway entry holds."""
@@ -873,6 +882,24 @@ async def test_excluded_actuators_come_back(
     assert restorer.report.counts == (
         {"Gateway settings applied": 1} if "019D0001_0" in expected else {}
     )
+
+
+async def test_an_alarm_system_comes_back() -> None:
+    """What was marked since the backup stays, it is kept from being switched."""
+    home = _Home()
+    home.alarms = ["019D0002_0"]
+    saved = {
+        "entry_id": "gw",
+        "prefix": "GW1",
+        "title": "Cellar",
+        "alarm_outputs": ["019D0001_0", 5, "anything", "019D0001_0\n"],
+    }
+    restorer = await _gateway_settings(home, saved, options=False, overwrite=True)
+    assert home.alarms == ["019D0001_0", "019D0002_0"]
+    assert restorer.report.counts == {"Gateway settings applied": 1}
+    del saved["alarm_outputs"]
+    restorer = await _gateway_settings(home, saved, options=False, overwrite=True)
+    assert restorer.report.counts == {}
 
 
 async def test_an_options_menu_that_fails_is_closed() -> None:
