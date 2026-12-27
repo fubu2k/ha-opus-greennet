@@ -369,8 +369,13 @@ class EnOceanDevice:
     # Seconds of a full run per channel, entered in Home Assistant for a blind
     # that reports no travel time. Never sent to the device.
     local_travel_times: dict[int, float] = field(default_factory=dict)
-    # Channel identity and state before the first unconfirmed switch command.
-    _switch_estimates: dict[int, tuple[EnOceanChannel, bool | None]] = field(
+    # Switch and dimmer commands both estimate is_on. Keep its original
+    # value and the field whose timeout may still restore it.
+    _switch_estimates: dict[int, tuple[EnOceanChannel, bool | None, str]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    # The brightness estimate can outlive a separate on/off report.
+    _dim_estimates: dict[int, tuple[EnOceanChannel, int | None]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
     # Channel identity and position before the first unconfirmed cover command.
@@ -899,23 +904,34 @@ class EnOceanDevice:
         return True
 
     def _set_switch_state(
-        self, channel: EnOceanChannel, is_on: bool, *, estimated: bool = False
+        self,
+        channel: EnOceanChannel,
+        is_on: bool,
+        *,
+        estimated: bool = False,
+        source: str = KEY_SWITCH,
     ) -> None:
         channel_id = channel.channel_id
         if estimated:
             previous = self._switch_estimates.get(channel_id)
-            if previous is None or previous[0] is not channel:
-                self._switch_estimates[channel_id] = (channel, channel.is_on)
+            original = (
+                previous[1]
+                if previous is not None and previous[0] is channel
+                else channel.is_on
+            )
+            self._switch_estimates[channel_id] = (channel, original, source)
         else:
             self._switch_estimates.pop(channel_id, None)
         channel.is_on = is_on
 
-    def expire_switch_estimate(self, channel_id: int) -> bool:
+    def expire_switch_estimate(
+        self, channel_id: int, *, source: str = KEY_SWITCH
+    ) -> bool:
         """Restore the pre-command state if the estimate is still active."""
-        previous = self._switch_estimates.pop(channel_id, None)
-        if previous is None:
+        previous = self._switch_estimates.get(channel_id)
+        if previous is None or previous[2] != source:
             return False
-        channel, is_on = previous
+        channel, is_on, _ = self._switch_estimates.pop(channel_id)
         if self.channels.get(channel_id) is not channel:
             return False
         channel.is_on = is_on
@@ -927,8 +943,34 @@ class EnOceanDevice:
         """Assume an acknowledged ``dimValue`` (0-100); return whether it applied."""
         if (channel := self._estimate_channel(snapshot)) is None:
             return False
+        self._set_dim_state(channel, dim_value, estimated=True)
+        return True
+
+    def _set_dim_state(
+        self, channel: EnOceanChannel, dim_value: int, *, estimated: bool = False
+    ) -> None:
+        channel_id = channel.channel_id
+        if estimated:
+            previous = self._dim_estimates.get(channel_id)
+            if previous is None or previous[0] is not channel:
+                self._dim_estimates[channel_id] = (channel, channel.brightness)
+        else:
+            self._dim_estimates.pop(channel_id, None)
         channel.brightness = dim_value
-        self._set_switch_state(channel, dim_value > 0)
+        self._set_switch_state(
+            channel, dim_value > 0, estimated=estimated, source=KEY_DIMMER
+        )
+
+    def expire_dim_estimate(self, channel_id: int) -> bool:
+        """Restore the pre-command dimmer state if the estimate is still active."""
+        previous = self._dim_estimates.pop(channel_id, None)
+        if previous is None:
+            return False
+        channel, brightness = previous
+        self.expire_switch_estimate(channel_id, source=KEY_DIMMER)
+        if self.channels.get(channel_id) is not channel:
+            return False
+        channel.brightness = brightness
         return True
 
     def apply_cover_position_estimate(
@@ -1242,8 +1284,7 @@ class EnOceanDevice:
                     value, minimum=0, maximum=100, integer=True
                 )
                 if brightness is not None:
-                    channel.brightness = int(brightness)
-                    self._set_switch_state(channel, brightness > 0)
+                    self._set_dim_state(channel, int(brightness), estimated=outbound)
 
             elif key == KEY_POSITION:
                 # D2-05 reports "unknown" while a blind moves; the last known

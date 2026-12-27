@@ -214,8 +214,9 @@ ISSUE_DEVICE_DELETED = "device_deleted_on_gateway"
 ISSUE_DEVICE_MISSING = "device_missing_on_gateway"
 OUTBOUND_STATE_RECONCILIATION_DELAYS = (5.0, 20.0)
 # Give the second radio status check time to return before withdrawing an
-# unconfirmed on/off estimate.
+# unconfirmed on/off or dimmer estimate.
 SWITCH_ESTIMATE_TIMEOUT = 30.0
+DIM_ESTIMATE_TIMEOUT = 30.0
 # The same for a cover position, counted from the end of the travel estimate.
 COVER_ESTIMATE_TIMEOUT = 30.0
 # Without a configured travel time the end of the run is unknown: a full run
@@ -542,6 +543,27 @@ class CoverMovement:
     cancel: Callable[[], None] | None = None
     accepted: bool = True
     elapsed: bool = False
+    # End position a reference run drives to first.
+    via: int | None = None
+
+    def position_at(self, now: float) -> float | None:
+        """Return the estimated position, None without a known start."""
+        if self.start_position is None:
+            return None
+        via = self.target if self.via is None else self.via
+        first_leg = abs(via - self.start_position)
+        distance = first_leg + abs(self.target - via)
+        progress = min(1.0, max(0.0, (now - self.started_at) / self.travel))
+        covered = progress * distance
+        if covered < first_leg:
+            return self.start_position + (via - self.start_position) * (
+                covered / first_leg
+            )
+        if self.target == via:
+            return self.target
+        return via + (self.target - via) * (
+            (covered - first_leg) / abs(self.target - via)
+        )
 
     @property
     def grace(self) -> float:
@@ -790,6 +812,8 @@ class OpusGreenNetCoordinator:
         # set it (diagnostics only). A position that differs from the recorded
         # value was written by an entity estimate.
         self._position_origins: dict[tuple[str, int], tuple[str, int]] = {}
+        # Blinds that have not reported their position since the last stop.
+        self._unreported_stops: set[tuple[str, int]] = set()
         self._pending_reconciliation_queries: dict[
             tuple[str, int], list[Callable[[], None]]
         ] = {}
@@ -797,6 +821,7 @@ class OpusGreenNetCoordinator:
         # A failed status request can stop further checks while the estimate
         # still needs to expire.
         self._switch_estimate_timeouts: dict[tuple[str, int], Callable[[], None]] = {}
+        self._dim_estimate_timeouts: dict[tuple[str, int], Callable[[], None]] = {}
         self._cover_estimate_timeouts: dict[tuple[str, int], Callable[[], None]] = {}
         self._feedback_revisions: dict[tuple[str, int, str], int] = {}
         self._reconciling: set[tuple[str, int]] = set()
@@ -1026,6 +1051,8 @@ class OpusGreenNetCoordinator:
             self._cancel_reconciliation_queries(device_id, channel_id)
         for key in list(self._switch_estimate_timeouts):
             self._clear_switch_estimate(key, notify=False)
+        for key in list(self._dim_estimate_timeouts):
+            self._clear_dim_estimate(key, notify=False)
         for key in list(self._cover_estimate_timeouts):
             self._clear_cover_estimate(key, notify=False)
         self._reconcile_needed.clear()
@@ -2000,6 +2027,9 @@ class OpusGreenNetCoordinator:
         self._settings_reading.discard(device_id)
         for origin_key in [k for k in self._position_origins if k[0] == device_id]:
             del self._position_origins[origin_key]
+        self._unreported_stops = {
+            key for key in self._unreported_stops if key[0] != device_id
+        }
         async_dispatcher_send(
             self.hass, f"{SIGNAL_DEVICE_REMOVED}_{self.eag_id}", device_id
         )
@@ -2016,6 +2046,9 @@ class OpusGreenNetCoordinator:
         for switch_key in list(self._switch_estimate_timeouts):
             if switch_key[0] == device_id:
                 self._cancel_switch_estimate_timeout(switch_key)
+        for dim_key in list(self._dim_estimate_timeouts):
+            if dim_key[0] == device_id:
+                self._cancel_dim_estimate_timeout(dim_key)
         for cover_key in list(self._cover_estimate_timeouts):
             if cover_key[0] == device_id:
                 self._cancel_cover_estimate_timeout(cover_key)
@@ -2328,6 +2361,22 @@ class OpusGreenNetCoordinator:
         )
         self._dispatch_state(device)
 
+    def _record_sent_command(
+        self,
+        device_id: str,
+        functions: Sequence[WireFunction],
+        now: float,
+    ) -> None:
+        """Remember an outbound target command briefly to ignore its echo."""
+        signature = protocol.command_signature(functions)
+        if not signature:
+            return
+        sent = [
+            entry for entry in self._sent_commands.get(device_id, []) if entry[0] > now
+        ]
+        sent.append((now + OWN_COMMAND_ECHO_SECONDS, signature))
+        self._sent_commands[device_id] = sent
+
     def _is_own_echo(
         self, device_id: str, functions: Sequence[WireFunction], now: float
     ) -> bool:
@@ -2385,6 +2434,28 @@ class OpusGreenNetCoordinator:
             if notify:
                 self._dispatch_state(device)
 
+    def _stop_cover_movement(self, device_id: str, channel_id: int) -> None:
+        """End a movement at its estimated position until the blind reports.
+
+        The last reported position is where the run started. Showing it again
+        would, for example, report a blind stopped on its way up as closed.
+        """
+        self._unreported_stops.add((device_id, channel_id))
+        movement = self._cover_movements.get((device_id, channel_id))
+        device = self.get_device(device_id)
+        if movement is None or device is None:
+            return
+        position = movement.position_at(monotonic())
+        self._clear_cover_movement(device_id, channel_id, notify=False)
+        if position is not None:
+            channel = device.get_or_create_channel(channel_id)
+            device.set_cover_estimate(channel, round(position))
+            channel.state_revision += 1
+            # Without an acknowledged command nothing else ends the estimate.
+            if (device_id, channel_id) not in self._cover_estimate_timeouts:
+                self._schedule_cover_estimate_timeout((device_id, channel_id))
+        self._dispatch_state(device)
+
     def _start_cover_movement(
         self,
         device: EnOceanDevice,
@@ -2406,12 +2477,7 @@ class OpusGreenNetCoordinator:
         current: float | None = known.position if known is not None else None
         now = monotonic()
         if previous is not None:
-            current = previous.start_position
-            if current is not None:
-                progress = min(
-                    1.0, max(0.0, (now - previous.started_at) / previous.travel)
-                )
-                current += (previous.target - current) * progress
+            current = previous.position_at(now)
         self._clear_cover_movement(device.device_id, channel_id, notify=False)
         full_time = device.travel_time(channel_id)
         if full_time is None:
@@ -2448,7 +2514,7 @@ class OpusGreenNetCoordinator:
         # Prevent an entity awaiting its acknowledgement from replacing the
         # last reported position with the target while the cover travels.
         channel.state_revision += 1
-        movement = CoverMovement(current, target, now, travel)
+        movement = CoverMovement(current, target, now, travel, via=via)
         self._cover_movements[key] = movement
 
         @callback
@@ -2505,7 +2571,7 @@ class OpusGreenNetCoordinator:
             if channel_id is None:
                 continue
             if function.get("key") == KEY_STOP and function.get("value") == "true":
-                self._clear_cover_movement(device.device_id, channel_id)
+                self._stop_cover_movement(device.device_id, channel_id)
                 self._cancel_reconciliation_queries(device.device_id, channel_id)
             elif function.get("key") == KEY_POSITION:
                 target = EnOceanDevice._parse_integer(
@@ -2531,6 +2597,7 @@ class OpusGreenNetCoordinator:
         confirmed = protocol.confirmed_fields_by_channel(functions)
         for channel_id, fields in confirmed.items():
             if KEY_POSITION in fields:
+                self._unreported_stops.discard((device_id, channel_id))
                 self._clear_cover_movement(device_id, channel_id, notify=False)
                 self._cancel_cover_estimate_timeout((device_id, channel_id))
             for field in fields:
@@ -2539,6 +2606,8 @@ class OpusGreenNetCoordinator:
             pending_key = (device_id, channel_id)
             if KEY_SWITCH in fields:
                 self._cancel_switch_estimate_timeout(pending_key)
+            if KEY_DIMMER in fields:
+                self._cancel_dim_estimate_timeout(pending_key)
             expected = self._pending_reconciliation_fields.get(pending_key)
             if expected is not None:
                 if awaited := sorted(expected & fields):
@@ -2578,8 +2647,8 @@ class OpusGreenNetCoordinator:
         command to the position already shown is no run: the next report, even
         an unchanged one, would finish it at once with a wrong time. That also
         drops the timing of a blind sent back to its last position on the way:
-        its start is not known. A reference run is timed if it leaves the
-        position on its way.
+        its start is not known, and neither is it between a stop and the next
+        report. A reference run is timed if it leaves the position on its way.
         """
         if device is None or device.entity_type != "cover":
             return
@@ -2612,10 +2681,13 @@ class OpusGreenNetCoordinator:
                 channel = device.channels.get(channel_id)
                 start = channel.position if channel is not None else None
                 via = REFERENCE_RUN_ENDS.get(repositioning or "", target)
-                if start is not None and all(
-                    abs(end - target) <= COVER_RUN_TARGET_TOLERANCE
-                    for end in (start, via)
-                ):
+                if (
+                    start is not None
+                    and all(
+                        abs(end - target) <= COVER_RUN_TARGET_TOLERANCE
+                        for end in (start, via)
+                    )
+                ) or key in self._unreported_stops:
                     self._cover_runs.pop(key, None)
                     continue
                 self._cover_runs[key] = CoverRun(
@@ -2741,6 +2813,34 @@ class OpusGreenNetCoordinator:
         cancel = async_call_later(self.hass, SWITCH_ESTIMATE_TIMEOUT, expire)
         self._switch_estimate_timeouts[key] = cancel
 
+    def _cancel_dim_estimate_timeout(self, key: tuple[str, int]) -> None:
+        if (cancel := self._dim_estimate_timeouts.pop(key, None)) is not None:
+            cancel()
+
+    def _clear_dim_estimate(self, key: tuple[str, int], *, notify: bool) -> None:
+        self._cancel_dim_estimate_timeout(key)
+        self._expire_reconciliation_field(key, KEY_DIMMER)
+        device_id, channel_id = key
+        device = self.get_device(device_id)
+        if device is not None and device.expire_dim_estimate(channel_id) and notify:
+            _LOGGER.warning(
+                "OPUS device %s channel %s did not confirm its dimmer state",
+                log_text(device_id),
+                channel_id,
+            )
+            self._dispatch_state(device)
+
+    def _schedule_dim_estimate_timeout(self, key: tuple[str, int]) -> None:
+        self._cancel_dim_estimate_timeout(key)
+
+        @callback
+        def expire(_now: datetime) -> None:
+            if self._dim_estimate_timeouts.get(key) is cancel:
+                self._clear_dim_estimate(key, notify=True)
+
+        cancel = async_call_later(self.hass, DIM_ESTIMATE_TIMEOUT, expire)
+        self._dim_estimate_timeouts[key] = cancel
+
     def _cancel_cover_estimate_timeout(self, key: tuple[str, int]) -> None:
         if (cancel := self._cover_estimate_timeouts.pop(key, None)) is not None:
             cancel()
@@ -2828,6 +2928,8 @@ class OpusGreenNetCoordinator:
             )
         if fields is not None and KEY_SWITCH in fields:
             self._schedule_switch_estimate_timeout(key)
+        if fields is not None and KEY_DIMMER in fields:
+            self._schedule_dim_estimate_timeout(key)
         if fields is not None and KEY_POSITION in fields:
             self._schedule_cover_estimate_timeout(key)
 
@@ -2878,6 +2980,8 @@ class OpusGreenNetCoordinator:
         """
         if key not in self._switch_estimate_timeouts:
             self._expire_reconciliation_field(key, KEY_SWITCH)
+        if key not in self._dim_estimate_timeouts:
+            self._expire_reconciliation_field(key, KEY_DIMMER)
         if key not in self._cover_estimate_timeouts:
             self._expire_reconciliation_field(key, KEY_POSITION)
 
@@ -3162,6 +3266,7 @@ class OpusGreenNetCoordinator:
         started_movements: dict[int, CoverMovement] = {}
         sent_at: list[float] = []
         previous_commands: dict[int, tuple[int, str | None]] = {}
+        in_flight = False
         body = {"state": {"functions": list(functions)}}
         _LOGGER.debug("Sending command to OPUS device %s: %s", device_id, body)
 
@@ -3171,8 +3276,11 @@ class OpusGreenNetCoordinator:
         def snapshot_feedback() -> None:
             # Runs while owning the request slot, immediately before sending.
             # Feedback for an earlier queued command cannot confirm this one.
+            nonlocal in_flight
             if still_needed is not None and not still_needed():
                 raise request_error("request_cancelled", device_id, SUPERSEDED)
+            in_flight = True
+            self._command_waiters[device_id] = 1
             sent_at.append(monotonic())
             if not is_query:
                 # Recorded before the answer: a command without one may have
@@ -3216,7 +3324,6 @@ class OpusGreenNetCoordinator:
         else:
             priority = PRIORITY_COMMAND
 
-        self._command_waiters[device_id] = self._command_waiters.get(device_id, 0) + 1
         try:
             try:
                 response = await self._async_radio_request(
@@ -3299,21 +3406,15 @@ class OpusGreenNetCoordinator:
         else:
             return delivery
         finally:
-            self._sent_commands.setdefault(device_id, []).append(
-                (
-                    monotonic() + OWN_COMMAND_ECHO_SECONDS,
-                    protocol.command_signature(functions),
-                )
-            )
-            if sent_at and not is_query:
-                self._last_sent[device_id] = (
-                    functions,
-                    monotonic() + OWN_COMMAND_ECHO_SECONDS,
-                )
-            remaining = self._command_waiters[device_id] - 1
-            if remaining:
-                self._command_waiters[device_id] = remaining
-            else:
+            if sent_at:
+                now = monotonic()
+                self._record_sent_command(device_id, functions, now)
+                if not is_query:
+                    self._last_sent[device_id] = (
+                        functions,
+                        now + OWN_COMMAND_ECHO_SECONDS,
+                    )
+            if in_flight:
                 self._command_waiters.pop(device_id, None)
 
     def _with_channel_if_needed(
@@ -3489,7 +3590,7 @@ class OpusGreenNetCoordinator:
         self, device_id: str, channel: int = 0
     ) -> CommandDelivery:
         """Stop cover movement."""
-        self._clear_cover_movement(device_id, channel)
+        self._stop_cover_movement(device_id, channel)
         self._cancel_reconciliation_queries(device_id, channel)
         functions: list[WireFunction] = [{"key": KEY_STOP, "value": "true"}]
         return await self.async_send_command(
