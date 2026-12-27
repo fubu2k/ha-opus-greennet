@@ -34,7 +34,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | A8 | Automatic backups | ✅ | A7 | – |
 | A9 | Clean up old backups | ⬜ | A7 | with A8 |
 | A10 | Copy to network storage | ✅ | A8 | – |
-| A11 | Warn about unexpected changes | ⬜ | A8, A13 | – |
+| A11 | Warn about unexpected changes | ✅ | A8, A13 | – |
 | A12 | Replace a broken actuator | 🟡 | A7, A11 | – |
 | A13 | Every backup is checked | ✅ | A10 | – |
 | B1 | System check | ✅ | A1 | – |
@@ -73,7 +73,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | F7 | The plan shows what happens now | ⬜ | B7, F1 | – |
 | F8 | Save and load your plans | ⬜ | B7 | – |
 
-**Tried for real:** ✅ yes (24) · 🟡 partly, see below (7) · ⬜ simulated gateway only so far (17)
+**Tried for real:** ✅ yes (25) · 🟡 partly, see below (7) · ⬜ simulated gateway only so far (16)
 
 **The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) are counting. The other four are installed, but still have to prove themselves, just like D7 and E4. **The new interface, F1 to F8, arrived there on the same day.** It is installed too, but what you do on the plan was only tried with the simulated gateway so far.
 
@@ -170,7 +170,7 @@ A backup on the same SD card that just died does not help anyone. Choose a netwo
 
 Did someone rename a device, or is one missing? You get one clear notification the next morning instead of wondering months later. If the change was yours, press "This is wanted" and that is it.
 
-*Tested:* simulated gateway.
+*Tested:* real gateway. I made four changes on purpose, one LED colour and three removed links, and the next morning all four were reported. A change made on the page itself was rightly not reported. There were also two false alarms, for devices that did not answer that night. That is fixed and tested, but the fix is not in my own Home Assistant yet.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/11-unexpected-changes.png" alt="Unexpected changes" width="420">
 
