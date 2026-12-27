@@ -58,7 +58,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | D6 | A note for every actuator | ✅ | B1, A12 | – |
 | D7 | Reception over the last days | ⬜ | B2, D1 | – |
 | D8 | Test a repeater | ⬜ | C1, D7 | – |
-| D9 | Operating hours and switching | 🟡 | B1, D2 | – |
+| D9 | Operating hours and switching | ✅ | B1, D2 | – |
 | E1 | A start page that begins with what you want to do | ✅ | B1, B2, B4, A12, C1, C2, C4 | – |
 | E2 | Tick off what is fine | ✅ | B1, E1 | – |
 | E3 | First steps, and everything saved with one button | 🟡 | E1, E2 | – |
@@ -73,9 +73,9 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | F7 | The plan shows what happens now | ⬜ | B7, F1 | – |
 | F8 | Save and load your plans | ⬜ | B7 | – |
 
-**Tried for real:** ✅ yes (25) · 🟡 partly, see below (7) · ⬜ simulated gateway only so far (16)
+**Tried for real:** ✅ yes (26) · 🟡 partly, see below (6) · ⬜ simulated gateway only so far (16)
 
-**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) are counting. The other four are installed, but still have to prove themselves, just like D7 and E4. **The new interface, F1 to F8, arrived there on the same day.** It is installed too, but what you do on the plan was only tried with the simulated gateway so far.
+**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The other four are installed, but still have to prove themselves, just like D7 and E4. **The new interface, F1 to F8, arrived there on the same day.** It is installed too, but what you do on the plan was only tried with the simulated gateway so far.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -389,7 +389,7 @@ Is a repeater worth it? Guessing is over: for 8 or 12 days one device repeats on
 
 How long has that lamp really been on, and how often does the blind run? Every light, switch and blind now has its own counter, like the odometer of a car. It only uses what the devices report anyway, so nothing extra is sent by radio.
 
-*Tested:* my own Home Assistant with the real gateway: since December 26 all 35 actuators have a counter, and exactly the 5 outputs that were on counted time. Comparing the counted cycles and blind runs with the history is still to come. It counts from the update on, not from the day the device was installed, and the motor time of a blind is approximate.
+*Tested:* my own Home Assistant with the real gateway: since December 26 all 35 actuators have a counter, and exactly the 5 outputs that were on counted time. Compared with the history over about 21 hours, the counted cycles and blind runs of all 35 fit. Around 20 seconds are not counted at each restart, that is on purpose. It counts from the update on, not from the day the device was installed, and the motor time of a blind is approximate.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/60-operating-hours.png" alt="Hours and switching cycles of a socket" width="640">
 
