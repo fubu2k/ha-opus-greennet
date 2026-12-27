@@ -19,7 +19,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntryState
@@ -70,13 +70,22 @@ ON_LEVELS: Final = ("level_1", "level_2")
 # Days with and without in an order that a slow change of the reception, for
 # example by the weather, does not favour: as many of both early and late.
 _ORDER: Final = (True, False, False, True, False, True, True, False)
-PLANS: Final = {8: _ORDER, 12: (*_ORDER, *_ORDER[:4])}
+# The short trial does the same within a day, in parts of a day instead of days.
+SHORT: Final = 1
+PLANS: Final = {
+    SHORT: (*_ORDER, *_ORDER[:2]),
+    8: _ORDER,
+    12: (*_ORDER, *_ORDER[:4]),
+}
 MOST_WATCHED: Final = 8
 # Proposed if nobody is received weakly.
 FEW_WATCHED: Final = 3
 
 TICK: Final = timedelta(minutes=10)
 ROUND: Final = timedelta(hours=1)
+SHORT_ROUND: Final = timedelta(minutes=10)
+# Without the hours the gateway is busy. Enough for ten rounds and a late start.
+PART_MINUTES: Final = 110
 ANSWER_SECONDS = 10.0
 REQUEST_SECONDS = 30.0
 # The gateway restarts then and reads all its actuators.
@@ -95,6 +104,8 @@ class Trial(TypedDict):
     # What the repeater was set to before, and what it is set to when on.
     original: str
     level: str
+    # A trial of one day: what is called a day below is then a part of it.
+    short: NotRequired[bool]
     # Whether it is on, for each day, and when each day begins and the last ends.
     plan: list[bool]
     times: list[str]
@@ -146,6 +157,23 @@ def day_times(start: datetime, days: int) -> list[datetime]:
         for day in range(1, days + 1)
     )
     return [start, *(dt_util.as_utc(time) for time in later)]
+
+
+def part_times(start: datetime, parts: int) -> list[datetime]:
+    """Return when each part of a short trial begins and the last one ends.
+
+    The hours in which nothing is asked are not counted.
+    """
+    times = [start]
+    time = start
+    for _ in range(parts):
+        left = PART_MINUTES
+        while left:
+            if dt_util.as_local(time).hour not in BUSY_HOURS:
+                left -= 1
+            time += timedelta(minutes=1)
+        times.append(time)
+    return times
 
 
 class RepeaterTrial:
@@ -296,6 +324,7 @@ class RepeaterTrial:
             "name": trial["name"],
             "original": trial["original"],
             "level": trial["level"],
+            "short": trial.get("short", False),
             "state": trial["state"],
             "outcome": trial["outcome"],
             "problem": trial["problem"],
@@ -406,6 +435,10 @@ class RepeaterTrial:
                 for key, one in devices.items()
             }
             plan = PLANS[days]
+            now = dt_util.utcnow()
+            times = (
+                part_times(now, len(plan)) if days == SHORT else day_times(now, days)
+            )
             self.trial = {
                 "entry_id": entry_id,
                 "device_id": device_id,
@@ -413,9 +446,8 @@ class RepeaterTrial:
                 "original": original,
                 "level": original if original in ON_LEVELS else ON_LEVELS[0],
                 "plan": list(plan),
-                "times": [
-                    time.isoformat() for time in day_times(dt_util.utcnow(), days)
-                ],
+                "short": days == SHORT,
+                "times": [time.isoformat() for time in times],
                 "state": RUNNING,
                 "outcome": None,
                 "day": None,
@@ -592,7 +624,8 @@ class RepeaterTrial:
             await self._async_read_original(trial, coordinator)
         last = trial["asked_at"]
         # A little early is better than ten minutes late every time.
-        due = last is None or dt_util.utcnow() - _time(last) >= ROUND - TICK / 2
+        pause = SHORT_ROUND if trial.get("short") else ROUND
+        due = last is None or dt_util.utcnow() - _time(last) >= pause - TICK / 2
         look = due or trial["state"] == RESTORING or trial["day"] != day
         mode = await self._async_mode_of_somebody(trial, coordinator, device, look)
         if mode is not None:

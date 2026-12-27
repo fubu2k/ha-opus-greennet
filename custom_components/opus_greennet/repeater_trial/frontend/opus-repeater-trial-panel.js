@@ -14,7 +14,7 @@ const TEXTS = {
   en: {
     heading: "Test a repeater",
     back: "Back",
-    intro: "One device repeats on some days and not on others. In the end you see whether it was worth it.",
+    intro: "One device repeats for a while and then does not, in turns. In the end you see whether it was worth it.",
     failed: "The page lost its connection. It tries again by itself.",
     starting: "Home Assistant is still connecting to the gateway …",
     no_gateway: "No gateway is connected at the moment.",
@@ -34,7 +34,7 @@ const TEXTS = {
     more: "Show all devices", fewer: "Show fewer",
     no_dbm: "strength unknown",
     how_long: "3. How long?",
-    days: { 8: ["8 days", "Enough for a clear difference"], 12: ["12 days", "Also finds smaller differences"] },
+    days: { 1: ["1 day", "A quick answer, but only about this one day"], 8: ["8 days", "Enough for a clear difference"], 12: ["12 days", "Also finds smaller differences"] },
     plan: "What happens",
     plan_switch: "The repeater of {name} is switched {times} times at most, between {level} and off. Other repeaters are not touched.",
     plan_ask: "Once an hour each chosen device is asked by radio for its state. Nothing is switched by that.",
@@ -90,6 +90,17 @@ const TEXTS = {
     not_back: "How it is set now is not known here. Before the trial it was “{mode}”. Choose how it should be:",
     chosen: "Set to “{mode}”.",
     dismiss: "Remove the result and test again",
+    // What reads differently in a trial of one day.
+    short: {
+      plan_ask: "Every 10 minutes each chosen device is asked by radio for its state. Nothing is switched by that.",
+      running: "Part {day} of {days}",
+      today: { on: "The repeater of {name} is on now.", off: "The repeater of {name} is off now." },
+      no_peek: "A result comes only in the end. Single parts say little, because the reception changes by itself.",
+      cancel_confirm: "Really end it? The repeater is set back, and the time until now may be too short for a result.",
+      unclear: "The parts of the day differ no more than they do by themselves. Test again with 12 days, or keep the mode from before.",
+      too_little: "It takes at least 3 parts with and 3 parts without the repeater, on which the devices were asked.",
+      limits: "This is the result of one day only. On another day the reception can be different.",
+    },
     errors: {
       busy: "A trial is running already.",
       unavailable: "The gateway or the device cannot be reached at the moment.",
@@ -104,7 +115,7 @@ const TEXTS = {
   de: {
     heading: "Repeater testen",
     back: "Zurück",
-    intro: "Ein Gerät gibt an manchen Tagen Funk weiter und an anderen nicht. Am Ende siehst du, ob es etwas gebracht hat.",
+    intro: "Ein Gerät gibt abwechselnd eine Zeit lang Funk weiter und dann wieder nicht. Am Ende siehst du, ob es etwas gebracht hat.",
     failed: "Die Verbindung ist weg. Die Seite versucht es von selbst wieder.",
     starting: "Home Assistant verbindet sich noch mit dem Gateway …",
     no_gateway: "Gerade ist kein Gateway verbunden.",
@@ -124,7 +135,7 @@ const TEXTS = {
     more: "Alle Geräte zeigen", fewer: "Weniger zeigen",
     no_dbm: "Stärke unbekannt",
     how_long: "3. Wie lange?",
-    days: { 8: ["8 Tage", "Reicht für einen deutlichen Unterschied"], 12: ["12 Tage", "Findet auch kleinere Unterschiede"] },
+    days: { 1: ["1 Tag", "Schnelle Antwort, aber nur für diesen einen Tag"], 8: ["8 Tage", "Reicht für einen deutlichen Unterschied"], 12: ["12 Tage", "Findet auch kleinere Unterschiede"] },
     plan: "Das passiert",
     plan_switch: "Der Repeater von {name} wird höchstens {times}-mal umgestellt, zwischen {level} und Aus. Andere Repeater bleiben unberührt.",
     plan_ask: "Einmal pro Stunde wird jedes gewählte Gerät per Funk nach seinem Zustand gefragt. Dabei wird nichts geschaltet.",
@@ -180,6 +191,17 @@ const TEXTS = {
     not_back: "Wie er jetzt steht, ist hier nicht bekannt. Vor dem Test stand er auf „{mode}“. Wähle, wie er stehen soll:",
     chosen: "Auf „{mode}“ gestellt.",
     dismiss: "Ergebnis entfernen und neu testen",
+    // Was bei einem Test von einem Tag anders heißt.
+    short: {
+      plan_ask: "Alle 10 Minuten wird jedes gewählte Gerät per Funk nach seinem Zustand gefragt. Dabei wird nichts geschaltet.",
+      running: "Abschnitt {day} von {days}",
+      today: { on: "Der Repeater von {name} ist gerade an.", off: "Der Repeater von {name} ist gerade aus." },
+      no_peek: "Ein Ergebnis gibt es erst am Ende. Einzelne Abschnitte sagen wenig, weil der Empfang von selbst schwankt.",
+      cancel_confirm: "Wirklich beenden? Der Repeater wird zurückgestellt, und die Zeit bis jetzt reicht vielleicht nicht für ein Ergebnis.",
+      unclear: "Die Abschnitte unterscheiden sich nicht stärker, als sie es von selbst tun. Teste noch einmal mit 12 Tagen oder bleib bei der Einstellung von vorher.",
+      too_little: "Es braucht mindestens 3 Abschnitte mit und 3 ohne Repeater, in denen die Geräte gefragt wurden.",
+      limits: "Das Ergebnis gilt nur für diesen einen Tag. An einem anderen Tag kann der Empfang anders sein.",
+    },
     errors: {
       busy: "Es läuft schon ein Test.",
       unavailable: "Das Gateway oder das Gerät ist gerade nicht erreichbar.",
@@ -581,8 +603,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
       ready ? el("ul", { className: "checks" },
         check("mdi:access-point-network", this._fill(texts.plan_switch, { name: device.name,
           // At each change and in the end, counted from ORDER in trial.py.
-          times: { 8: 6, 12: 10 }[this._days], level: this._mode(device.mode === "off" ? "level_1" : device.mode) })),
-        check("mdi:message-question-outline", texts.plan_ask),
+          times: { 1: 9, 8: 6, 12: 10 }[this._days], level: this._mode(device.mode === "off" ? "level_1" : device.mode) })),
+        check("mdi:message-question-outline", this._days === 1 ? texts.short.plan_ask : texts.plan_ask),
         check("mdi:backup-restore", this._fill(texts.plan_back, { mode: this._mode(device.mode) })),
         check("mdi:hand-back-left-off-outline", texts.plan_leave))
         : el("p", { className: "muted" }, texts.pick_first),
@@ -604,28 +626,29 @@ class OpusRepeaterTrialPanel extends HTMLElement {
         this._question("forget", texts.forget_confirm, texts.forget,
           [this._button(texts.restore, () => this._send("step", { step: "restore" }), "primary", "restore")]))];
     }
+    const words = trial.short ? { ...texts, ...texts.short } : texts;
     const today = plan[Math.min(day, plan.length - 1)];
     return [el("section", { className: "card stack" },
       el("div", { className: "tight" }, el("h2", {}, texts.running_title),
-        el("p", { className: "muted" }, this._fill(texts.running, { day: Math.min(day + 1, plan.length), days: plan.length }))),
+        el("p", { className: "muted" }, this._fill(words.running, { day: Math.min(day + 1, plan.length), days: plan.length }))),
       trial.missing ? note("warn", el("p", { role: "status" }, this._fill(texts.missing, { name })))
-        : trial.set ? el("p", { role: "status" }, this._fill(texts.today[today.on ? "on" : "off"], { name }))
+        : trial.set ? el("p", { role: "status" }, this._fill(words.today[today.on ? "on" : "off"], { name }))
         : trial.waits ? null
         : trial.problem ? note("warn", el("p", { role: "status" }, texts.not_set)) : el("p", { role: "status" }, texts.waiting),
       !trial.missing && trial.waits && note(trial.waits === "later" ? "info" : "warn", el("p", { role: "status" }, texts.waits[trial.waits])),
       this._calendar(trial),
       el("p", { className: "muted" }, [this._fill(texts.ends, { when: this._when(plan.at(-1).to) }),
         trial.asked_at && this._fill(texts.last_asked, { when: this._when(trial.asked_at) })].filter(Boolean).join(" · ")),
-      note("info", el("p", {}, texts.no_peek)),
-      this._question("cancel", texts.cancel_confirm, texts.cancel))];
+      note("info", el("p", {}, words.no_peek)),
+      this._question("cancel", words.cancel_confirm, texts.cancel))];
   }
 
-  _calendar({ plan, day, state }) {
+  _calendar({ plan, day, state, short }) {
     const texts = this._texts;
     return el("ol", { className: "days" }, ...plan.map((item, index) => {
       const place = state === "done" ? "" : index === day ? " now" : index > day ? " later" : "";
       const node = el("li", { className: `day${item.on ? " on" : ""}${place}` },
-        el("span", {}, this._when(item.from, { day: "numeric", month: "numeric" })),
+        el("span", {}, this._when(item.from, short ? { timeStyle: "short" } : { day: "numeric", month: "numeric" })),
         icon(item.on ? "mdi:access-point" : "mdi:access-point-off"), el("span", {}, item.on ? texts.on : texts.off));
       node.title = this._fill(texts.asked, { count: item.asked });
       if (place === " now") node.setAttribute("aria-current", "step");
@@ -649,7 +672,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
     const texts = this._texts;
     const { name, outcome, verdict } = trial;
     const [tone, sign] = VERDICTS[verdict];
-    const [title, text] = texts.verdicts[verdict];
+    const [title, long] = texts.verdicts[verdict];
+    const text = (trial.short && texts.short[verdict]) || long;
     const why = texts.outcomes[outcome];
     const mode = trial.chosen || trial.original;
     // Changed by somebody else or left as it was: what it is set to is not known here.
@@ -669,6 +693,7 @@ class OpusRepeaterTrialPanel extends HTMLElement {
           ...[better, !better].filter((on) => !known || (mode !== "off") !== on).map((on) => choose(on, clear && on === better)))),
       el("section", { className: "card stack" }, el("h2", {}, texts.compare),
         ...trial.devices.map((device) => this._device_result(device)),
+        trial.short && el("p", {}, texts.short.limits),
         el("p", { className: "muted" }, texts.limits), this._calendar(trial)),
       this._button(texts.dismiss, () => this._send("step", { step: "dismiss" }), "plain", "dismiss"),
     ].filter(Boolean);
