@@ -8,7 +8,7 @@ weak device in the reception of the last days links to it as well.
 ## What happens
 
 1. Choose the device that should repeat, up to eight actuators it should help, and
-   8 or 12 days. The page shows what will be written. Nothing is before you say yes.
+   1, 8 or 12 days. The page shows what will be written. Nothing is before you say yes.
 2. Each day the repeater is on or off, in an order that a slow change of the
    reception does not favour: on, off, off, on, off, on, on, off. With 12 days the
    first four follow once more. It is switched at the time of day you started, or at 6:00
@@ -22,6 +22,12 @@ weak device in the reception of the last days links to it as well.
 Asking pauses between 3:00 and 6:00, when the gateway restarts and reads its
 actuators, and while a backup runs or a blind is measured. The mode is
 *Level 1*, or *Level 2* if the device was set to that before.
+
+**One day** does the same faster: ten parts of 110 minutes, in the order from above
+with on and off once more at the end, and every chosen actuator is asked every 10
+minutes. With the pause at night it takes a little more than 21 hours. The result
+holds for this one day only, so prefer 8 or 12 days if there is time. Wherever this
+page says day, read part.
 
 ## The result
 
@@ -45,7 +51,7 @@ single days say little.
 - The gateway does not say which repeater passed a telegram on. So only one
   repeater is tested at a time, and the trial ends early when another one is
   switched, or when somebody else switches the tested one. Then that mode stays.
-- The mode of the tested repeater is read once an hour, so a change from outside
+- The mode of the tested repeater is read each time the actuators are asked, so a change from outside
   Home Assistant is noticed too. If the gateway does not list the device for a while,
   the trial waits for it.
 - Before the first change the device itself is asked for its mode, because the list of

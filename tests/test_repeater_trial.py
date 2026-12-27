@@ -47,6 +47,7 @@ from custom_components.opus_greennet.repeater_trial.trial import (
     RepeaterTrial,
     TrialError,
     day_times,
+    part_times,
 )
 from custom_components.opus_greennet.system_check import RECEPTION_FILE
 from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
@@ -80,7 +81,7 @@ def _days(
     ]
 
 
-@pytest.mark.parametrize("days", [8, 12])
+@pytest.mark.parametrize("days", [1, 8, 12])
 @pytest.mark.parametrize(
     ("with_it", "without", "verdict"),
     [
@@ -334,6 +335,50 @@ async def test_a_whole_trial(
         await trial.async_dismiss()
     with pytest.raises(TrialError, match="not_now"):
         await trial.async_choose(True)
+
+
+def test_the_parts_of_a_day_leave_out_the_busy_hours() -> None:
+    zone = dt_util.get_default_time_zone()
+    start = datetime(2026, 12, 27, 10, 45, 13, tzinfo=zone)
+    times = [dt_util.as_local(t) for t in part_times(dt_util.as_utc(start), 10)]
+    assert len(times) == 11
+    lengths = {
+        (end - begin).total_seconds() / 60
+        for begin, end in zip(times, times[1:], strict=False)
+    }
+    assert lengths == {110, 290}
+    assert not {time.hour for time in times} & {3, 4, 5}
+    assert (times[-1].day, times[-1].hour, times[-1].minute) == (28, 8, 5)
+
+
+async def test_a_trial_of_one_day(
+    gateway: FakeGateway, clock: Clock, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    await _start(trial, entry, 1)
+    ticks = 0
+    while trial.active:
+        clock.forward(minutes=10)
+        await trial.async_tick()
+        ticks += 1
+    assert ticks == 110
+    assert _modes(gateway) == ["level_1", "off"] * 4
+    state: Any = trial.async_state()["trial"]
+    assert (state["short"], state["outcome"]) == (True, "finished")
+    assert (state["verdict"], state["restored"]) == ("helps", True)
+    assert [part["asked"] for part in state["plan"]] == [11] * 10
+
+
+async def test_a_trial_saved_before_there_were_short_ones(
+    gateway: FakeGateway, clock: Clock, trial: RepeaterTrial, entry: ConfigEntry
+) -> None:
+    await _start(trial, entry)
+    assert trial.trial is not None
+    del trial.trial["short"]
+    clock.forward(minutes=10)
+    await trial.async_tick()
+    state: Any = trial.async_state()["trial"]
+    assert not state["short"]
+    assert state["plan"][0]["asked"] == 1
 
 
 async def test_a_restart_goes_on(
