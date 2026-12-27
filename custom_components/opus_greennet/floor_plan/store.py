@@ -48,6 +48,9 @@ SIGN_KINDS: Final = frozenset(
         "panel",
     }
 )
+# Windows and doors in the walls, with or without a device.
+MAX_OPENINGS: Final = 200
+OPENING_KINDS: Final = frozenset({"window", "door", "blind"})
 MIN_CORNERS: Final = 3
 MAX_CORNERS: Final = 24
 # Twice the smallest area of a room with corners, as a share of the sheet.
@@ -106,6 +109,17 @@ class Sign(TypedDict):
     at: Place
 
 
+class Opening(TypedDict):
+    """A window or a door: its middle and its width in heights of the sheet.
+
+    The page puts it into the nearest wall, so it goes along with that wall.
+    """
+
+    kind: str
+    at: Place
+    wide: float
+
+
 class Floor(TypedDict):
     """One floor. A place is a share of the width and of the height."""
 
@@ -121,6 +135,7 @@ class Floor(TypedDict):
     rooms: list[Room]
     places: dict[str, Place]
     signs: NotRequired[list[Sign]]
+    openings: NotRequired[list[Opening]]
 
 
 class Picture(TypedDict):
@@ -141,6 +156,7 @@ class SavedFloor(TypedDict):
     rooms: list[Room]
     places: dict[str, Place]
     signs: NotRequired[list[Sign]]
+    openings: NotRequired[list[Opening]]
     picture: Picture | None
 
 
@@ -242,6 +258,28 @@ def valid_signs(value: object) -> list[Sign] | None:
     return signs
 
 
+def valid_openings(value: object) -> list[Opening] | None:
+    """Return windows and doors as they can be kept, None if one of them is none."""
+    if not isinstance(value, list) or len(value) > MAX_OPENINGS:
+        return None
+    openings: list[Opening] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            return None
+        kind, at, wide = item.get("kind"), valid_place(item.get("at")), item.get("wide")
+        if (
+            not isinstance(kind, str)
+            or kind not in OPENING_KINDS
+            or at is None
+            or isinstance(wide, bool)
+            or not isinstance(wide, int | float)
+            or not 0 < wide <= 1
+        ):
+            return None
+        openings.append({"kind": kind, "at": at, "wide": float(wide)})
+    return openings
+
+
 def valid_device(value: object) -> str | None:
     """Return what can have a place, in upper case like the stored IDs."""
     if not isinstance(value, str):
@@ -322,6 +360,8 @@ def valid_floors(value: object) -> list[Floor]:
         }
         if signs := valid_signs(item.get("signs")):
             floor["signs"] = signs
+        if openings := valid_openings(item.get("openings")):
+            floor["openings"] = openings
         floors.append(floor)
     return floors
 
@@ -434,6 +474,17 @@ async def async_set_signs(
         floor.pop("signs", None)
         if signs:
             floor["signs"] = signs
+
+
+async def async_set_openings(
+    hass: HomeAssistant, entry_id: str, floor_id: str, openings: list[Opening]
+) -> None:
+    """Replace the windows and doors of a floor."""
+    async with _changing(hass, entry_id) as floors:
+        floor = _floor(floors, floor_id)
+        floor.pop("openings", None)
+        if openings:
+            floor["openings"] = openings
 
 
 async def async_place(
@@ -595,6 +646,8 @@ async def async_export(hass: HomeAssistant, entry_id: str) -> list[SavedFloor]:
         }
         if signs := floor.get("signs"):
             kept["signs"] = signs
+        if openings := floor.get("openings"):
+            kept["openings"] = openings
         saved.append(kept)
     return saved
 
@@ -639,6 +692,8 @@ def valid_saved(value: object) -> SavedFloor | None:
     }
     if signs := valid_signs(value.get("signs")):
         floor["signs"] = signs
+    if openings := valid_openings(value.get("openings")):
+        floor["openings"] = openings
     return floor
 
 
@@ -720,6 +775,8 @@ async def async_import(
             }
             if signs := saved.get("signs"):
                 floor["signs"] = signs
+            if openings := saved.get("openings"):
+                floor["openings"] = openings
             if present is None:
                 floors.append(floor)
             else:

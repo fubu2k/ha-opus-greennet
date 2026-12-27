@@ -46,11 +46,13 @@ from .store import (
     async_remove_floor,
     async_save_floor,
     async_set_image,
+    async_set_openings,
     async_set_rooms,
     async_set_signs,
     clean_name,
     placeable,
     valid_device,
+    valid_openings,
     valid_place,
     valid_rooms,
     valid_saved,
@@ -130,6 +132,12 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         _set_rooms,
     )
     _register(hass, "set_signs", {**_FLOOR, vol.Required("signs"): object}, _set_signs)
+    _register(
+        hass,
+        "set_openings",
+        {**_FLOOR, vol.Required("openings"): object},
+        _set_openings,
+    )
     _register(
         hass,
         "place",
@@ -513,6 +521,14 @@ async def _set_signs(
     if (signs := valid_signs(msg["signs"])) is None:
         raise FloorPlanError("bad_sign")
     await async_set_signs(hass, entry.entry_id, msg["floor_id"], signs)
+
+
+async def _set_openings(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    if (openings := valid_openings(msg["openings"])) is None:
+        raise FloorPlanError("bad_opening")
+    await async_set_openings(hass, entry.entry_id, msg["floor_id"], openings)
 
 
 async def _place(

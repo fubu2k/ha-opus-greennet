@@ -25,10 +25,20 @@ door and other door contacts as doors. A blind shows how far it is closed, a win
 stands. Drag them along the wall or to another one; a door can also be put into a wall between two
 rooms. A contact counts as a door when its name says so, such as *Front door*.
 
-Switches, sockets and the heating are put against a wall, lamps and sensors stay in the room. Near a
+Switches, sockets, the heating, meters and modules for switch contacts are put against a wall, a
+smoke detector into the middle of the room and a wind sensor in front of the house. Lamps and other
+sensors stay in the room. Near a
 wall a device lies against it, anywhere else it stays where you let go, such as a glued-on switch
 under a table. On a plan you arranged earlier, **Move to the walls** does this for all of them at
 once, and **Back to where they were** undoes it.
+
+**Windows and doors** drawn in the walls of your picture are found together with the rooms: a gap with
+lines across it is a window, one with an arc a door. A window beside a switch for blinds in an
+electrical plan becomes a window with a blind; other blinds cannot be told from a window, so choose
+them yourself. Under **Edit > Rooms** you tap a window or door to say what it is or to remove it, drag
+it along the walls, and draw missing ones. **Look for them in the picture** searches a plan whose rooms
+are drawn already. Blinds, handles and contacts of the room take their place there. Clear plans with filled
+or hatched walls work best; where walls are only two thin lines, the page finds few or none.
 
 The picture is hidden then and a plain drawing remains. **Picture** shows it again.
 
@@ -200,7 +210,7 @@ what the device is doing, as soon as Home Assistant knows it:
 | Wall switch | One wave when it is pressed |
 | Sensor for temperature, room panel, multisensor and others that only report | A small wave when a value changes; the text tells humidity and light. A multisensor with an open contact shows an open window, a temperature sensor that detects water raises the alarm of a water detector |
 | Room shown as a circle | Shows an alarm, movement, and the waves of the devices in it |
-| Power meter, current clamp | Its symbol pulses while power is drawn |
+| Power meter, current clamp | The present power or current as a number, which pulses while power is drawn |
 | Gateway | One wave for news from a device. A ring turns while it is backed up (down arrow), written to (orange, up arrow), checked, or ready to learn devices. Grey if it cannot be reached |
 
 A wave at the gateway does not tell which way a message took. With several gateways a running backup
