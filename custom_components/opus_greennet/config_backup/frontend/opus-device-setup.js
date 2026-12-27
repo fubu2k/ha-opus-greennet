@@ -427,7 +427,7 @@ export class DeviceSetupView {
       supported ? el("p", {}, t("Start learn mode, then press the learn button on the actuator. What the gateway finds is listed here. Nothing is taken over until you choose it."))
         : page._note("info", t("This gateway has no learn mode that can be started from here. Learn the device in at the gateway or with the OPUS ConfigTool, then choose it below.")),
       supported && !on && el("p", { className: "muted" }, t("Learn mode ends by itself after three minutes, also if you close this page.")),
-      on && el("div", { className: "result" }, el("div", { className: "tight" }, clock, el("p", {}, t("Press the learn button on the actuator now.")),
+      on && el("div", { className: "result" }, page._listens("mdi:access-point"), el("div", { className: "tight" }, clock, el("p", {}, t("Press the learn button on the actuator now.")),
         el("p", { className: "muted" }, t("Learn mode ends by itself after three minutes, also if you close this page."))), el("div", { className: "progress" })),
       supported && el("div", { className: "row" },
         page._button(t(on ? "Start again" : "Start learn mode"), () => learn(true), { primary: !on, disabled: this._acting || !this._writes, name: "mdi:access-point" }),

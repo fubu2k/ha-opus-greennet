@@ -731,3 +731,33 @@ async def test_the_page_learns_a_red_or_green_led(
         "Silent": None,
         "Button": None,
     }
+
+
+async def test_the_page_learns_what_a_device_is_and_whether_it_heats(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    gateway.devices = [
+        device_object("0581AA01", "F6-05-02", friendly_id="Smoke"),
+        device_object("0581AA02", "D2-01-01", friendly_id="Switch"),
+        device_object(
+            "0581AA03",
+            "A5-20-06",
+            friendly_id="Radiator",
+            states=[{"key": "valve", "value": "40"}],
+        ),
+    ]
+    await setup_bridge(hass, gateway)
+
+    async with page() as call:
+        answer = await call(type=COMMAND)
+    [result] = answer["result"]["gateways"]
+    shown = {device["name"]: device for device in result["devices"]}
+    assert {name: device["symbol"] for name, device in shown.items()} == {
+        "Smoke": "smoke",
+        "Switch": "switch",
+        "Radiator": "valve",
+    }
+    assert shown["Smoke"]["heating"] is shown["Switch"]["heating"] is None
+    assert shown["Radiator"]["heating"]["warm"] is True
