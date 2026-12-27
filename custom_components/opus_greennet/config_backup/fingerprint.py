@@ -192,11 +192,18 @@ def fingerprint(
 
 
 def _is_older(before: Mapping[str, Any], now: Mapping[str, Any], part: str) -> bool:
-    """Tell whether the gateway's value is known to be older than the saved one."""
+    """Tell whether the gateway's value is known to be no newer than the saved one.
+
+    If an actuator does not answer at night, firmware 1.21.30 can show another value
+    for a setting than the one it read, with the time of the earlier reading. So
+    settings only count once their time moves on. Links and the repeater mode have no
+    time of their own, they can change without it.
+    """
     one, other = (as_object(d.get("times")).get(part) for d in (before, now))
     if not one or not other:
         return False
-    return datetime.fromisoformat(other) < datetime.fromisoformat(one)
+    saved, present = datetime.fromisoformat(one), datetime.fromisoformat(other)
+    return present < saved or (part == "settings" and present == saved)
 
 
 def _merge_device(

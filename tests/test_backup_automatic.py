@@ -111,7 +111,12 @@ def _found(before: dict[str, Any], now: dict[str, Any]) -> dict[str, list[str]]:
     return {key: value for key, value in changes.as_dict().items() if value}
 
 
-def _set(device: dict[str, Any], key: str, value: Any) -> None:
+def _set(device: dict[str, Any], key: str, value: Any, *, read: bool = True) -> None:
+    """Change a setting; with ``read`` the gateway notes when it learned of it."""
+    settings = device["configuration"]
+    if read and (time := settings.get("lastUpdateTime")):
+        later = datetime.fromisoformat(time) + timedelta(minutes=1)
+        settings["lastUpdateTime"] = later.isoformat()
     for entry in device["configuration"]["parameters"]:
         if entry["key"] == key:
             entry["value"] = value
@@ -234,6 +239,26 @@ def test_a_silent_device_with_older_values_is_no_change() -> None:
     changed = _actuator(time=NEXT_NIGHT)
     _links(changed, [])
     assert merge(silent, fingerprint(_backup(changed), {})).changed == ["Light 1"]
+
+
+def test_a_setting_that_changes_without_a_new_reading_is_no_change() -> None:
+    """Seen with firmware 1.21.30: 1 s instead of 0.5 s for a silent actuator."""
+    before = fingerprint(_backup(_actuator()), {})
+    odd = _actuator()
+    _set(odd, "timer", 1, read=False)
+    silent = fingerprint(_backup(odd), {})
+    assert not merge(before, silent)
+    # The backup of that night holds the odd value, so the older one stays important.
+    assert silent["devices"][FIRST]["carried"] == ["settings"]
+    # The next reading shows whether it was changed.
+    assert merge(silent, fingerprint(_backup(_actuator(time=NEXT_NIGHT)), {})).filled
+    changed = _actuator(time=NEXT_NIGHT)
+    _set(changed, "timer", 1)
+    assert merge(before, fingerprint(_backup(changed), {})).changed == ["Light 1"]
+    # Links have no time of their own.
+    linked = _actuator()
+    _links(linked, [])
+    assert merge(before, fingerprint(_backup(linked), {})).changed == ["Light 1"]
 
 
 def test_links_after_a_thorough_backup_are_compared_by_the_same_clock() -> None:

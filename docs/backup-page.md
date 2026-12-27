@@ -99,7 +99,8 @@ are refused. What you change during the day is backed up the night after.
 
 **What is no change:** states, reception, measured values and the order of links. An actuator that is out of
 reach is not removed: the gateway still lists it with its older values. If the last
-backup holds newer ones, the older ones do not count either. A change on such an actuator
+backup holds newer ones, the older ones do not count either. Nor does another value for a
+setting that the gateway has not read again since. A change on such an actuator
 is noticed once the gateway has read it again. The gateway gives no time for links and
 the repeater mode, so the time of the settings is used for them. Devices the gateway only
 found, but nobody has taken over, do not count either. If it is not known
