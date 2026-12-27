@@ -460,7 +460,8 @@ const STYLE = `
   .list h3 { font-size: 15px; font-weight: 600; }
   .list li { padding-left: 12px; border-left: 3px solid var(--strong); }
   .list li.odd { border-left: 3px dashed var(--warn); }
-  @media (max-width: 700px) {
+  /* Also a little wider, where the sidebar of Home Assistant takes a part of the window. */
+  @media (max-width: 700px), (min-width: 871px) and (max-width: 980px) {
     main { padding: 12px 10px 32px; }
     .views { order: -1; flex: 1 1 100%; }
     .views button { flex: 1; padding: 0 8px; }
