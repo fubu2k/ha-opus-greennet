@@ -440,6 +440,12 @@ function likely(looks, width, height, more) {
   return rooms.map(({ boxes }) => boxes);
 }
 
+/**
+ * From how many names on a plan they count, and what one name in a place, none and every further one count. Not every
+ * name is read, so a place without one loses little.
+ */
+const LEAST_NAMES = 3;
+const NAME_COUNTS = [2.5, 0.5, 0.5];
 /** What speaks for a place being a room, and what against it; found by trying many plans and rounded. */
 const ROOM_SIGNS = { size: 0.35, small: 2, tiny: 2, walls: 7, again: 3.5, long: -0.8, full: 1.8, shut: 0.4, cut: -0.8, crossed: -3, inner: 2.3, enclosed: 7, across: -0.8, door: 0.7, window: 0.4 };
 /** From how much on it is offered as one; below SURE somebody is asked. */
@@ -583,7 +589,7 @@ function grownTogether(walls, strength, width, height) {
  * show, which is right most of the time on a clean plan and hardly ever on a scanned one. Each room comes with how sure
  * it is, and one that is not with what may be there instead: `options` are lists of rooms.
  */
-function grownRooms(pixels, openings, known) {
+function grownRooms(pixels, openings, known, names = []) {
   const { width, height } = pixels;
   const long = Math.max(width, height);
   // Once by every line that is drawn, and once by what stays dark from further away, such as a hatched wall.
@@ -650,6 +656,11 @@ function grownRooms(pixels, openings, known) {
         return inside > 0.1 * all && inside < 0.9 * all;
       });
       if (beside) room.sum += ROOM_SIGNS[kind];
+    }
+    // A room has a name written in it; where a plan has names, a place without one is rarely a room.
+    if (names.length >= LEAST_NAMES) {
+      const own = names.filter(([x, y]) => room.own.has(places[y * width + x] - 1)).length;
+      room.sum += own ? NAME_COUNTS[0] - NAME_COUNTS[2] * (own - 1) : -NAME_COUNTS[1];
     }
     room.sure = 1 / (1 + Math.exp(-room.sum));
   }
@@ -1071,7 +1082,7 @@ function filledWalls({ data, width, height }) {
  * All rooms of a plan as `{ boxes, sure, options }`, from its pixels in two sizes; `drawn` are the rooms that the
  * lines of an electrical plan show.
  */
-function roomsIn({ pixels, closer, part, drawn }) {
+function roomsIn({ pixels, closer, part, drawn, names = [] }) {
   const [left, top, right, bottom] = part;
   const size = [right - left, bottom - top];
   const openings = findOpenings(pixels, [], true);
@@ -1084,7 +1095,10 @@ function roomsIn({ pixels, closer, part, drawn }) {
     if (found.length > few && coveredBy(found) > 0.92 * coveredBy(rooms)) { rooms = found; break; }
   }
   const onSheet = (all) => all.map((boxes) => boxes.map((box) => box.map((line, wall) => share(part[wall % 2] + line * size[wall % 2]))));
-  const grown = grownRooms(closer, openings, rooms);
+  // The names are places on the whole sheet, the rooms are looked for on the plan alone.
+  const written = names.map(([x, y]) => [Math.floor((x - left) / size[0] * closer.width), Math.floor((y - top) / size[1] * closer.height)])
+    .filter(([x, y]) => x >= 0 && y >= 0 && x < closer.width && y < closer.height);
+  const grown = grownRooms(closer, openings, rooms, written);
   const lined = joined(joined(grown.map(({ boxes }) => boxes)));
   const seen = onSheet(lined);
   if (coveredBy(drawn) > coveredBy(seen) * 1.3) return drawn.map((boxes) => ({ boxes, sure: 1, options: [] }));

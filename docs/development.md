@@ -65,6 +65,8 @@ custom_components/opus_greennet/
 │                         # opus-plan-reader.js finds rooms, windows and doors in a picture, in a worker, and knows
 │                         # the shapes of rooms; opus-electric-plan.js reads the signs of electrical plans;
 │                         # opus-pdf*.js and the .wasm files are pdf.js 6.5.438 (Apache 2.0, see opus-pdf-LICENSE), unchanged
+│                         # opus-ocr*.js and deu.traineddata.gz are Tesseract.js 7.0.0 with German (Apache 2.0, see
+│                         # opus-ocr-LICENSE), unchanged; they read the names of the rooms on a scan
 ├── house/                # House dashboard (see docs/house-dashboard.md)
 │                         # store.py keeps the places of other devices, automations.py reads what switches what
 ├── light.py, switch.py, cover.py, climate.py, lock.py

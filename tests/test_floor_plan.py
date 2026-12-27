@@ -1224,8 +1224,29 @@ def test_a_drawn_pdf_names_the_rooms() -> None:
     script = PANEL_FILE.read_text("utf-8")
     assert "await page.getTextContent()" in script
     assert "this._namedByPlan(rooms, picture.words)" in script
-    assert "text.slice(0, NAME_LENGTH)" in script
+    assert (
+        ".slice(0, NAME_LENGTH);"
+        in script.split("  _roomWord(", 1)[1].split("\n  }", 1)[0]
+    )
     assert "str.length <= PLAN_WORD" in script
+
+
+def test_a_scan_is_read_in_the_browser_and_its_names_help_to_find_the_rooms() -> None:
+    """The reader comes with the integration and loads nothing from elsewhere."""
+    script = PANEL_FILE.read_text("utf-8")
+    read = script.split("async function writtenOn(", 1)[1].split("\n}\n", 1)[0]
+    # A missing address would make the reader fetch itself and its words from a CDN.
+    for given in ("workerPath:", "corePath:", "langPath:", "workerBlobURL: false"):
+        assert given in read
+    assert 'cacheMethod: "none"' in read
+    assert "worker?.terminate()" in read
+    assert "text.length <= PLAN_WORD" in read
+    assert "roomsOf(picture, found, this._writtenRooms(await written))" in script
+    assert PANEL_FILE.with_name("opus-ocr-LICENSE").is_file()
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
+    assert "if (names.length >= LEAST_NAMES)" in reader
+    for file in ("opus-ocr.js", "opus-ocr-worker.js"):
+        assert "eval(" not in PANEL_FILE.with_name(file).read_text("utf-8")
 
 
 def test_no_method_of_the_page_is_written_twice() -> None:
