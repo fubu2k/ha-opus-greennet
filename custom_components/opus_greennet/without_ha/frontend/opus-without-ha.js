@@ -198,6 +198,8 @@ const STYLE = `
     background: var(--primary-color); color: var(--text-primary-color, #fff); }
   a:focus-visible, button:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   @media (max-width: 600px) { main { padding: 14px 10px 40px; } .card { padding: 14px; border-radius: 18px; } }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .back, .chip { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */

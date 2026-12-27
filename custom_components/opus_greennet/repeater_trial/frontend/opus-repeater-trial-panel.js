@@ -306,6 +306,8 @@ const STYLE = `
   thead th { border-top: 0; color: var(--secondary-text-color); font-size: 14px; }
   tbody th { color: var(--secondary-text-color); font-size: 14px; }
   @media (max-width: 480px) { main { padding: 16px 12px 40px; } .card { padding: 16px; } .row button.primary { width: 100%; } }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .back { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */

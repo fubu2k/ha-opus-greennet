@@ -144,6 +144,8 @@ const STYLE = `
     .card { padding: 14px 16px; }
     .row button { flex: 1 1 100%; }
   }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .back { min-height: 44px; border-radius: 22px; } }
 `;
 
 const PAPER = `
