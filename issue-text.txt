@@ -274,7 +274,7 @@ Take a photo of your floor plan, and the page finds the rooms, turns them into a
 
 Set up one socket the way you like it and give the other nine the same settings in one go. You see every change beforehand, and it can be undone.
 
-*Tested:* real gateway: the LED colour copied to two switches at once, confirmed and read again at the gateway, everything else unchanged. Undo was tried with one switch. Undoing several at once, other settings and a device that does not answer: simulated gateway.
+*Tested:* real gateway: the LED colour copied to two switches at once, confirmed and read again at the gateway, everything else unchanged. Undoing worked too, with one switch and with two at once: everything was as before. Other settings and a device that does not answer: simulated gateway.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/20-copy-settings.png" alt="Check before copying" width="640">
 
