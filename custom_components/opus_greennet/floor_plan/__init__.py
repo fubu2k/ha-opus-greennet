@@ -81,11 +81,6 @@ READER_FILES = tuple(
         "jbig2.wasm",
         "openjpeg.wasm",
         "qcms_bg.wasm",
-        # Words on a scanned plan, which name its rooms: Tesseract with German.
-        "opus-ocr.js",
-        "opus-ocr-worker.js",
-        "opus-ocr-core.js",
-        "deu.traineddata.gz",
     )
 )
 REPEATER_ACTIVE = ("level_1", "level_2")

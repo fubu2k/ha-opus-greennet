@@ -13,7 +13,7 @@ const partOfPage = (name) => { const url = new URL(name, import.meta.url); url.s
 const {
   ROOM_SIDE, WALL, boxArea, share, cornersOf, wallsOf, together, around, alongOf, area, shaped, inside,
   possible, mask, darkSpots, longParts, closed, SURE, planOn, roomsBetween, joined, findDrawn, findGarden,
-  distances, signsFor,
+  distances, signsFor, withoutHoles,
 } = await import(partOfPage("opus-plan-reader.js"));
 
 const COMMAND = "opus_greennet/floor_plan";
@@ -493,11 +493,6 @@ const PDF_PAGES = 30;
 /** Words of a page that are looked at for the names of rooms, and how long one may be. */
 const PLAN_WORDS = 600;
 const PLAN_WORD = 40;
-// Reading a scan: the longest side in pixels that the reader gets, how sure it has to be of a word in percent (only words for rooms are used, which says more), and how long it may take.
-const READ_LEAST = 2000;
-const READ_MOST = 2400;
-const READ_SURE = 30;
-const READ_MS = 60000;
 // Two words nearer than this share of the sheet are one name, as in "Wohnen / Essen".
 const ONE_NAME = 0.06;
 // The same for looking for all rooms at once, where a wall may be drawn finer.
@@ -1260,55 +1255,6 @@ async function openPdf(file) {
   const reader = await import(partOfPage("opus-pdf.js"));
   reader.GlobalWorkerOptions.workerSrc = partOfPage("opus-pdf-worker.js");
   return reader.getDocument({ data: new Uint8Array(await file.arrayBuffer()), wasmUrl: new URL(".", import.meta.url).href, isEvalSupported: false, enableXfa: false, stopAtErrors: false }).promise;
-}
-
-/** What is written on a picture, read in the browser by Tesseract; nothing of it leaves the page. A drawn PDF has told it already. */
-async function writtenOn(picture) {
-  if (picture.words) return picture.words;
-  let worker = null;
-  let timer = 0;
-  let words = [];
-  try {
-    const { default: reader } = await import(partOfPage("opus-ocr.js"));
-    const [wide, high] = [picture.naturalWidth || picture.width, picture.naturalHeight || picture.height];
-    // Small letters are read better when enlarged, and a large sheet takes too long.
-    const side = Math.max(wide, high);
-    // One size reads what the other does not, so a small picture is read twice.
-    const sheets = (side < READ_LEAST ? [1, Math.min(3, READ_LEAST / side)] : [Math.min(1, READ_MOST / side)]).map((scale) => {
-      const canvas = el("canvas", { width: Math.max(1, Math.round(wide * scale)), height: Math.max(1, Math.round(high * scale)) });
-      const paper = canvas.getContext("2d");
-      paper.fillStyle = "#fff";
-      paper.fillRect(0, 0, canvas.width, canvas.height);
-      paper.drawImage(picture, 0, 0, canvas.width, canvas.height);
-      return canvas;
-    });
-    // The reader takes the name of the file from the end of the address, and looks for deu.traineddata.gz beside it.
-    const core = new URL("opus-ocr-core.js", import.meta.url);
-    core.search = "";
-    const read = async () => {
-      worker = await reader.createWorker("deu", reader.OEM.LSTM_ONLY, { workerPath: partOfPage("opus-ocr-worker.js"), corePath: core.href, langPath: new URL(".", import.meta.url).href,
-        workerBlobURL: false, cacheMethod: "none", gzip: true });
-      await worker.setParameters({ tessedit_pageseg_mode: reader.PSM.SPARSE_TEXT });
-      const all = [];
-      for (const canvas of sheets) {
-        const { data } = await worker.recognize(canvas, {}, { text: false, blocks: true });
-        all.push(...(data.blocks || []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.flatMap((line) => line.words)))
-          .map(({ text, confidence, bbox }) => ({ text: text.trim(), confidence, at: [(bbox.x0 + bbox.x1) / 2 / canvas.width, (bbox.y0 + bbox.y1) / 2 / canvas.height] })));
-      }
-      return all;
-    };
-    const found = await Promise.race([read(), new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error("Reading the words of the plan took too long")), READ_MS); })]);
-    words = found.filter(({ text, confidence }) => confidence >= READ_SURE && text.length <= PLAN_WORD && /[a-zäöüß]{2}/i.test(text))
-      .sort((one, other) => other.confidence - one.confidence).slice(0, PLAN_WORDS).map(({ text, at }) => ({ text, at }));
-  } catch (err) {
-    // The rooms are found without their names as well.
-    tell(err);
-  } finally {
-    clearTimeout(timer);
-    worker?.terminate();
-  }
-  picture.words = words;
-  return words;
 }
 
 /** One page of a PDF as a picture. */
@@ -3522,9 +3468,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     let signs = [];
     if (garden) found = gardenIn(picture);
     else {
-      const written = writtenOn(picture);
       ({ rooms: found, signs } = await this._readSigns(picture));
-      found = await roomsOf(picture, found, this._writtenRooms(await written));
+      // A drawn PDF tells where the names of its rooms are written; a scan has no writing to read.
+      found = await roomsOf(picture, found, this._writtenRooms(picture.words || []));
     }
     const floor = this._gateway?.floors?.find((item) => item.id === floorId);
     if (!floor || !this.isConnected) return;

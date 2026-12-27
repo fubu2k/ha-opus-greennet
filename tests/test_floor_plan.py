@@ -1231,22 +1231,45 @@ def test_a_drawn_pdf_names_the_rooms() -> None:
     assert "str.length <= PLAN_WORD" in script
 
 
-def test_a_scan_is_read_in_the_browser_and_its_names_help_to_find_the_rooms() -> None:
-    """The reader comes with the integration and loads nothing from elsewhere."""
+def test_the_names_on_a_drawn_pdf_help_to_find_the_rooms() -> None:
+    """Nothing is loaded to read a scan: only the words a PDF holds are used."""
     script = PANEL_FILE.read_text("utf-8")
-    read = script.split("async function writtenOn(", 1)[1].split("\n}\n", 1)[0]
-    # A missing address would make the reader fetch itself and its words from a CDN.
-    for given in ("workerPath:", "corePath:", "langPath:", "workerBlobURL: false"):
-        assert given in read
-    assert 'cacheMethod: "none"' in read
-    assert "worker?.terminate()" in read
-    assert "text.length <= PLAN_WORD" in read
-    assert "roomsOf(picture, found, this._writtenRooms(await written))" in script
-    assert PANEL_FILE.with_name("opus-ocr-LICENSE").is_file()
+    assert "this._writtenRooms(picture.words || [])" in script
+    assert "createWorker" not in script
     reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
     assert "if (names.length >= LEAST_NAMES)" in reader
-    for file in ("opus-ocr.js", "opus-ocr-worker.js"):
-        assert "eval(" not in PANEL_FILE.with_name(file).read_text("utf-8")
+    assert "withoutHoles(joined(joined(" in reader
+
+
+def test_a_strip_between_rooms_goes_to_the_room_beside_it() -> None:
+    """A densely drawn kitchen unit left a hole between kitchen and living room."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").as_uri()
+    script = f"""
+        const {{ withoutHoles }} = await import({json.dumps(reader)});
+        const kitchen = [[0.1, 0.1, 0.3, 0.6], [0.3, 0.1, 0.35, 0.2]];
+        const living = [[0.35, 0.1, 0.9, 0.6]];
+        const below = [[0.1, 0.6, 0.9, 0.9]];
+        // A place as wide as a room stays empty: there a room was not found.
+        const wide = [[[0.1, 0.1, 0.3, 0.9]], [[0.5, 0.1, 0.9, 0.9]],
+          [[0.3, 0.1, 0.5, 0.2]], [[0.3, 0.8, 0.5, 0.9]]];
+        console.log(JSON.stringify([withoutHoles([kitchen, living, below]),
+          withoutHoles(wide)]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    (kitchen, living, below), wide = json.loads(done.stdout)
+    assert [0.3, 0.2, 0.35, 0.6] in kitchen
+    assert len(living) == 1
+    assert len(below) == 1
+    assert [len(room) for room in wide] == [1, 1, 1, 1]
 
 
 def test_no_method_of_the_page_is_written_twice() -> None:

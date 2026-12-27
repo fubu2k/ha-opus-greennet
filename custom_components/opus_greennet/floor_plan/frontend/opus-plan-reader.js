@@ -685,7 +685,7 @@ function grownRooms(pixels, openings, known, names = []) {
       while (left.length && options.length < 2) {
         const option = mostWorth(left, both, 0.1);
         if (!option.length) break;
-        options.push(option.map(boxesFor).filter((boxes) => boxes.length));
+        options.push(option.map((one) => boxesFor(one)).filter((boxes) => boxes.length));
         left = left.filter((other) => !option.some((one) => same(one, other)));
       }
     }
@@ -1099,7 +1099,7 @@ function roomsIn({ pixels, closer, part, drawn, names = [] }) {
   const written = names.map(([x, y]) => [Math.floor((x - left) / size[0] * closer.width), Math.floor((y - top) / size[1] * closer.height)])
     .filter(([x, y]) => x >= 0 && y >= 0 && x < closer.width && y < closer.height);
   const grown = grownRooms(closer, openings, rooms, written);
-  const lined = joined(joined(grown.map(({ boxes }) => boxes)));
+  const lined = withoutHoles(joined(joined(grown.map(({ boxes }) => boxes))));
   const seen = onSheet(lined);
   if (coveredBy(drawn) > coveredBy(seen) * 1.3) return drawn.map((boxes) => ({ boxes, sure: 1, options: [] }));
   // The walls of what is only offered keep to those of the rooms.
@@ -1222,6 +1222,82 @@ function joined(rooms) {
       const middle = group.reduce((sum, [box, wall]) => sum + box[wall], 0) / group.length;
       // Never both sides of a narrow room.
       for (const [box, wall] of group) if (Math.abs(box[(wall + 2) % 4] - middle) >= ROOM_SIDE) box[wall] = middle;
+    }
+  }
+  return result;
+}
+
+/** How wide, as a part of the plan, a place between rooms is that goes to one of them: more than a wall, less than a room. */
+const HOLE = [0.03, 0.065];
+
+/**
+ * Rooms without the holes between them. A kitchen unit or a cupboard that is drawn densely is left out of its room;
+ * what the rooms enclose and is too narrow for a room of its own goes to the room it lies along most.
+ */
+function withoutHoles(rooms) {
+  const side = 240;
+  const cells = new Int16Array(side * side);
+  rooms.forEach((boxes, room) => {
+    for (const [left, top, right, bottom] of boxes) {
+      for (let y = Math.max(0, Math.round(top * side)); y < Math.min(side, Math.round(bottom * side)); y += 1) cells.fill(room + 1, y * side + Math.max(0, Math.round(left * side)), y * side + Math.min(side, Math.round(right * side)));
+    }
+  });
+  const seen = new Uint8Array(side * side);
+  const result = rooms.map((boxes) => [...boxes]);
+  const lines = [0, 1].map((axis) => rooms.flat().flatMap((box) => [box[axis], box[axis + 2]]));
+  for (let start = 0; start < cells.length; start += 1) {
+    if (cells[start] || seen[start]) continue;
+    const hole = [start];
+    let open = false;
+    seen[start] = 1;
+    for (let next = 0; next < hole.length; next += 1) {
+      const at = hole[next];
+      const x = at % side;
+      const y = (at - x) / side;
+      if (x === 0 || y === 0 || x === side - 1 || y === side - 1) { open = true; continue; }
+      for (const to of [at - 1, at + 1, at - side, at + side]) if (!cells[to] && !seen[to]) { seen[to] = 1; hole.push(to); }
+    }
+    if (open) continue;
+    // A hole around a corner is two strips. Anything wider than a strip is a room that was not found.
+    const left = new Uint8Array(side * side);
+    for (const at of hole) left[at] = 1;
+    const strips = [];
+    for (let turn = 0; turn < 4; turn += 1) {
+      const [, strip] = largestBox(left, side, side);
+      if (!strip) break;
+      const narrow = Math.min(strip[2] - strip[0], strip[3] - strip[1]) / side;
+      if (narrow > HOLE[1]) { strips.length = 0; break; }
+      if (narrow <= HOLE[0]) break;
+      for (let y = strip[1]; y < strip[3]; y += 1) left.fill(0, y * side + strip[0], y * side + strip[2]);
+      strips.push(strip);
+    }
+    for (const strip of strips) {
+      const beside = new Map();
+      const count = (x, y) => { const room = x >= 0 && y >= 0 && x < side && y < side ? cells[y * side + x] : 0; if (room) beside.set(room - 1, (beside.get(room - 1) || 0) + 1); };
+      for (let x = strip[0]; x < strip[2]; x += 1) { count(x, strip[1] - 1); count(x, strip[3]); }
+      for (let y = strip[1]; y < strip[3]; y += 1) { count(strip[0] - 1, y); count(strip[2], y); }
+      if (!beside.size) continue;
+      // Rooms lie along both of its long sides, or it is a shaft or a cupboard at an outer wall.
+      const lying = strip[2] - strip[0] > strip[3] - strip[1];
+      const taken = (x, y) => (x >= 0 && y >= 0 && x < side && y < side && cells[y * side + x] ? 1 : 0);
+      let sides = [0, 0];
+      for (let step = strip[lying ? 0 : 1]; step < strip[lying ? 2 : 3]; step += 1) {
+        sides = lying ? [sides[0] + taken(step, strip[1] - 1), sides[1] + taken(step, strip[3])] : [sides[0] + taken(strip[0] - 1, step), sides[1] + taken(strip[2], step)];
+      }
+      if (Math.min(...sides) < 0.7 * (lying ? strip[2] - strip[0] : strip[3] - strip[1])) continue;
+      const [most] = [...beside].sort((one, other) => other[1] - one[1])[0];
+      // Up to the lines of the rooms around it, which the squares only come close to.
+      const nearest = (all, line) => all.reduce((best, one) => (Math.abs(one - line) < Math.abs(best - line) ? one : best), Infinity);
+      const box = strip.map((line, wall) => {
+        // The lines of its own room first, so that the two become one shape.
+        const own = nearest(rooms[most].flatMap((one) => [one[wall % 2], one[wall % 2 + 2]]), line / side);
+        return Math.abs(own - line / side) <= 1.5 / side ? own : nearest(lines[wall % 2], line / side);
+      });
+      // Only where it then lies at its room and on no other, or it would be a room of its own.
+      const along = (one, axis) => Math.min(one[axis + 2], box[axis + 2]) - Math.max(one[axis], box[axis]);
+      const meets = rooms[most].some((one) => [0, 1].some((axis) => along(one, axis) > 0.01 && Math.abs(along(one, 1 - axis)) < 0.006));
+      const covers = rooms.flat().some((one) => along(one, 0) > 0.012 && along(one, 1) > 0.012);
+      if (meets && !covers && box[2] - box[0] > 0.01 && box[3] - box[1] > 0.01) result[most].push(box);
     }
   }
   return result;
@@ -1663,7 +1739,7 @@ function signsFor(wants, signs, middle, doors, ratio) {
 export {
   ROOM_SIDE, WALL, boxArea, share, cornersOf, wallsOf, together, around, alongOf, area, shaped, inside,
   possible, mask, darkSpots, longParts, closed, SURE, planOn, roomsBetween, joined, findDrawn, findGarden,
-  distances, signsFor,
+  distances, signsFor, withoutHoles,
 };
 
 // -- as a worker ------------------------------------------------------------------
