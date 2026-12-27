@@ -217,7 +217,7 @@ const TEXTS = {
       names: { window: "Window", blind: "Window with blind", door: "Door" }, label: "{kind}, {room}" },
     homes: { title: "Where do these belong?", text: "Tap the room. The device is put there, and you can drag it afterwards.", area: "Area in Home Assistant: {room}", later: "Not now", more_one: "Then 1 more comes.", more: "Then {number} more come." },
     walls: { start: "Move to the walls", text: "Switches, sockets, the heating and meters usually are at a wall. Lamps and sensors stay where they are.", back: "Back to where they were", done: "They are at the walls now. You can still drag each one freely, for example a switch under a table." },
-    live: { siren: "Alarm!", quiet: "No alarm", on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
+    live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
       later: "The firmware of your gateway can do it. This page will learn it with a later update.",
@@ -377,7 +377,7 @@ const TEXTS = {
       names: { window: "Fenster", blind: "Fenster mit Jalousie", door: "Tür" }, label: "{kind}, {room}" },
     homes: { title: "Wohin gehören diese Geräte?", text: "Tippe den Raum an. Das Gerät kommt dorthin, danach kannst du es noch ziehen.", area: "Bereich in Home Assistant: {room}", later: "Jetzt nicht", more_one: "Danach kommt noch 1 Gerät.", more: "Danach kommen noch {number} Geräte." },
     walls: { start: "An die Wände rücken", text: "Taster, Steckdosen, Heizung und Zähler sind meist an einer Wand. Lampen und Sensoren bleiben, wo sie sind.", back: "Zurück, wie es war", done: "Sie sind jetzt an den Wänden. Du kannst trotzdem jedes Gerät frei ziehen, zum Beispiel einen Taster unter den Tisch." },
-    live: { siren: "Alarm!", quiet: "Kein Alarm", on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
+    live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
       later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
@@ -5002,8 +5002,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!home && ["light", "switch"].includes(this._kind(id))) glow.append(lamp);
     mark._lamp = lamp;
     const show = (place) => {
-      mark.style.left = `${place[0] * 100}%`;
-      mark.style.top = `${place[1] * 100}%`;
+      // Whole even at the edge of the sheet, which cuts off what is beyond.
+      [mark.style.left, mark.style.top] = place.map((value) => `clamp(var(--size) * .55, ${value * 100}%, 100% - var(--size) * .55)`);
       for (const node of [light, lamp]) if (node) { node.setAttribute("cx", place[0] * width); node.setAttribute("cy", place[1] * height); }
     };
     show(at);
@@ -5148,7 +5148,10 @@ class OpusFloorPlanPanel extends HTMLElement {
       const raised = alarms.some(({ entity }) => this._hass.states[entity]?.state === "on");
       if (raised) return { tone: "alarm siren", level: 1, text: texts.siren, icon: "mdi:alarm-light", alarm: true };
       const heard = alarms.some(({ entity }) => ["on", "off"].includes(this._hass.states[entity]?.state));
-      if (alarms.length === this._gateway.alarms[id].length) return heard ? { tone: "", level: 1, text: texts.quiet, icon: "mdi:alarm-light-outline" } : null;
+      // Another output that is on must not look like a siren that is on.
+      const others = this._gateway.alarms[id].filter(({ alarm, entity }) => !alarm && this._hass.states[entity]?.state === "on").length;
+      return heard || others ? { tone: "", level: 1, icon: "mdi:alarm-light-outline",
+        text: others ? this._fill(texts.partly, { on: others, all: this._gateway.alarms[id].length }) : texts.quiet } : null;
     }
     const found = all?.get(live.id);
     if (!found) return null;
