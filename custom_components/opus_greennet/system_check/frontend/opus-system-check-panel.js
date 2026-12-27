@@ -503,8 +503,6 @@ const STYLE = `
     /* The tools take one row each; the first device stands in the upper half. */
     .row { display: none; }
     .bar button.icon { display: grid; }
-    .filters { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px; padding: 2px 12px; scrollbar-width: none; }
-    .filters button { flex: none; }
     a.run { position: fixed; z-index: 3; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       min-height: 56px; border-radius: 28px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
     main { padding-bottom: 96px; }
