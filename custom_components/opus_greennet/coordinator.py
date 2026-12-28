@@ -2078,6 +2078,8 @@ class OpusGreenNetCoordinator:
         self._create_task(self._async_lookup_device(device_id), "device lookup")
 
     async def _async_lookup_device(self, device_id: str) -> None:
+        requested_at = monotonic()
+        generation = self._device_generations.get(device_id, 0)
         try:
             document = await self.client.async_get(
                 OpusGatewayClient.device_path(device_id)
@@ -2090,8 +2092,16 @@ class OpusGreenNetCoordinator:
                 type(err).__name__,
             )
             return
+        if (
+            self._unloaded
+            or device_id in self.devices
+            or generation != self._device_generations.get(device_id, 0)
+        ):
+            return
         if (data := as_object(document.get("device"))) is not None:
-            self._apply_device_object(data, authoritative=True)
+            self._apply_device_object(
+                data, authoritative=True, requested_at=requested_at
+            )
 
     def get_device(self, device_id: str) -> EnOceanDevice | None:
         """Get a device by ID."""
@@ -2468,7 +2478,7 @@ class OpusGreenNetCoordinator:
         known = device.channels.get(channel_id)
         key = (device.device_id, channel_id)
         previous = self._cover_movements.get(key)
-        if previous is not None and previous.target == target:
+        if previous is not None and previous.target == target and previous.via == via:
             # An outbound echo must not extend the same movement's deadline.
             # A repeated local request must also suppress the entity's target
             # assignment after its acknowledgement, like the first request.
@@ -2549,7 +2559,11 @@ class OpusGreenNetCoordinator:
             self._dispatch_state(device)
 
     def _start_cover_commands(
-        self, device: EnOceanDevice | None, functions: Sequence[WireFunction]
+        self,
+        device: EnOceanDevice | None,
+        functions: Sequence[WireFunction],
+        *,
+        only_new: bool = False,
     ) -> dict[int, CoverMovement]:
         started: dict[int, CoverMovement] = {}
         if device is None or device.entity_type != "cover":
@@ -2578,10 +2592,13 @@ class OpusGreenNetCoordinator:
                     function.get("value"), minimum=0, maximum=100
                 )
                 if target is not None:
+                    existing = self._cover_movements.get((device.device_id, channel_id))
                     movement = self._start_cover_movement(
                         device, channel_id, target, via
                     )
-                    if movement is not None:
+                    if movement is not None and (
+                        not only_new or movement is not existing
+                    ):
                         started[channel_id] = movement
         return started
 
@@ -3304,7 +3321,9 @@ class OpusGreenNetCoordinator:
                 self.last_changes.commanded(
                     device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
                 )
-            started_movements.update(self._start_cover_commands(device, functions))
+            started_movements.update(
+                self._start_cover_commands(device, functions, only_new=True)
+            )
             for movement in started_movements.values():
                 movement.accepted = False
             revisions.update(
@@ -3347,7 +3366,11 @@ class OpusGreenNetCoordinator:
                     device.last_command_error = (
                         err.translation_placeholders or {}
                     ).get("reason") or "rejected"
-                    self._cancel_reconciliation_queries(device_id)
+                    # A rejected cover command can repeat an accepted move.
+                    # The exception handler below cleans up only moves this
+                    # request started. Keep checks for earlier moves intact.
+                    if device.entity_type != "cover" or is_query:
+                        self._cancel_reconciliation_queries(device_id)
                     self._dispatch_state(device)
                 elif err.translation_key == "request_timeout":
                     # A missing acknowledgement only fails this entity action.
@@ -3718,14 +3741,18 @@ class OpusGreenNetCoordinator:
         added here; the gateway's own device documents decide what appears.
         """
         async with self._add_device_lock:
+            if self._unloaded:
+                raise request_error("request_cancelled", device_id)
             self._require_write_access(device_id)
             try:
-                # POST updates an existing ID. Serialize the read and write,
-                # and recheck local stream updates and consent after the read.
+                # POST updates an existing ID. Serialize read and write, and
+                # recheck stream updates, lifecycle and consent after the read.
                 if await self._async_inventory_contains(device_id) or any(
                     known.upper() == device_id for known in self.devices
                 ):
                     return False
+                if self._unloaded:
+                    raise request_error("request_cancelled", device_id)
                 self._require_write_access(device_id)
                 body = {"device": {"iotLabel": iot_label, "friendlyId": friendly_id}}
                 await self.client.async_post("/devices", body)
