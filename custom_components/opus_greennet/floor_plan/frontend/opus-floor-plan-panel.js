@@ -581,7 +581,7 @@ const STYLE = `
   .round { width: 44px; padding: 0; }
   input, select { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); min-width: 0; }
-  a.btn { color: inherit; text-decoration: none; }
+  a.btn, a.chip { color: inherit; text-decoration: none; }
   .views { display: inline-flex; justify-self: start; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 24px;
     background: var(--card-background-color); }
   .views a, .views button { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border: 0; border-radius: 20px;
