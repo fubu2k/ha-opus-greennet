@@ -97,7 +97,7 @@ One click, and everything the gateway knows is safe: names, rooms, settings, lin
 
 A device was deleted by accident? Learn it in again, tick it in the backup, done: its name, settings and wall switches come back. You see every old and new value before anything is sent, and the page tells you honestly what is left to do by hand. If the power fails half way, nothing is forgotten: the page remembers which devices are still missing, reminds you on the start page, and you simply carry on.
 
-*Tested:* real gateway with two switches of the same type, one of them really deleted and learned in again, also with the connection cut in between. Other device types: simulated gateway. An emergency was rehearsed there as well, with six devices of four types and Home Assistant killed in the middle of writing and of undoing. Remembering what is still missing is now in my own Home Assistant too, but was only tried in that rehearsal.
+*Tested:* real gateway with two switches of the same type, one of them really deleted and learned in again, also with the connection cut in between. With 1.4.0b2 the name and LED colour of one socket were written back correctly, details in #257. Other device types: simulated gateway. An emergency was rehearsed there as well, with six devices of four types and Home Assistant killed in the middle of writing and of undoing. Remembering what is still missing is now in my own Home Assistant too, but was only tried in that rehearsal.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/02-write-back.png" alt="Written back and confirmed" width="640">
 
@@ -532,7 +532,7 @@ Your floor plan becomes a page of its own in the sidebar, made for every day or 
 
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On 1.4.0b2 the branches have run with the simulated gateway only so far. Each of them passes all automated tests, the last one with everything before it more than 6,100.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested the gateway backup (A1, with b1) and writing back to one socket (A2, with b2) for real. The branches that follow have run on 1.4.0b2 with the simulated gateway only so far. Each of them passes all automated tests, the last one with everything before it more than 6,100.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
 - **Order of the branches:** B4; B5; B1; B2; A4; A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; D2; D4; E1; E2; E3; E4; D7; then the floor plan (B7 with F3, F6, F7 and F8) and the house dashboard (F9). A small addition to restoring (A2, A3) comes after E1. The parts without a branch come last; F4 and F5 need B7 first.
