@@ -2584,6 +2584,26 @@ class OpusFloorPlanPanel extends HTMLElement {
     const free = windows.openings.filter(({ devices }) => !devices.length).map((one) => [null, one]);
     // The blind of a window lies over its sashes.
     const used = [...windows].filter(([, { pane }]) => pane).sort(([a], [b]) => (this._kind(a) === "cover") - (this._kind(b) === "cover"));
+    // One blind can hang in front of several windows that stand side by side: it is shown over each that has none of its own.
+    const ratio = this._ratio(floor);
+    const beside = (one, other) => one !== other && !one.roof && !other.roof && one.kind !== "door" && other.kind !== "door" && Math.abs(one.turn - other.turn) < 1
+      && Math.hypot((one.at[0] - other.at[0]) * ratio, one.at[1] - other.at[1]) < one.half + other.half + 0.02 * one.big;
+    const shaded = (one) => one.devices.some((id) => this._kind(id) === "cover");
+    const wider = [];
+    for (const [id, { mid }] of used) {
+      const own = this._kind(id) === "cover" && windows.openings.find(({ at }) => at === mid);
+      if (!own) continue;
+      const row = [own];
+      for (const one of row) row.push(...windows.openings.filter((other) => !row.includes(other) && !shaded(other) && beside(one, other)));
+      wider.push(...row.slice(1).map((one) => [id, one]));
+    }
+    const more = wider.map(([id, { at, turn, half }]) => {
+      const [wide, high, top] = [half * height, thick * 2.1, -thick * 1.6];
+      const shutter = svg("rect", { class: "shutter", x: -wide, y: top, width: wide * 2, height: high, rx: thick * 0.3 });
+      shutter.style.transformOrigin = `${-wide}px 0`;
+      return svg("g", { class: "window blind", transform: `translate(${at[0] * width} ${at[1] * height}) rotate(${turn})`, "data-window": id },
+        shutter, svg("path", { class: "sill", "stroke-width": thick * 0.3, d: `M${-wide} ${-thick * 0.55}H${wide}` }));
+    });
     return svg("g", { class: "windows" }, ...[...free, ...used].map(([id, { at: spot, mid, turn, half, kind: drawn, roof: above }]) => {
       const at = mid || spot;
       const roof = id === null ? ROOF.has(drawn) : Boolean(above);
@@ -2613,7 +2633,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         pane.append(svg("path", { class: "swing", "stroke-width": thick * 0.25, d: `M${y}A${wide * 2} ${wide * 2} 0 0 1 ${x}` }), leaf(-wide, wide * 2));
       } else pane.append(leaf(-wide, wide), leaf(wide, -wide, { class: "leaf right" }));
       return pane;
-    }));
+    }), ...more);
   }
 
   _crowds(floor, places, paperWidth, paperHeight, size) {

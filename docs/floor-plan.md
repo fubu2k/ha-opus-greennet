@@ -54,6 +54,9 @@ A **roof window** is in no wall, so the page does not find it. **Draw a roof win
 below it; it lies over the room where you put it, and you can drag it. Choose **Roof window with blind**
 if it has one. The blind of that room then shows on it how far it is down.
 
+**One blind in front of several windows**, such as three patio doors side by side: draw each of them and put
+the blind on one. It is shown over all that stand next to it in the same wall and have no blind of their own.
+
 **When the page is not sure**, it asks instead of guessing. The place is dashed on the plan, and beside it
 you read *Is this a room?*, *Is this a window?* or *Is this a door?*. Answer with one tap. For a room there may be
 **Show another suggestion**, for example two rooms instead of one. Tap a question mark to answer that one

@@ -1398,6 +1398,20 @@ def test_no_window_is_made_up_in_a_room_whose_windows_are_drawn() -> None:
     assert "if (!taken.has(id)) this._openingFor(" in script
 
 
+def test_one_blind_hangs_in_front_of_windows_side_by_side() -> None:
+    """Three patio doors with one blind showed it at one of them only."""
+    script = PANEL_FILE.read_text("utf-8")
+    # Only next to each other in one wall, and never over a door or a roof window.
+    assert "one.half + other.half + 0.02 * one.big" in script
+    assert 'one.kind !== "door" && other.kind !== "door"' in script
+    # A window with a blind of its own keeps it and ends the row.
+    assert "!row.includes(other) && !shaded(other) && beside(one, other)" in script
+    # The same device moves all of them.
+    assert (
+        '"data-window": id },\n        shutter, svg("path", { class: "sill"' in script
+    )
+
+
 def test_the_dashboard_is_found_below_the_plan() -> None:
     """Its switch was only in the third part of the editor."""
     script = PANEL_FILE.read_text("utf-8")
