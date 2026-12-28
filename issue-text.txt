@@ -8,23 +8,23 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 🎬 **New: a nine-minute video shows how it all looks and feels, from the start page to a floor plan you can link your devices on.** [Watch the preview](https://github.com/kegelmeier/ha-opus-greennet/issues/245#issuecomment-8097699041) and tell me what you think.
 
-**All 48 features on this list are built.** They now all run together in my own Home Assistant with my real gateway (firmware 1.21.30). Below each feature it says exactly what was tested and what was not.
+**All 49 features on this list are built.** 48 of them run together in my own Home Assistant with my real gateway (firmware 1.21.30). The newest one, the house dashboard (F9), has only been in a test Home Assistant so far. Below each feature it says exactly what was tested and what was not.
 
-It follows on from #238, and the first part is already in #242. **You decide what you want, and in which order.** 48 points are a lot, so nobody expects you to take them all.
+It follows on from #238, and the first part, #242, is already in your branch for 1.4.0 beta 1. Thank you! **You decide what you want, and in which order.** 49 points are a lot, so nobody expects you to take them all.
 
 ## Where to start
 
 1. **Small and on their own:** B4 Find an actuator, B5 Gateway rooms as areas, D2 Who switched it last?, D4 Real product names. They need nothing else from this list, so they can come at any time.
 2. **The core:** A1 Encrypted gateway backup (#242), then B1 System check, A2 Write back to the gateway, A3 with A5 Home Assistant data and undo, B2 Link plan, A4 One password. With these you can save your installation, bring it back and see how it is doing.
-3. **Everything else is optional.** Pick what you like. The new interface (F) is the youngest part, and I would plan the floor plan (B7, F3 to F8) for **version 2.0**. The column "Builds on" shows what has to be there first.
+3. **Everything else is optional.** Pick what you like. The new interface (F) is the youngest part, and I would plan the floor plan (B7, F3 to F9) for **version 2.0**. The column "Builds on" shows what has to be there first.
 
-**How the pull requests work:** a branch is ready for every part except the newest ones (B6, B7, C6, D8, D9, E5 and F1 to F8), theirs follow when you want them. All branches merge cleanly into the new release **1.3.0**, and so does #242. I open a pull request only when you say yes, and one after the other. Apart from the four small ones, each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Leaving something out or changing the order is no problem, I then rebuild the rest.
+**How the pull requests work:** a branch is ready for every part except the newest ones (B6, B7, C6, D8, D9, E5 and F1 to F9), theirs follow when you want them. All branches merge cleanly into **1.3.0**. I still have to check them against 1.3.1. I open a pull request only when you say yes, and one after the other. Apart from the four small ones, each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Leaving something out or changing the order is no problem, I then rebuild the rest.
 
 ## Overview
 
 | | Feature | Tried for real | Builds on | Pull request |
 |---|---|:---:|---|---|
-| A1 | Encrypted gateway backup | ✅ | – | #242, 🔍 in review |
+| A1 | Encrypted gateway backup | ✅ | – | #242, 🔍 in the 1.4.0 beta 1 branch |
 | A2 | Write back to the gateway | ✅ | A1, B1 | – |
 | A3 | Back up and restore Home Assistant data | 🟡 | A2 | – |
 | A4 | One password, signed backups | ✅ | A3 | – |
@@ -57,7 +57,7 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | D5 | Successor for a discontinued dimmer | ⬜ | A12 | – |
 | D6 | A note for every actuator | ✅ | B1, A12 | – |
 | D7 | Reception over the last days | ⬜ | B2, D1 | – |
-| D8 | Test a repeater | ⬜ | C1, D7 | – |
+| D8 | Test a repeater | ✅ | C1, D7 | – |
 | D9 | Operating hours and switching | ✅ | B1, D2 | – |
 | E1 | A start page that begins with what you want to do | ✅ | B1, B2, B4, A12, C1, C2, C4 | – |
 | E2 | Tick off what is fine | ✅ | B1, E1 | – |
@@ -72,10 +72,11 @@ It follows on from #238, and the first part is already in #242. **You decide wha
 | F6 | Garden and whole house | ⬜ | B7 | – |
 | F7 | The plan shows what happens now | ⬜ | B7, F1 | – |
 | F8 | Save and load your plans | ⬜ | B7 | – |
+| F9 | House dashboard, your plan for every day | ⬜ | B7, F7 | – |
 
-**Tried for real:** ✅ yes (28) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (12)
+**Tried for real:** ✅ yes (29) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (12)
 
-**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The floor plan (B7) shows my own home. B6, D8 and E5 are installed, but still have to prove themselves, just like D7. **The new interface, F1 to F8, arrived there on the same day.** Changing a setting and linking a wall switch on the plan already worked with my real gateway (F4, F5), the rest was only tried with the simulated one so far.
+**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The floor plan (B7) shows my own home. The repeater test (D8) gave its first real answer on December 28. B6 and E5 are installed, but still have to prove themselves, just like D7. **The new interface, F1 to F8, arrived there on the same day.** Changing a setting and linking a wall switch on the plan already worked with my real gateway (F4, F5), the rest was only tried with the simulated one so far. The house dashboard (F9) came last and is not installed there yet.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -170,7 +171,7 @@ A backup on the same SD card that just died does not help anyone. Choose a netwo
 
 Did someone rename a device, or is one missing? You get one clear notification the next morning instead of wondering months later. If the change was yours, press "This is wanted" and that is it.
 
-*Tested:* real gateway. I made four changes on purpose, one LED colour and three removed links, and the next morning all four were reported. A change made on the page itself was rightly not reported. There were also two false alarms, for devices that did not answer that night. That is fixed and installed, but the next nights have to confirm it.
+*Tested:* real gateway. I made four changes on purpose, one LED colour and three removed links, and the next morning all four were reported. A change made on the page itself was rightly not reported. There were also two false alarms, for devices that did not answer that night. That is fixed, and the night to December 28 went by without a false alarm. What I have not seen yet is a night in which a device stays silent again.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/11-unexpected-changes.png" alt="Unexpected changes" width="420">
 
@@ -379,9 +380,9 @@ One good value says little, because reception changes from day to day. Home Assi
 
 ### D8. Test a repeater
 
-Is a repeater worth it? Guessing is over: for 8 or 12 days one device repeats on some days and not on others, and once an hour the weak devices are asked whether they can be heard. In the end you get a clear answer, and the repeater is set back to what it was. If the days differ just by chance, the page says "Not clear" instead of promising something.
+Is a repeater worth it? Guessing is over: one device repeats for a while, then it does not, in turns, and all the time the weak devices are asked whether they can be heard. Take 8 or 12 days for a thorough answer, or one day for a quick one. In the end you get a clear answer, and the repeater is set back to what it was. If the results differ just by chance, the page says "Not clear" instead of promising something.
 
-*Tested:* simulated gateway only. It is installed in my own Home Assistant, the first real test starts after December 30. The picture shows invented values.
+*Tested:* real gateway, one day with five devices and 550 questions. With the repeater 274 of 275 answers arrived, without it only 241 of 275. Two devices were clearly better off, for two it was "Not clear", and for one it made no difference. The repeater was set back afterwards, and a restart in between did no harm. The longer tests have not run for real yet. The picture shows invented values.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/59-repeater-test.png" alt="The result of a repeater test" width="640">
 
@@ -445,7 +446,7 @@ Something is wrong and you need help? Write what it is about, choose the devices
 ## F. The new interface
 
 <details>
-<summary>Show the 8 features with pictures</summary>
+<summary>Show the 9 features with pictures</summary>
 
 ### F1. Lamps that glow, switches in red or green
 
@@ -467,7 +468,9 @@ No more staring at a spinning circle. You see your data travel from the gateway 
 
 A brochure, a yellowed scan, your own drawing by hand: the page finds the rooms, you give them a name. An electrical plan or a PDF works too, then the signs for lamps, switches and sockets are found as well and your devices only have to take their places. It does not do everything for you, but it saves a lot of clicking. No picture at all? Draw it yourself. L-shapes, notches and round rooms are fine.
 
-*Tested:* with invented plans. Thin or crowded drawings may need a helping hand.
+New: a plan that was scanned sideways can be turned, windows, doors and blinds sit in the walls, a roof window can have a blind too, and a floor you no longer need is deleted with one button.
+
+*Tested:* with invented plans. Thin or crowded drawings may need a helping hand. Turning a plan, roof windows and deleting a floor were only tried in a test Home Assistant.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/64-rooms-from-picture.jpg" alt="A room found in a picture gets its name" width="640">
 
@@ -517,14 +520,22 @@ All your plans in one file. Load it again after a mishap, or take it with you to
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/72-save-plans.jpg" alt="Save or load all plans" width="640">
 
+### F9. House dashboard, your plan for every day
+
+Your floor plan becomes a page of its own in the sidebar, made for every day or for a tablet on the wall. Tap a lamp and it is on. Blinds, heating and sockets open a small card with big buttons, and locks and garage doors ask once more. Devices of other brands can join in, and you can see which automation switches what. Nothing of OPUS can be set up or changed from here, so nobody breaks anything by accident. It is off until you switch it on; after that, all users of your Home Assistant can see the plans.
+
+*Tested:* in a test Home Assistant with an invented house and the simulated gateway only.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/f7eb88d7f3352fb15f5fe4ce0906669ecca141b7/gui/73-house-dashboard.jpg" alt="The house dashboard with a lamp switched on and the card of a blind" width="640">
+
 </details>
 
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and still on top of 1.3.0b7. With the code of 1.3.0 everything has run with the simulated gateway only so far. The test branch with all features also passes about 6,330 automated tests.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and still on top of 1.3.0b7. With the code of 1.3.0 and later everything has run with the simulated gateway only so far. The test branch with all features also passes about 6,330 automated tests.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
-- **Order after the core:** A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7. This is how the branches are built. The newest ones (B6, B7, C6, D8, D9, E5, then F) come after that; F3 to F8 need B7 first. Remembering what is still missing after an interrupted restore (A2) is a small pull request of its own after E1.
+- **Order after the core:** A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7. This is how the branches are built. The newest ones (B6, B7, C6, D8, D9, E5, then F) come after that; F3 to F9 need B7 first. Remembering what is still missing after an interrupted restore (A2) is a small pull request of its own after E1.
 - **Pictures:** they show all features together with an invented installation, so a single pull request looks a little different.
 
 @kegelmeier
