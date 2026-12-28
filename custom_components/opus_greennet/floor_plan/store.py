@@ -50,7 +50,8 @@ SIGN_KINDS: Final = frozenset(
 )
 # Windows and doors in the walls, with or without a device.
 MAX_OPENINGS: Final = 200
-OPENING_KINDS: Final = frozenset({"window", "door", "blind"})
+# A roof window lies in the room, not in a wall.
+OPENING_KINDS: Final = frozenset({"window", "door", "blind", "roof", "roof_blind"})
 MIN_CORNERS: Final = 3
 MAX_CORNERS: Final = 24
 # Twice the smallest area of a room with corners, as a share of the sheet.
@@ -112,7 +113,8 @@ class Sign(TypedDict):
 class Opening(TypedDict):
     """A window or a door: its middle and its width in heights of the sheet.
 
-    The page puts it into the nearest wall, so it goes along with that wall.
+    The page puts it into the nearest wall, so it goes along with that wall. A roof
+    window stays where it is, over its room.
     """
 
     kind: str

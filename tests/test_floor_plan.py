@@ -320,6 +320,9 @@ async def test_windows_and_doors_are_kept(ask: Any) -> None:
         {"kind": "window", "at": [0.5, 0.1], "wide": 0.12},
         {"kind": "door", "at": [0.1, 0.5], "wide": 0.08},
         {"kind": "blind", "at": [0.9, 0.5], "wide": 1.0},
+        # A roof window lies over its room.
+        {"kind": "roof", "at": [0.4, 0.3], "wide": 0.1},
+        {"kind": "roof_blind", "at": [0.6, 0.3], "wide": 0.1},
     ]
     await ask("set_openings", floor_id=floor, openings=openings)
     assert (await _floors(ask))[0]["openings"] == openings
@@ -1352,6 +1355,24 @@ def test_a_door_is_drawn_once_and_a_room_gets_its_window() -> None:
     # Only a room that has no window yet gets the one that looks like its neighbour.
     assert "behind(one).length === 1 && !lit.has(behind(one)[0])" in reader
     assert "other.sure >= TWIN[1] && inLine(one, other)" in reader
+
+
+def test_a_roof_window_lies_over_its_room_and_takes_the_blind() -> None:
+    script = PANEL_FILE.read_text("utf-8")
+    assert 'const ROOF = new Set(["roof", "roof_blind"]);' in script
+    for text in (
+        'roof: "Dachfenster einzeichnen"',
+        'roof_blind: "Dachfenster mit Jalousie"',
+        'roof: "Draw a roof window"',
+        'roof_blind: "Roof window with blind"',
+    ):
+        assert text in script
+    # It is not put into a wall, neither when drawn nor when dragged.
+    assert script.count("this._inRoof(floor, ") == 3
+    # The blind of the room goes to it, a roof window with a blind first.
+    assert '["blind", "roof_blind", "window", "roof", "door"]' in script
+    # A window in a wall does not become one in the roof by a tap.
+    assert "ROOF.has(kind) === ROOF.has(one.kind)" in script
 
 
 def test_the_page_turns_a_plan_to_both_sides() -> None:

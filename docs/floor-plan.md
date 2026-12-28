@@ -50,6 +50,10 @@ are drawn already. Blinds, handles and contacts of the room take their place the
 walls work best; with hatched walls more is missing, and in a pale picture or one with walls of two thin lines
 the page finds little. A garage door may be taken for a window. Look through the result once and correct it.
 
+A **roof window** is in no wall, so the page does not find it. **Draw a roof window** and tap the room
+below it; it lies over the room where you put it, and you can drag it. Choose **Roof window with blind**
+if it has one. The blind of that room then shows on it how far it is down.
+
 **When the page is not sure**, it asks instead of guessing. The place is dashed on the plan, and beside it
 you read *Is this a room?*, *Is this a window?* or *Is this a door?*. Answer with one tap. For a room there may be
 **Show another suggestion**, for example two rooms instead of one. Tap a question mark to answer that one
