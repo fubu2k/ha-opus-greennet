@@ -10,7 +10,7 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 **All 49 features on this list are built.** 48 of them have run together in my own Home Assistant with my real gateway (firmware 1.21.30). The newest one, the house dashboard (F9), has only been in a test Home Assistant so far. Below each feature it says exactly what was tested and what was not.
 
-It follows on from #238. The first two parts, #242 and #257, are already in 1.4.0b2, and #259 is open. Thank you! **You decide what you want, and in which order.** 49 points are a lot, so nobody expects you to take them all.
+It follows on from #238. The first two parts, #242 and #257, are already in 1.4.0b2, #259 and #260 are open. Thank you! **You decide what you want, and in which order.** 49 points are a lot, so nobody expects you to take them all.
 
 ## Where to start
 
@@ -18,13 +18,13 @@ It follows on from #238. The first two parts, #242 and #257, are already in 1.4.
 2. **The core:** A1 Encrypted gateway backup (#242) and A2 Write back to the gateway (#257) are in, A3 with A5 Home Assistant data and undo is open (#259). B1 System check, B2 Link plan and A4 One password follow. With these you can save your installation, bring it back and see how it is doing.
 3. **Everything else is optional.** Pick what you like. The new interface (F) is the youngest part, and I would plan the floor plan (B7, F3 to F9) for **version 2.0**. The column "Builds on" shows what has to be there first.
 
-**How the pull requests work:** the branches are rebuilt on **1.4.0b2** and merge into it without conflicts. They are called `feat/1.4-…`, the older ones without 1.4 in the name are out of date. After #259 I suggest B4 Find an actuator, then B5 Gateway rooms as areas and B1 System check. I open them one after the other. Each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. The four small ones (B4, B5, D2, D4) are also there on their own, if you want them sooner. The floor plan (`feat/1.4-floor-plan`: B7, F3, F6, F7 and F8, still without roof windows) and the house dashboard (`feat/1.4-house-dashboard`: F9) are at the end. B6, C6, D8, D9, E5, F1, F2, F4 and F5 have no branch yet, theirs follow when you want them. Leaving something out or changing the order is no problem, I then rebuild the rest.
+**How the pull requests work:** the branches are rebuilt on **1.4.0b2** and merge into it without conflicts. They are called `feat/1.4-…`, the older ones without 1.4 in the name are out of date. Open are #259 (A3 with A5) and #260 (three fixes for the backup page). They touch some of the same lines, so the second one to be merged will have a small conflict; the solution is already in `feat/1.4-find-actuator`. After that I suggest B4 Find an actuator, then B5 Gateway rooms as areas and B1 System check. I open them one after the other. Each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. The four small ones (B4, B5, D2, D4) are also there on their own, if you want them sooner. Every part has its branch now, except F1 and F2; theirs follow when you want them. One thing to decide with C6 (`feat/1.4-link-wall-switches`, with F4 and F5): it writes links to the devices, which the README has listed as not planned so far. Leaving something out or changing the order is no problem, I then rebuild the rest.
 
 ## Overview
 
 | | Feature | Tried for real | Builds on | Pull request |
 |---|---|:---:|---|---|
-| A1 | Encrypted gateway backup | ✅ | – | #242, ✅ in 1.4.0b2 |
+| A1 | Encrypted gateway backup | ✅ | – | #242, ✅ in 1.4.0b2 · fixes in #260, 🔍 in review |
 | A2 | Write back to the gateway | ✅ | A1 | #257, ✅ in 1.4.0b2 |
 | A3 | Back up and restore Home Assistant data | 🟡 | A2 | #259, 🔍 in review |
 | A4 | One password, signed backups | ✅ | A3 | – |
@@ -49,7 +49,7 @@ It follows on from #238. The first two parts, #242 and #257, are already in 1.4.
 | C3 | Templates for settings | ✅ | C2 | – |
 | C4 | Assistant for new actuators | 🟡 | B1, C3 | – |
 | C5 | Compare with the ConfigTool project file | ✅ | A7 | – |
-| C6 | Link wall switches | ✅ | A5, B2 | – |
+| C6 | Link wall switches | ✅ | A5, B2, B3 | – |
 | D1 | Direct or through a repeater? | ✅ | B1, B2 | – |
 | D2 | Who switched it last? | ✅ | – | – |
 | D3 | Radio log of a device | ✅ | D1 | – |
@@ -532,10 +532,10 @@ Your floor plan becomes a page of its own in the sidebar, made for every day or 
 
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested the gateway backup (A1, with b1) and writing back to one socket (A2, with b2) for real. The branches that follow have run on 1.4.0b2 with the simulated gateway only so far. Each of them passes all automated tests, the last one with everything before it more than 6,100.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested the gateway backup (A1, with b1) and writing back to one socket (A2, with b2) for real. The branches that follow have run on 1.4.0b2 with the simulated gateway only so far. Each of them has been through the full test suite, the last one with everything before it with more than 6,400 tests.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
-- **Order of the branches:** B4; B5; B1; B2; A4; A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; D2; D4; E1; E2; E3; E4; D7; then the floor plan (B7 with F3, F6, F7 and F8) and the house dashboard (F9). A small addition to restoring (A2, A3) comes after E1. The parts without a branch come last; F4 and F5 need B7 first.
+- **Order of the branches:** B4; B5; B1; B2; A4; A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; D2; D4; E1; E2; E3; E4; D7; the floor plan (B7 with F3, F6, F7 and F8); the house dashboard (F9); D9; D8; C6 with F4 and F5; B6; E5. A small addition to restoring (A2, A3) comes after E1, and a debug log for the page after F9, because D8, B6 and E5 use it. F1 and F2 come last.
 - **Pictures:** they show all features together with an invented installation, so a single pull request looks a little different.
 
 @kegelmeier
