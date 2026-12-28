@@ -2055,7 +2055,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       () => this._saveRooms(floor, floor.rooms, !floor.image_hidden), { "aria-pressed": String(!floor.image_hidden) });
     if (picture) picture.dataset.focus = "picture";
     return el("div", { className: "row" }, zoom(-1, "mdi:magnify-minus-outline", texts.zoom_out), zoom(1, "mdi:magnify-plus-outline", texts.zoom_in),
-      !rooming && names, picture);
+      !rooming && names, picture, this._dashboardChip());
   }
 
   /** Undo the zoom that a small room was given to work on it. */
@@ -2398,13 +2398,23 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     for (const { long, along, out, big, start, blinds: own } of walls) {
       const each = Math.min(0.13 * big, long / (own.length || 1));
+      // The one blind and the one handle of a room in the same wall are at the same window.
+      const [shades, grips] = [true, false].map((cover) => own.filter(([, id]) => !this._isDoor(id) && (this._kind(id) === "cover") === cover));
+      const pair = shades.length === 1 && grips.length === 1 ? [shades[0][1], grips[0][1]] : [];
+      if (pair.length) own.splice(0, own.length, ...own.filter(([, id]) => id !== pair[1]).map(([far, id]) => [id === pair[0] ? (far + grips[0][0]) / 2 : far, id]));
       own.sort((a, b) => a[0] - b[0]);
       // None covers its neighbour, and none hangs over the corner.
       const spots = own.map(([far]) => far);
       spots.forEach((far, at) => { spots[at] = Math.max(far, at ? spots[at - 1] + each : each / 2); });
       for (let at = spots.length - 1; at >= 0; at -= 1) spots[at] = Math.min(spots[at], at < spots.length - 1 ? spots[at + 1] - each : long - each / 2);
-      own.forEach(([, id], at) => found.set(id, { at: [(start[0] + along[0] * spots[at]) / ratio, start[1] + along[1] * spots[at]],
-        turn: Math.atan2(along[1], along[0]) * 180 / Math.PI, out, half: each * 0.46, pane: true }));
+      const turn = Math.atan2(along[1], along[0]) * 180 / Math.PI;
+      const spot = (far) => [(start[0] + along[0] * far) / ratio, start[1] + along[1] * far];
+      own.forEach(([, id], at) => {
+        if (id !== pair[0]) return found.set(id, { at: spot(spots[at]), turn, out, half: each * 0.46, pane: true });
+        // Side by side on the one window, like on one that is drawn.
+        const mid = spot(spots[at]);
+        return pair.forEach((one, side) => found.set(one, { at: spot(spots[at] + (side - 0.5) * 0.075 * big), mid, turn, out, half: each * 0.46, pane: true }));
+      });
     }
     // What is right beside a window makes way for it.
     const big = walls[0]?.big;
@@ -6154,6 +6164,26 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** The same plan as a page of its own to switch from, for everybody at home. */
+  /** Below the plan, so that nobody has to search for it: to the dashboard, or to its switch while it is off. */
+  _dashboardChip() {
+    if (typeof this._dashboard !== "boolean" || this._editing) return null;
+    const texts = this._texts.dashboard;
+    if (this._dashboard) return this._anchor("/opus-house", { className: "chip" }, texts.open);
+    const node = this._button("chip", "mdi:view-dashboard-outline", texts.title, () => {
+      this._editing = true;
+      this._house = false;
+      this._stopLinking();
+      this._selected = this._error = null;
+      this._setMode("plan");
+      this._render();
+      const box = this.shadowRoot.querySelector('[data-focus="dashboard"]');
+      box?.scrollIntoView({ block: "nearest" });
+      box?.focus();
+    });
+    node.dataset.focus = "dashboard chip";
+    return node;
+  }
+
   _dashboardCard() {
     // Missing where the page could not be set up.
     if (typeof this._dashboard !== "boolean") return null;

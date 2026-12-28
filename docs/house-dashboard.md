@@ -6,7 +6,7 @@ and animations are those of the floor plan.
 
 ## Switch it on
 
-It is off at first. Open **Floor plan > Edit > Plan** and tick **Show as a dashboard of its own**.
+It is off at first. Tap **House dashboard** below the floor plan, which opens **Edit > Plan**, and tick **Show as a dashboard of its own**. Once it is on, the same button opens the dashboard.
 **My home** then appears in the sidebar; you can drag it to its place like any other entry.
 
 All users of your Home Assistant see the page, with the plans and pictures. Only administrators can
