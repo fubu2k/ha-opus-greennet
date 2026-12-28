@@ -31,6 +31,7 @@ from .gateway_engine import (
     first_eep,
     is_actuator,
     place_text,
+    source_eurid,
 )
 from .gateway_restore import DevicePlan
 from .manager import (
@@ -53,7 +54,6 @@ from .saved_device import (
     restore_label,
     saved_devices,
     setting_text,
-    source_eurid,
 )
 from .store import BackupFileError, Seal, parse_gateway_backup, sealer
 from .texts import LANGUAGE, tr

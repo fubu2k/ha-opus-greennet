@@ -71,6 +71,7 @@ from .errors import (
     sendable,
 )
 from .fingerprint import Fingerprint
+from .gateway_engine import source_eurid
 from .gateway_history import created_at
 from .gateway_restore import accepts, same_value
 from .health import async_backup_troubles
@@ -99,7 +100,6 @@ from .saved_device import (
     saved_devices,
     saved_values,
     setting_text,
-    source_eurid,
     unknown_receivers,
 )
 from .settings_copy import (
@@ -2414,6 +2414,7 @@ class BackupManager:
             return result, set(now.open), set(gateway_restore.PARTS)
         if not shown.changes:
             result["changes"], result["open"] = [], list(now.open.values())
+            result["wrong_code"] = now.wrong_code
             for line in _open_lines(now):
                 say(f"  {WARN}{line}")
             return result, set(now.open), set()
@@ -2437,6 +2438,7 @@ class BackupManager:
             now.changes = now.without([part]).changes
         # The links can have fallen silent right before they were sent.
         result["open"] = list(now.open.values())
+        result["wrong_code"] = now.wrong_code or after.wrong_code
         left = now.open.keys() | unread
         if after.errors:
             # Sent is not the same as arrived: claim nothing.
@@ -2741,12 +2743,12 @@ class BackupManager:
         # While the password changes as well: the file would be written again.
         if self.running or self._rekeying:
             raise JobError(tr("Nothing can be deleted while a job is running."))
+        # A check of it must not be written any more, not even while it is deleted.
+        self._async_hold()
+        self._async_hold_restore()
         await self.async_executor(self.store.delete, backup_id)
         await self.open_parts.async_clear(backup_id)
         self.async_state_changed()
-        # A check of it must not be written any more.
-        self._async_hold()
-        self._async_hold_restore()
 
     async def async_import(self, data: bytes, name: str = "") -> str:
         """Store an uploaded backup file; its name may tell when it was made."""

@@ -25,8 +25,9 @@ from typing import Any
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from ..api import OpusApiError, OpusGatewayClient
-from ..const import KEY_CHANNEL, SETTING_CONSTRAINTS
+from ..const import KEY_CHANNEL, REMAN_STATES, SETTING_CONSTRAINTS
 from ..coordinator import OpusGreenNetCoordinator
+from ..protocol import reman_state
 from .errors import async_error_text, async_only_device_failed
 from .gateway_engine import (
     DEVICE_ID_RE,
@@ -120,6 +121,8 @@ class DevicePlan:
     # Name and place on their own; ``label`` is both in one line.
     title: str = ""
     place: str = ""
+    # The gateway lists a wrong secure code: waiting does not help then.
+    wrong_code: bool = False
 
     def set_value(self, key: str, name: str, before: str, after: str) -> None:
         """Note a value that is to be written."""
@@ -169,6 +172,7 @@ class DevicePlan:
             "errors": self.errors,
             "notes": self.notes,
             "open": list(self.open.values()),
+            "wrong_code": self.wrong_code,
         }
 
 
@@ -573,6 +577,22 @@ def accepts(value: Any, choices: list[dict[str, Any]]) -> tuple[bool, float]:
     return False, 0.0
 
 
+def _has_wrong_code(device: Mapping[str, Any]) -> bool:
+    return reman_state(device) == REMAN_STATES["WrongSecureCode"]
+
+
+async def _note_wrong_code(
+    coordinator: OpusGreenNetCoordinator, plan: DevicePlan
+) -> None:
+    """Ask why a part stayed open: the failed read itself can have told it."""
+    try:
+        device = await async_present_device(coordinator, plan.device_id)
+    except OpusApiError:
+        return
+    if device is not None and "remanState" in device:
+        plan.wrong_code = _has_wrong_code(device)
+
+
 async def async_plan(
     coordinator: OpusGreenNetCoordinator,
     saved: SavedDevice,
@@ -593,6 +613,7 @@ async def async_plan(
     plan = DevicePlan(raw_id, label or saved.name or raw_id, labels or {})
     plan.open.update(skip or {})
     plan.read["device"] = present
+    plan.wrong_code = _has_wrong_code(present)
     if present.get("operable") is False:
         # Listed, but its own path still answers 404 until it has been read in.
         plan.errors.append(
@@ -636,6 +657,8 @@ async def async_plan(
             await _plan_parameters(coordinator, saved, plan, written)
         if "links" not in plan.open:
             await _plan_links(coordinator, saved, plan)
+        if plan.open.keys() - (skip or {}).keys():
+            await _note_wrong_code(coordinator, plan)
     elif saved.parameters:
         plan.manual["settings"] = tr(
             "Check the settings of this sensor by hand: it sleeps most "

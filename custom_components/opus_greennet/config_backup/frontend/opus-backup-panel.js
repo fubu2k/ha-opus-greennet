@@ -321,8 +321,10 @@ const GERMAN = {
   "Not everything can be written back.": "Nicht alles lässt sich zurückspielen.",
   "Not everything is confirmed yet.": "Noch ist nicht alles bestätigt.",
   "Not everything could be read.": "Nicht alles ließ sich lesen.",
-  "What could not be read is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.":
-    "Was sich nicht lesen ließ, wird nicht geschrieben. Das Gerät war per Funk nicht erreichbar, das kann sich in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
+  "What could not be read is not written. If the device was only out of radio reach, that can change within hours. The page remembers it: check again later.":
+    "Was sich nicht lesen ließ, wird nicht geschrieben. War das Gerät nur per Funk nicht erreichbar, kann sich das in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
+  "What could not be read is not written. The gateway lists a wrong secure code for {name}, so waiting will probably not help.":
+    "Was sich nicht lesen ließ, wird nicht geschrieben. Das Gateway meldet für {name} einen falschen Sicherheitscode, Warten hilft dann wahrscheinlich nicht.",
   "See what is missing": "Nachsehen, was fehlt",
   "Do not remind me again: {name}": "Nicht mehr daran erinnern: {name}",
   "What has not arrived is remembered with this backup under “Not confirmed yet”, also after a restart. You can check and write it again there.":
@@ -2754,12 +2756,12 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _gatewayResult(job, undo = false, same = t("Already matches the backup."),
-    openHint = t("What could not be read is not written. The device was out of reach, which can change within hours. The page remembers it: check again later.")) {
+    openHint = t("What could not be read is not written. If the device was only out of radio reach, that can change within hours. The page remembers it: check again later.")) {
     const { devices, missing, replace, home } = job.result;
     const check = job.kind.endsWith("_check");
     const list = (title, lines) => lines.length > 0 && el("div", { className: "tight" },
       el("p", { className: "muted" }, title), el("ul", { style: "padding-left: 20px" }, ...lines.map((line) => el("li", {}, line))));
-    const open = devices.some((device) => device.open?.length);
+    const open = devices.filter((device) => device.open?.length);
     return [
       replace && el("div", { className: "tight" }, el("p", {}, t("Old device: {name}", { name: replace.old })),
         el("p", {}, t("Replacement: {name}", { name: replace.new }))),
@@ -2769,8 +2771,10 @@ class OpusBackupPanel extends HTMLElement {
       home && this._homeResult(home, list, undo),
       !check && !replace && job.kind === "gateway_restore" && this._info.open?.[job.backup_id] && devices.some((device) => device.errors.length) && this._note("info",
         t("What has not arrived is remembered with this backup under “Not confirmed yet”, also after a restart. You can check and write it again there.")),
-      open && this._note("info", replace ? t("What could not be read is not written. Replace the same devices again later: only what is missing is written then.")
+      open.some((device) => !device.wrong_code) && this._note("info", replace ? t("What could not be read is not written. Replace the same devices again later: only what is missing is written then.")
         : openHint),
+      ...open.filter((device) => device.wrong_code).map((device) =>
+        this._note("warn", t("What could not be read is not written. The gateway lists a wrong secure code for {name}, so waiting will probably not help.", { name: device.title || device.name }))),
       replace && !check && (devices.some((device) => device.changes.length) || home?.moved) &&
         this._note("info", t("Make a new gateway backup now: this one still holds the old device.")),
     ].filter(Boolean);

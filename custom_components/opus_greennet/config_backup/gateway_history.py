@@ -28,6 +28,7 @@ from .gateway_engine import (
     as_text,
     device_id,
     is_actuator,
+    source_eurid,
 )
 from .saved_device import (
     READ_ONLY_PARAMETERS,
@@ -42,7 +43,6 @@ from .saved_device import (
     parameter_units,
     parameter_values,
     parameters_without_value,
-    source_eurid,
     value_text,
 )
 from .texts import tr, when_text

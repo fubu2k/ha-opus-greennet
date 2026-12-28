@@ -20,7 +20,7 @@ from ..const import (
     EEP_MAPPINGS,
     SUCCESSOR_PRODUCT_IDS,
 )
-from .gateway_engine import Places, as_object, firmware, stored_notes
+from .gateway_engine import Places, as_object, firmware, source_eurid, stored_notes
 from .saved_device import (
     PARAMETER_NAMES,
     SENDER_EEPS,
@@ -32,7 +32,6 @@ from .saved_device import (
     rocker_text,
     saved_devices,
     setting_text,
-    source_eurid,
     unknown_receivers,
     value_text,
 )

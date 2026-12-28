@@ -16,6 +16,7 @@ from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import mask_gateway_identifiers
 from . import gateway_engine, ha_engine
 from .errors import JobError, sendable
+from .gateway_engine import source_eurid
 from .gateway_history import (
     Change,
     DeviceChange,
@@ -29,7 +30,7 @@ from .gateway_history import (
 )
 from .ha_history import compare_ha_backups
 from .manager import BackupManager, _load_blueprint, _masked
-from .saved_device import async_places, device_labels, saved_devices, source_eurid
+from .saved_device import async_places, device_labels, saved_devices
 from .store import (
     STAMP,
     BackupFileError,

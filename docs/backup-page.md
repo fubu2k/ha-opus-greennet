@@ -509,6 +509,8 @@ Rules for writing back:
   removes the reminder and needs no password; nothing is written to the device. Only the
   device ID, the gateway entry and the parts are kept in Home Assistant, no saved values.
   A check alone is enough to note a part.
+  If the gateway lists *Wrong secure code* for the device (`remanState`), the page says
+  so, because waiting will probably not help then.
 - Before the first write, the page notes everything it is about to write as open, and
   takes a part off once it is read back. So after a restart, a power cut or a gateway
   that went away in the middle, the backup names what has not been confirmed. The same
