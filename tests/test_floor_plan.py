@@ -1375,6 +1375,39 @@ def test_a_roof_window_lies_over_its_room_and_takes_the_blind() -> None:
     assert "ROOF.has(kind) === ROOF.has(one.kind)" in script
 
 
+def test_the_blind_and_the_handle_of_a_room_share_their_window() -> None:
+    """Without a drawn window each of them had one of its own in the wall."""
+    script = PANEL_FILE.read_text("utf-8")
+    # Only where it is clear: one blind and one handle of the room in that wall.
+    assert "shades.length === 1 && grips.length === 1" in script
+    assert '!this._isDoor(id) && (this._kind(id) === "cover") === cover' in script
+    # Both lie on one pane, which is then drawn once with the blind over it.
+    assert "at: spot(spots[at] + (side - 0.5) * 0.075 * big), mid, turn" in script
+
+
+def test_no_window_is_made_up_in_a_room_whose_windows_are_drawn() -> None:
+    """A blind far from the drawn window of its room got one of its own."""
+    script = PANEL_FILE.read_text("utf-8")
+    assert (
+        "_openingFor(floor, openings, id, room, at = null, anywhere = false)" in script
+    )
+    assert (
+        "(anywhere || far(one) < Math.max(0.15, one.half / one.big + 0.05))" in script
+    )
+    # First what is near, then the rest, so that nobody takes a place that is not his.
+    assert "if (!taken.has(id)) this._openingFor(" in script
+
+
+def test_the_dashboard_is_found_below_the_plan() -> None:
+    """Its switch was only in the third part of the editor."""
+    script = PANEL_FILE.read_text("utf-8")
+    assert "!rooming && names, picture, this._dashboardChip());" in script
+    # Off: straight to the switch. On: straight to the dashboard.
+    assert 'this._setMode("plan");\n      this._render();' in script
+    assert """querySelector('[data-focus="dashboard"]')""" in script
+    assert 'this._anchor("/opus-house", { className: "chip" }, texts.open)' in script
+
+
 def test_the_page_turns_a_plan_to_both_sides() -> None:
     script = PANEL_FILE.read_text("utf-8")
     # Left is three quarters clockwise for the server.
