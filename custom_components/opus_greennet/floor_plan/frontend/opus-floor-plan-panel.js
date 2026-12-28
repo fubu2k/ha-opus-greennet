@@ -6169,7 +6169,6 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : texts.remove, ask("floor"), { disabled })));
   }
 
-  /** The same plan as a page of its own to switch from, for everybody at home. */
   /** Below the plan, so that nobody has to search for it: to the dashboard, or to its switch while it is off. */
   _dashboardChip() {
     if (typeof this._dashboard !== "boolean" || this._editing) return null;
@@ -6190,6 +6189,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return node;
   }
 
+  /** The same plan as a page of its own to switch from, for everybody at home. */
   _dashboardCard() {
     // Missing where the page could not be set up.
     if (typeof this._dashboard !== "boolean") return null;
