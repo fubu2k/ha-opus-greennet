@@ -441,7 +441,7 @@ the [backup page](docs/backup-page.md) before you delete anything there.
 ## Documentation
 
 Looking for an automation you can import? Browse the
-[blueprints](docs/examples.md#blueprints) for rockers, window handles, water leak warnings and a message to your phone when something is wrong.
+[blueprints](docs/examples.md#blueprints) for rockers, window handles, water leak warnings, sun shading and a message to your phone when something is wrong.
 
 | Page | Contents |
 |------|----------|

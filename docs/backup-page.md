@@ -515,8 +515,8 @@ Rules for writing back:
   goes for a value a device refused. **Start** points to it as well. If you do not want
   a device to be named any more, press the cross next to it. Once you have undone all
   that a run has written, the page does not remind you of its backup any more.
-- If the gateway itself fails or refuses access, that is an error and nothing is
-  written to the device.
+- If the gateway fails or refuses access during the pre-write check, the
+  device is skipped. A failure during writing can leave some changes applied.
 - If the answer of a device does not name a list of links, it counts as empty only if
   the gateway has none stored either. Otherwise the links stay open.
 - Every request is sent once and read back. What did not arrive is reported.
@@ -534,10 +534,13 @@ Rules for writing back:
   in) is left alone, with a notice to check again.
 - An actuator can keep its settings and links while it is deleted on the gateway.
   The check then shows nothing to write for them.
-- Another profile under the same device ID stops the device. For a new device in
-  place of a broken one, see [Replacing an actuator](#replacing-an-actuator).
+- The device ID and profile must match the backup. A missing or invalid
+  profile blocks writing. The gateway itself is never a restore target.
+  For a new device in place of a broken one, see
+  [Replacing an actuator](#replacing-an-actuator).
 
-On real hardware (firmware 1.21.30), the name and one setting (LED colour) were
+The beta 2 restore changes were tested with a simulated gateway.
+During earlier hardware tests on firmware 1.21.30, the name and one setting (LED colour) were
 written back to one switch, also with the connection cut in the middle and
 finished afterwards. Room, other settings and links stayed as they were. A wall
 switch entry was added to the link table of another switch in the same way, also

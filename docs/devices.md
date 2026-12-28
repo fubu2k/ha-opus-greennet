@@ -859,6 +859,8 @@ without it. The device is added from the gateway's answer.
 
 - A device Home Assistant already has is never removed, even if the gateway
   later reports it as not operable.
+- An entry for the gateway itself (`deviceId` matching the gateway EURID) is
+  skipped and does not create a child device or a repair notice.
 - Gateways that do not report the field behave as before: every listed device
   is created.
 
