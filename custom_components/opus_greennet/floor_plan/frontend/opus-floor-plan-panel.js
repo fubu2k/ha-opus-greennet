@@ -2375,6 +2375,12 @@ class OpusFloorPlanPanel extends HTMLElement {
       const at = floor.places[id];
       this._openingFor(floor, found.openings, id, this._roomAt(floor, at), at)?.devices.push(id);
     }
+    // Where the windows of a room are drawn no further one is made up: what is far from them goes to the nearest that has room.
+    const taken = new Set(found.openings.flatMap(({ devices }) => devices));
+    for (const id of blinds) {
+      const at = floor.places[id];
+      if (!taken.has(id)) this._openingFor(floor, found.openings, id, this._roomAt(floor, at), at, true)?.devices.push(id);
+    }
     for (const { at, turn, half, out, along, big, devices, roof } of found.openings) {
       devices.forEach((id, number) => {
         const aside = (number - (devices.length - 1) / 2) * 0.075 * big;
@@ -2441,7 +2447,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** The window or the door of a device, null for one that stands in the room. */
-  _openingFor(floor, openings, id, room, at = null) {
+  _openingFor(floor, openings, id, room, at = null, anywhere = false) {
     const ratio = this._ratio(floor);
     const cover = this._kind(id) === "cover";
     const door = this._isDoor(id);
@@ -2452,7 +2458,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const alike = (one) => one.devices.filter((other) => (this._kind(other) === "cover") === cover).length;
     return openings.filter((one) => one.rooms.has(room) && kinds.includes(one.kind) && !(outside && one.inner)
       // One window has one blind; a wide one can have two handles.
-      && alike(one) < (cover || door || one.half * 2 < 0.15 * one.big ? 1 : 2) && far(one) < Math.max(0.15, one.half / one.big + 0.05))
+      && alike(one) < (cover || door || one.half * 2 < 0.15 * one.big ? 1 : 2) && (anywhere || far(one) < Math.max(0.15, one.half / one.big + 0.05)))
       .sort((a, b) => alike(a) - alike(b) || far(a) + kinds.indexOf(a.kind) * 0.04 - far(b) - kinds.indexOf(b.kind) * 0.04)[0] || null;
   }
 

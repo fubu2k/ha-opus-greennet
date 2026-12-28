@@ -1385,6 +1385,19 @@ def test_the_blind_and_the_handle_of_a_room_share_their_window() -> None:
     assert "at: spot(spots[at] + (side - 0.5) * 0.075 * big), mid, turn" in script
 
 
+def test_no_window_is_made_up_in_a_room_whose_windows_are_drawn() -> None:
+    """A blind far from the drawn window of its room got one of its own."""
+    script = PANEL_FILE.read_text("utf-8")
+    assert (
+        "_openingFor(floor, openings, id, room, at = null, anywhere = false)" in script
+    )
+    assert (
+        "(anywhere || far(one) < Math.max(0.15, one.half / one.big + 0.05))" in script
+    )
+    # First what is near, then the rest, so that nobody takes a place that is not his.
+    assert "if (!taken.has(id)) this._openingFor(" in script
+
+
 def test_the_dashboard_is_found_below_the_plan() -> None:
     """Its switch was only in the third part of the editor."""
     script = PANEL_FILE.read_text("utf-8")
