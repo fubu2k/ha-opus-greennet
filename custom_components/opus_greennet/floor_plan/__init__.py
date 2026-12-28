@@ -64,13 +64,16 @@ from .store import (
 _LOGGER = logging.getLogger(__name__)
 
 DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_floor_plan")
+# The address of the script of this page, which the house dashboard draws with.
+DATA_PLAN_MODULE: HassKey[str] = HassKey(f"{DOMAIN}_floor_plan_module")
 COMMAND = f"{DOMAIN}/floor_plan"
 PANEL_ELEMENT = "opus-floor-plan-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
-# Loaded by the page itself when a plan is read, from the same address.
+# Loaded by the page itself from the same address, most only when a plan is read.
 READER_FILES = tuple(
     PANEL_FILE.with_name(name)
     for name in (
+        "opus-plan-reader.js",
         "opus-electric-plan.js",
         "opus-pdf.js",
         "opus-pdf-worker.js",
@@ -121,7 +124,16 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
     )
     _register(hass, "move_floor", {**_FLOOR, vol.Required("to"): int}, _move_floor)
     _register(hass, "remove_floor", _FLOOR, _remove_floor)
-    _register(hass, "set_image", {**_FLOOR, vol.Required("image"): object}, _set_image)
+    _register(
+        hass,
+        "set_image",
+        {
+            **_FLOOR,
+            vol.Required("image"): object,
+            vol.Optional("turned"): vol.All(int, vol.Range(0, 3)),
+        },
+        _set_image,
+    )
     _register(
         hass,
         "set_rooms",
@@ -169,12 +181,14 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         {**_ENTRY, vol.Required("floor"): object, vol.Required("replace"): bool},
         _import_floor,
     )
+    module_url = await async_serve_module(hass, PANEL_FILE, *READER_FILES)
+    hass.data[DATA_PLAN_MODULE] = module_url
     async_add_tab(
         hass,
         Tab(
             path="floor-plan",
             element=PANEL_ELEMENT,
-            module_url=await async_serve_module(hass, PANEL_FILE, *READER_FILES),
+            module_url=module_url,
             english="Floor plan",
             german="Grundriss",
             # Reached from the views of the devices.
@@ -273,6 +287,8 @@ async def _handle_get(
                 "link_module": links,
                 # A trial switches one repeater in turns; another change ends it.
                 "repeater_trial": _trial_active(hass),
+                # Whether the house dashboard is shown; None without it.
+                "house": _house_shown(hass),
             }
         ),
     )
@@ -428,6 +444,13 @@ def _repeater_modes(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, s
     }
 
 
+def _house_shown(hass: HomeAssistant) -> bool | None:
+    from ..house.store import DATA_HOUSE
+
+    house = hass.data.get(DATA_HOUSE)
+    return None if house is None else house.shown
+
+
 def _trial_active(hass: HomeAssistant) -> bool:
     from ..repeater_trial import DATA_REPEATER_TRIAL
 
@@ -528,7 +551,13 @@ async def _set_image(
             raise FloorPlanError("no_image")
         picture = (picture["data"], picture.get("width"), picture.get("height"))
     return {
-        "image": await async_set_image(hass, entry.entry_id, msg["floor_id"], picture)
+        "image": await async_set_image(
+            hass,
+            entry.entry_id,
+            msg["floor_id"],
+            picture,
+            turned=int(msg.get("turned", 0)),
+        )
     }
 
 

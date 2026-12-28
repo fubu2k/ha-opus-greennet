@@ -13,6 +13,8 @@ shows the room large. Links and device settings can be opened there as everywher
 1. **Choose a picture:** a scan, a screenshot or a photo of your floor plan. You can choose
    several at once; each becomes a floor. A PDF works too: with several pages you choose the ones
    that show a plan. It is read in the browser, and only the picture of the page is kept.
+   A plan that was scanned on its side is set upright with **Turn left** or **Turn right**: rooms,
+   windows, doors and devices turn along, nothing has to be read again.
 2. **Check the rooms:** the page looks for the walls and suggests all rooms. Tap a
    room to choose its name from your areas and the rooms of the gateway. Drag a wall that is in the
    wrong place by its round handle; the room on its other side goes along.
@@ -45,7 +47,14 @@ electrical plan becomes a window with a blind; other blinds cannot be told from 
 them yourself. Under **Edit > Rooms** you tap a window or door to say what it is or to remove it, drag
 it along the walls, and draw missing ones. **Look for them in the picture** searches a plan whose rooms
 are drawn already. Blinds, handles and contacts of the room take their place there. Clear plans with filled
-or hatched walls work best; where walls are only two thin lines, the page finds few or none.
+walls work best; with hatched walls more is missing, and in a pale picture or one with walls of two thin lines
+the page finds little. A garage door may be taken for a window. Look through the result once and correct it.
+
+**When the page is not sure**, it asks instead of guessing. The place is dashed on the plan, and beside it
+you read *Is this a room?*, *Is this a window?* or *Is this a door?*. Answer with one tap. For a room there may be
+**Show another suggestion**, for example two rooms instead of one. Tap a question mark to answer that one
+first, or **Leave out all the others**. Nothing is drawn without your answer, and there are at most five
+questions for a picture. A clear plan often brings none.
 
 The picture is hidden then and a plain drawing remains. **Picture** shows it again.
 
@@ -61,10 +70,20 @@ like any other picture, best as the PDF from the electrician. Besides the rooms 
 the usual signs: lamp, wall switch, wireless switch, switch for blinds, socket, motion detector,
 smoke detector, window handle and room thermostat.
 
+- On a black and white sheet a square with a line from corner to corner can be a wireless switch or a smoke
+  detector. At a wall it is taken for a switch, alone in the room for a detector.
 - They wait under **Edit > Devices** as pale, dashed signs. Tap one and choose the device that is
   there; devices that fit are at the top, those of the same room first.
-- **Put devices into their rooms** uses fitting signs first. Which of two lamps in a room is which,
-  the plan does not tell, so check them.
+- **Put devices into their rooms** uses fitting signs first. Where a room has several, the name of
+  the device decides: a lamp called "ceiling" or without a hint takes the lamp nearest the middle, one
+  called "wall", "mirror" or "bed" the one farthest from it, a wall switch the sign beside a door, a
+  switch called "blind" the sign at the window and an actuator called "socket" a socket. Without such
+  a word the order of the plan decides, so check them.
+- A PDF that was drawn on a computer also tells the names of the rooms. A room takes the name that is
+  written in it, in the words of Home Assistant where they mean the same ("Kochen" becomes your
+  "Küche"), so its devices find their room without naming it first. The names also help to find the
+  rooms: where a plan names at least three, the page looks for one room around each name. A scanned
+  plan has no writing that can be read, there you tap the names.
 - **Is it something else?** corrects a sign. Signs without a device can be removed, one or all.
 - Signs only show while you edit.
 
@@ -79,8 +98,11 @@ a photo or a small screenshot it finds the rooms at most.
   switched outside. It needs no rooms: choose a picture and put the devices straight onto it. Where
   a house has rooms, a garden has **Areas**. On a coloured picture from above the page makes out
   the patio, a pool or pond, paths, the driveway, the house, a garage or garden house and trees by their colours and draws
-  them on a lawn. It can be wrong, for example with shadows or a grey roof: tap an area to rename,
-  move or delete it. A coloured drawing on paper works as well: buildings in red, beds in brown, the
+  them on a lawn. A plan from a garden planner works best: there it also finds beds, a house or
+  garage with an anthracite roof and a patio of wood or terracotta, tells the patio from the path
+  that leads onto it and takes what is paved in front of the garage for the driveway. It can be
+  wrong, for example with shadows, a grey roof or a pond that is drawn dark green: tap an area to
+  rename, move or delete it. A coloured drawing on paper works as well: buildings in red, beds in brown, the
   lawn in green or light blue, with lines around every area. A photo taken from the ground or without colours is only shown, and you can
   draw areas by hand. **Picture** switches between your picture and the drawing.
 - **Movements:** a plan draws itself when it is opened. With *reduce motion* set on your device it
@@ -135,7 +157,9 @@ become one room when they get the same name.
 - **A small room is missing** inside a large one: tap into it. It may lie on top of the large one.
 - **A room is missing:** tap where it is.
 
-The page recognises walls that are drawn dark or filled. With walls of
+The page recognises walls that are drawn dark or filled, also in a colour of their own, and white walls
+between coloured floors, and it copes with many scanned plans. It takes some seconds, on a phone or with a photo
+longer; the page can be used meanwhile. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
 photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
 
@@ -300,6 +324,7 @@ gets a neutral one.
 
 - The rooms are recognised in your browser. Pictures and places stay in Home Assistant, in
   `.storage/opus_greennet.floor_plan*`, and are sent only to signed-in administrators.
+  With the [house dashboard](house-dashboard.md) switched on, all signed-in users see the plans and pictures.
 - The page makes a picture smaller before saving. This also removes what a photo tells about
   the place where it was taken.
 - The files are part of the backups of Home Assistant. They are deleted with the floor or with the

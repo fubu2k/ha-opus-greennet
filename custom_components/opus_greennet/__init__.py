@@ -96,6 +96,7 @@ from .entity import (
 from .find_actuator import ActuatorFinder
 from .floor_plan import async_setup_floor_plan
 from .floor_plan.store import async_forget_device, async_remove_plans
+from .house import async_setup_house
 from .link_plan import async_setup_link_plan
 from .link_plan.names import async_load_names
 from .link_plan.names import store as switch_name_store
@@ -222,6 +223,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_setup_link_plan,
         async_setup_without_ha,
         async_setup_floor_plan,
+        async_setup_house,
         async_setup_backup_page,
         async_setup_blind_times,
         async_setup_support_package,

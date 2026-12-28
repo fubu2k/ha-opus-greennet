@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
 import stat
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -248,6 +250,68 @@ async def test_the_signs_of_an_electrical_plan_wait_for_their_devices(
     [again] = await _floors(ask)
     await ask("set_signs", floor_id=again["id"], signs=[])
     assert "signs" not in (await _floors(ask))[0]
+
+
+async def test_a_picture_that_lies_on_its_side_is_turned_with_all_on_it(
+    ask: Any,
+) -> None:
+    """A plan that was scanned sideways: one tap, and nothing has to be redone."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    await ask("set_image", floor_id=floor, image=PICTURE)
+    rooms = [
+        {"name": "Bath", "box": [0.1, 0.2, 0.4, 0.5]},
+        {
+            "name": "Hall",
+            "box": [0.4, 0.2, 0.9, 0.8],
+            "corners": [[0.4, 0.2, 0.06], [0.9, 0.2], [0.9, 0.8], [0.4, 0.8]],
+        },
+    ]
+    await ask("set_rooms", floor_id=floor, rooms=rooms, image_hidden=True)
+    await ask("place", floor_id=floor, device_id=DEVICE, at=[0.2, 0.3])
+    await ask("set_signs", floor_id=floor, signs=[{"kind": "light", "at": [0.5, 0.25]}])
+    window = {"kind": "window", "at": [0.5, 0.2], "wide": 0.12}
+    await ask("set_openings", floor_id=floor, openings=[window])
+
+    upright = {**PICTURE, "width": 600, "height": 800}
+    answer = await ask("set_image", floor_id=floor, image=upright, turned=True)
+    assert (answer["image"]["width"], answer["image"]["height"]) == (600, 800)
+    [turned] = await _floors(ask)
+    assert turned["ratio"] == 0.75
+    # Who looked at the rooms alone still does.
+    assert turned["image_hidden"] is True
+    assert turned["rooms"][0] == {"name": "Bath", "box": [0.5, 0.1, 0.8, 0.4]}
+    assert turned["rooms"][1]["box"] == [0.2, 0.4, 0.8, 0.9]
+    # The curve is a share of the height, which was the width before.
+    assert turned["rooms"][1]["corners"] == [
+        [0.8, 0.4, 0.045],
+        [0.8, 0.9],
+        [0.2, 0.9],
+        [0.2, 0.4],
+    ]
+    assert turned["places"] == {DEVICE: [0.7, 0.2]}
+    assert turned["signs"] == [{"kind": "light", "at": [0.75, 0.5]}]
+    assert turned["openings"] == [{"kind": "window", "at": [0.8, 0.5], "wide": 0.09}]
+
+    # To the left it is three quarters, and then it is as it was.
+    await ask("set_image", floor_id=floor, image=PICTURE, turned=3)
+    assert await ask("set_image", floor_id=floor, image=PICTURE, turned=4) == (
+        "invalid_format"
+    )
+    [back] = await _floors(ask)
+    assert back["rooms"] == rooms
+    assert back["places"] == {DEVICE: [0.2, 0.3]}
+    assert back["openings"] == [window]
+
+    # A floor without a picture turns as well, but a picture does not come or go.
+    assert await ask("set_image", floor_id=floor, image=None, turned=True) == "no_image"
+    await ask("set_image", floor_id=floor, image=None)
+    assert await ask("set_image", floor_id=floor, image=PICTURE, turned=True) == (
+        "no_image"
+    )
+    await ask("set_image", floor_id=floor, image=None, turned=True)
+    [bare] = await _floors(ask)
+    assert bare["ratio"] == 0.75
+    assert bare["rooms"][0]["box"] == [0.5, 0.1, 0.8, 0.4]
 
 
 async def test_windows_and_doors_are_kept(ask: Any) -> None:
@@ -1110,6 +1174,219 @@ def test_what_the_page_loads_itself_is_served() -> None:
     for file in READER_FILES:
         assert file.is_file()
         assert file.name in texts, file.name
+
+
+def test_the_page_gets_from_the_reader_what_it_gives() -> None:
+    """A name that is missing on one side leaves the whole script empty."""
+    script = PANEL_FILE.read_text("utf-8")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
+    pattern = r"^%s \{\n(.*?)\n\}%s"
+    (taken,) = re.findall(
+        pattern
+        % ("const", r' = await import\(partOfPage\("opus-plan-reader\.js"\)\);'),
+        script,
+        re.S | re.M,
+    )
+    (given,) = re.findall(pattern % ("export", ";"), reader, re.S | re.M)
+    names = re.findall(r"\w+", taken)
+    assert names == re.findall(r"\w+", given)
+    for name in names:
+        assert re.search(rf"^(?:const|function) {name}\b", reader, re.M), name
+        assert not re.search(rf"^(?:const|function) {name}\b", script, re.M), name
+
+
+def test_a_device_takes_the_sign_that_its_name_tells() -> None:
+    """Two lamps in a room: the one called ceiling is the one in the middle."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").as_uri()
+    script = f"""
+        const {{ signsFor }} = await import({json.dumps(reader)});
+        const signs = [["light", 0.5, 0.5], ["light", 0.12, 0.5],
+          ["button", 0.9, 0.2], ["button", 0.15, 0.85], ["socket", 0.3, 0.1],
+          ["cover", 0.5, 0.05]].map(([kind, x, y]) => ({{ kind, at: [x, y] }}));
+        const button = ["button", "switch", "cover"];
+        const wants = [["wall", ["light"], "living wandlampe"],
+          ["ceiling", ["light"], "living decke"],
+          ["relay", ["light", "socket"], "living steckdose tv"],
+          ["blind", button, "taster jalousie"], ["door", button, "taster"],
+          ["bed", button, "taster bett"], ["late", ["light"], "living licht"]]
+          .map(([id, kinds, name]) => ({{ id, kinds, name }}));
+        const middle = [0.5, 0.5];
+        const found = signsFor(wants, signs, middle, [[0.95, 0.2]], 1.4);
+        const bare = wants.slice(0, 2).map((want) => ({{ ...want, name: "" }}));
+        const plain = signsFor(bare, signs, middle, [], 1);
+        const places = (all) => [...all].map(([id, {{ at }}]) => [id, at]);
+        console.log(JSON.stringify([places(found), places(plain)]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    found, plain = json.loads(done.stdout)
+    assert dict(found) == {
+        "wall": [0.12, 0.5],
+        "ceiling": [0.5, 0.5],
+        "relay": [0.3, 0.1],
+        "blind": [0.5, 0.05],
+        "door": [0.9, 0.2],
+        "bed": [0.15, 0.85],
+    }
+    # Without a word the order of the devices and of the plan decides.
+    assert plain == [["wall", [0.5, 0.5]], ["ceiling", [0.12, 0.5]]]
+
+
+def test_the_plan_of_a_garden_planner_is_read() -> None:
+    """Flat colours: a red roof, an anthracite garage, earth, gravel and wood."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").as_uri()
+    script = f"""
+        const {{ findGarden }} = await import({json.dumps(reader)});
+        const [width, height] = [300, 200];
+        const data = new Uint8ClampedArray(width * height * 4).fill(255);
+        const fill = ([left, top, right, bottom], colour) => {{
+          for (let y = top; y < bottom; y += 1) {{
+            for (let x = left; x < right; x += 1) data.set(colour, (y * width + x) * 4);
+          }}
+        }};
+        fill([0, 0, width, height], [124, 160, 62]);
+        fill([60, 30, 160, 100], [153, 74, 53]);
+        fill([160, 40, 210, 100], [58, 63, 69]);
+        fill([170, 100, 200, 200], [150, 150, 150]);
+        fill([60, 100, 160, 140], [192, 134, 86]);
+        fill([104, 140, 116, 200], [208, 180, 149]);
+        fill([10, 20, 40, 180], [140, 100, 66]);
+        const kinds = (found) => found.map(({{ kind }}) => kind).sort();
+        const colours = kinds(findGarden({{ data, width, height }}));
+        for (let at = 0; at < data.length; at += 4) data.fill(data[at + 1], at, at + 3);
+        const grey = kinds(findGarden({{ data, width, height }}));
+        console.log(JSON.stringify([colours, grey]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    colours, grey = json.loads(done.stdout)
+    assert colours == ["bed", "drive", "garage", "house", "path", "patio"]
+    # Without colours nothing can be told apart, so nothing is guessed.
+    assert grey == []
+
+
+def test_a_drawn_pdf_names_the_rooms() -> None:
+    """The words of the page are read with it and never trusted as more than a name."""
+    script = PANEL_FILE.read_text("utf-8")
+    assert "await page.getTextContent()" in script
+    assert "this._namedByPlan(rooms, picture.words)" in script
+    assert (
+        ".slice(0, NAME_LENGTH);"
+        in script.split("  _roomWord(", 1)[1].split("\n  }", 1)[0]
+    )
+    assert "str.length <= PLAN_WORD" in script
+
+
+def test_the_names_on_a_drawn_pdf_help_to_find_the_rooms() -> None:
+    """Nothing is loaded to read a scan: only the words a PDF holds are used."""
+    script = PANEL_FILE.read_text("utf-8")
+    assert "this._writtenRooms(picture.words || [])" in script
+    assert "createWorker" not in script
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
+    assert "if (names.length >= LEAST_NAMES)" in reader
+    assert "withoutHoles(joined(joined(" in reader
+
+
+def test_a_strip_between_rooms_goes_to_the_room_beside_it() -> None:
+    """A densely drawn kitchen unit left a hole between kitchen and living room."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").as_uri()
+    script = f"""
+        const {{ withoutHoles }} = await import({json.dumps(reader)});
+        const kitchen = [[0.1, 0.1, 0.3, 0.6], [0.3, 0.1, 0.35, 0.2]];
+        const living = [[0.35, 0.1, 0.9, 0.6]];
+        const below = [[0.1, 0.6, 0.9, 0.9]];
+        // A place as wide as a room stays empty: there a room was not found.
+        const wide = [[[0.1, 0.1, 0.3, 0.9]], [[0.5, 0.1, 0.9, 0.9]],
+          [[0.3, 0.1, 0.5, 0.2]], [[0.3, 0.8, 0.5, 0.9]]];
+        // The strip may end at the outer wall.
+        // A corner that closed walls show belongs to its room.
+        const open = [[[0.1, 0.1, 0.3, 0.6]], living, below];
+        const cut = [[[0.3, 0.1, 0.9, 0.5], [0.1, 0.3, 0.3, 0.5]],
+          [[0.1, 0.5, 0.9, 0.9]]];
+        console.log(JSON.stringify([withoutHoles([kitchen, living, below]),
+          withoutHoles(wide), withoutHoles(open), withoutHoles(cut),
+          withoutHoles(cut, [[[0.1, 0.1, 0.9, 0.5]]])]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    (kitchen, living, below), wide, at_wall, cut, whole = json.loads(done.stdout)
+    assert [0.3, 0.1, 0.35, 0.6] in at_wall[0]
+    assert len(cut[0]) == 2
+    assert [0.1, 0.1, 0.3, 0.3] in whole[0]
+    assert len(whole[1]) == 1
+    assert [0.3, 0.2, 0.35, 0.6] in kitchen
+    assert len(living) == 1
+    assert len(below) == 1
+    assert [len(room) for room in wide] == [1, 1, 1, 1]
+
+
+def test_a_door_is_drawn_once_and_a_room_gets_its_window() -> None:
+    """The arc of a door was a second door, and a small room had no window."""
+    reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
+    # The second of two doors without wall between them is left out.
+    assert "(rooms.length && touching(one, other))" in reader
+    # Only a room that has no window yet gets the one that looks like its neighbour.
+    assert "behind(one).length === 1 && !lit.has(behind(one)[0])" in reader
+    assert "other.sure >= TWIN[1] && inLine(one, other)" in reader
+
+
+def test_the_page_turns_a_plan_to_both_sides() -> None:
+    script = PANEL_FILE.read_text("utf-8")
+    # Left is three quarters clockwise for the server.
+    assert '[["left", 3], ["right", 1]]' in script
+    assert "floor_id: floor.id, image, turned: quarters }" in script
+    for text in ('turn_left: "Turn left"', 'turn_left: "Nach links drehen"'):
+        assert text in script
+    # In the card of the floor and where the rooms were just read.
+    assert script.count("...this._turnButtons(floor)") == 3
+    # While a question about a room is open its place must not move away.
+    assert "this._busy || waits || this._asked(floor)" in script
+
+
+def test_no_method_of_the_page_is_written_twice() -> None:
+    """The second one silently replaces the first."""
+    script = PANEL_FILE.read_text("utf-8").split("class OpusFloorPlanPanel", 1)[1]
+    names = re.findall(r"^  (?:async )?(_?\w+)\([^;\n]*\) \{$", script, re.M)
+    assert len(names) > 100
+    assert sorted(names) == sorted(set(names))
+
+
+def test_a_question_about_a_picture_has_all_its_texts() -> None:
+    script = PANEL_FILE.read_text("utf-8")
+    texts = re.findall(r"^    maybe: \{(.*?)\},$", script, re.S | re.M)
+    english, german = (re.findall(r"(\w+): \"", text) for text in texts)
+    assert english == german
+    used = set(
+        re.findall(
+            r"\btexts\.(\w+)",
+            script.split("  _maybeNodes(", 1)[1].split("  async _readSigns", 1)[0],
+        )
+    )
+    assert used <= set(english)
 
 
 def test_kinds_with_a_first_place_exist() -> None:

@@ -8,6 +8,14 @@
  * the gateway. A picture is made smaller in the browser and kept by Home Assistant.
  */
 
+/** Files of this page that are only loaded when somebody needs them, with the same mark of the version. */
+const partOfPage = (name) => { const url = new URL(name, import.meta.url); url.search = new URL(import.meta.url).search; return url.href; };
+const {
+  ROOM_SIDE, WALL, boxArea, share, cornersOf, wallsOf, together, around, alongOf, area, shaped, inside,
+  possible, mask, darkSpots, longParts, closed, SURE, planOn, roomsBetween, joined, findDrawn, findGarden,
+  distances, signsFor, withoutHoles,
+} = await import(partOfPage("opus-plan-reader.js"));
+
 const COMMAND = "opus_greennet/floor_plan";
 const COMMAND_DEVICES = "opus_greennet/link_plan/get";
 const COMMAND_LINKS = "opus_greennet/config_backup";
@@ -24,10 +32,8 @@ const ZOOMS = [1, 1.5, 2, 3, 4];
 // Width and height in pixels that a device with its name in two lines takes on a phone.
 const NAME_SPACE = [82, 72];
 const STEP = 0.01;
-// Rooms: the smallest side, and how near walls stick to each other.
-const ROOM_SIDE = 0.03;
+// Rooms: how near walls stick to each other.
 const STICKY = 0.012;
-const WALL = 0.03;
 // Keep in step with store.py.
 const MOST_ROOMS = 60;
 const MOST_SIGNS = 300;
@@ -40,8 +46,6 @@ const SEEN = 700;
 // What is shorter than this share of the picture is taken for text or furniture.
 // A slanted photo tears walls apart, so shorter pieces have their turn after that.
 const WALL_LENGTHS = [0.26, 0.1];
-// The same for looking for all rooms at once, where a wall may be drawn finer.
-const SEEN_ROOMS = 1400;
 // A garden is told by its colours, which takes fewer.
 const SEEN_GARDEN = 320;
 const SEEN_DRAWING = 700;
@@ -74,6 +78,8 @@ const SAME_ROOM = [["living", /^(wohn(en|zimmer|bereich|raum)?|living(room)?|lou
   ["sleeping", /^(schlaf(en|zimmer|raum)?|(master)?bedroom)$/], ["bath", /^(bad(ezimmer)?|bath(room)?)$/], ["toilet", /^(wc|toilette|toilet|klo)$/], ["kitchen", /^(kueche|kochen|kitchen)$/],
   ["office", /^(buero|arbeiten|arbeitszimmer|office|study)$/], ["child", /^(kind|kinderzimmer|child|kids(room)?)$/], ["hall", /^(flur|diele|korridor|hall(way)?|corridor)$/],
   ["utility", /^(hwr|hauswirtschaftsraum|utility(room)?)$/], ["guest", /^(gast|gaeste|gaestezimmer|guest(room)?)$/]];
+/** More rooms as they are written on plans. */
+const ROOM_WRITTEN = /^(abstell(raum|kammer)?|speis(e|ekammer)?|vorrat(sraum)?|ankleide|garderobe|technik(raum)?|hobby(raum)?|keller(raum)?|galerie|studio|windfang|eingang|treppenhaus|storage|pantry|closet|entrance|laundry|garage)$/;
 /** Words that tell nothing about the room, such as the "room" of "living room". */
 const NO_ROOM = /^(room|zimmer|raum|the|der|die|das|im|in|am|und|and)$/;
 /** What follows the room in one word, as in "Küchenfenster". */
@@ -195,7 +201,7 @@ const TEXTS = {
     list: "Not on a plan yet", search: "Search for a device or room", no_match: "No device matches.",
     no_room: "No room yet",
     floor: { title: "This floor", name: "Name", save: "Save name", suggest: "Suggestions", earlier: "Move forward", later: "Move back",
-      unit: "Name of the apartment", save_unit: "Save", picture: "Choose a picture", other_picture: "Choose another picture",
+      unit: "Name of the apartment", save_unit: "Save", picture: "Choose a picture", other_picture: "Choose another picture", turn_left: "Turn left", turn_right: "Turn right",
       no_picture: "Remove the picture", remove: "Delete this floor",
       sure: "Delete “{name}” with its picture and all places?", sure_picture: "Remove the picture? The devices keep their places.", yes: "Yes, delete", yes_picture: "Yes, remove" },
     plan_label: "Plan of {name}",
@@ -218,6 +224,8 @@ const TEXTS = {
       add: { window: "Draw a window", door: "Draw a door" }, where: { window: "Tap the wall where the window is.", door: "Tap the wall where the door is." },
       search: "Look for them in the picture", found: "{number} more found.", nothing: "The page found no more in the picture. Draw them yourself.", remove: "Remove", what: "What is here?",
       names: { window: "Window", blind: "Window with blind", door: "Door" }, label: "{kind}, {room}" },
+    maybe: { room: "Is this a room?", window: "Is this a window?", door: "Is this a door?", text: "The page is not sure here. You see the place dashed on the plan.", one: "One question.", step: "Question {at} of {number}.",
+      yes: "Yes, a room", yes_more: "Yes, these are {number} rooms", no: "No, no room", other: "Show another suggestion", neither: "Neither", later: "Leave out all the others", spot: "Question {at}: {what}" },
     homes: { title: "Where do these belong?", text: "Tap the room. The device is put there, and you can drag it afterwards.", area: "Area in Home Assistant: {room}", later: "Not now", more_one: "Then 1 more comes.", more: "Then {number} more come." },
     walls: { start: "Arrange the devices anew", text: "Blinds and handles go into the windows, switches and sockets to the walls, detectors to the middle. This also moves devices that you placed yourself.", back: "Back to where they were", done: "The devices are arranged anew. You can still drag each one freely, for example a switch under a table." },
     live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
@@ -269,6 +277,8 @@ const TEXTS = {
       failed: "The device did not confirm it. It may be out of reach. Please try again." },
     notes: ["The colour belongs to the device itself. It says nothing about the places around it.",
       "The gateway does not say which repeater passes a message on, so the plan shows no radio paths."],
+    dashboard: { title: "Dashboard for the house", text: "Your floor plan as a page of its own in the sidebar, to switch lights, blinds and more. Devices of other brands can be added there. Nothing of OPUS can be changed there.",
+      show: "Show as a dashboard of its own", everybody: "All users of your Home Assistant see it, with the plans and pictures.", open: "Open the dashboard" },
     kinds: { siren: "Alarm system or siren", valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
       temperature: "Temperature and humidity sensor", plug: "Plug-in socket", timer: "Time switch", wind: "Wind sensor", clamp: "Current clamp", contact: "Window or door contact", handle: "Window handle", leak: "Water detector",
       input: "Module for contacts", meter: "Consumption meter", multisensor: "Sensor for several values", control: "Control unit in the distribution board",
@@ -355,7 +365,7 @@ const TEXTS = {
     list: "Noch auf keinem Plan", search: "Gerät oder Raum suchen", no_match: "Kein Gerät passt dazu.",
     no_room: "Noch ohne Raum",
     floor: { title: "Dieses Stockwerk", name: "Name", save: "Name speichern", suggest: "Vorschläge", earlier: "Nach vorn", later: "Nach hinten",
-      unit: "Name der Wohnung", save_unit: "Speichern", picture: "Bild wählen", other_picture: "Anderes Bild wählen",
+      unit: "Name der Wohnung", save_unit: "Speichern", picture: "Bild wählen", other_picture: "Anderes Bild wählen", turn_left: "Nach links drehen", turn_right: "Nach rechts drehen",
       no_picture: "Bild entfernen", remove: "Stockwerk löschen",
       sure: "„{name}“ mit Bild und allen Plätzen löschen?", sure_picture: "Bild entfernen? Die Geräte behalten ihre Plätze.", yes: "Ja, löschen", yes_picture: "Ja, entfernen" },
     plan_label: "Plan von {name}",
@@ -378,6 +388,8 @@ const TEXTS = {
       add: { window: "Fenster einzeichnen", door: "Tür einzeichnen" }, where: { window: "Tippe auf die Wand, an der das Fenster ist.", door: "Tippe auf die Wand, in der die Tür ist." },
       search: "Im Bild danach suchen", found: "{number} weitere gefunden.", nothing: "Die Seite hat im Bild keine weiteren gefunden. Zeichne sie selbst ein.", remove: "Entfernen", what: "Was ist hier?",
       names: { window: "Fenster", blind: "Fenster mit Jalousie", door: "Tür" }, label: "{kind}, {room}" },
+    maybe: { room: "Ist das ein Raum?", window: "Ist das ein Fenster?", door: "Ist das eine Tür?", text: "Hier ist sich die Seite nicht sicher. Die Stelle siehst du gestrichelt im Plan.", one: "Eine Frage.", step: "Frage {at} von {number}.",
+      yes: "Ja, ein Raum", yes_more: "Ja, das sind {number} Räume", no: "Nein, kein Raum", other: "Anderen Vorschlag zeigen", neither: "Keins von beiden", later: "Alle übrigen weglassen", spot: "Frage {at}: {what}" },
     homes: { title: "Wohin gehören diese Geräte?", text: "Tippe den Raum an. Das Gerät kommt dorthin, danach kannst du es noch ziehen.", area: "Bereich in Home Assistant: {room}", later: "Jetzt nicht", more_one: "Danach kommt noch 1 Gerät.", more: "Danach kommen noch {number} Geräte." },
     walls: { start: "Geräte neu anordnen", text: "Jalousien und Griffe kommen in die Fenster, Taster und Steckdosen an die Wände, Melder in die Mitte. Das verschiebt auch Geräte, die du selbst gesetzt hast.", back: "Zurück, wie es war", done: "Die Geräte sind neu angeordnet. Du kannst trotzdem jedes frei ziehen, zum Beispiel einen Taster unter den Tisch." },
     live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
@@ -429,6 +441,8 @@ const TEXTS = {
       failed: "Das Gerät hat es nicht bestätigt. Vielleicht ist es gerade nicht erreichbar. Bitte versuche es noch einmal." },
     notes: ["Die Farbe gilt für das Gerät selbst. Über die Stellen daneben sagt sie nichts.",
       "Welcher Repeater eine Nachricht weitergibt, verrät das Gateway nicht. Funkwege zeigt der Plan deshalb nicht."],
+    dashboard: { title: "Haus-Dashboard", text: "Dein Grundriss als eigene Seite in der Seitenleiste, um Lampen, Jalousien und mehr zu schalten. Geräte anderer Hersteller kannst du dort ergänzen. An OPUS lässt sich dort nichts verstellen.",
+      show: "Als eigenes Dashboard zeigen", everybody: "Alle Benutzer deines Home Assistant sehen es, mit den Plänen und Bildern.", open: "Dashboard öffnen" },
     kinds: { siren: "Alarmanlage oder Sirene", valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
       temperature: "Temperatur- und Feuchtesensor", plug: "Zwischenstecker", timer: "Zeitschaltuhr", wind: "Windwarner", clamp: "Strommessklemme", contact: "Fenster- oder Türkontakt", handle: "Fenstergriff", leak: "Wassermelder",
       input: "Modul für Schaltkontakte", meter: "Verbrauchszähler", multisensor: "Sensor für mehrere Messwerte", control: "Steuereinheit im Verteiler",
@@ -476,19 +490,31 @@ const SIGNS_FOR = { light: ["light"], switch: ["light", "socket"], plug: ["socke
 const ON_SIGN = 0.014;
 const PDF_BYTES = 80e6;
 const PDF_PAGES = 30;
-/** Files of this page that are only loaded when somebody needs them, with the same mark of the version. */
-const partOfPage = (name) => { const url = new URL(name, import.meta.url); url.search = new URL(import.meta.url).search; return url.href; };
+/** Words of a page that are looked at for the names of rooms, and how long one may be. */
+const PLAN_WORDS = 600;
+const PLAN_WORD = 40;
+// Two words nearer than this share of the sheet are one name, as in "Wohnen / Essen".
+const ONE_NAME = 0.06;
+// The same for looking for all rooms at once, where a wall may be drawn finer.
+const SEEN_ROOMS = 1400;
+/** How closely a plan is looked at when its rooms grow together, in pixels of the longer side. */
+const SEEN_GROWN = 900;
+/** More questions than this about one picture are a burden and no help. */
+const MOST_QUESTIONS = 5;
 /** How long signs are looked for; after that the picture is read like any other. */
 const READING_MS = 25000;
+/** How long rooms and openings are looked for; an old phone needs a minute for a photo. */
+const ROOMS_MS = 180000;
+/** Pixels as they can be handed to a worker. */
+const bare = ({ data, width, height }) => ({ data, width, height });
 /** Let a file of this page work on a picture beside the page, for a limited time. */
-function inWorker(name, pixels) {
+function inWorker(name, plan, buffers, most) {
   const worker = new Worker(partOfPage(name), { type: "module" });
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Reading the plan took too long")), READING_MS);
+    const timer = setTimeout(() => reject(new Error("Reading the plan took too long")), most);
     worker.onmessage = ({ data }) => { clearTimeout(timer); resolve(data); };
     worker.onerror = (event) => { clearTimeout(timer); reject(new Error(event.message || "The plan could not be read")); };
-    const { data, width, height } = pixels;
-    worker.postMessage({ data, width, height }, [data.buffer]);
+    worker.postMessage(plan, buffers);
   }).finally(() => worker.terminate());
 }
 // What a file with plans says it is.
@@ -548,7 +574,8 @@ const STYLE = `
   .chip { min-height: 40px; padding: 0 16px; font-weight: 400; }
   .chip[aria-pressed=true] { border-color: var(--primary-color); background: var(--soft); font-weight: 500;
     box-shadow: inset 0 0 0 1px var(--primary-color); }
-  .danger { color: var(--bad); }
+  .danger { color: var(--bad); } .danger.full { border-color: var(--bad); background: var(--bad); color: #fff; }
+  .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; font-weight: 500; } .side .switch input { flex: none; width: 22px; min-width: 0; height: 22px; padding: 0; min-height: 0; margin: 0; accent-color: var(--primary-color); }
   .round { width: 44px; padding: 0; }
   input, select { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); min-width: 0; }
@@ -888,6 +915,12 @@ const STYLE = `
   .opening { position: absolute; z-index: 2; box-sizing: content-box; padding: 7px; border: 2px solid transparent; border-radius: 8px; background: none; transform: translate(-50%, -50%); cursor: grab; touch-action: none; }
   .opening:hover, .opening:focus-visible { border-color: var(--primary-color); } .opening[aria-pressed=true] { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 22%, transparent); }
   @media (pointer: coarse) { .opening { padding: 16px; } }
+  .maybe { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .maybe path { fill: color-mix(in srgb, var(--primary-color) 6%, transparent); stroke: var(--primary-color); stroke-width: 2; stroke-dasharray: 3 5; stroke-opacity: 0.55; vector-effect: non-scaling-stroke; }
+  .maybe path.asked { fill: color-mix(in srgb, var(--primary-color) 24%, transparent); stroke-width: 3; stroke-dasharray: 9 6; stroke-opacity: 1; animation: maybe 1.1s linear infinite; }
+  @keyframes maybe { to { stroke-dashoffset: -15; } } .maybe.still path { animation: none; }
+  .question { position: absolute; z-index: 4; width: 30px; height: 30px; padding: 0; border: 2px dashed var(--primary-color); border-radius: 50%; background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-weight: 700; cursor: pointer; transform: translate(-50%, -50%); }
+  .question[aria-pressed=true] { border-style: solid; background: var(--primary-color); color: var(--text-primary-color, #fff); } @media (pointer: coarse) { .question { width: 40px; height: 40px; } }
   .openings h3 { margin: 0 0 4px; font-size: 1em; }
   .sign { position: absolute; z-index: 1; width: 26px; height: 26px; margin: -13px; padding: 0; display: grid; place-items: center; border: 1.5px dashed var(--secondary-text-color); border-radius: 50%;
     background: color-mix(in srgb, var(--card-background-color) 82%, transparent); color: var(--secondary-text-color); --mdc-icon-size: 15px; }
@@ -932,52 +965,8 @@ const svg = (tag, attributes, ...children) => {
   node.append(...children);
   return node;
 };
-const boxArea = (box) => (box[2] - box[0]) * (box[3] - box[1]);
 /** The size of the drawing on a sheet of this shape; the shorter side is 1000. */
 const sizeOf = (ratio) => [1000 * Math.max(1, ratio), 1000 * Math.max(1, 1 / ratio)];
-const share = (value) => Math.min(1, Math.max(0, value));
-
-// -- the shape of a room ------------------------------------------------------------
-// A room is a box. Any other shape has corners as well, clockwise; a third number makes one round:
-// how far from the corner the curve begins, as a share of the height of the sheet.
-
-const cornersOf = ({ box: [left, top, right, bottom], corners }) => corners || [[left, top], [right, top], [right, bottom], [left, bottom]];
-const wallsOf = (corners) => corners.map((corner, at) => [corner, corners[(at + 1) % corners.length]]);
-const together = ([x, y], [u, v]) => Math.abs(x - u) < 0.0005 && Math.abs(y - v) < 0.0005;
-const around = (corners) => [Math.min, Math.max].flatMap((pick) => [0, 1].map((axis) => pick(...corners.map((corner) => corner[axis]))));
-/** Whether a wall runs along x (1) or y (0), or null for a slanted one. */
-const alongOf = ([a, b]) => (Math.abs(a[1] - b[1]) < 0.0005 ? 1 : Math.abs(a[0] - b[0]) < 0.0005 ? 0 : null);
-const area = (room) => (room.corners ? Math.abs(wallsOf(room.corners).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0)) / 2 : boxArea(room.box));
-
-/** A room with other corners; a plain rectangle needs none. */
-function shaped(room, corners) {
-  const tidy = corners.map(([x, y, round]) => [x, y, ...(round ? [Math.min(1, round)] : [])].map((value) => Math.round(value * 10000) / 10000));
-  const box = around(tidy);
-  const plain = tidy.length === 4 && !tidy.some((corner) => corner[2])
-    && cornersOf({ box }).every((corner) => tidy.some((other) => together(corner, other)));
-  return { name: room.name, box, ...(plain ? {} : { corners: tidy }) };
-}
-
-/** Whether a place is in a room. */
-function inside(room, [x, y]) {
-  const { box } = room;
-  if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return false;
-  if (!room.corners) return true;
-  return wallsOf(room.corners).reduce((within, [a, b]) => (
-    (a[1] > y) !== (b[1] > y) && x < a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) ? !within : within), false);
-}
-
-/** Whether no wall crosses another one. */
-function possible(corners) {
-  const walls = wallsOf(corners).filter(([a, b]) => !together(a, b));
-  const side = (a, b, c) => Math.sign(Math.round(((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * 1e7));
-  const crossing = ([a, b], [c, d]) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
-  const box = around(corners);
-  return corners.every((corner) => corner[0] >= 0 && corner[0] <= 1 && corner[1] >= 0 && corner[1] <= 1)
-    && box[2] - box[0] >= ROOM_SIDE - 1e-6 && box[3] - box[1] >= ROOM_SIDE - 1e-6
-    && wallsOf(corners).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0) / 2 >= ROOM_SIDE ** 2 / 2
-    && !walls.some((one, at) => walls.slice(at + 1).some((other) => crossing(one, other)));
-}
 
 /** The lines of a grid through all corners of some shapes, and which of its cells are inside. */
 function gridOf(rooms, extra = []) {
@@ -1269,653 +1258,62 @@ async function openPdf(file) {
 }
 
 /** One page of a PDF as a picture. */
-async function pageOf(pdf, number, side) {
+async function pageOf(pdf, number, side, words = false) {
   const page = await pdf.getPage(number);
   const size = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: side / Math.max(size.width, size.height) });
   const canvas = el("canvas", { width: Math.max(1, Math.round(viewport.width)), height: Math.max(1, Math.round(viewport.height)) });
   await page.render({ canvas, viewport, background: "#fff" }).promise;
+  // What is written on a drawn plan tells the names of its rooms; a scan has no writing to read.
+  if (words) {
+    try {
+      const { items } = await page.getTextContent();
+      canvas.words = items.filter(({ str }) => str?.trim() && str.length <= PLAN_WORD).slice(0, PLAN_WORDS).map(({ str, transform, width }) => {
+        const [x, y] = viewport.convertToViewportPoint(transform[4] + (width || 0) / 2, transform[5]);
+        return { text: str.trim(), at: [x / canvas.width, y / canvas.height] };
+      });
+    } catch (err) {
+      // The plan is read without the names then.
+      tell(err);
+    }
+  }
   page.cleanup();
   return canvas;
 }
 
 // -- finding the walls of a room, in the browser only ---------------------------
 
-/** Sum and number of the values in a square around a place, quickly for any size. */
-function squares(values, width, height) {
-  // Sums of everything above and to the left.
-  const row = width + 1;
-  const sums = new Float64Array(row * (height + 1));
-  for (let y = 0; y < height; y += 1) {
-    let sum = 0;
-    for (let x = 0; x < width; x += 1) {
-      sum += values[y * width + x];
-      sums[(y + 1) * row + x + 1] = sums[y * row + x + 1] + sum;
-    }
-  }
-  return (x, y, reach) => {
-    const [left, right] = [Math.max(0, x - reach), Math.min(width, x + reach + 1)];
-    const [top, bottom] = [Math.max(0, y - reach) * row, Math.min(height, y + reach + 1) * row];
-    return [sums[bottom + right] - sums[top + right] - sums[bottom + left] + sums[top + left], (right - left) * (bottom - top) / row];
-  };
-}
-
-/** Ask a yes or no question about each place. */
-function mask(width, height, test) {
-  const result = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (test(x, y)) result[y * width + x] = 1;
-  return result;
-}
-
-/** What is darker than its surroundings, whatever the light on a photo. */
-function darkSpots({ data, width, height }, blur, reach, limit) {
-  const grey = new Float32Array(width * height);
-  for (let at = 0; at < grey.length; at += 1) grey[at] = 0.3 * data[at * 4] + 0.59 * data[at * 4 + 1] + 0.11 * data[at * 4 + 2];
-  const around = squares(grey, width, height);
-  const mean = (x, y, size) => { const [sum, count] = around(x, y, size); return sum / count; };
-  return mask(width, height, (x, y) => mean(x, y, blur) < limit * mean(x, y, reach));
-}
-
-/** Drop everything that is thinner than a square of this reach. */
-function withoutThin(spots, width, height, reach) {
-  const inside = squares(spots, width, height);
-  const cores = squares(mask(width, height, (x, y) => { const [sum, count] = inside(x, y, reach); return sum === count; }), width, height);
-  return mask(width, height, (x, y) => cores(x, y, reach)[0] > 0);
-}
-
-/** The connected parts of a mask with their outermost lines. */
-function* connected(spots, width, height, corners) {
-  const seen = new Uint8Array(width * height);
-  for (let start = 0; start < spots.length; start += 1) {
-    if (!spots[start] || seen[start]) continue;
-    seen[start] = 1;
-    const part = [start];
-    let [left, right, top, bottom] = [width, 0, height, 0];
-    for (let next = 0; next < part.length; next += 1) {
-      const x = part[next] % width;
-      const y = (part[next] - x) / width;
-      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
-      for (let up = Math.max(0, y - 1); up <= Math.min(height - 1, y + 1); up += 1) {
-        for (let side = Math.max(0, x - 1); side <= Math.min(width - 1, x + 1); side += 1) {
-          const at = up * width + side;
-          if (spots[at] && !seen[at] && (corners || up === y || side === x)) { seen[at] = 1; part.push(at); }
-        }
-      }
-    }
-    yield { part, left, right, top, bottom };
-  }
-}
-
-/** Keep connected dark parts that are at least this long; `inner` drops what reaches the edge. */
-function longParts(dark, width, height, length, inner = false) {
-  const walls = new Uint8Array(width * height);
-  for (const { part, left, right, top, bottom } of connected(dark, width, height, true)) {
-    if (inner && (!left || !top || right === width - 1 || bottom === height - 1)) continue;
-    if (Math.max(right - left, bottom - top) >= length) for (const at of part) walls[at] = 1;
-  }
-  return walls;
-}
-
-/** Close doors and windows: gaps between two pieces of wall in the same line. */
-function closed(walls, width, height, piece, gap) {
-  const result = walls.slice();
-  const lines = [[height, width, width, 1], [width, height, 1, width]];
-  for (const [count, length, across, along] of lines) {
-    for (let line = 0; line < count; line += 1) {
-      let [begin, end] = [-1, -Infinity];
-      for (let at = 0; at <= length; at += 1) {
-        const wall = at < length && walls[line * across + at * along];
-        if (wall && begin < 0) begin = at;
-        if (wall || begin < 0) continue;
-        if (at - begin >= piece) {
-          if (begin - end < gap) for (let fill = end; fill < begin; fill += 1) result[line * across + fill * along] = 1;
-          end = at;
-        }
-        begin = -1;
-      }
-    }
-  }
-  return result;
-}
-
-/** The largest rectangle in a mask: its area and its lines. */
-function largestBox(cells, width, height) {
-  const tall = new Int32Array(width + 1);
-  let best = [0, null];
-  for (let y = 0; y < height; y += 1) {
-    const open = [];
-    for (let x = 0; x <= width; x += 1) {
-      tall[x] = x < width && cells[y * width + x] ? tall[x] + 1 : 0;
-      let from = x;
-      while (open.length && open.at(-1)[1] >= tall[x]) {
-        const [start, high] = open.pop();
-        if (high * (x - start) > best[0]) best = [high * (x - start), [start, y - high + 1, x, y + 1]];
-        from = start;
-      }
-      open.push([from, tall[x]]);
-    }
-  }
-  return best;
-}
-
-/** All rooms that can be made out in a picture; each is a list of boxes, more than one for an L. */
-function findRooms(pixels) {
-  const { width, height } = pixels;
-  const long = Math.max(width, height);
-  const thick = withoutThin(darkSpots(pixels, 5, 100, 0.9), width, height, 4);
-  // Around a photographed sheet is a dark table, but a tightly cut plan has its walls at the edge.
-  const rooms = roomsBetween(longParts(thick, width, height, long * 0.055, true), width, height);
-  // Twice, for a line that lay just outside of a group before the others moved.
-  return joined(joined(rooms.length > 1 ? rooms : roomsBetween(longParts(thick, width, height, long * 0.055), width, height)));
-}
-
-/** How dark a place is against the paper around it, 0 to 1, as a function of an axis and the place along and across. */
-function depthsOf({ data, width, height }, ink) {
-  const grey = new Float32Array(width * height);
-  const light = new Float32Array(width * height);
-  for (let at = 0; at < grey.length; at += 1) {
-    grey[at] = 0.3 * data[at * 4] + 0.59 * data[at * 4 + 1] + 0.11 * data[at * 4 + 2];
-    light[at] = ink[at] ? 0 : grey[at];
-  }
-  const [all, lights, inks] = [grey, light, ink].map((values) => squares(values, width, height));
-  return (axis, along, across) => {
-    const [x, y] = (axis ? [across, along] : [along, across]).map(Math.round);
-    if (x < 0 || y < 0 || x >= width || y >= height) return 0;
-    const [sum, count] = all(x, y, 3);
-    const [dark, spots] = inks(x, y, 100);
-    const paper = lights(x, y, 100)[0] / Math.max(1, spots - dark);
-    return Math.max(0, 1 - sum / count / Math.max(1, paper));
-  };
-}
-
-/** Windows and doors that are drawn into the straight walls of these rooms: gaps in what is dark, with fine lines or an arc. */
-function findOpenings(pixels, rooms) {
-  const { width, height } = pixels;
-  const side = Math.max(width, height);
-  const size = [width, height];
-  const solid = withoutThin(darkSpots(pixels, Math.max(1, Math.round(side / 450)), 100, 0.9), width, height, 3);
-  const ink = darkSpots(pixels, 0, Math.round(side / 90), 0.9);
-  const depth = depthsOf(pixels, ink);
-  const spot = (spots, axis, along, across) => {
-    const [x, y] = (axis ? [across, along] : [along, across]).map(Math.round);
-    return x >= 0 && y >= 0 && x < width && y < height && spots[y * width + x] === 1;
-  };
-  // A little off still counts, no line is drawn exactly.
-  const inked = (axis, along, across, off = 1) => {
-    for (let one = -off; one <= off; one += 1) for (let two = -off; two <= off; two += 1) if (spot(ink, axis, along + one, across + two)) return true;
-    return false;
-  };
-  const indoors = (axis, along, across) => rooms.some((room) => inside(room, axis ? [across / width, along / height] : [along / width, across / height]));
-  const found = [];
-  // Walls in one line count as one, which tells better what is wall and what is not.
-  const lines = [];
-  for (const [a, b] of rooms.flatMap((room) => wallsOf(cornersOf(room)))) {
-    const lying = alongOf([a, b]);
-    if (lying === null) continue;
-    // The axis the wall runs along: 0 is lying, 1 is standing.
-    const axis = lying === 1 ? 0 : 1;
-    lines.push({ axis, share: a[1 - axis], parts: [[a, b].map((corner) => corner[axis] * size[axis]).sort((one, two) => one - two)] });
-  }
-  const walls = lines.sort((one, other) => one.axis - other.axis || one.share - other.share || one.parts[0][0] - other.parts[0][0]).reduce((all, { axis, share, parts: [part] }) => {
-    const wall = all.at(-1);
-    const near = wall?.axis === axis && Math.abs(wall.share - share) < 0.002;
-    if (near && part[0] - wall.parts.at(-1)[1] < WALL * side) wall.parts.at(-1)[1] = Math.max(wall.parts.at(-1)[1], part[1]);
-    else if (near) wall.parts.push(part);
-    else all.push({ axis, share, parts: [part] });
-    return all;
-  }, []);
-  for (const { axis, share, parts } of walls) {
-    for (const [from, to] of parts) {
-      const line = share * size[1 - axis];
-      const long = Math.round(to - from);
-      if (long < 0.06 * side) continue;
-      // Where exactly the wall is, and how thick. The line of a room at the outside may lie on its inner face.
-      const reach = Math.round(1.5 * WALL * side);
-      const shares = Array.from({ length: 2 * reach + 1 }, (_, at) => {
-        let count = 0;
-        for (let step = 0; step < long; step += 2) count += spot(solid, axis, from + step, line - reach + at);
-        return count / Math.ceil(long / 2);
-      });
-      const most = Math.max(...shares);
-      if (most < 0.35) continue;
-      const near = shares.map((value, at) => [value, at]).filter(([value]) => value > 0.75 * most).sort((one, two) => Math.abs(one[1] - reach) - Math.abs(two[1] - reach))[0][1];
-      let [low, high] = [near, near];
-      while (low > 0 && shares[low - 1] > 0.6 * most) low -= 1;
-      while (high < 2 * reach && shares[high + 1] > 0.6 * most) high += 1;
-      const [first, last] = [low, high].map((at) => line - reach + at);
-      // How dark it is at each step, without the outlines, which go on across a window.
-      const rim = last - first > 12 ? 3 : 0;
-      const cross = (step, cap = 1) => {
-        let sum = 0;
-        for (let across = first + rim; across <= last - rim; across += 1) sum += Math.min(cap, depth(axis, from + step, across));
-        return sum / (last - first + 1 - 2 * rim);
-      };
-      const usual = (values) => [...values].sort((one, two) => one - two)[Math.floor(values.length * 0.7)];
-      const full = usual(Array.from({ length: long }, (_, step) => cross(step)));
-      const closed = Array.from({ length: long }, (_, step) => cross(step, full) > 0.62 * full);
-      for (let step = 0; step < long; step += 1) {
-        if (closed[step]) continue;
-        const start = step;
-        // A line across the opening does not end it.
-        while (step < long && (!closed[step] || closed.slice(step, step + Math.ceil(0.012 * side)).some((value) => !value))) step += 1;
-        const [begin, end] = [from + start, from + step];
-        const wide = end - begin;
-        // At a corner it is no window but a wall that goes on elsewhere.
-        if (start < 2 || step > long - 2 || wide < 0.025 * side || wide > 0.3 * side) continue;
-        const middle = (begin + end) / 2;
-        const [before, after] = [-1, 1].map((way) => indoors(axis, middle, line + way * 0.04 * side));
-        const outer = !before || !after;
-        // In a thick outer wall the window sits anywhere in its depth, so look further out there.
-        const [least, edge] = [first - (before ? 2 : reach / 2), last + (after ? 2 : reach / 2)];
-        const covered = (across, loose) => { let count = 0; for (let along = begin + 2; along < end - 2; along += 1) count += inked(axis, along, across, loose); return count / (wide - 4); };
-        let lines = 0;
-        for (let across = least; across <= edge; across += 1) lines = Math.max(lines, covered(across, 1));
-        // The arc of a door, or the two of a double one, on either side of the wall.
-        const bases = [];
-        for (let base = least; base <= edge + 3; base += 4) bases.push(base);
-        const arc = (radius, hinge, way) => Math.max(...bases.flatMap((base) => [-1, 1].flatMap((out) => [0.92, 0.96, 1, 1.04, 1.08].map((stretch) => {
-          let count = 0;
-          for (let part = 1; part < 24; part += 1) {
-            const angle = part / 24 * Math.PI / 2;
-            count += inked(axis, hinge + way * Math.cos(angle) * radius * stretch, base + out * Math.sin(angle) * radius * stretch);
-          }
-          return count / 23;
-        }))));
-        const swing = Math.max(arc(wide, begin, 1), arc(wide, end, -1), Math.min(arc(wide / 2, begin, 1), arc(wide / 2, end, -1)));
-        const door = swing > (outer ? 0.8 : 0.72) || (!outer && wide < 0.09 * side);
-        const kind = door ? "door" : outer && lines > 0.75 ? "window" : null;
-        if (!kind) continue;
-        const point = (along) => (axis ? [share, along / height] : [along / width, share]);
-        found.push({ kind, from: point(begin), to: point(end), sure: Math.max(swing, lines) });
-      }
-    }
-  }
-  // Both rooms beside a wall tell of the same door.
-  const same = (one, other) => { const [p, q] = [one, other].map(({ from, to }) => [(from[0] + to[0]) / 2 * width, (from[1] + to[1]) / 2 * height]); return Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.03 * side; };
-  return found.sort((one, other) => other.sure - one.sure).filter((one, at, all) => !all.slice(0, at).some((other) => same(one, other)))
-    .map(({ kind, from, to }) => ({ kind, from, to }));
-}
-
-/** The rooms between walls, as lists of boxes. */
-function roomsBetween(pieces, width, height) {
-  const long = Math.max(width, height);
-  const walls = closed(pieces, width, height, long * 0.03, long * 0.12);
-  const free = withoutThin(walls.map((wall) => 1 - wall), width, height, 4);
-  const rooms = [];
-  // Coarse squares are enough for the shape; a rim keeps the edge out of the way.
-  const [cell, rim] = [8, 4];
-  const [across, down] = [Math.ceil(width / cell) + 2 * rim, Math.ceil(height / cell) + 2 * rim];
-  for (const { part, left, right, top, bottom } of connected(free, width, height, false)) {
-    const small = part.length < width * height * 0.005 || Math.min(right - left, bottom - top) < long * 0.035;
-    // What reaches the edge is outside, and nearly everything is the sheet of paper.
-    if (small || part.length > width * height * 0.6 || !left || !top || right === width - 1 || bottom === height - 1) continue;
-    const counts = new Uint8Array(across * down);
-    for (const at of part) counts[(Math.floor(at / width / cell) + rim) * across + Math.floor(at % width / cell) + rim] += 1;
-    // Furniture that is drawn into the room does not cut into it.
-    const wide = squares(counts.map((count) => (count > cell * cell / 2 ? 1 : 0)), across, down);
-    const filled = squares(mask(across, down, (x, y) => wide(x, y, 3)[0] > 0), across, down);
-    const cells = mask(across, down, (x, y) => { const [sum, count] = filled(x, y, 3); return sum === count; });
-    const least = Math.max(20, 0.06 * cells.reduce((sum, value) => sum + value, 0));
-    const boxes = [];
-    while (boxes.length < 4) {
-      const [area, box] = largestBox(cells, across, down);
-      if (area < least || Math.min(box[2] - box[0], box[3] - box[1]) < 4) break;
-      for (let y = box[1]; y < box[3]; y += 1) cells.fill(0, y * across + box[0], y * across + box[2]);
-      boxes.push(box.map((line, wall) => (line - rim) * cell / (wall % 2 ? height : width)));
-    }
-    // The hollow inside of a thick wall is no room.
-    if (boxes.some((box) => Math.min((box[2] - box[0]) * width, (box[3] - box[1]) * height) >= long * 0.05)) rooms.push(boxes);
-  }
-  return rooms;
-}
-
-/** Make one line of the two sides of each wall. */
-function joined(rooms) {
-  const result = rooms.map((boxes) => boxes.map((box) => box.map(share)));
-  for (const axis of [0, 1]) {
-    const lines = result.flat().flatMap((box) => [[box, axis], [box, axis + 2]]).sort(([a, i], [b, j]) => a[i] - b[j]);
-    while (lines.length) {
-      const first = lines[0][0][lines[0][1]];
-      const group = lines.splice(0, lines.filter(([box, wall]) => box[wall] - first <= WALL).length);
-      const middle = group.reduce((sum, [box, wall]) => sum + box[wall], 0) / group.length;
-      // Never both sides of a narrow room.
-      for (const [box, wall] of group) if (Math.abs(box[(wall + 2) % 4] - middle) >= ROOM_SIDE) box[wall] = middle;
-    }
-  }
-  return result;
-}
-
-/** What a pixel of a garden shows, going by its colour alone. */
-function groundOf(red, green, blue) {
-  const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
-  const [light, strong] = [most / 255, most ? (most - least) / most : 0];
-  // Paper, and what is too dark to tell.
-  if (light < 0.12 || (light > 0.92 && strong < 0.12)) return null;
-  if (strong < 0.13) return "grey";
-  const span = most - least;
-  const hue = (most === red ? (green - blue) / span + (green < blue ? 6 : 0) : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) * 60;
-  if (hue >= 170 && hue < 240) return strong > 0.24 ? "water" : "grey";
-  if (hue >= 50 && hue < 170) return "green";
-  if (hue >= 24 && hue < 50) return strong < 0.55 && light > 0.45 ? "stone" : strong >= 0.4 && light > 0.2 ? "soil" : null;
-  return hue < 24 || hue >= 340 ? (strong > 0.3 ? "roof" : "stone") : null;
-}
-
-/** The outer line of a connected part, clockwise, as corners of its pixels. */
-function lineAround({ part, left, top }, width, height) {
-  const own = new Uint8Array(width * height);
-  for (const at of part) own[at] = 1;
-  const has = (x, y) => x >= 0 && y >= 0 && x < width && y < height && own[y * width + x] === 1;
-  let y = top;
-  let x = left;
-  while (!has(x, y)) x += 1;
-  const start = [x, y];
-  const line = [];
-  // Right, down, left, up; the part is always on the right.
-  const ways = [[1, 0, 0, 0, 0, -1], [0, 1, -1, 0, 0, 0], [-1, 0, -1, -1, -1, 0], [0, -1, 0, -1, -1, -1]];
-  let way = 0;
-  do {
-    line.push([x, y]);
-    x += ways[way][0];
-    y += ways[way][1];
-    for (let turn = 0; turn < 3; turn += 1) {
-      const [, , rightX, rightY, leftX, leftY] = ways[way];
-      if (!has(x + rightX, y + rightY)) { way = (way + 1) % 4; break; }
-      if (!has(x + leftX, y + leftY)) break;
-      way = (way + 3) % 4;
-    }
-  } while (x !== start[0] || y !== start[1] || way !== 0);
-  return line;
-}
-
-/** The same line with fewer corners, none of the others further off than this. */
-function simpler(line, off) {
-  const kept = (points) => {
-    const [a, b] = [points[0], points.at(-1)];
-    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    let [far, most] = [0, off];
-    for (let at = 1; at < points.length - 1; at += 1) {
-      const [x, y] = [points[at][0] - a[0], points[at][1] - a[1]];
-      const away = long ? Math.abs(x * (b[1] - a[1]) - y * (b[0] - a[0])) / long : Math.hypot(x, y);
-      if (away > most) [far, most] = [at, away];
-    }
-    return far ? [...kept(points.slice(0, far + 1)), ...kept(points.slice(far)).slice(1)] : [a, b];
-  };
-  const way = (point) => Math.hypot(point[0] - line[0][0], point[1] - line[0][1]);
-  const half = line.reduce((best, point, at) => (way(point) > way(line[best]) ? at : best), 0);
-  return [...kept(line.slice(0, half + 1)).slice(0, -1), ...kept([...line.slice(half), line[0]]).slice(0, -1)];
-}
-
-/** The largest circles that fit into a mask, one after the other: the trees of a garden. */
-function circles(spots, width, height, least, most) {
-  const free = spots.slice();
-  const found = [];
-  while (found.length < most) {
-    // How far it is to the next place without a tree, with slanted steps.
-    const far = new Float32Array(free.length);
-    const look = (x, y, steps) => {
-      const at = y * width + x;
-      if (!free[at]) return;
-      let near = far[at] || Infinity;
-      for (const [u, v, step] of steps) {
-        const [a, b] = [x + u, y + v];
-        near = Math.min(near, step + (a < 0 || b < 0 || a >= width || b >= height ? 0 : far[b * width + a]));
-      }
-      far[at] = near;
-    };
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) look(x, y, [[-1, 0, 1], [0, -1, 1], [-1, -1, 1.41], [1, -1, 1.41]]);
-    for (let y = height - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1) look(x, y, [[1, 0, 1], [0, 1, 1], [1, 1, 1.41], [-1, 1, 1.41]]);
-    let best = 0;
-    for (let at = 1; at < far.length; at += 1) if (far[at] > far[best]) best = at;
-    const reach = far[best];
-    if (reach < least) break;
-    const [x, y] = [best % width, Math.floor(best / width)];
-    found.push([x + 0.5, y + 0.5, reach]);
-    for (let v = 0; v < height; v += 1) for (let u = 0; u < width; u += 1) if (Math.hypot(u - x, v - y) < reach * 1.35) free[v * width + u] = 0;
-  }
-  return found;
-}
-
-/** The place of a colour on the colour wheel, in degrees. */
-function hueOf(red, green, blue) {
-  const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
-  const span = most - least || 1;
-  return ((most === red ? (green - blue) / span + 6 : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) % 6) * 60;
-}
-
-/** An outline with few corners, as shares of the sheet; `full` is how much of its box it fills. */
-function outlineOf(part, width, height) {
-  const line = lineAround(part, width, height);
-  let off = 0.008 * Math.max(width, height);
-  let corners = simpler(line, off);
-  while (corners.length > 20) { off *= 1.3; corners = simpler(line, off); }
-  // With what lies on it, such as a table on the patio.
-  const covered = wallsOf(line).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0) / 2;
-  const full = covered / ((part.right - part.left + 1) * (part.bottom - part.top + 1));
-  if (full > 0.86) corners = [[part.left, part.top], [part.right + 1, part.top], [part.right + 1, part.bottom + 1], [part.left, part.bottom + 1]];
-  const around = wallsOf(corners).reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
-  return { corners, covered, full, long: around ** 2 / 4 / covered > 7.5, wide: 2 * covered / around > 0.07 * Math.max(width, height) };
-}
-
-/** The largest building is the house; next to it a garage is small and a garden house tiny. */
-function nameBuildings(found) {
-  const [house, ...others] = found.filter(({ kind }) => kind === "house").sort((a, b) => b.size - a.size);
-  for (const other of others) if (other.size < 0.6 * house.size) other.kind = other.size < 0.17 * house.size ? "shed" : "garage";
-}
-
-/** The same for a plan drawn on paper: its areas lie between lines, their colour is only a hint. */
-function findDrawn(pixels) {
-  const { data, width, height } = pixels;
-  const count = width * height;
-  const side = Math.max(width, height);
-  const dark = darkSpots(pixels, 0, Math.round(side / 40), 0.91);
-  // Strokes of a crayon are dark as well, but colourful.
-  for (let at = 0; at < count; at += 1) {
-    if (!dark[at]) continue;
-    const [red, green, blue] = [data[at * 4], data[at * 4 + 1], data[at * 4 + 2]];
-    const most = Math.max(red, green, blue);
-    if (most > 185 && most - Math.min(red, green, blue) > 0.22 * most) dark[at] = 0;
-  }
-  // Letters, measures and dashed lines are short; what is left separates the areas.
-  const lines = new Uint8Array(count);
-  for (const { part, left, right, top, bottom } of connected(dark, width, height, true)) {
-    if (Math.max(right - left, bottom - top) > 0.09 * side) for (const at of part) lines[at] = 1;
-  }
-  // Colour spreads up to the lines, so that crayon strokes even out.
-  const inked = squares(dark, width, height);
-  const spread = [0, 1, 2, 3].map((channel) => {
-    let values = new Float32Array(count);
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-      const at = y * width + x;
-      if (inked(x, y, 1)[0] === 0) values[at] = channel < 3 ? data[at * 4 + channel] : 1;
-    }
-    let next = new Float32Array(count);
-    for (let round = 0; round < 80; round += 1) {
-      for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
-        const at = y * width + x;
-        if (!lines[at]) next[at] = (values[at] + values[at - 1] + values[at + 1] + values[at - width] + values[at + width]) / 5;
-      }
-      [values, next] = [next, values];
-    }
-    return values;
-  });
-  // 0 is paper, grey or faint blue, 1 a building, 2 earth, 3 green, 4 water.
-  const colours = new Uint8Array(count);
-  for (let at = 0; at < count; at += 1) {
-    if (!spread[3][at]) continue;
-    const [red, green, blue] = [0, 1, 2].map((channel) => spread[channel][at] / spread[3][at]);
-    const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
-    const strong = (most - least) / Math.max(1, most);
-    const hue = hueOf(red, green, blue);
-    if (hue > 300 || hue < 8) colours[at] = strong > 0.045 ? 1 : 0;
-    else if (hue < 48) colours[at] = strong > 0.04 ? 2 : 0;
-    else if (hue < 165) colours[at] = strong > 0.025 ? 3 : 0;
-    else colours[at] = strong > 0.1 ? 4 : 0;
-  }
-  const near = squares(lines, width, height);
-  const places = new Int32Array(count);
-  const areas = [];
-  const queue = [];
-  for (const number of [0, 1, 2, 3, 4]) {
-    // Small gaps in a line are closed by keeping away from it.
-    const free = mask(width, height, (x, y) => colours[y * width + x] === number && near(x, y, 3)[0] === 0);
-    for (const { part } of connected(free, width, height, false)) {
-      if (part.length < 0.0008 * count) continue;
-      areas.push({ number, part: [], left: width, right: 0, top: height, bottom: 0, sums: [0, 0, 0, 0] });
-      for (const at of part) { places[at] = areas.length; queue.push(at); }
-    }
-  }
-  // Then every area grows back to its lines and to its neighbours.
-  for (let next = 0; next < queue.length; next += 1) {
-    const at = queue[next];
-    const x = at % width;
-    for (const beside of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
-      if (beside >= 0 && beside < count && !places[beside] && !lines[beside]) { places[beside] = places[at]; queue.push(beside); }
-    }
-    const area = areas[places[at] - 1];
-    const y = (at - x) / width;
-    area.part.push(at);
-    area.left = Math.min(area.left, x); area.right = Math.max(area.right, x);
-    area.top = Math.min(area.top, y); area.bottom = Math.max(area.bottom, y);
-    if (!dark[at]) { area.sums[3] += 1; for (const channel of [0, 1, 2]) area.sums[channel] += data[at * 4 + channel]; }
-  }
-  const found = [];
-  for (const area of areas.sort((a, b) => b.part.length - a.part.length).slice(0, 60)) {
-    const size = area.part.length / count;
-    const edge = area.left < 3 || area.top < 3 || area.right > width - 4 || area.bottom > height - 4;
-    // What reaches the edge without a colour is the paper around the plan.
-    if (size < 0.003 || (edge && !area.number) || size > 0.7) continue;
-    // Measures drawn into an area would cut slits into it.
-    const own = new Uint8Array(count);
-    for (const at of area.part) own[at] = 1;
-    const beside = squares(own, width, height);
-    const wider = squares(mask(width, height, (x, y) => beside(x, y, 4)[0] > 0), width, height);
-    const filled = withoutThin(mask(width, height, (x, y) => { const [sum, all] = wider(x, y, 4); return sum === all; }), width, height, 4);
-    const whole = [...connected(filled, width, height, false)].sort((a, b) => b.part.length - a.part.length)[0];
-    if (!whole) continue;
-    const { corners, full, long, wide } = outlineOf(whole, width, height);
-    const [red, green, blue] = area.sums.map((sum) => sum / Math.max(1, area.sums[3]));
-    const cool = blue > red * 1.003 && !area.number;
-    const kind = area.number === 1 ? "house" : area.number === 2 ? "bed" : area.number === 3 ? (size > 0.08 ? "lawn" : "bed")
-      : area.number === 4 ? (full > 0.86 ? "pool" : "pond") : cool && size > 0.03 ? "lawn" : long && !wide ? "path" : "patio";
-    const shares = corners.map(([x, y]) => [x / width, y / height]);
-    if (possible(shares)) found.push({ kind, corners: shares, size });
-  }
-  found.sort((a, b) => b.size - a.size);
-  // A small area in the colour of water is a lawn only next to a large one.
-  const lawns = found.filter(({ kind }) => kind === "lawn");
-  if (lawns.length && lawns[0].size <= 0.08) for (const one of lawns) one.kind = "pond";
-  nameBuildings(found);
-  // The way to the garage is what borders most on it.
-  const beside = (one) => {
-    const box = around(one.corners);
-    let sum = 0;
-    for (const other of found) {
-      if (other.kind !== "garage") continue;
-      const [left, top, right, bottom] = around(other.corners);
-      for (let step = 0.02; step < 1; step += 0.04) {
-        const [x, y] = [left + (right - left) * step, top + (bottom - top) * step];
-        for (const place of [[x, top - 0.025], [x, bottom + 0.025], [left - 0.025, y], [right + 0.025, y]]) if (inside({ box, corners: one.corners }, place)) sum += 1;
-      }
-    }
-    return sum;
-  };
-  const drive = found.filter((one) => ["patio", "path"].includes(one.kind) && beside(one)).sort((a, b) => beside(b) - beside(a))[0];
-  if (drive) drive.kind = "drive";
-  // Without any colour it could be anything, such as a sheet with writing.
-  return found.some(({ kind }) => !["patio", "path"].includes(kind)) ? found.slice(0, 40) : [];
-}
-
-/** What can be made out on a picture of a garden from above: its kind and its shape, the largest first. */
-function findGarden({ data, width, height }) {
-  const count = width * height;
-  // A little blurred, so that leaves, gravel and noise count as what they belong to.
-  const smooth = [0, 1, 2].map((channel) => {
-    const values = new Float32Array(count);
-    for (let at = 0; at < count; at += 1) values[at] = data[at * 4 + channel];
-    return squares(values, width, height);
-  });
-  const colour = (x, y) => smooth.map((sums) => { const [sum, places] = sums(x, y, 1); return sum / places; });
-  const grounds = new Array(count);
-  const lights = [];
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const [red, green, blue] = colour(x, y);
-      grounds[y * width + x] = groundOf(red, green, blue);
-      if (grounds[y * width + x] === "green") lights.push(green);
-    }
-  }
-  const lawn = lights.sort((a, b) => a - b)[Math.floor(lights.length * 0.65)] || 0;
-  const parts = (spots) => [...connected(spots, width, height, false)];
-  // Close small gaps, such as joints and shadows, and drop what is thin.
-  const tidy = (spots, reach) => {
-    const near = squares(spots, width, height);
-    const wide = mask(width, height, (x, y) => near(x, y, reach)[0] > 0);
-    const full = squares(wide, width, height);
-    return withoutThin(mask(width, height, (x, y) => { const [sum, places] = full(x, y, reach); return sum === places; }), width, height, 2);
-  };
-  const found = [];
-  for (const ground of ["water", "roof", "stone", "grey", "soil"]) {
-    for (const part of parts(tidy(mask(width, height, (x, y) => grounds[y * width + x] === ground), 2))) {
-      const size = part.part.length / count;
-      // Much blue along the upper edge is the sky: this is no picture from above.
-      if (ground === "water" && part.top <= 2 && part.right - part.left > 0.6 * width) return [];
-      if (size < 0.004 || size > 0.7) continue;
-      const line = lineAround(part, width, height);
-      let off = 0.008 * Math.max(width, height);
-      let corners = simpler(line, off);
-      while (corners.length > 20) { off *= 1.3; corners = simpler(line, off); }
-      // With what lies on it, such as a table on the patio.
-      const covered = wallsOf(line).reduce((sum, [a, b]) => sum + a[0] * b[1] - b[0] * a[1], 0) / 2;
-      const full = covered / ((part.right - part.left + 1) * (part.bottom - part.top + 1));
-      const round = wallsOf(corners).reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
-      const long = round ** 2 / 4 / covered > 7.5;
-      const wide = 2 * covered / round > 0.07 * Math.max(width, height);
-      const edge = part.left <= 2 || part.top <= 2 || part.right >= width - 3 || part.bottom >= height - 3;
-      const boxed = full > 0.86;
-      if (boxed) corners = [[part.left, part.top], [part.right + 1, part.top], [part.right + 1, part.bottom + 1], [part.left, part.bottom + 1]];
-      // Bare earth has a clear shape only where somebody dug a bed; the rest is shadow and leaves.
-      if (ground === "soil" && (full < 0.75 || size > 0.2)) continue;
-      const kind = ground === "soil" ? "bed" : ground === "water" ? (boxed ? "pool" : "pond") : ground === "roof" ? "house" : ground === "grey" && edge && (wide || !long) ? "drive" : long ? "path" : "patio";
-      // A pool has soft corners, a pond or a winding path no corners at all.
-      const bend = kind === "pool" ? 0.15 * Math.min(part.right - part.left, part.bottom - part.top) : boxed || !["pond", "path"].includes(kind) ? 0 : height;
-      corners = corners.map(([x, y]) => [x / width, y / height, ...(bend ? [bend / height] : [])]);
-      if (possible(corners)) found.push({ kind, corners, size, grey: ground === "grey" });
-    }
-  }
-  // A grey roof can only be told from paving by its size.
-  if (!found.some(({ kind }) => kind === "house")) {
-    const roof = found.filter(({ grey, kind, size }) => grey && kind !== "path" && size > 0.07).sort((a, b) => b.size - a.size)[0];
-    if (roof) roof.kind = "house";
-  }
-  found.sort((a, b) => b.size - a.size);
-  // Solar panels are no pool, and a parasol is no patio of its own.
-  const middle = ({ corners }) => { const box = around(corners); return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]; };
-  const areas = found.filter((one, at) => !found.slice(0, at).some((other) => (other.kind === "house" || other.kind === one.kind)
-    && inside({ box: around(other.corners), corners: other.corners }, middle(one)))).slice(0, 16);
-  nameBuildings(areas);
-  // Trees are darker than the lawn. Light leaves in the middle of one belong to it.
-  const dark = mask(width, height, (x, y) => grounds[y * width + x] === "green" && colour(x, y)[1] < lawn * 0.83);
-  for (const { part, left, right, top, bottom } of parts(mask(width, height, (x, y) => !dark[y * width + x]))) {
-    if (part.length < 0.01 * count && left > 0 && top > 0 && right < width - 1 && bottom < height - 1) for (const at of part) dark[at] = 1;
-  }
-  const trees = circles(withoutThin(dark, width, height, 2), width, height, 0.018 * Math.max(width, height), 24);
-  for (const [x, y, reach] of trees) {
-    const box = [Math.max(0, x - reach) / width, Math.max(0, y - reach) / height, Math.min(width, x + reach) / width, Math.min(height, y + reach) / height];
-    const corners = cornersOf({ box }).map((corner) => [...corner, reach / height]);
-    if (possible(corners)) areas.push({ kind: "tree", corners, size: 0 });
-  }
-  return areas;
-}
-
 /** The pixels of a picture, with the longer side brought to a size. */
-function pixelsOf(picture, side) {
-  const [width, height] = [picture.naturalWidth || picture.width, picture.naturalHeight || picture.height];
+function pixelsOf(picture, side, [left, top, right, bottom] = [0, 0, 1, 1]) {
+  const [whole, high] = [picture.naturalWidth || picture.width, picture.naturalHeight || picture.height];
+  const [width, height] = [(right - left) * whole, (bottom - top) * high];
   const scale = side / Math.max(width, height);
   const canvas = el("canvas", { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) });
   const context = canvas.getContext("2d");
   context.imageSmoothingQuality = "high";
-  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  context.drawImage(picture, left * whole, top * high, width, height, 0, 0, canvas.width, canvas.height);
   return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** The pixels of a plan; one with light lines on black, as drawing programs show it, is turned round and keeps its hues. */
+function planPixels(...of) {
+  const pixels = pixelsOf(...of);
+  const { data } = pixels;
+  let black = 0;
+  for (let at = 0; at < data.length; at += 4) if (Math.max(data[at], data[at + 1], data[at + 2]) < 50) black += 4;
+  if (black < 0.6 * data.length) return pixels;
+  for (let at = 0; at < data.length; at += 4) {
+    const turn = 255 - Math.max(data[at], data[at + 1], data[at + 2]) - Math.min(data[at], data[at + 1], data[at + 2]);
+    for (let part = at; part < at + 3; part += 1) data[part] += turn;
+  }
+  return pixels;
+}
+
+/** The rooms of a picture, looked at closely where the plan is; `drawn` are those of an electrical plan. */
+function roomsOf(picture, drawn, names = []) {
+  const part = planOn(planPixels(picture, SEEN_ROOMS));
+  const [pixels, closer] = [SEEN_ROOMS, SEEN_GROWN].map((side) => bare(planPixels(picture, side, part)));
+  return inWorker("opus-plan-reader.js", { job: "rooms", pixels, closer, part, drawn, names }, [pixels.data.buffer, closer.data.buffer], ROOMS_MS);
 }
 
 /** The areas of a garden, whether the picture is a photo from above or a drawing on paper. */
@@ -1925,24 +1323,6 @@ function gardenIn(picture) {
   for (let at = 0; at < pixels.data.length; at += 4) if (Math.min(pixels.data[at], pixels.data[at + 1], pixels.data[at + 2]) > 224) paper += 1;
   const drawn = paper * 4 > 0.35 * pixels.data.length ? findDrawn(pixels) : [];
   return drawn.length ? drawn : findGarden(pixelsOf(picture, SEEN_GARDEN));
-}
-
-/** How far each pixel is from the next wall; the edge of the picture counts as one. */
-function distances(walls, width, height) {
-  const far = new Float32Array(width * height);
-  const at = (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : far[y * width + x]);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const above = y ? Math.min(at(x, y - 1) + 1, at(x - 1, y - 1) + 1.41, at(x + 1, y - 1) + 1.41) : 1;
-      far[y * width + x] = walls[y * width + x] ? 0 : Math.min(above, at(x - 1, y) + 1);
-    }
-  }
-  for (let y = height - 1; y >= 0; y -= 1) {
-    for (let x = width - 1; x >= 0; x -= 1) {
-      far[y * width + x] = Math.min(at(x, y), at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + 1.41, at(x - 1, y + 1) + 1.41);
-    }
-  }
-  return far;
 }
 
 /** Fill the room around a pixel. Keeping away from the walls, the filling does not get through a door. */
@@ -2037,6 +1417,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._piece = null;
     this._basis = "last";
     this._names = false;
+    // Whether the plan is about the reception; the house dashboard is not.
+    this._strengths = true;
+    // Classes for what only the house dashboard shows.
+    this._tones = [];
     this._zoom = 0;
     // The room that fills the plan, and where the last one was on the screen.
     this._open = null;
@@ -2189,6 +1573,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (mine !== this._reading) return;
       this._linkModule = plans.link_module;
       this._trial = Boolean(plans.repeater_trial);
+      this._dashboard = plans.house;
       this._gateways = plans.gateways.map((gateway) => {
         const known = devices.gateways.find((item) => item.entry_id === gateway.entry_id);
         return { ...gateway, title: known?.title || "", loaded: Boolean(known?.loaded), limits: known?.signal_limits,
@@ -2632,7 +2017,20 @@ class OpusFloorPlanPanel extends HTMLElement {
     };
     return el("div", { className: "row spread tools" }, this._editing
       ? el("div", { className: "views", role: "group", "aria-label": texts.modes.label }, mode("rooms"), mode("devices"), mode("plan"))
-      : el("div", { className: "views", role: "group", "aria-label": texts.basis.label }, choose("last"), choose("days")), !this._small && edit);
+      : el("div", { className: "views", role: "group", "aria-label": texts.basis.label }, choose("last"), choose("days")),
+    !this._small && el("div", { className: "row" }, this._editing && this._deleteButton(), edit));
+  }
+
+  /** Always in sight while editing: it opens the card of the floor, which asks once more. */
+  _deleteButton() {
+    const node = this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : this._texts.floor.remove, () => {
+      this._setMode("plan");
+      this._asking = "floor";
+      this._render();
+      this.shadowRoot.querySelector(".side [role=alert]")?.scrollIntoView({ block: "nearest" });
+    }, { disabled: Boolean(this._busy) });
+    node.dataset.focus = "delete floor";
+    return node;
   }
 
   /** How the plan is shown, right under it. */
@@ -3294,7 +2692,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     let places = rooming ? [] : Object.keys(floor.places).filter((id) => id === GATEWAY || this._gateway.loaded).map((id) => [id, this._spotOf(floor, id)]);
     if (opened.length) places = places.filter(([, at]) => at[0] >= left && at[0] <= right && at[1] >= top && at[1] <= bottom);
     this._drawnFor = this._content.clientWidth;
-    const beside = this._editing || this._selected !== null ? this._besideWidth : 0;
+    const beside = this._editing || this._selected !== null || !this._strengths ? this._besideWidth : 0;
     const wide = Math.min((this._drawnFor || 800) - beside, this._tall * ratio) * ZOOMS[this._zoom] * spread;
     const crowds = this._editing || opened.length ? new Map()
       : this._crowds(floor, places, wide / (right - left), wide / ratio / (bottom - top), Math.min(50, Math.max(26, wide * 0.06)));
@@ -3313,7 +2711,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const order = floor.rooms.map((room, index) => [room, index]).sort(([a], [b]) => area(b) - area(a));
       paper.append(...order.flatMap(([room, index]) => this._roomNode(paper, floor, room, index)));
       if (this._room !== null && floor.rooms[this._room]) paper.append(...this._handles(paper, floor, this._room, wide / ratio));
-      else paper.append(...this._windows(floor).openings.map((one) => this._openingNode(paper, floor, one)));
+      else paper.append(...this._windows(floor).openings.map((one) => this._openingNode(paper, floor, one)), ...this._maybeNodes(floor));
       // While a window is being drawn, a tap on a room means the wall behind it.
       sheet.addEventListener("click", (event) => {
         if (!this._drawingKind(floor) || this._busy) return;
@@ -3321,7 +2719,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._addOpening(floor, tapped(event));
       }, true);
       sheet.addEventListener("click", (event) => {
-        if (event.target.closest(".room, .handle, .dotting, .opening") || this._dropped || this._busy) return;
+        if (event.target.closest(".room, .handle, .dotting, .opening, .question") || this._dropped || this._busy) return;
         this._addRoom(floor, tapped(event));
       });
     } else if (this._editing) {
@@ -4066,17 +3464,26 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._render();
     // Let the page say so first: a phone needs a moment for this.
     await new Promise((resolve) => { setTimeout(resolve, 50); });
+    try {
+      await this._drawFound(picture, floorId);
+    } catch (err) {
+      tell(err);
+      this._nothing = true;
+    }
+    this._busy = false;
+    if (this.isConnected) this._render();
+  }
+
+  /** Draw what is made out in the picture of a floor, and ask about the rest. */
+  async _drawFound(picture, floorId) {
     const garden = this._outside;
     let found = [];
     let signs = [];
-    try {
-      if (garden) found = gardenIn(picture);
-      else {
-        ({ rooms: found, signs } = await this._readSigns(picture));
-        if (!found.length) found = findRooms(pixelsOf(picture, SEEN_ROOMS));
-      }
-    } finally {
-      this._busy = false;
+    if (garden) found = gardenIn(picture);
+    else {
+      ({ rooms: found, signs } = await this._readSigns(picture));
+      // A drawn PDF tells where the names of its rooms are written; a scan has no writing to read.
+      found = await roomsOf(picture, found, this._writtenRooms(picture.words || []));
     }
     const floor = this._gateway?.floors?.find((item) => item.id === floorId);
     if (!floor || !this.isConnected) return;
@@ -4100,14 +3507,171 @@ class OpusFloorPlanPanel extends HTMLElement {
       if (rooms.length) this._recognised.add(floorId);
     }
     // From the top left, like reading.
-    found.sort(([a], [b]) => a[1] + a[0] / 2 - b[1] - b[0] / 2);
-    for (const boxes of found) {
-      const name = this._freshName(rooms);
-      if (rooms.length + boxes.length <= MOST_ROOMS) rooms.push(...this._oneShape(boxes.map((box) => ({ name, box }))).map((room) => circled(room, this._ratio(floor))));
+    found.sort(({ boxes: [a] }, { boxes: [b] }) => a[1] + a[0] / 2 - b[1] - b[0] / 2);
+    const drawn = (all, others) => all.flatMap((boxes) => {
+      const name = this._freshName(others);
+      const room = this._oneShape(boxes.map((box) => ({ name, box }))).map((one) => circled(one, this._ratio(floor)));
+      others.push(...room);
+      return room;
+    });
+    for (const { boxes, sure } of found) if (sure >= SURE && rooms.length + boxes.length <= MOST_ROOMS) drawn([boxes], rooms);
+    this._maybe = null;
+    if (garden) {
+      if (rooms.length) this._saveRooms(floor, rooms);
+      return;
     }
-    if (rooms.length) this._saveRooms(floor, rooms);
-    if (rooms.length && !garden) this._saveOpenings(floor, this._openingsIn(picture, floor, rooms, covers));
+    // What the page is not sure of is not drawn but asked, one after the other.
+    const all = [...rooms];
+    const asks = found.filter(({ sure }) => sure < SURE).map(({ boxes, sure, options }) => ({ sure, options: [[boxes], ...options].map((option) => drawn(option, all)), pick: 0, openings: [] }));
+    const openings = await this._openingsIn(picture, floor, [...rooms, ...asks.flatMap(({ options }) => options[0])], covers);
+    const beside = (walls, at) => Boolean(this._inWall({ ...floor, rooms: walls }, at, 0.05, "door", 0.04));
+    const own = [];
+    const unsure = asks.length > 0;
+    for (const { sure, ...one } of openings) {
+      if (sure < SURE) asks.push({ sure, opening: one });
+      else if (!unsure || beside(rooms, one.at)) own.push(one);
+      else asks.find(({ options }) => options && beside(options[0], one.at))?.openings.push(one);
+    }
+    if (rooms.length) this._saveRooms(floor, this._namedByPlan(rooms, picture.words));
+    if (rooms.length || own.length) this._saveOpenings(floor, own);
+    this._doubt(floor, asks);
+  }
+
+  /** Where the name of a room is written on the plan; the search for rooms draws one room around each. */
+  _writtenRooms(words) {
+    const known = new Set(this._gateway.devices.map((device) => wordsOf(this._roomOf(device)).join(" ")).filter(Boolean));
+    const places = [];
+    for (const { text, at } of words) {
+      const parts = wordsOf(text);
+      if (!parts.length || parts.length > 3) continue;
+      if (!known.has(parts.join(" ")) && !parts.some((word) => ROOM_WRITTEN.test(word) || SAME_ROOM.some(([kind]) => kind === word))) continue;
+      if (!places.some((other) => Math.hypot(other[0] - at[0], other[1] - at[1]) < ONE_NAME)) places.push(at);
+    }
+    return places;
+  }
+
+  /** Rooms take the names that are written in them on the plan, in the words of Home Assistant where these are known. */
+  _namedByPlan(rooms, words) {
+    if (!words?.length) return rooms;
+    const known = [...new Set(this._gateway.devices.map((device) => this._roomOf(device)).filter((name) => name && name.length <= NAME_LENGTH))];
+    const used = new Set();
+    const names = new Map();
+    for (const name of new Set(rooms.map((room) => room.name))) {
+      const parts = rooms.filter((room) => room.name === name);
+      // A smaller room on this one has its own name.
+      const written = words.filter(({ at }) => parts.some((part) => inside(part, at))
+        && !rooms.some((other) => other.name !== name && inside(other, at) && area(other) < area(parts[0])));
+      const found = written.map(({ text }) => this._roomWord(text, known)).find((word) => word && !used.has(word));
+      if (!found) continue;
+      used.add(found);
+      names.set(name, found);
+    }
+    return rooms.map((room) => (names.has(room.name) ? { ...room, name: names.get(room.name) } : room));
+  }
+
+  /** The name of a room that a word on a plan stands for, or null: "Kochen" is the "Küche" of Home Assistant. */
+  _roomWord(text, known) {
+    const words = wordsOf(text);
+    if (!words.length || words.length > 3) return null;
+    const same = known.filter((name) => wordsOf(name).join(" ") === words.join(" "));
+    if (same.length === 1) return same[0];
+    const kinds = words.filter((word) => SAME_ROOM.some(([kind]) => kind === word));
+    if (!kinds.length) return null;
+    const close = known.filter((name) => kinds.every((word) => wordsOf(name).includes(word)));
+    if (close.length === 1) return close[0];
+    // A stray letter of a scan is not part of the name.
+    const parts = text.replace(/(\p{Ll})(?=\p{Lu})/gu, "$1 ").split(/[^\p{L}]+/u).filter(Boolean);
+    const rooms = parts.filter((part) => SAME_ROOM.some(([kind]) => kind === wordsOf(part)[0]));
+    return (rooms.length === parts.length ? text : rooms.join("/")).slice(0, NAME_LENGTH);
+  }
+
+  /** Ask about what was not made out for sure, rooms first; an answer is only needed for as long as the page is open. */
+  _doubt(floor, all) {
+    // The rest can be drawn by hand faster than answering.
+    const asks = all.sort((one, other) => Boolean(one.opening) - Boolean(other.opening) || other.sure - one.sure).slice(0, MOST_QUESTIONS);
+    this._maybe = asks.length ? { floor: floor.id, asks, at: 0 } : null;
+  }
+
+  /** The questions that are left for this plan, or null. */
+  _asked(floor) {
+    return this._maybe?.floor === floor.id && this._maybe.asks.length ? this._maybe : null;
+  }
+
+  /** Take what was asked about into the plan, or leave it out; then comes the next question. */
+  _answer(floor, kind) {
+    const { asks, at } = this._maybe;
+    const [{ options, pick, openings, opening }] = asks.splice(at, 1);
+    this._maybe.at = Math.min(at, asks.length - 1);
+    const now = this._newest(floor);
+    if (kind && options) {
+      const others = [...now.rooms];
+      const rooms = options[pick].map((room) => { const named = { ...room, name: this._freshName(others) }; others.push(named); return named; });
+      if (others.length <= MOST_ROOMS) {
+        this._saveRooms(now, [...now.rooms, ...rooms]);
+        if (openings.length) this._saveOpenings(now, [...(now.openings || []), ...openings].slice(0, MOST_OPENINGS));
+      } else this._error = "too_many_rooms";
+    } else if (kind) this._saveOpenings(now, [...(now.openings || []), { ...opening, kind }].slice(0, MOST_OPENINGS));
+    if (!asks.length) this._maybe = null;
     this._render();
+  }
+
+  /** What is asked about, dashed on the plan; a tap on a question mark asks that one first. */
+  _maybeNodes(floor) {
+    const maybe = this._asked(floor);
+    if (!maybe) return [];
+    const texts = this._texts.maybe;
+    const ratio = this._ratio(floor);
+    const [width, height] = sizeOf(ratio);
+    const sheet = svg("svg", { class: isCalm() ? "maybe still" : "maybe", viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", "aria-hidden": "true" });
+    const marks = maybe.asks.map(({ options, pick, opening }, index) => {
+      const asked = index === maybe.at;
+      const rooms = options?.[pick] ?? [];
+      const spot = opening && this._inWall(floor, opening.at, opening.wide, opening.kind);
+      const shapes = rooms.map((room) => outline(room, width, height));
+      if (opening) {
+        // As long as the opening, and thick enough to be seen.
+        const [x, y] = [(spot?.at ?? opening.at)[0] * width, (spot?.at ?? opening.at)[1] * height];
+        const [along, out] = [opening.wide * height / 2, 0.012 * Math.max(width, height)];
+        const turn = (spot?.turn ?? 0) * Math.PI / 180;
+        shapes.push(`M${[[-along, -out], [along, -out], [along, out], [-along, out]].map(([a, b]) => `${x + a * Math.cos(turn) - b * Math.sin(turn)} ${y + a * Math.sin(turn) + b * Math.cos(turn)}`).join("L")}Z`);
+      }
+      sheet.append(...shapes.map((d) => svg("path", { d, class: asked ? "asked" : "" })));
+      const [left, top, right, bottom] = opening ? [...opening.at, ...opening.at] : rooms[0].box;
+      const what = texts[opening ? opening.kind === "door" ? "door" : "window" : "room"];
+      const node = el("button", { type: "button", className: "question", "aria-label": this._fill(texts.spot, { at: index + 1, what }), title: what, "aria-pressed": String(asked),
+        onclick: (event) => { event.stopPropagation(); maybe.at = index; this._render(); } }, "?");
+      node.dataset.focus = `question ${index}`;
+      node.style.left = `${(left + right) * 50}%`;
+      node.style.top = `${(top + bottom) * 50}%`;
+      return node;
+    });
+    return [sheet, ...marks];
+  }
+
+  /** The question about one place of the plan. */
+  _maybeCard(floor) {
+    const maybe = this._asked(floor);
+    if (!maybe) return null;
+    const texts = this._texts.maybe;
+    const { options, pick, opening } = maybe.asks[maybe.at];
+    const number = maybe.asks.length;
+    const kind = opening && (opening.kind === "door" ? "door" : "window");
+    const button = (key, icon, name, act, look = "btn") => {
+      const node = this._button(look, icon, name, act, { disabled: Boolean(this._busy) });
+      node.dataset.focus = `maybe ${key}`;
+      return node;
+    };
+    const answers = opening
+      // The likelier one first.
+      ? [...[kind, kind === "door" ? "window" : "door"].map((one, at) => button(one, OPENING_ICONS[one], this._texts.openings.names[one], () => this._answer(floor, one === kind ? opening.kind : one), at ? "btn" : "run")),
+        button("no", "mdi:close", texts.neither, () => this._answer(floor, null))]
+      : [button("yes", "mdi:check", options[pick].length > 1 ? this._fill(texts.yes_more, { number: options[pick].length }) : texts.yes, () => this._answer(floor, "room"), "run"),
+        button("no", "mdi:close", texts.no, () => this._answer(floor, null)),
+        options.length > 1 && button("other", "mdi:swap-horizontal", texts.other, () => { maybe.asks[maybe.at].pick = (pick + 1) % options.length; this._render(); })];
+    return el("div", { className: "card asks" }, el("h2", {}, texts[kind || "room"]),
+      el("p", { role: "status" }, `${number > 1 ? this._fill(texts.step, { at: maybe.at + 1, number }) : texts.one} ${texts.text}`),
+      el("div", { className: "choices" }, ...answers),
+      number > 1 && el("div", {}, button("later", null, texts.later, () => { this._maybe = null; this._render(); })));
   }
 
   /** The signs of an electrical plan and the rooms between its lines; nothing of both for any other picture. */
@@ -4115,8 +3679,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const none = { rooms: [], signs: [] };
     try {
       const reader = await import(partOfPage("opus-electric-plan.js"));
-      const pixels = pixelsOf(picture, Math.min(reader.SHEET_SIDE, Math.max(picture.naturalWidth || picture.width, picture.naturalHeight || picture.height)));
-      const { signs, lines } = await inWorker("opus-electric-plan.js", pixels);
+      const pixels = planPixels(picture, Math.min(reader.SHEET_SIDE, Math.max(picture.naturalWidth || picture.width, picture.naturalHeight || picture.height)));
+      const { signs, lines } = await inWorker("opus-electric-plan.js", bare(pixels), [pixels.data.buffer], READING_MS);
       if (!signs.length) return none;
       const rooms = reader.findPlanRooms(lines, signs, { longParts, closed, roomsBetween, joined });
       return { rooms, signs: reader.signsNear(signs, rooms).slice(0, MOST_SIGNS).map(({ kind, at }) => ({ kind, at: at.map(share) })) };
@@ -4128,14 +3692,19 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** Where a device stands already, the sign has done its work. */
-  _openingsIn(picture, floor, rooms, covers = []) {
+  async _openingsIn(picture, floor, rooms, covers = []) {
     const ratio = this._ratio(floor);
-    const pixels = pixelsOf(picture, SEEN_ROOMS);
+    // As close as for the rooms, or the windows of a small plan on a large sheet are too small.
+    const part = planOn(planPixels(picture, SEEN_ROOMS));
+    const size = [part[2] - part[0], part[3] - part[1]];
+    const near = rooms.map((room) => shaped(room, cornersOf(room).map((corner) => corner.map((line, axis) => (line - part[axis]) / size[axis]))));
     const plan = { ...floor, rooms };
     const apart = (one, two) => Math.hypot((one[0] - two[0]) * ratio, one[1] - two[1]);
-    const found = findOpenings(pixels, rooms).slice(0, MOST_OPENINGS).map(({ kind, from, to }) => (
-      { kind, at: [0, 1].map((axis) => share((from[axis] + to[axis]) / 2)), wide: Math.min(1, Math.round(apart(from, to) * 10000) / 10000) }))
-      // Cupboards between two rooms have lines like a window.
+    const pixels = bare(planPixels(picture, SEEN_ROOMS, part));
+    const seen = await inWorker("opus-plan-reader.js", { job: "openings", pixels, rooms: near }, [pixels.data.buffer], ROOMS_MS);
+    const found = seen.map((one) => ({ kind: one.kind, sure: one.sure, from: one.from.map((line, axis) => part[axis] + line * size[axis]), to: one.to.map((line, axis) => part[axis] + line * size[axis]) }))
+      .slice(0, MOST_OPENINGS).map(({ kind, sure, from, to }) => (
+      { kind, sure, at: [0, 1].map((axis) => share((from[axis] + to[axis]) / 2)), wide: Math.min(1, Math.round(apart(from, to) * 10000) / 10000) }))
       .filter(({ kind, at, wide }) => kind !== "window" || !this._inWall(plan, at, wide, kind)?.inner);
     const windows = found.filter(({ kind }) => kind === "window");
     for (const at of covers) {
@@ -4152,14 +3721,23 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._pane = this._drawingNow = null;
     this._render();
     await new Promise((resolve) => { setTimeout(resolve, 50); });
+    let found = [];
+    try {
+      found = await this._openingsIn(picture, old, old.rooms);
+    } catch (err) {
+      tell(err);
+    }
     this._busy = false;
+    if (!this.isConnected || !this._gateway?.floors?.some(({ id }) => id === old.id)) return;
     const floor = this._newest(old);
     const ratio = this._ratio(floor);
     const own = floor.openings || [];
-    const more = this._openingsIn(picture, floor, floor.rooms).filter(({ at, wide }) => !own.some((one) => Math.hypot((one.at[0] - at[0]) * ratio, one.at[1] - at[1]) < (one.wide + wide) / 2));
+    const more = found.filter(({ at, wide }) => !own.some((one) => Math.hypot((one.at[0] - at[0]) * ratio, one.at[1] - at[1]) < (one.wide + wide) / 2));
+    const clear = more.filter(({ sure }) => sure >= SURE).map(({ sure, ...one }) => one);
     this._foundMore = { floor: floor.id, number: more.length };
     if (!more.length) tell(new Error(`No more windows or doors were made out beside ${own.length}`));
-    if (more.length) this._saveOpenings(floor, [...own, ...more].slice(0, MOST_OPENINGS));
+    if (clear.length) this._saveOpenings(floor, [...own, ...clear].slice(0, MOST_OPENINGS));
+    this._doubt(floor, more.filter(({ sure }) => sure < SURE).map(({ sure, ...opening }) => ({ sure, opening })));
     this._render();
   }
 
@@ -4385,6 +3963,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!room) {
       const opening = this._openingCard(floor);
       if (opening) return opening;
+      const maybe = this._maybeCard(floor);
+      if (maybe) return maybe;
       const { size } = new Set(floor.rooms.map(({ name }, at) => name || at));
       const loaded = floor.image && this._picture(floor.image).node;
       const look = (ask) => (ask ? () => { this._asking = "rooms"; this._render(); } : () => this._findRooms(loaded));
@@ -4400,7 +3980,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         loaded && (this._asking === "rooms"
           ? el("div", { className: "row" }, el("p", { role: "alert" }, texts.sure), this._button("btn danger", null, texts.yes, look(false), { disabled: Boolean(this._busy) }),
             this._button("btn", null, this._texts.cancel, () => { this._asking = null; this._render(); }))
-          : el("div", {}, this._button("btn", "mdi:auto-fix", texts.again, look(size > 0), { disabled: Boolean(this._busy) }))));
+          : el("div", { className: "row" }, this._button("btn", "mdi:auto-fix", texts.again, look(size > 0), { disabled: Boolean(this._busy) }), ...this._turnButtons(floor))),
+        !loaded && size > 0 && el("div", { className: "row" }, ...this._turnButtons(floor)));
     }
     // All parts of an L get the name.
     const setName = (name) => {
@@ -4638,14 +4219,17 @@ class OpusFloorPlanPanel extends HTMLElement {
       const room = floor.rooms.filter((other) => other.name === name).reduce((a, b) => (area(b) > area(a) ? b : a));
       // An electrical plan tells where in the room they are.
       const free = signs.filter(({ at }) => this._roomAt(floor, at) === name);
-      const taken = new Set();
+      // From the top left, like reading, so that the same plan always gives the same places.
+      free.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]);
+      const space = roomyBox(room);
+      const doors = (floor.openings || []).filter(({ kind }) => kind === "door").map(({ at }) => at);
+      const found = signsFor(devices.map(({ id }) => ({ id, kinds: SIGNS_FOR[this._kind(id)] || [], name: wordsOf(this._nameOf(id)).join(" ") })),
+        free, [(space[0] + space[2]) / 2, (space[1] + space[3]) / 2], doors, ratio);
+      const taken = new Set(found.values());
       const rest = devices.filter(({ id }) => {
-        const kinds = SIGNS_FOR[this._kind(id)] || [];
-        const sign = kinds.flatMap((kind) => free.filter((one) => one.kind === kind && !taken.has(one)))[0];
-        if (!sign) return true;
-        taken.add(sign);
-        this._place(id, sign.at, floor);
-        return false;
+        const sign = found.get(id);
+        if (sign) this._place(id, sign.at, floor);
+        return !sign;
       });
       if (taken.size) this._saveSigns(floor, floor.signs.filter((sign) => !taken.has(sign)));
       if (!rest.length) continue;
@@ -4998,6 +4582,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     return /^[\s\-_.:,/]+\S/.test(rest) ? rest.replace(/^[\s\-_.:,/]+/, "") : name;
   }
 
+  _iconOf(id) {
+    return this._isDoor(id) ? "mdi:door" : KIND_ICONS[this._kind(id)];
+  }
+
   _mark(sheet, id, at, glow, ratio) {
     const texts = this._texts;
     const home = id === GATEWAY;
@@ -5014,10 +4602,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(texts.heat.now, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._isDoor(id) ? "mdi:door" : KIND_ICONS[this._kind(id)]) : el("span", { className: "degrees" }, degrees)),
+      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._iconOf(id)) : el("span", { className: "degrees" }, degrees)),
       warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name, this._open ?? this._roomAt(this._homeOf(id), at))),
-        this._names && !home && el("span", {}, value)));
+        this._names && !home && this._strengths && el("span", {}, value)));
     mark.dataset.focus = `mark ${id}`;
     const pane = !home && this._paneOf(this._homeOf(id), id);
     mark.classList.toggle("inwall", Boolean(pane));
@@ -5056,6 +4644,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     return mark;
   }
 
+  _deviceOf(entity) {
+    return entity.device_id;
+  }
+
+  _isOwn(entity) {
+    return entity.platform === "opus_greennet";
+  }
+
   /** What Home Assistant has for each device: its outputs and the entity with the colour of its LED. */
   _outputs() {
     const entities = this._hass.entities || {};
@@ -5065,20 +4661,21 @@ class OpusFloorPlanPanel extends HTMLElement {
       // Every entity of the gateway's devices, also those that only measure.
       this._ownOf = new Map();
       for (const entity of Object.values(entities)) {
-        if (!entity.device_id) continue;
+        const device = this._deviceOf(entity);
+        if (!device) continue;
         const [domain] = entity.entity_id.split(".");
-        const own = entity.platform === "opus_greennet";
+        const own = this._isOwn(entity);
         // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
         const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain)) || (domain === "light" && entity.platform === "switch_as_x"));
         const led = own && domain === "select" && entity.translation_key === "led_color";
         const alarm = own && domain === "binary_sensor" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"));
         if (own) {
-          if (!this._ownOf.has(entity.device_id)) this._ownOf.set(entity.device_id, []);
-          this._ownOf.get(entity.device_id).push(entity);
+          if (!this._ownOf.has(device)) this._ownOf.set(device, []);
+          this._ownOf.get(device).push(entity);
         }
         if (!output && !led && !alarm) continue;
-        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], alarms: [], led: null });
-        const found = this._byDevice.get(entity.device_id);
+        if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [], led: null });
+        const found = this._byDevice.get(device);
         if (led) found.led = entity.entity_id;
         else (alarm ? found.alarms : found.outputs).push(entity.entity_id);
       }
@@ -5265,7 +4862,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
+      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.
@@ -6446,7 +6043,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _side() {
     const texts = this._texts;
     if (this._mode === "rooms") return el("div", { className: "side" }, (this._room === null || this._wide) && this._roomCard());
-    if (this._mode === "plan") return el("div", { className: "side" }, this._floorCard(), this._filesCard());
+    if (this._mode === "plan") return el("div", { className: "side" }, this._floorCard(), this._dashboardCard(), this._filesCard());
     const home = this._gateway.loaded ? this._atHome().length : 0;
     const search = el("input", { type: "text", placeholder: texts.search, "aria-label": texts.search, value: this._query || "",
       oninput: () => { this._query = search.value; this._list.replaceChildren(...this._waitingButtons()); } });
@@ -6520,19 +6117,38 @@ class OpusFloorPlanPanel extends HTMLElement {
     unit.dataset.focus = "unit";
     const ask = (what) => () => { this._asking = what; this._render(); };
     const picture = this._asking === "picture";
-    return el("div", { className: "card" }, el("h2", {}, this._outside ? this._texts.areas.card : texts.title), name,
+    const sure = (picture || this._asking === "floor") && el("div", { className: "row" }, el("p", { role: "alert" }, picture ? texts.sure_picture : this._fill(texts.sure, { name: floor.name })),
+      this._button("btn danger full", "mdi:delete-outline", picture ? texts.yes_picture : texts.yes, () => (picture ? this._setImage(floor.id, null) : this._removeFloor(floor)), { disabled }),
+      this._button("btn", null, this._texts.cancel, ask(null)));
+    return el("div", { className: "card" }, el("h2", {}, this._outside ? this._texts.areas.card : texts.title), sure, name,
       usual.length > 0 && el("div", { className: "choices", role: "group", "aria-label": texts.suggest }, ...usual),
       el("div", {}, save),
       beside.length > 1 && el("div", { className: "row" }, move(-1, "mdi:arrow-left", texts.earlier), move(1, "mdi:arrow-right", texts.later)),
       this._units.length > 1 && el("h3", {}, texts.unit), this._units.length > 1 && unit,
       this._units.length > 1 && el("div", {}, this._button("btn", null, texts.save_unit, () => this._renameUnit(floor.unit, unit.value), { disabled })),
-      picture || this._asking === "floor" ? el("div", { className: "row" }, el("p", { role: "alert" }, picture ? texts.sure_picture : this._fill(texts.sure, { name: floor.name })),
-        this._button("btn danger", null, picture ? texts.yes_picture : texts.yes, () => (picture ? this._setImage(floor.id, null) : this._removeFloor(floor)), { disabled }),
-        this._button("btn", null, this._texts.cancel, ask(null)))
-        : el("div", { className: "row" },
-          this._button("btn", "mdi:image-plus", floor.image ? texts.other_picture : texts.picture, () => this._choose(false), { disabled }),
-          floor.image && this._button("btn", null, texts.no_picture, ask("picture"), { disabled }),
-          this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : texts.remove, ask("floor"), { disabled })));
+      !sure && el("div", { className: "row" },
+        this._button("btn", "mdi:image-plus", floor.image ? texts.other_picture : texts.picture, () => this._choose(false), { disabled }),
+        ...this._turnButtons(floor),
+        floor.image && this._button("btn", null, texts.no_picture, ask("picture"), { disabled }),
+        this._button("btn danger", "mdi:delete-outline", this._outside ? this._texts.areas.delete_plan : texts.remove, ask("floor"), { disabled })));
+  }
+
+  /** The same plan as a page of its own to switch from, for everybody at home. */
+  _dashboardCard() {
+    // Missing where the page could not be set up.
+    if (typeof this._dashboard !== "boolean") return null;
+    const texts = this._texts.dashboard;
+    const on = this._dashboard;
+    const box = el("input", { type: "checkbox", checked: on, disabled: Boolean(this._busy), onchange: async () => {
+      const answer = await this._change({ type: "opus_greennet/house/show", on: !on });
+      if (!answer) return;
+      this._dashboard = answer.shown;
+      this._render();
+    } });
+    box.dataset.focus = "dashboard";
+    return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
+      el("label", { className: "switch" }, box, texts.show), on && el("p", { className: "muted" }, texts.everybody),
+      on && this._anchor("/opus-house", { className: "btn" }, texts.open));
   }
 
   /** All plans as a file, and back. */
@@ -6824,6 +6440,46 @@ class OpusFloorPlanPanel extends HTMLElement {
     await this._change({ type: `${COMMAND}/remove_floor`, entry_id: this._gateway.entry_id, floor_id: floor.id });
   }
 
+  /** For a plan that was scanned on its side; missing while there is nothing to turn, off while a question is open. */
+  _turnButtons(floor) {
+    if (!floor.image && !floor.rooms.length) return [];
+    const waits = floor.image && !this._picture(floor.image).node;
+    return [["left", 3], ["right", 1]].map(([way, quarters]) => {
+      const node = this._button("btn", `mdi:rotate-${way}`, this._texts.floor[`turn_${way}`], () => this._turn(floor, quarters), { disabled: Boolean(this._busy || waits || this._asked(floor)) });
+      node.dataset.focus = `turn ${way}`;
+      return node;
+    });
+  }
+
+  /** Turn the plan by quarters clockwise; rooms, devices, signs, windows and doors turn along with the picture. */
+  async _turn(floor, quarters) {
+    let image = null;
+    if (floor.image) {
+      const { node } = this._picture(floor.image);
+      if (!node) return;
+      this._busy = "picture";
+      this._render();
+      try {
+        await node.decode();
+        const lying = el("canvas", { width: node.naturalHeight, height: node.naturalWidth });
+        const context = lying.getContext("2d");
+        context.translate(quarters === 1 ? lying.width : 0, quarters === 1 ? 0 : lying.height);
+        context.rotate(quarters === 1 ? Math.PI / 2 : -Math.PI / 2);
+        context.drawImage(node, 0, 0);
+        const { data, canvas } = await shrink(lying);
+        image = { data, width: canvas.width, height: canvas.height };
+      } catch (err) {
+        tell(err);
+        this._busy = false;
+        this._error = err?.code in this._texts.errors ? err.code : "no_image";
+        this._render();
+        return;
+      }
+    }
+    this._room = this._piece = this._marking = this._pane = null;
+    await this._change({ type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floor.id, image, turned: quarters }, "picture");
+  }
+
   async _setImage(floorId, image) {
     this._asking = null;
     return this._change({ type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floorId, image }, image ? "picture" : "saving");
@@ -6845,7 +6501,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     try {
       pdf = await openPdf(file);
       if (pdf.numPages === 1) {
-        const canvas = await pageOf(pdf, 1, IMAGE_SIDES[0]);
+        const canvas = await pageOf(pdf, 1, IMAGE_SIDES[0], true);
         this._busy = false;
         pdf.loadingTask.destroy();
         await this._take(rest, [...items, { source: canvas, name: file.name }]);
@@ -6873,7 +6529,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._render();
       const drawn = [];
       try {
-        for (const number of [...chosen].sort((a, b) => a - b)) drawn.push({ source: await pageOf(pdf, number, IMAGE_SIDES[0]), name: chosen.size > 1 ? "" : name });
+        for (const number of [...chosen].sort((a, b) => a - b)) drawn.push({ source: await pageOf(pdf, number, IMAGE_SIDES[0], true), name: chosen.size > 1 ? "" : name });
       } catch (err) {
         window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         this._error = "no_pdf";
@@ -6934,6 +6590,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       return null;
     }
     const { canvas, data } = image;
+    canvas.words = file.words;
     const floorId = known || await this._addFloor(added);
     if (!floorId || !await this._setImage(floorId, { data, width: canvas.width, height: canvas.height })) return null;
     // The rooms of the picture before this one may still be on their way.
@@ -6966,3 +6623,6 @@ class OpusFloorPlanPanel extends HTMLElement {
 if (!customElements.get("opus-floor-plan-panel")) {
   customElements.define("opus-floor-plan-panel", OpusFloorPlanPanel);
 }
+
+// The house dashboard draws the same plan.
+export { KIND_ICONS, OpusFloorPlanPanel, STYLE, area, el, icon, inside, isCalm, isOutside, share, sizeOf, svg, wordsOf };

@@ -109,7 +109,9 @@ function withoutWords(layer) {
     const beside = (across) => letters.filter((other) => {
       const [along, off] = across ? [other.x - x, other.y - y] : [other.y - y, other.x - x];
       const size = across ? Math.max(high, other.high) : Math.max(wide, other.wide);
-      return Math.abs(off) < size * 0.5 && Math.abs(along) < size * 3.2;
+      // Letters of a word are about equally tall; a sign beside a cupboard is no letter.
+      const least = across ? Math.min(high, other.high) : Math.min(wide, other.wide);
+      return Math.abs(off) < size * 0.5 && Math.abs(along) < size * 3.2 && least > size * 0.4;
     }).length;
     if (Math.max(beside(true), beside(false)) >= 4) for (const at of part) spots[at] = 0;
   }
@@ -203,6 +205,16 @@ function squaresIn(layer, black) {
   return squares;
 }
 
+/** Whether nothing is drawn within half a side of a square. */
+function farFromWalls(layer, { left, top, right, bottom }) {
+  const side = right - left;
+  for (let off = 0.15; off <= 0.55; off += 0.1) {
+    const [x1, y1, x2, y2] = [left - off * side, top - off * side, right + off * side, bottom + off * side];
+    if ([[x1, y1, x2, y1], [x2, y1, x2, y2], [x1, y2, x2, y2], [x1, y1, x1, y2]].some((line) => layer.drawn(...line) > 0.25)) return false;
+  }
+  return true;
+}
+
 /** What is in a square, or null if it is not one of the signs. */
 function squareKind(layer, { left, top, right, bottom }) {
   const [width, height] = [right - left, bottom - top];
@@ -214,6 +226,8 @@ function squareKind(layer, { left, top, right, bottom }) {
   const rest = [[0.2, 0, 1, 1], [0, 0.2, 1, 1], [0, 0, 0.8, 1], [0, 0, 1, 0.8]].flatMap(([x1, y1, x2, y2]) => [line(x1 + 0.04, y1 + 0.04, x2 - 0.04, y2 - 0.04), line(x1 + 0.04, y2 - 0.04, x2 - 0.04, y1 + 0.04)]);
   // Red is for alarms.
   if (layer.colour === RED && Math.max(...slopes) > 0.5) return "smoke";
+  // The same sign stands for both on black sheets: a switch is at a wall, a smoke detector alone in the room.
+  if (layer.colour === BLACK && Math.max(...slopes) > 0.86 && farFromWalls(layer, { left, top, right, bottom })) return "smoke";
   if (Math.max(...slopes, ...rest) > 0.86) return "switch";
   // A short arrow with a thick head: a smoke detector.
   const reach = Math.max(2, Math.round(width * 0.12));
@@ -223,6 +237,13 @@ function squareKind(layer, { left, top, right, bottom }) {
   const [flat, upright] = [line(0.1, 0.5, 0.9, 0.5), line(0.5, 0.1, 0.5, 0.9)];
   const amount = layer.amount(left + width / 2, top + height / 2, Math.round(Math.min(width, height) * 0.38));
   return amount < 0.2 && Math.max(flat, upright) > 0.45 && Math.min(flat, upright) < 0.45 ? "handle" : null;
+}
+
+/** Whether there is paper around a square; numbers between lines for measures look like a square too. */
+function standsAlone(layer, { left, top, right, bottom }) {
+  const off = (right - left) * 0.25;
+  const [x1, y1, x2, y2] = [left - off, top - off, right + off, bottom + off];
+  return [[x1, y1, x2, y1], [x2, y1, x2, y2], [x1, y2, x2, y2], [x1, y1, x1, y2]].reduce((sum, side) => sum + layer.drawn(...side), 0) / 4 < 0.25;
 }
 
 /** Circles, or halves of them, found by what lies equally far around a centre. */
@@ -255,6 +276,11 @@ function circlesIn(layer, half) {
 /** The share of a circle that is drawn, and which parts. */
 function partsOf(layer, x, y, radius, cover = null) {
   return CIRCLE.map(([u, v]) => layer.near(x + u * radius, y + v * radius, cover));
+}
+
+/** The share of a circle around a sign that is drawn. In black only a sign with paper around it counts, letters and doors have none. */
+function around(layer, x, y, radius, share) {
+  return partsOf(layer, x, y, radius * share).filter(Boolean).length / TURNS;
 }
 
 /** Whole rings, the clearest ones first; of rings in rings the outer one counts. */
@@ -292,6 +318,15 @@ function ringKind(layer, ring, black, clear) {
   const upright = [slope(0, -0.8, 0.8), slope(2 * eighth, -0.8, 0.8)];
   const filled = layer.amount(x, y, Math.max(1, Math.round(radius * 0.6)));
   if (filled > 0.8) return layer.colour === YELLOW || partsOf(layer, x, y, radius * 1.35).filter(Boolean).length > TURNS / 5 ? null : "button";
+  // Arms: one for a switch, two side by side for the switch of a blind, a fan for a detector that looks one way.
+  const arms = CIRCLE.map((_, turn) => slope(2 * Math.PI * turn / TURNS, 1.35, 2) > 0.85);
+  const count = arms.filter((arm, turn) => arm && !arms.at(turn - 1)).length;
+  // Arms opposite each other: a lamp with two or more switches.
+  const across = count % 2 === 0 && arms.every((arm, turn) => !arm || [-1, 0, 1].some((off) => arms.at((turn + TURNS / 2 + off) % TURNS)));
+  if (layer.colour === BLACK) {
+    if (ring.drawn < 0.9 || around(layer, x, y, radius, 1.6) > 0.15) return null;
+    if (count && filled < 0.05) return arms.filter(Boolean).length < 8 && (count === 1 || across) ? "button" : arms.filter(Boolean).length < 8 && count === 2 ? "cover" : null;
+  }
   // Teeth all around: a detector at the ceiling.
   const teeth = [0, 1, 2, 3, 4, 5, 6, 7].filter((turn) => slope(turn * eighth, 1.3, 1.45) > 0.9).length;
   if (teeth >= 6 && layer.colour !== YELLOW) return "motion";
@@ -305,10 +340,7 @@ function ringKind(layer, ring, black, clear) {
   const letters = black.amount(x, y, Math.max(1, Math.round(radius * 0.6)));
   if (radius > layer.long * 0.0045 && filled < 0.05 && letters > 0.08) return "panel";
   if (ring.drawn < 0.92 && (clear || layer.colour === GREEN)) return null;
-  // Arms: one for a switch, two for the switch of a blind, a fan for a detector that looks one way.
-  const arms = CIRCLE.map((_, turn) => slope(2 * Math.PI * turn / TURNS, 1.35, 2) > 0.85);
-  const count = arms.filter((arm, turn) => arm && !arms.at(turn - 1)).length;
-  return filled < 0.1 && count ? (count === 1 ? "button" : count === 2 ? "cover" : "motion") : null;
+  return filled < 0.1 && count ? (count === 1 || across ? "button" : count === 2 ? "cover" : "motion") : null;
 }
 
 /** Sockets: half a circle that is open to the room, with a stem at its back; several in a row are one. */
@@ -331,6 +363,7 @@ function socketsIn(layer) {
       const stem = layer.drawn(x + u * radius * 1.15, y + v * radius * 1.15, x + u * radius * 1.8, y + v * radius * 1.8);
       const bar = layer.drawn(x + u * radius * 1.05 - v * radius * 0.8, y + v * radius * 1.05 + u * radius * 0.8, x + u * radius * 1.05 + v * radius * 0.8, y + v * radius * 1.05 - u * radius * 0.8);
       if (Math.max(stem, bar) < 0.8) continue;
+      if (layer.colour === BLACK && (hollow > 0.1 || around(layer, x, y, radius, 1.3) > 0.35 || around(layer, x, y, radius, 1.6) > 0.25)) continue;
       halves.push({ x, y, radius, u, v, score: back - front + Math.max(stem, bar) });
     }
   }
@@ -375,7 +408,7 @@ function signsOf(layer, black, only = false) {
   const add = (kind, x, y, radius) => signs.push({ kind, x, y, radius });
   for (const box of squaresIn(layer, black)) {
     const kind = squareKind(layer, box);
-    if (!kind) continue;
+    if (!kind || (layer.colour === BLACK && !standsAlone(layer, box))) continue;
     add(kind, (box.left + box.right) / 2, (box.top + box.bottom) / 2, (box.right - box.left) / 2);
     layer.wipe(box.left - 2, box.top - 2, box.right + 2, box.bottom + 2);
   }

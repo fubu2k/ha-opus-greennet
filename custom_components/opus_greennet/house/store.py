@@ -1,0 +1,187 @@
+"""What the house dashboard keeps: whether it is shown and its own devices.
+
+The floors and the devices of the gateways stay in the floor plan. Here are only
+the places of devices of other integrations, and what the gateways told last
+about their own, so that the page also works while a gateway is not reachable.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from collections.abc import Mapping
+from typing import Any, Final, TypedDict
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
+from homeassistant.util.hass_dict import HassKey
+
+from ..const import DOMAIN
+from ..floor_plan.store import Place, valid_place
+from ..floor_plan.symbols import SYMBOLS
+
+_LOGGER = logging.getLogger(__name__)
+
+STORE_KEY: Final = f"{DOMAIN}.house"
+STORE_VERSION: Final = 1
+MAX_DEVICES: Final = 500
+SAVE_DELAY: Final = 10
+_FLOOR_RE = re.compile("[0-9a-f]{16}")
+# The ID of a device in Home Assistant, or of an entity without a device.
+_KEY_RE = re.compile(r"[0-9a-z]{26,32}|[a-z0-9_]+\.[a-z0-9_]+")
+_ENTITY_RE = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+
+
+class Known(TypedDict):
+    """What a gateway told about one of its devices."""
+
+    symbol: str
+    alarms: list[dict[str, Any]]
+
+
+class HouseError(Exception):
+    """The page gets the code and has a sentence for it."""
+
+    def __init__(self, code: str) -> None:
+        """Keep the code."""
+        super().__init__(code)
+        self.code = code
+
+
+def valid_key(value: object) -> str | None:
+    """Return what names a device on this page."""
+    return value if isinstance(value, str) and _KEY_RE.fullmatch(value) else None
+
+
+def _mapping(value: object) -> Mapping[Any, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _valid_places(value: object) -> dict[str, dict[str, Place]]:
+    places: dict[str, dict[str, Place]] = {}
+    seen: set[str] = set()
+    for floor_id, devices in _mapping(value).items():
+        if not isinstance(floor_id, str) or not _FLOOR_RE.fullmatch(floor_id):
+            continue
+        for key, at in _mapping(devices).items():
+            place = valid_place(at)
+            if valid_key(key) and place and key not in seen and len(seen) < MAX_DEVICES:
+                seen.add(key)
+                places.setdefault(floor_id, {})[key] = place
+    return places
+
+
+def _valid_known(value: object) -> dict[str, Known]:
+    known: dict[str, Known] = {}
+    for key, item in _mapping(value).items():
+        symbol = _mapping(item).get("symbol")
+        if not valid_key(key) or symbol not in SYMBOLS:
+            continue
+        alarms = _mapping(item).get("alarms")
+        known[key] = {
+            "symbol": symbol,
+            "alarms": [
+                {
+                    "channel": one["channel"],
+                    "entity": one["entity"],
+                    "alarm": one.get("alarm") is True,
+                }
+                for one in (alarms if isinstance(alarms, list) else [])
+                if isinstance(one, Mapping)
+                and type(one.get("channel")) is int
+                and isinstance(one.get("entity"), str)
+                and _ENTITY_RE.fullmatch(one["entity"])
+            ],
+        }
+    return known
+
+
+class HouseStore:
+    """The one file of the dashboard."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Start with an empty dashboard that is switched off."""
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORE_VERSION, STORE_KEY, private=True, atomic_writes=True
+        )
+        self._lock = asyncio.Lock()
+        self._readable = True
+        self.shown = False
+        self.places: dict[str, dict[str, Place]] = {}
+        self.known: dict[str, Known] = {}
+
+    async def async_load(self) -> None:
+        """Read the file; one that cannot be read is not overwritten."""
+        try:
+            stored = _mapping(await self._store.async_load())
+        except (OSError, HomeAssistantError, NotImplementedError) as err:
+            _LOGGER.warning(
+                "The house dashboard could not be read: %s", type(err).__name__
+            )
+            self._readable = False
+            return
+        self.shown = stored.get("shown") is True
+        self.places = _valid_places(stored.get("places"))
+        self.known = _valid_known(stored.get("known"))
+
+    @callback
+    def _data(self) -> dict[str, Any]:
+        return {"shown": self.shown, "places": self.places, "known": self.known}
+
+    async def _async_save(self) -> None:
+        if not self._readable:
+            raise HouseError("save_failed")
+        try:
+            await self._store.async_save(self._data())
+        except (OSError, HomeAssistantError) as err:
+            raise HouseError("save_failed") from err
+
+    async def async_show(self, shown: bool) -> None:
+        """Switch the dashboard on or off; its devices stay for the next time."""
+        async with self._lock:
+            before, self.shown = self.shown, shown
+            try:
+                await self._async_save()
+            except HouseError:
+                self.shown = before
+                raise
+
+    async def async_place(
+        self, floor_id: str, changes: Mapping[str, Place | None], floors: set[str]
+    ) -> None:
+        """Put devices on a floor, or with None take them off all floors.
+
+        ``floors`` are those that still exist; the places on others are dropped.
+        """
+        async with self._lock:
+            before = self.places
+            places = {
+                floor: {key: at for key, at in devices.items() if key not in changes}
+                for floor, devices in before.items()
+                if floor in floors
+            }
+            for key, at in changes.items():
+                if at is not None:
+                    places.setdefault(floor_id, {})[key] = at
+            if sum(map(len, places.values())) > MAX_DEVICES:
+                raise HouseError("too_many")
+            self.places = {
+                floor: devices for floor, devices in places.items() if devices
+            }
+            try:
+                await self._async_save()
+            except HouseError:
+                self.places = before
+                raise
+
+    @callback
+    def async_remember(self, known: dict[str, Known]) -> None:
+        """Keep what a gateway told, for the time when it cannot be reached."""
+        if known != self.known and self._readable:
+            self.known = known
+            self._store.async_delay_save(self._data, SAVE_DELAY)
+
+
+DATA_HOUSE: HassKey[HouseStore] = HassKey(f"{DOMAIN}_house")
