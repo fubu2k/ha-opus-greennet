@@ -468,9 +468,9 @@ No more staring at a spinning circle. You see your data travel from the gateway 
 
 A brochure, a yellowed scan, your own drawing by hand: the page finds the rooms, you give them a name. An electrical plan or a PDF works too, then the signs for lamps, switches and sockets are found as well and your devices only have to take their places. It does not do everything for you, but it saves a lot of clicking. No picture at all? Draw it yourself. L-shapes, notches and round rooms are fine.
 
-New: a plan that was scanned sideways can be turned, windows, doors and blinds sit in the walls, a roof window can have a blind too, and a floor you no longer need is deleted with one button.
+New: a plan that was scanned sideways can be turned, windows, doors and blinds sit in the walls, one blind can cover several windows or patio doors, a roof window can have a blind too, and a floor you no longer need is deleted with one button.
 
-*Tested:* with invented plans. Thin or crowded drawings may need a helping hand. Turning a plan, roof windows and deleting a floor were only tried in a test Home Assistant.
+*Tested:* with invented plans. Thin or crowded drawings may need a helping hand. Turning a plan, a blind over several windows, roof windows and deleting a floor were only tried in a test Home Assistant.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/64-rooms-from-picture.jpg" alt="A room found in a picture gets its name" width="640">
 
