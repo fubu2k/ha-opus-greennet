@@ -68,6 +68,8 @@ class Actuators:
         # Commands (counted from 0) the radio loses before the actuator.
         self.lost: set[int] = set()
         self.on_command: Callable[[int], Any] | None = None
+        # Brightness a fading dimmer has at each of the next queries.
+        self.fading: list[int] = []
         self._commands = 0
         gateway.on_request = self._on_request
 
@@ -89,6 +91,8 @@ class Actuators:
         channel = int(values.get("channel", 0))
         if "query" in values:
             self.sent.append((device_id, channel, "query"))
+            if self.fading:
+                self.level[device_id, channel] = self.fading.pop(0)
             if self.answers_queries:
                 await self._report(device_id, channel)
             return
@@ -922,7 +926,8 @@ async def test_a_dimmer_set_by_hand_during_an_outage_is_left_alone(
             hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
 
     actuators.on_command = outage
-    with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
+    # The answer to the question after the outage decides: it gets enough time.
+    with patch.multiple(find_actuator, OUTAGE_SECONDS=5.0, REPORT_SECONDS=1.0):
         result = await _finder(entry).async_find(Output(DIMMER, 0))
     assert result is FindResult.CHANGED
     assert actuators.commands == ["0"]
@@ -942,12 +947,12 @@ async def test_a_dimmer_set_by_hand_in_a_short_outage_is_left_alone(
 
     async def outage(number: int) -> None:
         if number == 1:
-            hass.loop.call_later(0.3, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.35, by_hand)
-            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+            hass.loop.call_later(1.5, coordinator._set_gateway_available, False)
+            hass.loop.call_later(1.55, by_hand)
+            hass.loop.call_later(1.6, coordinator._set_gateway_available, True)
 
     actuators.on_command = outage
-    with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 5.0)):
+    with patch.multiple(find_actuator, RESTORE_DELAYS=(0.0, 5.0), REPORT_SECONDS=0.7):
         result = await _finder(entry).async_find(Output(DIMMER, 0))
     assert result is FindResult.CHANGED
     assert actuators.commands == ["0", "37"]
@@ -962,15 +967,14 @@ async def test_a_dimmer_that_still_fades_is_not_taken_for_a_change(
     actuators.reports_commands = False
     actuators.lost = {1}
 
-    def fade(level: int) -> None:
-        actuators.level[DIMMER, 0] = level
+    def fade() -> None:
+        actuators.fading = [20, 30]
 
     async def outage(number: int) -> None:
         if number == 1:
             hass.loop.call_later(0.3, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.35, fade, 20)
+            hass.loop.call_later(0.35, fade)
             hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
-            hass.loop.call_later(0.45, fade, 30)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 5.0)):
