@@ -280,7 +280,7 @@ const TEXTS = {
     notes: ["The colour belongs to the device itself. It says nothing about the places around it.",
       "The gateway does not say which repeater passes a message on, so the plan shows no radio paths."],
     dashboard: { title: "Dashboard for the house", text: "Your floor plan as a page of its own in the sidebar, to switch lights, blinds and more. Devices of other brands can be added there. Nothing of OPUS can be changed there.",
-      show: "Show as a dashboard of its own", everybody: "All users of your Home Assistant see it, with the plans and pictures.", open: "Open the dashboard" },
+      show: "Show as a dashboard of its own", everybody: "All users of your Home Assistant see it, with the plans and pictures.", automations: "Show all users which automation switches what", automations_text: "Otherwise only administrators see it.", open: "Open the dashboard" },
     kinds: { siren: "Alarm system or siren", valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
       temperature: "Temperature and humidity sensor", plug: "Plug-in socket", timer: "Time switch", wind: "Wind sensor", clamp: "Current clamp", contact: "Window or door contact", handle: "Window handle", leak: "Water detector",
       input: "Module for contacts", meter: "Consumption meter", multisensor: "Sensor for several values", control: "Control unit in the distribution board",
@@ -444,7 +444,7 @@ const TEXTS = {
     notes: ["Die Farbe gilt für das Gerät selbst. Über die Stellen daneben sagt sie nichts.",
       "Welcher Repeater eine Nachricht weitergibt, verrät das Gateway nicht. Funkwege zeigt der Plan deshalb nicht."],
     dashboard: { title: "Haus-Dashboard", text: "Dein Grundriss als eigene Seite in der Seitenleiste, um Lampen, Jalousien und mehr zu schalten. Geräte anderer Hersteller kannst du dort ergänzen. An OPUS lässt sich dort nichts verstellen.",
-      show: "Als eigenes Dashboard zeigen", everybody: "Alle Benutzer deines Home Assistant sehen es, mit den Plänen und Bildern.", open: "Dashboard öffnen" },
+      show: "Als eigenes Dashboard zeigen", everybody: "Alle Benutzer deines Home Assistant sehen es, mit den Plänen und Bildern.", automations: "Allen Benutzern zeigen, welche Automation was schaltet", automations_text: "Sonst sehen das nur Administratoren.", open: "Dashboard öffnen" },
     kinds: { siren: "Alarmanlage oder Sirene", valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
       temperature: "Temperatur- und Feuchtesensor", plug: "Zwischenstecker", timer: "Zeitschaltuhr", wind: "Windwarner", clamp: "Strommessklemme", contact: "Fenster- oder Türkontakt", handle: "Fenstergriff", leak: "Wassermelder",
       input: "Modul für Schaltkontakte", meter: "Verbrauchszähler", multisensor: "Sensor für mehrere Messwerte", control: "Steuereinheit im Verteiler",
@@ -1577,6 +1577,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._linkModule = plans.link_module;
       this._trial = Boolean(plans.repeater_trial);
       this._dashboard = plans.house;
+      this._dashboardAutomations = plans.house_automations;
       this._gateways = plans.gateways.map((gateway) => {
         const known = devices.gateways.find((item) => item.entry_id === gateway.entry_id);
         return { ...gateway, title: known?.title || "", loaded: Boolean(known?.loaded), limits: known?.signal_limits,
@@ -6222,8 +6223,17 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._render();
     } });
     box.dataset.focus = "dashboard";
+    const shared = this._dashboardAutomations;
+    const share = on && el("input", { type: "checkbox", checked: shared, disabled: Boolean(this._busy), onchange: async () => {
+      const answer = await this._change({ type: "opus_greennet/house/share_automations", on: !shared });
+      if (!answer) return;
+      this._dashboardAutomations = answer.shared;
+      this._render();
+    } });
+    if (share) share.dataset.focus = "dashboard automations";
     return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
       el("label", { className: "switch" }, box, texts.show), on && el("p", { className: "muted" }, texts.everybody),
+      share && el("label", { className: "switch" }, share, texts.automations), share && el("p", { className: "muted" }, texts.automations_text),
       on && this._anchor("/opus-house", { className: "btn" }, texts.open));
   }
 

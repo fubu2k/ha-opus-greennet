@@ -33,6 +33,10 @@ They are only on this dashboard: not in the floor plan of OPUS, not in its links
 
 ## Which automation switches what
 
+Only administrators see this at first, as in Home Assistant itself. To show it to all users, for example
+on a tablet at the wall, tick **Show all users which automation switches what** below
+**Show as a dashboard of its own**.
+
 **Show automations** draws a dotted line from what starts an automation to what it switches. The card
 of a device names them; administrators can open them from there. Automations are only read. If one works out its
 targets in a template when it runs, the page says that it does not know all of them.

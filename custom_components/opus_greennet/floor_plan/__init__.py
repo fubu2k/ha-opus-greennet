@@ -289,6 +289,8 @@ async def _handle_get(
                 "repeater_trial": _trial_active(hass),
                 # Whether the house dashboard is shown; None without it.
                 "house": _house_shown(hass),
+                # Whether every user sees the automations there.
+                "house_automations": _house_automations(hass),
             }
         ),
     )
@@ -449,6 +451,13 @@ def _house_shown(hass: HomeAssistant) -> bool | None:
 
     house = hass.data.get(DATA_HOUSE)
     return None if house is None else house.shown
+
+
+def _house_automations(hass: HomeAssistant) -> bool:
+    from ..house.store import DATA_HOUSE
+
+    house = hass.data.get(DATA_HOUSE)
+    return house is not None and house.automations
 
 
 def _trial_active(hass: HomeAssistant) -> bool:

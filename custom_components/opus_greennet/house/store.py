@@ -109,6 +109,8 @@ class HouseStore:
         self._lock = asyncio.Lock()
         self._readable = True
         self.shown = False
+        # Whether users without administrator rights see the automations.
+        self.automations = False
         self.places: dict[str, dict[str, Place]] = {}
         self.known: dict[str, Known] = {}
 
@@ -123,12 +125,18 @@ class HouseStore:
             self._readable = False
             return
         self.shown = stored.get("shown") is True
+        self.automations = stored.get("automations") is True
         self.places = _valid_places(stored.get("places"))
         self.known = _valid_known(stored.get("known"))
 
     @callback
     def _data(self) -> dict[str, Any]:
-        return {"shown": self.shown, "places": self.places, "known": self.known}
+        return {
+            "shown": self.shown,
+            "automations": self.automations,
+            "places": self.places,
+            "known": self.known,
+        }
 
     async def _async_save(self) -> None:
         if not self._readable:
@@ -146,6 +154,16 @@ class HouseStore:
                 await self._async_save()
             except HouseError:
                 self.shown = before
+                raise
+
+    async def async_share_automations(self, shared: bool) -> None:
+        """Show the automations to every user, or only to administrators."""
+        async with self._lock:
+            before, self.automations = self.automations, shared
+            try:
+                await self._async_save()
+            except HouseError:
+                self.automations = before
                 raise
 
     async def async_place(

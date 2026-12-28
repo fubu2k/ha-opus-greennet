@@ -237,13 +237,15 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       // A choice or a slider under a finger stays as it is.
       else if (!this._sliding && !this._offering) this._render();
       this._timer = setTimeout(() => this._read(), wait);
-      if (!this._off && !this._lost && Date.now() - (this._automationsAt || 0) > AUTOMATIONS_MS) this._readAutomations();
+      if (!this._off && !this._lost && this._sharesAutomations && Date.now() - (this._automationsAt || 0) > AUTOMATIONS_MS) this._readAutomations();
     }
 
     async _readAutomations() {
       this._automationsAt = Date.now();
       try {
         const { automations } = await this._send({ type: `${COMMAND}/automations` });
+        // Taken back while the answer was on its way.
+        if (!this._sharesAutomations) return;
         const idOf = (entity) => this._idOf(this._hass.entities?.[entity]?.device_id || entity);
         this._automations = automations.map((one) => ({ ...one,
           starts: new Set([...one.from[0].map(idOf), ...one.from[1].map((id) => this._idOf(id))]),
@@ -263,6 +265,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _adopt(answer) {
       this._answer = answer;
       this._admin = answer.admin;
+      // Only administrators see them, unless one of them shows them to all.
+      this._sharesAutomations = answer.automations;
+      if (!this._sharesAutomations) this._automations = [];
       this._own = new Set(answer.own.map((key) => this._idOf(key)));
       this._sirens = new Set(answer.locked);
       const big = (map) => Object.fromEntries(Object.entries(map).map(([key, value]) => [this._idOf(key), value]));
@@ -855,7 +860,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         return node;
       })), el("span", { className: "space" }),
       floors.length > 0 && this._admin && (!this._full || this._offering) && tool(this._offering ? "mdi:check" : "mdi:plus", this._offering ? words.done : words.add, () => { this._offering = !this._offering; this._selected = null; this._choicesFor.clear(); this._render(); }, { "aria-pressed": String(this._offering) }),
-      floors.length > 0 && tool("mdi:transit-connection-variant", words.lines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); }, { "aria-pressed": String(this._showsLines) }),
+      floors.length > 0 && this._sharesAutomations && tool("mdi:transit-connection-variant", words.lines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); }, { "aria-pressed": String(this._showsLines) }),
       tool(this._full ? "mdi:fullscreen-exit" : "mdi:fullscreen", this._full ? words.leave_full : words.full, () => this._setFull(!this._full))].filter(Boolean);
     }
 

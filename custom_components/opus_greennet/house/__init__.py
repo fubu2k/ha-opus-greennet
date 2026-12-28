@@ -68,7 +68,7 @@ async def async_setup_house(hass: HomeAssistant) -> None:
         return
     hass.data[DATA_HOUSE] = store = HouseStore(hass)
     await store.async_load()
-    for command in (_get, _image, _automations, _show, _place):
+    for command in (_get, _image, _automations, _show, _share_automations, _place):
         websocket_api.async_register_command(hass, command)
 
     @callback
@@ -119,6 +119,17 @@ def _update_panel(hass: HomeAssistant) -> None:
         # Also for the user of a tablet at the wall.
         require_admin=False,
     )
+
+
+@callback
+def _sees_automations(
+    store: HouseStore, connection: websocket_api.ActiveConnection
+) -> bool:
+    """Return whether this user may know what the automations do.
+
+    Home Assistant itself only tells administrators.
+    """
+    return connection.user.is_admin or store.automations
 
 
 @callback
@@ -322,6 +333,7 @@ async def _get(
                 "waiting": waiting,
                 # Whether this user may add devices of other integrations.
                 "admin": connection.user.is_admin,
+                "automations": _sees_automations(store, connection),
             }
         ),
     )
@@ -363,7 +375,8 @@ async def _automations(
 ) -> None:
     """Send which automation switches what."""
     try:
-        _shown_store(hass)
+        if not _sees_automations(_shown_store(hass), connection):
+            raise HouseError("not_shared")
     except HouseError as err:
         _fail(connection, msg, err)
         return
@@ -391,6 +404,26 @@ async def _show(
         return
     _update_panel(hass)
     connection.send_result(msg["id"], {"shown": msg["on"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{COMMAND}/share_automations", vol.Required("on"): bool}
+)
+@websocket_api.async_response
+@logged_async
+async def _share_automations(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Show the automations to every user, or only to administrators."""
+    try:
+        await _shown_store(hass).async_share_automations(msg["on"])
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"shared": msg["on"]})
 
 
 @websocket_api.require_admin

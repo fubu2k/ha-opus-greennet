@@ -103,6 +103,7 @@ async def test_the_page_is_off_until_an_administrator_shows_it(
         ("get", {}),
         ("image", {"image_id": "x"}),
         ("automations", {}),
+        ("share_automations", {"on": True}),
         ("place", {"floor_id": "x", "places": {}}),
     ):
         assert await ask(f"{COMMAND}/{command}", **fields) == "not_shown"
@@ -153,6 +154,55 @@ async def test_every_user_sees_the_house_but_no_address(
     assert not any(one in text for one in (DEVICE, OTHER, EURID.upper()))
     # Looking asks the gateway for nothing.
     assert gateway.requests == []
+
+
+async def test_automations_are_for_administrators_unless_shown_to_all(
+    hass: HomeAssistant,
+    floor: str,
+    ask: Any,
+    page: Any,  # noqa: F811
+) -> None:
+    """Home Assistant does not tell other users what an automation does either."""
+    await condition.async_setup(hass)
+    await trigger.async_setup(hass)
+    hass.states.async_set("light.a", "off")
+    action = {"action": "light.turn_on", "target": {"entity_id": "light.a"}}
+    motion = {"trigger": "time", "at": "12:00:00"}
+    yaml = [{"alias": "Noon", "triggers": [motion], "actions": [action]}]
+    assert await async_setup_component(hass, "automation", {"automation": yaml})
+    await hass.async_block_till_done()
+    share = f"{COMMAND}/share_automations"
+
+    async def shared_with(group: str) -> list[Any]:
+        user = await hass.auth.async_create_user("Wall", group_ids=[group])
+        async with page(user) as call:
+            assert (await call(type=share, on=True))["error"]["code"] == "unauthorized"
+            seen = (await call(type=f"{COMMAND}/get"))["result"]["automations"]
+            answer = await call(type=f"{COMMAND}/automations")
+        if not answer["success"]:
+            return [seen, answer["error"]["code"]]
+        return [seen, *(one["to"][0] for one in answer["result"]["automations"])]
+
+    groups = ("system-users", "system-read-only")
+    for group in groups:
+        assert await shared_with(group) == [False, "not_shared"]
+    assert (await ask(f"{COMMAND}/get"))["automations"] is True
+    assert len((await ask(f"{COMMAND}/automations"))["automations"]) == 1
+
+    assert (await ask(f"{PLAN}/get"))["house_automations"] is False
+    assert await ask(share, on=True) == {"shared": True}
+    assert (await ask(f"{PLAN}/get"))["house_automations"] is True
+    for group in groups:
+        assert await shared_with(group) == [True, ["light.a"]]
+    # Still so after a restart, and what could not be saved is not shown.
+    store = HouseStore(hass)
+    await store.async_load()
+    assert store.automations
+    with patch.object(Store, "async_save", side_effect=OSError):
+        assert await ask(share, on=False) == "save_failed"
+    assert (await ask(f"{PLAN}/get"))["house_automations"] is True
+    assert await ask(share, on=False) == {"shared": False}
+    assert await shared_with("system-users") == [False, "not_shared"]
 
 
 async def test_only_devices_of_others_get_a_place(
@@ -355,6 +405,7 @@ async def test_only_what_is_valid_comes_from_the_file(hass: HomeAssistant) -> No
     await file.async_save(
         {
             "shown": "yes",
+            "automations": 1,
             "places": {
                 floor: {key: [0.1, 0.2], "x": [0, 0], "light.a": [5, 5]},
                 "no floor": {"light.b": [0, 0]},
@@ -365,6 +416,7 @@ async def test_only_what_is_valid_comes_from_the_file(hass: HomeAssistant) -> No
     store = HouseStore(hass)
     await store.async_load()
     assert store.shown is False
+    assert store.automations is False
     assert store.places == {floor: {key: [0.1, 0.2]}}
     assert store.known == {}
     assert DATA_HOUSE not in hass.data
