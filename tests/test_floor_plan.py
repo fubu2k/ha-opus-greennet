@@ -826,6 +826,7 @@ def test_a_file_can_hold_anything() -> None:
         {**good, "name": None},
         {**good, "places": [1], "image": {"id": "x", "width": 1, "height": 1}},
         {**good, "places": {"x": [0, 0], OTHER: [0, float("nan")], 7: [0, 0]}},
+        {**good, "places": {DEVICE: [10**400, 0], OTHER: [float("inf"), 0]}},
         {**good, "rooms": [{"name": 1}], "image_hidden": 1},
         {**good, "ratio": "1"},
         {**good, "ratio": 100},
@@ -835,6 +836,7 @@ def test_a_file_can_hold_anything() -> None:
     empty = {**good, "places": {}}
     assert store.valid_floors({"floors": odd}) == [
         good,
+        empty,
         empty,
         empty,
         good,

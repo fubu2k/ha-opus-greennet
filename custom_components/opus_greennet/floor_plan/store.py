@@ -15,7 +15,6 @@ import re
 import secrets
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from math import isfinite
 from typing import Any, Final, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
@@ -197,9 +196,8 @@ def valid_place(value: object, length: int = 2) -> Place | None:
     """Return a place on the picture, None for anything else."""
     if not isinstance(value, list) or len(value) != length:
         return None
-    if any(type(share) not in (int, float) or not isfinite(share) for share in value):
-        return None
-    if any(not 0 <= share <= 1 for share in value):
+    # Not a number and numbers of any size fail the comparison as well.
+    if any(type(share) not in (int, float) or not 0 <= share <= 1 for share in value):
         return None
     return [round(float(share), 4) for share in value]
 
