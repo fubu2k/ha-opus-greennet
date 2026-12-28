@@ -1371,7 +1371,6 @@ function groundOf(red, green, blue) {
   const [light, strong] = [most / 255, most ? (most - least) / most : 0];
   // Paper, and what is too dark to tell.
   if (light < 0.12 || (light > 0.92 && strong < 0.12)) return null;
-  // Anthracite, as on a flat roof or a garage in a drawn plan.
   const span = most - least;
   const hue = span ? (most === red ? (green - blue) / span + (green < blue ? 6 : 0) : most === green ? (blue - red) / span + 2 : (red - green) / span + 4) * 60 : 0;
   // Anthracite, as on a flat roof or a garage in a drawn plan; a dark pond is rather green.

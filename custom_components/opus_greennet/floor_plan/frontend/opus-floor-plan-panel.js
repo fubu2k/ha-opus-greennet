@@ -53,7 +53,6 @@ const SEEN_DRAWING = 700;
 const PIECES = { room: [0.25, 0.3], roof: [0.3, 0.35], grass: [0.9, 0.9], bed: [0.25, 0.1], road: [0.12, 0.4], paving: [0.25, 0.2], water: [0.2, 0.16], tree: [0.1, 0.133], garage: [0.2, 0.22], shed: [0.14, 0.16] };
 // What a room is called until somebody chooses its name, in either language.
 const UNNAMED = /^(?:Raum|Room|Bereich|Area) \d+$|^$/;
-// The colours of the floors, mixed into the background.
 // What the name of a file tells about its floor, in the order of the suggested names.
 const NAME_HINTS = [/erdgeschoss|ground|(?:^|[^a-z])eg(?![a-z])/i, /obergeschoss|upper|(?:^|[^a-z])og(?![a-z])/i,
   /dach(?!terrasse|garten)|attic|(?:^|[^a-z])dg(?![a-z])/i, /keller|basement|cellar|(?:^|[^a-z])[ku]g(?![a-z])/i, /garage|carport/i,
@@ -66,7 +65,6 @@ const isOutside = (name) => NAME_HINTS[5].test(name) && !NAME_HINTS.slice(0, 4).
 const JOIN_GAP = 0.03;
 /** How far from a wall the middle of a device is that hangs there, as a share of the house. */
 const WALL_SIDE = 0.045;
-/** Devices that are part of a wall, and what tells that it is a door and not a window. */
 /** What lies on the floor or hangs beside a door at first, but may be anywhere in the room. */
 const STARTS_AT_WALL = new Set(["leak", "temperature"]);
 /** What looks around from the ceiling, so it starts near the middle of the room. */
@@ -104,9 +102,11 @@ const MOST_OPENINGS = 200;
 const OPENING_ICONS = { window: "mdi:window-closed-variant", blind: "mdi:window-shutter", door: "mdi:door", roof: "mdi:home-roof", roof_blind: "mdi:roller-shade" };
 /** Windows in the roof: they lie over their room and not in a wall. */
 const ROOF = new Set(["roof", "roof_blind"]);
+/** Devices that are part of a wall. */
 const IN_WALL = new Set(["cover", "handle", "contact"]);
 /** What usually hangs at a wall or is behind one, in its box or in the distribution board. A switching actuator is one unless it is a lamp. */
 const AT_WALL = new Set(["button", "plug", "timer", "panel", "valve", "heating", "climate", "input", "meter", "clamp", "control", "siren"]);
+/** What tells that it is a door and not a window. */
 const DOOR = /tür|tuer|eingang|entrance|\btor\b|(garagen|hof|roll|schiebe)tor|door|\bgate\b/i;
 const HOUSE_DOOR = /haus|eingang|front|entrance|entry|main|terrass|patio|balkon|balcon|garage|garten|garden|keller|cellar|hof/i;
 // A building of its own next to the house, not a floor of it.
@@ -120,6 +120,7 @@ const MATERIALS = [["grass", /rasen|wiese|lawn|grass/i], ["bed", /beet|bed|hecke
 // Trees are drawn without a name, and what stands below one belongs to the ground around it.
 const materialOf = ({ name }) => MATERIALS.find(([, words]) => words.test(name))?.[0] || "paving";
 const isTree = (room) => materialOf(room) === "tree";
+// The colours of the floors, mixed into the background.
 const TINTS = ["#4aa3df", "#f0a429", "#8e6ad8", "#4cae7c", "#23a9b8", "#e0719a"];
 
 const TEXTS = {
@@ -497,7 +498,7 @@ const PLAN_WORDS = 600;
 const PLAN_WORD = 40;
 // Two words nearer than this share of the sheet are one name, as in "Wohnen / Essen".
 const ONE_NAME = 0.06;
-// The same for looking for all rooms at once, where a wall may be drawn finer.
+// How closely a plan is looked at for all its rooms at once, in pixels of the longer side.
 const SEEN_ROOMS = 1400;
 /** How closely a plan is looked at when its rooms grow together, in pixels of the longer side. */
 const SEEN_GROWN = 900;
@@ -965,7 +966,7 @@ const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
 const svg = (tag, attributes, ...children) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  node.append(...children);
+  node.append(...children.filter((child) => child));
   return node;
 };
 /** The size of the drawing on a sheet of this shape; the shorter side is 1000. */
@@ -1833,6 +1834,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._house = false;
         this._render();
       } }, ...this._gateways.map((item) => el("option", { value: item.entry_id }, item.title)));
+      // What is on its way or being chosen belongs to this one.
+      choice.disabled = Boolean(this._busy || this._sheets);
       choice.value = gateway.entry_id;
       choice.dataset.focus = "gateways";
       parts.push(choice);
@@ -1856,6 +1859,8 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Choose files, for a new floor or as the picture of this one. */
   _choose(more) {
     this._more = more;
+    // Somebody may look at another plan while the file is read.
+    this._onto = more ? null : this._floor.id;
     this._files.multiple = more;
     this._files.click();
   }
@@ -2270,7 +2275,6 @@ class OpusFloorPlanPanel extends HTMLElement {
       number > 0 && el("span", { className: "muted" }, number === 1 ? texts.crowd_one : this._fill(texts.crowd, { number })));
   }
 
-  /** Full rooms with their devices, by room: too many to show them side by side. */
   /** Whether Home Assistant was told that the contact is at a door. */
   _shownAsDoor(id) {
     const live = this._gateway?.live?.[id];
@@ -2546,7 +2550,6 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._fillRooms(floor, devices, []);
   }
 
-
   /** Arrange the devices of this plan anew with one tap, and back. */
   _wallsCard() {
     const texts = this._texts.walls;
@@ -2637,6 +2640,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }), ...more);
   }
 
+  /** Full rooms with their devices, by room: too many to show them side by side. */
   _crowds(floor, places, paperWidth, paperHeight, size) {
     const crowds = new Map();
     for (const key of new Set(floor.rooms.map((room) => this._keyOf(floor, room)))) {
@@ -3645,16 +3649,20 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Take what was asked about into the plan, or leave it out; then comes the next question. */
   _answer(floor, kind) {
     const { asks, at } = this._maybe;
-    const [{ options, pick, openings, opening }] = asks.splice(at, 1);
-    this._maybe.at = Math.min(at, asks.length - 1);
+    const { options, pick, openings, opening } = asks[at];
     const now = this._newest(floor);
+    if (kind && options && now.rooms.length + options[pick].length > MOST_ROOMS) {
+      this._error = "too_many_rooms";
+      this._render();
+      return;
+    }
+    asks.splice(at, 1);
+    this._maybe.at = Math.min(at, asks.length - 1);
     if (kind && options) {
       const others = [...now.rooms];
       const rooms = options[pick].map((room) => { const named = { ...room, name: this._freshName(others) }; others.push(named); return named; });
-      if (others.length <= MOST_ROOMS) {
-        this._saveRooms(now, [...now.rooms, ...rooms]);
-        if (openings.length) this._saveOpenings(now, [...(now.openings || []), ...openings].slice(0, MOST_OPENINGS));
-      } else this._error = "too_many_rooms";
+      this._saveRooms(now, [...now.rooms, ...rooms]);
+      if (openings.length) this._saveOpenings(now, [...(now.openings || []), ...openings].slice(0, MOST_OPENINGS));
     } else if (kind) this._saveOpenings(now, [...(now.openings || []), { ...opening, kind }].slice(0, MOST_OPENINGS));
     if (!asks.length) this._maybe = null;
     this._render();
@@ -3736,7 +3744,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
   }
 
-  /** Where a device stands already, the sign has done its work. */
+  /** Windows and doors in the picture, in the walls of these rooms; `covers` are the places of switches for blinds. */
   async _openingsIn(picture, floor, rooms, covers = []) {
     const ratio = this._ratio(floor);
     // As close as for the rooms, or the windows of a small plan on a large sheet are too small.
@@ -3825,6 +3833,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return { at, turn: 0, half: wide / 2, out: [0, -1], along: [1, 0], big, inner: false, rooms: new Set([room]), roof: true };
   }
 
+  /** Where a device stands already, the sign has done its work. */
   _freeSigns(floor, signs) {
     const ratio = this._ratio(floor);
     return signs.filter(({ at }) => !Object.values(floor.places).some((place) => Math.hypot((place[0] - at[0]) * ratio, place[1] - at[1]) < ON_SIGN));
@@ -4889,7 +4898,6 @@ class OpusFloorPlanPanel extends HTMLElement {
       text: lamp && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
 
-  /** Show what is on without drawing the plan again. */
   /** What a device that measures shows: water first, then an open contact, then its values. */
   _told(id, registered) {
     const texts = this._texts.live;
@@ -4909,6 +4917,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!text) return null;
     return contact === "on" ? { tone: "ajar", level: 1, text, icon: null, on: true, wing: true } : { tone: "", level: 1, text, icon: null };
   }
+
+  /** Show what is on without drawing the plan again. */
   _showLive(fresh = false) {
     if (!this._frame || !this._gateways || !this._hass?.states) return;
     for (const mark of this._frame.querySelectorAll(".mark")) {
@@ -5385,8 +5395,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._render();
     try {
       const { mode } = await this._send({ type: `${COMMAND}/set_repeater`, entry_id: gateway.entry_id, device_id: id, on });
-      gateway.repeater_modes[id] = mode;
-      gateway.repeaters = [...gateway.repeaters.filter((other) => other.toUpperCase() !== id), ...(mode === "off" ? [] : [id])];
+      // The plan may have been read again meanwhile.
+      const now = this._gateways?.find(({ entry_id: entry }) => entry === gateway.entry_id) || gateway;
+      now.repeater_modes[id] = mode;
+      now.repeaters = [...now.repeaters.filter((other) => other.toUpperCase() !== id), ...(mode === "off" ? [] : [id])];
       Object.assign(relay, { step: "done", good: true, note: mode === "off" ? texts.done_off : texts.done_on });
     } catch (err) {
       if (!["write_access", "repeater_trial", "repeater_failed"].includes(err?.code)) window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
@@ -6408,7 +6420,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
   }
 
-  /** Put a device somewhere on this floor; null takes it off the plan. */
+  /** Where a device goes that was let go here: onto a sign, into the house or to the wall. */
   _ontoWall(id, at, exact) {
     const place = this._ontoSign(id, at);
     const inside = this._indoors(this._floor, id, place);
@@ -6416,6 +6428,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return exact || place !== at ? inside : this._toWall(this._floor, id, inside);
   }
 
+  /** Put a device somewhere on this floor; null takes it off the plan. */
   _put(id, at, keep = false, exact = false) {
     const wasWaiting = this._waiting;
     const index = wasWaiting.findIndex((device) => device.id === id);
@@ -6562,7 +6575,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         return;
       }
     }
-    this._room = this._piece = this._marking = this._pane = null;
+    // Where the devices were before does not fit any more.
+    this._room = this._piece = this._marking = this._pane = this._movedBack = null;
     await this._change({ type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floor.id, image, turned: quarters }, "picture");
   }
 
@@ -6642,7 +6656,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   async _takeAll(items) {
-    const more = this._more;
+    const onto = this._onto;
     const unit = this._addUnit();
     let first = null;
     for (const { source, name: file } of items) {
@@ -6651,7 +6665,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       // A guess would be wrong too often, so the others are counted and named with one tap later.
       const name = items.length > 1 ? this._floorNames(unit).find((free) => free === this._texts.floor_names[hint])
         || this._fill(this._texts.next_name, { number: this._gateway.floors.filter((floor) => floor.unit === unit).length + 1 }) : undefined;
-      const floorId = await this._takeOne(source, more ? null : this._floor.id, { name, unit });
+      const floorId = await this._takeOne(source, onto, { name, unit });
       if (!floorId) break;
       first ||= floorId;
     }
