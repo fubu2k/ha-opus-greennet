@@ -103,11 +103,13 @@ class StorageCopies:
         def started(_: HomeAssistant) -> None:
             self.async_soon()
 
+        @callback
+        def look(_: datetime) -> None:
+            self.async_soon()
+
         async_at_started(self._hass, started)
         if self._stop_looking is None:
-            self._stop_looking = async_track_time_interval(
-                self._hass, lambda _: self.async_soon(), LOOK_AGAIN
-            )
+            self._stop_looking = async_track_time_interval(self._hass, look, LOOK_AGAIN)
 
     async def _async_load(self) -> None:
         if self._loaded:

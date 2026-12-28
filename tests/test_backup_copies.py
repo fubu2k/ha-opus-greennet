@@ -19,7 +19,7 @@ from aiohasupervisor import SupervisorError
 from aiohasupervisor.models.mounts import MountsInfo
 from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, is_callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
@@ -787,7 +787,9 @@ async def test_copies_that_vanish_are_noticed_within_a_day(
     assert (await ready.copies.async_info())["missing"] == 0
     look, every = track.call_args.args[1:]
     assert every.days == 1
-    look(None)
+    # Anything else would run in a worker thread, outside the event loop.
+    assert is_callback(look)
+    look(dt_util.utcnow())
     assert (await _copied(ready))["error"] is None
     assert nas.files == [f"{backup_id}.ogwp"]
     ready.copies.async_shutdown()

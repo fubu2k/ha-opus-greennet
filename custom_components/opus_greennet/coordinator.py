@@ -756,11 +756,11 @@ class OpusGreenNetCoordinator:
         self.gateway_info_read_at: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._timers: list[Callable[[], None]] = []
-        # One radio request in flight at a time, dispatched by priority.
         # Number and value of the last command sent, by device and channel.
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
         # Never reused, also not after a refused command.
         self._command_numbers = itertools.count(1)
+        # One radio request in flight at a time, dispatched by priority.
         self._radio_queue = PriorityLock()
         # Cleared while only commands may be sent, see ``async_commands_only``.
         self._slow_requests_allowed = asyncio.Event()
