@@ -32,7 +32,12 @@ from custom_components.opus_greennet.config_backup.texts import set_language
 from custom_components.opus_greennet.const import (
     ARTICLE_NUMBERS,
     DISCONTINUED_PRODUCT_IDS,
+    DOMAIN,
     SUCCESSOR_PRODUCT_IDS,
+)
+from custom_components.opus_greennet.floor_plan.store import (
+    async_place,
+    async_save_floor,
 )
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
@@ -354,6 +359,86 @@ def test_a_short_gateway_id_is_not_printed() -> None:
     assert sheet["rooms"] == [] and sheet["others"] == []
 
 
+def test_floor_plans_are_drawn_with_numbered_devices(
+    german_backup_texts: None,
+) -> None:
+    """Only the drawing: rooms, numbers from top to bottom and their list."""
+    floor = {
+        "name": "Dach",
+        "unit": "Einlieger",
+        "ratio": 2.0,
+        "rooms": [{"name": "Bad", "box": [0.1, 0.2, 0.5, 0.8]}],
+        "places": {
+            "05000002": [0.4, 0.6],
+            "05000001": [0.0, 0.4],
+            "gateway": [0.3, 0.3],
+            "0500FFFF": [0.9, 0.9],
+        },
+    }
+    empty = {"name": "Leer", "unit": "", "ratio": 1.0, "rooms": [], "places": {}}
+    sheet = emergency_sheet(
+        _backup(
+            _switch("05000001", "Rollo", "Bad"),
+            _switch("05000002", "Licht", "Bad"),
+        ),
+        {},
+        [],
+        floors=[floor, empty],
+    )
+    assert sheet["plans_title"] == "Wo die Geräte sind"
+    (plan,) = sheet["plans"]
+    assert plan["title"] == "Einlieger · Dach"
+    assert plan["rooms"] == [
+        {
+            "name": "Bad",
+            "label": [110.0, 128.0],
+            "box": [100.0, 100.0, 500.0, 400.0],
+            "path": None,
+        }
+    ]
+    assert plan["marks"] == [
+        {"number": "1", "at": [300.0, 150.0]},
+        {"number": "2", "at": [0.0, 200.0]},
+        {"number": "3", "at": [400.0, 300.0]},
+    ]
+    assert [row[:2] for row in plan["legend"]] == [
+        ["1", "Gateway"],
+        ["2", "Rollo"],
+        ["3", "Licht"],
+    ]
+    # A device on the edge is not cut off.
+    assert plan["view"] == [-30.0, 70.0, 560.0, 360.0]
+    assert emergency_sheet(_backup(), {}, [])["plans"] == []
+
+
+def test_rooms_of_any_shape_are_drawn_on_the_sheet() -> None:
+    """The outline is that of the page, with round corners."""
+
+    def drawn(*corners: list[float]) -> dict[str, Any]:
+        room = {"name": "Bad", "box": [0.1, 0.1, 0.5, 0.5], "corners": list(corners)}
+        floor = {"name": "A", "ratio": 1.0, "rooms": [room], "places": {}}
+        return emergency_sheet(_backup(), {}, [], floors=[floor])["plans"][0]["rooms"][
+            0
+        ]
+
+    slanted = drawn([0.1, 0.3], [0.5, 0.1], [0.5, 0.5])
+    assert slanted["path"] == "M100.0 300.0L500.0 100.0L500.0 500.0Z"
+    # The name begins at the topmost corner.
+    assert slanted["label"] == [510.0, 128.0]
+    square = [[0.1, 0.1], [0.5, 0.1, 0.1], [0.5, 0.5], [0.1, 0.5]]
+    assert drawn(*square)["path"] == (
+        "M100.0 100.0L400.0 100.0A100.0 100.0 0 0 1 500.0 200.0"
+        "L500.0 500.0L100.0 500.0Z"
+    )
+    # Two curves share a wall, however round they are meant to be.
+    square[2] = [0.5, 0.5, 1]
+    square[1] = [0.5, 0.1, 1]
+    assert "L300.0 100.0A200.0 200.0 0 0 1 500.0 300.0" in drawn(*square)["path"]
+    # A corner on a straight wall, or in the same place as another, stays as it is.
+    flat = drawn([0.1, 0.1], [0.3, 0.1, 0.1], [0.5, 0.1], [0.5, 0.1, 0.1], [0.5, 0.5])
+    assert "A" not in flat["path"]
+
+
 async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(
     hass: HomeAssistant, gateway: FakeGateway, german_backup_texts: None
 ) -> None:
@@ -374,6 +459,13 @@ async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(
     assert gateway.eurid.casefold() not in text.casefold()
     assert DEVICE_KEY not in text and PASSWORD not in text
     assert {p.name: p.read_bytes() for p in manager.store.folder.iterdir()} == before
+    assert sheet["plans"] == []
+    # The plans are those of today, not of the backup.
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    floor_id = await async_save_floor(hass, entry.entry_id, None, "Erdgeschoss")
+    await async_place(hass, entry.entry_id, floor_id, DEVICE.upper(), [0.5, 0.5])
+    (plan,) = (await manager.async_gateway_sheet(backup_id, PASSWORD))["plans"]
+    assert plan["legend"][0][:2] == ["1", "Rollo Süd"]
     assert gateway.requests == []
     with pytest.raises(BackupFileError, match="Falsches Passwort"):
         await manager.async_gateway_sheet(backup_id, "falsch-falsch-falsch")

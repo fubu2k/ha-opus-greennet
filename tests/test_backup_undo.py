@@ -41,6 +41,7 @@ from custom_components.opus_greennet.config_backup.store import (
     sealer,
 )
 from custom_components.opus_greennet.device_notes import async_set_note, device_notes
+from custom_components.opus_greennet.floor_plan import store
 from tests.fake_gateway import FakeGateway
 from tests.test_backup_restore_home import _furnish, _Home, _settings, home
 from tests.test_backup_restore_races import Checked, _check, _restore, checked
@@ -591,6 +592,60 @@ async def test_notes_about_devices_come_back_and_can_be_undone(home: _Home) -> N
     assert not await home._call(lambda: home.client.set_gateway_notes("gone", {}))
 
 
+async def test_floor_plans_come_back_and_can_be_undone(home: _Home) -> None:  # noqa: F811
+    """Only the plans the restore has changed; one it has made is named."""
+    (entry,) = home.hass.config_entries.async_entries("opus_greennet")
+    device = DEVICE.upper()
+
+    async def add(name: str) -> str:
+        return await store.async_save_floor(home.hass, entry.entry_id, None, name)
+
+    async def places() -> dict[str, Any]:
+        floors = await store.async_floors(home.hass, entry.entry_id)
+        return {floor["name"]: floor["places"] for floor in floors}
+
+    ground, other = await add("EG"), await add("Garage")
+    await store.async_place(home.hass, entry.entry_id, ground, device, [0.1, 0.1])
+    backup_id = await home.backup()
+    await store.async_save_floor(home.hass, entry.entry_id, ground, "Erdgeschoss")
+    await store.async_place(home.hass, entry.entry_id, other, "gateway", [0.5, 0.5])
+
+    # Without overwriting the renamed plan keeps its device.
+    undo_id = (await home.restore(backup_id, overwrite=False))["undo_id"]
+    before = {"Erdgeschoss": {device: [0.1, 0.1]}, "Garage": {"gateway": [0.5, 0.5]}}
+    assert await places() == {**before, "EG": {}}
+    assert (await home.restore(undo_id, overwrite=True))["stays"] == ["floor plan 'EG'"]
+    assert await places() == {**before, "EG": {}}
+
+    # With it the device moves, and an undo brings it back.
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    moved = {"Erdgeschoss": {}, "Garage": {}, "EG": {device: [0.1, 0.1]}}
+    assert await places() == moved
+    (saved,) = json.loads(home.manager.store.read(undo_id))["gateways"]
+    assert {plan["name"] for plan in saved["floor_plans"]} == {*before, "EG"}
+    # What was drawn after the restore is left alone.
+    later = await add("Later")
+    await store.async_save_floor(home.hass, entry.entry_id, later, "Later on")
+    await home.restore(undo_id, overwrite=True)
+    assert await places() == {**before, "EG": {}, "Later on": {}}
+
+
+def test_only_changed_floor_plans_are_kept_for_an_undo() -> None:
+    """Of two with the same name only the first can be put back."""
+    one = {"name": "EG", "unit": "", "places": {}}
+    two = {**one, "name": "eg", "places": {"A": [0, 0]}}
+    roof = {**one, "name": "Roof"}
+    then = {"floor_plans": [one, two, roof]}
+    now = {"floor_plans": [one, {**roof, "places": {"A": [0, 0]}}]}
+    assert undo_home._changed_plans(then, now) == [roof]
+    assert undo_home._changed_plans(then, None) == []
+    # Without a safe copy of the plans none is written.
+    saved = {"gateways": [{"title": "GW", "floor_plans": [one]}, {"title": "B"}]}
+    kept, names = undo_home.leave_out(saved, ["floor_plans"])
+    assert kept["gateways"] == [{"title": "GW"}, {"title": "B"}]
+    assert names == ["Floor plans"]
+
+
 def test_a_gateway_that_went_away_meanwhile_has_no_changed_travel_times() -> None:
     """Whoever deleted it: the restore has not changed them."""
     assert undo_home._changed_times({"travel_times": {DEVICE: {"0": 5}}}, None) == {}
@@ -738,19 +793,20 @@ def test_what_home_assistant_cannot_set_back_is_named() -> None:
     assert not undo_home.by_hand(kept, _two_gateways())
 
 
-def test_actuators_excluded_by_the_restore_are_named() -> None:
-    """An undo takes nothing off that list, so it says what was added."""
+@pytest.mark.parametrize("field", ["find_excluded", "alarm_outputs"])
+def test_actuators_excluded_by_the_restore_are_named(field: str) -> None:
+    """An undo takes nothing off these lists, so it says what was added."""
     before = _two_gateways()
-    before["gateways"][0]["find_excluded"] = ["019D0001_0"]
+    before["gateways"][0][field] = ["019D0001_0"]
     after = _two_gateways()
-    after["gateways"][0]["find_excluded"] = ["019D0001_0", "019D0002_0"]
+    after["gateways"][0][field] = ["019D0001_0", "019D0002_0"]
     kept = undo_home.narrow(undo_home.mark(before, "x"), after)
     lines = undo_home.by_hand(kept, after)
     assert len(lines) == 1 and "019D0002_0" in lines[0]
     assert "019D0001_0" not in lines[0]
     assert not undo_home.by_hand(kept, before)
     # A backup from before the list was saved says nothing about it.
-    del before["gateways"][0]["find_excluded"]
+    del before["gateways"][0][field]
     kept = undo_home.narrow(undo_home.mark(before, "x"), after)
     assert not undo_home.by_hand(kept, after)
 

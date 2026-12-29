@@ -24,6 +24,9 @@ from custom_components.opus_greennet.alarm_outputs import (
     alarm_outputs,
     async_forget_alarms,
 )
+from custom_components.opus_greennet.config_backup.client import InternalClient
+from custom_components.opus_greennet.config_backup.emergency_sheet import floor_plans
+from custom_components.opus_greennet.config_backup.ha_engine import HAError
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
     DOMAIN,
@@ -706,6 +709,18 @@ async def test_the_page_finds_what_a_device_is_doing(
     assert (await ask("get"))["gateways"][0]["live"] == {}
 
 
+def test_the_gateway_shows_only_jobs_there_are() -> None:
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    jobs = re.search(r"const GATEWAY_JOBS = \{(.*?)\};", text, re.DOTALL)
+    assert jobs is not None
+    manager = (PANEL_FILE.parents[2] / "config_backup/manager.py").read_text("utf-8")
+    for kind, doing in re.findall(r"(\w+): \"(\w+)\"", jobs[1]):
+        assert f'"{kind}"' in manager, kind
+        # A word in both languages.
+        words = re.findall(r"^    live: \{ (.*) \},$", text, re.MULTILINE)
+        assert [f'{doing}: "' in line for line in words] == [True, True], doing
+
+
 def test_the_page_knows_when_the_gateway_is_gone() -> None:
     """All other states of the gateway go, the one of the system says so."""
     text = PANEL_FILE.read_text(encoding="utf-8")
@@ -926,6 +941,45 @@ async def test_a_picture_that_cannot_be_written_leaves_no_floor(
     assert (await ask("export"))["floors"] == [{**saved, "picture": None}]
 
 
+async def test_a_backup_reads_the_plans_and_puts_them_back(
+    hass: HomeAssistant,
+    entry: Any,
+    ask: Any,
+    admin: User,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saved = await _drawn_floor(ask)
+    client = InternalClient(hass, admin)
+    assert await client.floor_plans(entry.entry_id) == [saved]
+    changed: Any = store.valid_saved({**saved, "rooms": [], "places": {OTHER: [1, 1]}})
+    assert await client.set_floor_plan(entry.entry_id, changed, move=True)
+    (floor,) = await _floors(ask)
+    assert (floor["rooms"], floor["places"]) == ([], {OTHER: [1.0, 1.0]})
+    assert not await client.set_floor_plan("gone", changed, move=True)
+    # Without overwriting, a new plan takes no device from another one.
+    other: Any = {**changed, "name": "Again", "places": {OTHER: [0, 0], DEVICE: [0, 0]}}
+    assert await client.set_floor_plan(entry.entry_id, other, move=False)
+    assert [f["places"] for f in await _floors(ask)] == [
+        {OTHER: [1.0, 1.0]},
+        {DEVICE: [0, 0]},
+    ]
+    assert await client.floor_devices(entry.entry_id) == {"gateway", DEVICE, OTHER}
+    monkeypatch.setattr(store, "MAX_FLOORS", 1)
+    assert not await client.set_floor_plan(
+        entry.entry_id, {**changed, "name": "New"}, move=True
+    )
+    # Which devices there are is only known while the gateway runs.
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert not await client.set_floor_plan(entry.entry_id, changed, move=True)
+
+    async def fail(self: Store[Any]) -> None:
+        raise OSError
+
+    monkeypatch.setattr(Store, "async_load", fail)
+    with pytest.raises(HAError):
+        await client.floor_plans(entry.entry_id)
+
+
 async def test_every_supported_device_has_a_symbol(
     hass: HomeAssistant, entry: Any, ask: Any
 ) -> None:
@@ -1082,6 +1136,19 @@ async def test_the_repeater_is_switched_from_the_plan(
     await hass.async_block_till_done()
     assert await ask("set_repeater", device_id=DEVICE, on=True) == "write_access"
     assert len(written) == 2
+
+
+def test_the_trees_of_a_garden_are_drawn_without_a_name() -> None:
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    names = re.findall(r'^      found: \{.*?tree: "(\w+)"', script, re.M)
+    assert names == ["Tree", "Baum"]
+    rooms = [
+        {"name": name, "box": [0.1, 0.1, 0.2, 0.2]} for name in (*names, "Baumhaus")
+    ]
+    (plan,) = floor_plans(
+        [{"name": "Garten", "ratio": 1.5, "rooms": rooms, "places": {}}], {}
+    )
+    assert [room["name"] for room in plan["rooms"]] == ["", "", "Baumhaus"]
 
 
 def test_the_page_and_the_reader_know_the_same_signs() -> None:

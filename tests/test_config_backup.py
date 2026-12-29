@@ -1457,3 +1457,19 @@ async def test_a_name_is_sent_the_way_the_firmware_takes_it(
     entry = await setup_bridge(hass, gateway)
     await entry.runtime_data.coordinator.async_rename_gateway_device(DEVICE, "Saved")
     assert gateway.requests_to("POST", f"/devices/{DEVICE}") == [{"device": named}]
+
+
+async def test_the_client_only_adds_to_the_alarm_systems(
+    hass: HomeAssistant, admin: User
+) -> None:
+    client = InternalClient(hass, admin)
+    ours = _entry(DOMAIN, {}, {"alarm_outputs": ["019D0002_0", 5]})
+    hass.config_entries._entries[ours.entry_id] = ours
+
+    async def run(call: Any) -> Any:
+        return await hass.async_add_executor_job(lambda: asyncio.run(call))
+
+    assert await run(client.alarm_outputs(ours.entry_id)) == ["019D0002_0"]
+    await run(client.add_alarm_outputs(ours.entry_id, ["019d0001_1", "wrong"]))
+    assert ours.options["alarm_outputs"] == ["019D0001_1", "019D0002_0"]
+    assert await run(client.alarm_outputs("unknown")) == []

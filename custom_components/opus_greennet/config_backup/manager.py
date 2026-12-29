@@ -7,7 +7,7 @@ import hashlib
 import json
 import logging
 from argparse import Namespace
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import suppress
 from contextvars import copy_context
 from copy import deepcopy
@@ -39,6 +39,7 @@ from ..api import (
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..device_notes import device_notes
+from ..floor_plan.store import Floor, FloorPlanError, async_floors
 from ..write_access import setting_writes_allowed
 from . import (
     gateway_engine,
@@ -2416,13 +2417,29 @@ class BackupManager:
         self, backup_id: str, password: str
     ) -> dict[str, Any]:
         """Return the emergency sheet of a gateway backup, only for this answer."""
+        # The plans of today, not of the backup; without one the sheet is as it was.
+        floors: dict[str, list[Floor]] = {}
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            with suppress(FloorPlanError):
+                floors[entry.entry_id] = await async_floors(self.hass, entry.entry_id)
+
+        def build(
+            backup: Mapping[str, Any],
+            places: gateway_engine.Places,
+            gateways: Collection[str],
+            *,
+            mask: Callable[[str], str],
+            notes: Mapping[str, str],
+        ) -> dict[str, Any]:
+            entry_id = self._entry_of(source_eurid(backup)) or ""
+            sheet = emergency_sheet(
+                backup, places, gateways, notes, floors.get(entry_id, ())
+            )
+            masked: dict[str, Any] = masked_texts(sheet, mask)
+            return masked
+
         return await self._async_for_paper(
-            backup_id,
-            password,
-            tr("Emergency-sheet"),
-            lambda backup, places, gateways, *, mask, notes: masked_texts(
-                emergency_sheet(backup, places, gateways, notes), mask
-            ),
+            backup_id, password, tr("Emergency-sheet"), build
         )
 
     async def async_gateway_csv(self, backup_id: str, password: str) -> dict[str, Any]:

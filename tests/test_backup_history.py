@@ -1152,6 +1152,20 @@ async def test_the_command_takes_exactly_two_backups(
         handler(hass, connection, schema({**message, "backups": [backup, backup]}))
 
 
+def test_floor_plans_are_named_but_not_shown() -> None:
+    """A picture of a home is no line of the history."""
+    gateway = {"title": "Haus", "prefix": EURID, "entry_id": "1"}
+    older = _ha_backup(gateways=[gateway])
+    none = _ha_backup(gateways=[gateway | {"floor_plans": []}])
+    plan = {"name": "Dach", "picture": {"data": "geheim"}}
+    some = _ha_backup(gateways=[gateway | {"floor_plans": [plan]}])
+    assert compare_ha_backups(older, some) == ({}, [])
+    items, _ = compare_ha_backups(none, some)
+    (change,) = items["Gateways"][0]["changes"]
+    assert change["name"] == "Grundrisse"
+    assert "geheim" not in str(items)
+
+
 def test_notes_about_devices_are_named_but_not_shown() -> None:
     """The history is no place for what somebody wrote."""
     gateway = {"title": "Haus", "prefix": EURID, "entry_id": "1"}

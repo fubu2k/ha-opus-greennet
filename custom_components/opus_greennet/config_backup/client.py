@@ -16,6 +16,7 @@ from typing import Any
 from aiohttp import web
 from homeassistant.auth.models import User
 from homeassistant.components.websocket_api.connection import ActiveConnection
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME, __version__
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_AUTHENTICATED, KEY_HASS
@@ -23,8 +24,17 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util.aiohttp import MockRequest
 from yarl import URL
 
+from ..alarm_outputs import alarm_outputs, async_store_alarms
 from ..const import CONF_FIND_EXCLUDED, DOMAIN
 from ..device_notes import async_store_notes, device_notes
+from ..floor_plan.store import (
+    GATEWAY,
+    FloorPlanError,
+    SavedFloor,
+    async_export,
+    async_import,
+    placeable,
+)
 from .ha_engine import TRAVEL_TIMES, HAError
 from .settings_templates import TemplateError, async_setting_templates
 from .texts import tr
@@ -149,6 +159,26 @@ class InternalClient:
             )
         return sorted(known)
 
+    async def alarm_outputs(self, entry_id: str) -> list[str]:
+        """Return the outputs that an alarm system is connected to."""
+        return await self._on_hass_loop(self._async_alarm_outputs(entry_id))
+
+    async def add_alarm_outputs(self, entry_id: str, outputs: Iterable[str]) -> None:
+        """Add outputs to them; nothing is ever taken off."""
+        await self._on_hass_loop(
+            self._async_alarm_outputs(entry_id, frozenset(outputs))
+        )
+
+    async def _async_alarm_outputs(
+        self, entry_id: str, add: frozenset[str] = frozenset()
+    ) -> list[str]:
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            return []
+        if add:
+            async_store_alarms(self._hass, entry, alarm_outputs(entry) | add)
+        return sorted(alarm_outputs(entry))
+
     async def gateway_travel_times(self, entry_id: str) -> Any:
         """Return the travel times of blinds that were entered in Home Assistant."""
 
@@ -196,6 +226,66 @@ class InternalClient:
             if entry is None or entry.domain != DOMAIN:
                 return False
             async_store_notes(self._hass, entry, notes)
+            return True
+
+        return await self._on_hass_loop(write())
+
+    async def floor_plans(self, entry_id: str) -> list[dict[str, Any]]:
+        """Return the floor plans of a gateway with their pictures."""
+
+        async def read() -> list[dict[str, Any]]:
+            try:
+                plans = await async_export(self._hass, entry_id)
+            except FloorPlanError as err:
+                raise HAError(tr("The floor plans cannot be read.")) from err
+            # As in a file, so that both can be compared.
+            shown: list[dict[str, Any]] = json.loads(json.dumps(plans))
+            return shown
+
+        return await self._on_hass_loop(read())
+
+    async def floor_devices(self, entry_id: str) -> set[str] | None:
+        """Return what can have a place on a plan, None while it is not known."""
+
+        async def read() -> set[str] | None:
+            return self._floor_devices(entry_id)
+
+        return await self._on_hass_loop(read())
+
+    def _floor_devices(self, entry_id: str) -> set[str] | None:
+        entry = self._hass.config_entries.async_get_entry(entry_id)
+        if (
+            entry is None
+            or entry.domain != DOMAIN
+            # Which devices there are is only known while it runs.
+            or entry.state is not ConfigEntryState.LOADED
+        ):
+            return None
+        return {GATEWAY, *placeable(entry.runtime_data.coordinator)}
+
+    async def set_floor_plan(
+        self, entry_id: str, plan: SavedFloor, *, move: bool
+    ) -> bool:
+        """Put a floor plan back, in the place of the one with its name.
+
+        Devices that the gateway does not know get no place, and without ``move``
+        neither do those that are on another plan. False if it failed.
+        """
+
+        async def write() -> bool:
+            if (known := self._floor_devices(entry_id)) is None:
+                return False
+            try:
+                await async_import(
+                    self._hass,
+                    entry_id,
+                    plan,
+                    replace=True,
+                    known=known.__contains__,
+                    move=move,
+                )
+            except FloorPlanError:
+                return False
             return True
 
         return await self._on_hass_loop(write())

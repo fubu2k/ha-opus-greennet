@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -69,6 +70,8 @@ class _Home:
         self.times: Any = None
         self.times_kept = True
         self.notes: dict[str, str] = {}
+        self.alarms: list[str] = []
+        self.plans: Any = []
         self.templates: Any = []
         self.template_answer: Any = None
 
@@ -84,6 +87,14 @@ class _Home:
         """Keep more actuators out of the search."""
         self.excluded = sorted({*self.excluded, *outputs})
 
+    async def alarm_outputs(self, entry_id: str) -> list[str]:
+        """Return the outputs with an alarm system."""
+        return self.alarms
+
+    async def add_alarm_outputs(self, entry_id: str, outputs: Any) -> None:
+        """Mark more outputs."""
+        self.alarms = sorted({*self.alarms, *outputs})
+
     async def gateway_travel_times(self, entry_id: str) -> Any:
         """Return the travel times that the gateway entry holds."""
         return self.times
@@ -97,6 +108,27 @@ class _Home:
     async def gateway_notes(self, entry_id: str) -> dict[str, str]:
         """Return the notes about devices."""
         return dict(self.notes)
+
+    async def floor_plans(self, entry_id: str) -> list[dict[str, Any]]:
+        """Return the floor plans; an exception is raised."""
+        found: list[dict[str, Any]] = self._answer(self.plans, None)
+        return [dict(plan) for plan in found]
+
+    async def floor_devices(self, entry_id: str) -> set[str] | None:
+        """Return the devices that can have a place."""
+        return {"0000AA01", "0000AA02"}
+
+    async def set_floor_plan(self, entry_id: str, plan: Any, *, move: bool) -> bool:
+        """Put one back in the place of the one with its name, unless it fails."""
+        self.moved = move
+        if self.times_kept:
+            self.plans = [
+                p
+                for p in self.plans
+                if (p["unit"], p["name"].casefold())
+                != (plan["unit"], plan["name"].casefold())
+            ] + [dict(plan)]
+        return self.times_kept
 
     async def set_gateway_notes(self, entry_id: str, notes: dict[str, str]) -> bool:
         """Store them, unless the entry is gone."""
@@ -852,6 +884,24 @@ async def test_excluded_actuators_come_back(
     )
 
 
+async def test_an_alarm_system_comes_back() -> None:
+    """What was marked since the backup stays, it is kept from being switched."""
+    home = _Home()
+    home.alarms = ["019D0002_0"]
+    saved = {
+        "entry_id": "gw",
+        "prefix": "GW1",
+        "title": "Cellar",
+        "alarm_outputs": ["019D0001_0", 5, "anything", "019D0001_0\n"],
+    }
+    restorer = await _gateway_settings(home, saved, options=False, overwrite=True)
+    assert home.alarms == ["019D0001_0", "019D0002_0"]
+    assert restorer.report.counts == {"Gateway settings applied": 1}
+    del saved["alarm_outputs"]
+    restorer = await _gateway_settings(home, saved, options=False, overwrite=True)
+    assert restorer.report.counts == {}
+
+
 async def test_an_options_menu_that_fails_is_closed() -> None:
     menu = (200, {"type": "menu", "flow_id": "1", "menu_options": ["write_access"]})
     home = _Home(rest={("POST", OPTIONS): menu, ("POST", f"{OPTIONS}/1"): (500, None)})
@@ -1486,6 +1536,13 @@ async def test_a_backup_says_what_it_could_not_read() -> None:
     assert "Dashboards cannot be read: down" in backup["warnings"]
     helpers = [line for line in backup["warnings"] if "not available" in line]
     assert helpers == ["input_number not available: input_number/list: no answer"]
+    assert all(gateway["floor_plans"] == [] for gateway in backup["gateways"])
+    home.plans = HAError("The floor plans cannot be read.")
+    backup = await build_backup(home, args)
+    assert backup is not None and backup["gateways"]
+    # Without the key a restore leaves the plans alone.
+    assert not any("floor_plans" in gateway for gateway in backup["gateways"])
+    assert "The floor plans cannot be read." in backup["warnings"]
 
 
 async def test_a_dashboard_that_could_not_be_read_is_named() -> None:
@@ -2660,6 +2717,120 @@ async def test_notes_come_back_without_loading_the_gateway_again() -> None:
     home.times_kept = False
     restorer = await _set_times(home, saved)
     assert "notes cannot be stored" in restorer.report.errors[0]
+
+
+PLAN: dict[str, Any] = {
+    "name": "Attic",
+    "unit": "",
+    "ratio": 1.5,
+    "image_hidden": False,
+    "rooms": [{"name": "Bath", "box": [0.1, 0.1, 0.5, 0.5]}],
+    "places": {"0000AA01": [0.2, 0.2]},
+    "picture": None,
+}
+
+
+def _plan_counts(restorer: Restorer) -> dict[str, int]:
+    return {k: n for k, n in restorer.report.counts.items() if k.startswith("Floor")}
+
+
+async def test_floor_plans_come_back() -> None:
+    """A missing one is made again; one that differs stays unless overwritten."""
+    home = _Home()
+    flat = {**PLAN, "unit": "Flat", "name": "Ground"}
+    # Of two with the same name the first one counts.
+    saved = {"floor_plans": [PLAN, flat, {"name": 7}, {**PLAN, "name": "ATTIC"}]}
+    restorer = await _set_times(home, saved)
+    assert home.plans == [PLAN, flat]
+    assert _plan_counts(restorer) == {"Floor plans created": 2}
+    assert "create floor plan 'Flat · Ground'" in restorer.report.steps[-1]
+    # Nothing is left to do, and a plan that was added since stays.
+    home.plans.append({**PLAN, "name": "Garage"})
+    assert not _plan_counts(await _set_times(home, saved))
+    assert len(home.plans) == 3
+    # A device that is gone since the backup has no place; that is no difference.
+    gone = {**PLAN, "places": {**PLAN["places"], "0000AA09": [0.1, 0.1]}}
+    assert not _plan_counts(
+        await _set_times(home, {"floor_plans": [gone], "entry_id": "gw"})
+    )
+    # One that is still there and was taken off the plan comes back to its place.
+    home.plans[0] = {**PLAN, "places": {}}
+    put_back = {"floor_plans": [PLAN], "entry_id": "gw"}
+    assert not _plan_counts(await _set_times(home, put_back))
+    restorer = await _set_times(home, put_back, overwrite=True)
+    assert _plan_counts(restorer) == {"Floor plans overwritten": 1}
+    home.plans = [PLAN, flat, {**PLAN, "name": "Garage"}]
+    home.plans[0] = {**PLAN, "name": "attic", "rooms": []}
+    # The gateway is the one of the backup, so somebody has chosen what it has.
+    same = {**saved, "entry_id": "gw"}
+    restorer = await _set_times(home, same)
+    assert not _plan_counts(restorer) and home.plans[0]["rooms"] == []
+    restorer = await _set_times(home, same, overwrite=True)
+    assert _plan_counts(restorer) == {"Floor plans overwritten": 1}
+    assert PLAN in home.plans and len(home.plans) == 3 and restorer.report.replaced
+    # An older backup knows of none, and a dry run changes nothing.
+    assert not _plan_counts(await _set_times(home, {}))
+    home.plans = []
+    restorer = _restorer(
+        home,
+        {"gateways": [{**SAVED_GATEWAY, "options": {}, **saved}]},
+        apply=False,
+        entries=[{**GATEWAY, "supports_options": False}],
+        devices=[_device("g", "GW1"), _device("x", "GW1_D1")],
+    )
+    await restorer.restore_integration()
+    assert restorer.report.counts["Floor plans created"] == 2 and not home.plans
+    home.times_kept = False
+    restorer = await _set_times(home, {"floor_plans": [PLAN]})
+    assert "floor plan cannot be stored" in restorer.report.errors[0]
+    assert not _plan_counts(restorer)
+    home.plans = HAError("unreadable")
+    restorer = await _set_times(home, saved)
+    assert "unreadable" in restorer.report.errors[0]
+
+
+async def test_a_plan_that_comes_back_leaves_the_others_alone() -> None:
+    """Only with overwriting it takes the devices of a renamed one with it."""
+    home = _Home()
+    home.plans = [{**PLAN, "name": "Renamed"}]
+    restorer = await _set_times(home, {"floor_plans": [PLAN]})
+    assert not home.moved
+    assert "devices that stay on another plan: 1" in restorer.report.steps[-1]
+    home.plans = [{**PLAN, "name": "Renamed"}]
+    restorer = await _set_times(home, {"floor_plans": [PLAN]}, overwrite=True)
+    assert home.moved
+    assert "devices moved there from other plans: 1" in restorer.report.steps[-1]
+
+
+async def test_pictures_that_do_not_fit_are_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The backup must still be made; the picture of today is then kept."""
+    monkeypatch.setattr(ha_engine, "MAX_PICTURES", 60)
+    data = base64.b64encode(b"\xff\xd8\xff" + b"x" * 30).decode()
+    large = {"data": data, "width": 800, "height": 600}
+    small = {**large, "data": data[:8]}
+    plans: list[dict[str, Any]] = [
+        {**PLAN, "ratio": 1.3333, "picture": large},
+        {**PLAN, "name": "Garage", "unit": "Flat", "picture": {**large}},
+        {**PLAN, "name": "Cellar", "picture": small},
+        {**PLAN, "name": "Shed"},
+    ]
+    kept = [dict(plan) for plan in plans]
+    assert ha_engine.limit_pictures([{"floor_plans": kept}, {}]) == ["Flat · Garage"]
+    assert [plan["picture"] for plan in kept] == [large, "left out", small, None]
+    home = _Home()
+    home.plans = plans
+    saved = {"floor_plans": [{**plans[0], "picture": "left out"}], "entry_id": "gw"}
+    assert not _plan_counts(await _set_times(home, saved, overwrite=True))
+    saved["floor_plans"][0]["rooms"] = []
+    await _set_times(home, saved, overwrite=True)
+    assert home.plans[-1]["rooms"] == [] and home.plans[-1]["picture"] == large
+    # Without one here the plan comes back without a picture; damage is left out.
+    home.plans = []
+    broken = {**PLAN, "name": "", "picture": "left out"}
+    await _set_times(home, {"floor_plans": [*saved["floor_plans"], broken]})
+    assert [plan["picture"] for plan in home.plans] == [None]
 
 
 async def test_an_undo_of_a_stopped_restore_removes_notes_it_added() -> None:

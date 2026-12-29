@@ -4,7 +4,7 @@ Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sideb
 opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
 (set up a new device, replace a broken one, copy settings, calibrate a blind, look
-at the reception, find a device, back up, print the emergency sheet). The other tabs are **Devices** with the
+at the reception and the floor plan, find a device, back up, print the emergency sheet). The other tabs are **Devices** with the
 [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
@@ -42,7 +42,7 @@ administrator.
   names what is missing. For a thorough gateway backup use the button on its card.
 - **Save**: gateway entry, devices, entities, floors, areas and labels, and
   optionally helpers, automations/scripts/scenes (with blueprints) and
-  dashboards. Templates for settings are always in it. Each optional part can be left out. The page shows what a backup
+  dashboards. Templates for settings and [floor plans](floor-plan.md) are always in it. Each optional part can be left out. The page shows what a backup
   holds.
   An automation belongs to it if it names an OPUS entity or device, or an area, a
   floor or a label with one in it. Helpers on a saved dashboard are included.
@@ -726,6 +726,9 @@ as PDF**. It is laid out for A4 in black and white and holds:
 - date of the backup, firmware of the gateway and the last four characters of its ID
 - what to do after a total failure, in order, and two lines to note where the backup
   file and its password are kept
+- your [floor plans](floor-plan.md), if there are any: the drawn rooms with the devices as
+  numbered points and a list of the numbers below. They are as they are today, and the picture
+  you uploaded is never printed
 - the rooms with the number of their actuators
 - every actuator by room with a box to tick off, name, type, device ID,
   [article number](#article-numbers), settings and links; what was not read by radio is

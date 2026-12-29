@@ -9,7 +9,8 @@ sheet is built from an opened backup for one answer and is never stored.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
+from math import acos, hypot, tan
 from typing import Any
 
 from ..const import (
@@ -59,7 +60,8 @@ def masked_texts(value: Any, mask: Callable[[str], str]) -> Any:
         return {key: masked_texts(item, mask) for key, item in value.items()}
     if isinstance(value, list):
         return [masked_texts(item, mask) for item in value]
-    return mask(value)
+    # The numbers of a drawing are no text.
+    return mask(value) if isinstance(value, str) else value
 
 
 def file_name(created: object, gateway: str, kind: str, secrets: list[str]) -> str:
@@ -283,16 +285,134 @@ def _steps() -> list[str]:
     ]
 
 
+# The trees of a garden are drawn, but not each of them is named.
+TREE = re.compile(r"(?:Baum|Tree)(?: \d+)?", re.I)
+# The place of the gateway on a floor plan, as the plans name it.
+PLAN_GATEWAY = "gateway"
+# A drawing is this wide; its height follows from the sheet of the plan.
+PLAN_WIDTH = 1000
+
+
+def _outline(corners: Sequence[Sequence[float]] | None, height: float) -> str | None:
+    """Return the outline of a room that is no rectangle as an SVG path.
+
+    The same shape as on the page: a third number of a corner says how far from
+    it, as a share of the height, a curve begins.
+    """
+    if not corners:
+        return None
+    points = [(x * PLAN_WIDTH, y * height, *rounds) for x, y, *rounds in corners]
+    steps = []
+    for index, (x, y, *rounds) in enumerate(points):
+        ends = (points[index - 1], points[(index + 1) % len(points)])
+        lengths = [hypot(end[0] - x, end[1] - y) for end in ends]
+        steps.append(f"{x:.1f} {y:.1f}")
+        if not rounds or not rounds[0] or min(lengths) < 1:
+            continue
+        # Two curves share the wall between them.
+        halves = [
+            length / (2 if end[2:] else 1)
+            for end, length in zip(ends, lengths, strict=True)
+        ]
+        reach = min(rounds[0] * height, *halves)
+        (a, b), (c, d) = (
+            ((end[0] - x) / length, (end[1] - y) / length)
+            for end, length in zip(ends, lengths, strict=True)
+        )
+        angle = acos(max(-1.0, min(1.0, a * c + b * d)))
+        if not 0.05 <= angle <= 3.1:
+            continue
+        radius, sweep = reach * tan(angle / 2), int(a * d - b * c < 0)
+        steps[-1] = (
+            f"{x + a * reach:.1f} {y + b * reach:.1f}"
+            f"A{radius:.1f} {radius:.1f} 0 0 {sweep}"
+            f" {x + c * reach:.1f} {y + d * reach:.1f}"
+        )
+    return f"M{'L'.join(steps)}Z"
+
+
+def _label(room: Mapping[str, Any], height: float) -> list[float]:
+    """Return where the name of a room begins: at its topmost corner on the left."""
+    corners = room.get("corners") or [room["box"][:2]]
+    x, y = min(((x, y) for x, y, *_ in corners), key=lambda place: (place[1], place[0]))
+    return [round(x * PLAN_WIDTH + 10, 1), round(y * height + 28, 1)]
+
+
+def floor_plans(
+    floors: Collection[Mapping[str, Any]], names: Mapping[str, tuple[str, str]]
+) -> list[dict[str, Any]]:
+    """Return the drawn floors for the sheet: rooms, numbered devices and their list.
+
+    ``names`` gives name and type by upper-case device ID. Only the drawing is
+    printed, never the picture that was uploaded. A floor without rooms and
+    without devices is left out.
+    """
+    plans = []
+    for floor in floors:
+        height = PLAN_WIDTH / floor["ratio"]
+        rooms: list[dict[str, Any]] = [
+            {
+                "name": "" if TREE.fullmatch(room["name"]) else room["name"],
+                "label": _label(room, height),
+                "box": [
+                    round(share * (PLAN_WIDTH, height)[index % 2], 1)
+                    for index, share in enumerate(room["box"])
+                ],
+                "path": _outline(room.get("corners"), height),
+            }
+            for room in floor["rooms"]
+        ]
+        placed = sorted(
+            (
+                (at[1] * height, at[0] * PLAN_WIDTH, key)
+                for key, at in floor["places"].items()
+                if key == PLAN_GATEWAY or key in names
+            ),
+        )
+        marks, legend = [], []
+        for number, (y, x, key) in enumerate(placed, start=1):
+            name, kind = (tr("Gateway"), "") if key == PLAN_GATEWAY else names[key]
+            marks.append({"number": str(number), "at": [round(x, 1), round(y, 1)]})
+            legend.append([str(number), name, kind])
+        if not rooms and not marks:
+            continue
+        # Only the part that is drawn, so that it fills the page.
+        xs = [x for room in rooms for x in room["box"][::2]]
+        ys = [y for room in rooms for y in room["box"][1::2]]
+        xs += [mark["at"][0] for mark in marks]
+        ys += [mark["at"][1] for mark in marks]
+        # Room for a device that sits on the edge.
+        edge = 30
+        left, top = min(xs) - edge, min(ys) - edge
+        plans.append(
+            {
+                "title": " · ".join(filter(None, (floor.get("unit"), floor["name"]))),
+                "view": [
+                    round(left, 1),
+                    round(top, 1),
+                    round(max(xs) + edge - left, 1),
+                    round(max(ys) + edge - top, 1),
+                ],
+                "rooms": rooms,
+                "marks": marks,
+                "legend": legend,
+            }
+        )
+    return plans
+
+
 def emergency_sheet(
     backup: Mapping[str, Any],
     places: Places,
     gateways: Collection[str],
     own_notes: Mapping[str, str] | None = None,
+    floors: Collection[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Return the texts of the sheet, in the language of the request.
 
     ``gateways`` are the IDs of the gateways that are set up here, in upper case.
     ``own_notes`` are the notes in Home Assistant, by upper-case device ID.
+    ``floors`` are the floor plans of this gateway as they are today.
     """
     found = saved_devices(backup)
     labels = device_labels(found, places)
@@ -300,9 +420,11 @@ def emergency_sheet(
     notes = stored_notes(backup)
     rooms: dict[str, list[dict[str, Any]]] = {}
     others = []
+    names: dict[str, tuple[str, str]] = {}
     for key, device in found.items():
         here = places.get(key, (None, None))[0]
         name, room = name_and_room(device, places)
+        names[key.upper()] = (name, type_text(device.eep))
         entry: dict[str, Any] = {
             "name": name,
             "type": type_text(device.eep),
@@ -369,6 +491,13 @@ def emergency_sheet(
             tr("The backup file is here:"),
             tr("The password of the backup is kept here (do not write it down here):"),
         ],
+        "plans_title": tr("Where the devices are"),
+        "plans_text": tr(
+            "The numbers are explained below each plan. A device that is on no "
+            "plan is only in the lists."
+        ),
+        "plans_columns": [tr("No."), tr("Name"), tr("Type")],
+        "plans": floor_plans(floors, names),
         "rooms_title": tr("Actuators by room"),
         "rooms": [
             {"name": room or tr("Without room"), "devices": rooms[room]}

@@ -22,7 +22,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -34,7 +34,9 @@ from urllib.parse import quote
 
 from homeassistant.util import slugify
 
+from ..alarm_outputs import valid_outputs
 from ..device_notes import valid_notes
+from ..floor_plan.store import SavedFloor, same_floor, valid_saved
 from .texts import BAD, GOOD, WARN, tr, when_text
 
 _LOGGER = logging.getLogger(__name__)
@@ -93,6 +95,13 @@ TRAVEL_TIMES = "cover_travel_times"
 TIMES_BEFORE = "travel_times_before"
 # The same for the notes about devices.
 NOTES_BEFORE = "device_notes_before"
+# The floor plans of a gateway, with their pictures.
+FLOOR_PLANS = "floor_plans"
+# All pictures of the plans in one backup, as text. With more of them the file could
+# not be stored any more, and nothing at all would be saved.
+MAX_PICTURES = 40 * 1024 * 1024
+# In the place of a picture that did not fit.
+LEFT_OUT = "left out"
 TRAVEL_SECONDS = (0.1, 300.0)
 # Marks the state before a restore: restoring it takes that restore back.
 SAFETY = "safety"
@@ -845,6 +854,7 @@ async def gateway_record(
     if entry.get("supports_options"):
         record["options"] = await read_entry_options(client, entry["entry_id"])
     record["find_excluded"] = await client.find_excluded(entry["entry_id"])
+    record["alarm_outputs"] = await client.alarm_outputs(entry["entry_id"])
     record["travel_times"] = travel_times(
         await client.gateway_travel_times(entry["entry_id"])
     )
@@ -1350,6 +1360,22 @@ async def build_backup(
         await gateway_record(client, integration, gw, prefixes[gw["entry_id"]])
         for gw in gateways
     ]
+    for record in gateway_records:
+        try:
+            record[FLOOR_PLANS] = await client.floor_plans(record["entry_id"])
+        except HAError as err:
+            # The rest is saved; without the key a restore leaves the plans alone.
+            failed.add(FLOOR_PLANS)
+            warnings.append(str(err))
+    if left_out := limit_pictures(gateway_records):
+        failed.add(FLOOR_PLANS)
+        warnings.append(
+            tr(
+                "The pictures of the floor plans are too large for one backup. "
+                "Saved without their picture: {names}.",
+                names=", ".join(left_out),
+            )
+        )
     if verbose:
         say(f"Home Assistant {client.ha_version}, Integration {integration}")
     for gw, record in zip(gateways, gateway_records, strict=True):
@@ -2899,14 +2925,92 @@ class Restorer:
                 )
                 if not self.dry_run:
                     await self.client.exclude_from_find(target["entry_id"], excluded)
+            alarms = await self.missing_alarms(target, saved)
+            if alarms and allowed:
+                self.report.action(
+                    tr("Gateway settings applied"),
+                    tr(
+                        "{label}: show as an alarm system: {names}",
+                        label=label,
+                        names=", ".join(alarms),
+                    ),
+                )
+                if not self.dry_run:
+                    await self.client.add_alarm_outputs(target["entry_id"], alarms)
             times = await self.travel_times_to_set(target["entry_id"], saved)
             if times is not None and allowed:
                 await self.set_travel_times(target, *times, label)
             notes = await self.notes_to_set(target["entry_id"], saved)
             if notes is not None and allowed:
                 await self.set_notes(target, *notes, label)
-            if (changes or options or excluded or times or notes) and not allowed:
+            if (
+                changes or options or excluded or alarms or times or notes
+            ) and not allowed:
                 self.differs(label)
+            await self.restore_floor_plans(target, saved, label)
+
+    async def restore_floor_plans(
+        self, target: dict[str, Any], saved: dict[str, Any], label: str
+    ) -> None:
+        """Put back missing floor plans; one that differs only with overwriting.
+
+        Drawn by hand, so also for a gateway that was added again.
+        A plan is told by its apartment and its name. Plans that were added since
+        the backup stay.
+        """
+        wanted = saved.get(FLOOR_PLANS)
+        if not isinstance(wanted, list) or not wanted:
+            return
+        try:
+            present = await self.client.floor_plans(target["entry_id"])
+            known = await self.client.floor_devices(target["entry_id"])
+        except HAError as err:
+            self.report.error(f"{label}: {err}")
+            return
+        seen: list[SavedFloor] = []
+        for item in wanted:
+            plan = saved_plan(item, present)
+            # Of two with the same name only one can be told apart again.
+            if plan is None or any(same_floor(plan, other) for other in seen):
+                continue
+            seen.append(plan)
+            name = plan_name(plan)
+            current = next((p for p in present if same_floor(p, plan)), None)
+            if current is not None and same_plan(valid_saved(current), plan, known):
+                continue
+            if current is None:
+                kind = tr("Floor plans created")
+                text = tr("{label}: create floor plan '{name}'", label=label, name=name)
+                # Each device is on one plan only.
+                if elsewhere := sum(
+                    device in plan["places"] and device in (known or ())
+                    for p in present
+                    for device in p["places"]
+                ):
+                    text += (
+                        tr(", devices moved there from other plans: {n}", n=elsewhere)
+                        if self.overwrite
+                        else tr(", devices that stay on another plan: {n}", n=elsewhere)
+                    )
+            elif not self.overwrite:
+                self.differs(tr("{label}: floor plan '{name}'", label=label, name=name))
+                continue
+            else:
+                kind = tr("Floor plans overwritten")
+                text = tr(
+                    "{label}: overwrite floor plan '{name}'", label=label, name=name
+                )
+                self.report.replaces(current)
+            self.report.action(kind, text)
+            if self.dry_run:
+                continue
+            if not await self.client.set_floor_plan(
+                target["entry_id"], plan, move=self.overwrite
+            ):
+                self.report.undo(kind)
+                self.report.error(
+                    tr("{text}: the floor plan cannot be stored.", text=text)
+                )
 
     async def missing_exclusions(
         self, target: dict[str, Any], saved: dict[str, Any]
@@ -2926,6 +3030,19 @@ class Restorer:
             if isinstance(key, str) and FIND_OUTPUT_RE.fullmatch(key)
         }
         return sorted(named - {*present})
+
+    async def missing_alarms(
+        self, target: dict[str, Any], saved: dict[str, Any]
+    ) -> list[str]:
+        """Return the outputs that were an alarm system and are not now.
+
+        One added since the backup stays: it is kept from being switched.
+        """
+        wanted = valid_outputs(saved.get("alarm_outputs"))
+        if not wanted:
+            return []
+        present = await self.client.alarm_outputs(target["entry_id"])
+        return sorted(wanted - {*present})
 
     async def travel_times_to_set(
         self, entry_id: str, saved: dict[str, Any]
@@ -4945,10 +5062,62 @@ GATEWAY_COMPARE_FIELDS = (
     "options",
     "travel_times",
     "device_notes",
+    FLOOR_PLANS,
     "pref_disable_new_entities",
     "pref_disable_polling",
     "find_excluded",
+    "alarm_outputs",
 )
+
+
+def same_plan(
+    present: SavedFloor | None, saved: SavedFloor, known: set[str] | None
+) -> bool:
+    """Whether a floor plan is as it was saved.
+
+    A device that is not ``known`` any more gets no place; putting the plan back
+    again would not change that.
+    """
+    if present is None or known is None:
+        return present == saved
+    wanted = {device: at for device, at in saved["places"].items() if device in known}
+    return {**present, "places": None} == {**saved, "places": None} and {
+        device: at for device, at in present["places"].items() if device in known
+    } == wanted
+
+
+def plan_name(plan: Mapping[str, Any]) -> str:
+    """Return what a floor plan is called: its apartment, if any, and its name."""
+    return " · ".join(filter(None, (plan["unit"], plan["name"])))
+
+
+def limit_pictures(gateways: Iterable[dict[str, Any]]) -> list[str]:
+    """Leave out the largest pictures until the rest fits; return their plans."""
+    plans = [plan for gateway in gateways for plan in gateway.get(FLOOR_PLANS, ())]
+    room = MAX_PICTURES
+    names = []
+    for plan in sorted(
+        (plan for plan in plans if plan["picture"]),
+        key=lambda plan: len(plan["picture"]["data"]),
+    ):
+        room -= len(plan["picture"]["data"])
+        if room < 0:
+            plan["picture"] = LEFT_OUT
+            names.append(plan_name(plan))
+    return names
+
+
+def saved_plan(item: Any, present: Iterable[Mapping[str, Any]]) -> SavedFloor | None:
+    """Return a floor plan of a backup; one without its picture keeps the present."""
+    if not isinstance(item, dict) or item.get("picture") != LEFT_OUT:
+        return valid_saved(item)
+    plan = valid_saved({**item, "picture": None})
+    if plan is None:
+        return None
+    current = next((p for p in present if same_floor(p, plan)), None)
+    if current is not None and current["picture"]:
+        plan = {**plan, "picture": current["picture"], "ratio": current["ratio"]}
+    return plan
 
 
 def same_name(one: str, other: str) -> bool:
@@ -5061,7 +5230,7 @@ class Comparison:
             return
         parts = []
         for name in changed:
-            if name in ("options", "travel_times", "device_notes"):
+            if name in ("options", "travel_times", "device_notes", FLOOR_PLANS):
                 parts.append(name)
             else:
                 parts.append(f"{name} {before[name]!r} -> {after[name]!r}")
@@ -5260,7 +5429,8 @@ class Comparison:
                 name
                 for name in GATEWAY_COMPARE_FIELDS
                 # A backup from before it was saved says nothing about it.
-                if name in saved and (name != "find_excluded" or name in match)
+                if name in saved
+                and (name not in ("find_excluded", "alarm_outputs") or name in match)
             ]
             self._diff_records("Gateways", saved["title"], before, after, fields)
 
