@@ -232,6 +232,7 @@ def async_choice(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]
             for channel in range(device.channel_count)
         )
     return {
+        "receivers": async_receivers(hass, entry.entry_id),
         "senders": senders,
         "outputs": outputs,
         "links": [
@@ -304,6 +305,63 @@ def _check_address(hass: HomeAssistant, address: str) -> None:
     }
     if is_base_address(address) or address in own:
         raise JobError(tr("This is the address of a gateway, not of a wall switch."))
+
+
+@callback
+def async_receivers(hass: HomeAssistant, entry_id: str) -> list[dict[str, Any]]:
+    """Return who else actuators report to, for example a former gateway.
+
+    No device of this gateway and no gateway of Home Assistant is among them. Without
+    the base ID of the gateway one of them could be the gateway itself.
+    """
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or not own_addresses(entry):
+        return []
+    plan = _plan(hass, entry_id)
+    nodes = {node["key"]: node for node in plan["devices"]}
+    found: dict[str, dict[str, dict[str, Any]]] = {
+        key: {} for key, node in nodes.items() if node["state"] == "receiver"
+    }
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    for link in plan["links"]:
+        source = nodes[link["source"]]
+        device = coordinator.get_device(source["key"])
+        if link["target"] in found and device is not None:
+            found[link["target"]][source["key"]] = {
+                **{key: source[key] for key in ("key", "name", "area", "kind")},
+                "writable": not device.read_only,
+            }
+    return [
+        {"key": key, "id": nodes[key]["id"], "devices": list(devices.values())}
+        for key, devices in found.items()
+        if devices
+    ]
+
+
+def own_addresses(entry: ConfigEntry[Any]) -> frozenset[str]:
+    """Return all addresses of the gateway, none if its base ID is not known."""
+    base_id = entry.runtime_data.coordinator.gateway_info.get("baseId")
+    own = gateway_addresses(entry.data[CONF_EAG_ID], base_id)
+    return own if len(own) > 1 else frozenset()
+
+
+@callback
+def async_receiver_edit(
+    hass: HomeAssistant, entry: ConfigEntry[Any], key: str
+) -> LinkEdit:
+    """Return the change that takes a receiver out of an actuator."""
+    if not any(one["key"] == key for one in async_receivers(hass, entry.entry_id)):
+        raise JobError(tr("No device reports to this receiver any more."))
+    address = next(
+        folded for folded, random in hass.data[DATA_KEYS].items() if random == key
+    )
+    return LinkEdit(receiver=address.upper(), own=own_addresses(entry))
+
+
+def keeps_receivers(document: Any) -> bool:
+    """Tell whether an actuator says that its list of receivers cannot be written."""
+    metadata = as_object(as_object(document).get("linkTablesMetadata"))
+    return as_object(metadata.get("outbound")).get("linkTableSupported") is False
 
 
 def read_rules(document: Any) -> Rules | None:

@@ -117,6 +117,10 @@ class LinkEdit:
     remove: tuple[Link, ...] = ()
     # How many links the actuator can hold, None if it does not say.
     size: int | None = None
+    # A device that the actuator is to stop reporting to, such as a former gateway,
+    # and the addresses of the gateway in use, which has to stay.
+    receiver: str | None = None
+    own: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

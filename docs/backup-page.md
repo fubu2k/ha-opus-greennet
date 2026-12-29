@@ -734,7 +734,27 @@ writing.
 If a device is silent, nothing is written to it and nothing is remembered: choose it
 again later.
 
-This was tested with the simulated gateway only, not on real hardware.
+On a real gateway (firmware 1.21.30) a socket was linked to a rocker to switch on and off and
+as *all off*, and undone, and a motion detector switched a light in the mode *timer*. The lux
+value, blinds, dimmers and the other sensors were tested with the simulated gateway only.
+
+### Removing a former gateway
+
+An actuator reports its state to a few receivers, two on the devices read so far. A
+gateway that was replaced can still take one of these places. **Former gateway in the
+devices?** below the list of buttons shows every receiver that neither this gateway nor
+Home Assistant knows, by the last four characters of its address. Nothing is ticked at
+first: whether it is a second gateway that is still in use, or a service tool, is for you
+to know.
+
+**Next** reads the links of each chosen device by radio and shows what would change,
+**Write** saves the present state, writes the list of receivers and reads it back. The
+wall switches of the device are not sent. **Undo** adds the receiver again. A device is
+left alone if it names no link to the gateway in use, because it could then no longer
+report to anybody. If the gateway does not tell its base ID, the page offers no receiver:
+one of them could be the gateway itself.
+
+It was tested with the simulated gateway only, not on real hardware.
 
 ## Setting up a new actuator
 

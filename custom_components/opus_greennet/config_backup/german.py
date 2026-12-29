@@ -153,6 +153,16 @@ GERMAN: dict[str, str] = {
         "auf Geräteeinstellungen ein."
     ),
     "The gateway does not know the device any more.": "Das Gateway kennt das Gerät nicht mehr.",
+    "{describe_link} stays: this device names no link to the gateway in use, "
+    "so removing this one could cut it off.": (
+        "{describe_link} bleibt: Dieses Gerät nennt keine Verknüpfung zum benutzten "
+        "Gateway. Ohne diese könnte es abgeschnitten sein."
+    ),
+    "{describe_link} has unknown details, please remove it by hand.": (
+        "{describe_link} hat unbekannte Angaben, bitte von Hand entfernen."
+    ),
+    "No device reports to this receiver any more.": "An diesen Empfänger meldet kein Gerät mehr.",
+    "The receivers of this device cannot be changed by radio.": "Die Empfänger dieses Geräts lassen sich nicht per Funk ändern.",
     "The gateway did not return the requested device.": "Das Gateway hat nicht das angeforderte Gerät gemeldet.",
     "Changed in the meantime, so they were not sent.": "Haben sich inzwischen geändert und wurden darum nicht gesendet.",
     "Changed since the check.": "Hat sich seit dem Prüfen geändert.",

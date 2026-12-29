@@ -78,7 +78,7 @@ const GERMAN = {
   "Not known to this gateway": "Diesem Gateway nicht bekannt",
   "Deleted on the gateway": "Am Gateway gelöscht",
   "Found by the gateway, not added yet": "Vom Gateway gefunden, noch nicht hinzugefügt",
-  "This can be a second or former gateway or a service tool.": "Das kann ein zweites oder früheres Gateway oder ein Servicegerät sein.",
+  "This can be a second or former gateway or a service tool. If it is no longer in use, “Link wall switches” can take it out of the devices.": "Das kann ein zweites oder früheres Gateway oder ein Servicegerät sein. Ist es nicht mehr in Betrieb, kannst du es unter „Taster verknüpfen“ aus den Geräten entfernen.",
   "A gateway or a radio stick sends from this address, for example the stick of the configuration tool.":
     "Von dieser Adresse sendet ein Gateway oder ein Funkstick, zum Beispiel der Stick des Konfigurationstools.",
   "You can add this device under Settings, Repairs.": "Du kannst das Gerät unter Einstellungen, Reparaturen hinzufügen.",
@@ -1596,7 +1596,7 @@ class OpusLinkPlan extends HTMLElement {
         el("p", { className: "muted" }, facts.filter(Boolean).join(" · "))), close),
       state && el("p", {}, state),
       device.state === "unknown" && el("p", {}, t("This device may have been deleted, or it was never added to this gateway.")),
-      device.state === "receiver" && el("p", {}, t("This can be a second or former gateway or a service tool.")),
+      device.state === "receiver" && el("p", {}, t("This can be a second or former gateway or a service tool. If it is no longer in use, “Link wall switches” can take it out of the devices.")),
       device.state === "base" && el("p", {}, t("A gateway or a radio stick sends from this address, for example the stick of the configuration tool.")),
       device.state === "waiting" && el("p", {}, t("You can add this device under Settings, Repairs.")),
       lacksLinks(device) && el("p", {}, t("The gateway has no links stored for this device. It may still be linked.")),

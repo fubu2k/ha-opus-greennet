@@ -10,8 +10,8 @@ Link tables are merged, never replaced: what the device holds now stays exactly
 as it is, saved links are added. The gateway replaces each list that is sent, so
 a list always has to be complete (measured with firmware 1.21.30). Only an undo
 takes links away, namely those that a restore has added, and a replacement: links
-to the old device then lead to the new one. So do links that were chosen on the
-page, see ``LinkEdit``.
+to the old device then lead to the new one. Links that were chosen on the page are
+added and taken away as well, see ``LinkEdit``.
 """
 
 from __future__ import annotations
@@ -396,6 +396,44 @@ def _refused(links: list[Any], edit: LinkEdit) -> str | None:
             "Another sensor already decides whether it is dark enough. Only one can."
         )
     return None
+
+
+def _receiver_links(
+    current: Iterable[Any], edit: LinkEdit, labels: Labels | None
+) -> tuple[list[Link], dict[str, str]]:
+    """Return the links to a receiver nobody uses, and why they cannot be removed.
+
+    An actuator that does not report to the gateway in use would look dead in Home
+    Assistant, so nothing is taken away unless a link to that gateway stays.
+    """
+    if edit.receiver is None:
+        return [], {}
+    address = edit.receiver.casefold()
+    linked = [
+        (link, identity[0])
+        for link in current
+        if (identity := _link_identity(link)) is not None
+    ]
+    gone = [link for link, receiver in linked if receiver == address]
+    if not gone:
+        return [], {}
+    name = describe_link(gone[0], labels, "outbound")
+    own = {address.casefold() for address in edit.own}
+    if address in own or not any(receiver in own for _, receiver in linked):
+        reason = tr(
+            "{describe_link} stays: this device names no link to the gateway in use, "
+            "so removing this one could cut it off.",
+            describe_link=name,
+        )
+    elif any(_clean_link(link) is None for link in gone):
+        # An undo could not add it again.
+        reason = tr(
+            "{describe_link} has unknown details, please remove it by hand.",
+            describe_link=name,
+        )
+    else:
+        return gone, {}
+    return [], {"receiver": reason}
 
 
 def _last_links(
@@ -875,7 +913,10 @@ async def _plan_links(
     add = saved.links
     if saved.edit is not None:
         gone, new = edited_links(current["inbound"], saved.edit)
-        remove, add = {"inbound": gone}, {**saved.links, "inbound": new}
+        idle, kept = _receiver_links(current["outbound"], saved.edit, plan.labels)
+        remove = {"inbound": gone, "outbound": idle}
+        add = {**saved.links, "inbound": new}
+        plan.manual |= kept
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):

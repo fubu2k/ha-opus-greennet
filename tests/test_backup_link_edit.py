@@ -15,6 +15,8 @@ from custom_components.opus_greennet.config_backup.link_edit import (
     ROLES,
     Output,
     async_choice,
+    async_receivers,
+    keeps_receivers,
     read_rules,
     rocker_settings,
 )
@@ -23,6 +25,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     JobError,
 )
 from custom_components.opus_greennet.const import CONF_FIND_EXCLUDED
+from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_backup_api import Login, login, manager
@@ -862,6 +865,7 @@ async def test_the_commands_are_only_for_administrators(
         "add": [{"device": LAMP, "channel": None}],
         "remove": [],
     }
+    unknown = {"entry_id": entry.entry_id, "receiver": "x", "devices": [LAMP]}
     browser = await login(admin)
     async with browser.connect() as call:
         assert (await call("link_choice", entry_id=entry.entry_id))["success"]
@@ -873,12 +877,165 @@ async def test_the_commands_are_only_for_administrators(
         assert (await call("link_check", **chosen))["success"]
         job = await _finish(manager)
         assert (job["kind"], job["state"]) == ("link_check", "done"), job["error"]
+        # Known to the command, but this receiver does not exist.
+        gone = await call("receiver_check", **unknown)
+        assert gone["error"]["code"] not in ("unknown_command", "invalid_format")
     user = await hass.auth.async_create_user("Gast", group_ids=["system-users"])
     guest = await login(user)
     async with guest.connect() as call:
         for name, fields in (
             ("link_choice", {"entry_id": entry.entry_id}),
             ("link_check", chosen),
+            ("receiver_check", unknown),
         ):
             answer = await call(name, **fields)
             assert answer["error"]["code"] == "unauthorized"
+
+
+# A gateway that was replaced, and the base ID of the one in use.
+FORMER, BASE = "0511F9A9", "FFAB1200"
+
+
+def _reports(*receivers: str) -> list[dict[str, Any]]:
+    return [{"deviceId": address, "eep": "D2-01-01"} for address in receivers]
+
+
+def _outbound(gateway: FakeGateway, device_id: str) -> list[str]:
+    links = _device(gateway, device_id)["linkTables"]["outbound"]
+    return [link["deviceId"] for link in links]
+
+
+async def _with_receivers(
+    gateway: FakeGateway, setup: Setup, **outbound: list[dict[str, Any]]
+) -> OpusGreenNetCoordinator:
+    """Let actuators report to these receivers, at a gateway with a base ID."""
+    _, entry = setup
+    for device_id, links in outbound.items():
+        _device(gateway, device_id.lstrip("_"))["linkTables"]["outbound"] = links
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    coordinator.gateway_info["baseId"] = BASE
+    await coordinator.async_read_device_list()
+    gateway.requests.clear()
+    return coordinator
+
+
+async def _check_receiver(setup: Setup, *devices: str) -> tuple[str, dict[str, Any]]:
+    jobs, entry = setup
+    (receiver,) = jobs.async_link_choice(entry.entry_id)["receivers"]
+    check_id = jobs.async_receiver_check(entry.entry_id, receiver["key"], devices)
+    return check_id, await _result(jobs)
+
+
+async def test_a_former_gateway_is_taken_out_and_put_back(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Only the list of receivers is written, and the gateway in use stays in it."""
+    jobs, entry = setup
+    both = _reports(EURID, FORMER)
+    await _with_receivers(gateway, setup, _0511B001=both, _0511B003=both)
+    choice = jobs.async_link_choice(entry.entry_id)
+    (receiver,) = choice["receivers"]
+    assert receiver["id"] == f"…{FORMER[-4:]}"
+    assert {device["key"] for device in receiver["devices"]} == {LAMP, DOUBLE}
+    assert FORMER not in json.dumps(choice) and gateway.requests == []
+
+    before = _inbound(gateway, LAMP)
+    check_id, check = await _check_receiver(setup, LAMP)
+    (device,) = check["devices"]
+    assert len(device["changes"]) == 1 and not device["errors"], device
+    assert FORMER not in json.dumps(jobs.job) and _writes(gateway) == []
+
+    result = await _write(jobs, check_id)
+    assert not result["devices"][0]["errors"], result
+    assert _writes(gateway) == [("PUT", _tables(LAMP))]
+    (sent,) = gateway.requests_to("PUT", _tables(LAMP))
+    assert set(sent["linkTables"]) == {"outbound"}
+    assert _outbound(gateway, LAMP) == [EURID]
+    assert _outbound(gateway, DOUBLE) == [EURID, FORMER]
+    assert _inbound(gateway, LAMP) == before
+
+    undo_check = jobs.async_gateway_check(
+        entry.entry_id, result["undo_id"], PASSWORD, [LAMP]
+    )
+    await _result(jobs)
+    await _write(jobs, undo_check)
+    assert _outbound(gateway, LAMP) == [EURID, FORMER]
+
+
+@pytest.mark.parametrize(
+    ("links", "message"),
+    [
+        (_reports(FORMER), "keine Verknüpfung zum benutzten Gateway"),
+        (
+            [*_reports(EURID), {"deviceId": FORMER, "eep": "D2-01-01", "odd": 1}],
+            "unbekannte Angaben",
+        ),
+    ],
+)
+async def test_a_receiver_stays_if_removing_it_is_not_safe(
+    gateway: FakeGateway, setup: Setup, links: list[dict[str, Any]], message: str
+) -> None:
+    """The device could be cut off, or an undo could not add the link again."""
+    await _with_receivers(gateway, setup, _0511B001=links)
+    _, check = await _check_receiver(setup, LAMP)
+    (device,) = check["devices"]
+    assert not device["changes"]
+    assert message in json.dumps(device["manual"], ensure_ascii=False)
+
+
+async def test_a_receiver_that_is_gone_by_now_changes_nothing(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    await _with_receivers(gateway, setup, _0511B001=_reports(EURID, FORMER))
+    _device(gateway, LAMP)["linkTables"]["outbound"].pop()
+    _, check = await _check_receiver(setup, LAMP)
+    (device,) = check["devices"]
+    assert not device["changes"] and not device["manual"] and not device["errors"]
+
+
+async def test_receivers_a_device_keeps_or_does_not_tell_about(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """What the device refuses is not tried, nor what cannot be read."""
+    both = _reports(EURID, FORMER)
+    await _with_receivers(
+        gateway, setup, _0511B001=both, _0511B002=both, _0511B003=both
+    )
+    _device(gateway, SOCKET)["readOnly"] = True
+    metadata = gateway.responses[_rules_path(LAMP)]["linkTablesMetadata"]
+    metadata["outbound"] = {"linkTableSupported": False}
+    del gateway.responses[_rules_path(DOUBLE)]
+    _, check = await _check_receiver(setup, LAMP, SOCKET, DOUBLE)
+    errors = [device["errors"][0] for device in check["devices"]]
+    assert "nicht per Funk ändern" in errors[0]
+    assert errors[1] == "Auf dieses Gerät lässt sich nicht schreiben."
+    assert "lässt sich nicht lesen" in errors[2]
+    assert _writes(gateway) == []
+
+
+async def test_no_receiver_is_offered_without_the_base_id(
+    hass: HomeAssistant, gateway: FakeGateway, setup: Setup
+) -> None:
+    """One of them could be the gateway in use, and one that is gone is refused."""
+    jobs, entry = setup
+    coordinator = await _with_receivers(
+        gateway, setup, _0511B001=_reports(EURID, FORMER, BASE)
+    )
+    (receiver,) = async_receivers(hass, entry.entry_id)
+    assert receiver["id"] == f"…{FORMER[-4:]}"
+    with pytest.raises(JobError, match="Mindestens|Wähle|ein Gerät"):
+        jobs.async_receiver_check(entry.entry_id, receiver["key"], [])
+    del coordinator.gateway_info["baseId"]
+    assert async_receivers(hass, entry.entry_id) == []
+    assert async_receivers(hass, "unknown") == []
+    with pytest.raises(JobError, match="kein Gerät mehr"):
+        jobs.async_receiver_check(entry.entry_id, receiver["key"], [LAMP])
+    assert jobs.job is None
+
+
+def test_only_a_clear_no_keeps_the_receivers() -> None:
+    """Firmware that says nothing about them is asked by the check itself."""
+    assert not keeps_receivers({})
+    assert keeps_receivers(
+        {"linkTablesMetadata": {"outbound": {"linkTableSupported": False}}}
+    )

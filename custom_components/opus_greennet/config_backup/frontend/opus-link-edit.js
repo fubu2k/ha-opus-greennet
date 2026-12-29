@@ -27,6 +27,21 @@ export const GERMAN = {
   "The gateway often only hears the actuator that reacts, so its linked buttons are listed too.":
     "Das Gateway hört oft nur das Gerät, das reagiert. Deshalb stehen hier auch die Taster, die damit verknüpft sind.",
   "Heard: {name}. It cannot be linked here.": "Gehört: {name}. Damit lässt sich hier nichts verknüpfen.",
+  "Former gateway in the devices?": "Früheres Gateway in den Geräten?",
+  "These devices also report their state to somebody this gateway does not know. That can be a former gateway or a service tool. Such an entry takes one of the few places for receivers.":
+    "Diese Geräte melden ihren Zustand auch an jemanden, den dieses Gateway nicht kennt. Das kann ein früheres Gateway oder ein Service-Werkzeug sein. So ein Eintrag belegt einen der wenigen Plätze für Empfänger.",
+  "Leave it alone if a second gateway is in use.": "Lass es so, wenn noch ein zweites Gateway in Betrieb ist.",
+  "Receiver {address}": "Empfänger {address}",
+  "{devices} report to it": "{devices} melden dorthin",
+  "Remove a receiver": "Empfänger entfernen",
+  "Which devices should no longer report to it?": "Welche Geräte sollen nicht mehr dorthin melden?",
+  "The link to the gateway in use stays, and so do all buttons.": "Die Verknüpfung zum benutzten Gateway bleibt, alle Taster auch.",
+  "Back to the buttons": "Zurück zu den Tastern",
+  "Does not report there any more.": "Meldet nicht mehr dorthin.",
+  "Remove this receiver now?": "Diesen Empfänger jetzt entfernen?",
+  "These devices go on reporting to the gateway in use.": "Diese Geräte melden weiter an das benutzte Gateway.",
+  "Now test it: switch one of the devices at its button and see whether Home Assistant shows it.":
+    "Prüfe es jetzt: Schalte eines der Geräte am Taster und sieh nach, ob Home Assistant es anzeigt.",
   "Not in the list? Type its address": "Nicht in der Liste? Adresse eingeben",
   "The address is on the back of the wall switch, eight characters, 0 to 9 and A to F.":
     "Die Adresse steht hinten auf dem Taster, acht Zeichen, 0 bis 9 und A bis F.",
@@ -325,6 +340,7 @@ export class LinkEditView {
     this.close();
     this.refresh();
     this._sender = null;
+    this._receiver = null;
     this._rocker = null;
     this._task = null;
     this._changed = new Map();
@@ -707,6 +723,8 @@ export class LinkEditView {
     }
     // The chosen one may have got another name or be gone since.
     if (this._sender?.key) this._sender = this._choice.senders.find((sender) => sender.key === this._sender.key) || null;
+    if (this._receiver) this._receiver = this._choice.receivers.find((receiver) => receiver.key === this._receiver.key) || null;
+    if (this._receiver) return [busy, ...this._receiverDevices()];
     return [busy, ...(!this._sender ? this._senders() : this._task ? this._selection() : this._function())];
   }
 
@@ -755,7 +773,85 @@ export class LinkEditView {
       this._finder(),
       !this._rows.length && page._note("info", t("No button or sensor is known yet. Type the address of a wall switch below.")),
       this._rows.length > SEARCH_FROM && this._search,
-      el("div", { className: "list" }, ...this._rows), typed)];
+      el("div", { className: "list" }, ...this._rows), typed), this._receivers()];
+  }
+
+  // -- who the devices report to ---------------------------------------------------
+
+  /** Who else the devices report to, folded away: only few installations have one. */
+  _receivers() {
+    const { el, t, badge, count } = this._kit;
+    const page = this._page;
+    const { receivers } = this._choice;
+    if (!receivers.length) return false;
+    const rows = receivers.map((receiver) => {
+      const open = el("button", { className: "open", type: "button", disabled: page._busy, onclick: () => {
+        this.close();
+        this._receiver = receiver;
+        this._changed = new Map();
+        window.scrollTo(0, 0);
+        page._render();
+      } }, badge("mdi:access-point-remove", "", true), el("span", { className: "tight" }, el("span", {}, this._receiverName(receiver)),
+        el("span", { className: "muted" }, t("{devices} report to it", { devices: count(receiver.devices.length, "device", "devices") }))),
+      el("ha-icon", { icon: "mdi:chevron-right" }));
+      const row = el("div", { className: "item" }, open);
+      row.dataset.key = `receiver-${receiver.key}`;
+      return row;
+    });
+    return el("section", { className: "card stack" }, page._fold("link-receivers", t("Former gateway in the devices?"), el("div", { className: "stack" },
+      el("p", {}, t("These devices also report their state to somebody this gateway does not know. That can be a former gateway or a service tool. Such an entry takes one of the few places for receivers.")),
+      el("p", { className: "muted" }, t("Leave it alone if a second gateway is in use.")),
+      el("div", { className: "list" }, ...rows))));
+  }
+
+  _receiverName({ id }) {
+    return this._kit.t("Receiver {address}", { address: id });
+  }
+
+  /** The devices that report to the chosen receiver; none is ticked at first. */
+  _receiverDevices() {
+    const { el, t } = this._kit;
+    const page = this._page;
+    const receiver = this._receiver;
+    const devices = [...receiver.devices].sort((a, b) => this._name(a).localeCompare(this._name(b)));
+    const writable = devices.filter((device) => device.writable);
+    const text = el("span", {});
+    const chosen = () => writable.filter(({ key }) => this._changed.get(key));
+    const marks = devices.map((device) => el("input", { type: "checkbox", checked: Boolean(this._changed.get(device.key)),
+      disabled: page._busy || !device.writable, onchange: (event) => { this._changed.set(device.key, event.target.checked); this.filter(); } }));
+    this._rows = devices.map((device, index) => {
+      const row = el("div", {}, el("label", { className: `device${device.writable ? "" : " missing"}` }, marks[index],
+        el("span", { className: "tight" }, el("span", {}, this._name(device)),
+          el("span", { className: "muted" }, [device.area, !device.writable && t("cannot be changed")].filter(Boolean).join(" · ")))));
+      row.dataset.key = `reports-${device.key}`;
+      row.dataset.text = `${this._name(device)} ${device.key} ${device.area || ""}`.toLowerCase();
+      return row;
+    });
+    const all = page._button("", () => {
+      const every = chosen().length === writable.length;
+      for (const { key } of writable) this._changed.set(key, !every);
+      devices.forEach(({ key }, index) => { marks[index].checked = Boolean(this._changed.get(key)); });
+      this.filter();
+    }, { plain: true, disabled: page._busy || !writable.length });
+    const next = page._button(t("Next"), () => this._withKey(() => page._ws("receiver_check",
+      { entry_id: this._entry, receiver: receiver.key, devices: chosen().map(({ key }) => key) })), { primary: true });
+    this._foot = () => {
+      const number = chosen().length;
+      all.textContent = t(number && number === writable.length ? "Select none" : "Select all");
+      text.textContent = number ? t("{number} to remove", { number }) : t("Nothing changed yet");
+      next.disabled = page._busy || !number;
+    };
+    return [
+      el("section", { className: "card stack" }, el("div", { className: "head", style: "flex-wrap: wrap" },
+        el("div", { className: "tight", style: "flex: 1 1 200px" }, el("h2", {}, t("Remove a receiver")), el("p", { className: "muted" }, this._receiverName(receiver))),
+        page._button(t("Back to the buttons"), () => { this._leave(); window.scrollTo(0, 0); page._render(); }, { plain: true, disabled: page._busy }))),
+      page._note("warn", t("Leave it alone if a second gateway is in use.")),
+      el("section", { className: "card stack" },
+        el("div", { className: "row" }, el("h2", { style: "flex: 1" }, t("Which devices should no longer report to it?")), all),
+        el("p", { className: "muted" }, t("The link to the gateway in use stays, and so do all buttons.")),
+        el("div", { className: "list" }, ...this._rows)),
+      el("div", { className: "foot" }, text, next),
+    ];
   }
 
   _rockerName(rocker) {
@@ -968,8 +1064,10 @@ export class LinkEditView {
     const page = this._page;
     const check = job.kind === "link_check";
     const parts = page._jobState(job) || [!check && page._writtenHead(job),
-      !check && !page._wrong(job) && page._note("info", t("Now test it: use the button or sensor once and see whether every device does what it should.")),
-      ...page._gatewayResult(job, false, t("Is linked this way already."), t("Some of it could not be read by radio. Check it again later.")),
+      !check && !page._wrong(job) && page._note("info", t(this._receiver
+        ? "Now test it: switch one of the devices at its button and see whether Home Assistant shows it."
+        : "Now test it: use the button or sensor once and see whether every device does what it should.")),
+      ...page._gatewayResult(job, false, t(this._receiver ? "Does not report there any more." : "Is linked this way already."), t("Some of it could not be read by radio. Check it again later.")),
       page._undoHint(job), page._log(job)];
     if (job.state !== "running") {
       const changes = check && job.state === "done" && job.result.devices.some((device) => device.changes.length);
@@ -981,7 +1079,7 @@ export class LinkEditView {
         }
       }
       const blocked = page._busy || !gateway?.loaded || !gateway.writes_allowed;
-      const back = !check ? "Link more" : this._sender ? "Change selection" : "Close";
+      const back = !check ? (this._receiver ? "Back to the buttons" : "Link more") : this._sender || this._receiver ? "Change selection" : "Close";
       parts.push(el("div", { className: "row" },
         changes && page._button(t("Write"), () => this._write(job, gateway), { primary: true, disabled: blocked, name: "mdi:upload-network" }),
         page._button(t(back), () => {
@@ -992,17 +1090,17 @@ export class LinkEditView {
           page._render();
         }, { plain: changes })));
     }
-    const heading = this._sender ? this._chosenName() : t("Link wall switches");
-    return el("section", { className: "card stack" }, this._steps(3), el("h2", {}, heading), ...parts);
+    const heading = this._sender ? this._chosenName() : t(this._receiver ? "Remove a receiver" : "Link wall switches");
+    return el("section", { className: "card stack" }, !this._receiver && this._steps(3), el("h2", {}, heading), ...parts);
   }
 
   _write(job, gateway) {
     const { t } = this._kit;
-    this._page._confirm(t("Write these links now?"), [
+    this._page._confirm(t(this._receiver ? "Remove this receiver now?" : "Write these links now?"), [
       t("To: {gateway}", { gateway: gateway.title }),
       job.result.devices.filter((device) => device.changes.length).map((device) => device.name).join(", "),
       t("The present links of all these devices are saved first, so you can undo this."),
-      t("From then on the buttons work directly, also without Home Assistant."),
+      t(this._receiver ? "These devices go on reporting to the gateway in use." : "From then on the buttons work directly, also without Home Assistant."),
     ], t("Write"), () => this._run(() => this._page._ws("gateway_restore", { check_id: job.id })));
   }
 
