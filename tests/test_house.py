@@ -528,3 +528,19 @@ def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
     air = script.split('if (kind === "air") {')[1].split('if (kind === "weather")')[0]
     assert "alarm" not in air
     assert '"stale"' in re.search(r"this\._tones = \[(.*?)\];", script).group(1)
+
+
+def test_a_name_alone_does_not_make_a_device_something_else() -> None:
+    """A hot water tank is no battery and a window contact for airing no fan."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    storage = re.search(r"const STORAGE = /(.*?)/i;", script)
+    assert storage is not None
+    assert not re.search(storage.group(1), "Warmwasserspeicher", re.IGNORECASE)
+    assert re.search(storage.group(1), "Batteriespeicher Keller", re.IGNORECASE)
+    # Without a fan a ventilation system is only told after the detectors.
+    assert script.index("if (kind && !(kind ===") < script.index(
+        'if (VENTING.test(about) && (has("sensor")'
+    )
+    # A person in front of the door does not ring the bell.
+    bell = script.split('if (kind === "doorbell")')[1].split("\n")[0]
+    assert "occupancy" not in bell
