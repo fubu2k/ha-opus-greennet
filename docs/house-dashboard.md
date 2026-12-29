@@ -40,7 +40,7 @@ Each kind has a symbol of its own, and it moves only while something happens:
 | TV, speaker | Pulses while it plays |
 | Camera | Waves while one of its sensors reports a person. Recording alone moves nothing |
 | Doorbell | Pulses while it rings |
-| Irrigation, water valve | Filled and swaying while the water runs; the card opens and closes the valve |
+| Irrigation, water valve | Filled and swaying while the water runs; the card opens and closes the valve. A gas valve is left out |
 | Wallbox, battery storage, solar system | Glows while energy flows, and the card tells the power |
 | Heat pump, washing machine, dryer, dishwasher and other appliances | Trembles while it runs |
 | Ventilation system, fan | Turns while it runs |
