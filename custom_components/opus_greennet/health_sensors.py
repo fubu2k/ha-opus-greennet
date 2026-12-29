@@ -235,6 +235,11 @@ class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
             async_call_later(self.hass, FIRST_LOOK_SECONDS, self._look)
         )
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
     def _restore(self, saved: dict[str, Any]) -> None:
         self._known = saved.get("known") is True
         self._devices.restore(saved.get("devices"))
@@ -384,6 +389,11 @@ class OpusGreenNetBackupStateSensor(_BackupSensor, RestoreEntity):
         self._follow()
         self._look()
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
     async def _async_look(self) -> None:
         health = await self._async_health()
         now = dt_util.utcnow()
@@ -430,6 +440,11 @@ class OpusGreenNetLastBackupSensor(_BackupSensor):
         )
         self._follow()
         self._look()
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     async def _async_look(self) -> None:
         self._health = await self._async_health()

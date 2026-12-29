@@ -128,6 +128,11 @@ class OpusGreenNetClimate(OpusGreenNetEntity, ClimateEntity):
         )
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_gateway_info_update(self) -> None:
         """Apply changed setpoint limits; an unchanged range is not written."""
         setpoint_range = self._device.gateway_setpoint_limits(
