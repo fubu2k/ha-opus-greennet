@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -12,7 +16,11 @@ from unittest.mock import patch
 import pytest
 from homeassistant.auth.models import Group, User
 from homeassistant.components.frontend import async_panel_exists
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryDisabler,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import condition, trigger
@@ -23,6 +31,8 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.floor_plan import COMMAND as PLAN
+from custom_components.opus_greennet.floor_plan import store as plan_store
+from custom_components.opus_greennet.floor_plan.store import FloorPlanError
 from custom_components.opus_greennet.house import (
     COMMAND,
     PANEL_FILE,
@@ -983,6 +993,50 @@ def test_the_way_back_leads_from_room_to_floor_to_house() -> None:
     assert script.count("this._house = false; this._open = this._sure = null;") == 1
 
 
+@pytest.mark.parametrize(
+    ("profile", "expected"),
+    [
+        ({"language": "de"}, ["18:03", "Di., 29. Dezember"]),
+        ({"language": "de", "time_format": "24"}, ["18:03", "Di., 29. Dezember"]),
+        ({"language": "en"}, ["6:03 PM", "Tue, December 29"]),
+        ({"language": "en", "time_format": "24"}, ["18:03", "Tue, December 29"]),
+        ({"language": "en-GB"}, ["18:03", "Tue 29 December"]),
+        ({"language": "en", "date_format": "DMY"}, ["6:03 pm", "Tue 29 December"]),
+        # The page speaks English then, the clock stays the usual one.
+        ({"language": "fr"}, ["18:03", "Tue, December 29"]),
+    ],
+)
+def test_time_and_date_follow_the_profile(
+    profile: dict[str, str], expected: list[str]
+) -> None:
+    """German and English write a date differently, and so do two kinds of English."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    hass = {
+        "locale": {**profile, "time_zone": "server"},
+        "config": {"time_zone": "Europe/Berlin"},
+    }
+    script = f"""
+        globalThis.HTMLElement = class {{}};
+        globalThis.customElements = {{ get: () => true }};
+        const page = await import({json.dumps(Path(PANEL_FILE).as_uri())});
+        const at = new Date(Date.UTC(2026, 11, 29, 17, 3));
+        console.log(JSON.stringify(page.clockTexts({json.dumps(hass)}, at)));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    # Some versions of node put a narrow space before PM.
+    assert [text.replace("\u202f", " ") for text in json.loads(done.stdout)] == (
+        expected
+    )
+
+
 def test_a_tap_in_the_whole_house_switches_nothing() -> None:
     """The symbols are too small there to hit the right one."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
@@ -1023,7 +1077,10 @@ def test_a_pull_sends_one_command_when_the_finger_lets_go() -> None:
     end = _method("_endPull(value, pressed = false)")
     assert end.index("if (value === null") < end.index("this._act(state")
     # The click that follows must not press what lies under the slider.
-    assert 'window.addEventListener("click", swallow, true)' in end
+    assert "this._swallow(pressed);" in end
+    assert 'window.addEventListener("click", swallow, true)' in _method(
+        "_swallow(pressed)"
+    )
 
 
 def test_impulses_are_only_for_fingers() -> None:
@@ -1047,8 +1104,8 @@ def test_a_pull_never_stays_without_a_finger() -> None:
     assert '[window, "pointerdown", other]' in pull
     # Escape and another touch send nothing, and the late release is no tap.
     assert pull.count("this._endPull(null, true)") == 2
-    end = _method("_endPull(value, pressed = false)")
-    assert 'if (pressed) for (const type of ["pointerup", "pointercancel"])' in end
+    late = 'if (pressed) for (const type of ["pointerup", "pointercancel"])'
+    assert late in _method("_swallow(pressed)")
 
 
 def test_the_line_of_a_rocker_on_a_blind_says_so() -> None:
@@ -1190,13 +1247,33 @@ def test_the_list_of_events_stays_short() -> None:
 def test_a_device_chosen_in_a_list_calls_from_the_plan() -> None:
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     go = script.split("    _goTo(id) {")[1].split("\n    }\n")[0]
-    assert go.index("this._seek(id);") < go.index("this._render();")
+    assert go.index('this._seek(id, this._looking === "search");') < go.index(
+        "this._render();"
+    )
     # It ends by itself, also when the page is left, and an alarm stays in sight.
-    assert "}, SOUGHT_MS)" in script
+    assert "}, felt ? FELT_MS : SOUGHT_MS)" in script
     leave = script.split("    disconnectedCallback() {")[1].split("\n    }\n")[0]
     assert "this._seek(null);" in leave
     assert ".seeking .mark:not(.sought):not(.alarm)" in script
     assert ":host([calm]) .sonar { display: none; }" in script
+
+
+def test_a_finger_that_feels_for_a_device_sets_nothing() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    feel = script.split("    _startFeel({ pointerId, clientX, clientY }) {")[1].split(
+        "\n    }\n"
+    )[0]
+    assert "_act(" not in feel
+    # The finger may start on a lamp that is dimmed by holding, and end on another.
+    mark = script.split("    _mark(sheet, id, at, glow, ratio) {")[1].split(
+        "\n    }\n"
+    )[0]
+    assert mark.index("if (this._sought) return;") < mark.index("this._startPull(")
+    assert "this._swallow(pressed);" in feel
+    # It ends with the page, and the plan under the finger stays until then.
+    leave = script.split("    disconnectedCallback() {")[1].split("\n    }\n")[0]
+    assert "this._feeling?.end();" in leave
+    assert "if (this._pulling || this._feeling) return;" in script
 
 
 def test_the_field_of_the_search_stays_while_somebody_types() -> None:
@@ -1209,3 +1286,186 @@ def test_the_field_of_the_search_stays_while_somebody_types() -> None:
     assert stays < refresh.index("this._cardsNode.replaceChildren(")
     go = script.split("    _goTo(id) {")[1].split("\n    }\n")[0]
     assert go.index(".blur()") < go.index("this._render();")
+
+
+async def test_a_file_with_plans_holds_what_belongs_to_the_devices_on_them(
+    hass: HomeAssistant, entry: Any, ask: Any, floor: str
+) -> None:
+    """Seen in the browser: devices of other brands lost their places on the way."""
+    target = {"entry_id": entry.entry_id}
+    lamp = _foreign(hass, entry)
+    hass.states.async_set("light.alone", "on")
+    others = {lamp: [0.5, 0.6], "light.alone": [0.7, 0.8]}
+    await ask(f"{COMMAND}/place", floor_id=floor, places=others)
+    await ask(f"{PLAN}/set_alarm", device_id=DEVICE, channel=0, on=True, **target)
+    # An alarm system on a device that is on no plan is in no file.
+    await ask(f"{PLAN}/set_alarm", device_id=OTHER, channel=0, on=True, **target)
+    file = await ask(f"{PLAN}/export", **target)
+    assert file["left_out"] == 0
+    (saved,) = file["floors"]
+    assert saved["others"] == others
+    assert saved["alarms"] == [f"{DEVICE}_0"]
+
+    await ask(f"{PLAN}/remove_floor", floor_id=floor, **target)
+    await ask(f"{PLAN}/set_alarm", device_id=DEVICE, channel=0, on=False, **target)
+    back = await ask(f"{PLAN}/import_floor", floor=saved, replace=False, **target)
+    assert back["left_out"] == 0 and back["floor_id"] != floor
+    assert (await ask(f"{PLAN}/export", **target))["floors"] == [saved]
+    assert entry.options["alarm_outputs"] == [f"{DEVICE}_0", f"{OTHER}_0"]
+
+    # What came later stays, what is not known here gets no place.
+    hass.states.async_set("light.later", "on")
+    place = {"floor_id": back["floor_id"], "places": {"light.later": [0.1, 0.1]}}
+    await ask(f"{COMMAND}/place", **place)
+    odd = {
+        **saved,
+        "others": {**others, "light.gone": [0, 0], "x": [0, 0], _id(hass, DEVICE): 7},
+        "alarms": [f"{DEVICE}_9", f"{OTHER}_0", "FFFFFF00_0", 7],
+    }
+    again = await ask(f"{PLAN}/import_floor", floor=odd, replace=True, **target)
+    assert again == {"floor_id": back["floor_id"], "left_out": 3}
+    (now,) = (await ask(f"{PLAN}/export", **target))["floors"]
+    assert now["others"] == {**others, "light.later": [0.1, 0.1]}
+    assert now["alarms"] == [f"{DEVICE}_0"]
+    # Older files know nothing of both.
+    old = {key: now[key] for key in now if key not in ("others", "alarms")}
+    await ask(f"{PLAN}/import_floor", floor=old, replace=True, **target)
+    assert (await ask(f"{PLAN}/export", **target))["floors"] == [now]
+
+    # The plan is there, even if the dashboard cannot be written.
+    with patch.object(HouseStore, "async_place", side_effect=HouseError("too_many")):
+        lost = await ask(f"{PLAN}/import_floor", floor=saved, replace=True, **target)
+    assert lost["left_out"] == 2
+    # Without the dashboard its devices have nowhere to go.
+    house = hass.data.pop(DATA_HOUSE)
+    lost = await ask(f"{PLAN}/import_floor", floor=saved, replace=True, **target)
+    assert lost["left_out"] == 2
+    assert "others" not in (await ask(f"{PLAN}/export", **target))["floors"][0]
+    hass.data[DATA_HOUSE] = house
+
+    # Which outputs a device has is only known while the gateway runs.
+    await hass.config_entries.async_unload(entry.entry_id)
+    bare = {**saved, "places": {}}
+    await ask(f"{PLAN}/import_floor", floor=bare, replace=True, **target)
+    assert entry.options["alarm_outputs"] == [f"{DEVICE}_0", f"{OTHER}_0"]
+
+
+async def test_devices_of_other_brands_turn_with_the_picture(
+    hass: HomeAssistant, entry: Any, ask: Any, floor: str
+) -> None:
+    """The rooms turned, but the lamp of another brand stayed in the wrong one."""
+    target = {"entry_id": entry.entry_id, "floor_id": floor, "image": None}
+    lamp = _foreign(hass, entry)
+    house = hass.data[DATA_HOUSE]
+    # Nothing of another brand is there yet.
+    assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+    assert house.places == {}
+    await ask(f"{COMMAND}/place", floor_id=floor, places={lamp: [0.2, 0.3]})
+    await ask(f"{PLAN}/set_image", turned=1, **target)
+    assert house.places == {floor: {lamp: [0.7, 0.2]}}
+    await ask(f"{PLAN}/set_image", turned=3, **target)
+    assert house.places == {floor: {lamp: [0.2, 0.3]}}
+    with patch.object(HouseStore, "_async_save", side_effect=HouseError("save_failed")):
+        assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+    assert house.places == {floor: {lamp: [0.2, 0.3]}}
+    hass.data.pop(DATA_HOUSE)
+    assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+
+
+async def test_loading_plans_while_the_dashboard_is_changed_loses_nothing(
+    hass: HomeAssistant,
+    entry: Any,
+    ask: Any,
+    floor: str,
+    page: Any,  # noqa: F811
+) -> None:
+    """Two administrators at once: one loads a file, the other moves a device."""
+    target = {"entry_id": entry.entry_id}
+    lamp = _foreign(hass, entry)
+    for name in ("light.a", "light.b"):
+        hass.states.async_set(name, "on")
+    house = hass.data[DATA_HOUSE]
+    saved = (await ask(f"{PLAN}/export", **target))["floors"][0]
+    file = {**saved, "name": "Attic", "others": {lamp: [0.5, 0.6]}, "places": {}}
+    first, second = asyncio.Event(), asyncio.Event()
+    real = HouseStore._async_save
+
+    async def slow(self: HouseStore) -> None:
+        first.set()
+        await second.wait()
+        await real(self)
+
+    async def move(call: Any, name: str) -> Any:
+        place = {"floor_id": floor, "places": {name: [0.1, 0.1]}}
+        return await call(type=f"{COMMAND}/place", **place)
+
+    async with page() as other, page() as third:
+        with patch.object(HouseStore, "_async_save", slow):
+            holds = asyncio.create_task(move(other, "light.a"))
+            await first.wait()
+            # Asked before the plan of the file exists, done after it is there.
+            loads = asyncio.create_task(
+                ask(f"{PLAN}/import_floor", floor=file, replace=False, **target)
+            )
+            waits = asyncio.create_task(move(third, "light.b"))
+            await asyncio.sleep(0.1)
+            second.set()
+            loaded = await loads
+            assert (await holds)["success"] and (await waits)["success"]
+    assert house.places == {
+        floor: {"light.a": [0.1, 0.1], "light.b": [0.1, 0.1]},
+        loaded["floor_id"]: {lamp: [0.5, 0.6]},
+    }
+
+    # A gateway that is switched off for a while, or a file that cannot be read.
+    await hass.config_entries.async_set_disabled_by(
+        entry.entry_id, ConfigEntryDisabler.USER
+    )
+    kept = {key: dict(devices) for key, devices in house.places.items()}
+    await house.async_place(floor, {"light.a": [0.2, 0.2]})
+    kept[floor]["light.a"] = [0.2, 0.2]
+    assert house.places == kept
+    with patch(
+        "custom_components.opus_greennet.floor_plan.store.async_floors",
+        side_effect=FloorPlanError("unreadable"),
+    ):
+        await house.async_place(floor, {"light.a": None})
+    del kept[floor]["light.a"]
+    assert house.places == kept
+
+
+async def test_a_file_is_one_moment_of_the_plans(
+    hass: HomeAssistant,
+    entry: Any,
+    ask: Any,
+    floor: str,
+    page: Any,  # noqa: F811
+) -> None:
+    """A picture that is replaced while the file is made is not missing in it."""
+    target = {"entry_id": entry.entry_id}
+    image = {"data": base64.b64encode(b"\xff\xd8\xffone").decode()}
+    image |= {"width": 400, "height": 300}
+    await ask(f"{PLAN}/set_image", floor_id=floor, image=image, **target)
+    reading, go_on = asyncio.Event(), asyncio.Event()
+    real = plan_store.async_image
+
+    async def slow(*args: Any) -> str | None:
+        reading.set()
+        await go_on.wait()
+        return await real(*args)
+
+    async with page() as other:
+        with patch.object(plan_store, "async_image", slow):
+            saving = asyncio.create_task(ask(f"{PLAN}/export", **target))
+            await reading.wait()
+            fields = {"type": f"{PLAN}/set_image", "floor_id": floor, "image": None}
+            removing = asyncio.create_task(other(**fields, **target))
+            added = {"type": f"{PLAN}/save_floor", "name": "New"}
+            await asyncio.sleep(0.05)
+            go_on.set()
+            (saved,) = (await saving)["floors"]
+            assert (await removing)["success"]
+        assert (await other(**added, **target))["success"]
+    assert saved["picture"] == image
+    now = (await ask(f"{PLAN}/export", **target))["floors"]
+    assert [one["picture"] for one in now] == [None, None]

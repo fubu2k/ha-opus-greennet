@@ -47,6 +47,7 @@ custom_components/opus_greennet/
 │                         # report.py joins both and masks the IDs of the gateways in the last step
 ├── repeater_trial/       # Test of a repeater (see docs/repeater-trial.md)
 │                         # trial.py switches and asks, evaluation.py compares the days, the texts are at the top of the page's JS file
+├── alarm_outputs.py      # Outputs that an alarm system hangs on, kept in the options of the entry
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)

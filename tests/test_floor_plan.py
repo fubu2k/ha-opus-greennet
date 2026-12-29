@@ -174,6 +174,12 @@ async def test_a_wall_switch_that_only_links_name_gets_a_place(
     assert (await ask("export"))["floors"][0]["places"] == {}
     (saved,) = await store.async_export(hass, entry.entry_id)
     assert saved["places"] == {f"radio:{switch}": [0.2, 0.3]}
+    # The page says that it is not in there, and it stays when the plan comes back.
+    file = await ask("export")
+    assert file["left_out"] == 1
+    again = await ask("import_floor", floor=file["floors"][0], replace=True)
+    assert again == {"floor_id": floor, "left_out": 0}
+    assert (await _floors(ask))[0]["places"] == {key.upper(): [0.2, 0.3]}
 
     # The gateway lists it by now: the place is the device's.
     known[switch] = known[DEVICE]
@@ -731,7 +737,7 @@ def test_the_page_sends_all_that_a_file_holds() -> None:
     text = PANEL_FILE.read_text(encoding="utf-8")
     start = text.index("  async _checked(floor) {")
     body = text[start : text.index("  async _import(floors", start)]
-    for key in store.SavedFloor.__annotations__:
+    for key in store.FileFloor.__annotations__:
         assert re.search(rf"\b{key}\b", body), key
 
 
@@ -1562,3 +1568,83 @@ def test_a_plan_drawn_while_hidden_is_drawn_again() -> None:
         "this._render();", 1
     )[0]
     assert "this._drawnFor !== undefined && this._content.clientWidth &&" in watching
+
+
+def test_the_rooms_stay_when_the_search_for_windows_fails() -> None:
+    """The search can take too long on a slow phone; the rooms were lost with it."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    start = text.index("  async _drawFound(picture, floorId) {")
+    body = text[start : text.index("\n  }\n", start) + 4]
+    script = f"""
+        const SURE = 0.5, MOST_ROOMS = 60, told = [], saved = [];
+        const tell = (err) => told.push(err.message), circled = (one) => one;
+        const roomsOf = async () => [{{ boxes: [[0.1, 0.1, 0.5, 0.5]], sure: 1 }}];
+        const page = {{ {body},
+          _gateway: {{ floors: [{{ id: "a" }}] }}, isConnected: true,
+          _readSigns: async () => ({{ rooms: [], signs: [] }}), _writtenRooms: () => [],
+          _freeSigns: () => [], _freshName: () => "Room 1", _ratio: () => 1,
+          _oneShape: (rooms) => rooms, _namedByPlan: (rooms) => rooms,
+          _openingsIn: async () => {{ throw new Error("too slow"); }},
+          _saveRooms: (floor, rooms) => saved.push(rooms.length),
+          _saveOpenings: (floor, found) => saved.push(found.length), _doubt() {{}} }};
+        await page._drawFound({{}}, "a");
+        console.log(JSON.stringify([told, saved]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "--eval", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert json.loads(done.stdout) == [["too slow"], [1, 0]]
+
+
+def test_walls_of_two_lines_are_filled() -> None:
+    """Only outlines count as walls then; solid walls, rooms and tiles stay."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = (PANEL_FILE.parent / "opus-plan-reader.js").as_uri()
+    script = f"""
+        globalThis.document = {{}};
+        const {{ outlinedWalls }} = await import({json.dumps(reader)});
+        const side = 400;
+        const plan = (solid, tiled) => {{
+          const data = new Uint8ClampedArray(side * side * 4).fill(255);
+          const box = (left, top, right, bottom, shade) => {{
+            for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1)
+              data.fill(shade, (y * side + x) * 4, (y * side + x) * 4 + 3);
+          }};
+          // Outer walls, two rooms and the wall between them.
+          box(40, 40, 360, 360, 0);
+          if (!solid) box(42, 42, 358, 358, 255);
+          for (const [left, right] of [[56, 192], [208, 344]]) {{
+            box(left - 2, 54, right + 2, 346, 0);
+            box(left, 56, right, 344, 255);
+          }}
+          if (tiled) for (let at = 60; at < 190; at += 10) {{
+            box(at, 56, at + 1, 344, 0);
+            box(56, at, 192, at + 1, 0);
+          }}
+          return {{ data, width: side, height: side }};
+        }};
+        const look = (seen) => seen && [[48, 200], [200, 200], [125, 125], [280, 200]]
+          .map(([x, y]) => seen.data[(y * side + x) * 4]);
+        console.log(JSON.stringify([look(outlinedWalls(plan(false, false))),
+          look(outlinedWalls(plan(false, true))), outlinedWalls(plan(true, false))]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "--eval", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    hollow, tiled, solid = json.loads(done.stdout)
+    assert hollow == [0, 0, 255, 255]
+    assert tiled == [0, 0, 255, 255]
+    assert solid is None

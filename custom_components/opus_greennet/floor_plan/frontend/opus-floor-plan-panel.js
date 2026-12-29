@@ -144,7 +144,9 @@ const TEXTS = {
       same_one: "A plan with this name exists already.", same: "{number} plans with these names exist already.",
       replace: "Replace", add: "Add as well", loaded_one: "1 plan was loaded.", loaded: "{number} plans were loaded.",
       left_out_one: "1 device does not exist here and is missing on the plans.", left_out: "{number} devices do not exist here and are missing on the plans.",
-      first: "Load plans from a file", working: "Working on the plans …" },
+      first: "Load plans from a file", working: "Working on the plans …",
+      kept_back_one: "The file is saved. 1 wall switch or sensor that only link tables name is not in it. When you replace a plan it stays.",
+      kept_back: "The file is saved. {number} wall switches or sensors that only link tables name are not in it. When you replace a plan they stay." },
     floors: "Floors", add_floor: "Add a plan", house: "Whole house", house_label: "All floors of the house with the devices", house_back: "Close the list", units: "Apartments", main_unit: "House",
     add: { title: "Another floor, a garage, the garden or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
       new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a plan of its own." },
@@ -308,7 +310,9 @@ const TEXTS = {
       same_one: "Einen Plan mit diesem Namen gibt es schon.", same: "{number} Pläne mit diesen Namen gibt es schon.",
       replace: "Ersetzen", add: "Zusätzlich anlegen", loaded_one: "1 Plan wurde geladen.", loaded: "{number} Pläne wurden geladen.",
       left_out_one: "1 Gerät gibt es hier nicht, es fehlt auf den Plänen.", left_out: "{number} Geräte gibt es hier nicht, sie fehlen auf den Plänen.",
-      first: "Pläne aus einer Datei laden", working: "Die Pläne werden verarbeitet …" },
+      first: "Pläne aus einer Datei laden", working: "Die Pläne werden verarbeitet …",
+      kept_back_one: "Die Datei ist gespeichert. 1 Taster oder Sensor, den nur Verknüpfungen nennen, steht nicht darin. Beim Ersetzen eines Plans bleibt er.",
+      kept_back: "Die Datei ist gespeichert. {number} Taster oder Sensoren, die nur Verknüpfungen nennen, stehen nicht darin. Beim Ersetzen eines Plans bleiben sie." },
     floors: "Stockwerke", add_floor: "Plan hinzufügen", house: "Ganzes Haus", house_label: "Alle Stockwerke des Hauses mit den Geräten", house_back: "Liste schließen", units: "Wohnungen", main_unit: "Haus",
     add: { title: "Noch ein Stockwerk, eine Garage, der Garten oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
       new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigener Plan." },
@@ -2884,11 +2888,11 @@ class OpusFloorPlanPanel extends HTMLElement {
       return drawing;
     }
     const grow = (box, by) => [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
-    // The walls towards the outside are thicker.
     if (outside) {
       drawing.append(this._garden(floor, line, thick, width, height), glow);
       return drawing;
     }
+    // The walls towards the outside are thicker.
     const home = svg("g", { class: "home-walls" }, svg("g", { class: "walls", "stroke-width": thick * 3.2 }, ...floor.rooms.map((room) => line(room))));
     const names = [...new Set(floor.rooms.map((room) => room.name || room))];
     const parts = names.map((name) => floor.rooms.filter((room) => room === name || room.name === name));
@@ -3589,7 +3593,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     // What the page is not sure of is not drawn but asked, one after the other.
     const all = [...rooms];
     const asks = found.filter(({ sure }) => sure < SURE).map(({ boxes, sure, options }) => ({ sure, options: [[boxes], ...options].map((option) => drawn(option, all)), pick: 0, openings: [] }));
-    const openings = await this._openingsIn(picture, floor, [...rooms, ...asks.flatMap(({ options }) => options[0])], covers);
+    let openings = [];
+    try {
+      openings = await this._openingsIn(picture, floor, [...rooms, ...asks.flatMap(({ options }) => options[0])], covers);
+    } catch (err) {
+      // The rooms are made out already; windows and doors can be looked for again.
+      tell(err);
+    }
     const beside = (walls, at) => Boolean(this._inWall({ ...floor, rooms: walls }, at, 0.05, "door", 0.04));
     const own = [];
     const unsure = asks.length > 0;
@@ -4845,7 +4855,6 @@ class OpusFloorPlanPanel extends HTMLElement {
     return [new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: digits }).format(shown), name];
   }
 
-  /** What a device is doing right now, or null: the classes of its mark, how bright it is, a word and another icon. */
   /** Whether the device, or every output of an actuator, is disabled in Home Assistant. Such an entity is not in the list at all. */
   _isDisabled(id) {
     const key = this._gateway?.live?.[id]?.id;
@@ -4858,6 +4867,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return { tone: "disabled", level: 1, text: this._texts.live.disabled, icon: null, disabled: true };
   }
 
+  /** What a device is doing right now, or null: the classes of its mark, how bright it is, a word and another icon. */
   _liveOf(id) {
     if (id === GATEWAY) return this._gatewayLive();
     if (this._isDisabled(id)) return this._disabledLive();
@@ -6326,12 +6336,18 @@ class OpusFloorPlanPanel extends HTMLElement {
   async _save() {
     const answer = await this._change({ type: `${COMMAND}/export`, entry_id: this._gateway.entry_id }, "file");
     if (!answer) return;
-    const day = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
     const content = JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, floors: answer.floors });
     const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
     el("a", { href: url, download: `opus-grundriss-${day}.json` }).click();
     // The browser needs the address until the download has begun.
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (answer.left_out > 0) {
+      const texts = this._texts.files;
+      this._note = [answer.left_out === 1 ? texts.kept_back_one : this._fill(texts.kept_back, { number: answer.left_out })];
+      this._render();
+    }
   }
 
   /** Read a file with plans; ask first if it would meet plans of the same name. */
@@ -6405,6 +6421,11 @@ class OpusFloorPlanPanel extends HTMLElement {
     const openings = (Array.isArray(floor.openings) ? floor.openings : []).filter((one) => Object.hasOwn(OPENING_ICONS, one?.kind) && pointed(one.at) && one.at.length === 2
       && typeof one.wide === "number" && one.wide > 0 && one.wide <= 1);
     if (openings.length) checked.openings = openings.slice(0, MOST_OPENINGS).map(({ kind, at, wide }) => ({ kind, at, wide }));
+    // Devices of other brands on the house dashboard and what hangs on an output: Home Assistant looks which it knows.
+    if (floor.others && typeof floor.others === "object") {
+      checked.others = Object.fromEntries(Object.entries(floor.others).filter(([, at]) => pointed(at) && at.length === 2));
+    }
+    if (Array.isArray(floor.alarms)) checked.alarms = floor.alarms.filter((output) => typeof output === "string");
     if (JSON.stringify(checked).length > MESSAGE_BYTES) throw bad;
     return checked;
   }

@@ -53,6 +53,7 @@ from .store import (
     HouseError,
     HouseStore,
     Known,
+    async_is_other,
     valid_key,
     valid_scenes,
 )
@@ -598,7 +599,7 @@ async def _place(
         if msg["floor_id"] not in floors:
             raise HouseError("not_found")
         changes = _changes(hass, msg["places"])
-        await store.async_place(msg["floor_id"], changes, floors)
+        await store.async_place(msg["floor_id"], changes)
     except (HouseError, FloorPlanError) as err:
         _fail(connection, msg, err)
         return
@@ -610,7 +611,6 @@ def _changes(hass: HomeAssistant, wanted: object) -> dict[str, Place | None]:
     """Return the places if all of them are for devices of other integrations."""
     if not isinstance(wanted, dict):
         raise HouseError("bad_place")
-    devices = dr.async_get(hass)
     changes: dict[str, Place | None] = {}
     for name, at in wanted.items():
         if (key := valid_key(name)) is None:
@@ -619,13 +619,7 @@ def _changes(hass: HomeAssistant, wanted: object) -> dict[str, Place | None]:
         if at is not None:
             if (place := valid_place(at)) is None:
                 raise HouseError("bad_place")
-            device = devices.async_get(key)
-            known = hass.states.get(key) if "." in key else device
-            # The devices of a gateway have their places in the floor plan.
-            if known is None or (
-                device is not None
-                and any(identifier[0] == DOMAIN for identifier in device.identifiers)
-            ):
+            if not async_is_other(hass, key):
                 raise HouseError("not_found")
         changes[key] = place
     return changes
