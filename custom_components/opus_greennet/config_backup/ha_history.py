@@ -59,6 +59,7 @@ def _field_name(name: str) -> str:
         "condition": tr("Conditions"),
         "conditions": tr("Conditions"),
         "description": tr("Description"),
+        "device_notes": tr("Notes about devices"),
         "device_class": tr("Shown as"),
         "disabled_by": tr("Disabled"),
         "entities": tr("Entities"),
@@ -223,9 +224,10 @@ class PlainComparison(Comparison):
                 }
                 for side in (gateway, match)
             ]
-            if "travel_times" not in gateway or "travel_times" not in match:
-                # A backup from before they were saved knows nothing about them.
-                gateway.pop("travel_times", None)
+            for name in ("travel_times", "device_notes"):
+                if name not in gateway or name not in match:
+                    # A backup from before they were saved knows nothing about them.
+                    gateway.pop(name, None)
             missing = {n for n in known[0] if None in (known[0][n], known[1][n])}
             for name in missing:
                 gateway.pop(name, None)

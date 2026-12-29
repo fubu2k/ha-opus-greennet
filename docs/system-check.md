@@ -4,10 +4,10 @@ The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
 (administrators only) lists every device by room, with what it is and the result
 of the system check. Filters show only one result or one kind of device. Opening
 a device shows what stands out, what you can do with it (find it, copy its
-settings, see who controls it, calibrate a blind), its data and its radio log.
-**Reception** at the top shows how well the gateway hears every device, see
-[Link plan](link-plan.md#reception). **Set up a new device** starts the [guide
-for a new actuator](backup-page.md#setting-up-a-new-actuator).
+settings, see who controls it, calibrate a blind), its note, its data and its
+radio log. **Reception** at the top shows how well the gateway hears every
+device, see [Link plan](link-plan.md#reception). **Set up a new device** starts
+the [guide for a new actuator](backup-page.md#setting-up-a-new-actuator).
 
 The system check gives every device one of these results:
 
@@ -44,6 +44,23 @@ and shows at most the newest 500 telegrams. Status queries of the gateway are
 hidden until you switch them on. The usual values of a blind (not blocked, no
 reference run, angle unchanged) are left out next to other content. A sent telegram has no signal strength. A value of a
 function the integration does not know is not shown, only its name.
+
+## Notes about actuators
+
+**Add a note** below an actuator keeps up to 500 characters about it, for example
+"socket behind the cupboard, switches the pump". The search on this tab finds it.
+
+- The note is kept in Home Assistant, in the options of the gateway entry. Nothing is
+  sent to the gateway or the actuator.
+- It is printed on the [emergency sheet](backup-page.md#emergency-sheet) and stands in
+  the device list (CSV). Both leave Home Assistant unencrypted, so do not write a
+  password in a note.
+- It is part of the Home Assistant backup of the page, and moves along when you
+  [replace an actuator](backup-page.md#replacing-an-actuator).
+- It stays while the gateway does not list the actuator. Deleting the device in Home
+  Assistant deletes its note as well.
+- Only administrators see and change notes. They are not in the log or in the
+  diagnostics.
 
 ## What is checked
 

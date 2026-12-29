@@ -40,6 +40,7 @@ from custom_components.opus_greennet.config_backup.store import (
     parse_gateway_backup,
     sealer,
 )
+from custom_components.opus_greennet.device_notes import async_set_note, device_notes
 from tests.fake_gateway import FakeGateway
 from tests.test_backup_restore_home import _furnish, _Home, _settings, home
 from tests.test_backup_restore_races import Checked, _check, _restore, checked
@@ -567,6 +568,27 @@ async def test_travel_times_of_blinds_come_back_and_can_be_undone(home: _Home) -
     assert not await home.differences(backup_id)
     await home.restore(undo_id, overwrite=True)
     assert times() is None
+
+
+async def test_notes_about_devices_come_back_and_can_be_undone(home: _Home) -> None:  # noqa: F811
+    """A new gateway entry has none until the backup is restored."""
+
+    def entry() -> ConfigEntry:
+        (found,) = home.hass.config_entries.async_entries("opus_greennet")
+        return found
+
+    async_set_note(home.hass, entry(), DEVICE, "Dose")
+    backup_id = await home.backup()
+    await home.swap_gateway()
+    assert device_notes(entry()) == {}
+    undo_id = (await home.restore(backup_id, overwrite=False))["undo_id"]
+    assert device_notes(entry()) == {DEVICE.upper(): "Dose"}
+    assert not await home.differences(backup_id)
+    await home.restore(undo_id, overwrite=True)
+    assert device_notes(entry()) == {}
+    assert undo_home._changed_notes({"device_notes": {DEVICE: "x"}}, None) == {}
+    assert await home._call(lambda: home.client.gateway_notes("gone")) == {}
+    assert not await home._call(lambda: home.client.set_gateway_notes("gone", {}))
 
 
 def test_a_gateway_that_went_away_meanwhile_has_no_changed_travel_times() -> None:

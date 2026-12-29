@@ -86,8 +86,10 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         {},
         [OWN, OTHER],
         lambda text: text.replace(OWN, "<gateway-id>"),
+        {"05000001": "=1+1\nhinter dem Schrank", "05000002": f"an {OWN}"},
     )
     header, *rows = _rows(file["content"], ";")
+    assert rows[2][10] == "an <gateway-id>"
     assert header == [
         "Name",
         "Raum",
@@ -99,6 +101,7 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         "Funkstärke (dBm)",
         "Einstellungen",
         "Verknüpfungen",
+        "Deine Notiz",
     ]
     assert [row[5] for row in rows] == ['="0512E003"', '="05000001"', '="05000002"']
     assert rows[0][0] == "<gateway-id>"
@@ -114,6 +117,7 @@ def test_every_device_is_a_row_for_a_german_excel(german_backup_texts: None) -> 
         "-70,5",
         "Timer: 300 s",
         "Geschaltet von: FEF00001 (Wippe A0AI) · Meldet an: anderes Gateway (…0C0D)",
+        "'=1+1 hinter dem Schrank",
     ]
     assert rows[2][0] == '\'=HYPERLINK("x")' and rows[2][6:8] == ["", ""]
     # Not known, so not guessed.

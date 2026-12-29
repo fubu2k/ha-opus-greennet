@@ -24,6 +24,7 @@ from homeassistant.util.aiohttp import MockRequest
 from yarl import URL
 
 from ..const import CONF_FIND_EXCLUDED, DOMAIN
+from ..device_notes import async_store_notes, device_notes
 from .ha_engine import TRAVEL_TIMES, HAError
 from .settings_templates import TemplateError, async_setting_templates
 from .texts import tr
@@ -172,6 +173,29 @@ class InternalClient:
             if times:
                 options[TRAVEL_TIMES] = times
             self._hass.config_entries.async_update_entry(entry, options=options)
+            return True
+
+        return await self._on_hass_loop(write())
+
+    async def gateway_notes(self, entry_id: str) -> dict[str, str]:
+        """Return the notes about the devices of a gateway."""
+
+        async def read() -> dict[str, str]:
+            entry = self._hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry.domain != DOMAIN:
+                return {}
+            return device_notes(entry)
+
+        return await self._on_hass_loop(read())
+
+    async def set_gateway_notes(self, entry_id: str, notes: dict[str, str]) -> bool:
+        """Store them all; False if the gateway is gone."""
+
+        async def write() -> bool:
+            entry = self._hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry.domain != DOMAIN:
+                return False
+            async_store_notes(self._hass, entry, notes)
             return True
 
         return await self._on_hass_loop(write())

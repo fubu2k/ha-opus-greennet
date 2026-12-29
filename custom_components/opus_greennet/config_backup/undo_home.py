@@ -17,6 +17,7 @@ from typing import Any
 
 from .gateway_engine import as_object
 from .ha_engine import (
+    NOTES_BEFORE,
     OVERVIEW,
     PLACE_FIELDS,
     PLACE_LISTS,
@@ -239,6 +240,18 @@ def _changed_times(then: Item, now: Item | None) -> dict[str, Any]:
     return changed
 
 
+def _changed_notes(then: Item, now: Item | None) -> dict[str, Any]:
+    """Return the notes the restore has changed, as they were; None for none."""
+    if now is None:
+        return {}
+    before, after = (as_object(item.get("device_notes")) for item in (then, now))
+    return {
+        device: before.get(device)
+        for device in sorted(before.keys() | after.keys())
+        if before.get(device) != after.get(device)
+    }
+
+
 def unanswered(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
     """Name what did not tell its options after the restore, but did before.
 
@@ -285,8 +298,15 @@ def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
         if key not in then and not _unread(key, safety["unread"])
     }
     kept["gateways"] = [
-        {field: value for field, value in item.items() if field != "travel_times"}
-        | {TIMES_BEFORE: _changed_times(item, now.get(key))}
+        {
+            field: value
+            for field, value in item.items()
+            if field not in ("travel_times", "device_notes")
+        }
+        | {
+            TIMES_BEFORE: _changed_times(item, now.get(key)),
+            NOTES_BEFORE: _changed_notes(item, now.get(key)),
+        }
         for key, item in _by_key(before, "gateways").items()
     ]
     kept[KEY] = {**safety, "changed": sorted(changed), "created": sorted(created)}

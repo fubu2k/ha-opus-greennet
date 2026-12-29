@@ -68,6 +68,7 @@ class _Home:
         self.sent: list[tuple[str, Any]] = []
         self.times: Any = None
         self.times_kept = True
+        self.notes: dict[str, str] = {}
         self.templates: Any = []
         self.template_answer: Any = None
 
@@ -91,6 +92,16 @@ class _Home:
         """Store them, unless the entry is gone."""
         if self.times_kept:
             self.times = times
+        return self.times_kept
+
+    async def gateway_notes(self, entry_id: str) -> dict[str, str]:
+        """Return the notes about devices."""
+        return dict(self.notes)
+
+    async def set_gateway_notes(self, entry_id: str, notes: dict[str, str]) -> bool:
+        """Store them, unless the entry is gone."""
+        if self.times_kept:
+            self.notes = notes
         return self.times_kept
 
     async def setting_templates(self) -> list[dict[str, Any]]:
@@ -2628,3 +2639,34 @@ async def test_a_gateway_that_is_not_loaded_is_not_loaded_for_travel_times() -> 
     await restorer.load_gateways()
     assert home.times == TIMES
     assert not home.sent and not restorer.report.manual
+
+
+async def test_notes_come_back_without_loading_the_gateway_again() -> None:
+    """A device without a note in the backup keeps its own; the report has no text."""
+    home = _Home()
+    home.notes = {"0000AA01": "old", "0000AA02": "mine"}
+    saved = {"device_notes": {"0000aa01": "behind the cupboard", "odd": "x"}}
+    restorer = await _set_times(home, saved)
+    assert home.notes == {"0000AA01": "behind the cupboard", "0000AA02": "mine"}
+    assert "cupboard" not in str(vars(restorer.report))
+    assert not restorer.report.manual and not restorer.to_load
+    # An older backup knows of none, and an undo only sets back what was changed.
+    await _set_times(home, {})
+    before = {"0000AA01": None, "0000AA03": "third"}
+    await _set_times(home, {"device_notes_before": before})
+    assert home.notes == {"0000AA02": "mine", "0000AA03": "third"}
+    await _set_times(home, {"device_notes_before": {}})
+    assert len(home.notes) == 2
+    home.times_kept = False
+    restorer = await _set_times(home, saved)
+    assert "notes cannot be stored" in restorer.report.errors[0]
+
+
+async def test_an_undo_of_a_stopped_restore_removes_notes_it_added() -> None:
+    """What it changed is not known, so all is set back as it was."""
+    home = _Home()
+    home.notes = {"0000AA01": "added"}
+    restorer = _restorer(home, {"safety": {}})
+    assert await restorer.notes_to_set("gw", {"device_notes": {}}) == (home.notes, {})
+    restorer = _restorer(home, {"safety": {"changed": []}})
+    assert await restorer.notes_to_set("gw", {"device_notes": {}}) is None
