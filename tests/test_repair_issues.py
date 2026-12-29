@@ -177,7 +177,7 @@ async def test_confirming_the_repair_resolves_the_issue(
     else:
         manager = repairs_data.flow_manager
 
-    result = await manager.async_init(DOMAIN, data={"issue_id": ISSUE_ID})
+    result = await manager.async_init(DOMAIN, context={"issue_id": ISSUE_ID})
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "confirm"
     assert result["description_placeholders"] == PLACEHOLDERS

@@ -1285,6 +1285,11 @@ class OpusGreenNetCoverRunSensor(OpusGreenNetEntity, RestoreSensor):
                 if key in last_state.attributes
             } or None
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
     def _run(self) -> CoverRun | None:
         return self._coordinator.last_cover_runs.get(
             (self._device.device_id, self._channel_id)
@@ -1352,6 +1357,11 @@ class OpusGreenNetLastChangeSensor(OpusGreenNetEntity, RestoreEntity, SensorEnti
             restored := restored_change(extra.as_dict())
         ) is not None:
             self._coordinator.last_changes.restore(self._output, *restored)
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     @property
     def extra_restore_state_data(self) -> ExtraStoredData | None:
@@ -1444,6 +1454,11 @@ class OpusGreenNetGatewayUptimeSensor(SensorEntity):
                 self.async_write_ha_state,
             )
         )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _handle_uptime(self) -> None:
@@ -1561,6 +1576,11 @@ class OpusGreenNetGatewayNumberSensor(SensorEntity):
             )
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_update(self) -> None:
         self.async_write_ha_state()
 
@@ -1610,6 +1630,11 @@ class OpusGreenNetGatewayInfoSensor(SensorEntity):
                     self.hass, f"{signal}_{self._eag_id}", self._handle_update
                 )
             )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _handle_update(self) -> None:
@@ -1712,6 +1737,11 @@ class OpusGreenNetGatewayProcessesSensor(SensorEntity):
             )
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_update(self) -> None:
         self.async_write_ha_state()
 
@@ -1757,3 +1787,8 @@ class OpusGreenNetLearnModeEndSensor(SensorEntity):
                     self.hass, f"{signal}_{self._eag_id}", self.async_write_ha_state
                 )
             )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
