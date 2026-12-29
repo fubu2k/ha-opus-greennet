@@ -1,6 +1,6 @@
 """Copy settings of one actuator to others of the same type.
 
-The template is read by radio once. Each target then gets a plan like a device
+The source is read by radio once. Each target then gets a plan like a device
 that is brought back from a backup, with the chosen settings only: name, room,
 links, IDs and keys are not in it, so they cannot be written. Checking, saving the
 state before, writing one after another and reading back are those of the restore.
@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -31,8 +31,9 @@ from .saved_device import (
     SavedDevice,
     parameter_name,
     restore_label,
+    restore_title,
     saved_devices,
-    value_text,
+    setting_text,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ class OpenCopy(TypedDict):
     type: str
     eep: str | None
     parameters: dict[str, Any]
+    # Only to show the values; missing in a file from before.
+    units: NotRequired[dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -60,20 +63,24 @@ class CopyDevice:
 
     device: SavedDevice
     label: str
+    # Name and place on their own; ``label`` is both in one line.
+    title: str
+    place: str
     # Equal for devices of the same type.
     type: str
     writable: bool
 
 
 @dataclass(frozen=True)
-class Template:
-    """What was read from the template, for the check that follows."""
+class Source:
+    """What was read from the source, for the check that follows."""
 
     read_id: str
     entry_id: str
     time: float
     device: CopyDevice
     parameters: dict[str, Any]
+    units: dict[str, str]
 
 
 def _device_type(present: Mapping[str, Any], eep: str | None) -> str:
@@ -91,10 +98,13 @@ def copy_devices(
 ) -> dict[str, CopyDevice]:
     """Return the actuators among the devices the gateway lists (no radio)."""
     found = saved_devices({"devices": list(present.values())})
+    titles = {key: restore_title(device, places) for key, device in found.items()}
     return {
         key: CopyDevice(
             device=device,
             label=restore_label(device, places),
+            title=titles[key][0],
+            place=titles[key][1],
             type=_device_type(present[key], device.eep),
             writable=present[key].get("readOnly") is not True,
         )
@@ -128,7 +138,7 @@ def shown_settings(
         {
             "key": key,
             "name": parameter_name(key),
-            "value": value_text(value) + (f" {units[key]}" if key in units else ""),
+            "value": setting_text(key, value, units),
             "measured": key in MEASURED,
         }
         for key, value in parameters.items()
@@ -155,7 +165,7 @@ def wanted_device(
 class OpenCopies:
     """Copied settings that have not arrived yet, by config entry and device ID.
 
-    Unlike a backup, the template can be changed or gone by the time a device
+    Unlike a backup, the source can be changed or gone by the time a device
     answers. So the values themselves are kept, which are plain settings.
     """
 
@@ -202,7 +212,8 @@ class OpenCopies:
                     "id": key,
                     "name": copy["label"],
                     "settings": [
-                        f"{parameter_name(name)}: {value_text(value)}"
+                        f"{parameter_name(name)}: "
+                        f"{setting_text(name, value, copy.get('units'))}"
                         for name, value in copy["parameters"].items()
                     ],
                 }
@@ -219,12 +230,14 @@ class OpenCopies:
         devices = (await self._async_load()).setdefault(entry_id, {})
         for key, copy in copies.items():
             before = devices.get(key)
-            kept = (
-                before["parameters"]
-                if before and before["type"] == copy["type"]
-                else {}
-            )
-            devices[key] = {**copy, "parameters": kept | copy["parameters"]}
+            same = before is not None and before["type"] == copy["type"]
+            kept = before["parameters"] if before and same else {}
+            units = before.get("units", {}) if before and same else {}
+            devices[key] = {
+                **copy,
+                "parameters": kept | copy["parameters"],
+                "units": units | copy.get("units", {}),
+            }
         await self._async_save()
 
     async def async_done(

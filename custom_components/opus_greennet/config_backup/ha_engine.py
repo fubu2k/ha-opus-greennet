@@ -74,6 +74,8 @@ PLACE_FIELDS = {kind: kind for kind in PLACE_KEYS} | {"cleaning_area_id": "area_
 # The generated dashboard of all areas: which ones it hides, and their order.
 PLACE_LISTS = {"areas_display": "area_id", "floors_display": "floor_id"}
 CATEGORY_SCOPES = ("automation", "script", "scene", "helpers")
+# The templates for settings of actuators, in a backup.
+TEMPLATES = "setting_templates"
 BLUEPRINT_DOMAINS = ("automation", "script", "template")
 # Entity option domains that an integration owns; they are rebuilt, not copied.
 OWNED_OPTION_DOMAINS = frozenset({"switch_as_x"})
@@ -1689,6 +1691,15 @@ async def build_backup(
                 # Another one would keep the whole backup from being opened.
                 blueprints.append(record)
 
+    # Templates for the settings of actuators belong to no gateway.
+    templates: list[dict[str, Any]] = []
+    try:
+        templates = await client.setting_templates()
+    except HAError as err:
+        failed.add(TEMPLATES)
+        unread.add(TEMPLATES)
+        warnings.append(str(err))
+
     # Full registry entries for everything we keep.
     all_entity_ids = (
         {e["entity_id"] for e in snap.entities if e.get("config_entry_id") in entry_ids}
@@ -1751,6 +1762,7 @@ async def build_backup(
             for eid, value in sorted(included_configs.items())
         ],
         "blueprints": blueprints,
+        TEMPLATES: templates,
         "dashboards": dashboards,
         "warnings": [],
     }
@@ -4753,6 +4765,59 @@ class Restorer:
             payload,
         )
 
+    # -- templates for settings --------------------------------------------
+
+    async def restore_templates(self) -> None:
+        """Put back templates that are missing; nothing goes to a device."""
+        saved = self.backup.get(TEMPLATES, [])
+        if not saved:
+            return
+        self.report.step(tr("Templates for settings"))
+        try:
+            present = {t["id"]: t for t in await self.client.setting_templates()}
+        except HAError as err:
+            self.report.error(str(err))
+            return
+        for template in saved:
+            name = template["name"]
+            named = next(
+                (t for t in present.values() if same_name(t["name"], name)), None
+            )
+            # One that was made again has another ID.
+            current = present.get(template["id"]) or named
+            wanted = template if current is None else {**template, "id": current["id"]}
+            if current is not None:
+                if all(current.get(k) == template.get(k) for k in TEMPLATE_FIELDS):
+                    continue
+                label = tr("Template '{name}'", name=name)
+                if not self.overwrite:
+                    self.differs(label)
+                    continue
+                if named is not None and named["id"] != current["id"]:
+                    self.report.todo(
+                        tr(
+                            "{label}: another template has this name now. Rename one "
+                            "of them by hand.",
+                            label=label,
+                        )
+                    )
+                    continue
+                self.report.replaces(current)
+                kind = tr("Templates overwritten")
+                text = tr("overwrite template '{name}'", name=name)
+            else:
+                kind = tr("Templates created")
+                text = tr("create template '{name}'", name=name)
+            self.report.action(kind, text)
+            if not self.dry_run:
+                try:
+                    await self.client.save_setting_template(wanted)
+                except HAError as err:
+                    self.report.undo(kind)
+                    self.report.error(f"{text}: {err}")
+                    continue
+            present[wanted["id"]] = wanted
+
     # -- run ---------------------------------------------------------------
 
     async def run(self) -> int:
@@ -4779,6 +4844,7 @@ class Restorer:
             await self.refresh()
             await self.restore_area_sensors()
             await self.restore_configs()
+            await self.restore_templates()
         finally:
             # Also if it stops halfway: the next run finds nothing left to set.
             await self.load_gateways()
@@ -4816,6 +4882,8 @@ ENTITY_COMPARE_FIELDS = (
 DEVICE_COMPARE_FIELDS = ("name_by_user", "area", "labels", "disabled_by")
 # An output as "Find an actuator" names it: device ID and channel.
 FIND_OUTPUT_RE = re.compile(r"[0-9A-Fa-f]{8}_\d{1,3}")
+# What makes a template, beside its ID; the units are only shown.
+TEMPLATE_FIELDS = ("name", "type", "eep", "parameters")
 GATEWAY_COMPARE_FIELDS = (
     "title",
     "host",
@@ -4826,6 +4894,11 @@ GATEWAY_COMPARE_FIELDS = (
     "pref_disable_polling",
     "find_excluded",
 )
+
+
+def same_name(one: str, other: str) -> bool:
+    """Whether two templates have the same name for the user."""
+    return one.casefold() == other.casefold()
 
 
 def blueprint_name(blueprint: dict[str, Any]) -> str:
@@ -5077,6 +5150,18 @@ class Comparison:
             self._same_blueprint,
             # Only their list as a whole, per kind.
             lambda b: ("blueprint", b["domain"]),
+        )
+        shared = {t["id"] for t in self.old.get(TEMPLATES, [])} & {
+            t["id"] for t in self.new.get(TEMPLATES, [])
+        }
+        self._diff_keyed(
+            tr("Templates for settings"),
+            TEMPLATES,
+            # One that was made again has another ID.
+            lambda t: t["id"] if t["id"] in shared else t["name"].casefold(),
+            self._template_values,
+            lambda t: t["name"],
+            own_key=lambda t: (TEMPLATES, t["id"]),
         )
         self._diff_keyed(
             "Dashboards",
@@ -5332,6 +5417,10 @@ class Comparison:
         for text in texts:
             inputs |= place_inputs(self._load_blueprint(text))
         return inputs
+
+    def _template_values(self, template: dict[str, Any]) -> dict[str, Any]:
+        """Return what can differ between two templates."""
+        return {key: template.get(key) for key in TEMPLATE_FIELDS}
 
     def _same_blueprint(self, old: dict[str, Any], new: dict[str, Any]) -> bool:
         before, after = old.get("content"), new.get("content")
