@@ -41,8 +41,8 @@ from custom_components.opus_greennet.api import (
     OpusTimeoutError,
     OpusTokenExpiredError,
 )
+from custom_components.opus_greennet.bridge_page import PANEL_URL_PATH
 from custom_components.opus_greennet.config_backup import (
-    PANEL_URL_PATH,
     client,
     errors,
     gateway_engine,
@@ -104,7 +104,7 @@ async def test_the_page_ignores_other_integrations(
     hass.config.components.add("frontend")
     await setup_bridge(hass, gateway)
     assert async_panel_exists(hass, PANEL_URL_PATH)
-    wanted = "custom_components.opus_greennet.config_backup._async_page_wanted"
+    wanted = "custom_components.opus_greennet.bridge_page._async_page_wanted"
     monkeypatch.setattr(wanted, lambda _: False)
     change = ConfigEntryChange.UPDATED
     for domain, shown in (("hue", True), ("opus_greennet", False)):

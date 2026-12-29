@@ -1,0 +1,66 @@
+# Devices and the system check
+
+The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
+(administrators only) lists every device by room, with what it is and the result
+of the system check. Filters show only one result or one kind of device. Opening
+a device shows what stands out, what you can do with it (find it) and its data.
+
+The system check gives every device one of these results:
+
+| Result | Meaning |
+|--------|---------|
+| Problem | The device probably does not work as it should |
+| Worth a look | It works, but something stands out |
+| Too little data | The gateway knows nothing that could be rated |
+| All right | Nothing stands out |
+
+Each finding says in one sentence what to do. **Data and age** shows how old the
+data is and what is not known yet.
+
+## No radio, no changes
+
+Opening the tab or pressing **Check again** reads the gateway's device list
+once (`GET /devices`), the same request the integration sends every 30 minutes.
+The gateway answers from memory: no device is asked over the radio and nothing
+is written. The result is therefore as old as the gateway's data. Many gateways
+read their actuators once a night, so a repaired link may only show the next day.
+
+## What is checked
+
+| Check | Devices | Result |
+|-------|---------|--------|
+| Reception of the last telegram | all | -82 dBm or weaker (actuators) or below -85 dBm (others): worth a look. Below -95 dBm: problem, because the gateway then refuses to configure the device |
+| No contact for more than 7 days | actuators (D2-01, D2-05) | worth a look |
+| Link to the gateway is missing in the device | actuators | problem |
+| Link to a deleted or unknown device | actuators and heating zones | worth a look |
+| Contradictory settings, such as a holding time shorter than the travel time | actuators | worth a look |
+| What the device reports itself | all | low battery (or 10 % and less), power failure, deactivated or missing temperature: worth a look. Any other fault: problem |
+| The gateway no longer lists the device | all | problem |
+| Home Assistant has not added the device yet | all | too little data; happens by itself within about 30 minutes |
+
+- **Rarely heard devices are normal.** Wall switches, sensors and battery
+  devices are never rated by the time of their last telegram.
+- **Unknown is not a fault.** A missing value is listed as not known.
+- "Last contact" is the last telegram or the last time the settings were read,
+  whichever is newer.
+- The limit of -82 dBm comes from one installation with firmware 1.21.30: there
+  only actuators with an average of -82 dBm or weaker failed to answer. One
+  value is a snapshot; reception varies.
+- Some devices always list an empty table of receivers. An empty table counts
+  as a missing link only if another device of the same type names the gateway.
+- A wall switch that was linked directly to an actuator may be unknown to the
+  gateway. If it is in use, the finding can be ignored.
+- The gateway is recognised by its EURID and by the addresses of its base ID.
+  While the base ID is not known, a table with other receivers is not rated.
+- A link from an address in the range EnOcean keeps for base IDs (FF800000 and
+  up) is never reported as unknown: it is this gateway, another one or a radio
+  stick, not a wall switch.
+- If the clocks of gateway and Home Assistant differ by more than an hour, the
+  time of the last contact is not rated.
+- A gateway that is still starting is asked again every few seconds; the others
+  are read once.
+- Battery warnings of heating units are not shown, because units without a
+  battery send them too.
+- Timer settings are only compared while the switch is in timer mode.
+- Of an unknown linked device only the last four characters of the ID are shown,
+  because it can be another gateway, whose ID is its first password.

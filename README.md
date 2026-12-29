@@ -42,19 +42,22 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
+- **Rooms as areas.** The rooms stored on the gateway can be
+  [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
+  devices, nothing is assigned on its own.
+- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
+  two seconds and restores its previous state, after a confirmation that names it.
+  See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Gateway backup and restore.** Administrators can save encrypted backups
   and preview changes. Writing names, settings and links back to a device
   requires write access and confirmation. Start with **Thorough backup** off
   to avoid extra radio traffic. See the [backup page](docs/backup-page.md).
+- **System check.** A tab of the page in the sidebar shows for every device whether all is
+  right, something stands out or there is a problem, and what to do about it;
+  see [System check](docs/system-check.md).
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
 - **Undo for both.** The page saves the present state before it writes anything.
-- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
-  two seconds and restores its previous state, after a confirmation that names it.
-  See [docs/devices.md](docs/devices.md#finding-an-actuator).
-- **Rooms as areas.** The rooms stored on the gateway can be
-  [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
-  devices, nothing is assigned on its own.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -388,6 +391,7 @@ Looking for an automation you can import? Browse the
 | [Examples and use cases](docs/examples.md) | Automations, actions and typical uses |
 | [How it works](docs/how-it-works.md) | Updates, availability, commands, all known limitations, REST API |
 | [Backup page](docs/backup-page.md) | Saving and restoring gateway and Home Assistant data, what stays manual |
+| [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |

@@ -7,7 +7,9 @@
 
 const PREFIX = "opus_greennet/config_backup";
 const VIEW_URL = "/api/opus_greennet/config_backup";
-const PAGE_URL = "/opus-backup";
+// The page, and this tab on it.
+const BRIDGE_URL = "/opus-backup";
+const PAGE_URL = `${BRIDGE_URL}/backup`;
 const TITLE = "Opus GreenNet Bridge";
 const MAX_UPLOAD = 64 * 1024 * 1024;
 const LIST_LENGTH = 5;
@@ -66,8 +68,6 @@ const GERMAN = {
     "Was das Gateway über jedes Gerät weiß. Brauchst du, wenn ein Gerät dort gelöscht wurde. Zurück kommen Name, Einstellungen und Taster. Raum, Heizkalender und Repeater stellst du von Hand ein.",
   "It is there as long as a gateway is set up. If you deleted the gateway, add it again. Your backups are kept.":
     "Sie ist da, solange ein Gateway eingerichtet ist. Hast du das Gateway gelöscht, füge es wieder hinzu. Deine Sicherungen bleiben erhalten.",
-  "The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.":
-    "Die Sicherung wird verschlüsselt. Heb das Passwort gut auf, ohne es lässt sie sich nicht mehr öffnen.",
   "Without HTTPS the password crosses your network unencrypted. Use one that you use nowhere else.":
     "Ohne HTTPS geht das Passwort unverschlüsselt durch dein Netz. Nimm eins, das du sonst nirgends nutzt.",
   "Stored in: {folder}": "Speicherort: {folder}",
@@ -180,8 +180,6 @@ const GERMAN = {
   "Back up now": "Jetzt sichern",
   "Name, room, settings, button links and keys of every device.":
     "Name, Raum, Einstellungen, Taster-Verknüpfungen und Schlüssel jedes Geräts.",
-  "Encrypted with your password. Nothing is changed on the gateway.":
-    "Mit deinem Passwort verschlüsselt. Am Gateway wird nichts geändert.",
   "Backups": "Sicherungen",
   "Upload": "Hochladen",
   "Uploaded {when}": "Hochgeladen {when}",
@@ -292,10 +290,14 @@ const GERMAN = {
   "unknown": "unbekannt",
   "Today, {time}": "Heute, {time}",
   "Yesterday, {time}": "Gestern, {time}",
+  "The backup is encrypted. Keep the password safe, without it the backup cannot be opened again.":
+    "Die Sicherung wird verschlüsselt. Heb das Passwort gut auf, ohne es lässt sie sich nicht mehr öffnen.",
   "Turn on write access first: Settings > Devices & services > {title} > Configure.":
     "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > {title} > Konfigurieren.",
   "This only works with the same device, not with a replacement.":
     "Das geht nur mit demselben Gerät, nicht mit einem Ersatzgerät.",
+  "Encrypted with your password. Nothing is changed on the gateway.":
+    "Mit deinem Passwort verschlüsselt. Am Gateway wird nichts geändert.",
 };
 
 const STYLE = `
@@ -652,6 +654,8 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.narrow = this._narrow;
     this._back = this._iconButton("mdi:arrow-left", t("Back"), () => this._go());
     this._heading = el("div", { className: "title" }, TITLE);
+    // The frame of the page puts its tabs here.
+    this._tabs = el("slot", { name: "tabs" });
     this._main = el("main");
     this._dialog = el("dialog");
     // Nothing typed into a dialog outlives it.
@@ -670,6 +674,7 @@ class OpusBackupPanel extends HTMLElement {
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, this._back, this._heading,
         this._iconButton("mdi:help-circle-outline", t("Help"), () => this._help())),
+      this._tabs,
       this._main,
       this._dialog,
       this._file,
@@ -1160,6 +1165,7 @@ class OpusBackupPanel extends HTMLElement {
     const backup = this._info && this._selected ? this._backup : null;
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
+    this._tabs.hidden = Boolean(this._selected);
     this._heading.textContent = !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
