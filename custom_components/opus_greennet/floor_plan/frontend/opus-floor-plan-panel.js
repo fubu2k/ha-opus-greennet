@@ -4911,7 +4911,6 @@ class OpusFloorPlanPanel extends HTMLElement {
       text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
 
-  /** Show what is on without drawing the plan again. */
   /** How bright a device of the gateway says it is, for the line under its name. */
   _lux(registered) {
     const state = (this._ownOf.get(registered) || []).map((entity) => this._hass.states[entity.entity_id])
@@ -4938,6 +4937,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (!text) return null;
     return contact === "on" ? { tone: "ajar", level: 1, text, icon: null, on: true, wing: true } : { tone: "", level: 1, text, icon: null };
   }
+
+  /** Show what is on without drawing the plan again. */
   _showLive(fresh = false) {
     if (!this._frame || !this._gateways || !this._hass?.states) return;
     for (const mark of this._frame.querySelectorAll(".mark")) {
