@@ -16,7 +16,7 @@ switch it on or off and add devices.
 
 - Tap a room to see only that room, with its devices and their names. A name that would cover another device is left out; a tap on the device tells it.
 - The button with the arrow above the plan leads back to the floor.
-- With more than one plan, the same button on a floor leads to **Whole house**: all floors above each other, the garden beside or below them. A tap on a floor opens it. Nothing is switched there, because the symbols are too small to hit the right one.
+- With more than one plan, **Whole house** is the first button beside the floors (**House** on a phone): all floors above each other, the garden beside or below them. A tap on a floor opens it. Nothing is switched there, because the symbols are too small to hit the right one.
 - On a phone a room fits on the screen. Only if two devices are too close for a finger, it gets wider, and you swipe sideways.
 
 ## Switch devices
@@ -49,7 +49,7 @@ Only lamps go off: a socket stays on, also one that is called a lamp, unless Hom
 
 ## Scenes
 
-An administrator taps **Choose scenes** below the list beside the plan and ticks up to six scenes or scripts
+An administrator taps **Adjust the dashboard** below the list beside the plan, then **Choose scenes**, and ticks up to six scenes or scripts
 of Home Assistant. Each gets a button above the plan, for example *Good night*. A tap starts it at once
 and the button shows a tick; if the user may not start it, the page says so.
 
@@ -60,12 +60,15 @@ button does that too, so choose only what every user of the dashboard may start.
 
 **In the house now** lists the devices in groups, each with how it is doing: lights, blinds, windows and doors,
 heating, sockets, TV and music, safety, electricity, garden, and wall switches. A tap on a group lists what is on
-or open in it. The eye beside it hides its devices on the plan or shows them again. Groups that are not in the
-house are not listed.
+or open in it. Groups that are not in the house are not listed.
+
+**Adjust the dashboard** below the list tells what the plan shows. Every group has an eye there: a tap hides its
+devices on the plan or shows them again. Every user can do that; only administrators see the buttons for scenes
+and devices of other brands below it. **Done** leads back to the list.
 
 - At first the plan leaves out what only reports: safety, electricity, garden and weather, wall switches. Their line still tells their state.
 - An alarm always shows its device, also when its group is hidden.
-- **Names** and **Automations** can be switched on in the same way. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
+- **Names** and **Automations** are switched on there in the same way. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
 - **Show everything** brings all groups back.
 - The choice belongs to the screen: a phone can show something else than the tablet at the wall.
 
@@ -87,7 +90,7 @@ does not answer is only pale instead.
 
 ## Devices of other brands
 
-An administrator opens **Add devices** below the list beside the plan. The page lists what else Home Assistant has, each with the room that
+An administrator taps **Adjust the dashboard** below the list beside the plan, then **Devices of other brands**. The page lists what else Home Assistant has, each with the room that
 fits its area or its name. Check the rooms and take them over with one click. If more than one room fits,
 you choose. These devices have a square symbol, can be dragged to their place and can be taken off again.
 

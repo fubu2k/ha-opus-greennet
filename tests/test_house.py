@@ -736,9 +736,21 @@ def test_only_lamps_are_switched_off_together() -> None:
     assert together.count("callService(") == 1
     assert 'callService("light", "turn_off", {}, { entity_id: entities }' in together
     assert "ids.flatMap((id) => this._lit(id))" in together
-    # The line of a group opens its list; only the eye hides it on the plan.
-    assert '"aria-expanded": String(open)' in script
-    assert "this._showGroups({ [group]: !shown })" in script
+    # The line of a group opens its list; what the plan shows is set on its own page.
+    now = script.split("    _nowCard() {", 1)[1].split("\n    }\n", 1)[0]
+    assert '"aria-expanded": String(open)' in now
+    assert "_showGroups" not in now
+    assert "words.fit," in now
+
+
+def test_what_is_set_once_is_not_in_the_way_of_what_is_on() -> None:
+    """Every user sets what the plan shows, only an administrator what all see."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    adapt = script.split("    _adaptCard() {", 1)[1].split("\n    }\n", 1)[0]
+    assert "this._showGroups({ [group]: !this._isShown(group) })" in adapt
+    for button in ("this._offer()", "this._choose()"):
+        line = next(line for line in adapt.splitlines() if button in line)
+        assert "this._admin && !this._full" in line
 
 
 def test_the_window_of_home_assistant_never_opens_for_what_the_page_protects() -> None:
@@ -778,7 +790,7 @@ def test_only_a_chosen_scene_is_started() -> None:
     assert script.count("callService(") == 3
     for language in ("en", "de"):
         block = script.split(f"\n  {language}: {{", 1)[1].split("\n  }},", 1)[0]
-        for word in ("all_lights_off", "choose_scenes", "more_colour", "eye_hide"):
+        for word in ("all_lights_off", "choose_scenes", "more_colour", "fit_shows"):
             assert f"{word}: " in block, (language, word)
 
 
@@ -857,7 +869,10 @@ def test_the_way_back_leads_from_room_to_floor_to_house() -> None:
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     crumb = script.split("    _crumb() {", 1)[1].split("\n    }\n", 1)[0]
     assert 'back("whole", floor.name, () => this._openRoom(null))' in crumb
-    assert 'this._hasHouse ? el("div", { className: "crumb" }, back("house"' in crumb
+    # The house is a tab beside the floors, so a floor needs no second way there.
+    assert "_showHouse" not in crumb
+    head = script.split("    _headParts(floors) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "this._hasHouse && this._button(" in head
     several = script.split("    get _hasHouse() {", 1)[1].split("\n    }", 1)[0]
     assert ".length > 1" in several
     # A device that is chosen from a list is shown on its floor, not in the house.
