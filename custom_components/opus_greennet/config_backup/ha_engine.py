@@ -29,14 +29,21 @@ from datetime import UTC, datetime
 from functools import partial
 from hashlib import sha256
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.parse import quote
 
 from homeassistant.util import slugify
 
 from ..alarm_outputs import valid_outputs
 from ..device_notes import valid_notes
-from ..floor_plan.store import SavedFloor, same_floor, valid_saved
+from ..floor_plan.store import (
+    Place,
+    SavedFloor,
+    clean_name,
+    same_floor,
+    valid_place,
+    valid_saved,
+)
 from .texts import BAD, GOOD, WARN, tr, when_text
 
 _LOGGER = logging.getLogger(__name__)
@@ -97,6 +104,9 @@ TIMES_BEFORE = "travel_times_before"
 NOTES_BEFORE = "device_notes_before"
 # The floor plans of a gateway, with their pictures.
 FLOOR_PLANS = "floor_plans"
+# Devices of other brands on those plans. Not part of OPUS, so only on request.
+OTHER_BRANDS = "other_brands"
+BRANDS_BEFORE = "other_brands_before"
 # All pictures of the plans in one backup, as text. With more of them the file could
 # not be stored any more, and nothing at all would be saved.
 MAX_PICTURES = 40 * 1024 * 1024
@@ -119,6 +129,15 @@ HELPER_TYPE_KEYS = frozenset({"group_type", "template_type"})
 # Home Assistant calls its first dashboard either this or nothing at all.
 OVERVIEW = "lovelace"
 DASHBOARD_FIELDS = ("title", "icon", "show_in_sidebar", "require_admin")
+
+
+class OtherBrand(TypedDict):
+    """Where a device of another brand is on the house dashboard."""
+
+    name: str
+    unit: str
+    floor: str
+    at: Place
 
 
 class HAError(Exception):
@@ -1374,6 +1393,10 @@ async def build_backup(
     for record in gateway_records:
         try:
             record[FLOOR_PLANS] = await client.floor_plans(record["entry_id"])
+            if getattr(args, "other_brands", False):
+                brands = await client.other_brands(record["entry_id"])
+                if brands is not None:
+                    record[OTHER_BRANDS] = brands
         except HAError as err:
             # The rest is saved; without the key a restore leaves the plans alone.
             failed.add(FLOOR_PLANS)
@@ -2959,6 +2982,7 @@ class Restorer:
             ) and not allowed:
                 self.differs(label)
             await self.restore_floor_plans(target, saved, label)
+            await self.restore_other_brands(target, saved, label)
 
     async def restore_floor_plans(
         self, target: dict[str, Any], saved: dict[str, Any], label: str
@@ -2979,6 +3003,7 @@ class Restorer:
             self.report.error(f"{label}: {err}")
             return
         seen: list[SavedFloor] = []
+        gone: set[str] = set()
         for item in wanted:
             plan = saved_plan(item, present)
             # Of two with the same name only one can be told apart again.
@@ -2986,6 +3011,8 @@ class Restorer:
                 continue
             seen.append(plan)
             name = plan_name(plan)
+            if known is not None:
+                gone |= plan["places"].keys() - known
             current = next((p for p in present if same_floor(p, plan)), None)
             if current is not None and same_plan(valid_saved(current), plan, known):
                 continue
@@ -3022,6 +3049,95 @@ class Restorer:
                 self.report.error(
                     tr("{text}: the floor plan cannot be stored.", text=text)
                 )
+        # One the gateway did not have at the time of the backup either is no news.
+        if lost := sorted(called for key in gone if (called := self.saved_name(key))):
+            self.report.todo(
+                tr(
+                    "{label}: the gateway does not have these devices any more. They "
+                    "get no place on the floor plans: {names}",
+                    label=label,
+                    names=", ".join(lost),
+                )
+            )
+
+    def saved_name(self, device_id: str) -> str | None:
+        """Return what a device was called in the backup, None if it has none."""
+        for device in self.backup.get("devices", []):
+            if any(
+                key.upper().endswith(f"_{device_id}") for key in device.get("keys", [])
+            ):
+                return str(
+                    device.get("name_by_user") or device.get("name") or device_id
+                )
+        return None
+
+    async def restore_other_brands(
+        self, target: dict[str, Any], saved: dict[str, Any], label: str
+    ) -> None:
+        """Put devices of other brands back on the plans, if the backup has them.
+
+        One that came later stays. One that Home Assistant does not know any more
+        is named and gets no place; nothing is created for it.
+        """
+        undone = saved.get(BRANDS_BEFORE)
+        source: Any = undone if isinstance(undone, dict) else saved.get(OTHER_BRANDS)
+        if not isinstance(source, dict):
+            return
+        present = await self.client.other_brands(target["entry_id"])
+        if present is None:
+            self.report.error(self._brands_failed(label))
+            return
+        wanted = {key: b for key, one in source.items() if (b := valid_brand(one))}
+        here = await self.client.known_others(wanted)
+        if gone := sorted(wanted[key]["name"] for key in wanted.keys() - here):
+            self.report.todo(
+                tr(
+                    "{label}: these devices of other brands do not exist in Home "
+                    "Assistant any more. They get no place: {names}",
+                    label=label,
+                    names=", ".join(gone),
+                )
+            )
+        changes: dict[str, OtherBrand | None] = {
+            key: brand
+            for key, brand in wanted.items()
+            if key in here and not same_brand(present.get(key), brand)
+        }
+        safety = self.backup.get(SAFETY)
+        if isinstance(safety, dict):
+            # An undo takes away what the restore has added. If that one stopped,
+            # it is not known what that was, and all is set back as it was.
+            taken = {key for key, one in source.items() if one is None}
+            if "changed" not in safety:
+                taken = {*present} - {*source}
+            changes |= dict.fromkeys(taken & present.keys())
+        if not self.overwrite and (moved := changes.keys() & present.keys()):
+            self.differs(tr("{label}: places of devices of other brands", label=label))
+            changes = {key: b for key, b in changes.items() if key not in moved}
+        if not changes:
+            return
+        kind = tr("Devices of other brands placed")
+        self.report.action(
+            kind,
+            tr(
+                "{label}: places of devices of other brands: {n}",
+                label=label,
+                n=len(changes),
+            ),
+        )
+        self.report.replaces({key: present.get(key) for key in changes})
+        if self.dry_run:
+            return
+        if not await self.client.set_other_brands(target["entry_id"], changes):
+            self.report.undo(kind)
+            self.report.error(self._brands_failed(label))
+
+    @staticmethod
+    def _brands_failed(label: str) -> str:
+        return tr(
+            "{label}: not all places of devices of other brands can be stored.",
+            label=label,
+        )
 
     async def missing_exclusions(
         self, target: dict[str, Any], saved: dict[str, Any]
@@ -5074,6 +5190,7 @@ GATEWAY_COMPARE_FIELDS = (
     "travel_times",
     "device_notes",
     FLOOR_PLANS,
+    OTHER_BRANDS,
     "pref_disable_new_entities",
     "pref_disable_polling",
     "find_excluded",
@@ -5095,6 +5212,35 @@ def same_plan(
     return {**present, "places": None} == {**saved, "places": None} and {
         device: at for device, at in present["places"].items() if device in known
     } == wanted
+
+
+def valid_brand(value: Any) -> OtherBrand | None:
+    """Return a device of another brand from a backup as it can be placed."""
+    if not isinstance(value, dict):
+        return None
+    floor, place = clean_name(value.get("floor")), valid_place(value.get("at"))
+    if floor is None or place is None:
+        return None
+    return {
+        "name": clean_name(value.get("name")) or "?",
+        "unit": clean_name(value.get("unit")) or "",
+        "floor": floor,
+        "at": place,
+    }
+
+
+def same_brand(one: OtherBrand | None, other: OtherBrand) -> bool:
+    """Whether a device is at the same place; its name does not matter."""
+    return one is not None and brand_place(one) == brand_place(other)
+
+
+def brand_place(one: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Return where a device of another brand is."""
+    return (
+        str(one.get("unit")).casefold(),
+        str(one.get("floor")).casefold(),
+        one.get("at"),
+    )
 
 
 def plan_name(plan: Mapping[str, Any]) -> str:
@@ -5214,6 +5360,12 @@ class Comparison:
                 )
             elif name == "aliases":
                 view[name] = sorted(record.get("aliases") or [], key=str)
+            elif name == OTHER_BRANDS:
+                view[name] = {
+                    key: brand_place(one)
+                    for key, one in (record.get(name) or {}).items()
+                    if isinstance(one, dict)
+                }
             elif name == "options":
                 view[name] = {
                     key: value
@@ -5241,7 +5393,13 @@ class Comparison:
             return
         parts = []
         for name in changed:
-            if name in ("options", "travel_times", "device_notes", FLOOR_PLANS):
+            if name in (
+                "options",
+                "travel_times",
+                "device_notes",
+                FLOOR_PLANS,
+                OTHER_BRANDS,
+            ):
                 parts.append(name)
             else:
                 parts.append(f"{name} {before[name]!r} -> {after[name]!r}")
@@ -5441,7 +5599,10 @@ class Comparison:
                 for name in GATEWAY_COMPARE_FIELDS
                 # A backup from before it was saved says nothing about it.
                 if name in saved
-                and (name not in ("find_excluded", "alarm_outputs") or name in match)
+                and (
+                    name not in ("find_excluded", "alarm_outputs", OTHER_BRANDS)
+                    or name in match
+                )
             ]
             self._diff_records("Gateways", saved["title"], before, after, fields)
 
@@ -5681,6 +5842,7 @@ async def compare_backup(
     args.integration = saved["integration"]
     args.everything = bool(saved.get("everything"))
     args.skip = saved.get("skipped") or []
+    args.other_brands = any(OTHER_BRANDS in g for g in saved.get("gateways", []))
     args.keep_dashboards = {
         d.get("url_path") or OVERVIEW for d in saved.get("dashboards", [])
     }

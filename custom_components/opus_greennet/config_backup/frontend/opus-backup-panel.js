@@ -395,6 +395,9 @@ const GERMAN = {
   "Devices, names, areas and labels are always included. Also:":
     "Geräte, Namen, Bereiche und Labels sind immer dabei. Dazu:",
   "Only what uses OPUS devices": "Nur was OPUS-Geräte nutzt",
+  "Places of devices of other brands": "Plätze der Geräte anderer Hersteller",
+  "Where they are in “My home”. They are not part of OPUS, so this is off at first.":
+    "Wo sie in „Mein Haus“ stehen. Sie gehören nicht zu OPUS, deshalb ist das zu Beginn aus.",
   "Back up now": "Jetzt sichern",
   "Name, room, settings, button links and keys of every device.":
     "Name, Raum, Einstellungen, Taster-Verknüpfungen und Schlüssel jedes Geräts.",
@@ -1410,8 +1413,13 @@ class OpusBackupPanel extends HTMLElement {
 
   // -- actions --------------------------------------------------------------
 
+  /** What of Home Assistant goes into the next backup. */
+  _wanted() {
+    return { skip: [...this._skip], everything: !this._onlyOpus, other_brands: Boolean(this._info.other_brands && this._otherBrands) };
+  }
+
   _create() {
-    this._run(() => this._ws("create", { skip: [...this._skip], everything: !this._onlyOpus }));
+    this._run(() => this._ws("create", this._wanted()));
   }
 
   _restore(job) {
@@ -1820,7 +1828,7 @@ class OpusBackupPanel extends HTMLElement {
   _createAll() {
     // Gateways are always encrypted, so the password comes first.
     if (!this._info.key) return this._passwordDialog("set", () => this._createAll());
-    return this._run(() => this._ws("create_all", { skip: [...this._skip], everything: !this._onlyOpus }));
+    return this._run(() => this._ws("create_all", this._wanted()));
   }
 
   _sheetCard() {
@@ -1959,6 +1967,8 @@ class OpusBackupPanel extends HTMLElement {
       })),
       this._switch(t("Only what uses OPUS devices"), null, this._onlyOpus,
         (checked) => { this._onlyOpus = checked; }, this._busy),
+      this._info.other_brands && this._switch(t("Places of devices of other brands"), t("Where they are in “My home”. They are not part of OPUS, so this is off at first."),
+        Boolean(this._otherBrands), (checked) => { this._otherBrands = checked; }, this._busy),
       el("p", { className: "muted" }, t(this._info.key ? "Encrypted. You need your password to open it."
         : "Not encrypted, because no password is set yet.")),
       el("div", { className: "push" }, this._button(t("Back up now"), () => this._create(),

@@ -166,6 +166,8 @@ class FileFloor(SavedFloor):
 
     # Devices of other brands on the house dashboard, by their ID in Home Assistant.
     others: NotRequired[dict[str, Place]]
+    # What the devices are called, to name those that do not exist any more.
+    names: NotRequired[dict[str, str]]
     # Outputs that an alarm system hangs on, as device ID and channel.
     alarms: NotRequired[list[str]]
 

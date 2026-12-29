@@ -178,7 +178,7 @@ async def test_a_wall_switch_that_only_links_name_gets_a_place(
     file = await ask("export")
     assert file["left_out"] == 1
     again = await ask("import_floor", floor=file["floors"][0], replace=True)
-    assert again == {"floor_id": floor, "left_out": 0}
+    assert again == {"floor_id": floor, **NOBODY}
     assert (await _floors(ask))[0]["places"] == {key.upper(): [0.2, 0.3]}
 
     # The gateway lists it by now: the place is the device's.
@@ -847,6 +847,10 @@ def test_a_file_can_hold_anything() -> None:
         assert store.valid_floors(value) == []
 
 
+# What the page is told if a file holds nothing that does not exist here.
+NOBODY: Any = {"gone": [], "gone_others": [], "others_stored": True}
+
+
 async def _drawn_floor(ask: Any, name: str = "Attic") -> dict[str, Any]:
     floor = (await ask("save_floor", name=name, unit="Flat"))["floor_id"]
     await ask("set_image", floor_id=floor, image=PICTURE)
@@ -870,6 +874,7 @@ async def test_plans_leave_as_a_file_and_come_back(
         "rooms": [{"name": "Bath", "box": [0.1, 0.1, 0.5, 0.6]}],
         "places": {DEVICE: [0.2, 0.3], store.GATEWAY: [0.0, 1.0]},
         "picture": PICTURE,
+        "names": {DEVICE: "Dose"},
     }
     (first,) = await _floors(ask)
     await ask("remove_floor", floor_id=first["id"])
@@ -878,13 +883,13 @@ async def test_plans_leave_as_a_file_and_come_back(
     foreign = {**saved, "places": {**saved["places"], "0581AB99": [0.5, 0.5]}}
     foreign["places"][EURID] = [0.5, 0.5]
     answer = await ask("import_floor", floor=foreign, replace=False)
-    assert answer["left_out"] == 2
+    assert answer["gone"] == ["0581AB99", EURID]
     assert (await ask("export"))["floors"] == [saved]
     files = len(_files(hass))
     # The same name in the same apartment: in its place, or as one more.
     other = {**saved, "name": "attic", "picture": None, "rooms": [], "places": {}}
     again = await ask("import_floor", floor=other, replace=True)
-    assert again == {"floor_id": answer["floor_id"], "left_out": 0}
+    assert again == {"floor_id": answer["floor_id"], **NOBODY}
     (floor,) = await _floors(ask)
     # Without rooms there would be nothing to see behind a hidden picture.
     assert (floor["name"], floor["image"], floor["image_hidden"]) == ("attic", None, 0)
@@ -957,6 +962,7 @@ async def test_a_backup_reads_the_plans_and_puts_them_back(
 ) -> None:
     saved = await _drawn_floor(ask)
     client = InternalClient(hass, admin)
+    del saved["names"]
     assert await client.floor_plans(entry.entry_id) == [saved]
     changed: Any = store.valid_saved({**saved, "rooms": [], "places": {OTHER: [1, 1]}})
     assert await client.set_floor_plan(entry.entry_id, changed, move=True)

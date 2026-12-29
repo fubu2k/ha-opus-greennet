@@ -10,17 +10,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, Final, TypedDict
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
-from ..floor_plan.store import Place, async_floor_ids, valid_place
+from ..floor_plan.store import Place, async_floor_ids, clean_name, valid_place
 from ..floor_plan.symbols import SYMBOLS
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,11 +79,23 @@ def async_is_other(hass: HomeAssistant, key: str) -> bool:
     The devices of a gateway have their places in the floor plan.
     """
     device = dr.async_get(hass).async_get(key)
-    known = hass.states.get(key) if "." in key else device
+    known: object = device
+    if "." in key:
+        # One that is disabled has no state, but it is still there.
+        known = hass.states.get(key) or er.async_get(hass).async_get(key)
     return known is not None and not (
         device is not None
         and any(identifier[0] == DOMAIN for identifier in device.identifiers)
     )
+
+
+@callback
+def async_other_name(hass: HomeAssistant, key: str) -> str:
+    """Return what a device or an entity of another integration is called."""
+    if (device := dr.async_get(hass).async_get(key)) is not None:
+        return device.name_by_user or device.name or key
+    state = hass.states.get(key) if "." in key else None
+    return state.name if state else key
 
 
 def _mapping(value: object) -> Mapping[Any, Any]:
@@ -146,6 +159,8 @@ class HouseStore:
         self.scenes: list[str] = []
         self.places: dict[str, dict[str, Place]] = {}
         self.known: dict[str, Known] = {}
+        # What the placed devices are called, for the time when one is gone.
+        self.names: dict[str, str] = {}
 
     async def async_load(self) -> None:
         """Read the file; one that cannot be read is not overwritten."""
@@ -162,6 +177,38 @@ class HouseStore:
         self.scenes = valid_scenes(stored.get("scenes")) or []
         self.places = _valid_places(stored.get("places"))
         self.known = _valid_known(stored.get("known"))
+        self.names = {
+            key: name
+            for key, value in _mapping(stored.get("names")).items()
+            if valid_key(key) and (name := clean_name(value))
+        }
+
+    @property
+    def readable(self) -> bool:
+        """Whether the file could be read; otherwise the places are not known."""
+        return self._readable
+
+    @callback
+    def name_of(self, key: str) -> str:
+        """Return what a device is called, or was called while it existed."""
+        if (name := async_other_name(self._hass, key)) != key:
+            return name
+        return self.names.get(key, key)
+
+    @callback
+    def gone_of(self, floor_ids: Iterable[str]) -> list[str]:
+        """Return the devices on these floors that Home Assistant does not know.
+
+        While it starts, other integrations have not told theirs yet.
+        """
+        if self._hass.state is not CoreState.running:
+            return []
+        return [
+            key
+            for floor_id in floor_ids
+            for key in self.places.get(floor_id, {})
+            if not async_is_other(self._hass, key)
+        ]
 
     @callback
     def _data(self) -> dict[str, Any]:
@@ -171,6 +218,7 @@ class HouseStore:
             "scenes": self.scenes,
             "places": self.places,
             "known": self.known,
+            "names": self.names,
         }
 
     async def _async_save(self) -> None:
@@ -235,10 +283,14 @@ class HouseStore:
             self.places = {
                 floor: devices for floor, devices in places.items() if devices
             }
+            named = self.names
+            self.names = {
+                key: self.name_of(key) for devices in places.values() for key in devices
+            }
             try:
                 await self._async_save()
             except HouseError:
-                self.places = before
+                self.places, self.names = before, named
                 raise
 
     async def async_turn(self, floor_id: str, quarters: int) -> None:

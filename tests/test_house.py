@@ -21,7 +21,7 @@ from homeassistant.config_entries import (
     ConfigEntryDisabler,
     ConfigEntryState,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import condition, trigger
 from homeassistant.helpers import device_registry as dr
@@ -29,6 +29,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.setup import async_setup_component
 
+from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.floor_plan import COMMAND as PLAN
 from custom_components.opus_greennet.floor_plan import store as plan_store
@@ -246,7 +247,7 @@ async def test_only_devices_of_others_get_a_place(
     assert await place({"light.alone": None}) is None
     assert "light.alone" not in (await ask(f"{COMMAND}/get"))["floors"][0]["places"]
     # The floor plan and the gateway have seen nothing of all this.
-    assert await ask(f"{PLAN}/get") == before
+    assert await ask(f"{PLAN}/get") == {**before, "house_others": True}
     assert gateway.requests == []
 
 
@@ -1300,17 +1301,24 @@ async def test_a_file_with_plans_holds_what_belongs_to_the_devices_on_them(
     await ask(f"{PLAN}/set_alarm", device_id=DEVICE, channel=0, on=True, **target)
     # An alarm system on a device that is on no plan is in no file.
     await ask(f"{PLAN}/set_alarm", device_id=OTHER, channel=0, on=True, **target)
+    # They are not part of OPUS, so they are only in the file on request.
     file = await ask(f"{PLAN}/export", **target)
-    assert file["left_out"] == 0
+    assert "others" not in file["floors"][0] and lamp not in str(file)
+    target["others"] = True
+    file = await ask(f"{PLAN}/export", **target)
+    assert file["left_out"] == 0 and file["gone"] == file["gone_others"] == []
     (saved,) = file["floors"]
     assert saved["others"] == others
+    del target["others"]
+    everything = {**target, "others": True}
+    assert saved["names"][lamp] == "lamp"
     assert saved["alarms"] == [f"{DEVICE}_0"]
 
     await ask(f"{PLAN}/remove_floor", floor_id=floor, **target)
     await ask(f"{PLAN}/set_alarm", device_id=DEVICE, channel=0, on=False, **target)
     back = await ask(f"{PLAN}/import_floor", floor=saved, replace=False, **target)
-    assert back["left_out"] == 0 and back["floor_id"] != floor
-    assert (await ask(f"{PLAN}/export", **target))["floors"] == [saved]
+    assert back["gone"] == back["gone_others"] == [] and back["floor_id"] != floor
+    assert (await ask(f"{PLAN}/export", **everything))["floors"] == [saved]
     assert entry.options["alarm_outputs"] == [f"{DEVICE}_0", f"{OTHER}_0"]
 
     # What came later stays, what is not known here gets no place.
@@ -1321,26 +1329,34 @@ async def test_a_file_with_plans_holds_what_belongs_to_the_devices_on_them(
         **saved,
         "others": {**others, "light.gone": [0, 0], "x": [0, 0], _id(hass, DEVICE): 7},
         "alarms": [f"{DEVICE}_9", f"{OTHER}_0", "FFFFFF00_0", 7],
+        "places": {**saved["places"], "FFFFFF00": [0, 0], "FFFFFF01": [0, 0]},
+        "names": {**saved["names"], "light.gone": "Lava lamp", "FFFFFF00": " Old\n"},
     }
     again = await ask(f"{PLAN}/import_floor", floor=odd, replace=True, **target)
-    assert again == {"floor_id": back["floor_id"], "left_out": 3}
-    (now,) = (await ask(f"{PLAN}/export", **target))["floors"]
+    # They are named, OPUS and other brands apart.
+    assert again == {
+        "floor_id": back["floor_id"],
+        "gone": ["Old", "FFFFFF01"],
+        "gone_others": ["Lava lamp", "x", _id(hass, DEVICE)],
+        "others_stored": True,
+    }
+    (now,) = (await ask(f"{PLAN}/export", **everything))["floors"]
     assert now["others"] == {**others, "light.later": [0.1, 0.1]}
     assert now["alarms"] == [f"{DEVICE}_0"]
     # Older files know nothing of both.
-    old = {key: now[key] for key in now if key not in ("others", "alarms")}
+    old = {key: now[key] for key in now if key not in ("others", "alarms", "names")}
     await ask(f"{PLAN}/import_floor", floor=old, replace=True, **target)
-    assert (await ask(f"{PLAN}/export", **target))["floors"] == [now]
+    assert (await ask(f"{PLAN}/export", **everything))["floors"] == [now]
 
     # The plan is there, even if the dashboard cannot be written.
     with patch.object(HouseStore, "async_place", side_effect=HouseError("too_many")):
         lost = await ask(f"{PLAN}/import_floor", floor=saved, replace=True, **target)
-    assert lost["left_out"] == 2
+    assert (lost["gone_others"], lost["others_stored"]) == ([], False)
     # Without the dashboard its devices have nowhere to go.
     house = hass.data.pop(DATA_HOUSE)
     lost = await ask(f"{PLAN}/import_floor", floor=saved, replace=True, **target)
-    assert lost["left_out"] == 2
-    assert "others" not in (await ask(f"{PLAN}/export", **target))["floors"][0]
+    assert (lost["gone_others"], lost["others_stored"]) == ([], False)
+    assert "others" not in (await ask(f"{PLAN}/export", **everything))["floors"][0]
     hass.data[DATA_HOUSE] = house
 
     # Which outputs a device has is only known while the gateway runs.
@@ -1432,6 +1448,133 @@ async def test_loading_plans_while_the_dashboard_is_changed_loses_nothing(
         await house.async_place(floor, {"light.a": None})
     del kept[floor]["light.a"]
     assert house.places == kept
+
+
+async def test_devices_that_are_gone_are_named_and_can_be_taken_off(
+    hass: HomeAssistant, entry: Any, ask: Any, floor: str
+) -> None:
+    """On the plan and in a file: nothing disappears without being told."""
+    hass.set_state(CoreState.running)
+    target = {"entry_id": entry.entry_id}
+    lamp = _foreign(hass, entry, "Reading lamp")
+    hass.states.async_set("light.alone", "on", {"friendly_name": "Alone"})
+    places = {lamp: [0.5, 0.6], "light.alone": [0.7, 0.8]}
+    await ask(f"{COMMAND}/place", floor_id=floor, places=places)
+
+    async def gone() -> Any:
+        return (await ask(f"{PLAN}/get"))["gateways"][0]["gone"]
+
+    assert await gone() == {"opus": {}, "others": {}}
+    devices = entry.runtime_data.coordinator.devices
+    (key,) = (key for key in devices if key.upper() == DEVICE)
+    device = devices.pop(key)
+    dr.async_get(hass).async_remove_device(lamp)
+    hass.states.async_remove("light.alone")
+    name = dr.async_get(hass).async_get(_id(hass, DEVICE))
+    assert name is not None
+    opus = {DEVICE: name.name}
+    others = {lamp: "Reading lamp", "light.alone": "Alone"}
+    assert await gone() == {"opus": opus, "others": others}
+
+    # Not while Home Assistant starts, and not for one that is only disabled.
+    hass.set_state(CoreState.starting)
+    assert await gone() == {"opus": opus, "others": {}}
+    hass.set_state(CoreState.running)
+    disabled = er.async_get(hass).async_get_or_create(
+        "light",
+        "other",
+        "alone",
+        suggested_object_id="alone",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    assert await gone() == {"opus": opus, "others": {lamp: "Reading lamp"}}
+    er.async_get(hass).async_remove(disabled.entity_id)
+
+    # A file does not pass them on, but says so. The plan still has them.
+    file = await ask(f"{PLAN}/export", others=True, **target)
+    assert file["gone"] == [name.name]
+    assert file["gone_others"] == ["Alone", "Reading lamp"]
+    (saved,) = file["floors"]
+    assert saved["places"] == saved["others"] == saved["names"] == {}
+    assert await gone() == {"opus": opus, "others": others}
+
+    # The same device again is where it was, and is not taken away any more.
+    devices[key] = device
+    everything = [DEVICE, *others, OTHER, "x"]
+    hass.states.async_set("light.alone", "on")
+    with patch.object(HouseStore, "_async_save", side_effect=HouseError("save_failed")):
+        failed = await ask(f"{PLAN}/take_gone", devices=everything, **target)
+    assert failed == "save_failed"
+    assert await gone() == {"opus": {}, "others": {lamp: "Reading lamp"}}
+    await ask(f"{PLAN}/take_gone", devices=everything, **target)
+    assert await gone() == {"opus": {}, "others": {}}
+    assert hass.data[DATA_HOUSE].places == {floor: {"light.alone": [0.7, 0.8]}}
+    del devices[key]
+    await ask(f"{PLAN}/take_gone", devices=[OTHER], **target)
+    assert await gone() == {"opus": opus, "others": {}}
+    await ask(f"{PLAN}/take_gone", devices=[DEVICE], **target)
+    assert await gone() == {"opus": {}, "others": {}}
+
+    # Without the gateway nobody knows what is gone, and without the dashboard
+    # there are no other brands.
+    house = hass.data.pop(DATA_HOUSE)
+    assert await gone() == {"opus": {}, "others": {}}
+    hass.data[DATA_HOUSE] = house
+    await hass.config_entries.async_unload(entry.entry_id)
+    hass.states.async_remove("light.alone")
+    assert await gone() == {"opus": {}, "others": {}}
+
+
+async def test_a_backup_holds_the_devices_of_other_brands_apart(
+    hass: HomeAssistant,
+    entry: Any,
+    floor: str,
+    admin: User,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """They have a part of their own, so the plans of OPUS know nothing of them."""
+    house, client = hass.data[DATA_HOUSE], InternalClient(hass, admin)
+    gateway = entry.entry_id
+    lamp = _foreign(hass, entry)
+    hass.states.async_set("light.later", "on")
+    await house.async_place(floor, {lamp: [0.5, 0.6], "light.later": [0, 0]})
+    assert lamp not in str(await client.floor_plans(gateway))
+    brands = await client.other_brands(gateway)
+    assert brands is not None and brands[lamp]["name"] == "lamp"
+    assert brands[lamp]["at"] == [0.5, 0.6] and set(brands) == {lamp, "light.later"}
+    keys = {lamp, "light.later", "light.gone", "x", _id(hass, DEVICE)}
+    assert await client.known_others(keys) == {lamp, "light.later"}
+
+    # Only the named ones move; None takes one away.
+    second = await plan_store.async_save_floor(hass, gateway, None, "Second")
+    there: Any = {**brands[lamp], "floor": "SECOND", "unit": "", "at": [0.1, 0.1]}
+    assert await client.set_other_brands(gateway, {lamp: there})
+    assert house.places == {second: {lamp: [0.1, 0.1]}, floor: {"light.later": [0, 0]}}
+    assert await client.set_other_brands(gateway, {"light.later": None})
+    assert house.places == {second: {lamp: [0.1, 0.1]}}
+    # A plan that is missing is told, the others get their places all the same.
+    nowhere: Any = {**there, "floor": "Nowhere"}
+    changes = {"light.later": nowhere, lamp: brands[lamp]}
+    assert not await client.set_other_brands(gateway, changes)
+    assert house.places == {floor: {lamp: [0.5, 0.6]}}
+    # One that is gone has no place that could come back.
+    dr.async_get(hass).async_remove_device(lamp)
+    assert await client.other_brands(gateway) == {}
+
+    with patch.object(HouseStore, "_async_save", side_effect=HouseError("save_failed")):
+        assert not await client.set_other_brands(gateway, {lamp: None})
+    failing = patch(
+        "custom_components.opus_greennet.config_backup.client.async_floors",
+        side_effect=plan_store.FloorPlanError("unreadable"),
+    )
+    with failing:
+        assert await client.other_brands(gateway) is None
+    # A dashboard that cannot be read, or is not there, is not taken for an empty one.
+    monkeypatch.setattr(house, "_readable", False)
+    assert await client.other_brands(gateway) is None
+    monkeypatch.delitem(hass.data, DATA_HOUSE)
+    assert await client.other_brands(gateway) is None
+    assert not await client.set_other_brands(gateway, {lamp: None})
 
 
 async def test_a_file_is_one_moment_of_the_plans(

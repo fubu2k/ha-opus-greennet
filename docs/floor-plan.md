@@ -319,10 +319,11 @@ gets a neutral one.
 ## As a file, in the backup and on paper
 
 - **Save as a file** under **Edit > Plan** downloads all plans of the gateway with rooms, windows and doors,
-  places and pictures. The file also holds the places of [devices of other brands](house-dashboard.md#devices-of-other-brands)
-  and which outputs of the devices on the plans an alarm system hangs on. **Load from a file** brings them back, also in another Home Assistant. A plan with
+  places and pictures, and which outputs of the devices on the plans an alarm system hangs on.
+  [Devices of other brands](house-dashboard.md#devices-of-other-brands) are not part of OPUS: their places are only in
+  the file if you tick **Also save the devices of other brands**. **Load from a file** brings the plans back, also in another Home Assistant. A plan with
   the same name in the same apartment is replaced or added as one more, as you choose. Devices
-  that are not known there get no place. Devices of other brands that are not in the file stay where they are. A picture from a file is drawn again like one
+  that are not known there get no place, and the page names them. Devices of other brands that are not in the file stay where they are. A picture from a file is drawn again like one
   you upload, and a file with a broken plan loads nothing. The file holds your pictures, so pass it
   on only if that is fine with you.
 - The [backup of Home Assistant](backup-page.md) holds the plans of each gateway with their
@@ -333,6 +334,18 @@ gets a neutral one.
   30 MB; beyond that the largest are left out, and the backup says of which plans.
 - The [emergency sheet](backup-page.md#emergency-sheet) prints the drawn rooms with the devices
   as numbered points. The picture you uploaded is not printed.
+
+### Devices that do not exist any more
+
+A device that was removed from the gateway, or a device of another brand that was removed from Home
+Assistant, is never taken off your plans by itself. While editing, **Not there any more** names them,
+OPUS and other brands apart, and **Take off the plans** removes their places. Until then an OPUS
+device that is taught in again is back where it was. A replacement has another ID: use
+[Replace an actuator](backup-page.md#replacing-an-actuator), and it takes over the place.
+
+A new file leaves such devices out and says which. An older file, or a backup, that still has them
+loads everything else and names them. Nothing is created or deleted for them, neither in Home
+Assistant nor on the gateway. While the gateway cannot be reached, nothing counts as removed.
 
 ## Where it is kept
 
