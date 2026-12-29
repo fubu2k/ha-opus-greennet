@@ -1,7 +1,7 @@
 /**
  * Start tab of the page of the Opus GreenNet integration: how things are, what
- * waits for the user and what they can do. It only reads and leads to the
- * other tabs.
+ * waits for the user and what they can do. It reads, leads to the other tabs and
+ * keeps in Home Assistant what the user calls fine.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from Home Assistant or the gateway is set as text, never as HTML.
@@ -9,12 +9,13 @@
 
 const INFO = "opus_greennet/config_backup/info";
 const CHECK = "opus_greennet/system_check";
+const ACCEPT = `${CHECK}/accept`;
 const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
 const RETRY_MS = 3000;
 // How many devices are named one by one before the rest is counted.
-const NAMED = 3;
+const NAMED = 5;
 
 const TEXTS = {
   en: {
@@ -38,6 +39,14 @@ const TEXTS = {
     waiting: "This waits for you",
     tasks: "What would you like to do?",
     go_on: "Go on", look: "Look", open: "Open",
+    accept: "Fine for me", accept_label: "{name}: fine for me", not_saved: "This could not be saved. Please try again.",
+    accepted_one: "1 device ticked off as fine", accepted: "{number} devices ticked off as fine", show: "Show",
+    accept_hint: "What is fine for you, you can tick off. It comes back when something changes there.",
+    why: {
+      reception_weak: "Weak reception ({dbm} dBm)", silent: "No contact for {days} days",
+      link_deleted: "Linked to a deleted device (…{id_end})", link_unknown: "Unknown wall switch (…{id_end})",
+      battery_low: "The battery is low", other: "Settings or messages of the device",
+    },
     wait: {
       unavailable: ["{name} does not answer", "Check its power and network."],
       login: ["Home Assistant cannot sign in to {name}", "Sign in again under Settings > Devices & services."],
@@ -88,6 +97,14 @@ const TEXTS = {
     waiting: "Das wartet auf dich",
     tasks: "Was möchtest du tun?",
     go_on: "Weitermachen", look: "Ansehen", open: "Öffnen",
+    accept: "Für mich ok", accept_label: "{name}: für mich ok", not_saved: "Das ließ sich nicht speichern. Bitte versuche es noch einmal.",
+    accepted_one: "1 Gerät als ok abgehakt", accepted: "{number} Geräte als ok abgehakt", show: "Anzeigen",
+    accept_hint: "Was für dich so in Ordnung ist, kannst du abhaken. Es meldet sich wieder, wenn sich dort etwas ändert.",
+    why: {
+      reception_weak: "Schwacher Empfang ({dbm} dBm)", silent: "Seit {days} Tagen kein Kontakt",
+      link_deleted: "Mit einem gelöschten Gerät verknüpft (…{id_end})", link_unknown: "Unbekannter Taster (…{id_end})",
+      battery_low: "Die Batterie ist schwach", other: "Einstellungen oder Meldungen des Geräts",
+    },
     wait: {
       unavailable: ["{name} antwortet nicht", "Prüfe Strom und Netzwerk."],
       login: ["Home Assistant kann sich an {name} nicht anmelden", "Melde dich unter Einstellungen > Geräte & Dienste neu an."],
@@ -160,6 +177,9 @@ const STYLE = `
   .task .name { font-size: 17px; }
   .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); }
   .list { padding: 6px 20px; }
+  .hint { margin: -8px 4px 0; }
+  .hint a { display: inline-block; padding: 8px 4px; color: var(--primary-color); }
+  .btn ha-icon { margin-right: 6px; --mdc-icon-size: 20px; }
   .item { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 12px 0;
     border-top: 1px solid var(--divider-color); }
   .item:first-child { border-top: 0; }
@@ -167,6 +187,8 @@ const STYLE = `
   .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
     padding: 0 20px; border-radius: 22px; border: 0; background: var(--tint); color: var(--primary-text-color);
     font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; }
+  .btn.plain { background: transparent; box-shadow: inset 0 0 0 1px var(--divider-color); }
+  .btn:disabled { opacity: .5; cursor: default; }
   .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   @media (max-width: 600px) {
     main { padding: 16px 12px 40px; gap: 14px; }
@@ -187,6 +209,9 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** What still stands out at a device, without what the user called fine. */
+const openFindings = ({ findings }) => findings.filter((finding) => !finding.accepted && finding.status !== "ok");
+
 const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
 const badge = (name, tone = "", small = false) =>
   el("div", { className: `badge ${tone}${small ? " small" : ""}` }, icon(name));
@@ -198,6 +223,9 @@ class OpusStartPanel extends HTMLElement {
     this._info = null;
     this._gateways = null;
     this._failed = false;
+    // Devices that are being ticked off, and the one where it did not work.
+    this._saving = new Set();
+    this._notSaved = null;
     // The latest reading; the answer to an older one has no say any more.
     this._latest = 0;
   }
@@ -354,8 +382,8 @@ class OpusStartPanel extends HTMLElement {
   _waiting() {
     const texts = this._texts;
     const found = [];
-    const add = (tone, name, [title, text], values, button, href) => {
-      if (href) found.push({ tone, name, title: this._fill(title, values), text: this._fill(text, values), button, href });
+    const add = (tone, name, [title, text], values, button, href, more = {}) => {
+      if (href) found.push({ tone, name, title: this._fill(title, values), text: this._fill(text, values), button, href, ...more });
     };
     const gateways = this._gateways || [];
     for (const gateway of gateways.filter((item) => item.reason && item.reason !== "starting")) {
@@ -363,15 +391,27 @@ class OpusStartPanel extends HTMLElement {
       add(empty ? "warn" : "bad", empty ? "mdi:alert" : "mdi:lan-disconnect",
         texts.wait[gateway.reason] || texts.wait.failed, { name: gateway.title }, texts.look, this._url("devices"));
     }
-    const devices = gateways.flatMap((gateway) => gateway.devices || []);
+    const devices = gateways.flatMap((gateway) =>
+      (gateway.devices || []).map((device) => ({ ...device, gateway, original: device })));
     const odd = devices.filter((device) => device.status === "problem" || device.status === "attention");
-    for (const device of odd.slice(0, NAMED)) {
+    // Never count a single device as the rest.
+    const named = odd.length > NAMED + 1 ? NAMED : odd.length;
+    for (const device of odd.slice(0, named)) {
       const problem = device.status === "problem";
+      const findings = openFindings(device);
+      // Everything that would be ticked off is named.
+      const why = problem ? null : [...new Set(findings.map(({ code, values }) =>
+        this._fill(texts.why[code] || texts.why.other, values)))].join(", ");
       add(problem ? "bad" : "warn", problem ? "mdi:alert-circle" : "mdi:alert", texts.wait[device.status],
-        { name: device.name, room: device.room || "" }, texts.look, this._url("devices", `/${device.status}`));
+        { name: device.name, room: [device.room, why].filter(Boolean).join(" · ") },
+        texts.look, this._url("devices", `/${device.status}`),
+        // A fault cannot be ticked off, and neither can a part of what stands out.
+        { accept: findings.length && findings.every((finding) => finding.acceptable)
+          ? () => this._accept(device.gateway, device.original) : null,
+        key: `${device.gateway.entry_id}|${device.device_id}`, device: device.name });
     }
-    if (odd.length > NAMED) {
-      add("warn", "mdi:alert", texts.wait.more, { number: odd.length - NAMED }, texts.look, this._url("devices"));
+    if (odd.length > named) {
+      add("warn", "mdi:alert", texts.wait.more, { number: odd.length - named }, texts.look, this._url("devices"));
     }
     const info = this._info;
     if (!info) return found;
@@ -399,6 +439,30 @@ class OpusStartPanel extends HTMLElement {
       if (missing) add("warn", "mdi:shield-alert", texts.wait[missing], {}, texts.open, this._url("backup"));
     }
     return found;
+  }
+
+  /** Tick off what stands out at a device; it stays that way until something changes there. */
+  async _accept(gateway, device) {
+    const key = `${gateway.entry_id}|${device.device_id}`;
+    if (this._saving.has(key)) return;
+    this._saving.add(key);
+    this._notSaved = null;
+    this._render();
+    // What is ticked off already keeps the values it was ticked off with.
+    const findings = device.findings.filter((finding) => finding.acceptable && !finding.accepted);
+    try {
+      await this._hass.connection.sendMessagePromise({ type: ACCEPT, entry_id: gateway.entry_id,
+        device_id: device.device_id, findings: findings.map(({ code, values }) => ({ code, values })) });
+      for (const finding of findings) finding.accepted = true;
+      device.status = "ok";
+    } catch (err) {
+      this._notSaved = key;
+    }
+    this._saving.delete(key);
+    if (!this._gateways) return;
+    // The list was read again in the meantime, perhaps before this was saved.
+    if (!this._gateways.some(({ devices }) => devices?.includes(device))) this._load();
+    else this._render();
   }
 
   _status() {
@@ -495,8 +559,20 @@ class OpusStartPanel extends HTMLElement {
       parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
         el("div", { className: "item" }, badge(item.name, item.tone, true),
           el("div", { className: "tight" }, el("span", { className: "name" }, item.title),
-            item.text && el("span", { className: "muted" }, item.text)),
+            item.text && el("span", { className: "muted" }, item.text),
+            item.key && item.key === this._notSaved && el("span", { role: "alert" }, texts.not_saved)),
+          item.accept && el("button", { className: "btn plain", type: "button", disabled: this._saving.has(item.key),
+            "aria-label": this._fill(texts.accept_label, { name: item.device }), onclick: item.accept }, icon("mdi:check"), texts.accept),
           this._link(item.href, { className: "btn" }, item.button)))));
+      if (waiting.some((item) => item.accept)) parts.push(el("p", { className: "muted hint" }, texts.accept_hint));
+    }
+    const accepted = this._gateways.flatMap((gateway) => gateway.devices || [])
+      .filter((device) => device.findings.some((finding) => finding.accepted)).length;
+    const list = this._url("devices", "/accepted");
+    if (accepted && list) {
+      parts.push(el("p", { className: "muted hint" },
+        accepted === 1 ? texts.accepted_one : this._fill(texts.accepted, { number: accepted }), " · ",
+        this._link(list, {}, texts.show)));
     }
     parts.push(el("h2", {}, texts.tasks), this._tasks());
     this._main.replaceChildren(...parts);

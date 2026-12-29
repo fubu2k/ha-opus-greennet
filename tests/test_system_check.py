@@ -153,7 +153,7 @@ def test_silence_of_an_actuator(seen: str, read: object, codes: list[str]) -> No
     check = _check(data)
     assert _codes(check) == codes
     if codes:
-        assert check.findings[0].values == {"days": 9}
+        assert check.findings[0].values == {"days": 9, "since": seen}
 
 
 @pytest.mark.parametrize("seen", [..., "", "yesterday", "2026-12-01T10:00:00", 5])
@@ -557,7 +557,13 @@ async def test_a_check_reads_the_device_list_once_and_nothing_else(
     gone, socket_, lamp_ = found.values()
     assert (gone["status"], gone["name"]) == ("problem", "Alt")
     assert gone["findings"] == [
-        {"code": "not_listed", "status": "problem", "values": {}}
+        {
+            "code": "not_listed",
+            "status": "problem",
+            "values": {},
+            "acceptable": False,
+            "accepted": False,
+        }
     ]
     assert (socket_["status"], socket_["room"]) == ("attention", "Bad")
     assert [finding["code"] for finding in socket_["findings"]] == [
