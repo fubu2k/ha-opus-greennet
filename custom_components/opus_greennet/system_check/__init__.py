@@ -226,7 +226,7 @@ def _handle_reception(
             "entry_id": entry.entry_id,
             "title": entry.title,
             **reception_of(
-                hass, entry, entry.runtime_data.coordinator, _gateway_ids(hass)
+                hass, entry, entry.runtime_data.coordinator, gateway_ids(hass)
             ),
         }
         for entry in entries
@@ -305,7 +305,7 @@ async def _async_check_gateway(
     own_ids = gateway_addresses(
         coordinator.eag_id, coordinator.gateway_info.get("baseId")
     )
-    gateways = _gateway_ids(hass) | {coordinator.eag_id.upper()}
+    gateways = gateway_ids(hass) | {coordinator.eag_id.upper()}
     # The ID of a gateway is its first password and never goes to the page.
     for device_id in listed.keys() | expected:
         if device_id.upper() in gateways:
@@ -376,7 +376,7 @@ def _why_not_asked(hass: HomeAssistant, entry: OpusGreenNetConfigEntry) -> str:
     return "setup_failed"
 
 
-def _gateway_ids(hass: HomeAssistant) -> set[str]:
+def gateway_ids(hass: HomeAssistant) -> set[str]:
     """Return the IDs of all gateways that are set up here."""
     return {
         entry.data[CONF_EAG_ID].upper()

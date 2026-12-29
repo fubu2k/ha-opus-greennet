@@ -40,6 +40,7 @@ custom_components/opus_greennet/
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
+├── alarm_outputs.py      # Outputs with an alarm system, never switched by the search
 ├── find_actuator.py      # Finding an actuator: switch it over briefly and restore its state
 ├── enocean_device.py     # Device and channel data model
 ├── entity.py             # Shared entity and device-registry behaviour
@@ -47,6 +48,11 @@ custom_components/opus_greennet/
 ├── link_plan/            # Link plan tab (see docs/link-plan.md)
 │                         # plan.py builds the plan, finder.py reports which wall switch is pressed,
 │                         # names.py keeps the names of unknown wall switches
+├── floor_plan/           # Floor plan, reached from the devices (see docs/floor-plan.md)
+│                         # store.py keeps floors and pictures
+│                         # opus-plan-reader.js finds rooms, windows and doors in a picture, in a worker, and knows
+│                         # the shapes of rooms; opus-electric-plan.js reads the signs of electrical plans;
+│                         # opus-pdf*.js and the .wasm files are pdf.js 6.5.438 (Apache 2.0, see opus-pdf-LICENSE), unchanged
 ├── light.py, switch.py, cover.py, climate.py, lock.py
 ├── sensor.py, binary_sensor.py, binary_sensor_descriptions.py
 ├── event.py              # Rocker switches and actuator buttons

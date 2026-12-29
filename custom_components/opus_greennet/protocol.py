@@ -926,6 +926,16 @@ def command_signature(functions: Sequence[WireFunction]) -> frozenset[object]:
     return frozenset(signature)
 
 
+# Gateway firmware from which heating zones can be created over the REST API. A
+# zone joins the sensors of a room with its radiator valves.
+HEATING_ZONES_MIN_FIRMWARE = (2, 1, 0)
+
+
+def supports_heating_zones(version: object) -> bool:
+    """Return whether the reported firmware can hold heating zones."""
+    return _firmware_at_least(version, HEATING_ZONES_MIN_FIRMWARE)
+
+
 # Gateway firmware from which the learn mode (``/system/receiveMode``, REST API
 # 4.1) is offered. The REST API documents it for firmware 2.1.002 and newer;
 # on 1.21.30 learnMode and normalMode were switched and read back with the

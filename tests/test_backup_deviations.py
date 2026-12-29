@@ -1229,3 +1229,25 @@ async def test_the_assistant_for_new_actuators_tells_the_warning(
     gateway.devices.append(_actuator("0511A004"))
     await _night(watched)
     assert await _found(watched) == {"Light 4": ["new on the gateway"]}
+
+
+async def test_a_repeater_mode_chosen_on_a_plan_is_wanted(
+    watch: _Watch,
+) -> None:
+    deviations = watch.manager.deviations
+    device_id = watch.device["deviceId"]
+    # A gateway nobody watches.
+    await deviations.async_repeater_set("another", device_id, "level_1")
+    await deviations.async_repeater_set(watch.entry_id, device_id, "off")
+    watch.device["repeaterState"] = "off"
+    assert await watch.look(days=1) == []
+    await deviations.async_repeater_set(watch.entry_id, device_id, "level_1")
+    # The gateway can show the mode from before for a while.
+    assert await watch.look(days=-1) == []
+    watch.device["repeaterState"] = "level_1"
+    assert await watch.look(days=1) == []
+    # Anybody else's change is still reported.
+    watch.device["repeaterState"] = "level_2"
+    assert await watch.look(days=2) == ["changed: repeater mode"]
+    with patch.object(deviations, "_async_load", side_effect=OSError):
+        await deviations.async_repeater_set(watch.entry_id, device_id, "level_2")

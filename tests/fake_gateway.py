@@ -392,6 +392,14 @@ class FakeGateway:
                     "header": {**ok, "content": "linkTables"},
                     "linkTables": device["linkTables"],
                 }
+            if parts[2] == "repeaterState" and "repeaterState" in device:
+                if method == "PUT":
+                    device["repeaterState"] = (body or {}).get("repeaterState")
+                    return {"header": ok}
+                return {
+                    "header": {**ok, "content": "repeaterState"},
+                    "repeaterState": device["repeaterState"],
+                }
             if method == "PUT":
                 return {"header": ok}
             if parts[2] == "profile" and parts[1] in self.profiles:

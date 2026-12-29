@@ -1,0 +1,637 @@
+"""Floor plan tab: where the devices are and how well each one is received.
+
+The page draws the reception from what the link plan and the last days already
+tell, so nothing is asked of the gateway and nothing is sent over the radio. The
+gateway does not say which repeater passed a telegram on; the plan only shows
+which devices have their repeater switched on.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+
+import probatio as vol
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.util.hass_dict import HassKey
+
+from ..alarm_outputs import alarm_outputs, async_store_alarms
+from ..bridge_page import Tab, async_add_tab, async_serve_module
+from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
+from ..coordinator import OpusGreenNetCoordinator
+from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
+from ..protocol import supports_heating_zones, supports_repeater_state
+from ..system_check.checks import can_repeat, repeater_of
+from ..wire import sendable
+from ..write_access import setting_writes_allowed
+from .alarm import async_alarm_choice, can_be_alarm, shown_symbol
+from .heating import heating_state
+from .store import (
+    GATEWAY,
+    RADIO,
+    FloorPlanError,
+    Place,
+    async_export,
+    async_floors,
+    async_image,
+    async_import,
+    async_move_floor,
+    async_place,
+    async_remove_floor,
+    async_save_floor,
+    async_set_image,
+    async_set_openings,
+    async_set_rooms,
+    async_set_signs,
+    clean_name,
+    placeable,
+    valid_device,
+    valid_openings,
+    valid_place,
+    valid_rooms,
+    valid_saved,
+    valid_signs,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_floor_plan")
+COMMAND = f"{DOMAIN}/floor_plan"
+PANEL_ELEMENT = "opus-floor-plan-panel"
+PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
+# Loaded by the page itself from the same address, most only when a plan is read.
+READER_FILES = tuple(
+    PANEL_FILE.with_name(name)
+    for name in (
+        "opus-plan-reader.js",
+        "opus-electric-plan.js",
+        "opus-pdf.js",
+        "opus-pdf-worker.js",
+        # Scanned pages in a PDF: fax and JPEG 2000 pictures, and their colours.
+        "jbig2.wasm",
+        "openjpeg.wasm",
+        "qcms_bg.wasm",
+    )
+)
+REPEATER_ACTIVE = ("level_1", "level_2")
+REPEATER_OFF = "off"
+# Colours of an LED that the page shows for a device that is on.
+LED_SHOWN = ("green", "red")
+
+_ENTRY: dict[str | vol.Marker, Any] = {vol.Required("entry_id"): str}
+_FLOOR: dict[str | vol.Marker, Any] = {**_ENTRY, vol.Required("floor_id"): str}
+
+type Handler = Callable[
+    [HomeAssistant, ConfigEntry[Any], dict[str, Any]], Awaitable[dict[str, Any] | None]
+]
+
+
+async def async_setup_floor_plan(hass: HomeAssistant) -> None:
+    """Register the commands once and add the tab.
+
+    Without the frontend there is no page.
+    """
+    if DATA_READY in hass.data or not {"frontend", "http"}.issubset(
+        hass.config.components
+    ):
+        return
+    hass.data[DATA_READY] = True
+
+    websocket_api.async_register_command(hass, _handle_get)
+    # What is wrong in these fields is checked by the handlers: Home Assistant
+    # logs what a schema refuses, and a picture does not belong in a log.
+    _register(hass, "image", {**_ENTRY, vol.Required("image_id"): str}, _image)
+    _register(
+        hass,
+        "save_floor",
+        {
+            **_ENTRY,
+            vol.Optional("floor_id"): str,
+            vol.Required("name"): str,
+            vol.Optional("unit"): str,
+        },
+        _save_floor,
+    )
+    _register(hass, "move_floor", {**_FLOOR, vol.Required("to"): int}, _move_floor)
+    _register(hass, "remove_floor", _FLOOR, _remove_floor)
+    _register(
+        hass,
+        "set_image",
+        {
+            **_FLOOR,
+            vol.Required("image"): object,
+            vol.Optional("turned"): vol.All(int, vol.Range(0, 3)),
+        },
+        _set_image,
+    )
+    _register(
+        hass,
+        "set_rooms",
+        {
+            **_FLOOR,
+            vol.Required("rooms"): object,
+            vol.Required("image_hidden"): bool,
+        },
+        _set_rooms,
+    )
+    _register(hass, "set_signs", {**_FLOOR, vol.Required("signs"): object}, _set_signs)
+    _register(
+        hass,
+        "set_openings",
+        {**_FLOOR, vol.Required("openings"): object},
+        _set_openings,
+    )
+    _register(
+        hass,
+        "place",
+        {**_FLOOR, vol.Required("device_id"): str, vol.Required("at"): object},
+        _place,
+    )
+    _register(
+        hass,
+        "set_repeater",
+        {**_ENTRY, vol.Required("device_id"): str, vol.Required("on"): bool},
+        _set_repeater,
+    )
+    _register(
+        hass,
+        "set_alarm",
+        {
+            **_ENTRY,
+            vol.Required("device_id"): str,
+            vol.Required("channel"): int,
+            vol.Required("on"): bool,
+        },
+        _set_alarm,
+    )
+    _register(hass, "export", _ENTRY, _export)
+    _register(
+        hass,
+        "import_floor",
+        {**_ENTRY, vol.Required("floor"): object, vol.Required("replace"): bool},
+        _import_floor,
+    )
+    async_add_tab(
+        hass,
+        Tab(
+            path="floor-plan",
+            element=PANEL_ELEMENT,
+            module_url=await async_serve_module(hass, PANEL_FILE, *READER_FILES),
+            english="Floor plan",
+            german="Grundriss",
+            # Reached from the views of the devices.
+            nav=False,
+            parent="devices",
+        ),
+    )
+
+
+@callback
+def _register(
+    hass: HomeAssistant,
+    name: str,
+    fields: dict[str | vol.Marker, Any],
+    handler: Handler,
+) -> None:
+    """Register a command about one gateway."""
+
+    @websocket_api.require_admin
+    @websocket_api.websocket_command(
+        {vol.Required("type"): f"{COMMAND}/{name}", **fields}
+    )
+    @websocket_api.async_response
+    async def handle(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        entry = hass.config_entries.async_get_entry(msg["entry_id"])
+        try:
+            if entry is None or entry.domain != DOMAIN:
+                raise FloorPlanError("not_found")
+            result = await handler(hass, entry, msg)
+        except FloorPlanError as err:
+            connection.send_error(msg["id"], err.code, err.code)
+            return
+        connection.send_result(msg["id"], result)
+
+    websocket_api.async_register_command(hass, handle)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/get"})
+@websocket_api.async_response
+async def _handle_get(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send the floors of all gateways, without the pictures."""
+    gateways = []
+    for entry in hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    ):
+        gateway: dict[str, Any] = {
+            "entry_id": entry.entry_id,
+            # None when they cannot be read.
+            "floors": None,
+            "repeaters": _repeaters(entry),
+            # The devices whose repeater the page may switch, and how it is set.
+            "repeater_modes": _repeater_modes(hass, entry),
+            "writes": setting_writes_allowed(entry),
+            # What each device is, for its icon.
+            "symbols": _symbols(entry),
+            # Temperatures and valves, for the devices of the heating.
+            "heating": _heating(entry),
+            # Where the page finds in Home Assistant whether a device is on.
+            "live": _live(hass, entry),
+            # What can be an alarm system, output by output.
+            "alarms": _alarms(hass, entry),
+            "live_gateway": (
+                entry.runtime_data.gateway_device_id
+                if entry.state is ConfigEntryState.LOADED
+                else None
+            ),
+            # Whether its firmware could link them; the page does not do it yet.
+            "heating_zones": _heating_zones(entry),
+        }
+        with suppress(FloorPlanError):
+            floors = await async_floors(hass, entry.entry_id)
+            for floor in floors:
+                floor["places"] = _shown_places(hass, entry, floor["places"])
+            gateway["floors"] = floors
+        gateways.append(gateway)
+    connection.send_result(
+        msg["id"],
+        sendable(
+            {
+                "gateways": gateways,
+            }
+        ),
+    )
+
+
+def _shown_places(
+    hass: HomeAssistant, entry: ConfigEntry[Any], places: dict[str, Place]
+) -> dict[str, Place]:
+    """Return the places as the page names them.
+
+    The address of a sender that only link tables name may be another gateway's,
+    so the page gets the key the link plan has for it.
+    """
+    known: set[str] = set()
+    if entry.state is ConfigEntryState.LOADED:
+        known = placeable(entry.runtime_data.coordinator)
+    shown = {key: at for key, at in places.items() if not key.startswith(RADIO)}
+    for key in places.keys() - shown.keys():
+        address = key.removeprefix(RADIO)
+        if address in known:
+            # The gateway lists it by now.
+            shown.setdefault(address, places[key])
+        elif key in known:
+            shown[async_unknown_key(hass, address).upper()] = places[key]
+    return shown
+
+
+def _symbols(entry: ConfigEntry[Any]) -> dict[str, str]:
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return {
+        device_id.upper(): shown_symbol(entry, device)
+        for device_id, device in coordinator.devices.items()
+    }
+
+
+def _alarms(
+    hass: HomeAssistant, entry: ConfigEntry[Any]
+) -> dict[str, list[dict[str, Any]]]:
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return {
+        device_id.upper(): outputs
+        for device_id, device in coordinator.devices.items()
+        if (outputs := async_alarm_choice(hass, entry, coordinator.eag_id, device))
+    }
+
+
+def _live(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:
+    """Return the ID of each device in Home Assistant and the colour of its LED.
+
+    The page shows a device that is on in this colour. Any other setting, and a
+    device that never reported one, keeps the usual look.
+    """
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    registry = dr.async_get(hass)
+    found: dict[str, dict[str, Any]] = {}
+    for device_id, device in coordinator.devices.items():
+        registered = registry.async_get_device_by_identifier(
+            (DOMAIN, f"{coordinator.eag_id}_{device_id}"), entry.entry_id
+        )
+        if registered is None:
+            continue
+        channel = device.channels.get(0)
+        colour = channel.led_color if channel is not None else None
+        found[device_id.upper()] = {
+            "id": registered.id,
+            "led": colour if colour in LED_SHOWN else None,
+        }
+    return found
+
+
+def _heating(entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return {
+        device_id.upper(): state
+        for device_id, device in coordinator.devices.items()
+        if (state := heating_state(device)) is not None
+    }
+
+
+def _heating_zones(entry: ConfigEntry[Any]) -> bool:
+    if entry.state is not ConfigEntryState.LOADED:
+        return False
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return supports_heating_zones(coordinator.gateway_info.get("version"))
+
+
+def _repeaters(entry: ConfigEntry[Any]) -> list[str]:
+    """Return the devices whose repeater is known to be switched on."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return []
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    return [
+        device_id
+        for device_id, device in coordinator.devices.items()
+        if supports_repeater_state(device)
+        and (channel := device.channels.get(0)) is not None
+        and channel.repeater in REPEATER_ACTIVE
+    ]
+
+
+def _switchable(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]:
+    """Return the devices whose repeater the page may switch, by their ID.
+
+    Blinds are left out, theirs is hardly tested, and so is a gateway that the
+    list of devices names: its ID is its first password.
+    """
+    if entry.state is not ConfigEntryState.LOADED:
+        return {}
+    from ..system_check import gateway_ids
+
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    gateways = gateway_ids(hass) | {coordinator.eag_id.upper()}
+    return {
+        device_id.upper(): device
+        for device_id, device in coordinator.devices.items()
+        if device_id.upper() not in gateways
+        and device_id not in coordinator.deleted_device_ids
+        and can_repeat(device)
+    }
+
+
+def _repeater_modes(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
+    """Return how the repeater of each of these devices is set."""
+    return {
+        device_id: str(repeater_of(device))
+        for device_id, device in _switchable(hass, entry).items()
+    }
+
+
+async def _set_repeater(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Switch the repeater of one device on or off and say how it is set then.
+
+    The same way as the select entity: written, read back
+    and adopted only when the device confirms it.
+    """
+    if entry.state is not ConfigEntryState.LOADED:
+        raise FloorPlanError("not_found")
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    device = _switchable(hass, entry).get(msg["device_id"].upper())
+    if device is None:
+        raise FloorPlanError("not_found")
+    if not setting_writes_allowed(entry):
+        raise FloorPlanError("write_access")
+    now = repeater_of(device)
+    # A level that is already on stays as it is.
+    mode = (
+        REPEATER_OFF
+        if not msg["on"]
+        else now
+        if now in REPEATER_ACTIVE
+        else REPEATER_ACTIVE[0]
+    )
+    if mode != now:
+        try:
+            await coordinator.async_set_device_option(
+                device.device_id, KEY_REPEATER_STATE, mode
+            )
+        except HomeAssistantError as err:
+            _LOGGER.warning(
+                "Repeater of device %s not switched from the floor plan: %s",
+                device.device_id,
+                type(err).__name__,
+            )
+            raise FloorPlanError("repeater_failed") from err
+        # Written on this page, so nobody has to be warned about it.
+        from ..config_backup import DATA_MANAGER
+
+        if (manager := hass.data.get(DATA_MANAGER)) is not None:
+            await manager.deviations.async_repeater_set(
+                entry.entry_id, device.device_id, mode
+            )
+    return {"mode": repeater_of(device)}
+
+
+async def _image(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    data = await async_image(hass, entry.entry_id, msg["image_id"])
+    if data is None:
+        raise FloorPlanError("not_found")
+    return {"data": data}
+
+
+async def _save_floor(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    if not (name := clean_name(msg["name"])):
+        raise FloorPlanError("bad_name")
+    unit = clean_name(msg["unit"]) if "unit" in msg else None
+    if "unit" in msg and unit is None:
+        raise FloorPlanError("bad_name")
+    floor_id = await async_save_floor(
+        hass, entry.entry_id, msg.get("floor_id"), name, unit
+    )
+    return sendable({"floor_id": floor_id, "name": name})
+
+
+async def _move_floor(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    await async_move_floor(hass, entry.entry_id, msg["floor_id"], msg["to"])
+
+
+async def _remove_floor(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    await async_remove_floor(hass, entry.entry_id, msg["floor_id"])
+
+
+async def _set_image(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    picture = msg["image"]
+    if picture is not None:
+        if not isinstance(picture, dict) or not isinstance(picture.get("data"), str):
+            raise FloorPlanError("no_image")
+        picture = (picture["data"], picture.get("width"), picture.get("height"))
+    return {
+        "image": await async_set_image(
+            hass,
+            entry.entry_id,
+            msg["floor_id"],
+            picture,
+            turned=int(msg.get("turned", 0)),
+        )
+    }
+
+
+async def _set_rooms(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    if (rooms := valid_rooms(msg["rooms"])) is None:
+        raise FloorPlanError("bad_room")
+    await async_set_rooms(
+        hass, entry.entry_id, msg["floor_id"], rooms, msg["image_hidden"]
+    )
+
+
+async def _set_signs(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    if (signs := valid_signs(msg["signs"])) is None:
+        raise FloorPlanError("bad_sign")
+    await async_set_signs(hass, entry.entry_id, msg["floor_id"], signs)
+
+
+async def _set_alarm(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep that an alarm system hangs on an output; the device is not asked."""
+    if entry.state is not ConfigEntryState.LOADED:
+        raise FloorPlanError("not_found")
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    device = coordinator.get_device(msg["device_id"])
+    if (
+        device is None
+        or not can_be_alarm(device)
+        or msg["channel"] not in range(device.channel_count)
+    ):
+        raise FloorPlanError("not_found")
+    key = f"{device.device_id.upper()}_{msg['channel']}"
+    chosen = alarm_outputs(entry)
+    async_store_alarms(hass, entry, chosen | {key} if msg["on"] else chosen - {key})
+    return {
+        "symbol": shown_symbol(entry, device),
+        "outputs": async_alarm_choice(hass, entry, coordinator.eag_id, device),
+    }
+
+
+async def _set_openings(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    if (openings := valid_openings(msg["openings"])) is None:
+        raise FloorPlanError("bad_opening")
+    await async_set_openings(hass, entry.entry_id, msg["floor_id"], openings)
+
+
+async def _place(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    device = valid_device(msg["device_id"])
+    key = msg["device_id"].lower()
+    if key.startswith(UNKNOWN_PREFIX):
+        address = async_unknown_switch(hass, entry, key, ("button", "sensor"))
+        device = None if address is None else f"{RADIO}{address}"
+    elif device is not None and device.startswith(RADIO):
+        # The page never names an address this way.
+        device = None
+    if device is None:
+        raise FloorPlanError("not_found")
+    if msg["at"] is None:
+        await async_place(hass, entry.entry_id, msg["floor_id"], device, None)
+        return
+    if (at := valid_place(msg["at"])) is None:
+        raise FloorPlanError("bad_place")
+    if (
+        device != GATEWAY
+        and not device.startswith(RADIO)
+        and not _is_known(hass, entry, device)
+    ):
+        raise FloorPlanError("not_found")
+    await async_place(hass, entry.entry_id, msg["floor_id"], device, at)
+
+
+async def _export(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Send the floors as a file holds them, pictures included."""
+    floors = await async_export(hass, entry.entry_id)
+    for floor in floors:
+        # The full address of a sender nobody listed stays here.
+        floor["places"] = {
+            key: at for key, at in floor["places"].items() if not key.startswith(RADIO)
+        }
+    return sendable({"floors": floors})
+
+
+async def _import_floor(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Take one floor from a file. One at a time: a message has a largest size."""
+    if (saved := valid_saved(msg["floor"])) is None:
+        raise FloorPlanError("bad_file")
+    if (
+        saved["places"].keys() - {GATEWAY}
+        and entry.state is not ConfigEntryState.LOADED
+    ):
+        # Which devices there are is not known yet; all would lose their place.
+        raise FloorPlanError("not_ready")
+    floor_id, left_out = await async_import(
+        hass,
+        entry.entry_id,
+        saved,
+        replace=msg["replace"],
+        known=lambda device: _is_known(hass, entry, device),
+    )
+    return {"floor_id": floor_id, "left_out": left_out}
+
+
+def _is_known(hass: HomeAssistant, entry: ConfigEntry[Any], device_id: str) -> bool:
+    """Return whether this is a device of the gateway, and no gateway itself."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return False
+    # The ID of a gateway is its first password and is not written down here.
+    if any(
+        other.data.get(CONF_EAG_ID, "").upper() == device_id
+        for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        return False
+    return any(
+        known.upper() == device_id for known in entry.runtime_data.coordinator.devices
+    )

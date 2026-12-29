@@ -998,7 +998,8 @@ actuator was switched over.
   outputs out of the search; this changes nothing else. Do this before the first
   search for everything that must not be switched even for a moment. Example: an
   actuator with an alarm siren is an ordinary switch for the integration, so it is
-  listed like any other, and a search would sound the siren. A freezer, a server
+  listed like any other, and a search would sound the siren. One that the floor plan
+  knows as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) is always kept out. A freezer, a server
   or a machine are further examples.
 - **The state before.** The actuator is asked for its state first. If it does
   not answer within a few seconds, nothing is switched, even if Home Assistant
