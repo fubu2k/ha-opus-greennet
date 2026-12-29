@@ -4,7 +4,7 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 **The goal:** OPUS in Home Assistant should be something you enjoy using, and something you can no longer break by accident.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/53-start-more-tasks.png" alt="The start page" width="760">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/53-start-more-tasks.png" alt="The start page" width="760">
 
 🎬 **New: a nine-minute video shows how it all looks and feels, from the start page to a floor plan you can link your devices on.** [Watch the preview](https://github.com/kegelmeier/ha-opus-greennet/issues/245#issuecomment-8097699041) and tell me what you think.
 
@@ -67,7 +67,7 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 | E3 | First steps, and everything saved with one button | 🟡 | E1, E2 | – |
 | E4 | A message on your phone when something is wrong | ✅ | A10, A11, E2 | – |
 | E5 | Support package | 🟡 | A7, B2, D3, D7 | – |
-| F1 | Lamps that glow, switches in red or green | 🟡 | B1, E1 | – |
+| F1 | Lamps that glow, sockets in blue | ✅ | B1, E1 | – |
 | F2 | Watch a backup being made | ⬜ | A2, A8 | – |
 | F3 | A plan from any picture, even an electrical plan | 🟡 | B7 | – |
 | F4 | Link devices on the plan | 🟡 | B7, C6 | – |
@@ -77,7 +77,7 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 | F8 | Save and load your plans | 🟡 | B7 | – |
 | F9 | House dashboard, your plan for every day | ✅ | B7, F7 | – |
 
-**Tried for real:** ✅ yes (33) · 🟡 partly, see below (12) · ⬜ simulated gateway only so far (7)
+**Tried for real:** ✅ yes (34) · 🟡 partly, see below (11) · ⬜ simulated gateway only so far (7)
 
 **The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The floor plan (B7) shows my own home. The repeater test (D8) gave its first real answer on December 28. Reception over several days (D7) now gives its first hints. B6 and E5 open with my real devices, but still have to prove themselves. **The new interface, F1 to F8, arrived there on the same day.** Changing a setting and linking a wall switch on the plan already worked with my real gateway (F4, F5). The plan shows what really happens at home (F7), and the house dashboard (F9) is in use there: a dimmer, a blind and a scene were operated from it. F2 and F6 were only tried with the simulated gateway so far. C7, C8 and D10 came last.
 
@@ -94,7 +94,7 @@ One click, and everything the gateway knows is safe: names, rooms, settings, lin
 
 *Tested:* real gateway, details in #242.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/47-backup.png" alt="The backup page" width="760">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/47-backup.png" alt="The backup page" width="760">
 
 ### A2. Write back to the gateway
 
@@ -205,7 +205,7 @@ A health check for your whole installation in a few seconds. Green, yellow or re
 
 *Tested:* real gateway, it only reads. The result matches what the gateway reports.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/35-devices.png" alt="System check" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/35-devices.png" alt="System check" width="640">
 
 ### B2. Link plan and reception view
 
@@ -213,9 +213,9 @@ Finally see which wall switch controls what, drawn as a plan by room. The second
 
 *Tested:* data of my real gateway, it only reads.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/36-who-controls-what.png" alt="Link plan" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/36-who-controls-what.png" alt="Link plan" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/37-reception.png" alt="Reception view" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/37-reception.png" alt="Reception view" width="640">
 
 ### B3. Find a wall switch
 
@@ -223,7 +223,7 @@ What was this switch for again? Press it, and the page shows its name, the rocke
 
 *Tested:* real gateway: a press directly on an actuator is recognised. Limit of firmware 1.21.30: when a separate wall switch it does not know was pressed, it only reported that the light switched, not the switch. Giving names: simulated gateway.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/38-find-wall-switch.png" alt="A wall switch is found" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/38-find-wall-switch.png" alt="A wall switch is found" width="640">
 
 ### B4. Find an actuator
 
@@ -247,7 +247,7 @@ Home Assistant is down. Which lights still work? The page tells you for every la
 
 *Tested:* simulated gateway. In my own Home Assistant the page opens with the real devices, but I have not compared the result with the house yet. Automations that only name a room, a label or a script are not found.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/56-without-ha.png" alt="What still works" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/56-without-ha.png" alt="What still works" width="640">
 
 ### B7. Floor plan
 
@@ -255,9 +255,9 @@ Take a photo of your floor plan, and the page finds the rooms, turns them into a
 
 *Tested:* I use it for my own home, with my real devices on the plan. The rooms came from a photo of my own floor plan, with some corrections by hand. How well it works with other plans was tried with invented ones. Rooms drawn with thin lines only may have to be drawn by hand.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/57-floor-plan.png" alt="Devices on the floor plan, coloured by reception" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/57-floor-plan.png" alt="Devices on the floor plan, coloured by reception" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/58-floor-plan-rooms.png" alt="The page suggests the rooms" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/58-floor-plan-rooms.png" alt="The page suggests the rooms" width="640">
 
 </details>
 
@@ -272,7 +272,7 @@ Take a photo of your floor plan, and the page finds the rooms, turns them into a
 
 *Tested:* one real blind: ran down and up, cancelled, the earlier values came back. Not yet tried: saving a measured time on a real blind.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/39-calibrate-blind.png" alt="The measured travel time" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/39-calibrate-blind.png" alt="The measured travel time" width="640">
 
 ### C2. Copy settings to several actuators
 
@@ -312,9 +312,9 @@ One press at the front door, and every lamp in the house goes off, even when Hom
 
 *Tested:* real gateway with one socket: switching on and off and "all off" worked with presses on the real button, and undo brought back what was there before. The message after the undo was wrong; that is fixed, but not tried on the real gateway again. A motion detector switched a real light on, and off again after 60 seconds, but only with the light set to "Timer"; a second light did not react, and the brightness limit is not tested. With the window handle fully open, the wall switch left a real blind up; with the window tilted, or with a command from Home Assistant, the blind still went down, so it is no complete protection. Dimmers and several devices at once: simulated gateway. The very first link of a device cannot be taken back completely on the page, and it says so beforehand.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/54-link-function.png" alt="What should the switch do?" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/54-link-function.png" alt="What should the switch do?" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/55-link-devices.png" alt="Which devices should it control?" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/55-link-devices.png" alt="Which devices should it control?" width="640">
 
 ### C7. Remove a former gateway from the devices
 
@@ -322,11 +322,15 @@ Every actuator reports its state to a few receivers, and there is not much room 
 
 *Tested:* the whole way with the simulated gateway only, not on real actuators. If removing an entry could cost the device its connection to the gateway in use, or could not be undone, the page leaves it alone.
 
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/80-former-gateway.png" alt="Three devices are ready, the fourth is left alone because it could be cut off" width="640">
+
 ### C8. How many links still fit into a device?
 
 A device can only remember a limited number of links. An action shows how many places there are and how many are taken, so you know before you start. Until now it needed gateway firmware 2.1. It turned out that 1.21.30 answers the question too, so it is open from there on.
 
 *Tested:* my real gateway answers the request. The action itself has only run with the simulated gateway.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/81-link-places.png" alt="The action answers: 24 places, 3 of them taken" width="640">
 
 </details>
 
@@ -341,7 +345,7 @@ Is that repeater in the hallway really doing something? Now you can tell. The pa
 
 *Tested:* real gateway, it only reads. A window handle that is weak on its own showed up clearly better through the repeater. The gateway does not say which repeater it was.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/41-direct-or-repeater.png" alt="Weak directly, good through a repeater" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/41-direct-or-repeater.png" alt="Weak directly, good through a repeater" width="640">
 
 ### D2. Who switched it last?
 
@@ -357,7 +361,7 @@ A device acts up now and then, and always when nobody is looking? Open its log a
 
 *Tested:* real gateway, it only reads. The logs of a switch, a blind and a dimmer matched the gateway. The plain words for blinds came after that and are only tested with the simulated gateway.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/42-radio-log.png" alt="Radio log" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/42-radio-log.png" alt="Radio log" width="640">
 
 ### D4. Real product names
 
@@ -381,7 +385,7 @@ Your 563.035 dimmer breaks and is no longer sold? Put in its successor, the 563.
 
 *Tested:* my own Home Assistant: written, still there after loading the page again, removed. Emergency sheet, backup and replacing: simulated gateway.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/c7648e7c508fbda6ed916cf071526a2a79b0a5b5/gui/43-note.png" alt="A note about a socket" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/43-note.png" alt="A note about a socket" width="640">
 
 ### D7. Reception over the last days
 
@@ -389,9 +393,9 @@ One good value says little, because reception changes from day to day. Home Assi
 
 *Tested:* my own Home Assistant with the real gateway. It has been collecting since December 26, and after four days it gave a hint about a repeater for six devices. The gateway does not say which repeater passed a message on.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/48-reception-last-days.png" alt="Where a repeater may be worth it" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/48-reception-last-days.png" alt="Where a repeater may be worth it" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/49-reception-chart.png" alt="Two weeks of one device" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/49-reception-chart.png" alt="Two weeks of one device" width="640">
 
 ### D8. Test a repeater
 
@@ -407,13 +411,15 @@ How long has that lamp really been on, and how often does the blind run? Every l
 
 *Tested:* my own Home Assistant with the real gateway: since December 26 all 35 actuators have a counter, and exactly the 5 outputs that were on counted time. Compared with the history over about 21 hours, the counted cycles and blind runs of all 35 fit. Around 20 seconds are not counted at each restart, that is on purpose. It counts from the update on, not from the day the device was installed, and the motor time of a blind is approximate.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/60-operating-hours.png" alt="Hours and switching cycles of a socket" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/60-operating-hours.png" alt="Hours and switching cycles of a socket" width="640">
 
 ### D10. Wind alarm from a wind detector
 
 When it gets stormy, the awning should be in. Wind detectors with the profile F6-05-00 now have a "Wind alarm" and a "Battery low" sensor, ready for your own automations. The integration does not move anything by itself, and as long as the detector has not reported, the state stays unknown instead of claiming that there is no wind.
 
 *Tested:* with the simulated gateway only, using the profile as my real gateway describes it. I have no such detector.
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/82-wind-alarm.png" alt="The wind alarm of a detector at the awning" width="640">
 
 </details>
 
@@ -428,7 +434,7 @@ Nobody should have to know where a function is hidden. The page now opens with t
 
 *Tested:* my own Home Assistant with the real gateway, on a computer: the start page and the three tabs open, and the start page shows the right state for 51 devices. It also looks good on my iPhone.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/46-start-phone.png" alt="The start page on a phone" width="260">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/46-start-phone.png" alt="The start page on a phone" width="260">
 
 ### E2. Tick off what is fine
 
@@ -444,7 +450,7 @@ New here? Four small steps on the start page get you going: set a password, make
 
 *Tested:* "Back up everything now" ran in my own Home Assistant with the real gateway, and both backups were checked right after. The first steps, and what happens when one part fails: simulated gateway.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/047c688c13fde4eb11bafd65139eb341c1465025/gui/50-first-steps.png" alt="First steps" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/50-first-steps.png" alt="First steps" width="640">
 
 ### E4. A message on your phone when something is wrong
 
@@ -469,13 +475,13 @@ Something is wrong and you need help? Write what it is about, choose the devices
 <details>
 <summary>Show the 9 features with pictures</summary>
 
-### F1. Lamps that glow, switches in red or green
+### F1. Lamps that glow, sockets in blue
 
-Is the light in the living room still on? Look at the list: a lamp that is on glows, and a switch shows the red or green you chose for its LED. Quiet when nothing happens, alive when something does. If you prefer it still, one switch on the start page turns the animations off.
+Is the light in the living room still on? Look at the list: a lamp that is on glows, and a socket that is on turns blue. Dimmers and blinds show their percentage. Quiet when nothing happens, alive when something does. If you prefer it still, one switch on the start page turns the animations off.
 
-*Tested:* my own Home Assistant: the real devices glow when they are on. The page shows the LED colour from the settings; whether every real LED looks exactly like that has not been compared yet.
+*Tested:* my own Home Assistant: the real devices glow when they are on.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/62-glowing-devices.jpg" alt="A lamp that is on glows, switches show red or green" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/62-glowing-devices.jpg" alt="Lamps that are on glow, and a socket that is on turns blue" width="640">
 
 ### F2. Watch a backup being made
 
@@ -493,11 +499,11 @@ New: a plan that was scanned sideways can be turned, windows, doors and blinds s
 
 *Tested:* in my own Home Assistant with a photo of my ground floor. Rooms, windows and doors were found, and I corrected some of them by hand. One blind over three patio doors and deleting a floor work there too. Electrical plans, PDFs, turning a plan and roof windows: only in a test Home Assistant so far. Thin or crowded drawings may need a helping hand.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/64-rooms-from-picture.jpg" alt="A room found in a picture gets its name" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/64-rooms-from-picture.jpg" alt="A room found in a picture gets its name" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/66-electrical-plan.jpg" alt="Devices take the signs found in an electrical plan" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/66-electrical-plan.jpg" alt="Devices take the signs found in an electrical plan" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/65-room-shapes.jpg" alt="A plan with an L-shaped and a round room" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/65-room-shapes.jpg" alt="A plan with an L-shaped and a round room" width="640">
 
 ### F4. Link devices on the plan
 
@@ -505,9 +511,9 @@ This is my favourite. Tap a wall switch, draw a line to the lamp, done. The swit
 
 *Tested:* real gateway: a wall switch linked with a device on the plan, read back and removed again, everything as before. The press on that button was not tried here, in C6 it was. Motion detectors, several lamps at once and the garden: simulated gateway.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/67-link-on-plan.jpg" alt="One wall switch linked with two lamps, before writing" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/67-link-on-plan.jpg" alt="One wall switch linked with two lamps, before writing" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/68-link-garden.jpg" alt="A switch in the kitchen controls the light in the garden house" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/68-link-garden.jpg" alt="A switch in the kitchen is linked with the light in the garden house" width="640">
 
 ### F5. Change settings on the plan
 
@@ -515,7 +521,7 @@ Should the hallway light stay on a little longer? Tap it, change the time, look 
 
 *Tested:* real gateway: the LED colour of a light changed on the plan, read back and set back. Other settings, the repeater and undo: simulated gateway.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/69-settings-on-plan.jpg" alt="The light now stays on for 600 instead of 180 seconds" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/69-settings-on-plan.jpg" alt="The light now goes out by itself after 600 seconds" width="640">
 
 ### F6. Garden and whole house
 
@@ -523,7 +529,7 @@ A picture from above is enough, and house, patio, pool and trees become a clean 
 
 *Tested:* with an invented house and the simulated gateway.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/70-whole-house.jpg" alt="All floors on top of each other, with a link from the attic to the basement" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/70-whole-house.jpg" alt="All floors on top of each other, with a link from the attic to the basement" width="640">
 
 ### F7. The plan shows what happens now
 
@@ -531,15 +537,15 @@ Lights glow in their rooms, and a motion detector shows that someone is walking 
 
 *Tested:* my own home with the real devices: lamps that are on, motion, open and tilted windows, and how far the blinds are down. Smoke: simulated gateway, no real alarm.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/71-smoke-on-plan.jpg" alt="Smoke in the kitchen, shown on the plan" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/71-smoke-on-plan.jpg" alt="Smoke in the kitchen, shown on the plan" width="640">
 
 ### F8. Save and load your plans
 
-All your plans in one file. Load it again after a mishap, or take it with you to another Home Assistant.
+All your plans in one file: rooms and their shapes, windows and doors, pictures and the places of your devices. Load it again after a mishap, or take it with you to another Home Assistant. New: the places of devices of other brands and the output an alarm hangs on are in the file too.
 
-*Tested:* saving my own plan in my own Home Assistant. Deleting it and loading it again: only in a test Home Assistant so far.
+*Tested:* saving my own plan in my own Home Assistant. Deleting and loading again only in a test Home Assistant so far: three plans with 27 devices came back exactly as they were. The two new parts of the file are not in the branch yet.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/63e35063112053d76338cf23b0905f969487d74f/gui/72-save-plans.jpg" alt="Save or load all plans" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/72-save-plans.jpg" alt="Save or load all plans" width="640">
 
 ### F9. House dashboard, your plan for every day
 
@@ -549,13 +555,19 @@ Start with the whole house, tap a floor, tap a room, and one button takes you ba
 
 New: three questions you ask at home every day. **All good?** shows before you leave which lights are still on and which windows are open. **What happened?** tells the last 24 hours, the newest first. **Find a device** looks for a name, a room or a kind, and the device pulses on the plan. The symbols beside the plan take on colour when something is on, and what you set only once has moved to "Adjust the dashboard". On a phone, the Home Assistant app can answer with a double tap you feel, once the lamp or blind has reported back.
 
-*Tested:* my own Home Assistant with my own plan and the real gateway. It shows the real states and opens single rooms. A real dimmer was switched on and off from there, and the dimmer and a real blind were set by holding and pulling; both reported the new value back. That was done with simulated mouse movements in the browser. A scene was started with its button and switched a real light on. The three questions, the search and "Adjust the dashboard" were looked at there with the real devices, on a computer and in the width of a phone. The double tap has not been confirmed on a real iPhone yet. Pulling the heating, the whole house with several floors, "All lights off", locks, garage doors and alarms: simulated only so far.
+And for the tablet on the wall: in full screen, the plan dims after three minutes without a touch and shows a large clock with the date. One tap brings it back, and so does an alarm.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/daebf06d6bccbd152e648faacb6f6b2d5d404f3d/gui/75-house-dashboard.jpg" alt="The house dashboard with a lamp switched on and the list of what is on in the house" width="640">
+*Tested:* my own Home Assistant with my own plan and the real gateway. It shows the real states and opens single rooms. A real dimmer was switched on and off from there, and the dimmer and a real blind were set by holding and pulling; both reported the new value back. That was done with simulated mouse movements in the browser. A scene was started with its button and switched a real light on. The three questions, the search and "Adjust the dashboard" were looked at there with the real devices, on a computer and in the width of a phone. On my iPhone I can feel the double tap for lamps; for blinds I have not confirmed it yet. The date below the time ran only in a test Home Assistant so far and is not in the branch yet. Pulling the heating, the whole house with several floors, "All lights off", locks, garage doors and alarms: simulated only so far.
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/daebf06d6bccbd152e648faacb6f6b2d5d404f3d/gui/77-house-levels.jpg" alt="From the whole house to one floor and one room, and a lamp being dimmed by holding and pulling" width="760">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/75-house-dashboard.jpg" alt="The house dashboard with a lamp switched on and the list of what is on in the house" width="640">
 
-<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/daebf06d6bccbd152e648faacb6f6b2d5d404f3d/gui/76-house-questions.jpg" alt="All good?, What happened? and Find a device on a phone" width="640">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/78-house-tablet.jpg" alt="The house dashboard on a tablet, in use and dimmed with a large clock and the date" width="760">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/77-house-levels.jpg" alt="From the whole house to one floor and one room, and a lamp being dimmed by holding and pulling" width="760">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/76-house-questions.jpg" alt="All good?, What happened? and Find a device on a phone" width="640">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/79-house-more.jpg" alt="A blind is set by pulling, a lamp shows its wall switch, and the menu to adjust the dashboard" width="640">
 
 </details>
 
