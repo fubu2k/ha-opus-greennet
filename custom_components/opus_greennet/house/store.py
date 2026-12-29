@@ -310,6 +310,32 @@ class HouseStore:
                 self.places = before
                 raise
 
+    async def async_renamed(self, old: str, new: str) -> None:
+        """Follow an entity that got another entity ID; its place and button stay."""
+        async with self._lock:
+            before = self.places, self.names, self.scenes
+            if old not in self.scenes and not any(
+                old in at for at in before[0].values()
+            ):
+                return
+            self.places = {
+                floor: {new if key == old else key: at for key, at in devices.items()}
+                for floor, devices in self.places.items()
+            }
+            self.names = {
+                new if key == old else key: name for key, name in self.names.items()
+            }
+            self.scenes = list(
+                dict.fromkeys(new if one == old else one for one in self.scenes)
+            )
+            try:
+                await self._async_save()
+            except HouseError as err:
+                self.places, self.names, self.scenes = before
+                _LOGGER.warning(
+                    "The house dashboard could not be changed: %s", err.code
+                )
+
     @callback
     def async_remember(self, known: dict[str, Known]) -> None:
         """Keep what a gateway told, for the time when it cannot be reached."""
