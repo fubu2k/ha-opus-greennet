@@ -285,7 +285,9 @@ async def test_a_command_stored_for_a_sleeping_device_is_deferred(
 async def test_a_rejected_command_keeps_the_gateway_text(
     radio, connected_coordinator
 ) -> None:
-    radio.response = {"header": {"httpStatus": 400, "message": "no matching group"}}
+    radio.response = {
+        "header": {"httpStatus": 400, "code": 4002, "message": "no matching group"}
+    }
 
     with pytest.raises(HomeAssistantError):
         await connected_coordinator.async_turn_on("DEV1")
@@ -293,6 +295,7 @@ async def test_a_rejected_command_keeps_the_gateway_text(
     (entry,) = connected_coordinator.radio_journal()
     assert entry["outcome"] == "rejected"
     assert entry["gateway_status"] == 400
+    assert entry["gateway_code"] == 4002
     assert entry["message"] == "status 400: no matching group"
 
 

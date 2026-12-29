@@ -62,12 +62,14 @@ async def test_one_page_with_all_tabs(
         ("without-ha", "Without Home Assistant", "Ohne Home Assistant"),
         ("floor-plan", "Floor plan", "Grundriss"),
         ("backup", "Backup", "Sicherung"),
+        ("support", "Support package", "Supportpaket"),
         ("repeater-trial", "Test a repeater", "Repeater testen"),
     ]
     # Those without an entry in the row of tabs are reached from other pages.
     assert [tab["path"] for tab in config["tabs"] if not tab["nav"]] == [
         "without-ha",
         "floor-plan",
+        "support",
         "repeater-trial",
     ]
     # The travel times are known, but not shown: this gateway has no blind.
@@ -75,7 +77,7 @@ async def test_one_page_with_all_tabs(
 
     # Setting up once more changes nothing.
     await async_setup_bridge_page(hass)
-    assert len(hass.data[DATA_TABS]) == 8
+    assert len(hass.data[DATA_TABS]) == 9
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

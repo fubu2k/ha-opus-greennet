@@ -100,6 +100,7 @@ const TEXTS = {
       without: ["What works without Home Assistant?", "Which button still switches which lamp or blind"],
       backup: ["Back up now", "Home Assistant and the gateway"],
       sheet: ["Print the emergency sheet", "All devices by room, for the day nothing works"],
+      support: ["Make a support package", "One report for Jäger Direkt or your electrician, without passwords"],
     },
   },
   de: {
@@ -178,6 +179,7 @@ const TEXTS = {
       without: ["Was geht ohne Home Assistant?", "Welche Taste dann noch welche Lampe oder Jalousie schaltet"],
       backup: ["Jetzt sichern", "Home Assistant und das Gateway"],
       sheet: ["Notfallblatt drucken", "Alle Geräte nach Raum, für den Tag, an dem nichts mehr geht"],
+      support: ["Supportpaket erstellen", "Ein Bericht für Jäger Direkt oder deinen Elektriker, ohne Passwörter"],
     },
   },
 };
@@ -679,6 +681,7 @@ class OpusStartPanel extends HTMLElement {
       hasGateway && ["mdi:home-off-outline", texts.without, this._url("without-ha")],
       ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
       hasGateway && ["mdi:printer", texts.sheet, this._url("backup", "/sheet")],
+      hasGateway && ["mdi:face-agent", texts.support, this._url("support")],
     ].filter((task) => task && task[2]);
     return el("div", { className: "two tasks" }, ...tasks.map(([name, [title, text], href]) =>
       this._link(href, { className: "card task", "data-key": `task ${href}` }, badge(name),

@@ -11,7 +11,9 @@
 ## Find the failing link
 
 If a single device is affected, open the [system check](system-check.md) first:
-it names weak reception, silent actuators and missing links.
+it names weak reception, silent actuators and missing links. If the support of the
+manufacturer or an electrician is to help, make a [support package](support-package.md)
+for them.
 
 Three independent links are involved. Find out which one fails before changing
 the configuration:
@@ -174,7 +176,7 @@ Useful fields:
     values show their type.
   - `outcome`: `ok` (the gateway accepted the request), `deferred` (the gateway
     stored it for a sleeping device), `rejected` (with `gateway_status`, the
-    optional `http_status` and the gateway's text in `message`), `timeout`,
+    `gateway_code` that says why, the optional `http_status` and the gateway's text in `message`), `timeout`,
     `connection_error`, `auth_rejected`, `cancelled` (the caller gave up while
     the request was in flight, so it may still have been sent) or `error`.
   - A `feedback` entry is written when a device reported a field that one of
@@ -236,7 +238,7 @@ With debug logging the page writes what it does as well:
 | `OPUS page command … done` / `refused` / `failed` | How it ended, after how many milliseconds, the error code and what caused it |
 | `OPUS page error in the browser` | An error in the scripts of the page: tab, kind, script with line and column, browser |
 | `OPUS backup job …` | Every line of the log a backup, check or restore shows on the page |
-| `Blind times`, `Repeater trial`, `Button search`, `System check`, `Automatic backup` | The steps of these features, and what they are waiting for |
+| `Blind times`, `Repeater trial`, `Button search`, `System check`, `Support package`, `Automatic backup` | The steps of these features, and what they are waiting for |
 | `Unexpected changes` | What the warning about changes found, which values it left out because the gateway has no newer reading, and whether it sent a notification |
 | `Health sensor` | What the sensors behind the phone message found out at each look |
 
@@ -248,7 +250,7 @@ turn it off again. An error in the browser is logged again if it happens again a
 minute.
 
 Of a field only its length or number of entries is logged unless its value is known to
-be harmless, so a password or a note is not in there. IDs
+be harmless, so a password, a note or the text of a support package is not in there. IDs
 of gateways become `<gateway-id>`, and of an address that is no device of your gateway
 only the last four characters stay. The error of a file that could not be read is logged
 without its text, which can quote the file. The lines of backup jobs name your devices

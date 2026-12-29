@@ -112,6 +112,10 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
+- **Support package.** One report for the support of the manufacturer or your electrician:
+  an overview in front, technical details for the developers of the gateway behind it,
+  without passwords and keys. You look at it and pass it on yourself;
+  see [Support package](docs/support-package.md).
 - **Testing a repeater.** *Test a repeater* switches the repeater of one device on and
   off by days, asks up to eight actuators once an hour and says in the end whether it
   helped. Afterwards the mode is as before; see [Testing a repeater](docs/repeater-trial.md).
@@ -461,6 +465,7 @@ Looking for an automation you can import? Browse the
 | [Floor plan](docs/floor-plan.md) | Uploading plans, rooms and devices, reception in colour |
 | [House dashboard](docs/house-dashboard.md) | The plan as a page to switch from, other brands, tablet |
 | [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
+| [Support package](docs/support-package.md) | A report for support or the electrician, what is in it and what is not |
 | [Testing a repeater](docs/repeater-trial.md) | How the days are compared, what the result means |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
