@@ -1277,11 +1277,12 @@ class OpusSystemCheckPanel extends HTMLElement {
     const percent = Math.max(1, Math.round(brightness / 2.55));
     const text = on.length < outputs.length ? this._fill(texts.some, { on: on.length, all: outputs.length })
       : lights.length && percent < 100 ? this._fill(texts.level, { percent }) : texts.on;
-    // The LED of the device is red or green while it is on: then the page shows the same colour.
+    // The LED of the device is red or green while it is on: then the page shows what is no lamp in the same colour.
     // The setting is read from its entity while that is enabled, else from the last check.
     const set = this._hass.states[found.led]?.state;
     const led = set && !["unavailable", "unknown"].includes(set) ? set : this._ledOf(id);
-    const tone = ["red", "green"].includes(led) ? `on ${led}` : kind === "light" || lights.length ? "lit" : "on";
+    // A lamp that is on is yellow, whatever colour its LED has: a red one would look like an alarm.
+    const tone = kind === "light" || lights.length ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on";
     // Only a dimmer tells how bright it is.
     const dimmed = lights.length > 0 && on.some((state) => Number.isFinite(state.attributes.brightness));
     return [tone, Math.max(.25, brightness / 255), null, text, true, null, dimmed ? String(percent) : null];

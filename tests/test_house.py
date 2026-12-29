@@ -595,6 +595,18 @@ def test_the_card_of_a_device_tells_only_about_that_device() -> None:
     assert "[words.some_open, on - loose], [words.unlocked, loose]" in wing
 
 
+def test_a_lamp_that_is_on_is_yellow_whatever_its_led_shows() -> None:
+    """A red bulb would look like an alarm; only what is no lamp shows its LED."""
+    package = Path(PANEL_FILE).parents[2]
+    plan = package / "floor_plan/frontend/opus-floor-plan-panel.js"
+    devices = package / "system_check/frontend/opus-system-check-panel.js"
+    colours = '? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on"'
+    for source in (plan, devices):
+        script = source.read_text(encoding="utf-8")
+        assert script.count("`on ${led}`") == 1
+        assert colours in script
+
+
 async def test_which_switch_controls_several_devices(
     hass: HomeAssistant,
     gateway: FakeGateway,

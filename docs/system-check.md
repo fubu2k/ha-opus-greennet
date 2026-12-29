@@ -3,10 +3,10 @@
 The tab **Devices** of the **Opus GreenNet Bridge** page in the sidebar
 (administrators only) lists every device by room, with what it is and the result
 of the system check. Filters show only one result; **Device type** folds out the
-filters by kind of device. A lamp that is on glows, the more the brighter it is, and at a dimmer shows its brightness as a number, a
+filters by kind of device. A lamp that is on glows yellow, the more the brighter it is, and at a dimmer shows its brightness as a number, a
 socket that is on is filled, and a blind shows when it moves and
 how far it is open, as a number on its sign (100 % is fully open; without a reported
-position, or with several blinds on one device that differ, there is no number); the page reads this from Home Assistant and sends nothing. A switch whose
+position, or with several blinds on one device that differ, there is no number); the page reads this from Home Assistant and sends nothing. A switch without a lamp whose
 LED colour is set to red or green is shown in that colour while it is on (the page
 goes by the setting; what the LED does on the device itself was not checked). A smoke
 or water detector turns red while it raises the alarm, a motion detector sends waves

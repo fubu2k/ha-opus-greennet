@@ -4916,7 +4916,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
     // Two outputs with only one on: the symbol says so instead of looking fully on.
     const part = !dimmed && on.length < outputs.length;
-    return { tone: ["red", "green"].includes(led) ? `on ${led}` : lamp ? "lit" : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
+    // A lamp that is on is yellow, whatever colour the LED of its switch has: a red one would look like an alarm.
+    const lit = lamp || this._kind(id) === "light";
+    return { tone: lit ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
       value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : part ? [`${on.length}/${outputs.length}`, ""] : null,
       text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
