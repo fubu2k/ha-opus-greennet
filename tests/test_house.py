@@ -675,8 +675,10 @@ def test_the_card_of_a_device_tells_only_about_that_device() -> None:
     act = script.split("    async _act(")[1].split("\n    }\n", 1)[0]
     assert "this._refused = this._selected === chosen" in act
     row = script.split("// A tap goes there, also to another floor.")[1].split("\n")[1]
-    assert "this._sure = null" in row
-    assert "this._refused = false" in row
+    assert "this._goTo(other)" in row
+    go = script.split("    _goTo(id) {")[1].split("\n    }\n", 1)[0]
+    assert "this._sure = null" in go
+    assert "this._refused = false" in go
     # The output beside an alarm system is told by its name.
     assert "const several = states.length > 1 || siren;" in script
     # An appliance may tell its power in kilowatts.
@@ -978,7 +980,7 @@ def test_the_way_back_leads_from_room_to_floor_to_house() -> None:
     several = script.split("    get _hasHouse() {", 1)[1].split("\n    }", 1)[0]
     assert ".length > 1" in several
     # A device that is chosen from a list is shown on its floor, not in the house.
-    assert script.count("this._house = false; this._open = this._sure = null;") == 2
+    assert script.count("this._house = false; this._open = this._sure = null;") == 1
 
 
 def test_a_tap_in_the_whole_house_switches_nothing() -> None:
@@ -1171,3 +1173,39 @@ def test_what_is_quiet_has_no_colour_in_the_list_of_events() -> None:
     assert len(names) == 2
     for one in names:
         assert re.findall(r"(\w+): \"", one) == re.findall(r"(\w+): \[", parts)
+
+
+def test_the_list_of_events_stays_short() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    events = script.split("    _events() {")[1].split("\n    }\n")[0]
+    # Only lamps and blinds are folded. A door that was open is never left out.
+    assert '["light", "cover"].includes(one.group)' in events
+    card = script.split("    _pastCard() {")[1].split("\n    }\n")[0]
+    assert "all.slice(0, FIRST_EVENTS)" in card
+    assert '"aria-expanded"' in card
+    look = script.split("    _look(what) {")[1].split("\n    }\n")[0]
+    assert "this._older = false;" in look
+
+
+def test_a_device_chosen_in_a_list_calls_from_the_plan() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    go = script.split("    _goTo(id) {")[1].split("\n    }\n")[0]
+    assert go.index("this._seek(id);") < go.index("this._render();")
+    # It ends by itself, also when the page is left, and an alarm stays in sight.
+    assert "}, SOUGHT_MS)" in script
+    leave = script.split("    disconnectedCallback() {")[1].split("\n    }\n")[0]
+    assert "this._seek(null);" in leave
+    assert ".seeking .mark:not(.sought):not(.alarm)" in script
+    assert ":host([calm]) .sonar { display: none; }" in script
+
+
+def test_the_field_of_the_search_stays_while_somebody_types() -> None:
+    """News from the devices would close the keyboard of a phone."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    refresh = script.split("    _refresh(now = false) {")[1].split("\n    }\n")[0]
+    stays = refresh.index("typed.replaceChildren(...this._found());")
+    # The card of a device above the search is drawn anew all the same.
+    assert stays < refresh.index("card.before(...others);")
+    assert stays < refresh.index("this._cardsNode.replaceChildren(")
+    go = script.split("    _goTo(id) {")[1].split("\n    }\n")[0]
+    assert go.index(".blur()") < go.index("this._render();")

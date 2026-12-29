@@ -53,6 +53,7 @@ const MOST_SCENES = 6;
 const SCENE_MS = 2500;
 /** A longer list of what is on would push everything else away. */
 const MOST_LISTED = 12;
+const MOST_HITS = 8;
 
 /** The only actions this page ever calls. */
 const ACTIONS = {
@@ -69,6 +70,12 @@ const HISTORY = "history/history_during_period";
 /** How far the list of events looks back, and how long it gets. */
 const PAST_MS = 24 * 60 * 60 * 1000;
 const MOST_EVENTS = 15;
+/** So long a device calls that was chosen in a list. */
+const SOUGHT_MS = 6000;
+/** So many are there at once, the older ones by a tap: they fit on a phone without scrolling far. */
+const FIRST_EVENTS = 6;
+/** A lamp or a blind that changes again so soon stays one line. */
+const AGAIN_MS = 15 * 60 * 1000;
 const WINGS = ["window", "door", "garage_door", "opening"];
 const HAZARDS = ["smoke", "heat", "gas", "carbon_monoxide", "moisture"];
 /** How near a blind has to come to its target, in percent, and how long the page waits and shows an answer. */
@@ -146,9 +153,10 @@ const TEXTS = {
     groups: { light: "Lights", cover: "Blinds", wing: "Windows and doors", climate: "Heating and air", power: "Sockets and appliances", media: "TV and music", safety: "Safety", energy: "Electricity", garden: "Garden and weather", other: "Wall switches and more" },
     directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", rocker_here: "Switch", rocker_named: "Switch, rocker {names}", radio_sensor: "Sensor", badge: "controls {number} devices",
     some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
+    seek: "Find a device", seek_hint: "Type a name, a room or a kind, for example “bath” or “blind”.", seek_none: "Nothing on your plans fits.", show: "Show",
     check: "All good?", check_good: "Everything is shut, all lights are off", check_shut: "Everything is shut", check_dark: "All lights are off", check_none: "Nothing to report", check_found: "Have a look at this", check_lost: "No connection. Nothing can be checked now.",
     check_parts: { alarm: "Alarm", open: "Open", lit: "Lights on", runs: "Running", unsure: "Not known" }, check_about: "Lights, windows, doors, locks and alarms on your plans",
-    past: "What happened?", past_none: "Nothing happened in the last 24 hours.", past_failed: "Home Assistant did not tell its history.", past_about: "Lights, blinds, windows, doors and alarms of the last 24 hours.",
+    past: "What happened?", past_none: "Nothing happened in the last 24 hours.", past_failed: "Home Assistant did not tell its history.", past_about: "The last 24 hours", older: "Show older ones ({number})", less: "Show fewer", changes: "{number} changes",
     just_now: "just now", today: "Today", yesterday: "Yesterday",
     deeds: { on: "On", off: "Off", open: "Opened", closed: "Closed", tilted: "Tilted", locked: "Locked", unlocked: "Unlocked", jammed: "Jammed", alarm: "Alarm", calm: "Alarm over", rang: "Rang" },
     none_active: "none active", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
@@ -182,9 +190,10 @@ const TEXTS = {
     groups: { light: "Licht", cover: "Jalousien", wing: "Fenster und Türen", climate: "Heizung und Luft", power: "Steckdosen und Geräte", media: "Fernsehen und Musik", safety: "Sicherheit", energy: "Strom", garden: "Garten und Wetter", other: "Taster und Sonstiges" },
     directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", rocker_here: "Taster", rocker_named: "Taster, Wippe {names}", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
     some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
+    seek: "Gerät suchen", seek_hint: "Tippe einen Namen, einen Raum oder eine Art ein, zum Beispiel „Bad“ oder „Jalousie“.", seek_none: "Auf deinen Plänen passt nichts dazu.", show: "Anzeigen",
     check: "Alles gut?", check_good: "Alles zu, alle Lichter aus", check_shut: "Alles zu", check_dark: "Alle Lichter aus", check_none: "Nichts zu melden", check_found: "Schau hier noch einmal hin", check_lost: "Keine Verbindung. Gerade lässt sich nichts prüfen.",
     check_parts: { alarm: "Alarm", open: "Offen", lit: "Licht an", runs: "Läuft noch", unsure: "Nicht bekannt" }, check_about: "Lichter, Fenster, Türen, Schlösser und Alarme auf deinen Plänen",
-    past: "Was war los?", past_none: "In den letzten 24 Stunden war nichts.", past_failed: "Home Assistant hat seinen Verlauf nicht geliefert.", past_about: "Lichter, Jalousien, Fenster, Türen und Alarme der letzten 24 Stunden.",
+    past: "Was war los?", past_none: "In den letzten 24 Stunden war nichts.", past_failed: "Home Assistant hat seinen Verlauf nicht geliefert.", past_about: "Die letzten 24 Stunden", older: "Ältere zeigen ({number})", less: "Weniger zeigen", changes: "{number} Änderungen",
     just_now: "gerade eben", today: "Heute", yesterday: "Gestern",
     deeds: { on: "An", off: "Aus", open: "Geöffnet", closed: "Geschlossen", tilted: "Gekippt", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", jammed: "Klemmt", alarm: "Alarm", calm: "Alarm vorbei", rang: "Hat geklingelt" },
     none_active: "nichts aktiv", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
@@ -265,7 +274,10 @@ const HOUSE_STYLE = `
   .pick { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; } .pick input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pick small { display: block; color: var(--secondary-text-color); font-size: 13px; } .pick ha-icon { flex: none; --mdc-icon-size: 22px; }
   .pick:has(input:disabled) { opacity: .5; cursor: default; }
-  .asks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .asks .btn { min-width: 0; padding: 0 8px; }
+  .asks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .asks .btn { min-width: 0; padding: 0 8px; } .asks .wide { grid-column: 1 / -1; }
+  .seek { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 24px; border: 1px solid var(--divider-color); background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .seek:focus-within { outline: 2px solid var(--primary-color); outline-offset: -1px; } .seek ha-icon { flex: none; --mdc-icon-size: 22px; color: var(--secondary-text-color); }
+  .seek input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 16px; }
+  .matches { display: grid; gap: 8px; } .show { flex: none; padding: 8px 14px; border-radius: 18px; font-size: 14px; font-weight: 600; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .looking .muted { margin: 0; } .looking h3 { margin: 4px 0 0; }
   .verdict { --mood: var(--bad); display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 18px; background: linear-gradient(135deg, color-mix(in srgb, var(--mood) 26%, transparent), color-mix(in srgb, var(--mood) 8%, transparent)); }
   .verdict.good { --mood: var(--good, #43a047); } .verdict.warn { --mood: #ef8a00; } .verdict b { display: block; font-size: 17px; line-height: 1.3; } .verdict small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.35; color: var(--secondary-text-color); }
@@ -279,7 +291,14 @@ const HOUSE_STYLE = `
   /* A line joins what happened, the newest on top. */
   .events { display: grid; } .event { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; min-height: 56px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; border-radius: 10px; } button.event { cursor: pointer; }
   .event + .event::before { content: ""; position: absolute; left: 17px; top: -10px; height: 20px; width: 2px; background: var(--divider-color); } .event > ha-icon { position: relative; } .event.on { --sign: var(--text-primary-color, #fff); } .event.on.is-light { --sign: #4a3500; } .event.on.is-wing { --sign: #3e2723; }
+  .side .looking { container-type: inline-size; } @container (min-width: 560px) { .events { grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 32px; } .events .over::before { display: none; } }
   .event > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .event b { display: block; font-weight: 600; } .event small { display: block; font-size: 13px; line-height: 1.35; color: var(--secondary-text-color); } .event.raised b { color: var(--bad); } .event time { flex: none; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  /* Chosen in a list: stronger than the calm waves of a motion detector, in a colour no state has. */
+  .mark.sought { z-index: 6; --call: #e91e63; } .mark.sought .dot { outline: 4px solid var(--call); outline-offset: 3px; box-shadow: 0 0 0 3px #fff, 0 0 28px 10px color-mix(in srgb, var(--call) 70%, transparent); animation: call .9s ease-in-out infinite alternate; }
+  .sonar { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 5px solid var(--call); border-radius: 50%; pointer-events: none; opacity: 0; animation: sonar 1.35s ease-out infinite; }
+  @keyframes sonar { from { transform: scale(1); opacity: 1; } to { transform: scale(4.5); opacity: 0; } } @keyframes call { to { scale: 1.22; } }
+  .mark, .crowd { transition: opacity .3s; } .seeking .mark:not(.sought):not(.alarm), .seeking .crowd:not(.alarm) { opacity: .3; }
+  @media (prefers-reduced-motion: reduce) { .sonar { display: none; } .mark.sought .dot { animation: none; } } :host([calm]) .sonar { display: none; } :host([calm]) .mark.sought .dot { animation: none; }
   /* Light grows and fades like a lamp. A room that opens fills itself. */
   .lamplight { transition: opacity 1s ease-out; } .mark .dot { transition: background-color .7s, color .7s; }
   .fitting h3 { margin: 4px 0 0; } .fitting .muted { margin: 0; }
@@ -387,7 +406,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._adapting = false;
       // "check" or "past" in place of the list, and what the history told: null while it is asked, false if it did not answer.
       this._looking = null;
+      // The device that was chosen in a list, while it calls from the plan.
+      this._sought = null;
       this._past = null;
+      this._older = false;
+      this._wanted = "";
+      this._matches = null;
       // What is still on its way: the lights together, and a scene. One device after the other is sent by radio.
       this._bulkBusy = false;
       this._running = null;
@@ -416,6 +440,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       clearTimeout(this._holding);
       if (this._pulling) this._endPull(null);
       clearTimeout(this._ranTimer);
+      this._seek(null);
       for (const { timer } of [...this._waits.values(), ...this._replies.values()]) clearTimeout(timer);
       this._waits.clear();
       this._replies.clear();
@@ -1591,7 +1616,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const sign = icon(other ? this._iconOf(other) : KIND_ICONS.button);
         if (!floor) return el("div", { className: "item" }, sign, text);
         // A tap goes there, also to another floor.
-        return el("button", { type: "button", className: "item", onclick: () => { this._floorId = floor.id; this._house = false; this._open = this._sure = null; this._refused = false; this._selected = other; this._render(); } }, sign, text, icon("mdi:chevron-right"));
+        return el("button", { type: "button", className: "item", onclick: () => this._goTo(other) }, sign, text, icon("mdi:chevron-right"));
       };
       const rockers = (list) => list.length > 0 && this._fill(words.rocker, { names: list.join(", ") });
       const targets = this._linked.filter(({ from }) => from === id).flatMap(({ to }) => Object.entries(to));
@@ -1789,10 +1814,34 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _goTo(id) {
       const floor = this._gateway.floors.find(({ places }) => places[id]);
       if (floor) this._floorId = floor.id;
+      // The keyboard of a phone would cover the plan.
+      if (this.shadowRoot.activeElement?.localName === "input") this.shadowRoot.activeElement.blur();
       this._house = false; this._open = this._sure = null;
       this._refused = false;
       this._selected = id;
+      this._seek(id);
       this._render();
+      // On a phone the list is below the plan: first the eye finds the device, its card follows below.
+      this._frame?.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" });
+    }
+
+    /** The device that was looked for calls from the plan for some seconds, and the others step back. */
+    _seek(id) {
+      clearTimeout(this._sought?.timer);
+      this._sought = id === null ? null : { id, timer: setTimeout(() => { this._seek(null); this._showSought(); }, SOUGHT_MS) };
+    }
+
+    _showSought() {
+      const id = this._sought?.id;
+      let found = false;
+      for (const mark of this._frame?.querySelectorAll(".mark") || []) {
+        const sought = id !== undefined && mark.dataset.focus.slice(5) === id;
+        found ||= sought;
+        if (sought && !mark.classList.contains("sought")) mark.prepend(...[0, 1, 2].map((at) => el("i", { className: "sonar", style: `animation-delay: ${at * 0.45}s` })));
+        if (!sought) mark.querySelectorAll(".sonar").forEach((ring) => ring.remove());
+        mark.classList.toggle("sought", sought);
+      }
+      this._paper?.parentElement?.classList.toggle("seeking", found);
     }
 
     /** A device in a list. */
@@ -1859,7 +1908,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         })),
         away.length > 0 && el("div", { className: "item" }, icon("mdi:lan-disconnect"), el("span", {}, words.missing, el("small", {}, listed(away))), el("b", {}, String(away.length))),
         disabled.length > 0 && el("div", { className: "item" }, icon("mdi:cancel"), el("span", {}, words.disabled, el("small", {}, listed(disabled))), el("b", {}, String(disabled.length))),
-        el("div", { className: "asks" }, this._button("btn", "mdi:shield-check-outline", words.check, () => this._look("check")), this._button("btn", "mdi:history", words.past, () => this._look("past"))),
+        el("div", { className: "asks" }, this._button("btn wide", "mdi:magnify", words.seek, () => this._look("search")), this._button("btn", "mdi:shield-check-outline", words.check, () => this._look("check")), this._button("btn", "mdi:history", words.past, () => this._look("past"))),
         this._button("btn", "mdi:tune-variant", words.fit, () => this._adapt()));
     }
 
@@ -1868,9 +1917,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._looking = what;
       this._selected = null;
       this._bulkRefused = false;
+      this._older = false;
+      this._wanted = "";
       if (what === "past") { this._past = null; this._loadPast(); }
       this._render();
       this._content.querySelector(".looking, .now")?.scrollIntoView({ block: "nearest" });
+      if (what === "search") this._content.querySelector('[data-focus="seek"]')?.focus();
     }
 
     /** The position of a window handle. Its contacts are diagnostics and not among the states of a device here. */
@@ -1886,6 +1938,45 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const domain = { lock: "lock", garage: "cover" }[this._kind(id)];
       if (domain) return !this._statesOf(id, domain).some(known);
       return !this._statesOf(id).some((state) => known(state) && (state.entity_id.startsWith("cover.") || this._isHandle(state.entity_id) || WINGS.includes(state.attributes.device_class)));
+    }
+
+    /** Every word counts, in the name, the room, the floor or the kind of device. */
+    _hits() {
+      const plain = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("ß", "ss");
+      const wanted = plain(this._wanted).split(/\s+/).filter(Boolean);
+      if (!wanted.length) return [];
+      const hits = new Map();
+      for (const { name: floor, places } of this._gateway.floors) {
+        for (const id of Object.keys(places)) {
+          const name = plain(this._nameOf(id));
+          const all = [name, plain(this._device(id)?.area || ""), plain(floor), plain(this._texts.kinds[this._kind(id)] || ""), plain(this._say.groups[this._groupOf(id)] || "")].join(" ");
+          if (!hits.has(id) && wanted.every((word) => all.includes(word))) hits.set(id, name.startsWith(wanted[0]) ? 0 : name.includes(wanted[0]) ? 1 : 2);
+        }
+      }
+      return [...hits].sort(([a, first], [b, second]) => first - second || this._nameOf(a).localeCompare(this._nameOf(b), this._german ? "de" : "en", { numeric: true })).map(([id]) => id);
+    }
+
+    _found() {
+      const words = this._say;
+      if (!this._wanted.trim()) return [el("p", { className: "muted" }, words.seek_hint)];
+      const hits = this._hits();
+      if (!hits.length) return [el("p", { className: "muted", role: "status" }, words.seek_none)];
+      return [...hits.slice(0, MOST_HITS).map((id) => {
+        const node = this._rowOf(id, true);
+        node.lastChild.replaceWith(el("b", { className: "show" }, words.show));
+        return node;
+      }), hits.length > MOST_HITS && el("p", { className: "muted" }, this._fill(words.more_listed, { number: hits.length - MOST_HITS }))].filter(Boolean);
+    }
+
+    _searchCard() {
+      const words = this._say;
+      const field = el("input", { type: "search", placeholder: words.seek, "aria-label": words.seek, autocomplete: "off", enterKeyHint: "search", value: this._wanted,
+        oninput: () => { this._wanted = field.value; this._matches.replaceChildren(...this._found()); },
+        onkeydown: (event) => { const [first] = event.key === "Enter" && !event.isComposing ? this._hits() : []; if (first) this._goTo(first); } });
+      field.dataset.focus = "seek";
+      this._matches = el("div", { className: "matches" }, ...this._found());
+      return el("div", { className: "card looking" }, el("h2", {}, words.seek), el("label", { className: "seek" }, icon("mdi:magnify"), field), this._matches,
+        this._button("btn toggle", "mdi:check", words.done, () => this._look(null)));
     }
 
     _checkCard() {
@@ -1994,7 +2085,17 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
           if (!last.ids.includes(one.id)) last.ids.push(one.id);
         } else events.push({ ...one, ids: [one.id] });
       }
-      return events;
+      // Doors, locks and alarms keep every line. Of a lamp or a blind the last state matters.
+      const lines = [];
+      for (const one of events) {
+        const same = ["light", "cover"].includes(one.group) && one.ids.length === 1
+          && lines.find(({ ids, first }) => ids.length === 1 && ids[0] === one.id && first - one.at < AGAIN_MS);
+        if (same) {
+          same.times += 1;
+          same.first = one.at;
+        } else lines.push({ ...one, times: 1, first: one.at });
+      }
+      return lines;
     }
 
     _whenOf(at) {
@@ -2005,14 +2106,26 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit" }).format(at);
     }
 
+    /** Where the card is wide, the newest are on the left and the older ones beside them. */
+    _timeline(nodes) {
+      const rows = Math.ceil(nodes.length / 2);
+      nodes[rows]?.classList.add("over");
+      const list = el("div", { className: "events" }, ...nodes);
+      list.style.setProperty("--rows", rows);
+      return list;
+    }
+
     _pastCard() {
       const words = this._say;
-      const events = this._events().slice(0, MOST_EVENTS);
+      const all = this._events().slice(0, MOST_EVENTS);
+      // One more line takes no more room than the button for it.
+      const short = all.length > FIRST_EVENTS + 1;
+      const events = short && !this._older ? all.slice(0, FIRST_EVENTS) : all;
       const { off, closed, locked, calm, alarm } = words.deeds;
-      const say = ({ ids, group, deed, at }) => {
+      const say = ({ ids, group, deed, at, times }) => {
         const one = ids.length === 1;
         const names = ids.map((id) => this._nameOf(id));
-        const about = one ? [deed, this._device(ids[0])?.area] : [deed, names.length > 4 ? `${names.slice(0, 4).join(", ")} +${names.length - 4}` : names.join(", ")];
+        const about = one ? [deed, times > 1 && this._fill(words.changes, { number: times }), this._device(ids[0])?.area] : [deed, names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ")];
         const node = el(one ? "button" : "div", { className: `event ${deed === alarm ? "raised" : [off, closed, locked, calm].includes(deed) ? "" : `on is-${group}`}`, ...(one ? { type: "button", onclick: () => this._goTo(ids[0]) } : {}) },
           icon(one ? this._iconOf(ids[0]) : GROUPS[group][0]), el("span", {}, el("b", {}, one ? names[0] : `${words.groups[group]} (${ids.length})`), el("small", {}, about.filter(Boolean).join(" · "))), el("time", {}, this._whenOf(at)));
         if (one) node.dataset.focus = `past ${at} ${ids[0]}`;
@@ -2020,10 +2133,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       };
       const today = new Date().toDateString();
       const isToday = ({ at }) => new Date(at).toDateString() === today;
-      const day = (name, some) => some.length ? [el("h3", {}, name), el("div", { className: "events" }, ...some.map(say))] : [];
+      const day = (name, some) => some.length ? [el("h3", {}, name), this._timeline(some.map(say))] : [];
+      const more = short && this._button("btn toggle", this._older ? "mdi:chevron-up" : "mdi:chevron-down", this._older ? words.less : this._fill(words.older, { number: all.length - FIRST_EVENTS }), () => { this._older = !this._older; this._render(); }, { "aria-expanded": String(Boolean(this._older)) });
+      if (more) more.dataset.focus = "older";
       return el("div", { className: "card looking" }, el("h2", {}, words.past), el("p", { className: "muted" }, words.past_about),
         ...(this._past === null ? [el("p", { className: "muted", role: "status" }, words.loading)] : this._past === false ? [el("p", { role: "alert" }, words.past_failed)]
-          : events.length ? [...day(words.today, events.filter(isToday)), ...day(words.yesterday, events.filter((event) => !isToday(event)))] : [el("p", {}, words.past_none)]),
+          : events.length ? [...day(words.today, events.filter(isToday)), ...day(words.yesterday, events.filter((event) => !isToday(event)))] : [el("p", {}, words.past_none)]), more,
         this._button("btn toggle", "mdi:check", words.done, () => this._look(null)));
     }
 
@@ -2112,7 +2227,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const id = this._selected;
       const error = this._error && el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"), el("p", {}, this._texts.errors[this._error] || this._texts.errors.other));
       const about = id !== null && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : [...this._linkCards(id), ...this._automationCards(id)])] : [];
-      return [error, ...about, this._offering ? this._offerCard() : this._choosing ? this._sceneCard() : this._adapting ? this._adaptCard() : this._looking === "check" ? this._checkCard() : this._looking === "past" ? this._pastCard() : this._nowCard()].filter(Boolean);
+      return [error, ...about, this._offering ? this._offerCard() : this._choosing ? this._sceneCard() : this._adapting ? this._adaptCard() : this._looking === "check" ? this._checkCard() : this._looking === "past" ? this._pastCard() : this._looking === "search" ? this._searchCard() : this._nowCard()].filter(Boolean);
     }
 
     /** Draw the cards anew when something they show has changed. */
@@ -2125,6 +2240,18 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!now && key === this._sideKey) return;
       this._sideKey = key;
       const focus = this.shadowRoot.activeElement;
+      // While somebody types the field stays: a new one would close the keyboard of a phone.
+      if (this._looking === "search" && focus && focus.dataset.focus === "seek" && this._matches?.isConnected) {
+        const typed = this._matches;
+        const card = typed.closest(".looking");
+        // The card of a chosen device above it still has to tell the news.
+        const others = this._cards().filter((node) => !node.classList.contains("looking"));
+        this._matches = typed;
+        typed.replaceChildren(...this._found());
+        for (const old of [...this._cardsNode.children]) if (old !== card) old.remove();
+        card.before(...others);
+        return;
+      }
       const named = focus?.dataset?.focus;
       const at = [...this._cardsNode.querySelectorAll("button, input")].indexOf(focus);
       const top = this._cardsNode.scrollTop;
@@ -2144,6 +2271,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         mark.classList.toggle("answered", told?.good === true);
         mark.classList.toggle("silent", told?.good === false);
       }
+      this._showSought();
       if (this._gateways) this._refresh();
       // A scene that was renamed or taken away in Home Assistant shows it at once.
       const scenes = JSON.stringify(this._gateways ? this._sceneStates().map(({ entity_id: entity, attributes }) => [entity, attributes.friendly_name, attributes.icon]) : []);
