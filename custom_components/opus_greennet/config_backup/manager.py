@@ -469,6 +469,15 @@ def _not_stored() -> str:
     )
 
 
+def _is_about(job: Mapping[str, Any], backup_id: str) -> bool:
+    """Tell a job that worked on a backup or made it.
+
+    The ID of a new backup is only known at the end, so it is in the result.
+    """
+    made = (job["result"] or {}).get("backup_id")
+    return backup_id in (job["backup_id"], made)
+
+
 class BackupManager:
     """Everything the page can do."""
 
@@ -2552,8 +2561,8 @@ class BackupManager:
             try:
                 await self.async_executor(self.store.delete, backup_id)
                 await self.open_parts.async_clear(backup_id)
-                if self.job is not None and self.job["backup_id"] == backup_id:
-                    # What it found cannot be looked at or written any more.
+                if self.job is not None and _is_about(self.job, backup_id):
+                    # What it made or found cannot be looked at or written any more.
                     self.job = None
                     self._notify_soon()
                 self.async_state_changed()
