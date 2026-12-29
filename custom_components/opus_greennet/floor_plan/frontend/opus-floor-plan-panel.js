@@ -231,7 +231,7 @@ const TEXTS = {
       yes: "Yes, a room", yes_more: "Yes, these are {number} rooms", no: "No, no room", other: "Show another suggestion", neither: "Neither", later: "Leave out all the others", spot: "Question {at}: {what}" },
     homes: { title: "Where do these belong?", text: "Tap the room. The device is put there, and you can drag it afterwards.", area: "Area in Home Assistant: {room}", later: "Not now", more_one: "Then 1 more comes.", more: "Then {number} more come." },
     walls: { start: "Arrange the devices anew", text: "Blinds and handles go into the windows, switches and sockets to the walls, detectors to the middle. This also moves devices that you placed yourself.", back: "Back to where they were", done: "The devices are arranged anew. You can still drag each one freely, for example a switch under a table." },
-    live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", part: "{on} of {all} on", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
+    live: { disabled: "Disabled in Home Assistant", siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", part: "{on} of {all} on", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
       later: "The firmware of your gateway can do it. This page will learn it with a later update.",
@@ -395,7 +395,7 @@ const TEXTS = {
       yes: "Ja, ein Raum", yes_more: "Ja, das sind {number} Räume", no: "Nein, kein Raum", other: "Anderen Vorschlag zeigen", neither: "Keins von beiden", later: "Alle übrigen weglassen", spot: "Frage {at}: {what}" },
     homes: { title: "Wohin gehören diese Geräte?", text: "Tippe den Raum an. Das Gerät kommt dorthin, danach kannst du es noch ziehen.", area: "Bereich in Home Assistant: {room}", later: "Jetzt nicht", more_one: "Danach kommt noch 1 Gerät.", more: "Danach kommen noch {number} Geräte." },
     walls: { start: "Geräte neu anordnen", text: "Jalousien und Griffe kommen in die Fenster, Taster und Steckdosen an die Wände, Melder in die Mitte. Das verschiebt auch Geräte, die du selbst gesetzt hast.", back: "Zurück, wie es war", done: "Die Geräte sind neu angeordnet. Du kannst trotzdem jedes frei ziehen, zum Beispiel einen Taster unter den Tisch." },
-    live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", part: "{on} von {all} an", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
+    live: { disabled: "In Home Assistant deaktiviert", siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", part: "{on} von {all} an", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
       later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
@@ -656,7 +656,7 @@ const STYLE = `
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
   .sheet .label.wide { width: auto !important; padding-left: 0; padding-right: 0; transform: translateX(-50%); overflow: visible; }
   .sheet .label.middle { padding: 0; transform: translate(-50%, -50%); }
-  .sheet .label.under { padding-top: calc(clamp(32px, 6cqw, 50px) / 2 + 3px); }
+  .sheet .label.under { padding-top: calc(clamp(32px, 6cqw, 50px) * .72 + 3px); }
   .sheet .label.far, .sheet.open.tight .label { display: none; }
   /* More of the room is a swipe away: that side fades out. */
   .frame.more-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
@@ -734,8 +734,10 @@ const STYLE = `
   .mark .dot { transition: background-color .4s, color .4s; }
   .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(12% + 70% * var(--level, 1)), #fff8e1); color: #7a4b00;
     box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(3px + 20px * var(--level, 1)) rgb(255 193 7 / calc(35% + 45% * var(--level, 1))); }
-  .mark.lit .measured { color: #5d3a00; }
   .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
+  /* Disabled in Home Assistant: grey, a dashed edge and a stroke through whatever symbol it has. Not the same as off. */
+  .mark.disabled .dot { background: color-mix(in srgb, var(--primary-text-color) 9%, var(--card-background-color)); color: var(--secondary-text-color); border: 2px dashed var(--secondary-text-color); box-shadow: none; }
+  .mark.disabled .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; animation: none; box-shadow: none; background: linear-gradient(to bottom right, transparent calc(50% - 2px), var(--card-background-color) calc(50% - 2px) calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px), var(--card-background-color) calc(50% + 1px) calc(50% + 2px), transparent calc(50% + 2px)); }
   .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
   .mark.moving .dot { color: var(--primary-color); box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 55%, transparent); }
   .drawn .pane { fill: none; stroke: currentColor; stroke-width: 1.6; } .drawn .travel { fill: currentColor; animation: travels .9s linear infinite; } .mark.upward .drawn .travel { animation-direction: reverse; }
@@ -794,24 +796,23 @@ const STYLE = `
   @keyframes swing { from { transform: rotateY(-28deg); } to { transform: rotateY(-58deg); } }
   @keyframes tilt { from { transform: rotateX(-14deg); } to { transform: rotateX(-34deg); } }
   @keyframes turned { 40% { transform: scale(1.16); } }
-  @media (prefers-reduced-motion: reduce) { .mark .dot, .lamplight { transition: none; } .drawn .travel, .drawn .wing, .mark.turned .dot, .mark.turned .drawn.tick, .mark.ajar.ajar.ajar .dot, .mark.draws .dot ha-icon, .mark.measures.draws .measured, .mark.busy .dot ha-icon, .mark.busy .dot::before { animation: none; } .ping { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .mark .dot, .lamplight { transition: none; } .drawn .travel, .drawn .wing, .mark.turned .dot, .mark.turned .drawn.tick, .mark.ajar.ajar.ajar .dot, .mark.draws .dot ha-icon, .mark.busy .dot ha-icon, .mark.busy .dot::before { animation: none; } .ping { display: none; } }
   :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
   :host([calm]) .links .run { display: none; }
-  /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
-  .mark .degrees { font-size: calc(var(--size) * .34); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-  .mark .measured { color: var(--primary-text-color); display: grid; place-items: center; font-size: calc(var(--size) * .24); line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .mark .measured b { font-size: 1.35em; }
-  .mark.measures .dot ha-icon { display: none; } .mark.measures.draws .measured { animation: draws 1.6s ease-in-out infinite; }
-  /* A blind: how far it is open as a number, and its slats as far down as they are. */
-  .mark.blind .measured { font-size: calc(var(--size) * .27); line-height: .95; }
-  /* Too small for a number in the whole house; there the slats tell it. */
-  .house .mark.blind .measured { display: none; } .house .mark.blind .dot ha-icon { display: flex; }
+  /* The symbol tells what it is, so a number never takes its place: it sits small on the lower edge. */
+  .mark .degrees, .mark .measured { position: absolute; left: 50%; bottom: calc(var(--size) * -.2); transform: translateX(-50%); padding: 0 calc(var(--size) * .1); border-radius: 99px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 30%, transparent);
+    background: var(--card-background-color); color: var(--primary-text-color); font-size: max(10px, calc(var(--size) * .27)); font-weight: 700; line-height: 1.35; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .mark:not(.disabled) .dot:has(> .measured, > .degrees) > ha-icon { margin-bottom: calc(var(--size) * .16); }
+  .mark.disabled .measured, .mark.disabled .degrees { display: none; }
+  /* A blind has its slats as far down as they are. In the whole house it is too small for the number as well. */
+  .house .mark.blind .measured { display: none; }
   .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
-  .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
+  .mark.alarm .degrees, .mark.alarm .dot:has(> .warns) > ha-icon { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
+  /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
   .mark.calm .dot { color: var(--secondary-text-color); }
   /* Darker than the warmth around it, to stay readable. Only what heats itself is filled; a thermostat of the room just glows. */
   .mark.warm .dot { color: color-mix(in srgb, var(--warm) 60%, var(--primary-text-color)); }
   .mark.warm.heats .dot { background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
-  .mark .degrees.valve { font-size: calc(var(--size) * .27); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
   .mark .rising path { fill: none; stroke: var(--warm); stroke-width: 2.6; stroke-linecap: round; opacity: .9; animation: rising 2.4s ease-in-out infinite; animation-delay: calc(var(--since, 0ms) + var(--late, 0ms)); }
   .mark.warm .dot::after { content: ""; position: absolute; inset: calc(var(--size) / -10); border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) calc(var(--size) * .12) color-mix(in srgb, var(--warm) calc(20% + 50% * var(--heat, 1)), transparent); animation: warmth 2.4s ease-in-out infinite; animation-delay: var(--since, 0ms); pointer-events: none; }
@@ -825,6 +826,7 @@ const STYLE = `
   .mark .tag { position: absolute; top: calc(var(--size) / 2 + 2px); left: 0; width: max-content; transform: translateX(-50%); display: grid; justify-items: center;
     padding: 1px 7px; border-radius: 9px; background: rgb(33 33 33 / 86%); color: #fff; font-size: 12px; line-height: 1.35;
     white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mark:has(.measured, .degrees) .tag { top: calc(var(--size) * .7 + 2px); }
   .mark.above .tag { top: auto; bottom: calc(var(--size) / 2 + 2px); }
   .mark .tag .name { max-width: var(--space, 120px); overflow: hidden; text-overflow: ellipsis; }
   .mark:hover, .mark:focus-visible { z-index: 3; }
@@ -4684,7 +4686,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(open === null ? texts.heat.now : texts.heat.valve, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._iconOf(id)) : el("span", { className: open === null ? "degrees" : "degrees valve" }, degrees)),
+      el("span", { className: "dot" }, icon(home ? "mdi:router-wireless" : this._iconOf(id)), degrees !== null && el("span", { className: open === null ? "degrees" : "degrees valve" }, degrees)),
       warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name, this._open ?? this._roomAt(this._homeOf(id), at))),
         this._names && !home && this._strengths && el("span", {}, value)));
@@ -4838,8 +4840,21 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   /** What a device is doing right now, or null: the classes of its mark, how bright it is, a word and another icon. */
+  /** Whether the device, or every output of an actuator, is disabled in Home Assistant. Such an entity is not in the list at all. */
+  _isDisabled(id) {
+    const key = this._gateway?.live?.[id]?.id;
+    if (!key) return false;
+    if (this._hass?.devices?.[key]?.disabled_by) return true;
+    return ["light", "switch", "cover", "siren"].includes(this._kind(id)) && this._outputs().size > 0 && !this._outputs().get(key)?.outputs.length;
+  }
+
+  _disabledLive() {
+    return { tone: "disabled", level: 1, text: this._texts.live.disabled, icon: null, disabled: true };
+  }
+
   _liveOf(id) {
     if (id === GATEWAY) return this._gatewayLive();
+    if (this._isDisabled(id)) return this._disabledLive();
     const live = this._gateway?.live?.[id];
     const all = live && this._hass.states && this._outputs();
     const texts = this._texts.live;
@@ -4898,7 +4913,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       const shut = covers.every(({ state, attributes }) => state === "closed" || attributes.current_position === 0);
       // Two blinds at one actuator have one number only while they are equally far open.
       const at = covers.every(({ attributes }) => attributes.current_position === cover.attributes.current_position) ? cover.attributes.current_position : undefined;
-      return { tone: "", level: 1, shut: shut ? 1 : Number.isFinite(at) ? 1 - at / 100 : 0, icon: shut ? "mdi:window-shutter" : "mdi:window-shutter-open",
+      // The number tells how far it is open, so the symbol stays the one of a blind.
+      return { tone: "", level: 1, shut: shut ? 1 : Number.isFinite(at) ? 1 - at / 100 : 0, icon: shut || Number.isFinite(at) ? "mdi:window-shutter" : "mdi:window-shutter-open",
         value: Number.isFinite(at) ? [String(Math.round(at)), "%"] : null, blind: Number.isFinite(at),
         text: shut ? texts.closed : Number.isFinite(at) && at < 100 ? this._fill(texts.position, { percent: Math.round(at) }) : texts.open };
     }
@@ -4962,7 +4978,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
+      mark.classList.remove("lit", "on", "disabled", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.
@@ -4977,7 +4993,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       mark.classList.toggle("measures", Boolean(now?.value));
       mark.classList.toggle("blind", Boolean(now?.blind));
       if (now?.blind) mark.style.setProperty("--shut", `${Math.round(now.shut * 100)}%`);
-      if (now?.value) mark.querySelector(".dot").append(el("span", { className: "measured" }, el("b", {}, now.value[0]), now.value[1]));
+      if (now?.value) mark.querySelector(".dot").append(el("span", { className: "measured" }, now.value.join(/^[a-z]/i.test(now.value[1]) ? "\u202f" : "")));
       const sign = mark.querySelector(".dot ha-icon");
       if (sign && now?.icon) sign.setAttribute("icon", now.icon);
       mark._label ??= mark.getAttribute("aria-label");

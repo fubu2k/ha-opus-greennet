@@ -826,3 +826,13 @@ def test_the_security_group_says_that_there_is_no_alarm() -> None:
     assert 'quiet: "no alarm"' in script
     assert 'quiet: "kein Alarm"' in script
     assert "ruhig" not in script
+
+
+def test_a_disabled_device_does_not_look_switched_off() -> None:
+    """It has a look of its own, cannot be switched and is counted by itself."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert "if (this._isDisabled(id)) return this._disabledLive();" in script
+    assert "members.filter(([, now]) => !now?.disabled)" in script
+    assert "!siren && !now?.disabled && !this._switchable(id).length" in script
+    assert "words.disabled, el(" in script
+    assert 'disabled: "Deaktiviert"' in script

@@ -838,3 +838,11 @@ def test_the_page_reads_the_heating_circuits_by_their_real_names() -> None:
     for name in ("channel_circuit_state", "heater_mode", "valve_position"):
         assert name in sensors
         assert f'"{name}"' in page
+
+
+def test_a_disabled_device_is_struck_through_in_the_list() -> None:
+    """A disabled actuator does not look like one that is switched off."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert 'return ["disabled", 1, null, texts.disabled, false];' in script
+    assert ".tile.disabled::after {" in script
+    assert 'tile.classList.remove("lit", "on", "off", "disabled",' in script

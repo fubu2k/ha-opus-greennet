@@ -186,6 +186,7 @@ const GERMAN = {
     "Von der Adresse siehst du nur das Ende: Sie kann zu einem anderen Gateway gehören, und dort ist sie das Passwort.",
   "Show in the plan": "Im Plan zeigen",
   "Unknown or deleted device": "Unbekanntes oder gelöschtes Gerät",
+  "Disabled in Home Assistant": "In Home Assistant deaktiviert",
   "Named by you, not known to this gateway": "Von dir benannt, diesem Gateway nicht bekannt",
   "Name of this wall switch": "Name dieses Tasters",
   "Save": "Speichern",
@@ -432,6 +433,8 @@ const STYLE = `
   .node.odd { --tint: var(--warn); }
   .node.odd .tile { border: 2px dashed var(--warn); }
   .selecting .node:not(.on), .selecting .place:not(.on), .selecting .pill:not(.on) { opacity: .35; }
+  .node.disabled .tile { position: relative; background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); border: 2px dashed var(--secondary-text-color); }
+  .node.disabled .tile::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom right, transparent calc(50% - 2px), var(--card-background-color) calc(50% - 2px) calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px), var(--card-background-color) calc(50% + 1px) calc(50% + 2px), transparent calc(50% + 2px)); }
   .node.on .tile { border: 2px solid var(--strong); }
   .node.on .name { font-weight: 700; }
   .node[aria-pressed=true] .tile { background: var(--strong); color: var(--text-primary-color, #fff);
@@ -1344,11 +1347,11 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   _node(device, about, kind = "", tint = device.symbol === "light" ? "light" : device.kind) {
-    const card = el("button", { type: "button", className: `node ${tint} ${kind}${isOdd(device) ? " odd" : ""}`, "aria-pressed": "false",
+    const card = el("button", { type: "button", className: `node ${tint} ${kind}${isOdd(device) ? " odd" : ""}${device.disabled ? " disabled" : ""}`, "aria-pressed": "false",
       onclick: () => this._select(this._selected === device.key ? null : device.key) },
     el("span", { className: "tile" }, icon(isOdd(device) ? "mdi:alert" : SYMBOLS[device.symbol] || KINDS[device.kind][1])),
     el("span", { className: "text" }, el("span", { className: "name" }, nameOf(device)),
-      ...[device.outputs, ...about].filter(Boolean).map((part) => el("span", { className: "meta" }, part))));
+      ...[device.outputs, device.disabled && t("Disabled in Home Assistant"), ...about].filter(Boolean).map((part) => el("span", { className: "meta" }, part))));
     this._cards.push({ key: device.key, card });
     return card;
   }

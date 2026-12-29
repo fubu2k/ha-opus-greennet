@@ -61,6 +61,14 @@ A wall switch or sensor that is linked with several devices without Home Assista
 lines lead to everything it controls; the card names each device with its rocker, also on other floors. Tapping a
 lamp shows its switches and what else they control. A wall switch that is no device in Home Assistant is only named in the card.
 
+## Disabled devices
+
+A device that is disabled in Home Assistant is grey, with a dashed edge and a stroke through its symbol, whatever kind
+it is. So it does not look like one that is just switched off. An actuator also counts as disabled when all its
+outputs are. The card says so and offers nothing to switch; administrators can open the device from there to
+enable it again. **Disabled** in the list beside the plan counts them, and the other lines leave them out. A device that
+does not answer is only pale instead.
+
 ## Devices of other brands
 
 An administrator opens **Add devices** below the list beside the plan. The page lists what else Home Assistant has, each with the room that

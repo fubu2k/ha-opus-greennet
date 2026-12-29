@@ -31,7 +31,7 @@ const TEXTS = {
     reception_failed: "The reception could not be loaded. Reload the page to try again.",
     kinds: { light: "Lights", switch: "Switching actuators", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
-    live: { on: "On", off: "Off", some: "{on} of {all} on", level: "On · {percent} %", open: "Open", closed: "Closed",
+    live: { disabled: "Disabled in Home Assistant", on: "On", off: "Off", some: "{on} of {all} on", level: "On · {percent} %", open: "Open", closed: "Closed",
       position: "{percent} % open", opening: "Opening", closing: "Closing", tilted: "Tilted", smoke: "Smoke detected!", leak: "Water detected!",
       motion: "Movement detected", still: "No movement", siren: "Alarm!", quiet: "No alarm", draws: "{value} now", warm: "Heating" },
     // Named more exactly than by the kind of its entities; the same words as on the floor plan.
@@ -175,7 +175,7 @@ const TEXTS = {
     reception_failed: "Der Empfang ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
     kinds: { light: "Licht", switch: "Schaltaktoren", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
-    live: { on: "An", off: "Aus", some: "{on} von {all} an", level: "An · {percent} %", open: "Offen", closed: "Geschlossen",
+    live: { disabled: "In Home Assistant deaktiviert", on: "An", off: "Aus", some: "{on} von {all} an", level: "An · {percent} %", open: "Offen", closed: "Geschlossen",
       position: "{percent} % offen", opening: "Fährt hoch", closing: "Fährt runter", tilted: "Gekippt", smoke: "Rauch erkannt!", leak: "Wasser erkannt!",
       motion: "Bewegung erkannt", still: "Keine Bewegung", siren: "Alarm!", quiet: "Kein Alarm", draws: "{value} gerade", warm: "Heizt" },
     symbols: { siren: "Alarmanlage oder Sirene", valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
@@ -409,6 +409,9 @@ const STYLE = `
   .tile.on { background: var(--primary-color); color: var(--text-primary-color, #fff);
     box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 45%, transparent); }
   .tile.off { background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
+  /* Disabled in Home Assistant: grey, dashed and struck through, like on the floor plan. */
+  .tile.disabled { background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); outline: 2px dashed var(--secondary-text-color); outline-offset: -2px; }
+  .tile.disabled::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom right, transparent calc(50% - 2px), var(--card-background-color) calc(50% - 2px) calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px), var(--card-background-color) calc(50% + 1px) calc(50% + 2px), transparent calc(50% + 2px)); }
   .tile.turned { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
   .tile { position: relative; }
   .tile.moving { box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 45%, transparent); }
@@ -1225,8 +1228,15 @@ class OpusSystemCheckPanel extends HTMLElement {
   }
 
   /** What a device is doing right now: [classes of its tile, level, icon, text, lively, what moves, percent on its sign]. */
+  /** Whether the device, or every output of an actuator, is disabled in Home Assistant. Such an entity is not in the list at all. */
+  _isDisabled(id, kind, symbol) {
+    if (this._hass.devices?.[id]?.disabled_by) return true;
+    return (["light", "switch", "cover"].includes(kind) || symbol === "siren") && this._outputs().size > 0 && !this._outputs().get(id)?.outputs.length;
+  }
+
   _liveOf(id, kind, symbol) {
     const texts = this._texts.live;
+    if (this._isDisabled(id, kind, symbol)) return ["disabled", 1, null, texts.disabled, false];
     const sensed = this._sensedBy(id, symbol);
     if (sensed !== undefined) return sensed;
     const raised = this._alarmOf(id);
@@ -1248,7 +1258,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         : Number.isFinite(position) && position < 100 ? this._fill(texts.position, { percent: Math.round(position) }) : texts.open;
       // How far it is open stands on its sign. On the way the reported position may still be the old one.
       const figure = !moving && Number.isFinite(position) ? String(Math.round(position)) : null;
-      return [moving ? `moving ${cover.state === "opening" ? "upward" : "downward"}` : shut ? "off" : "", 1, shut ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving, moving ? "slats" : null, figure];
+      return [moving ? `moving ${cover.state === "opening" ? "upward" : "downward"}` : shut ? "off" : "", 1, shut || figure !== null ? "mdi:window-shutter" : "mdi:window-shutter-open", text, moving, moving ? "slats" : null, figure];
     }
     if (!["light", "switch"].includes(kind) || !states.length) return null;
     // A switch that is shown as a light counts once, as the light.
@@ -1281,7 +1291,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       const before = tile.dataset.live;
       tile.dataset.live = key;
       const [tone, level, name, text, lively, moves, figure] = now || ["", 1, null, "", false];
-      tile.classList.remove("lit", "on", "off", "moving", "upward", "downward", "turned", "ajar", "tilted", "senses", "alarm", "smoke", "leak", "draws", "warm", "siren");
+      tile.classList.remove("lit", "on", "off", "disabled", "moving", "upward", "downward", "turned", "ajar", "tilted", "senses", "alarm", "smoke", "leak", "draws", "warm", "siren");
       tile.querySelectorAll(".extra, .wave:not(.once)").forEach((node) => node.remove());
       tile.append(...this._moving(moves));
       tile.classList.toggle("figure", Boolean(figure));

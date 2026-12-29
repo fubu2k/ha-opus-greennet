@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Iterable
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
@@ -38,6 +39,26 @@ def is_shown_as_light(hass: HomeAssistant, registry_id: str | None) -> bool:
         entity.platform == "switch_as_x" and entity.domain == "light"
         for entity in er.async_entries_for_device(er.async_get(hass), registry_id)
     )
+
+
+@callback
+def is_disabled(hass: HomeAssistant, registry_id: str | None) -> bool:
+    """Return whether the device or every output of it is disabled."""
+    if registry_id is None:
+        return False
+    device = dr.async_get(hass).async_get(registry_id)
+    if device is not None and device.disabled_by is not None:
+        return True
+    outputs = [
+        entity.disabled
+        for entity in er.async_entries_for_device(
+            er.async_get(hass), registry_id, include_disabled_entities=True
+        )
+        if entity.platform == DOMAIN
+        and entity.domain in OUTPUT_DOMAINS
+        and entity.entity_category is None
+    ]
+    return bool(outputs) and all(outputs)
 
 
 @callback

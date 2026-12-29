@@ -11,7 +11,11 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.link_plan.plan import async_build_plan
 from custom_components.opus_greennet.system_check import async_check_gateway
-from custom_components.opus_greennet.told_apart import output_names, without_repeat
+from custom_components.opus_greennet.told_apart import (
+    is_disabled,
+    output_names,
+    without_repeat,
+)
 from custom_components.opus_greennet.without_ha.outputs import async_outputs
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
@@ -110,3 +114,22 @@ async def test_a_lamp_at_a_switch_and_a_siren_have_their_own_symbol(
         f"{TWO}_0": False,
         f"{THREE}_0": True,
     }
+
+
+async def test_a_disabled_device_is_told_in_the_plan(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The device itself counts, and an actuator whose outputs are all disabled."""
+    one, two, three = await _garden(hass, gateway)
+    (plan,) = async_build_plan(hass)
+    assert not any(node["disabled"] for node in plan["devices"])
+    user = dr.DeviceEntryDisabler.USER
+    dr.async_get(hass).async_update_device(one.id, disabled_by=user)
+    entities = er.async_get(hass)
+    output = entities.async_get_entity_id("switch", DOMAIN, f"{EURID}_{TWO}")
+    assert output is not None
+    entities.async_update_entity(output, disabled_by=er.RegistryEntryDisabler.USER)
+    assert is_disabled(hass, one.id)
+    assert is_disabled(hass, two.id)
+    assert not is_disabled(hass, three.id)
+    assert not is_disabled(hass, None)

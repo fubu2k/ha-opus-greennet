@@ -42,7 +42,7 @@ from ..system_check.checks import (
     is_weak,
     rated_dbm,
 )
-from ..told_apart import is_shown_as_light, output_names
+from ..told_apart import is_disabled, is_shown_as_light, output_names
 
 # Random keys standing for unknown addresses. They stay the same while Home
 # Assistant runs, so the page can tell which device of the plan it is about, and
@@ -264,6 +264,7 @@ class _GatewayPlan:
             "kind": kind,
             "symbol": self._symbol(device),
             "outputs": None,
+            "disabled": is_disabled(self._hass, self._registry_id(device.device_id)),
             "actuator": tables is not None or kind in ACTUATOR_TYPES,
             "state": (
                 "deleted"
@@ -323,6 +324,7 @@ class _GatewayPlan:
             "kind": kind,
             "symbol": kind,
             "outputs": None,
+            "disabled": False,
             "actuator": reported_to and state != "receiver",
             "state": state,
             "channels": 1,
