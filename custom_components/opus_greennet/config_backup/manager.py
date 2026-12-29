@@ -41,6 +41,7 @@ from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..device_notes import device_notes
 from ..floor_plan.store import Floor, FloorPlanError, async_floors
 from ..page_log import safe_text
+from ..without_ha.outputs import async_outputs
 from ..write_access import setting_writes_allowed
 from . import (
     gateway_engine,
@@ -2638,7 +2639,12 @@ class BackupManager:
         self, backup_id: str, password: str
     ) -> dict[str, Any]:
         """Return the emergency sheet of a gateway backup, only for this answer."""
-        # The plans of today, not of the backup; without one the sheet is as it was.
+        # Not from the backup: the family needs what is true today.
+        outputs = {
+            gateway["entry_id"]: gateway["outputs"]
+            for gateway in async_outputs(self.hass)
+        }
+        # The plans of today as well; without one the sheet is as it was.
         floors: dict[str, list[Floor]] = {}
         for entry in self.hass.config_entries.async_entries(DOMAIN):
             with suppress(FloorPlanError):
@@ -2654,7 +2660,12 @@ class BackupManager:
         ) -> dict[str, Any]:
             entry_id = self._entry_of(source_eurid(backup)) or ""
             sheet = emergency_sheet(
-                backup, places, gateways, notes, floors.get(entry_id, ())
+                backup,
+                places,
+                gateways,
+                notes,
+                outputs.get(entry_id, ()),
+                floors.get(entry_id, ()),
             )
             masked: dict[str, Any] = masked_texts(sheet, mask)
             return masked

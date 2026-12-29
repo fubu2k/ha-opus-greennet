@@ -326,7 +326,8 @@ async def _socket(
 
 def _listeners(entry: ConfigEntry[Any]) -> int:
     """Return how many searches listen to telegrams."""
-    return len(entry.runtime_data.coordinator._telegram_listeners)
+    # One more remembers the last press of each button all the time.
+    return len(entry.runtime_data.coordinator._telegram_listeners) - 1
 
 
 async def test_the_command_reports_until_it_is_stopped_or_the_page_is_closed(

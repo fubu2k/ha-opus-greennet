@@ -55,6 +55,9 @@ custom_components/opus_greennet/
 ├── link_plan/            # Link plan tab (see docs/link-plan.md)
 │                         # plan.py builds the plan, finder.py reports which wall switch is pressed,
 │                         # names.py keeps the names of unknown wall switches
+├── without_ha/           # What works without Home Assistant (see docs/link-plan.md)
+│                         # outputs.py rates each output, presses.py remembers the last button
+│                         # presses, automations.py finds the automations that are missing
 ├── floor_plan/           # Floor plan, reached from the devices (see docs/floor-plan.md)
 │                         # store.py keeps floors and pictures
 │                         # opus-plan-reader.js finds rooms, windows and doors in a picture, in a worker, and knows

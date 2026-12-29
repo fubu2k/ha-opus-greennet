@@ -244,6 +244,7 @@ async def _set_up(
         mock.gateway_info = {}
         mock.async_restore_setting_guards = AsyncMock()
         mock.async_unload = AsyncMock()
+        mock.async_listen_to_telegrams.return_value = lambda: None
 
         async def setup() -> None:
             if failure is not None:

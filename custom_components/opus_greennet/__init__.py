@@ -114,6 +114,13 @@ from .system_check.accepted import (
 from .travel_time import async_store_travel_times, local_travel_times
 from .usage import async_forget_saved_usage, usage_store
 from .wire import json_body_problem
+from .without_ha import async_setup_without_ha
+from .without_ha.presses import (
+    async_forget_presses,
+    async_forget_saved_presses,
+    async_remove_presses,
+    async_watch_presses,
+)
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
 _LOGGER = logging.getLogger(__name__)
@@ -213,6 +220,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_setup_start_page,
         async_setup_system_check,
         async_setup_link_plan,
+        async_setup_without_ha,
         async_setup_floor_plan,
         async_setup_house,
         async_setup_backup_page,
@@ -597,6 +605,7 @@ async def async_setup_entry(
             "The accepted findings of the system check could not be loaded: %s",
             type(err).__name__,
         )
+    await async_watch_presses(hass, entry)
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
@@ -674,6 +683,7 @@ async def async_remove_entry(
     async_delete_config_entry_issues(hass, entry.entry_id)
     await switch_name_store(hass, entry.entry_id).async_remove()
     await reception_store(hass, entry.entry_id).async_remove()
+    await async_remove_presses(hass, entry.entry_id)
     await usage_store(hass, entry.entry_id).async_remove()
     await async_remove_accepted(hass, entry.entry_id)
     await async_remove_plans(hass, entry.entry_id)
@@ -718,6 +728,7 @@ async def async_remove_config_entry_device(
         # Read before forgetting: forgetting clears the gateway's deletion mark.
         deleted_on_gateway = coordinator.device_deleted_on_gateway(child_ids[0])
         coordinator.async_forget_device(child_ids[0])
+        async_forget_presses(hass, entry.entry_id, child_ids[0])
         if deleted_on_gateway:
             # The gateway already deleted it; there is nothing left to offer.
             return True
@@ -731,6 +742,7 @@ async def async_remove_config_entry_device(
     else:
         await async_forget_saved(hass, entry.entry_id, child_ids[0])
         await async_forget_saved_usage(hass, entry.entry_id, child_ids[0])
+        await async_forget_saved_presses(hass, entry.entry_id, child_ids[0])
     return True
 
 
