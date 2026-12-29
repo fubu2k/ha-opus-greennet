@@ -80,7 +80,9 @@ from .link_edit import (
     SWITCH_EEPS,
     Output,
     async_choice,
+    async_receiver_edit,
     async_sender,
+    keeps_receivers,
     link_edit,
     read_rules,
     rocker_settings,
@@ -181,6 +183,12 @@ RADIO_PATHS: dict[str, Callable[..., Awaitable[Any]]] = {
 
 type JobResult = dict[str, Any]
 type Say = Callable[[str], None]
+# Reads what one actuator has and says what would change: its ID, the actuator if it
+# can be written to, how the gateway lists it, its name and the names of all others.
+type PlanOne = Callable[
+    [str, CopyDevice | None, dict[str, Any], str, dict[str, str]],
+    Awaitable[tuple[SavedDevice, gateway_restore.DevicePlan]],
+]
 
 
 type GatewayCheck = tuple[
@@ -2063,6 +2071,60 @@ class BackupManager:
             )
             plan.title, plan.place = target.title, target.place
             return device, plan
+
+        return self._start_link_check(entry_id, targets, plan_one)
+
+    @callback
+    def async_receiver_check(
+        self, entry_id: str, receiver: str, devices: Iterable[str]
+    ) -> str:
+        """Compare actuators that are to stop reporting somewhere; writes nothing."""
+        coordinator = self._coordinator(entry_id)
+        edit = async_receiver_edit(self.hass, self._entry(entry_id), receiver)
+        targets = list(dict.fromkeys(device_id.upper() for device_id in devices))
+        if not targets:
+            raise JobError(tr("Select at least one device."))
+
+        async def plan_one(
+            key: str,
+            target: CopyDevice | None,
+            now: dict[str, Any],
+            label: str,
+            labels: dict[str, str],
+        ) -> tuple[SavedDevice, gateway_restore.DevicePlan]:
+            raw_id = str(now["deviceId"])
+            nothing = wanted_device(saved_devices({"devices": [now]})[key], None, {})
+            try:
+                if target is None or not target.writable:
+                    raise JobError(tr("This device cannot be written to."))
+                if keeps_receivers(await coordinator.async_get_link_rules(raw_id)):
+                    raise JobError(
+                        tr("The receivers of this device cannot be changed by radio.")
+                    )
+            except (JobError, HomeAssistantError, OpusApiError) as err:
+                text = str(err)
+                if not isinstance(err, JobError):
+                    text = tr(
+                        "What this device accepts cannot be read: {err}",
+                        err=await async_error_text(self.hass, coordinator, err),
+                    )
+                return nothing, gateway_restore.DevicePlan(raw_id, label, errors=[text])
+            device = replace(
+                wanted_device(target.device, target.device.eep, {}), edit=edit
+            )
+            plan = await gateway_restore.async_plan(
+                coordinator, device, now, label=label, labels=labels
+            )
+            plan.title, plan.place = target.title, target.place
+            return device, plan
+
+        return self._start_link_check(entry_id, targets, plan_one)
+
+    def _start_link_check(
+        self, entry_id: str, targets: list[str], plan_one: PlanOne
+    ) -> str:
+        """Check the links of these actuators one after the other."""
+        coordinator = self._coordinator(entry_id)
 
         async def work(say: Say) -> JobResult:
             self._async_hold()

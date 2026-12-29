@@ -126,7 +126,8 @@ to a gateway or a radio stick, for example that of the configuration tool, never
 to a wall switch. A device that only receives status
 reports can be a second or former gateway or a service tool. It is one card below
 the plan instead of a line from every actuator; tap it to see which devices
-report to it. A device the gateway has found
+report to it. If it is no longer in use, it can be
+[taken out of the devices](backup-page.md#removing-a-former-gateway). A device the gateway has found
 but nobody has added yet is named as such; add it under **Settings > Repairs**.
 
 If you know an unknown wall switch, tap it and give it a name. It then no longer

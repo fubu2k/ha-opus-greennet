@@ -261,6 +261,11 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             couple=couple,
         )
 
+    async def receiver_check(_: Any, msg: dict[str, Any]) -> Any:
+        return manager.async_receiver_check(
+            msg["entry_id"], msg["receiver"], msg["devices"]
+        )
+
     async def template_save(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_template_save(
             msg["read_id"], msg["name"], msg["settings"], msg.get("template_id")
@@ -520,6 +525,15 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             vol.Optional("couple", default=list): outputs,
         },
         link_check,
+    )
+    command(
+        "receiver_check",
+        {
+            **gateway,
+            vol.Required("receiver"): str,
+            vol.Required("devices"): vol.All([str], vol.Length(max=1000)),
+        },
+        receiver_check,
     )
     template = {vol.Required("template_id"): str}
     command(
