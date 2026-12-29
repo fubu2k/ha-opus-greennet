@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from custom_components.opus_greennet import async_remove_config_entry_device
+from custom_components.opus_greennet.alarm_outputs import async_store_alarms
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.enocean_device import DeviceProfile
 from custom_components.opus_greennet.system_check import COMMAND
@@ -691,3 +692,57 @@ async def test_what_waits_for_the_profiles(
     coordinator._uncounted = [*waiting, ("other", [], True, False)]
     coordinator._mark_device_deleted({"deviceId": DEVICE})
     assert [item[0] for item in coordinator._uncounted] == ["other"]
+
+
+async def test_the_page_learns_what_a_device_is_and_whether_it_heats(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    gateway.devices = [
+        device_object("0581AA01", "F6-05-02", friendly_id="Smoke"),
+        device_object("0581AA02", "D2-01-01", friendly_id="Switch"),
+        device_object(
+            "0581AA03",
+            "A5-20-06",
+            friendly_id="Radiator",
+            states=[{"key": "valve", "value": "40"}],
+        ),
+    ]
+    await setup_bridge(hass, gateway)
+
+    async with page() as call:
+        answer = await call(type=COMMAND)
+    [result] = answer["result"]["gateways"]
+    shown = {device["name"]: device for device in result["devices"]}
+    assert {name: device["symbol"] for name, device in shown.items()} == {
+        "Smoke": "smoke",
+        "Switch": "switch",
+        "Radiator": "valve",
+    }
+    assert shown["Smoke"]["heating"] is shown["Switch"]["heating"] is None
+    assert shown["Radiator"]["heating"]["warm"] is True
+
+
+async def test_the_page_learns_which_switch_is_an_alarm_system(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    page: Any,  # noqa: F811
+) -> None:
+    gateway.devices = [
+        device_object("0581AA01", "D2-01-01", friendly_id="Siren"),
+        device_object("0581AA02", "D2-01-01", friendly_id="Switch"),
+    ]
+    entry = await setup_bridge(hass, gateway)
+    async_store_alarms(hass, entry, ["0581AA01_0"])
+
+    async with page() as call:
+        answer = await call(type=COMMAND)
+    [result] = answer["result"]["gateways"]
+    shown = {device["name"]: device for device in result["devices"]}
+    assert shown["Siren"]["symbol"] == "siren"
+    [entity] = shown["Siren"]["alarm_entities"]
+    assert hass.states.get(entity) is not None
+    assert entity.startswith("switch.")
+    assert shown["Switch"]["symbol"] == "switch"
+    assert shown["Switch"]["alarm_entities"] == []
