@@ -724,8 +724,10 @@ async def test_a_thorough_backup_without_the_heating_zones_is_no_reason(
             gateway_engine,
             "_read_calendars",
             AsyncMock(
-                side_effect=lambda client, calendars, errors, progress: errors.append(
-                    {"path": "/devices?category=Heating", "error": "status 500"}
+                side_effect=lambda client, calendars, errors, progress, zones: (
+                    errors.append(
+                        {"path": "/devices?category=Heating", "error": "status 500"}
+                    )
                 )
             ),
         ),
