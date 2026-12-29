@@ -1483,6 +1483,8 @@ def test_an_open_window_is_orange_and_a_dimmer_tells_its_brightness() -> None:
     # Only a light that reports a brightness gets the number.
     assert "Number.isFinite(attributes.brightness)" in script
     assert "value: dimmed ? [String(Math.max(1, Math.round(bright * 100)))" in script
+    # A brightness that is reported later is drawn as well, also one of 100 %.
+    assert "${now.text} ${now.value" in script
 
 
 def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:

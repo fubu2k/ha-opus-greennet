@@ -4939,7 +4939,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     for (const mark of this._frame.querySelectorAll(".mark")) {
       const id = mark.dataset.focus.slice(5);
       const now = this._liveOf(id);
-      const key = now ? `${now.tone} ${now.level} ${now.text}` : "";
+      const key = now ? `${now.tone} ${now.level} ${now.text} ${now.value ?? ""}` : "";
       if (mark._live === key) continue;
       const before = mark._tone;
       mark._live = key;
