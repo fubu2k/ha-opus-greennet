@@ -369,6 +369,11 @@ class OpusGreenNetBaseEntity(Entity):
         )
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_availability_update(self) -> None:
         """Refresh availability without interpreting cached data as a new event."""
         self.async_write_ha_state()
