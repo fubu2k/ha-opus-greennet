@@ -45,6 +45,10 @@ Each kind has a symbol of its own, and it moves only while something happens:
 | Heat pump, washing machine, dryer, dishwasher and other appliances | Trembles while it runs |
 | Ventilation system, fan | Turns while it runs |
 | Air conditioner | Sways while it cools or heats, and the card tells the temperatures |
+| Gas and carbon monoxide detectors | Red with rings on an alarm, and the dashboard comes back from the dimmed screen |
+| Air quality sensor (CO₂, fine dust, VOC) | Light orange when the room should be aired, orange when the air is bad; the card tells the value |
+| Weather station | The sky as it is now, with the temperature on the card |
+| Electricity meter, current clamp | Glows while energy flows, and the card tells the power |
 | Brightness sensor | Moon, clouds or sun, and the fuller the yellow the brighter it is; in full sun the sun turns slowly |
 | Awning | Slides out and back while it moves, otherwise shows how far it is out |
 | Garage door | Orange while it is open, and it moves while it runs |

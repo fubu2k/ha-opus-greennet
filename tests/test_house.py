@@ -407,6 +407,9 @@ def test_every_kind_of_another_brand_has_a_symbol_and_a_name() -> None:
         "solar",
         "ventilation",
         "daylight",
+        "gas",
+        "air",
+        "weather",
     } <= kinds
     for language in ("en", "de"):
         block = script.split(f"\n  {language}: {{", 1)[1].split("\n  },", 1)[0]
@@ -449,3 +452,13 @@ def test_a_door_is_never_opened_by_one_tap_or_with_a_code() -> None:
     coded = script.index("if (state.attributes.code_format) return")
     assert coded < script.index('this._guarded(state, "unlock"')
     assert "code:" not in script.split("async _act(")[1].split("_tapDevice(")[0]
+
+
+def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
+    """Only what endangers people wakes the dashboard; a stuffy room is a colour."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'gas: "gas", carbon_monoxide: "co"' in script
+    assert "text: this._say[kind], icon: null, alarm: true" in script
+    air = script.split('if (kind === "air") {')[1].split('if (kind === "weather")')[0]
+    assert "alarm" not in air
+    assert '"stale"' in re.search(r"this\._tones = \[(.*?)\];", script).group(1)

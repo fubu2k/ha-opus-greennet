@@ -35,7 +35,7 @@ const ACTIONS = {
 };
 /** Kinds the floor plan has no symbol for. */
 const MORE_ICONS = { tv: "mdi:television", speaker: "mdi:speaker", vacuum: "mdi:robot-vacuum", mower: "mdi:robot-mower", fan: "mdi:fan", lock: "mdi:lock",
-  garage: "mdi:garage", aircon: "mdi:air-conditioner", ventilation: "mdi:hvac", daylight: "mdi:white-balance-sunny", humidifier: "mdi:air-humidifier", dishwasher: "mdi:dishwasher", washer: "mdi:washing-machine",
+  garage: "mdi:garage", aircon: "mdi:air-conditioner", ventilation: "mdi:hvac", daylight: "mdi:white-balance-sunny", gas: "mdi:gas-cylinder", co: "mdi:molecule-co", air: "mdi:air-filter", weather: "mdi:weather-partly-cloudy", gauge: "mdi:meter-electric", humidifier: "mdi:air-humidifier", dishwasher: "mdi:dishwasher", washer: "mdi:washing-machine",
   dryer: "mdi:tumble-dryer", fridge: "mdi:fridge-outline", oven: "mdi:stove", coffee: "mdi:coffee-maker",
   camera: "mdi:cctv", doorbell: "mdi:doorbell", sprinkler: "mdi:sprinkler-variant", tap: "mdi:pipe-valve", charger: "mdi:ev-station",
   battery: "mdi:home-battery", solar: "mdi:solar-power-variant", heatpump: "mdi:heat-pump", boiler: "mdi:water-boiler" };
@@ -53,7 +53,10 @@ const CHARGING = /^(charging|lädt|laden)$/i;
 const APPLIANCES = [["dishwasher", /sp(ü|ue)lmaschine|geschirrsp|dishwasher/i], ["dryer", /trockner|dryer/i], ["washer", /waschmaschine|washing|washer/i],
   ["fridge", /k(ü|ue)hlschrank|gefrier|fridge|freezer/i], ["oven", /backofen|\bofen\b|\bherd\b|\boven\b|stove|cooktop|kochfeld/i], ["coffee", /kaffee|coffee|espresso/i]];
 const SOCKET = /steckdose|socket|outlet|plug/i;
-const SENSOR_KINDS = { smoke: "smoke", heat: "smoke", moisture: "leak", motion: "motion", occupancy: "motion", window: "contact", door: "contact", garage_door: "contact", opening: "contact" };
+const SENSOR_KINDS = { smoke: "smoke", heat: "smoke", moisture: "leak", motion: "motion", occupancy: "motion", window: "contact", door: "contact", garage_door: "contact", opening: "contact", gas: "gas", carbon_monoxide: "co" };
+// What the air is judged by, and from where on it is stale and bad.
+const AIR = [["carbon_dioxide", 1000, 1500], ["pm25", 15, 35], ["volatile_organic_compounds", 300, 1000], ["aqi", 50, 100]];
+const SKIES = { "clear-night": "night", partlycloudy: "partly-cloudy", exceptional: "alert" };
 const GUARDED = ["garage", "gate", "door"];
 const HOUSE_DOOR = /haust|eingangst|front ?door|entrance/i;
 const RUNNING = /^(run|running|in_use|cleaning|on|active|program_running|läuft)$/i;
@@ -64,7 +67,7 @@ const TEXTS = {
     no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Show automations",
     add: "Add devices", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
     open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
-    start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", unlatch: "Open the door", coded: "This lock asks for a code. Open it in Home Assistant.", sure: "Really do this?", yes: "Yes", no: "No",
+    start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", unlatch: "Open the door", gas: "Gas!", co: "Carbon monoxide!", fresh: "Air is good", stale: "Air the room", bad: "Bad air", coded: "This lock asks for a code. Open it in Home Assistant.", sure: "Really do this?", yes: "Yes", no: "No",
     siren: "An alarm system hangs here. This page only shows it and never switches it.", nothing: "This device only reports, there is nothing to switch.", away: "Not reachable at the moment.",
     refused: "That did not work. Perhaps the device is not reachable, or this user may not switch it.",
     switched_by: "Switched by", switches: "Starts", off: "switched off", starts_by: "Starts through {names}", acts_on: "Switches {names}", by_time: "Starts without a device, for example by the time",
@@ -73,7 +76,7 @@ const TEXTS = {
     smoke: "Smoke", leak: "Water", none: "None", all_closed: "All closed",
     offer: "Devices of other brands", offer_text: "Found in Home Assistant, with the room it belongs to by its area or its name. Check the rooms, then take them over. Nothing changes in OPUS or at the devices.",
     skip: "Do not show", take: "Take over {number}", take_one: "Take over 1", move: "Drag a square symbol to move it.", rest: "{number} without a matching room", empty: "Home Assistant has no other devices that could be shown here.",
-    remove: "Take off the plan", kinds: { tv: "TV", speaker: "Speaker", vacuum: "Robot vacuum", mower: "Robot mower", fan: "Fan", lock: "Door lock", garage: "Garage door", aircon: "Air conditioner", ventilation: "Ventilation system", daylight: "Brightness sensor", humidifier: "Humidifier",
+    remove: "Take off the plan", kinds: { tv: "TV", speaker: "Speaker", vacuum: "Robot vacuum", mower: "Robot mower", fan: "Fan", lock: "Door lock", garage: "Garage door", aircon: "Air conditioner", ventilation: "Ventilation system", daylight: "Brightness sensor", gas: "Gas detector", co: "CO detector", air: "Air quality sensor", weather: "Weather station", gauge: "Electricity meter", humidifier: "Humidifier",
       dishwasher: "Dishwasher", washer: "Washing machine", dryer: "Dryer", fridge: "Fridge", oven: "Oven", coffee: "Coffee machine",
       camera: "Camera", doorbell: "Doorbell", sprinkler: "Irrigation", tap: "Water valve", charger: "Wallbox", battery: "Battery storage", solar: "Solar system", heatpump: "Heat pump", boiler: "Hot water" },
     runs: "Running", open_valve: "Open the water", close_valve: "Close the water",
@@ -84,7 +87,7 @@ const TEXTS = {
     no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen zeigen",
     add: "Geräte ergänzen", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
     open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
-    start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", unlatch: "Tür öffnen", coded: "Dieses Schloss verlangt einen Code. Öffne es in Home Assistant.", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
+    start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", unlatch: "Tür öffnen", gas: "Gas!", co: "Kohlenmonoxid!", fresh: "Luft ist gut", stale: "Lüften", bad: "Schlechte Luft", coded: "Dieses Schloss verlangt einen Code. Öffne es in Home Assistant.", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
     siren: "Hier hängt eine Alarmanlage. Diese Seite zeigt sie nur an und schaltet sie nie.", nothing: "Dieses Gerät meldet nur, hier gibt es nichts zu schalten.", away: "Gerade nicht erreichbar.",
     refused: "Das hat nicht geklappt. Vielleicht ist das Gerät nicht erreichbar, oder dieser Benutzer darf es nicht schalten.",
     switched_by: "Wird geschaltet von", switches: "Löst aus", off: "ausgeschaltet", starts_by: "Startet durch {names}", acts_on: "Schaltet {names}", by_time: "Startet ohne Gerät, zum Beispiel nach der Uhrzeit",
@@ -93,7 +96,7 @@ const TEXTS = {
     smoke: "Rauch", leak: "Wasser", none: "Keine", all_closed: "Alle zu",
     offer: "Geräte anderer Hersteller", offer_text: "Aus Home Assistant, mit dem Raum, der nach Bereich oder Name passt. Prüfe die Räume und übernimm sie dann. An OPUS und an den Geräten ändert sich nichts.",
     skip: "Nicht zeigen", take: "{number} übernehmen", take_one: "1 übernehmen", move: "Ein eckiges Symbol kannst du an seinen Platz ziehen.", rest: "{number} ohne passenden Raum", empty: "In Home Assistant gibt es keine weiteren Geräte, die hierher passen.",
-    remove: "Aus dem Plan nehmen", kinds: { tv: "Fernseher", speaker: "Lautsprecher", vacuum: "Saugroboter", mower: "Mähroboter", fan: "Ventilator", lock: "Türschloss", garage: "Garagentor", aircon: "Klimaanlage", ventilation: "Lüftungsanlage", daylight: "Helligkeitssensor", humidifier: "Luftbefeuchter",
+    remove: "Aus dem Plan nehmen", kinds: { tv: "Fernseher", speaker: "Lautsprecher", vacuum: "Saugroboter", mower: "Mähroboter", fan: "Ventilator", lock: "Türschloss", garage: "Garagentor", aircon: "Klimaanlage", ventilation: "Lüftungsanlage", daylight: "Helligkeitssensor", gas: "Gasmelder", co: "CO-Melder", air: "Luftqualität", weather: "Wetterstation", gauge: "Stromzähler", humidifier: "Luftbefeuchter",
       dishwasher: "Spülmaschine", washer: "Waschmaschine", dryer: "Trockner", fridge: "Kühlschrank", oven: "Herd oder Backofen", coffee: "Kaffeemaschine",
       camera: "Kamera", doorbell: "Türklingel", sprinkler: "Bewässerung", tap: "Wasserventil", charger: "Wallbox", battery: "Batteriespeicher", solar: "Solaranlage", heatpump: "Wärmepumpe", boiler: "Warmwasser" },
     runs: "Läuft", open_valve: "Wasser auf", close_valve: "Wasser zu",
@@ -130,6 +133,7 @@ const HOUSE_STYLE = `
   .mark.daylight .dot { background: color-mix(in srgb, #ffca28 calc(85% * var(--level, 1)), var(--card-background-color)); color: #5d3a00; }
   .mark.sunny .dot ha-icon { animation: turns 16s linear infinite; }
   .mark.keys .dot ha-icon { animation: keys .55s ease-in-out infinite alternate; } @keyframes keys { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+  .mark.stale .dot { background: #ffcc80; color: #4e342e; }
   .mark.waters .dot ha-icon { animation: waters 1.3s ease-in-out infinite alternate; } @keyframes waters { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
   .mark.unlocked .dot { background: #ff9800; color: #3e2723; }
   .toggle { min-height: 52px; border-radius: 15px; width: 100%; }
@@ -180,7 +184,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super();
       this._names = true;
       this._strengths = false;
-      this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "keys", "unlocked", "away"];
+      this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "keys", "stale", "unlocked", "away"];
       this._automations = [];
       this._showsLines = stored(LINES_KEY) !== "off";
       this._offering = false;
@@ -387,7 +391,11 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       }
       const measures = (...classes) => states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && classes.includes(attributes.device_class));
       // A sensor that only tells how bright it is shows the sky; with a thermometer it stays a thermometer.
+      if (has("weather")) return "weather";
+      if (measures(...AIR.map(([name]) => name))) return "air";
       if (measures("illuminance", "irradiance") && !measures("temperature", "humidity")) return "daylight";
+      // What only counts electricity: a meter in the cabinet or a clamp around a cable.
+      if (measures("power") && !measures("temperature", "humidity")) return "gauge";
       return measures("temperature", "humidity") ? "temperature" : null;
     }
 
@@ -395,7 +403,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     get _waiting() {
       const { areas = {}, devices = {}, entities = {} } = this._hass;
       const placed = new Set(this._gateway.floors.flatMap((floor) => Object.keys(floor.places)));
-      const found = Object.values(devices).filter(({ id, entry_type: type }) => type !== "service" && !this._own.has(this._idOf(id))).map(({ id }) => id);
+      const found = Object.values(devices).filter(({ id, entry_type: type }) => (type !== "service" || this._entitiesOf(id).some((entity) => entity.startsWith("weather."))) && !this._own.has(this._idOf(id))).map(({ id }) => id);
       // Without a device only what is in a room: groups and helpers would be there twice.
       found.push(...Object.values(entities).filter((entity) => !entity.device_id && entity.area_id && areas[entity.area_id] && !entity.hidden && !entity.entity_category
         && (entity.entity_id.split(".")[0] in ACTIONS)).map((entity) => entity.entity_id));
@@ -485,7 +493,29 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const open = valve && ["open", "opening"].includes(valve.state);
         return valve ? { tone: open ? "on waters" : "", level: 1, text: told(valve), icon: null, on: open } : null;
       }
-      if (["charger", "battery", "solar", "heatpump"].includes(kind)) {
+      if (["gas", "co"].includes(kind)) {
+        const sensor = states.find(({ entity_id: entity, attributes }) => entity.startsWith("binary_sensor.") && attributes.device_class === (kind === "gas" ? "gas" : "carbon_monoxide"));
+        if (!sensor) return null;
+        return sensor.state === "on" ? { tone: "alarm", level: 1, text: this._say[kind], icon: null, alarm: true } : { tone: "", level: 1, text: told(sensor), icon: null };
+      }
+      if (kind === "air") {
+        // The worst of its values decides; a good one beside it does not make the air better.
+        const read = AIR.map(([name, stale, bad]) => {
+          const sensor = states.find(({ entity_id: entity, attributes, state: value }) => entity.startsWith("sensor.") && attributes.device_class === name && Number.isFinite(Number(value)));
+          return sensor ? { sensor, grade: Number(sensor.state) >= bad ? 2 : Number(sensor.state) >= stale ? 1 : 0 } : null;
+        }).filter(Boolean);
+        if (!read.length) return null;
+        const worst = read.reduce((most, one) => (one.grade > most.grade ? one : most));
+        return { tone: ["", "stale", "unlocked"][worst.grade], level: 1, text: [this._say[["fresh", "stale", "bad"][worst.grade]], told(worst.sensor)].join(", "), icon: null };
+      }
+      if (kind === "weather") {
+        const sky = of("weather");
+        if (!sky) return null;
+        const degrees = Number.isFinite(sky.attributes.temperature) ? `${this._number(sky.attributes.temperature)}°` : "";
+        const tone = sky.state === "sunny" ? "daylight sunny" : ["rainy", "pouring", "lightning-rainy", "snowy-rainy"].includes(sky.state) ? "waters" : "";
+        return { tone, level: 1, text: [told(sky), degrees].filter(Boolean).join(", "), icon: `mdi:weather-${SKIES[sky.state] || sky.state}` };
+      }
+      if (["charger", "battery", "solar", "heatpump", "gauge"].includes(kind)) {
         const found = watts();
         const said = kind === "charger" ? states.some(({ entity_id: entity, state: value }) => entity.startsWith("sensor.") && CHARGING.test(value)) : kind === "heatpump" && flag("running");
         const works = said || Boolean(found && found.watts > (kind === "heatpump" ? 100 : 10));
