@@ -348,6 +348,8 @@ async def test_the_page_gets_the_days_without_a_request(
     )
     # Not the one in another room and not the one that already repeats.
     assert weak["candidates"] == ["Near"]
+    assert weak["testable"]
+    assert not devices["Near"]["testable"]
     assert len(weak["days"]) == 5
     assert weak["days"][-1] == {
         "date": today.isoformat(),

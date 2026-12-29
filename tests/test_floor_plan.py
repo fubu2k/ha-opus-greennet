@@ -48,6 +48,7 @@ from custom_components.opus_greennet.floor_plan import (
     symbols,
 )
 from custom_components.opus_greennet.link_plan.plan import async_unknown_key
+from custom_components.opus_greennet.repeater_trial import DATA_REPEATER_TRIAL
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_system_check import admin, page  # noqa: F401
@@ -1116,6 +1117,7 @@ async def test_the_repeater_is_switched_from_the_plan(
     gateway = (await ask("get"))["gateways"][0]
     assert gateway["repeater_modes"][DEVICE] == "off"
     assert gateway["writes"] is True
+    assert (await ask("get"))["repeater_trial"] is False
 
     assert await ask("set_repeater", device_id=DEVICE, on=True) == {"mode": "level_1"}
     assert written == [(DEVICE, "repeaterState", "level_1")]
@@ -1130,6 +1132,9 @@ async def test_the_repeater_is_switched_from_the_plan(
     assert await ask("set_repeater", device_id=DEVICE, on=True) == "repeater_failed"
     assert await ask("set_repeater", device_id="FFFFFF00", on=True) == "not_found"
     fails = False
+    hass.data[DATA_REPEATER_TRIAL] = SimpleNamespace(active=True)
+    assert await ask("set_repeater", device_id=DEVICE, on=True) == "repeater_trial"
+    del hass.data[DATA_REPEATER_TRIAL]
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: False}
     )

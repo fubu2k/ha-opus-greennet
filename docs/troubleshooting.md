@@ -236,7 +236,7 @@ With debug logging the page writes what it does as well:
 | `OPUS page command … done` / `refused` / `failed` | How it ended, after how many milliseconds, the error code and what caused it |
 | `OPUS page error in the browser` | An error in the scripts of the page: tab, kind, script with line and column, browser |
 | `OPUS backup job …` | Every line of the log a backup, check or restore shows on the page |
-| `Blind times`, `Button search`, `System check`, `Automatic backup` | The steps of these features, and what they are waiting for |
+| `Blind times`, `Repeater trial`, `Button search`, `System check`, `Automatic backup` | The steps of these features, and what they are waiting for |
 | `Unexpected changes` | What the warning about changes found, which values it left out because the gateway has no newer reading, and whether it sent a notification |
 | `Health sensor` | What the sensors behind the phone message found out at each look |
 

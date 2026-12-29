@@ -519,7 +519,7 @@ class DeviationWarning:
     async def async_repeater_set(
         self, entry_id: str, device_id: str, mode: str
     ) -> None:
-        """Note the repeater mode the user has chosen on a floor plan."""
+        """Note the repeater mode the user has chosen on the page after a trial."""
         try:
             data = await self._async_load()
             if (known := data["gateways"].get(entry_id)) is None:

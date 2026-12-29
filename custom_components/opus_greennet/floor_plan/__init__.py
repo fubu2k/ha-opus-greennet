@@ -280,6 +280,8 @@ async def _handle_get(
         sendable(
             {
                 "gateways": gateways,
+                # A trial switches one repeater in turns; another change ends it.
+                "repeater_trial": _trial_active(hass),
                 # Whether the house dashboard is shown; None without it.
                 "house": _house_shown(hass),
                 # Whether every user sees the automations there.
@@ -395,7 +397,7 @@ def _repeaters(entry: ConfigEntry[Any]) -> list[str]:
 def _switchable(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]:
     """Return the devices whose repeater the page may switch, by their ID.
 
-    Blinds are left out, theirs is hardly tested, and so is a gateway that the
+    Blinds are left out, as in the repeater trial, and so is a gateway that the
     list of devices names: its ID is its first password.
     """
     if entry.state is not ConfigEntryState.LOADED:
@@ -435,12 +437,19 @@ def _house_automations(hass: HomeAssistant) -> bool:
     return house is not None and house.automations
 
 
+def _trial_active(hass: HomeAssistant) -> bool:
+    from ..repeater_trial import DATA_REPEATER_TRIAL
+
+    trial = hass.data.get(DATA_REPEATER_TRIAL)
+    return trial is not None and trial.active
+
+
 async def _set_repeater(
     hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
 ) -> dict[str, Any]:
     """Switch the repeater of one device on or off and say how it is set then.
 
-    The same way as the select entity: written, read back
+    The same way as the select entity and the repeater trial: written, read back
     and adopted only when the device confirms it.
     """
     if entry.state is not ConfigEntryState.LOADED:
@@ -451,6 +460,8 @@ async def _set_repeater(
         raise FloorPlanError("not_found")
     if not setting_writes_allowed(entry):
         raise FloorPlanError("write_access")
+    if _trial_active(hass):
+        raise FloorPlanError("repeater_trial")
     now = repeater_of(device)
     # A level that is already on stays as it is.
     mode = (

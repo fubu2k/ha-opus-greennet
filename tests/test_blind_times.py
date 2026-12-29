@@ -1050,7 +1050,8 @@ async def test_the_tab_is_only_there_with_a_blind(
         # They have an address, but no entry in the row of tabs: other tabs
         # lead to them.
         assert all(
-            tab["nav"] is (tab["path"] not in {"blind-times", "floor-plan"})
+            tab["nav"]
+            is (tab["path"] not in {"blind-times", "floor-plan", "repeater-trial"})
             for tab in config["tabs"]
         )
         return [tab["path"] for tab in config["tabs"]]

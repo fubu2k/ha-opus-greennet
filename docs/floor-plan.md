@@ -235,8 +235,9 @@ chosen together with all others. Home Assistant backups contain the choice.
 
 Tap an actuator in the normal view. Its card offers **Switch the repeater on** or **off**, asks
 once, writes to the device and reads back: the plan only shows the new setting once the device
-has confirmed it. Blinds are left out. Nothing is offered while writing
-settings is switched off for the gateway. Switch on only as many repeaters as needed.
+has confirmed it. Blinds are left out, as in the repeater trial. Nothing is offered while writing
+settings is switched off for the gateway, and nothing while a repeater trial is running, because
+another change would end the trial. Switch on only as many repeaters as needed.
 
 ## What the colours mean
 
