@@ -938,7 +938,7 @@ written and set back. Everything else was tested with the simulated gateway only
 - If the gateway cannot list its heating zones, the backup reports missing
   calendars unless every device profile rules out a heating zone. Unknown or
   malformed profiles keep the warning.
-- Deleting a backup clears the finished check banner for that backup.
+- Deleting a backup clears the finished banner of the job that made or checked it.
 - Deleting a backup invalidates the last restore preview immediately. Wait for
   deletion to finish before starting another check. If deletion fails, run
   **Check** again before writing.
