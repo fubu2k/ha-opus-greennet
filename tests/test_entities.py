@@ -551,6 +551,7 @@ async def test_sensor_setup_deduplicates_discovery_entities() -> None:
     ]
     initial_entities = async_add_entities.call_args_list[1].args[0]
     assert [entity.unique_id for entity in initial_entities] == [
+        f"{EAG_ID}_DEV1_last_changed_by",
         f"{EAG_ID}_DEV1_signal_strength",
         f"{EAG_ID}_DEV1_signal_quality",
         f"{EAG_ID}_DEV1_last_seen",
