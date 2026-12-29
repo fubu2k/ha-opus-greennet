@@ -85,7 +85,6 @@ READER_FILES = tuple(
 )
 REPEATER_ACTIVE = ("level_1", "level_2")
 REPEATER_OFF = "off"
-# Colours of an LED that the page shows for a device that is on.
 
 _ENTRY: dict[str | vol.Marker, Any] = {vol.Required("entry_id"): str}
 _FLOOR: dict[str | vol.Marker, Any] = {**_ENTRY, vol.Required("floor_id"): str}
