@@ -733,6 +733,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       try {
         await this._hass.callService("light", "turn_off", {}, { entity_id: entities }, false);
       } catch (_) {
+        // The page says so, and Home Assistant logs a failed action itself.
         this._bulkRefused = true;
       }
       this._refresh(true);
@@ -818,6 +819,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         await this._hass.callService(domain, "turn_on", {}, { entity_id: entity }, false);
         this._ran = entity;
       } catch (_) {
+        // The page says so under the buttons, and Home Assistant logs a failed action itself.
         this._ran = null;
         this._sceneFailed = entity;
       }
@@ -843,6 +845,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       try {
         await mine;
       } catch (_) {
+        // The command is in the debug log; here the list goes back to what is kept.
         if (this._scenes !== scenes) return;
         this._scenes = before;
         this._scenesUnsaved = true;
