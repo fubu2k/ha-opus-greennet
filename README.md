@@ -105,7 +105,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   also with slanted walls and round corners. On the plan you see what a wall switch or sensor
   controls directly, and link more by drawing a line. Plans can be saved as a file, are part of the backup and are printed on the emergency sheet; see [Floor plan](docs/floor-plan.md).
 - **House dashboard.** Show the floor plan as a page of its own to switch lights, blinds and heating,
-  also on a tablet at the wall. It takes in devices of other brands and shows which automation switches
+  also on a tablet at the wall. It switches all lights off at once, for the house or a room, starts the
+  scenes you choose, takes in devices of other brands and shows which automation switches
   what; nothing of OPUS can be changed there. See [House dashboard](docs/house-dashboard.md).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see

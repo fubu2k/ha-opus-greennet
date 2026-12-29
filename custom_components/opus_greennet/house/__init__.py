@@ -47,7 +47,14 @@ from ..link_plan.plan import async_build_plan
 from ..page_log import logged_async
 from ..wire import sendable
 from .automations import async_automations
-from .store import DATA_HOUSE, HouseError, HouseStore, Known, valid_key
+from .store import (
+    DATA_HOUSE,
+    HouseError,
+    HouseStore,
+    Known,
+    valid_key,
+    valid_scenes,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,7 +76,15 @@ async def async_setup_house(hass: HomeAssistant) -> None:
         return
     hass.data[DATA_HOUSE] = store = HouseStore(hass)
     await store.async_load()
-    for command in (_get, _image, _automations, _show, _share_automations, _place):
+    for command in (
+        _get,
+        _image,
+        _automations,
+        _show,
+        _share_automations,
+        _scenes,
+        _place,
+    ):
         websocket_api.async_register_command(hass, command)
 
     @callback
@@ -370,6 +385,8 @@ async def _get(
                 # Whether this user may add devices of other integrations.
                 "admin": connection.user.is_admin,
                 "automations": _sees_automations(store, connection),
+                # One that is gone from Home Assistant has no button.
+                "scenes": [scene for scene in store.scenes if hass.states.get(scene)],
             }
         ),
     )
@@ -460,6 +477,40 @@ async def _share_automations(
         _fail(connection, msg, err)
         return
     connection.send_result(msg["id"], {"shared": msg["on"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{COMMAND}/scenes",
+        # Checked below: Home Assistant logs what a schema refuses.
+        vol.Required("scenes"): object,
+    }
+)
+@websocket_api.async_response
+@logged_async
+async def _scenes(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Choose the scenes and scripts that get a button above the plan.
+
+    The page starts them with the action of Home Assistant, which decides
+    whether the user may. Nothing is started here.
+    """
+    try:
+        store = _shown_store(hass)
+        scenes = valid_scenes(msg["scenes"])
+        if scenes is None:
+            raise HouseError("bad_scenes")
+        if any(hass.states.get(scene) is None for scene in scenes):
+            raise HouseError("not_found")
+        await store.async_set_scenes(scenes)
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"scenes": scenes})
 
 
 @websocket_api.require_admin

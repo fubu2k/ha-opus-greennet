@@ -29,6 +29,14 @@ const NAMES_KEY = "opus_greennet_house_names";
 const GROUPS_KEY = "opus_greennet_house_groups";
 /** Above the plan and below it. */
 const AWAY = 128;
+/** The row of the scenes takes this much of the height. */
+const SCENES_HIGH = 58;
+/** Buttons above the plan; more of them would crowd it. */
+const MOST_SCENES = 6;
+/** How long a scene shows that it was started. */
+const SCENE_MS = 2500;
+/** A longer list of what is on would push everything else away. */
+const MOST_LISTED = 12;
 
 /** The only actions this page ever calls. */
 const ACTIONS = {
@@ -37,6 +45,11 @@ const ACTIONS = {
   media_player: ["turn_on", "turn_off", "media_play_pause", "volume_set"], vacuum: ["start", "pause", "return_to_base"],
   lawn_mower: ["start_mowing", "pause", "dock"], lock: ["lock", "unlock", "open"], valve: ["open_valve", "close_valve"],
 };
+/** What an administrator can choose as a button above the plan. Only these are ever started, and only when chosen. */
+const STARTED = ["scene", "script"];
+/** What the window of Home Assistant is never opened for: there a tap would act without the question this page asks first. */
+const NO_MORE = ["lock", "alarm_control_panel", "siren"];
+const COLOURS = ["hs", "xy", "rgb", "rgbw", "rgbww", "color_temp"];
 /** Kinds the floor plan has no symbol for. */
 const MORE_ICONS = { tv: "mdi:television", speaker: "mdi:speaker", vacuum: "mdi:robot-vacuum", mower: "mdi:robot-mower", fan: "mdi:fan", lock: "mdi:lock",
   garage: "mdi:garage", aircon: "mdi:air-conditioner", ventilation: "mdi:hvac", daylight: "mdi:white-balance-sunny", gas: "mdi:gas-cylinder", co: "mdi:molecule-co", air: "mdi:air-filter", weather: "mdi:weather-partly-cloudy", gauge: "mdi:meter-electric", humidifier: "mdi:air-humidifier", dishwasher: "mdi:dishwasher", washer: "mdi:washing-machine",
@@ -89,7 +102,12 @@ const RUNNING = /^(run|running|in_use|cleaning|on|active|program_running|läuft)
 const TEXTS = {
   en: {
     title: "My home", loading: "Loading …", failed: "No connection to Home Assistant. The page keeps trying by itself.", not_shown: "This dashboard is switched off. An administrator can show it in the floor plan, under Edit > Plan.",
-    no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Automations", names: "Names", toggle: "A tap shows or hides it.", all: "Show everything", shown: "on the plan", hidden: "hidden",
+    no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Automations", names: "Names", toggle: "A tap shows what is on. The eye shows or hides it on the plan.", all: "Show everything", shown: "on the plan", hidden: "hidden",
+    eye_show: "{name}: show on the plan", eye_hide: "{name}: hide on the plan", all_lights_off: "All lights off", room_off: "Off", room_off_label: "{room}: lights off", no_room: "Without a room", more_listed: "and {number} more",
+    idle: { on: "Nothing is on at the moment.", closed: "Everything is closed.", quiet: "Everything is quiet.", none: "Nothing to tell at the moment." },
+    more: "History and more", more_colour: "Colour and more", more_slats: "Slats and more", more_mode: "Mode and more", more_source: "Source and more", more_picture: "See the picture",
+    scenes: "Scenes", choose_scenes: "Choose scenes", scenes_title: "Scenes as buttons", scenes_text: "Up to {number} scenes or scripts get a button above the plan. A tap starts them at once, for every user who may.",
+    scenes_none: "Home Assistant has no scenes or scripts yet.", scenes_count: "{number} of {most} chosen", scene: "Scene", script: "Script", scene_failed: "“{name}” could not be started. Perhaps this user may not start it.", scenes_unsaved: "That could not be saved.",
     groups: { light: "Lights", cover: "Blinds", wing: "Windows and doors", climate: "Heating and air", power: "Sockets and appliances", media: "TV and music", safety: "Safety", energy: "Electricity", garden: "Garden and weather", other: "Wall switches and more" },
     directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", radio_sensor: "Sensor", badge: "controls {number} devices",
     some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
@@ -112,7 +130,12 @@ const TEXTS = {
   },
   de: {
     title: "Mein Haus", loading: "Lade …", failed: "Keine Verbindung zu Home Assistant. Die Seite versucht es von selbst weiter.", not_shown: "Dieses Dashboard ist ausgeschaltet. Ein Administrator kann es im Grundriss unter „Bearbeiten > Plan“ einschalten.",
-    no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen", names: "Namen", toggle: "Antippen blendet ein oder aus.", all: "Alles zeigen", shown: "auf dem Plan", hidden: "ausgeblendet",
+    no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen", names: "Namen", toggle: "Antippen zeigt, was an ist. Das Auge blendet auf dem Plan ein oder aus.", all: "Alles zeigen", shown: "auf dem Plan", hidden: "ausgeblendet",
+    eye_show: "{name}: auf dem Plan zeigen", eye_hide: "{name}: auf dem Plan ausblenden", all_lights_off: "Alle Lichter aus", room_off: "Aus", room_off_label: "{room}: Licht aus", no_room: "Ohne Raum", more_listed: "und {number} weitere",
+    idle: { on: "Gerade ist nichts an.", closed: "Alles ist zu.", quiet: "Alles ist ruhig.", none: "Gerade gibt es nichts zu melden." },
+    more: "Verlauf und mehr", more_colour: "Farbe und mehr", more_slats: "Lamellen und mehr", more_mode: "Betriebsart und mehr", more_source: "Quelle und mehr", more_picture: "Bild ansehen",
+    scenes: "Szenen", choose_scenes: "Szenen wählen", scenes_title: "Szenen als Knöpfe", scenes_text: "Bis zu {number} Szenen oder Skripte bekommen einen Knopf über dem Plan. Ein Tipp startet sie sofort, bei jedem Benutzer, der das darf.",
+    scenes_none: "In Home Assistant gibt es noch keine Szenen oder Skripte.", scenes_count: "{number} von {most} gewählt", scene: "Szene", script: "Skript", scene_failed: "„{name}“ ließ sich nicht starten. Vielleicht darf dieser Benutzer das nicht.", scenes_unsaved: "Das ließ sich nicht speichern.",
     groups: { light: "Licht", cover: "Jalousien", wing: "Fenster und Türen", climate: "Heizung und Luft", power: "Steckdosen und Geräte", media: "Fernsehen und Musik", safety: "Sicherheit", energy: "Strom", garden: "Garten und Wetter", other: "Taster und Sonstiges" },
     directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
     some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
@@ -167,6 +190,21 @@ const HOUSE_STYLE = `
   .group:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); } .group:focus-visible { outline: 3px solid var(--primary-color); outline-offset: -2px; }
   .group ha-icon { flex: none; --mdc-icon-size: 22px; } .group > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; } .group b { max-width: 55%; text-align: end; }
   .group .eye { --mdc-icon-size: 20px; color: var(--primary-color); } .group[aria-pressed=false] > :not(b) { color: var(--secondary-text-color); } .group[aria-pressed=false] > ha-icon:first-child { opacity: .6; }
+  /* A group has two things to tap: the line tells what is on, the eye shows or hides it on the plan. */
+  .grow { display: flex; align-items: stretch; min-width: 0; border-radius: 12px; } .grow .group { flex: 1; min-width: 0; width: auto; padding-right: 2px; }
+  .grow .fold { --mdc-icon-size: 18px; color: var(--secondary-text-color); margin-left: -8px; }
+  .grow.unshown .group > :not(b) { color: var(--secondary-text-color); } .grow.unshown .group > ha-icon:first-child { opacity: .6; }
+  button.eye { flex: none; display: grid; place-items: center; width: 44px; min-height: 44px; border: 0; padding: 0; border-radius: 12px; background: none; color: var(--primary-color); cursor: pointer; --mdc-icon-size: 20px; }
+  button.eye[aria-pressed=false] { color: var(--secondary-text-color); } button.eye:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); } button.eye:focus-visible { outline: 3px solid var(--primary-color); outline-offset: -2px; }
+  .members { display: grid; gap: 4px; margin: 0 8px 8px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
+  .members .place { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 4px; } .members .place h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .members .place .btn { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; } .members > .toggle { margin-bottom: 2px; }
+  .scenes-box:empty { display: none; } .scenes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 6px; }
+  .scenes .chip { min-height: 44px; border-radius: 22px; max-width: 100%; } .scenes .chip.done { background: var(--good, #2e7d32); border-color: var(--good, #2e7d32); color: #fff; }
+  .scenes p { flex-basis: 100%; margin: 0; color: var(--bad); }
+  .pick { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; } .pick input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
+  .pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pick small { display: block; color: var(--secondary-text-color); font-size: 13px; } .pick ha-icon { flex: none; --mdc-icon-size: 22px; }
+  .pick:has(input:disabled) { opacity: .5; cursor: default; }
   .groups.more { border-top: 1px solid var(--divider-color); padding-top: 6px; margin-top: -2px; }
   .mark.drives .dot ha-icon { animation: drives 2.4s ease-in-out infinite; } @keyframes drives { 25% { transform: translateX(3px) rotate(12deg); } 75% { transform: translateX(-3px) rotate(-12deg); } }
   .mark.spins .dot ha-icon { animation: turns 1.6s linear infinite; }
@@ -203,7 +241,10 @@ const HOUSE_STYLE = `
   .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; translate: var(--x, 0) var(--y, 0); }
   @media (prefers-reduced-motion: reduce) { .mark .dot ha-icon, .auto path { animation: none !important; } }
   @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
-  @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; } }
+  @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; }
+    .groups:not(.more) { grid-auto-flow: dense; } .grow { background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .grow.open { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+    .grow .group { grid-template-columns: auto 1fr auto; background: none; padding-right: 0; } .grow .group > span { grid-column: 2 / 4; overflow-wrap: break-word; hyphens: auto; } .grow .group b { grid-area: 2 / 2 / 3 / 3; } .grow .fold { grid-area: 2 / 3 / 3 / 4; margin: 0; } button.eye { width: 40px; align-self: start; min-height: 40px; }
+    .members { grid-column: 1 / -1; margin: 0; background: none; outline: 2px solid var(--primary-color); outline-offset: -2px; } .scenes { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .scenes .chip { flex: none; } }
 `;
 
 const stored = (key) => {
@@ -243,6 +284,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._sure = null;
       this._refused = false;
       this._touched = Date.now();
+      this._scenes = [];
+      // The group whose devices are listed, and the scene that was just started.
+      this._listing = null;
+      this._ran = null;
+      this._sceneFailed = null;
+      this._choosing = false;
     }
 
     connectedCallback() {
@@ -260,6 +307,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super.disconnectedCallback();
       clearInterval(this._ticking);
       clearTimeout(this._holding);
+      clearTimeout(this._ranTimer);
       for (const type of ["pointerdown", "keydown"]) window.removeEventListener(type, this._wake, true);
       document.removeEventListener("visibilitychange", this._seenAgain);
       // The other pages get their menu back; the setting stays for the next visit.
@@ -352,6 +400,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!this._sharesAutomations) this._automations = [];
       this._own = new Set(answer.own.map((key) => this._idOf(key)));
       this._sirens = new Set(answer.locked);
+      // An older Home Assistant side of this page knows no scenes yet. While they are chosen, the list under the finger stays.
+      if (!this._choosing) this._scenes = (answer.scenes || []).filter((entity) => STARTED.includes(entity.split(".")[0]));
       const big = (map) => Object.fromEntries(Object.entries(map).map(([key, value]) => [this._idOf(key), value]));
       const floors = answer.floors.map((floor) => ({ ...floor, places: big(floor.places) }));
       const placed = [...new Set([...answer.own, ...answer.floors.flatMap((floor) => Object.keys(floor.places))])];
@@ -668,6 +718,161 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         this._refused = this._selected === chosen;
       }
       this._refresh(true);
+    }
+
+    /** The lamps of a device that are on and can be switched off here. A socket is never among them. */
+    _lit(id) {
+      return this._groupOf(id) === "light" ? this._switchable(id).filter(({ entity_id: entity, state }) => entity.startsWith("light.") && state === "on") : [];
+    }
+
+    /** Switch off the lamps of these devices with one action, for the house or for a room. */
+    async _lightsOff(ids) {
+      const entities = [...new Set(ids.flatMap((id) => this._lit(id)).map(({ entity_id: entity }) => entity))];
+      this._bulkRefused = false;
+      if (!entities.length) return;
+      try {
+        await this._hass.callService("light", "turn_off", {}, { entity_id: entities }, false);
+      } catch (_) {
+        this._bulkRefused = true;
+      }
+      this._refresh(true);
+    }
+
+    /** Whether the window of Home Assistant may be opened for this: not where it would switch what this page protects. */
+    _mayShowMore(state) {
+      if (!state || state.state === "unavailable" || this._sirens.has(state.entity_id) || isGas(state)) return false;
+      const [domain] = state.entity_id.split(".");
+      return !NO_MORE.includes(domain) && !(domain === "cover" && GUARDED.includes(state.attributes.device_class));
+    }
+
+    /** What tells most about a device that has nothing to switch. */
+    _mainState(id) {
+      if (this._kind(id) === "siren") return null;
+      const states = this._statesOf(id).filter((state) => this._mayShowMore(state));
+      const order = ["camera", "climate", "weather", "media_player", "sensor", "binary_sensor"];
+      const rank = ({ entity_id: entity }) => { const at = order.indexOf(entity.split(".")[0]); return at < 0 ? order.length : at; };
+      return states.sort((a, b) => rank(a) - rank(b))[0] || null;
+    }
+
+    /** Open or, without an entity, close the window Home Assistant has for every entity: colour, slats, mode, picture, history. */
+    _showMore(entity) {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: entity } }));
+    }
+
+    _moreButton(state) {
+      if (!this._mayShowMore(state) || this._offering) return null;
+      const words = this._say;
+      const { entity_id: entity, attributes } = state;
+      const [domain] = entity.split(".");
+      const features = attributes.supported_features || 0;
+      const text = domain === "camera" ? words.more_picture
+        : domain === "light" && (attributes.supported_color_modes || []).some((mode) => COLOURS.includes(mode)) ? words.more_colour
+          : domain === "cover" && features & 128 ? words.more_slats
+            : domain === "climate" ? words.more_mode
+              : domain === "media_player" && features & 2048 ? words.more_source : words.more;
+      const node = this._button("btn toggle more", domain === "camera" ? "mdi:cctv" : "mdi:dots-horizontal-circle-outline", text, () => this._showMore(entity));
+      node.dataset.focus = `more ${entity}`;
+      return node;
+    }
+
+    // -- scenes ---------------------------------------------------------------------
+
+    /** The scenes that still exist, as Home Assistant tells them. */
+    _sceneStates() {
+      return this._scenes.map((entity) => this._hass.states[entity]).filter((state) => state && state.state !== "unavailable");
+    }
+
+    _sceneRow() {
+      const words = this._say;
+      const scenes = this._offering ? [] : this._sceneStates();
+      if (!scenes.length) return null;
+      const failed = this._sceneFailed && this._hass.states[this._sceneFailed];
+      return el("div", { className: "scenes", role: "group", "aria-label": words.scenes }, ...scenes.map((state) => {
+        const done = this._ran === state.entity_id;
+        const sign = done ? "mdi:check" : state.attributes.icon || (state.entity_id.startsWith("script.") ? "mdi:script-text-play-outline" : "mdi:palette-outline");
+        const node = this._button(`chip${done ? " done" : ""}`, sign, state.attributes.friendly_name || state.entity_id, () => this._runScene(state.entity_id));
+        node.dataset.focus = `scene ${state.entity_id}`;
+        return node;
+      }), failed && el("p", { role: "alert" }, this._fill(words.scene_failed, { name: failed.attributes.friendly_name || failed.entity_id })));
+    }
+
+    /** Draw the row of the scenes anew, without the plan. */
+    _showScenes() {
+      if (!this._scenesNode?.isConnected) return;
+      const focus = this.shadowRoot.activeElement?.dataset.focus;
+      const before = this._scenesNode.childElementCount > 0;
+      const row = this._sceneRow();
+      this._scenesNode.replaceChildren(...(row ? [row] : []));
+      // The plan is as high as the row leaves it.
+      if (before !== Boolean(row)) { this._render(); return; }
+      if (focus?.startsWith("scene ")) [...this._scenesNode.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focus)?.focus({ preventScroll: true });
+    }
+
+    /** Start a scene or script an administrator chose. Home Assistant decides whether this user may. */
+    async _runScene(entity) {
+      const [domain] = entity.split(".");
+      if (!this._scenes.includes(entity) || !STARTED.includes(domain)) return;
+      clearTimeout(this._ranTimer);
+      this._sceneFailed = null;
+      try {
+        await this._hass.callService(domain, "turn_on", {}, { entity_id: entity }, false);
+        this._ran = entity;
+      } catch (_) {
+        this._ran = null;
+        this._sceneFailed = entity;
+      }
+      this._showScenes();
+      if (this._ran) this._ranTimer = setTimeout(() => { this._ran = null; this._showScenes(); }, SCENE_MS);
+    }
+
+    _choose() {
+      this._choosing = !this._choosing;
+      this._selected = null;
+      this._scenesUnsaved = false;
+      this._render();
+    }
+
+    async _setScenes(scenes) {
+      const before = this._scenes;
+      this._scenes = scenes;
+      this._scenesUnsaved = false;
+      this._refresh(true);
+      this._showScenes();
+      // One after the other, so that the last tick is what is kept.
+      const mine = this._savingScenes = (this._savingScenes || Promise.resolve()).then(() => this._send({ type: `${COMMAND}/scenes`, scenes }));
+      try {
+        await mine;
+      } catch (_) {
+        if (this._scenes !== scenes) return;
+        this._scenes = before;
+        this._scenesUnsaved = true;
+        this._savingScenes = null;
+        this._refresh(true);
+        this._showScenes();
+      }
+    }
+
+    /** Which scenes and scripts get a button; only administrators come here. */
+    _sceneCard() {
+      const words = this._say;
+      const nameOf = (state) => state.attributes.friendly_name || state.entity_id;
+      const all = Object.values(this._hass.states).filter(({ entity_id: entity }) => STARTED.includes(entity.split(".")[0]) && /^[a-z]+\.[a-z0-9_]+$/.test(entity) && !this._hass.entities?.[entity]?.hidden)
+        .sort((a, b) => nameOf(a).localeCompare(nameOf(b), this._german ? "de" : "en", { numeric: true }));
+      const chosen = this._scenes.filter((entity) => all.some((state) => state.entity_id === entity));
+      const full = chosen.length >= MOST_SCENES;
+      return el("div", { className: "card" }, el("h2", {}, words.scenes_title), el("p", { className: "muted" }, this._fill(words.scenes_text, { number: MOST_SCENES })),
+        all.length > 0 && el("p", { role: "status" }, el("b", {}, this._fill(words.scenes_count, { number: chosen.length, most: MOST_SCENES }))),
+        !all.length && el("p", {}, words.scenes_none),
+        ...all.map((state) => {
+          const entity = state.entity_id;
+          const script = entity.startsWith("script.");
+          const ticked = chosen.includes(entity);
+          const box = el("input", { type: "checkbox", checked: ticked, disabled: !ticked && full, onchange: () => this._setScenes(box.checked ? [...chosen, entity] : chosen.filter((other) => other !== entity)) });
+          box.dataset.focus = `pick ${entity}`;
+          return el("label", { className: "pick" }, box, icon(state.attributes.icon || (script ? "mdi:script-text-play-outline" : "mdi:palette-outline")), el("span", {}, nameOf(state), el("small", {}, script ? words.script : words.scene)));
+        }),
+        this._scenesUnsaved && el("p", { role: "alert" }, words.scenes_unsaved),
+        this._button("run toggle", "mdi:check", words.done, () => this._choose()));
     }
 
     _tapDevice(id) {
@@ -1008,7 +1213,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return el("div", { className: "card facts control" }, el("div", { className: "row spread" }, el("h2", {}, device.name), close),
         el("p", { className: "muted" }, [kind, device.area].filter(Boolean).join(" · ")),
         now && el("p", {}, now.text), ...this._heatParts(id),
-        ...states.flatMap((state) => [several && el("h3", {}, this._entityName(state, device.name)), ...this._controls(id, state)]),
+        ...states.flatMap((state) => [several && el("h3", {}, this._entityName(state, device.name)), ...this._controls(id, state), this._moreButton(state)]),
+        // What only reports still has a history, and a camera its picture.
+        !states.length && this._moreButton(this._mainState(id)),
         siren && el("p", { className: "muted" }, words.siren), !siren && !this._switchable(id).length && !this._linked.some(({ from }) => from === id) && el("p", { className: "muted" }, words.nothing),
         this._refused && el("p", { role: "alert" }, words.refused),
         this._offering && !this._own.has(id) && this._button("btn danger", "mdi:close-circle-outline", words.remove, () => { this._place(id, null); this._selected = null; this._render(); }));
@@ -1054,7 +1261,48 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return group === "other" ? "" : on ? count(words.some_on) : words.all_off;
     }
 
-    /** What matters at a glance. Each line also shows or hides its devices on the plan, so no other menu is needed for it. */
+    /** The devices of a group that its line counts: what is on, open, moving or raising an alarm. */
+    _activeIn(group, live) {
+      return live.filter(([id, now]) => {
+        if (!now || now.tone === "away") return false;
+        if (group === "cover") return "shut" in now && now.shut < 1;
+        if (group === "safety") return Boolean(now.alarm || now.waves);
+        if (group === "climate") return Boolean(now.on || (["valve", "heating"].includes(this._kind(id)) && this._heatOf(id)?.warm));
+        return Boolean(now.on);
+      }).map(([id]) => id);
+    }
+
+    /** What is on in a group, each with a tap to it. The lights can be switched off together, for the house or room by room. */
+    _members(group, live) {
+      const words = this._say;
+      const active = this._activeIn(group, live);
+      const several = this._gateway.floors.length > 1;
+      const row = (id) => {
+        const floor = this._gateway.floors.find(({ places }) => places[id]);
+        const about = [group !== "light" && this._device(id)?.area, several && floor !== this._floor && floor?.name, this._liveOf(id)?.text].filter(Boolean).join(" · ");
+        return el("button", { type: "button", className: "item", onclick: () => { if (floor) this._floorId = floor.id; this._open = this._sure = null; this._refused = false; this._selected = id; this._render(); } },
+          icon(this._iconOf(id)), el("span", {}, this._nameOf(id), about && el("small", {}, about)), icon("mdi:chevron-right"));
+      };
+      const rest = active.length > MOST_LISTED && el("p", { className: "muted" }, this._fill(words.more_listed, { number: active.length - MOST_LISTED }));
+      const box = (...parts) => el("div", { className: "members", role: "group", "aria-label": words.groups[group] }, ...parts);
+      if (!active.length) return box(el("p", { className: "muted" }, words.idle[{ light: "on", power: "on", media: "on", energy: "on", climate: "on", cover: "closed", wing: "closed", safety: "quiet" }[group] || "none"]));
+      if (group !== "light") return box(...active.slice(0, MOST_LISTED).map(row), rest);
+      const lit = active.filter((id) => this._lit(id).length);
+      const rooms = new Map();
+      for (const id of active.slice(0, MOST_LISTED)) {
+        const room = this._device(id)?.area || "";
+        rooms.set(room, [...(rooms.get(room) || []), id]);
+      }
+      const sorted = [...rooms].sort(([a], [b]) => (a ? b ? a.localeCompare(b, this._german ? "de" : "en", { numeric: true }) : -1 : 1));
+      const off = (text, ids, props = {}) => this._button(props["aria-label"] ? "btn" : "btn toggle", props["aria-label"] ? null : "mdi:lightbulb-off-outline", text, () => this._lightsOff(ids), props);
+      return box(lit.length > 0 && off(words.all_lights_off, lit),
+        ...sorted.flatMap(([room, ids]) => [el("div", { className: "place" }, el("h3", {}, room || words.no_room),
+          // With one room this would be the button above once more.
+          rooms.size > 1 && ids.some((id) => this._lit(id).length) && off(words.room_off, ids, { "aria-label": this._fill(words.room_off_label, { room: room || words.no_room }) })), ...ids.map(row)]),
+        rest, this._bulkRefused && el("p", { role: "alert" }, words.refused));
+    }
+
+    /** What matters at a glance. A line tells what is on in its group, its eye shows or hides the devices on the plan. */
     _nowCard() {
       const words = this._say;
       const ids = this._gateway.floors.flatMap((floor) => Object.keys(floor.places));
@@ -1072,18 +1320,31 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return el("div", { className: "card now" }, el("h2", {}, words.now),
         ...live.filter(([, now]) => now?.alarm).map(([id, now]) => el("div", { className: "item bad", role: "alert" }, icon("mdi:alert"), el("span", {}, now.text), el("b", {}, this._device(id)?.area || this._nameOf(id)))),
         el("p", { className: "muted" }, words.toggle),
-        el("div", { className: "groups" }, ...found.map(([group, members]) => line(group, GROUPS[group][0], words.groups[group], this._stateOf(group, members), this._isShown(group),
-          () => this._showGroups({ [group]: !this._isShown(group) })))),
+        el("div", { className: "groups" }, ...found.flatMap(([group, members]) => {
+          const shown = this._isShown(group);
+          const open = this._listing === group;
+          const text = words.groups[group];
+          const main = this._button("group", GROUPS[group][0], el("span", {}, text), () => { this._listing = open ? null : group; this._bulkRefused = false; this._refresh(true); }, { "aria-expanded": String(open) });
+          main.append(el("b", {}, this._stateOf(group, members)), icon(open ? "mdi:chevron-up" : "mdi:chevron-down"));
+          main.lastChild.classList.add("fold");
+          main.dataset.focus = `group ${group}`;
+          const label = this._fill(shown ? words.eye_hide : words.eye_show, { name: text });
+          const eye = this._button("eye", shown ? "mdi:eye" : "mdi:eye-off-outline", "", () => this._showGroups({ [group]: !shown }), { "aria-pressed": String(shown), "aria-label": label, title: label });
+          eye.dataset.focus = `eye ${group}`;
+          return [el("div", { className: `grow${shown ? "" : " unshown"}${open ? " open" : ""}` }, main, eye), open && this._members(group, members)];
+        })),
         !everything && this._button("btn", "mdi:eye", words.all, () => this._showGroups(Object.fromEntries(found.map(([group]) => [group, true])))),
         el("div", { className: "groups more" },
           line("names", "mdi:label-outline", words.names, "", this._tagged, () => { this._tagged = !this._tagged; keep(NAMES_KEY, this._tagged ? "on" : "off"); this._render(); }),
           this._sharesAutomations && line("lines", "mdi:transit-connection-variant", words.lines, "", this._showsLines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); })),
         away.length > 0 && el("div", { className: "item" }, icon("mdi:lan-disconnect"), el("span", {}, words.missing, el("small", {}, away.length > 3 ? `${away.slice(0, 3).join(", ")} +${away.length - 3}` : away.join(", "))), el("b", {}, String(away.length))),
-        this._admin && !this._full && this._button("btn", "mdi:plus", words.add, () => this._offer()));
+        this._admin && !this._full && this._button("btn", "mdi:plus", words.add, () => this._offer()),
+        this._admin && !this._full && this._button("btn", "mdi:palette-outline", words.choose_scenes, () => this._choose()));
     }
 
     _offer() {
       this._offering = !this._offering;
+      this._choosing = false;
       this._selected = null;
       this._choicesFor.clear();
       this._render();
@@ -1136,7 +1397,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const id = this._selected;
       const error = this._error && el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"), el("p", {}, this._texts.errors[this._error] || this._texts.errors.other));
       const about = id !== null && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : [...this._linkCards(id), ...this._automationCards(id)])] : [];
-      return [error, ...about, this._offering ? this._offerCard() : this._nowCard()].filter(Boolean);
+      return [error, ...about, this._offering ? this._offerCard() : this._choosing ? this._sceneCard() : this._nowCard()].filter(Boolean);
     }
 
     /** Draw the cards anew when something they show has changed. */
@@ -1144,7 +1405,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!this._cardsNode?.isConnected || this._sliding || this._offering && !now) return;
       const ids = this._gateway.floors.flatMap((floor) => Object.keys(floor.places));
       const key = JSON.stringify([ids.map((id) => { const live = this._liveOf(id); return live && [live.tone, live.text]; }),
-        this._selected && this._switchable(this._selected).map(({ state, attributes }) => [state, attributes.brightness, attributes.current_position, attributes.temperature, attributes.volume_level])]);
+        this._selected && this._switchable(this._selected).map(({ state, attributes }) => [state, attributes.brightness, attributes.current_position, attributes.temperature, attributes.volume_level]),
+        this._choosing && Object.keys(this._hass.states).filter((entity) => STARTED.includes(entity.split(".")[0]))]);
       if (!now && key === this._sideKey) return;
       this._sideKey = key;
       const focus = this.shadowRoot.activeElement;
@@ -1158,6 +1420,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _showLive(fresh = false) {
       super._showLive(fresh);
       if (this._gateways) this._refresh();
+      // A scene that was renamed or taken away in Home Assistant shows it at once.
+      const scenes = JSON.stringify(this._gateways ? this._sceneStates().map(({ entity_id: entity, attributes }) => [entity, attributes.friendly_name, attributes.icon]) : []);
+      if (scenes !== this._scenesKey) { this._scenesKey = scenes; if (!fresh) this._showScenes(); }
       const lost = this._hass?.connected === false;
       if (this._banner) this._banner.hidden = !lost && !this._lost;
     }
@@ -1184,11 +1449,17 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         return;
       }
       this._head.replaceChildren(...this._headParts(this._gateway.floors));
+      this._main.style.setProperty("--away", `${this._away}px`);
       super._render();
     }
 
+    /** What stands above and below the plan; the scenes take a row of it. */
+    get _away() {
+      return AWAY + (this._gateways && !this._offering && this._sceneStates().length ? SCENES_HIGH : 0);
+    }
+
     get _tall() {
-      return Math.max(260, window.innerHeight - AWAY);
+      return Math.max(260, window.innerHeight - this._away);
     }
 
     get _besideWidth() {
@@ -1236,7 +1507,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!this._gateway.floors.length) {
         return [el("div", { className: "card empty" }, el("p", {}, this._say.no_floor), this._admin && this._anchor(EDITOR, { className: "btn" }, this._say.draw))];
       }
-      const stage = el("div", { className: "stage" }, this._crumb(), this._drawing());
+      const row = this._sceneRow();
+      this._scenesNode = el("div", { className: "scenes-box" }, ...(row ? [row] : []));
+      const stage = el("div", { className: "stage" }, this._scenesNode, this._crumb(), this._drawing());
       this._cardsNode = el("div", { className: "side" }, ...this._cards());
       this._sideKey = null;
       return [el("div", { className: "work beside" }, stage, this._cardsNode)];
@@ -1254,6 +1527,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         if (on) root.requestFullscreen?.().catch(() => {});
         else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       }
+      // On the wall nothing is set up.
+      if (on) this._choosing = false;
       if (on) this._stayOn();
       else {
         this._lock?.release().catch(() => {});
@@ -1277,6 +1552,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!this._night || !this._gateways) return;
       const alarm = this._gateway.floors.some((floor) => Object.keys(floor.places).some((id) => this._liveOf(id)?.alarm));
       const dark = Boolean(this._full) && !alarm && !this._offering && Date.now() - this._touched > DARK_MS;
+      // A window of Home Assistant that was left open does not shine through the night.
+      if (dark && this._night.hidden) this._showMore(null);
       if (dark && this._night.hidden && (this._selected !== null || this._open !== null)) {
         this._selected = this._open = null;
         this._render();

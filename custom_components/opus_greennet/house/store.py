@@ -28,10 +28,13 @@ STORE_KEY: Final = f"{DOMAIN}.house"
 STORE_VERSION: Final = 1
 MAX_DEVICES: Final = 500
 SAVE_DELAY: Final = 10
+# Buttons above the plan; more of them would crowd it.
+MAX_SCENES: Final = 6
 _FLOOR_RE = re.compile("[0-9a-f]{16}")
 # The ID of a device in Home Assistant, or of an entity without a device.
 _KEY_RE = re.compile(r"[0-9a-z]{26,32}|[a-z0-9_]+\.[a-z0-9_]+")
 _ENTITY_RE = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+_SCENE_RE = re.compile(r"(scene|script)\.[a-z0-9_]+")
 
 
 class Known(TypedDict):
@@ -53,6 +56,18 @@ class HouseError(Exception):
 def valid_key(value: object) -> str | None:
     """Return what names a device on this page."""
     return value if isinstance(value, str) and _KEY_RE.fullmatch(value) else None
+
+
+def valid_scenes(value: object) -> list[str] | None:
+    """Return the scenes and scripts of the buttons, each once, or None."""
+    if not isinstance(value, list) or len(value) > MAX_SCENES:
+        return None
+    scenes: list[str] = []
+    for one in value:
+        if not isinstance(one, str) or not _SCENE_RE.fullmatch(one) or one in scenes:
+            return None
+        scenes.append(one)
+    return scenes
 
 
 def _mapping(value: object) -> Mapping[Any, Any]:
@@ -111,6 +126,8 @@ class HouseStore:
         self.shown = False
         # Whether users without administrator rights see the automations.
         self.automations = False
+        # The scenes and scripts an administrator chose as buttons, in their order.
+        self.scenes: list[str] = []
         self.places: dict[str, dict[str, Place]] = {}
         self.known: dict[str, Known] = {}
 
@@ -126,6 +143,7 @@ class HouseStore:
             return
         self.shown = stored.get("shown") is True
         self.automations = stored.get("automations") is True
+        self.scenes = valid_scenes(stored.get("scenes")) or []
         self.places = _valid_places(stored.get("places"))
         self.known = _valid_known(stored.get("known"))
 
@@ -134,6 +152,7 @@ class HouseStore:
         return {
             "shown": self.shown,
             "automations": self.automations,
+            "scenes": self.scenes,
             "places": self.places,
             "known": self.known,
         }
@@ -164,6 +183,16 @@ class HouseStore:
                 await self._async_save()
             except HouseError:
                 self.automations = before
+                raise
+
+    async def async_set_scenes(self, scenes: list[str]) -> None:
+        """Keep which scenes and scripts have a button."""
+        async with self._lock:
+            before, self.scenes = self.scenes, scenes
+            try:
+                await self._async_save()
+            except HouseError:
+                self.scenes = before
                 raise
 
     async def async_place(

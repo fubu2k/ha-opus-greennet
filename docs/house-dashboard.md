@@ -20,12 +20,33 @@ switch it on or off and add devices.
 - Locks, garage doors and gates ask once more.
 - An output marked as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) shows its state
   and is never switched from here.
+- The last button on the card of a device opens the window Home Assistant has for it: **Colour and more**
+  for a lamp with colours, **Slats and more** for a blind with slats, **Mode and more** for a heating or an air
+  conditioner, **See the picture** for a camera, and **History and more** for everything else, also for a
+  sensor that only reports. Locks, garage doors, gates and alarm systems have no such button, because
+  that window would open or switch them without asking.
+
+## All lights off
+
+Tap **Lights** in **In the house now**. The list tells which lamps are on, room by room, and a tap on one
+leads to it. **All lights off** switches off every lamp in the house, **Off** beside a room those of that room.
+Only lamps go off: a socket stays on, also one that is called a lamp, unless Home Assistant shows it as a light.
+
+## Scenes
+
+An administrator taps **Choose scenes** below the list beside the plan and ticks up to six scenes or scripts
+of Home Assistant. Each gets a button above the plan, for example *Good night*. A tap starts it at once
+and the button shows a tick; if the user may not start it, the page says so.
+
+A scene does what was put into it in Home Assistant. If it switches the output of an alarm system, the
+button does that too, so choose only what every user of the dashboard may start.
 
 ## Show only what matters
 
 **In the house now** lists the devices in groups, each with how it is doing: lights, blinds, windows and doors,
-heating, sockets, TV and music, safety, electricity, garden, and wall switches. A tap on a group hides its devices
-on the plan or shows them again; the eye tells which it is. Groups that are not in the house are not listed.
+heating, sockets, TV and music, safety, electricity, garden, and wall switches. A tap on a group lists what is on
+or open in it. The eye beside it hides its devices on the plan or shows them again. Groups that are not in the
+house are not listed.
 
 - At first the plan leaves out what only reports: safety, electricity, garden and weather, wall switches. Their line still tells their state.
 - An alarm always shows its device, also when its group is hidden.

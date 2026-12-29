@@ -430,6 +430,7 @@ def test_the_page_only_uses_its_own_commands() -> None:
         "image",
         "automations",
         "place",
+        "scenes",
     }
     assert f'"{DOMAIN}/house"' in script
     assert "innerHTML" not in script
@@ -656,3 +657,120 @@ async def test_which_switch_controls_several_devices(
     assert by_source[None]["name"] is None
     text = json.dumps(answer).upper()
     assert not any(one in text for one in (button, stranger, "BEEF", EURID.upper()))
+
+
+async def test_an_administrator_chooses_the_scenes_with_a_button(
+    hass: HomeAssistant,
+    ask: Any,
+    floor: str,
+    page: Any,  # noqa: F811
+) -> None:
+    """Up to six scenes or scripts; the page starts them, never this command."""
+    assert (await ask(f"{COMMAND}/get"))["scenes"] == []
+    hass.states.async_set("scene.good_night", "unknown")
+    hass.states.async_set("script.all_off", "off")
+    hass.states.async_set("light.lamp", "off")
+    chosen = ["scene.good_night", "script.all_off"]
+    assert await ask(f"{COMMAND}/scenes", scenes=chosen) == {"scenes": chosen}
+    assert (await ask(f"{COMMAND}/get"))["scenes"] == chosen
+    # Nothing but a scene or a script, each once, and only what exists.
+    for wrong in (
+        ["light.lamp"],
+        ["scene.good_night", "scene.good_night"],
+        "scene.good_night",
+        [7],
+        ["scene.Good Night"],
+        [f"scene.s{number}" for number in range(7)],
+    ):
+        assert await ask(f"{COMMAND}/scenes", scenes=wrong) == "bad_scenes", wrong
+    assert await ask(f"{COMMAND}/scenes", scenes=["scene.gone"]) == "not_found"
+    assert hass.data[DATA_HOUSE].scenes == chosen
+    # One that was deleted in Home Assistant has no button, and comes back with it.
+    hass.states.async_remove("script.all_off")
+    assert (await ask(f"{COMMAND}/get"))["scenes"] == ["scene.good_night"]
+    assert hass.data[DATA_HOUSE].scenes == chosen
+    # Every user sees the buttons, only an administrator chooses them.
+    user = await hass.auth.async_create_user("Wall", group_ids=["system-users"])
+    async with page(user) as call:
+        answer = await call(type=f"{COMMAND}/get")
+        assert answer["result"]["scenes"] == ["scene.good_night"]
+        refused = await call(type=f"{COMMAND}/scenes", scenes=[])
+        assert refused["error"]["code"] == "unauthorized"
+    assert await ask(f"{COMMAND}/scenes", scenes=[]) == {"scenes": []}
+    assert await ask(f"{COMMAND}/show", on=False) == {"shown": False}
+    assert await ask(f"{COMMAND}/scenes", scenes=chosen) == "not_shown"
+
+
+async def test_the_scenes_are_kept_and_a_broken_list_is_dropped(
+    hass: HomeAssistant,
+) -> None:
+    """The file is written by this page alone, but it is read like any other."""
+    store = HouseStore(hass)
+    await store.async_set_scenes(["scene.good_night", "script.all_off"])
+    again = HouseStore(hass)
+    await again.async_load()
+    assert again.scenes == ["scene.good_night", "script.all_off"]
+    await Store(hass, STORE_VERSION, STORE_KEY).async_save(
+        {"shown": True, "scenes": ["scene.good_night", "switch.siren"]}
+    )
+    broken = HouseStore(hass)
+    await broken.async_load()
+    assert broken.shown is True
+    assert broken.scenes == []
+    with patch.object(Store, "async_save", side_effect=OSError):
+        with pytest.raises(HouseError):
+            await store.async_set_scenes([])
+    assert store.scenes == ["scene.good_night", "script.all_off"]
+
+
+def test_only_lamps_are_switched_off_together() -> None:
+    """A fridge on a socket must not go off with the lights."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    lit = script.split("    _lit(id) {", 1)[1].split("\n    }", 1)[0]
+    assert 'this._groupOf(id) === "light"' in lit
+    assert 'entity.startsWith("light.") && state === "on"' in lit
+    # Through what can be switched here at all, so never what an alarm system hangs on.
+    assert "this._switchable(id).filter(" in lit
+    together = script.split("    async _lightsOff(ids) {", 1)[1].split("\n    }", 1)[0]
+    assert together.count("callService(") == 1
+    assert 'callService("light", "turn_off", {}, { entity_id: entities }' in together
+    assert "ids.flatMap((id) => this._lit(id))" in together
+    # The line of a group opens its list; only the eye hides it on the plan.
+    assert '"aria-expanded": String(open)' in script
+    assert "this._showGroups({ [group]: !shown })" in script
+
+
+def test_the_window_of_home_assistant_never_opens_for_what_the_page_protects() -> None:
+    """There a tap would unlock a door or switch a siren without a question."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'const NO_MORE = ["lock", "alarm_control_panel", "siren"];' in script
+    allowed = script.split("    _mayShowMore(state) {", 1)[1].split("\n    }", 1)[0]
+    assert "this._sirens.has(state.entity_id)" in allowed
+    assert "isGas(state)" in allowed
+    assert "NO_MORE.includes(domain)" in allowed
+    assert "GUARDED.includes(state.attributes.device_class)" in allowed
+    button = script.split("    _moreButton(state) {", 1)[1].split("\n    }", 1)[0]
+    assert button.lstrip().startswith("if (!this._mayShowMore(state)")
+    main = script.split("    _mainState(id) {", 1)[1].split("\n    }", 1)[0]
+    assert 'if (this._kind(id) === "siren") return null;' in main
+    assert "filter((state) => this._mayShowMore(state))" in main
+    # Only these two places open it, and the night closes it.
+    assert script.count("this._showMore(") == 2
+    assert "this._showMore(null)" in script
+
+
+def test_only_a_chosen_scene_is_started() -> None:
+    """The page starts nothing a user could make up."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'const STARTED = ["scene", "script"];' in script
+    run = script.split("    async _runScene(entity) {", 1)[1].split("\n    }", 1)[0]
+    guard = "if (!this._scenes.includes(entity) || !STARTED.includes(domain)) return;"
+    assert guard in run
+    assert run.index(guard) < run.index("callService(")
+    assert 'callService(domain, "turn_on", {}, { entity_id: entity }' in run
+    # Besides the devices, the lights together and the scenes, nothing is called.
+    assert script.count("callService(") == 3
+    for language in ("en", "de"):
+        block = script.split(f"\n  {language}: {{", 1)[1].split("\n  }},", 1)[0]
+        for word in ("all_lights_off", "choose_scenes", "more_colour", "eye_hide"):
+            assert f"{word}: " in block, (language, word)
