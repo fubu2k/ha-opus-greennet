@@ -208,6 +208,13 @@ const KINDS = {
   unknown: ["Unknown device", "mdi:help-circle-outline"],
 };
 
+// What says more than the kind: the icons of the device list.
+const SYMBOLS = {
+  light: "mdi:lightbulb", siren: "mdi:alarm-light-outline", handle: "mdi:window-closed-variant", contact: "mdi:window-closed-variant",
+  leak: "mdi:water-alert", smoke: "mdi:smoke-detector", wind: "mdi:weather-windy", temperature: "mdi:thermometer", valve: "mdi:radiator",
+  meter: "mdi:meter-electric", clamp: "mdi:current-ac", input: "mdi:electric-switch", multisensor: "mdi:radar", plug: "mdi:power-socket-de",
+};
+
 const ROLES = {
   centralOn: "All on",
   centralOff: "All off",
@@ -335,7 +342,7 @@ const STYLE = `
   .relayed { --tint: var(--warn); }
   .weak { --tint: var(--bad); }
   .none { --tint: var(--line); }
-  .cols, .room { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 44px; align-items: center; }
+  .cols, .room { display: grid; grid-template-columns: 140px minmax(0, 1fr); column-gap: 30px; align-items: center; }
   .cols.head, .branch { --source: 164px; }
   .cols.head { padding: 0 25px; font-size: 13px; font-weight: 600; color: var(--secondary-text-color); }
   .cols.head > div:first-child, .cols.head > div > span:first-child { text-align: center; }
@@ -345,7 +352,7 @@ const STYLE = `
   /* Not positioned, so the lines are drawn above the cards of the rooms. */
   .radio > .plan { position: static; }
   .radio > .place { padding-top: 24px; }
-  .radio .room { grid-template-columns: 96px minmax(0, 1fr); column-gap: 64px; padding: 16px 24px 16px 16px; }
+  .radio .room { grid-template-columns: 140px minmax(0, 1fr); column-gap: 44px; padding: 16px 24px 16px 12px; }
   .radio .leaves { justify-items: stretch; gap: 2px; }
   .radio .node .text { flex: 0 1 260px; }
   .meter { flex: 1; max-width: 260px; height: 8px; margin-left: auto; border-radius: 4px; overflow: hidden;
@@ -385,7 +392,7 @@ const STYLE = `
   @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
 
   .pill { justify-self: center; position: relative; padding: 4px 12px; border-radius: 14px; font-size: 13px;
-    line-height: 1.3; text-align: center; overflow-wrap: anywhere; border: 1.5px solid var(--strong);
+    line-height: 1.3; text-align: center; overflow-wrap: anywhere; hyphens: auto; border: 1.5px solid var(--strong);
     background: var(--card-background-color); }
   .pill.reports { border-color: var(--report); border-style: dotted; }
   .pill.none { width: 12px; height: 12px; padding: 0; border-radius: 50%; background: var(--strong); }
@@ -400,7 +407,7 @@ const STYLE = `
   .place > .tile, .node.source > .tile { grid-row: 2; }
   .place > h2, .node.source > .text { grid-row: 3; align-self: start; }
   .place { display: grid; justify-items: center; gap: 6px; font-size: 15px; font-weight: 600; text-align: center; }
-  .place h2 { font-size: inherit; font-weight: inherit; overflow-wrap: anywhere; line-height: 1.25; }
+  .place h2 { font-size: 14px; font-weight: inherit; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; line-height: 1.25; }
   .tile { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px;
     --mdc-icon-size: 26px; border: 1px solid color-mix(in srgb, var(--tint, var(--line)) 34%, var(--card-background-color));
     color: color-mix(in srgb, var(--tint, var(--line)) 78%, var(--primary-text-color));
@@ -1336,12 +1343,12 @@ class OpusLinkPlan extends HTMLElement {
     ];
   }
 
-  _node(device, about, kind = "", tint = device.kind) {
+  _node(device, about, kind = "", tint = device.symbol === "light" ? "light" : device.kind) {
     const card = el("button", { type: "button", className: `node ${tint} ${kind}${isOdd(device) ? " odd" : ""}`, "aria-pressed": "false",
       onclick: () => this._select(this._selected === device.key ? null : device.key) },
-    el("span", { className: "tile" }, icon(isOdd(device) ? "mdi:alert" : KINDS[device.kind][1])),
+    el("span", { className: "tile" }, icon(isOdd(device) ? "mdi:alert" : SYMBOLS[device.symbol] || KINDS[device.kind][1])),
     el("span", { className: "text" }, el("span", { className: "name" }, nameOf(device)),
-      ...about.filter(Boolean).map((part) => el("span", { className: "meta" }, part))));
+      ...[device.outputs, ...about].filter(Boolean).map((part) => el("span", { className: "meta" }, part))));
     this._cards.push({ key: device.key, card });
     return card;
   }

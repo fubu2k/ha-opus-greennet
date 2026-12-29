@@ -42,6 +42,7 @@ from ..system_check.checks import (
     is_weak,
     rated_dbm,
 )
+from ..told_apart import is_shown_as_light, output_names
 
 # Random keys standing for unknown addresses. They stay the same while Home
 # Assistant runs, so the page can tell which device of the plan it is about, and
@@ -129,6 +130,8 @@ class _GatewayPlan:
         gateway_ids: frozenset[str],
         coordinator: OpusGreenNetCoordinator,
     ) -> None:
+        self._hass = hass
+        self._entry = entry
         self._eag_id = entry.data[CONF_EAG_ID]
         self._gateway_ids = gateway_ids
         self._coordinator = coordinator
@@ -168,6 +171,7 @@ class _GatewayPlan:
         ]
         for device in devices:
             self._add_known(device)
+        self._tell_apart()
         inbound: set[tuple[str, str]] = set()
         for device in devices:
             for linked in self._linked(device, "inbound"):
@@ -219,6 +223,32 @@ class _GatewayPlan:
         area = self._areas.async_get_area(entry.area_id) if entry.area_id else None
         return entry.name_by_user or entry.name, None if area is None else area.name
 
+    def _registry_id(self, device_id: str) -> str | None:
+        """Return the ID of the device in Home Assistant."""
+        entry = self._registered_devices.get(f"{self._eag_id}_{device_id}".casefold())
+        return None if entry is None else entry.id
+
+    def _tell_apart(self) -> None:
+        """Name the outputs of devices with the same name in the same room."""
+        nodes = [(self._registry_id(key), node) for key, node in self._nodes.items()]
+        names = output_names(
+            self._hass, [(key, node["name"], node["area"]) for key, node in nodes]
+        )
+        for key, node in nodes:
+            node["outputs"] = names.get(key) if key else None
+
+    def _symbol(self, device: EnOceanDevice) -> str:
+        """Return what the device is, where that says more than its kind."""
+        # The floor plan builds on this module.
+        from ..floor_plan.alarm import shown_symbol
+
+        found = shown_symbol(self._entry, device)
+        if found in ("switch", "light") and is_shown_as_light(
+            self._hass, self._registry_id(device.device_id)
+        ):
+            return "light"
+        return found
+
     def _add_known(self, device: EnOceanDevice) -> None:
         name, area = self._registered(device.device_id)
         tables = device.link_tables
@@ -232,6 +262,8 @@ class _GatewayPlan:
             # The room at the gateway, as in the device list.
             "area": area or device.location or None,
             "kind": kind,
+            "symbol": self._symbol(device),
+            "outputs": None,
             "actuator": tables is not None or kind in ACTUATOR_TYPES,
             "state": (
                 "deleted"
@@ -289,6 +321,8 @@ class _GatewayPlan:
             "name": name,
             "area": area,
             "kind": kind,
+            "symbol": kind,
+            "outputs": None,
             "actuator": reported_to and state != "receiver",
             "state": state,
             "channels": 1,

@@ -101,6 +101,10 @@ and text show the rating: *Good* above -75 dBm, *Close to the limit* from -75 dB
 and *Weak*, where messages can get lost. A switch, dimmer or blind is weak from
 -82 dBm, any other device below -85 dBm. A device without a value is grey.
 
+Devices with the same name in the same room also show the names of their outputs,
+here and in the list of devices. A switch that Home Assistant shows as a light has
+the symbol of a lamp.
+
 Switches, dimmers and blinds have the stricter limit because they also have to
 answer the gateway. On one installation every failed radio read came from those
 with an average of -82 dBm or weaker. The *Signal quality* sensor uses -85 dBm for

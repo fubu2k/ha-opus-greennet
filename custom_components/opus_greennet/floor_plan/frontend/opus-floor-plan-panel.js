@@ -729,13 +729,12 @@ const STYLE = `
   .mark.home .dot { border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .mark .repeat { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.72); width: 20px; height: 20px; display: grid; place-items: center;
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
-  /* What is on: a lamp glows and lights its room, a socket is filled with the colour of its LED. The ring stays the reception. */
+  /* What is on: a lamp glows and lights its room, a socket is filled with blue. Red is left to alarms. The ring stays the reception. */
   .mark .dot { transition: background-color .4s, color .4s; }
   .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(12% + 70% * var(--level, 1)), #fff8e1); color: #7a4b00;
     box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(3px + 20px * var(--level, 1)) rgb(255 193 7 / calc(35% + 45% * var(--level, 1))); }
-  .mark.lit .measured { color: #5d3a00; } .mark.on.red .measured { color: #fff; } .mark.on.green .measured { color: #212121; }
+  .mark.lit .measured { color: #5d3a00; }
   .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
-  .mark.on.red .dot { background: #e53935; color: #fff; } .mark.on.green .dot { background: #43a047; color: #fff; }
   .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
   .mark.moving .dot { color: var(--primary-color); box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 55%, transparent); }
   .drawn .pane { fill: none; stroke: currentColor; stroke-width: 1.6; } .drawn .travel { fill: currentColor; animation: travels .9s linear infinite; } .mark.upward .drawn .travel { animation-direction: reverse; }
@@ -4734,7 +4733,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return entity.platform === "opus_greennet";
   }
 
-  /** What Home Assistant has for each device: its outputs and the entity with the colour of its LED. */
+  /** What Home Assistant has for each device: its outputs and what can raise an alarm. */
   _outputs() {
     const entities = this._hass.entities || {};
     if (this._outputsOf !== entities) {
@@ -4749,17 +4748,15 @@ class OpusFloorPlanPanel extends HTMLElement {
         const own = this._isOwn(entity);
         // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
         const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain)) || (domain === "light" && entity.platform === "switch_as_x"));
-        const led = own && domain === "select" && entity.translation_key === "led_color";
         const alarm = own && domain === "binary_sensor" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"));
         if (own) {
           if (!this._ownOf.has(device)) this._ownOf.set(device, []);
           this._ownOf.get(device).push(entity);
         }
-        if (!output && !led && !alarm) continue;
-        if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [], led: null });
+        if (!output && !alarm) continue;
+        if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [] });
         const found = this._byDevice.get(device);
-        if (led) found.led = entity.entity_id;
-        else (alarm ? found.alarms : found.outputs).push(entity.entity_id);
+        (alarm ? found.alarms : found.outputs).push(entity.entity_id);
       }
     }
     return this._byDevice;
@@ -4906,19 +4903,19 @@ class OpusFloorPlanPanel extends HTMLElement {
     const outputs = lights.length ? lights : of("switch");
     if (!outputs.length) return null;
     const on = outputs.filter(({ state }) => state === "on");
-    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: null };
+    // A lamp at a switching actuator is shown as one, also while it is off.
+    const bulb = lights.length && this._kind(id) === "switch" ? KIND_ICONS.light : null;
+    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: bulb };
     const bright = Math.max(...on.map(({ attributes }) => attributes.brightness ?? 255)) / 255;
-    const set = this._hass.states[found.led];
-    const led = known(set) ? set.state : live.led;
     const lamp = lights.length > 0;
     // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
     // Several lamps at one device have one number only while they are equally bright.
     const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
     // Two outputs with only one on: the symbol says so instead of looking fully on.
     const part = !dimmed && on.length < outputs.length;
-    // A lamp that is on is yellow, whatever colour the LED of its switch has: a red one would look like an alarm.
+    // A lamp that is on is yellow, anything else that is on blue. Red is left to alarms.
     const lit = lamp || this._kind(id) === "light";
-    return { tone: lit ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
+    return { tone: lit ? "lit" : "on", level: Math.max(0.25, bright), icon: bulb, lamp, on: true,
       value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : part ? [`${on.length}/${outputs.length}`, ""] : null,
       text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
@@ -4962,7 +4959,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
+      mark.classList.remove("lit", "on", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.

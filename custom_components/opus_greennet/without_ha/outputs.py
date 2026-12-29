@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 
+from ..alarm_outputs import is_alarm
 from ..const import (
     DOMAIN,
     KEY_FUNCTION_EXTERNAL_INPUT,
@@ -31,6 +32,7 @@ from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice
 from ..link_plan.plan import DATA_KEYS, async_build_plan
 from ..system_check.checks import OPERATION_MODE_TIMER
+from ..told_apart import without_repeat
 from .automations import Automations
 from .presses import async_last_presses
 
@@ -230,9 +232,13 @@ class _Entities:
     """What Home Assistant calls the outputs, and what they are used as."""
 
     def __init__(
-        self, hass: HomeAssistant, coordinator: OpusGreenNetCoordinator
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry[Any],
+        coordinator: OpusGreenNetCoordinator,
     ) -> None:
         self._hass = hass
+        self._entry = entry
         self._coordinator = coordinator
         self._registry = er.async_get(hass)
         self._areas = ar.async_get(hass)
@@ -264,6 +270,7 @@ class _Entities:
             "channel": channel + 1 if several else None,
             "area": node["area"],
             "kind": node["kind"],
+            "alarm": is_alarm(self._entry, device.device_id, channel),
             "automations": [],
         }
         if entity is None:
@@ -271,7 +278,7 @@ class _Entities:
         if entity.disabled:
             return None
         if (state := self._hass.states.get(entity.entity_id)) is not None:
-            described |= {"name": state.name, "channel": None}
+            described |= {"name": without_repeat(state.name), "channel": None}
         area_id = er.async_get_effective_area_id(self._hass, entity)
         if area_id and (area := self._areas.async_get_area(area_id)):
             described["area"] = area.name
@@ -299,7 +306,7 @@ def _outputs(
 ) -> list[dict[str, Any]]:
     """Return every output of one gateway."""
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
-    entities = _Entities(hass, coordinator)
+    entities = _Entities(hass, entry, coordinator)
 
     @cache
     def presses(device_id: str) -> dict[str, datetime]:

@@ -194,13 +194,12 @@ def _registered(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
 @callback
 def _told(
     hass: HomeAssistant, entry: ConfigEntry[Any], ids: dict[str, str]
-) -> tuple[dict[str, Known], dict[str, Any], dict[str, str]]:
-    """Return what a loaded gateway knows: kinds, heating and colours of LEDs."""
+) -> tuple[dict[str, Known], dict[str, Any]]:
+    """Return what a loaded gateway knows: kinds and heating."""
     known: dict[str, Known] = {}
     heating: dict[str, Any] = {}
-    leds: dict[str, str] = {}
     if entry.state is not ConfigEntryState.LOADED:
-        return known, heating, leds
+        return known, heating
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     for device_id, device in coordinator.devices.items():
         if (key := ids.get(device_id.upper())) is None:
@@ -215,10 +214,7 @@ def _told(
         }
         if (state := heating_state(device)) is not None:
             heating[key] = state
-        channel = device.channels.get(0)
-        if channel is not None and channel.led_color in ("green", "red"):
-            leds[key] = channel.led_color
-    return known, heating, leds
+    return known, heating
 
 
 @callback
@@ -331,7 +327,6 @@ async def _get(
     floors: list[dict[str, Any]] = []
     known: dict[str, Known] = {}
     heating: dict[str, Any] = {}
-    leds: dict[str, str] = {}
     locked: set[str] = set()
     own: set[str] = set()
     waiting = False
@@ -339,14 +334,13 @@ async def _get(
     for entry in _entries(hass):
         ids = by_entry[entry.entry_id] = _registered(hass, entry)
         own.update(ids.values())
-        told, warm, colours = _told(hass, entry, ids)
+        told, warm = _told(hass, entry, ids)
         waiting = waiting or entry.state is not ConfigEntryState.LOADED
         for key in ids.values():
             # What it told before counts while it cannot be asked.
             if (one := told.get(key) or store.known.get(key)) is not None:
                 known[key] = one
         heating |= warm
-        leds |= colours
         devices, switches = _sirens(hass, entry, ids)
         locked |= switches
         for key in devices:
@@ -379,7 +373,6 @@ async def _get(
                 },
                 "locked": sorted(locked),
                 "heating": heating,
-                "leds": leds,
                 "links": _links(hass, by_entry),
                 "waiting": waiting,
                 # Whether this user may add devices of other integrations.
