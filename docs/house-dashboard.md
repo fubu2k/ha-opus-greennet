@@ -72,8 +72,15 @@ from there with one tap. A window, door or lock that does not tell its state is 
 Sockets, blinds and heating are not judged. Only devices on your plans are checked.
 
 **What happened?** lists the last events of 24 hours from the history of Home Assistant: lights, blinds, windows, doors,
-locks and alarms. What happens together, for example all lights going off, is one line. Every user of Home Assistant can
+locks and alarms. What happens together, for example all lights going off, is one line, and so is a lamp or a blind that
+changes again within 15 minutes each time. The six newest are there at once, the older ones by a tap. Every user of Home Assistant can
 open it and sees the devices this user may see. Without the recorder of Home Assistant there is no list.
+
+**Find a device** looks through the names, rooms, floors and kinds of the devices on your plans. **Show** opens the floor
+with the device.
+
+Whoever chooses a device there or in one of these lists sees it call from the plan: for six seconds rings spread from it and the
+other devices step back. An alarm never steps back.
 
 **Adjust the dashboard** below the list tells what the plan shows. Every group has an eye there: a tap hides its
 devices on the plan or shows them again. Every user can do that; only administrators see the buttons for scenes
