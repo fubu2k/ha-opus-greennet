@@ -210,6 +210,11 @@ class OpusGreenNetLearnModeButton(ButtonEntity):
             )
         )
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
     async def async_press(self) -> None:
         """Start or end the learn mode."""
         await self._coordinator.async_set_learn_mode(self._active)
