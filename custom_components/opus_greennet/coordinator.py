@@ -4560,7 +4560,7 @@ class OpusGreenNetCoordinator:
     async def async_get_device_link_table_capacity(self, device_id: str) -> JsonObject:
         """Read how many entries the link tables of a device hold (read only).
 
-        Read only when asked and only from gateway firmware 2.1.002 on; older
+        Read only when asked and only from gateway firmware 1.21.30 on; older
         or unknown firmware is refused before any request. A field missing in
         the answer keeps the value known from an earlier read.
         """

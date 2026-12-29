@@ -4,7 +4,8 @@
 describes the link tables of a device. The integration reads it only when the
 action is called and shows the size and the number of used entries next to
 *Wall switch links*. The REST API documents the endpoint for gateway firmware
-2.1.002 and newer, so older or unknown firmware is refused before any request.
+2.1.002 and newer, and 1.21.30 answers it as well. Older or unknown firmware is
+refused before any request.
 Writing link tables stays out of scope.
 """
 
@@ -197,7 +198,7 @@ async def test_an_unknown_device_is_refused_without_a_request(
 
 @pytest.mark.parametrize(
     "version",
-    ["OPUS-IQ-DOT v1.21.30_2025-07-31T10:52:05Z", "GATEWAY v2.1.001", "GATEWAY"],
+    ["OPUS-IQ-DOT v1.21.29_2025-07-31T10:52:05Z", "GATEWAY v1.20.40", "GATEWAY"],
 )
 async def test_older_or_unknown_firmware_is_refused_without_a_request(
     hass: HomeAssistant, metadata_gateway: FakeGateway, version: str
@@ -216,8 +217,8 @@ async def test_older_or_unknown_firmware_is_refused_without_a_request(
         ("GATEWAY v2.1.002", True),
         ("2.1.10", True),
         ("GATEWAY v3.0.0", True),
-        ("GATEWAY v2.1.001", False),
-        ("OPUS-IQ-DOT v1.21.34", False),
+        ("OPUS-IQ-DOT v1.21.30_2025-07-31T10:52:05Z", True),
+        ("OPUS-IQ-DOT v1.21.29", False),
         ("2.1", False),
         (f"GATEWAY v{'9' * 5000}.1.2", False),
         ("", False),
@@ -225,7 +226,7 @@ async def test_older_or_unknown_firmware_is_refused_without_a_request(
         (2, False),
     ],
 )
-def test_supported_firmware_starts_at_2_1_002(version: object, supported: bool) -> None:
+def test_supported_firmware_starts_at_1_21_30(version: object, supported: bool) -> None:
     assert protocol.link_table_capacity_supported(version) is supported
 
 
