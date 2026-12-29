@@ -38,6 +38,9 @@ GERMAN: dict[str, str] = {
     "and {number} more devices": "und {number} weitere Geräte",
     "This differs from the state you confirmed last:": "Das weicht von dem Stand ab, den du zuletzt bestätigt hast:",
     "Confirm it if you wanted it: [Opus GreenNet Bridge]({page})": "Wenn das so gewollt ist, bestätige es: [Opus GreenNet Bridge]({page})",
+    "Something else ran while the gateway was read, so nothing was saved.": (
+        "Während des Lesens lief noch etwas anderes, deshalb wurde nichts gespeichert."
+    ),
     "The gateway lists no devices.": "Das Gateway nennt keine Geräte.",
     "Automatic backup: there is none yet to compare with.": "Automatische Sicherung: Es gibt noch keine zum Vergleichen.",
     "Automatic backup, because something was changed:": "Automatische Sicherung, weil sich etwas geändert hat:",
@@ -636,6 +639,10 @@ GERMAN: dict[str, str] = {
         "Restore aber nicht geschrieben."
     ),
     "shows the web page {url}": "zeigt die Webseite {url}",
+    "opens the web page {url}": "öffnet die Webseite {url}",
+    "uses the add-on {name}, which may run code": (
+        "nutzt die Erweiterung {name}, die Code ausführen kann"
+    ),
     "an action from an input (!input)": "eine Aktion aus einer Eingabe (!input)",
     "{domain}: {type} (device action)": "{domain}: {type} (Geräteaktion)",
     "an action whose name is only known when it runs": "eine Aktion, deren Name erst beim Ausführen entsteht",
