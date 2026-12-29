@@ -1056,3 +1056,29 @@ async def test_the_page_switches_it(
     text = await hass.async_add_executor_job(lambda: open(path).read())
     assert gateway.eurid.casefold() not in text.casefold()
     manager.automatic.async_stop()
+
+
+async def test_no_backup_of_a_state_that_a_job_wrote_into(
+    hass: HomeAssistant, gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """A job during the read can leave it half before and half after: try again."""
+    await ready.automatic.async_set(True, **KEEP)
+    _set(gateway.devices[0], "timer", 9)
+    original = ready.async_read_stored
+
+    async def read(entry_id: str) -> Any:
+        result = await original(entry_id)
+
+        async def work(_: Any) -> dict[str, Any]:
+            return {}
+
+        ready._start("gateway_restore", work)
+        await _finish(ready)
+        return result
+
+    with patch.object(ready, "async_read_stored", read):
+        failed = await _night(ready)
+    assert failed["outcome"] == "failed"
+    assert "nothing was saved" in failed["error"]
+    assert len(await hass.async_add_executor_job(ready.store.describe_all)) == 1
+    assert (await _night(ready))["outcome"] == "saved"
