@@ -182,6 +182,8 @@ const HOUSE_STYLE = `
   .sheet:not(.open) { overflow: visible; }
   .sheet.open .around { fill: var(--card-background-color); fill-rule: evenodd; opacity: .74; }
   .mark.elsewhere:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; } .sheet.open .tag.covered { visibility: hidden; }
+  /* Its name stands above it, beside the way back, and would only lie on the names of the devices here. */
+  .sheet.open .label { display: none; }
   .crumb { min-height: 44px; } .crumb .btn { min-height: 44px; border-radius: 22px; } .crumb .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
   /* The whole house is for looking and for going in: every tap opens a floor. */
   .house, .house .mark, .house .crowd { cursor: pointer; } .house .mark .tag, .house .mark .measured { display: none; } .storey:hover .plate path { stroke: var(--primary-color); }

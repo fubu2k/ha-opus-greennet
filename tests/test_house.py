@@ -845,6 +845,8 @@ def test_an_open_room_can_be_seen_whole_or_swiped() -> None:
     alone = script.split("    _alone(frame) {", 1)[1].split("\n    }", 1)[0]
     assert 'frame.classList.add("rolls")' in alone
     assert 'classList.toggle("elsewhere"' in alone
+    # The name of the room stands above it and never covers the names of its devices.
+    assert ".sheet.open .label { display: none; }" in script
     # Only the devices of the room itself may make it wider than the screen.
     spread = script.split("    _spread(floor, ", 1)[1].split("\n    }", 1)[0]
     assert "this._isHere(floor, id) && this._isSeen(id)" in spread
