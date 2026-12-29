@@ -1481,7 +1481,11 @@ def test_an_open_window_is_orange_and_a_dimmer_tells_its_brightness() -> None:
         assert "#0288d1" not in rule
     assert ".mark.ajar:not(.tilted):not(.turned) .dot { animation: ajar" in script
     # Only a light that reports a brightness gets the number.
-    assert "Number.isFinite(attributes.brightness)" in script
+    assert "Number.isFinite(on[0].attributes.brightness)" in script
+    # Two lamps that differ have no number that would be true for both.
+    assert "attributes.brightness === on[0].attributes.brightness" in script
+    # A thermostat in a warm room stays readable too.
+    assert ".mark.warm .degrees { color: color-mix(" in script
     assert "value: dimmed ? [String(Math.max(1, Math.round(bright * 100)))" in script
     # The number also comes when nothing else on the symbol changes.
     assert "${now.text} ${now.value" in script

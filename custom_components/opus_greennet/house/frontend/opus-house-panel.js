@@ -493,7 +493,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const mark = super._mark(sheet, id, at, glow, ratio);
       const kind = this._kind(id);
       const device = this._device(id);
-      const degrees = mark.querySelector(".degrees")?.textContent;
+      const shown = mark.querySelector(".degrees");
+      // A valve is told as a valve, not as a bare number.
+      const degrees = shown?.classList.contains("valve") ? this._fill(this._texts.heat.valve, { valve: Number.parseInt(shown.textContent, 10) }) : shown?.textContent;
       const label = [device?.name, device?.area, degrees].filter(Boolean).join(", ");
       mark.title = label;
       mark.setAttribute("aria-label", label);

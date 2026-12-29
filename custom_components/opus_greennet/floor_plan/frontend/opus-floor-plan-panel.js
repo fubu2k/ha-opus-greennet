@@ -809,7 +809,9 @@ const STYLE = `
   .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
   .mark.warm .dot { color: var(--warm); background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
-  .mark .degrees.valve { font-size: calc(var(--size) * .27); color: color-mix(in srgb, var(--warm) 45%, var(--primary-text-color)); }
+  .mark .degrees.valve { font-size: calc(var(--size) * .27); }
+  /* On the warm ground the number is darker than the warmth around it. */
+  .mark.warm .degrees { color: color-mix(in srgb, var(--warm) 45%, var(--primary-text-color)); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
   .mark .rising path { fill: none; stroke: var(--warm); stroke-width: 2.6; stroke-linecap: round; opacity: .9; animation: rising 2.4s ease-in-out infinite; animation-delay: calc(var(--since, 0ms) + var(--late, 0ms)); }
   .mark.warm .dot::after { content: ""; position: absolute; inset: calc(var(--size) / -10); border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) calc(var(--size) * .12) color-mix(in srgb, var(--warm) calc(20% + 50% * var(--heat, 1)), transparent); animation: warmth 2.4s ease-in-out infinite; animation-delay: var(--since, 0ms); pointer-events: none; }
@@ -4908,7 +4910,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const led = known(set) ? set.state : live.led;
     const lamp = lights.length > 0;
     // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
-    const dimmed = lamp && on.some(({ attributes }) => Number.isFinite(attributes.brightness));
+    // Several lamps at one device have one number only while they are equally bright.
+    const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
     return { tone: ["red", "green"].includes(led) ? `on ${led}` : lamp ? "lit" : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
       value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : null,
       text: lamp && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
@@ -4940,7 +4943,6 @@ class OpusFloorPlanPanel extends HTMLElement {
     for (const mark of this._frame.querySelectorAll(".mark")) {
       const id = mark.dataset.focus.slice(5);
       const now = this._liveOf(id);
-      // A lamp at full brightness reads the same with and without a dimmer that tells it.
       const key = now ? `${now.tone} ${now.level} ${now.text} ${now.value ?? ""}` : "";
       if (mark._live === key) continue;
       const before = mark._tone;

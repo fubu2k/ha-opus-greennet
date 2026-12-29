@@ -443,3 +443,9 @@ def test_a_plan_cut_to_its_rooms_pushes_no_bar_below_the_dashboard() -> None:
     assert frame is not None
     assert "overflow: clip" in frame.group(1)
     assert "overflow: auto" not in frame.group(1)
+
+
+def test_a_valve_on_the_dashboard_is_read_out_as_a_valve() -> None:
+    """The number on a radiator alone does not say what it counts."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'contains("valve") ? this._fill(this._texts.heat.valve' in script
