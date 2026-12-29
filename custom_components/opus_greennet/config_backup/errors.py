@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 
 from homeassistant.core import HomeAssistant
@@ -28,6 +29,20 @@ _LOGGER = logging.getLogger(__name__)
 
 # The gateway user or a gateway that is busy, not the device.
 REFUSED = (401, 403, 429, 503)
+
+
+class JobError(Exception):
+    """A job cannot start or finish; the text is meant for the user."""
+
+
+def sendable[T](value: T) -> T:
+    """Replace half of an emoji, which a cut-off name can end with.
+
+    Home Assistant cannot send it, and the page would not hear of the job again.
+    """
+    text = json.dumps(value, ensure_ascii=False).encode(errors="replace")
+    clean: T = json.loads(text)
+    return clean
 
 
 async def async_error_text(

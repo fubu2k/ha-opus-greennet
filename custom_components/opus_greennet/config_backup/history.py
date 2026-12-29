@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import mask_gateway_identifiers
 from . import gateway_engine, ha_engine
+from .errors import JobError, sendable
 from .gateway_engine import source_eurid
 from .gateway_history import (
     Change,
@@ -30,7 +31,7 @@ from .gateway_history import (
     unknown_texts,
 )
 from .ha_history import compare_ha_backups
-from .manager import BackupManager, JobError, _load_blueprint, _masked, _sendable
+from .manager import BackupManager, _load_blueprint, _masked
 from .saved_device import async_places, device_labels, saved_devices
 from .store import STAMP, BackupFileError, parse_gateway_backup, parse_ha_backup
 from .texts import tr
@@ -237,7 +238,7 @@ async def async_history(
         raise JobError(tr("Select two backups of the same kind."))
     compare = _async_gateway if first.kind == "gateway" else _async_home_assistant
     try:
-        return _sendable(await compare(manager, choices))
+        return sendable(await compare(manager, choices))
     except (
         AttributeError,
         LookupError,

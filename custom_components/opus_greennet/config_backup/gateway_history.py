@@ -299,7 +299,7 @@ def _setting(key: str, value: Any, unit: str | None) -> str:
     return _value(value, unit)
 
 
-def _link_identity(link: Link) -> tuple[str, ...]:
+def link_identity(link: Link) -> tuple[str, ...]:
     """Tell links apart: a wall switch may be linked once per rocker and channel."""
     parameters = link_parameters(link)
     return tuple(
@@ -359,7 +359,7 @@ def _link_changes(
     sides: tuple[dict[tuple[str, ...], list[Link]], ...] = ({}, {})
     for found, links in zip(sides, (before, after), strict=True):
         for link in links:
-            found.setdefault(_link_identity(link), []).append(link)
+            found.setdefault(link_identity(link), []).append(link)
     for identity in dict.fromkeys((*sides[0], *sides[1])):
         old, new = (list(found.get(identity, [])) for found in sides)
         # The same link can be there twice: pair off what is equal first.
