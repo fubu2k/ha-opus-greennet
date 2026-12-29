@@ -382,3 +382,12 @@ def test_the_page_only_uses_its_own_commands() -> None:
     assert f'"{DOMAIN}/house"' in script
     assert "innerHTML" not in script
     assert set(TITLES) == {"de", "en"}
+
+
+def test_a_plan_cut_to_its_rooms_pushes_no_bar_below_the_dashboard() -> None:
+    """Seen at a real house: the sheet lets its paper stick out, the frame scrolled."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    frame = re.search(r"^  \.frame \{([^}]*)\}", script, re.MULTILINE)
+    assert frame is not None
+    assert "overflow: clip" in frame.group(1)
+    assert "overflow: auto" not in frame.group(1)
