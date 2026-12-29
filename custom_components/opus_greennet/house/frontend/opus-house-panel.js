@@ -237,7 +237,7 @@ const HOUSE_STYLE = `
   .mark.away { opacity: .45; }
   /* What is hidden still wakes the house: an alarm shows its device again, without drawing the plan anew. */
   .mark.unseen:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; }
-  .sheet.nameless:not(.open) .mark:not([aria-pressed=true]):not(.linked) .tag { display: none; }
+  .sheet.nameless .mark:not([aria-pressed=true]):not(.linked) .tag { display: none; }
   .mark.linked .dot { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   .mark .several { position: absolute; top: calc(var(--size) / -2 - 5px); left: calc(var(--size) / 2 - 11px); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
   .auto path.fixed { stroke: var(--primary-color); stroke-width: 4; stroke-dasharray: 10 7; opacity: 1; animation: fixed 1.1s linear infinite; } @keyframes fixed { to { stroke-dashoffset: -17; } }
@@ -273,8 +273,8 @@ const HOUSE_STYLE = `
   .part { display: grid; gap: 6px; padding: 12px; border-radius: 16px; background: color-mix(in srgb, var(--tone, var(--secondary-text-color)) 9%, transparent); } .part.is-power { --tone: var(--primary-color); } .part.raised, .event.raised { --tone: var(--bad); --sign: #fff; }
   .part h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--primary-text-color); } .part h3 span { flex: 1; } .part h3 b { min-width: 28px; box-sizing: border-box; padding: 3px 8px; border-radius: 14px; text-align: center; font-size: 14px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
   .part h3 ha-icon, .event > ha-icon { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; --mdc-icon-size: 20px; background: var(--tone, color-mix(in srgb, var(--primary-text-color) 10%, var(--card-background-color))); color: var(--sign, var(--primary-text-color)); } .part.is-power h3 ha-icon { color: var(--text-primary-color, #fff); }
-  .names { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; } .name { min-height: 40px; max-width: 100%; padding: 6px 14px; border: 0; border-radius: 20px; font: inherit; font-size: 14px; color: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); }
-  .name:focus-visible, .event:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
+  .names { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; } .names .name { min-height: 40px; max-width: 100%; padding: 6px 14px; border: 0; border-radius: 20px; font: inherit; font-size: 14px; color: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); }
+  .names .name:focus-visible, .event:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   .calm { list-style: none; margin: 0; padding: 0; display: grid; } .calm li { display: flex; align-items: center; gap: 12px; min-height: 44px; } .calm li + li { border-top: 1px solid var(--divider-color); } .calm span { flex: 1; } .calm small { font-size: 14px; color: var(--secondary-text-color); } .calm ha-icon { flex: none; --mdc-icon-size: 22px; color: var(--secondary-text-color); } .calm ha-icon:last-child { color: var(--good, #43a047); }
   /* A line joins what happened, the newest on top. */
   .events { display: grid; } .event { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; min-height: 56px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; border-radius: 10px; } button.event { cursor: pointer; }
@@ -1414,8 +1414,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._paper.querySelector("svg").append(svg("path", { class: "around", d: `M0 0H${width}V${height}H0Z ${this._opened(floor).map((room) => outline(room, width, height)).join(" ")}` }));
     }
 
+    /** With no room open, everything on the floor is here. */
     _isHere(floor, id) {
-      return this._roomAt(floor, floor.places[id]) === this._open;
+      return !this._opened(floor).length || this._roomAt(floor, floor.places[id]) === this._open;
     }
 
     /** A room is shown whole. Only where a finger would hit two devices at once it gets wider than the screen. */
@@ -1505,7 +1506,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const floor = this._floor;
       const [width, height] = sizeOf(this._ratio(floor));
       const related = new Set([...this._relatives(this._selected), ...this._partners(this._selected)]);
-      const shown = new Set([...this._paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)).filter((id) => id === this._selected || related.has(id) || this._isSeen(id)));
+      const shown = new Set([...this._paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)).filter((id) => id === this._selected || related.has(id) || (this._isSeen(id) && this._isHere(floor, id))));
       const pairs = new Map();
       const fixed = this._linked.flatMap(({ from, to }) => Object.keys(to).filter((id) => shown.has(from) && shown.has(id) && (from === this._selected || id === this._selected)).map((id) => [from, id, "fixed"]));
       for (const { entity_id: entity, starts, acts } of this._automations) {
@@ -1864,6 +1865,11 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._content.querySelector(".looking, .now")?.scrollIntoView({ block: "nearest" });
     }
 
+    /** The position of a window handle. Its contacts are diagnostics and not among the states of a device here. */
+    _isHandle(entity) {
+      return entity.startsWith("sensor.") && this._hass.entities?.[entity]?.translation_key === "handle_state";
+    }
+
     /** Whether nobody knows if a window, a door or a lock is shut. That is never told as shut. */
     _isUnsure(id, now) {
       if (this._groupOf(id) !== "wing") return false;
@@ -1871,7 +1877,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const known = ({ state }) => !["unknown", "unavailable"].includes(state);
       const domain = { lock: "lock", garage: "cover" }[this._kind(id)];
       if (domain) return !this._statesOf(id, domain).some(known);
-      return !this._statesOf(id).some((state) => known(state) && (state.entity_id.startsWith("cover.") || WINGS.includes(state.attributes.device_class)));
+      return !this._statesOf(id).some((state) => known(state) && (state.entity_id.startsWith("cover.") || this._isHandle(state.entity_id) || WINGS.includes(state.attributes.device_class)));
     }
 
     _checkCard() {
@@ -1924,8 +1930,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (domain === "alarm_control_panel") return state === "triggered" ? words.alarm : null;
       if (domain === "siren") return { on: words.alarm, off: words.calm }[state] || null;
       if (domain === "event") return kind === "doorbell" ? words.rang : null;
+      if (this._isHandle(entity)) return { open: words.open, tilted: words.tilted, closed: words.closed }[state] || null;
       if (domain !== "binary_sensor") return null;
-      if (this._hass.entities?.[entity]?.translation_key === "handle_tilt") return state === "on" ? words.tilted : null;
       if (WINGS.includes(kind)) return { on: words.open, off: words.closed }[state] || null;
       return HAZARDS.includes(kind) ? { on: words.alarm, off: words.calm }[state] || null : null;
     }
@@ -1943,7 +1949,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const shown = states.some(({ entity_id: entity }) => entity.startsWith("light."));
         for (const { entity_id: entity, attributes } of states) {
           if (entity.startsWith("switch.") && (group !== "light" || shown)) continue;
-          if (/^(light|switch|cover|lock|siren|alarm_control_panel)\./.test(entity) || (entity.startsWith("event.") && attributes.device_class === "doorbell")
+          if (/^(light|switch|cover|lock|siren|alarm_control_panel)\./.test(entity) || (entity.startsWith("event.") && attributes.device_class === "doorbell") || this._isHandle(entity)
             || (entity.startsWith("binary_sensor.") && [...WINGS, ...HAZARDS].includes(attributes.device_class) && this._hass.entities?.[entity]?.translation_key !== "past_leak_detection")) owner.set(entity, id);
         }
       }

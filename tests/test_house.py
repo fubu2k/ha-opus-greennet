@@ -1122,6 +1122,29 @@ def test_what_happened_only_asks_the_history_of_home_assistant() -> None:
     assert "camera" not in load
 
 
+def test_a_handle_is_judged_by_its_position() -> None:
+    """The window contacts of a handle are diagnostics, which the page leaves out."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert "if (entity.entity_category || entity.hidden) continue;" in script
+    for name in ("_isUnsure(id, now)", "_deed(entity, state)", "async _loadPast()"):
+        body = script.split(f"    {name} {{")[1].split("\n    }\n")[0]
+        assert "this._isHandle(" in body
+    handle = script.split("    _isHandle(entity) {")[1].split("\n    }\n")[0]
+    assert 'translation_key === "handle_state"' in handle
+
+
+def test_an_open_room_shows_only_what_belongs_to_it() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    # The switch for the names counts in an open room as well.
+    hidden = ".sheet.nameless .mark:not([aria-pressed=true]):not(.linked) .tag {"
+    assert hidden in script
+    # No line may end at a device that is hidden because another room is open.
+    lines = script.split("    _drawLines() {")[1].split("\n    }\n")[0]
+    assert "this._isSeen(id) && this._isHere(floor, id)" in lines
+    # The plan has a class of this name for its devices.
+    assert not re.search(r"[}\n] *\.name(?::[\w-]+)? ?[,{]", script)
+
+
 def test_a_room_fills_itself_only_when_it_opens() -> None:
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     opening = script.split("    _openRoom(key) {")[1].split("\n    }\n")[0]
