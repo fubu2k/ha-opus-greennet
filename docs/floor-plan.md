@@ -238,12 +238,12 @@ what the device is doing, as soon as Home Assistant knows it:
 
 | Device | On the plan |
 | --- | --- |
-| Lamp | Glows and lights its room, brighter or darker with the dimmer |
+| Lamp | Glows and lights its room, brighter or darker with the dimmer. A dimmer shows its brightness as a number instead of the bulb |
 | Switching actuator, socket | Filled while it is on; red or green if its LED is set to that colour |
 | Smoke or heat detector | Red, with rings and smoke; the room is red too if its devices are shown as one number |
 | Water detector | Red, with rings |
 | Motion detector | Calm waves while it reports movement |
-| Window handle, contact | Orange with an open window; light blue and tilted if the handle says so; a green tick when closed. Without a report there is no tick |
+| Window handle, contact | Strong orange and softly glowing with an open window; a lighter orange and tilted if the handle says so; a green tick when closed. Without a report there is no tick |
 | Blind | How far it is open as a number, 100 % is fully open; slats that travel up or down while it moves |
 | Wall switch | One wave when it is pressed |
 | Sensor for temperature, room panel, multisensor and others that only report | A small wave when a value changes; the text tells humidity and light. A multisensor with an open contact shows an open window, a temperature sensor that detects water raises the alarm of a water detector |
@@ -263,6 +263,7 @@ Radiator thermostats, heating controls, room thermostats and temperature sensors
 plan too. A thermostat or sensor shows its temperature instead of a symbol.
 
 - **While a radiator heats**, warm air rises above it, and the thermostats and sensors of its room glow.
+  A radiator valve shows how far it is open as a number, and looks warmer the further it is open.
   Only a device that reports it moves: a radiator valve that is open, or an electric heating with
   power on. A heating mode alone moves nothing, because it only says that heating is allowed.
 - Tap a device for the valve, the temperature and the temperature it is set to.
