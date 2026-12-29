@@ -230,7 +230,7 @@ const TEXTS = {
       yes: "Yes, a room", yes_more: "Yes, these are {number} rooms", no: "No, no room", other: "Show another suggestion", neither: "Neither", later: "Leave out all the others", spot: "Question {at}: {what}" },
     homes: { title: "Where do these belong?", text: "Tap the room. The device is put there, and you can drag it afterwards.", area: "Area in Home Assistant: {room}", later: "Not now", more_one: "Then 1 more comes.", more: "Then {number} more come." },
     walls: { start: "Arrange the devices anew", text: "Blinds and handles go into the windows, switches and sockets to the walls, detectors to the middle. This also moves devices that you placed yourself.", back: "Back to where they were", done: "The devices are arranged anew. You can still drag each one freely, for example a switch under a table." },
-    live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
+    live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", part: "{on} of {all} on", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
       later: "The firmware of your gateway can do it. This page will learn it with a later update.",
@@ -394,7 +394,7 @@ const TEXTS = {
       yes: "Ja, ein Raum", yes_more: "Ja, das sind {number} Räume", no: "Nein, kein Raum", other: "Anderen Vorschlag zeigen", neither: "Keins von beiden", later: "Alle übrigen weglassen", spot: "Frage {at}: {what}" },
     homes: { title: "Wohin gehören diese Geräte?", text: "Tippe den Raum an. Das Gerät kommt dorthin, danach kannst du es noch ziehen.", area: "Bereich in Home Assistant: {room}", later: "Jetzt nicht", more_one: "Danach kommt noch 1 Gerät.", more: "Danach kommen noch {number} Geräte." },
     walls: { start: "Geräte neu anordnen", text: "Jalousien und Griffe kommen in die Fenster, Taster und Steckdosen an die Wände, Melder in die Mitte. Das verschiebt auch Geräte, die du selbst gesetzt hast.", back: "Zurück, wie es war", done: "Die Geräte sind neu angeordnet. Du kannst trotzdem jedes frei ziehen, zum Beispiel einen Taster unter den Tisch." },
-    live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
+    live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", part: "{on} von {all} an", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
       later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
@@ -712,10 +712,11 @@ const STYLE = `
   .window .leaf { fill: none; stroke: #546e7a; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1), stroke .4s; } .window.sashes .leaf { stroke: #fff; }
   .window.open .leaf { stroke: #fb8c00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
   .window.tilted .leaf { stroke: #ffb74d; transform: rotate(12deg); } .window.tilted .leaf.right { transform: rotate(-12deg); }
-  .window.doorway .glass { fill: #d7ccc8; } .window.doorway .leaf { stroke: #6d4c41; } .window.doorway.open .leaf { stroke: #ff8f00; transform: rotate(70deg); }
+  .window.doorway .glass { fill: #d7ccc8; } .window.doorway .leaf { stroke: #6d4c41; } .window.doorway.open .leaf { stroke: #fb8c00; transform: rotate(70deg); }
+  .window.doorway.tilted .leaf { stroke: #ffb74d; transform: rotate(12deg); }
   .window .sill.unknown { stroke: #78909c; }
   .window.roof .glass { stroke: #607d8b; } .window .bar { stroke: rgb(255 255 255 / 85%); fill: none; }
-  .window .swing { fill: none; stroke: #ff8f00; stroke-dasharray: 8 8; opacity: 0; transition: opacity .5s; } .window.doorway.open .swing { opacity: .8; }
+  .window .swing { fill: none; stroke: #fb8c00; stroke-dasharray: 8 8; opacity: 0; transition: opacity .5s; } .window.doorway.open:not(.tilted) .swing { opacity: .8; }
   .mark.at-right .tag { left: auto; right: calc(var(--size) / -2); transform: none; } .mark.at-left .tag { left: calc(var(--size) / -2); transform: none; }
   .window .shutter { fill: #78909c; transition: transform .8s; } .window.moves .glass { stroke: var(--primary-color); }
   /* Small on a phone, but still easy to hit. */
@@ -731,7 +732,7 @@ const STYLE = `
   .mark .dot { transition: background-color .4s, color .4s; }
   .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(12% + 70% * var(--level, 1)), #fff8e1); color: #7a4b00;
     box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(3px + 20px * var(--level, 1)) rgb(255 193 7 / calc(35% + 45% * var(--level, 1))); }
-  .mark.lit .measured { color: #5d3a00; }
+  .mark.lit .measured { color: #5d3a00; } .mark.on.red .measured { color: #fff; } .mark.on.green .measured { color: #212121; }
   .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
   .mark.on.red .dot { background: #e53935; color: #fff; } .mark.on.green .dot { background: #43a047; color: #fff; }
   .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
@@ -806,7 +807,9 @@ const STYLE = `
   .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
   .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
-  .mark.warm .dot { color: var(--warm); background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
+  /* Darker than the warmth around it, to stay readable. Only what heats itself is filled; a thermostat of the room just glows. */
+  .mark.warm .dot { color: color-mix(in srgb, var(--warm) 60%, var(--primary-text-color)); }
+  .mark.warm.heats .dot { background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
   .mark .degrees.valve { font-size: calc(var(--size) * .27); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
   .mark .rising path { fill: none; stroke: var(--warm); stroke-width: 2.6; stroke-linecap: round; opacity: .9; animation: rising 2.4s ease-in-out infinite; animation-delay: calc(var(--since, 0ms) + var(--late, 0ms)); }
@@ -4663,9 +4666,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     const warm = Boolean(heat) && this._isWarm(id);
     // A thermostat shows the temperature of its room.
     // A radiator that heats shows how far its valve is open, as a dimmer shows its brightness.
-    const open = source && warm && typeof heat.valve === "number" && heat.valve > 0 ? Math.min(100, Math.round(heat.valve)) : null;
+    const open = source && warm && typeof heat.valve === "number" && heat.valve > 0 ? Math.min(100, Math.max(1, Math.round(heat.valve))) : null;
     const degrees = open !== null ? `${open}%` : heat && !source && typeof heat.temperature === "number" ? `${Math.round(heat.temperature)}°` : null;
-    const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(texts.heat.now, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
+    const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(open === null ? texts.heat.now : texts.heat.valve, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
       el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._iconOf(id)) : el("span", { className: open === null ? "degrees" : "degrees valve" }, degrees)),
@@ -4679,7 +4682,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (pane && !this._house && Math.abs(pane.out[0]) > 0.5) mark.classList.add(pane.out[0] > 0 ? "at-right" : "at-left");
     mark.classList.toggle("warm", warm);
     // The further the valve is open, the warmer the radiator looks.
-    mark.style.setProperty("--heat", String(open === null ? 1 : Math.max(0.25, open / 100)));
+    mark.classList.toggle("heats", warm && Boolean(source));
+    mark.style.setProperty("--heat", String(open !== null ? Math.max(0.25, open / 100) : source ? 1 : 0.8));
     mark.classList.toggle("calm", heat?.warm === false);
     // The page is drawn anew at any time; the movement goes on where it was.
     if (warm) mark.style.setProperty("--since", `-${Math.round(performance.now() % RISING)}ms`);
@@ -4869,7 +4873,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         const tilted = alarm && sensors.every(({ state, entity_id: name }) => state !== "on" || this._hass.entities[name]?.translation_key === "handle_tilt");
         return { tone: alarm ? `ajar${tilted ? " tilted" : ""}` : "shutin", level: 1, text: tilted ? texts.tilted : alarm ? texts.open : texts.closed, icon: null, on: alarm, wing: alarm };
       }
-      if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: alarm ? texts.motion : texts.still, icon: null, waves: alarm } : null;
+      // A motion detector that also measures the light tells it beside the movement.
+      if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: [alarm ? texts.motion : texts.still, this._lux(live.id)].filter(Boolean).join(" · "), icon: null, waves: alarm } : null;
       return alarm ? { tone: `alarm ${kind}`, level: 1, text: texts[kind], icon: null, alarm: true } : null;
     }
     const states = found.outputs.map((entity) => this._hass.states[entity]).filter(known);
@@ -4897,13 +4902,23 @@ class OpusFloorPlanPanel extends HTMLElement {
     const led = known(set) ? set.state : live.led;
     const lamp = lights.length > 0;
     // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
-    const dimmed = lamp && on.some(({ attributes }) => Number.isFinite(attributes.brightness));
+    // Several lamps at one device have one number only while they are equally bright.
+    const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
+    // Two outputs with only one on: the symbol says so instead of looking fully on.
+    const part = !dimmed && on.length < outputs.length;
     return { tone: ["red", "green"].includes(led) ? `on ${led}` : lamp ? "lit" : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
-      value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : null,
-      text: lamp && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
+      value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : part ? [`${on.length}/${outputs.length}`, ""] : null,
+      text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
 
   /** Show what is on without drawing the plan again. */
+  /** How bright a device of the gateway says it is, for the line under its name. */
+  _lux(registered) {
+    const state = (this._ownOf.get(registered) || []).map((entity) => this._hass.states[entity.entity_id])
+      .find((one) => one?.entity_id.startsWith("sensor.") && one.attributes.device_class === "illuminance" && Number.isFinite(Number(one.state)));
+    return state ? `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 0 }).format(Number(state.state))} ${state.attributes.unit_of_measurement || "lx"}` : "";
+  }
+
   /** What a device that measures shows: water first, then an open contact, then its values. */
   _told(id, registered) {
     const texts = this._texts.live;
@@ -4928,7 +4943,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     for (const mark of this._frame.querySelectorAll(".mark")) {
       const id = mark.dataset.focus.slice(5);
       const now = this._liveOf(id);
-      const key = now ? `${now.tone} ${now.level} ${now.text}` : "";
+      // A lamp at full brightness reads the same with and without a dimmer that tells it.
+      const key = now ? `${now.tone} ${now.level} ${now.text} ${now.value ?? ""}` : "";
       if (mark._live === key) continue;
       const before = mark._tone;
       mark._live = key;

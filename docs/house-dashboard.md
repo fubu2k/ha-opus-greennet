@@ -31,6 +31,29 @@ you choose. These devices have a square symbol, can be dragged to their place an
 
 They are only on this dashboard: not in the floor plan of OPUS, not in its links, files or backups of the gateway.
 
+Each kind has a symbol of its own, and it moves only while something happens:
+
+| Device | On the dashboard |
+| --- | --- |
+| Smoke, heat and water detectors, motion detectors, window and door contacts | As the devices of OPUS: red with rings on an alarm, waves on movement, orange when open |
+| Robot vacuum, robot mower | Drives to and fro while it cleans, mows or returns |
+| TV, speaker | Pulses while it plays |
+| Camera | Waves while one of its sensors reports a person. Recording alone moves nothing |
+| Doorbell | Pulses while it rings |
+| Irrigation, water valve | Filled and swaying while the water runs; the card opens and closes the valve |
+| Wallbox, battery storage, solar system | Glows while energy flows, and the card tells the power |
+| Heat pump, washing machine, dryer, dishwasher and other appliances | Trembles while it runs |
+| Ventilation system, fan | Turns while it runs |
+| Air conditioner | Sways while it cools or heats, and the card tells the temperatures |
+| Brightness sensor | Moon, clouds or sun, and the fuller the yellow the brighter it is; in full sun the sun turns slowly |
+| Awning | Slides out and back while it moves, otherwise shows how far it is out |
+| Garage door | Orange while it is open, and it moves while it runs |
+| Hot water, fridge, oven, coffee machine, lock | Shows its state; an open lock is orange |
+
+A wallbox, a heat pump, a ventilation system and a solar system are told by their name or by the integration they come from;
+call the device accordingly if it gets the wrong symbol. The rain sensor of an irrigation is not offered,
+because it would look like water in the house.
+
 ## Which automation switches what
 
 **Show automations** draws a dotted line from what starts an automation to what it switches. The card
