@@ -24,10 +24,12 @@ const ACTUATORS = ["cover", "light", "switch"];
 /** So far a finger may slip while it holds, before that is a swipe. */
 const SLIP = 10;
 /** The way of a finger from one end of the slider to the other, and what stays free at the edge of the screen. */
-const PULL = 240;
+const PULL = 300;
 const PULL_EDGE = 28;
 /** So many degrees up or down with one pull: nobody heats to 35 by accident. */
 const PULL_DEGREES = 6;
+/** A finger cannot tell impulses apart that follow closer than this, and the phone would lag behind. */
+const TICK_MS = 30;
 const PULLED_KEY = "opus_greennet_house_pulled";
 /** An automation with more lines than this only shows them for a chosen device. */
 const MOST_LINES = 12;
@@ -995,14 +997,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const features = attributes.supported_features || 0;
         const percent = (number) => `${number} %`;
         if (domain === "light" && canDim(state)) {
-          return [{ entity, domain, look: "", value: brightOf(state), least: 0, most: 100, step: 1, mark: 10, show: (number) => (number ? percent(number) : this._say.all_off) }];
+          return [{ entity, domain, look: "", value: brightOf(state), least: 0, most: 100, step: 1, show: (number) => (number ? percent(number) : this._say.all_off) }];
         }
         if (domain === "cover" && features & 4 && !GUARDED.includes(attributes.device_class) && Number.isFinite(attributes.current_position)) {
-          return [{ entity, domain, look: "shade", value: attributes.current_position, least: 0, most: 100, step: 5, mark: 10, show: (number) => this._fill(this._say.open_percent, { percent: number }) }];
+          return [{ entity, domain, look: "shade", value: attributes.current_position, least: 0, most: 100, step: 1, show: (number) => this._fill(this._say.open_percent, { percent: number }) }];
         }
         const { temperature, min_temp: least = 7, max_temp: most = 35, target_temp_step: step = 0.5 } = attributes;
         if (domain === "climate" && state.state !== "off" && Number.isFinite(temperature)) {
-          return [{ entity, domain, look: "heat", value: temperature, least: Math.max(least, temperature - PULL_DEGREES), most: Math.min(most, temperature + PULL_DEGREES), step, mark: 1, show: (number) => `${this._number(number)}°` }];
+          return [{ entity, domain, look: "heat", value: temperature, least: Math.max(least, temperature - PULL_DEGREES), most: Math.min(most, temperature + PULL_DEGREES), step, show: (number) => `${this._number(number)}°` }];
         }
         return [];
       });
@@ -1012,6 +1014,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     /** Felt only under a finger. The app of Home Assistant passes it on to the phone, a browser on Android if its user wants that. */
     _buzz(kind) {
       if (this._finger) window.dispatchEvent(new CustomEvent("haptic", { detail: kind }));
+    }
+
+    /** One step of a slider: every percent, every step of a heating. */
+    _notch() {
+      const at = performance.now();
+      if (at - (this._ticked || 0) < TICK_MS) return;
+      this._ticked = at;
+      this._buzz("selection");
     }
 
     /** A large slider under the finger that holds a symbol. Nothing is sent before the finger lets go. */
@@ -1040,10 +1050,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const raw = aim.value + (Math.abs(way) <= SLIP ? 0 : (way - Math.sign(way) * SLIP) / (way > 0 ? up : down));
         const to = Math.abs(way) <= SLIP ? aim.value : Math.min(aim.most, Math.max(aim.least, Math.round(Math.round(raw / aim.step) * aim.step * 100) / 100));
         if (to === now) return;
-        const [old, last] = [Math.floor(now / aim.mark), now];
         now = to;
-        if ((now === aim.least || now === aim.most) && last !== now) this._buzz("heavy");
-        else if (Math.floor(now / aim.mark) !== old) this._buzz("selection");
+        if (now === aim.least || now === aim.most) this._buzz("heavy");
+        else this._notch();
         paint();
       };
       const end = (event) => {
@@ -1482,7 +1491,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (fill) box.style.setProperty("--fill", fill);
       input.addEventListener("pointerdown", () => { this._sliding = true; });
       for (const type of ["pointerup", "pointercancel"]) input.addEventListener(type, () => { this._sliding = false; });
-      input.addEventListener("input", paint);
+      input.addEventListener("input", () => { paint(); this._notch(); });
       input.addEventListener("change", () => { this._sliding = false; done(Number(input.value)); });
       paint();
       box.append(input, text);

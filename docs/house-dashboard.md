@@ -26,8 +26,8 @@ switch it on or off and add devices.
   slider shows the new value, and one command is sent when you let go. Let go at the old value, or press Escape, and
   nothing is sent. A heating changes by at most 6 degrees with one pull. The same sliders and buttons are on the card
   of the device. Garage doors, gates, locks and devices with several such outputs have no slider at the symbol.
-- With a finger you feel it: when the slider appears, at every tenth step, at both ends, when a command is sent and
-  when Home Assistant refuses it. This needs the Home Assistant app on an iPhone or an Android phone with vibration, or
+- With a finger you feel it: when the slider appears, at every percent of a lamp or a blind and every step of a heating, stronger
+  at both ends, when a command is sent and when Home Assistant refuses it. The sliders on the card do the same. This needs the Home Assistant app on an iPhone or an Android phone with vibration, or
   a browser on Android with **Vibrate** switched on in your user profile. An iPad has no hardware for it.
 - Everything else opens a card with buttons first, so that no fridge goes off by accident: blinds with
   up, stop, down and position, heating with its temperature, sockets with on and off.
