@@ -267,6 +267,7 @@ async def test_webui_gateway_can_run_without_an_uptime_endpoint(coord) -> None:
     coord.client.async_get.side_effect = [
         {"systemInfo": {"eurid": "AABB0011"}},
         OpusResponseError("status 404", status=404),
+        {"productIds": []},
         {"devices": []},
     ]
     try:
