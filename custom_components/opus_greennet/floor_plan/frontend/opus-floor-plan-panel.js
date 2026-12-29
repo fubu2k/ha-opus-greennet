@@ -717,7 +717,7 @@ const STYLE = `
   .window.doorway.tilted .leaf { stroke: #ffb74d; transform: rotate(12deg); }
   .window .sill.unknown { stroke: #78909c; }
   .window.roof .glass { stroke: #607d8b; } .window .bar { stroke: rgb(255 255 255 / 85%); fill: none; }
-  .window .swing { fill: none; stroke: #ff8f00; stroke-dasharray: 8 8; opacity: 0; transition: opacity .5s; } .window.doorway.open:not(.tilted) .swing { opacity: .8; }
+  .window .swing { fill: none; stroke: #fb8c00; stroke-dasharray: 8 8; opacity: 0; transition: opacity .5s; } .window.doorway.open:not(.tilted) .swing { opacity: .8; }
   .mark.at-right .tag { left: auto; right: calc(var(--size) / -2); transform: none; } .mark.at-left .tag { left: calc(var(--size) / -2); transform: none; }
   .window .shutter { fill: #78909c; transition: transform .8s; } .window.moves .glass { stroke: var(--primary-color); }
   /* Small on a phone, but still easy to hit. */
@@ -808,10 +808,10 @@ const STYLE = `
   .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
   .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
-  .mark.warm .dot { color: var(--warm); background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
+  /* Darker than the warmth around it, to stay readable. Only what heats itself is filled; a thermostat of the room just glows. */
+  .mark.warm .dot { color: color-mix(in srgb, var(--warm) 60%, var(--primary-text-color)); }
+  .mark.warm.heats .dot { background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
   .mark .degrees.valve { font-size: calc(var(--size) * .27); }
-  /* On the warm ground the number is darker than the warmth around it. */
-  .mark.warm .degrees { color: color-mix(in srgb, var(--warm) 45%, var(--primary-text-color)); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
   .mark .rising path { fill: none; stroke: var(--warm); stroke-width: 2.6; stroke-linecap: round; opacity: .9; animation: rising 2.4s ease-in-out infinite; animation-delay: calc(var(--since, 0ms) + var(--late, 0ms)); }
   .mark.warm .dot::after { content: ""; position: absolute; inset: calc(var(--size) / -10); border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) calc(var(--size) * .12) color-mix(in srgb, var(--warm) calc(20% + 50% * var(--heat, 1)), transparent); animation: warmth 2.4s ease-in-out infinite; animation-delay: var(--since, 0ms); pointer-events: none; }
@@ -4692,7 +4692,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (pane && !this._house && Math.abs(pane.out[0]) > 0.5) mark.classList.add(pane.out[0] > 0 ? "at-right" : "at-left");
     mark.classList.toggle("warm", warm);
     // The further the valve is open, the warmer the radiator looks.
-    mark.style.setProperty("--heat", String(open === null ? 1 : Math.max(0.25, open / 100)));
+    mark.classList.toggle("heats", warm && Boolean(source));
+    mark.style.setProperty("--heat", String(open !== null ? Math.max(0.25, open / 100) : source ? 1 : 0.8));
     mark.classList.toggle("calm", heat?.warm === false);
     // The page is drawn anew at any time; the movement goes on where it was.
     if (warm) mark.style.setProperty("--since", `-${Math.round(performance.now() % RISING)}ms`);
@@ -4914,7 +4915,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
     return { tone: ["red", "green"].includes(led) ? `on ${led}` : lamp ? "lit" : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
       value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : null,
-      text: lamp && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
+      text: dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
 
   /** What a device that measures shows: water first, then an open contact, then its values. */

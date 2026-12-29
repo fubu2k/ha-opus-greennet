@@ -238,7 +238,7 @@ what the device is doing, as soon as Home Assistant knows it:
 
 | Device | On the plan |
 | --- | --- |
-| Lamp | Glows and lights its room, brighter or darker with the dimmer. A dimmer shows its brightness as a number instead of the bulb |
+| Lamp | Glows and lights its room, brighter or darker with the dimmer. A dimmer shows its brightness as a number instead of the bulb; several lamps at one device only while they are equally bright |
 | Switching actuator, socket | Filled while it is on; red or green if its LED is set to that colour |
 | Smoke or heat detector | Red, with rings and smoke; the room is red too if its devices are shown as one number |
 | Water detector | Red, with rings |
