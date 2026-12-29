@@ -509,8 +509,10 @@ Rules for writing back:
   removes the reminder and needs no password; nothing is written to the device. Only the
   device ID, the gateway entry and the parts are kept in Home Assistant, no saved values.
   A check alone is enough to note a part.
-  If the gateway lists *Wrong secure code* for the device (`remanState`), the page says
-  so, because waiting will probably not help then.
+  After a failed device read, the page checks the gateway’s last remote
+  management status with one extra gateway request, without a radio query.
+  If the gateway reports *Wrong secure code*, waiting is unlikely to help.
+  An HTTP 502 alone does not establish the cause.
 - Before the first write, the page notes everything it is about to write as open, and
   takes a part off once it is read back. So after a restart, a power cut or a gateway
   that went away in the middle, the backup names what has not been confirmed. The same
@@ -541,7 +543,9 @@ Rules for writing back:
   For a new device in place of a broken one, see
   [Replacing an actuator](#replacing-an-actuator).
 
-The beta 2 restore changes were tested with a simulated gateway.
+In [beta 2 hardware testing](https://github.com/kegelmeier/ha-opus-greennet/pull/257#issuecomment-8146162232)
+on firmware 1.21.30, restoring a socket’s name and LED colour preserved its
+settings and links. The beta 3 fixes were tested with a simulated gateway.
 During earlier hardware tests on firmware 1.21.30, the name and one setting (LED colour) were
 written back to one switch, also with the connection cut in the middle and
 finished afterwards. Room, other settings and links stayed as they were. A wall
@@ -907,16 +911,27 @@ written and set back. Everything else was tested with the simulated gateway only
 
 ## When something goes wrong
 
+- If every radio read of a device fails during a thorough backup and the gateway
+  still lists *Wrong secure code* for it afterwards, the reads are not repeated and the
+  log names the reason. The backup holds what the gateway had stored for the device.
+- If the gateway cannot list its heating zones, the backup is incomplete, unless the
+  profiles of all devices rule out a zone. Then there are no calendars to miss.
+- Deleting a backup invalidates the last restore preview immediately. Wait for
+  deletion to finish before starting another check. If deletion fails, run
+  **Check** again before writing.
+- A file that is not an encrypted gateway backup or a Home Assistant backup is refused
+  on upload.
 - A damaged Home Assistant backup is refused on upload. One already in the folder
   is listed with its error, the other backups stay usable. An encrypted one is refused
   if its signature does not fit, see [below](#every-backup-is-checked).
 - A saved helper is created only if Home Assistant lists its integration as a
   helper. The check already names any other integration, or one that is not
   installed. Its entry is left out, the rest is restored.
-- Power or network loss during a write or restore: open the backup again. For a gateway
-  backup press **See what is missing**, for a Home Assistant backup check all of it, and
-  write once more. What already arrived is left alone, the rest is completed. Each run
-  has its own undo; to get back to the very start, undo the newest one first.
+- After a power or network interruption, wait for the gateway to recover. Open the
+  backup again. For a gateway backup press **See what is missing**, for a Home Assistant
+  backup check all of it. Verify the current values and review each remaining change
+  before deciding whether to write again. Each run has its own undo; to get back to
+  the very start, undo the newest one first.
 - The gateway takes each name only once. A device whose name another one still has is
   reported and stays open; write it back once more when the other one has its own name
   again. If two devices have swapped their names, change one by hand first.
