@@ -25,7 +25,7 @@ const RADII = [0.0026, 0.0095];
 const SIDES = [0.0065, 0.021];
 const TURNS = 48;
 const CIRCLE = Array.from({ length: TURNS }, (_, turn) => [Math.cos(2 * Math.PI * turn / TURNS), Math.sin(2 * Math.PI * turn / TURNS)]);
-/** Layers of ink by hue: red, yellow, green, blue, violet; the last one is black. */
+/** Layers of ink by hue: red, yellow, green, blue, violet. Black, the sixth, is only looked at when these hold too few signs. */
 const COLOURS = [1, 2, 3, 4, 5];
 const [RED, YELLOW, GREEN, BLACK] = [1, 2, 3, 6];
 
