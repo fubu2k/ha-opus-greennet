@@ -8,9 +8,9 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 🎬 **New: a nine-minute video shows how it all looks and feels, from the start page to a floor plan you can link your devices on.** [Watch the preview](https://github.com/kegelmeier/ha-opus-greennet/issues/245#issuecomment-8097699041) and tell me what you think.
 
-**All 49 features on this list are built.** 48 of them have run together in my own Home Assistant with my real gateway (firmware 1.21.30). The newest one, the house dashboard (F9), has only been in a test Home Assistant so far. Below each feature it says exactly what was tested and what was not.
+**All 52 features on this list are built** and installed together in my own Home Assistant with my real gateway (firmware 1.21.30), on top of 1.4.0b4. Below each feature it says exactly what was tested and what was not.
 
-It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259 and #263 are open. Thank you! **You decide what you want, and in which order.** 49 points are a lot, so nobody expects you to take them all.
+It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259 and #263 are open. Thank you! **You decide what you want, and in which order.** 52 points are a lot, so nobody expects you to take them all.
 
 ## Where to start
 
@@ -18,7 +18,7 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 2. **The core:** A1 Encrypted gateway backup (#242) and A2 Write back to the gateway (#257) are in, A3 with A5 Home Assistant data and undo is open (#259). B1 System check, B2 Link plan and A4 One password follow. With these you can save your installation, bring it back and see how it is doing.
 3. **Everything else is optional.** Pick what you like. The new interface (F) is the youngest part, and I would plan the floor plan (B7, F3 to F9) for **version 2.0**. The column "Builds on" shows what has to be there first.
 
-**How the pull requests work:** the branches are built on **1.4.0b4**. They carry their number in the name, from `feat/1.4-03-find-actuator` to `feat/1.4-47-eslint-page-scripts`, and each one adds exactly one commit. The ones without a number are out of date. #259 itself still has to move to 1.4.0b4. Open are #259 (A3 with A5) and #263 (a dimmer comes back with its last brightness, for #261). After that I suggest B4 Find an actuator, then B5 Gateway rooms as areas and B1 System check. I open them one after the other. Each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Every part has its branch now, F1 and F2 too (`feat/1.4-42-dashboard-look`). C6 comes together with F4 and F5 (`feat/1.4-39-link-wall-switches`). Leaving something out or changing the order is no problem, I then rebuild the rest.
+**How the pull requests work:** the branches are built on **1.4.0b4**. They carry their number in the name, from `feat/1.4-03-find-actuator` to `feat/1.4-47-eslint-page-scripts`, and each one adds exactly one commit. The ones without a number are out of date. Open are #259 (A3 with A5, now also on 1.4.0b4) and #263 (a dimmer comes back with its last brightness, for #261). After that I suggest B4 Find an actuator, then B5 Gateway rooms as areas and B1 System check. I open them one after the other. Each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. Every part has its branch now, F1 and F2 too (`feat/1.4-42-dashboard-look`). C6 comes together with F4 and F5 (`feat/1.4-39-link-wall-switches`). Leaving something out or changing the order is no problem, I then rebuild the rest.
 
 ## Overview
 
@@ -50,6 +50,8 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 | C4 | Assistant for new actuators | 🟡 | B1, C3 | – |
 | C5 | Compare with the ConfigTool project file | ✅ | A7 | – |
 | C6 | Link wall switches | ✅ | A5, B2, B3 | – |
+| C7 | Remove a former gateway from the devices | ⬜ | C6 | – |
+| C8 | How many links still fit into a device? | ⬜ | – | – |
 | D1 | Direct or through a repeater? | ✅ | B1, B2 | – |
 | D2 | Who switched it last? | ✅ | – | – |
 | D3 | Radio log of a device | ✅ | D1 | – |
@@ -59,6 +61,7 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 | D7 | Reception over the last days | ⬜ | B2, D1 | – |
 | D8 | Test a repeater | ✅ | C1, D7 | – |
 | D9 | Operating hours and switching | ✅ | B1, D2 | – |
+| D10 | Wind alarm from a wind detector | ⬜ | B7 | – |
 | E1 | A start page that begins with what you want to do | ✅ | B1, B2, B4, A12, C1, C2, C4 | – |
 | E2 | Tick off what is fine | ✅ | B1, E1 | – |
 | E3 | First steps, and everything saved with one button | 🟡 | E1, E2 | – |
@@ -74,9 +77,9 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 | F8 | Save and load your plans | ⬜ | B7 | – |
 | F9 | House dashboard, your plan for every day | ⬜ | B7, F7 | – |
 
-**Tried for real:** ✅ yes (29) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (12)
+**Tried for real:** ✅ yes (29) · 🟡 partly, see below (8) · ⬜ simulated gateway only so far (15)
 
-**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The floor plan (B7) shows my own home. The repeater test (D8) gave its first real answer on December 28. B6 and E5 are installed, but still have to prove themselves, just like D7. **The new interface, F1 to F8, arrived there on the same day.** Changing a setting and linking a wall switch on the plan already worked with my real gateway (F4, F5), the rest was only tried with the simulated one so far. The house dashboard (F9) came last and is not installed there yet.
+**The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The floor plan (B7) shows my own home. The repeater test (D8) gave its first real answer on December 28. B6 and E5 are installed, but still have to prove themselves, just like D7. **The new interface, F1 to F8, arrived there on the same day.** Changing a setting and linking a wall switch on the plan already worked with my real gateway (F4, F5), the rest was only tried with the simulated one so far. The house dashboard (F9) is installed there too since December 29, but switching from it has not been checked there yet. C7, C8 and D10 came last.
 
 Open a section below to see every feature with a picture and what was tested.
 
@@ -261,7 +264,7 @@ Take a photo of your floor plan, and the page finds the rooms, turns them into a
 ## C. Set up devices without the hassle
 
 <details>
-<summary>Show the 6 features with pictures</summary>
+<summary>Show the 8 features with pictures</summary>
 
 ### C1. Measure blind travel times
 
@@ -313,12 +316,24 @@ One press at the front door, and every lamp in the house goes off, even when Hom
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/55-link-devices.png" alt="Which devices should it control?" width="640">
 
+### C7. Remove a former gateway from the devices
+
+Every actuator reports its state to a few receivers, and there is not much room for them. If your gateway was replaced one day, the old one may still take one of these places. The page for linking wall switches now lists receivers nobody knows. You tick what may go, see what would change, and only then is it written and read back. "Undo" brings the entry back.
+
+*Tested:* the whole way with the simulated gateway only, not on real actuators. If removing an entry could cost the device its connection to the gateway in use, or could not be undone, the page leaves it alone.
+
+### C8. How many links still fit into a device?
+
+A device can only remember a limited number of links. An action shows how many places there are and how many are taken, so you know before you start. Until now it needed gateway firmware 2.1. It turned out that 1.21.30 answers the question too, so it is open from there on.
+
+*Tested:* my real gateway answers the request. The action itself has only run with the simulated gateway.
+
 </details>
 
 ## D. Little helpers for every day
 
 <details>
-<summary>Show the 9 features with pictures</summary>
+<summary>Show the 10 features with pictures</summary>
 
 ### D1. Direct or through a repeater?
 
@@ -393,6 +408,12 @@ How long has that lamp really been on, and how often does the blind run? Every l
 *Tested:* my own Home Assistant with the real gateway: since December 26 all 35 actuators have a counter, and exactly the 5 outputs that were on counted time. Compared with the history over about 21 hours, the counted cycles and blind runs of all 35 fit. Around 20 seconds are not counted at each restart, that is on purpose. It counts from the update on, not from the day the device was installed, and the motor time of a blind is approximate.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/abef9301d055e38bd6bd9ae778460980b77fc214/gui/60-operating-hours.png" alt="Hours and switching cycles of a socket" width="640">
+
+### D10. Wind alarm from a wind detector
+
+When it gets stormy, the awning should be in. Wind detectors with the profile F6-05-00 now have a "Wind alarm" and a "Battery low" sensor, ready for your own automations. The integration does not move anything by itself, and as long as the detector has not reported, the state stays unknown instead of claiming that there is no wind.
+
+*Tested:* with the simulated gateway only, using the profile as my real gateway describes it. I have no such detector.
 
 </details>
 
@@ -524,7 +545,7 @@ All your plans in one file. Load it again after a mishap, or take it with you to
 
 Your floor plan becomes a page of its own in the sidebar, made for every day or for a tablet on the wall. Tap a lamp and it is on. Blinds, heating and sockets open a small card with big buttons, and locks and garage doors ask once more. Devices of other brands can join in, and you can see which automation switches what. Nothing of OPUS can be set up or changed from here, so nobody breaks anything by accident. It is off until you switch it on; after that, all users of your Home Assistant can see the plans.
 
-*Tested:* in a test Home Assistant with an invented house and the simulated gateway only.
+*Tested:* in a test Home Assistant with an invented house and the simulated gateway. In my own Home Assistant it is installed and opens; switching from it has not been checked there yet.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/f7eb88d7f3352fb15f5fe4ce0906669ecca141b7/gui/73-house-dashboard.jpg" alt="The house dashboard with a lamp switched on and the card of a blind" width="640">
 
@@ -532,11 +553,10 @@ Your floor plan becomes a page of its own in the sidebar, made for every day or 
 
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested the gateway backup (A1, with b1) and writing back to one socket (A2, with b2) for real. The branches that follow have run on the 1.4.0 betas with the simulated gateway only so far. The full test suite ran on six of the 45 steps, among them the last one, which contains everything before it (6,500 tests). The steps in between were only linted.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested these for real: the gateway backup (A1, with b1), writing back to one socket (A2, with b2), and with b4 finding an actuator (B4, one socket), the preview of the rooms (B5, nothing taken over), the system check (B1, 51 devices) and the link plan (B2, 48 links). For b4 that was a build with all features together, not the single branches. Everything else has run on the 1.4.0 betas with the simulated gateway only so far. The full test suite ran on six of the 45 steps, among them the last one, which contains everything before it (6,500 tests). The steps in between were only linted.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
-- **Order of the branches:** B4 (03); B5; B1; B2; D2; D4; A4; A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7; the floor plan in three steps (32 to 34: reading plans, the page, its part in the backup and the emergency sheet; B7 with F3, F6, F7 and F8); the house dashboard (F9); a debug log for the page, because D8, B6 and E5 use it; D9; D8; C6 with F4 and F5; B6; E5; F1 with F2 (42).
-- **New at the end, not in the table yet:** free link places from firmware 1.21.30 on (43), wind detectors F6-05-00 (44, no real detector was available), removing a former gateway from the devices (45), corrections for devices with the same name and for colours (46), and ESLint for the pages (47). 43 could also come earlier.
+- **Order of the branches:** B4 (03); B5; B1; B2; D2; D4; A4; A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7; the floor plan in three steps (32 to 34: reading plans, the page, its part in the backup and the emergency sheet; B7 with F3, F6, F7 and F8); the house dashboard (F9); a debug log for the page, because D8, B6 and E5 use it; D9; D8; C6 with F4 and F5; B6; E5; F1 with F2 (42); C8 (43); D10 (44); C7 (45). C8 could also come earlier. Two branches have no letter: corrections for devices with the same name and for colours (46) and ESLint for the pages (47).
 - **Pictures:** they show all features together with an invented installation, so a single pull request looks a little different.
 
 @kegelmeier
