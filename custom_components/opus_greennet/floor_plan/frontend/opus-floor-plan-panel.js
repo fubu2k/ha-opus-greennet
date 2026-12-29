@@ -711,8 +711,8 @@ const STYLE = `
   .mark.inwall { --size: clamp(24px, 4.4cqw, 34px); }
   .window .glass { fill: #cfeaf8; stroke: #fff; } .window .sill { stroke: rgb(255 255 255 / 75%); fill: none; }
   .window .leaf { fill: none; stroke: #546e7a; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1), stroke .4s; } .window.sashes .leaf { stroke: #fff; }
-  .window.open .leaf { stroke: #ff8f00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
-  .window.tilted .leaf { stroke: #0288d1; transform: rotate(12deg); } .window.tilted .leaf.right { transform: rotate(-12deg); }
+  .window.open .leaf { stroke: #fb8c00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
+  .window.tilted .leaf { stroke: #ffb74d; transform: rotate(12deg); } .window.tilted .leaf.right { transform: rotate(-12deg); }
   .window.doorway .glass { fill: #d7ccc8; } .window.doorway .leaf { stroke: #6d4c41; } .window.doorway.open .leaf { stroke: #ff8f00; transform: rotate(70deg); }
   .window .sill.unknown { stroke: #78909c; }
   .window.roof .glass { stroke: #607d8b; } .window .bar { stroke: rgb(255 255 255 / 85%); fill: none; }
@@ -730,24 +730,31 @@ const STYLE = `
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
   /* What is on: a lamp glows and lights its room, a socket is filled with the colour of its LED. The ring stays the reception. */
   .mark .dot { transition: background-color .4s, color .4s; }
-  .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(30% + 40% * var(--level, 1)), #fff8e1); color: #7a4b00;
-    box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(6px + 16px * var(--level, 1)) rgb(255 193 7 / 75%); }
+  .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(12% + 70% * var(--level, 1)), #fff8e1); color: #7a4b00;
+    box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(3px + 20px * var(--level, 1)) rgb(255 193 7 / calc(35% + 45% * var(--level, 1))); }
+  .mark.lit .measured { color: #5d3a00; }
   .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
   .mark.on.red .dot { background: #e53935; color: #fff; } .mark.on.green .dot { background: #43a047; color: #fff; }
   .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
   .mark.moving .dot { color: var(--primary-color); box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 55%, transparent); }
   .drawn .pane { fill: none; stroke: currentColor; stroke-width: 1.6; } .drawn .travel { fill: currentColor; animation: travels .9s linear infinite; } .mark.upward .drawn .travel { animation-direction: reverse; }
-  /* Open is orange, tilted light blue, closed keeps its look with a green tick; without a report there is no tick. */
-  .mark.ajar .dot { background: #ff9800; color: #3e2723; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 14px rgb(255 152 0 / 70%); }
-  .mark.ajar.tilted .dot { background: #81d4fa; color: #01579b; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 14px rgb(41 182 246 / 65%); }
+  /* Not closed is orange: strong and softly glowing when open, lighter and still when tilted. Blue stays what is switched on.
+     Closed keeps its look with a green tick; without a report there is no tick. */
+  .mark.ajar .dot { background: #fb8c00; color: #3e2723; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 14px rgb(251 140 0 / 70%); }
+  .mark.ajar:not(.tilted):not(.turned) .dot { animation: ajar 2.8s ease-in-out infinite; }
+  @keyframes ajar { 50% { box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 22px 4px rgb(251 140 0 / 80%); } }
+  .mark.ajar.tilted .dot { background: #ffcc80; color: #4e342e; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 8px rgb(251 140 0 / 45%); }
   .mark .drawn.tick { left: auto; top: auto; right: -14%; bottom: -14%; width: 46%; height: 46%; display: grid; place-items: center; line-height: 0; border-radius: 50%; background: #2e7d32; color: #fff; box-shadow: 0 0 0 1.5px var(--card-background-color); }
+  /* The tick of a window that was just closed comes with a little jump. */
+  .mark.turned .drawn.tick { animation: ticks .45s cubic-bezier(.3, 1.6, .5, 1) both; } @keyframes ticks { from { transform: scale(0); } }
   .mark .drawn.tick ha-icon { --mdc-icon-size: calc(var(--size) * .3); display: flex; width: calc(var(--size) * .3); height: calc(var(--size) * .3); visibility: visible; }
   .drawn.window { left: 24%; top: 20%; width: 52%; height: 60%; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; perspective: 60px; }
   .drawn.window.entry { left: 30%; top: 14%; width: 40%; height: 72%; } .drawn.entry .wing { background: #8d6e63; } .drawn.entry .wing::after { content: ""; position: absolute; right: 12%; top: 46%; width: 2.5px; height: 2.5px; border-radius: 50%; background: #fff; }
   .drawn .wing { position: absolute; inset: -2px; box-sizing: border-box; border: 2px solid currentColor; border-radius: 2px; background: rgb(255 255 255 / 75%); transform-origin: left; transform: rotateY(-38deg); animation: swing 2.6s ease-in-out infinite alternate; }
   .mark.tilted .wing { transform-origin: bottom; transform: rotateX(-28deg); animation-name: tilt; }
   .mark.turned .dot { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
-  .lamplight { opacity: 0; transition: opacity .6s; } .lamplight.shines { opacity: calc(.35 + .5 * var(--level, 1)); }
+  .mark.ajar.turned:not(.tilted) .dot { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1), ajar 2.8s ease-in-out .5s infinite; }
+  .lamplight { opacity: 0; transition: opacity .6s; } .lamplight.shines { opacity: calc(.15 + .7 * var(--level, 1)); }
   .crowd.lit .count { background: color-mix(in srgb, #ffc107 38%, var(--card-background-color)); } .crowd.lit .ring { box-shadow: 0 0 18px rgb(255 193 7 / 80%); }
   /* An alarm comes before everything else on the plan. */
   .mark.alarm, .crowd.alarm { z-index: 5; }
@@ -786,7 +793,7 @@ const STYLE = `
   @keyframes swing { from { transform: rotateY(-28deg); } to { transform: rotateY(-58deg); } }
   @keyframes tilt { from { transform: rotateX(-14deg); } to { transform: rotateX(-34deg); } }
   @keyframes turned { 40% { transform: scale(1.16); } }
-  @media (prefers-reduced-motion: reduce) { .mark .dot, .lamplight { transition: none; } .drawn .travel, .drawn .wing, .mark.turned .dot, .mark.draws .dot ha-icon, .mark.measures.draws .measured, .mark.busy .dot ha-icon, .mark.busy .dot::before { animation: none; } .ping { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .mark .dot, .lamplight { transition: none; } .drawn .travel, .drawn .wing, .mark.turned .dot, .mark.turned .drawn.tick, .mark.ajar.ajar.ajar .dot, .mark.draws .dot ha-icon, .mark.measures.draws .measured, .mark.busy .dot ha-icon, .mark.busy .dot::before { animation: none; } .ping { display: none; } }
   :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
   :host([calm]) .links .run { display: none; }
   /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
@@ -800,10 +807,11 @@ const STYLE = `
   .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
   .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
-  .mark.warm .dot { color: var(--warm); }
+  .mark.warm .dot { color: var(--warm); background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
+  .mark .degrees.valve { font-size: calc(var(--size) * .27); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
   .mark .rising path { fill: none; stroke: var(--warm); stroke-width: 2.6; stroke-linecap: round; opacity: .9; animation: rising 2.4s ease-in-out infinite; animation-delay: calc(var(--since, 0ms) + var(--late, 0ms)); }
-  .mark.warm .dot::after { content: ""; position: absolute; inset: calc(var(--size) / -10); border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) calc(var(--size) * .12) color-mix(in srgb, var(--warm) 60%, transparent); animation: warmth 2.4s ease-in-out infinite; animation-delay: var(--since, 0ms); pointer-events: none; }
+  .mark.warm .dot::after { content: ""; position: absolute; inset: calc(var(--size) / -10); border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) calc(var(--size) * .12) color-mix(in srgb, var(--warm) calc(20% + 50% * var(--heat, 1)), transparent); animation: warmth 2.4s ease-in-out infinite; animation-delay: var(--since, 0ms); pointer-events: none; }
   @keyframes rising { 0% { opacity: 0; transform: translateY(7px); } 45% { opacity: .95; } 100% { opacity: 0; transform: translateY(-7px); } }
   @keyframes warmth { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
   .crowd .flame { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.55); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--warm); color: #fff; --mdc-icon-size: 16px; }
@@ -4664,11 +4672,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     const source = heat && ["valve", "heating"].includes(this._kind(id));
     const warm = Boolean(heat) && this._isWarm(id);
     // A thermostat shows the temperature of its room.
-    const degrees = heat && !source && typeof heat.temperature === "number" ? `${Math.round(heat.temperature)}°` : null;
+    // A radiator that heats shows how far its valve is open, as a dimmer shows its brightness.
+    const open = source && warm && typeof heat.valve === "number" && heat.valve > 0 ? Math.min(100, Math.round(heat.valve)) : null;
+    const degrees = open !== null ? `${open}%` : heat && !source && typeof heat.temperature === "number" ? `${Math.round(heat.temperature)}°` : null;
     const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(texts.heat.now, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._iconOf(id)) : el("span", { className: "degrees" }, degrees)),
+      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._iconOf(id)) : el("span", { className: open === null ? "degrees" : "degrees valve" }, degrees)),
       warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name, this._open ?? this._roomAt(this._homeOf(id), at))),
         this._names && !home && this._strengths && el("span", {}, value)));
@@ -4678,6 +4688,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     // At the side of the sheet the name goes into the room.
     if (pane && !this._house && Math.abs(pane.out[0]) > 0.5) mark.classList.add(pane.out[0] > 0 ? "at-right" : "at-left");
     mark.classList.toggle("warm", warm);
+    // The further the valve is open, the warmer the radiator looks.
+    mark.style.setProperty("--heat", String(open === null ? 1 : Math.max(0.25, open / 100)));
     mark.classList.toggle("calm", heat?.warm === false);
     // The page is drawn anew at any time; the movement goes on where it was.
     if (warm) mark.style.setProperty("--since", `-${Math.round(performance.now() % RISING)}ms`);
@@ -4894,7 +4906,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     const set = this._hass.states[found.led];
     const led = known(set) ? set.state : live.led;
     const lamp = lights.length > 0;
+    // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
+    const dimmed = lamp && on.some(({ attributes }) => Number.isFinite(attributes.brightness));
     return { tone: ["red", "green"].includes(led) ? `on ${led}` : lamp ? "lit" : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
+      value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : null,
       text: lamp && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
 

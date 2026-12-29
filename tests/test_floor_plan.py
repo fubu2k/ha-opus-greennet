@@ -1467,3 +1467,27 @@ def test_kinds_with_a_first_place_exist() -> None:
         (listed,) = re.findall(rf"const {name} = new Set\(\[(.*?)\]\);", text)
         for kind in re.findall(r'"(\w+)"', listed):
             assert re.search(rf"\b{kind}: ", kinds), (name, kind)
+
+
+def test_an_open_window_is_orange_and_a_dimmer_tells_its_brightness() -> None:
+    """Blue is what is switched on, so a window that is not closed is not blue."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    tilted = re.search(r"\.mark\.ajar\.tilted \.dot \{([^}]*)\}", script)
+    pane = re.search(r"\.window\.tilted \.leaf \{([^}]*)\}", script)
+    assert tilted is not None
+    assert pane is not None
+    for rule in (tilted.group(1), pane.group(1)):
+        assert "#81d4fa" not in rule
+        assert "#0288d1" not in rule
+    assert ".mark.ajar:not(.tilted):not(.turned) .dot { animation: ajar" in script
+    # Only a light that reports a brightness gets the number.
+    assert "Number.isFinite(attributes.brightness)" in script
+    assert "value: dimmed ? [String(Math.max(1, Math.round(bright * 100)))" in script
+
+
+def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:
+    """As a dimmer shows its brightness; a closed valve keeps its radiator."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert 'typeof heat.valve === "number" && heat.valve > 0' in script
+    assert 'mark.style.setProperty("--heat"' in script
+    assert ".mark .degrees.valve {" in script
