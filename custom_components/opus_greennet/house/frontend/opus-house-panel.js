@@ -31,6 +31,10 @@ const GROUPS_KEY = "opus_greennet_house_groups";
 const AWAY = 128;
 /** The row of the scenes takes this much of the height. */
 const SCENES_HIGH = 58;
+// The row with the way back.
+const CRUMB_HIGH = 58;
+// So far apart two devices of an open room are never hit together.
+const FINGER = 42;
 /** Buttons above the plan; more of them would crowd it. */
 const MOST_SCENES = 6;
 /** How long a scene shows that it was started. */
@@ -104,6 +108,7 @@ const TEXTS = {
     title: "My home", loading: "Loading …", failed: "No connection to Home Assistant. The page keeps trying by itself.", not_shown: "This dashboard is switched off. An administrator can show it in the floor plan, under Edit > Plan.",
     no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Automations", names: "Names", toggle: "A tap shows what is on. The eye shows or hides it on the plan.", all: "Show everything", shown: "on the plan", hidden: "hidden",
     eye_show: "{name}: show on the plan", eye_hide: "{name}: hide on the plan", all_lights_off: "All lights off", room_off: "Off", room_off_label: "{room}: lights off", no_room: "Without a room", more_listed: "and {number} more",
+    open_floor: "Tap a floor to open it.",
     idle: { on: "Nothing is on at the moment.", closed: "Everything is closed.", quiet: "There is no alarm at the moment.", none: "Nothing to tell at the moment." },
     more: "History and more", more_colour: "Colour and more", more_slats: "Slats and more", more_mode: "Mode and more", more_source: "Source and more", more_picture: "See the picture",
     scenes: "Scenes", choose_scenes: "Choose scenes", scenes_title: "Scenes as buttons", scenes_text: "Up to {number} scenes or scripts get a button above the plan. A tap starts them at once, for every user who may.",
@@ -132,6 +137,7 @@ const TEXTS = {
     title: "Mein Haus", loading: "Lade …", failed: "Keine Verbindung zu Home Assistant. Die Seite versucht es von selbst weiter.", not_shown: "Dieses Dashboard ist ausgeschaltet. Ein Administrator kann es im Grundriss unter „Bearbeiten > Plan“ einschalten.",
     no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen", names: "Namen", toggle: "Antippen zeigt, was an ist. Das Auge blendet auf dem Plan ein oder aus.", all: "Alles zeigen", shown: "auf dem Plan", hidden: "ausgeblendet",
     eye_show: "{name}: auf dem Plan zeigen", eye_hide: "{name}: auf dem Plan ausblenden", all_lights_off: "Alle Lichter aus", room_off: "Aus", room_off_label: "{room}: Licht aus", no_room: "Ohne Raum", more_listed: "und {number} weitere",
+    open_floor: "Etage antippen zum Öffnen.",
     idle: { on: "Gerade ist nichts an.", closed: "Alles ist zu.", quiet: "Gerade gibt es keinen Alarm.", none: "Gerade gibt es nichts zu melden." },
     more: "Verlauf und mehr", more_colour: "Farbe und mehr", more_slats: "Lamellen und mehr", more_mode: "Betriebsart und mehr", more_source: "Quelle und mehr", more_picture: "Bild ansehen",
     scenes: "Szenen", choose_scenes: "Szenen wählen", scenes_title: "Szenen als Knöpfe", scenes_text: "Bis zu {number} Szenen oder Skripte bekommen einen Knopf über dem Plan. Ein Tipp startet sie sofort, bei jedem Benutzer, der das darf.",
@@ -169,9 +175,16 @@ const HOUSE_STYLE = `
   .wide .work.beside > .side { top: 0; max-height: calc(100vh - 84px); }
   .side { display: grid; gap: 14px; align-content: start; }
   .side h2 { font-size: 18px; font-weight: 600; } .side .card { display: grid; gap: 10px; border-radius: 18px; }
-  /* The dashboard never zooms, so nothing is scrolled here: a plan cut to its rooms would only push a bar below it. */
+  /* A whole floor always fits, so nothing is scrolled here: a plan cut to its rooms would only push a bar below it. */
   .frame { border: 0; background: none; max-height: none; border-radius: 0; padding: 10px 6px; overflow: hidden; overflow: clip; }
+  /* An open room fits as well, unless its devices are too close for a finger. Then it is wider and can be swiped. */
+  .frame.rolls { overflow: auto hidden; }
   .sheet:not(.open) { overflow: visible; }
+  .sheet.open .around { fill: var(--card-background-color); fill-rule: evenodd; opacity: .74; }
+  .mark.elsewhere:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; } .sheet.open .tag.covered { visibility: hidden; }
+  .crumb { min-height: 44px; } .crumb .btn { min-height: 44px; border-radius: 22px; } .crumb .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+  /* The whole house is for looking and for going in: every tap opens a floor. */
+  .house, .house .mark, .house .crowd { cursor: pointer; } .house .mark .tag, .house .mark .measured { display: none; } .storey:hover .plate path { stroke: var(--primary-color); }
   .mark .dot { border-color: color-mix(in srgb, var(--primary-text-color) 18%, var(--card-background-color)); border-width: 2px; }
   .mark.square .dot { border-radius: 26%; } .mark.square .ping, .mark.square .wave { border-radius: 26%; }
   /* The name of the chosen device is always there. */
@@ -266,7 +279,7 @@ const keep = (key, value) => {
 };
 
 /** The page itself; the classes and helpers it builds on come from the script of the floor plan. */
-function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOutside, sizeOf, svg }) {
+function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOutside, outline, sizeOf, svg }) {
   if (customElements.get("opus-house-view")) return;
 
   class OpusHouseView extends OpusFloorPlanPanel {
@@ -1065,16 +1078,124 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _drawing() {
       const frame = super._drawing();
       this._paper.parentElement.classList.toggle("nameless", !this._tagged && !this._offering);
+      this._dress(this._paper);
+      if (this._open !== null) this._alone(frame);
+      // The lines of a chosen device are there in any case.
+      if (this._showsLines || this._selected !== null) this._drawLines();
+      return frame;
+    }
+
+    /** What belongs to the chosen device, and what is hidden. */
+    _dress(drawing) {
       const related = this._relatives(this._selected);
       const partners = this._partners(this._selected);
-      for (const mark of this._paper.querySelectorAll(".mark")) {
+      for (const mark of drawing.querySelectorAll(".mark")) {
         const id = mark.dataset.focus.slice(5);
         mark.classList.toggle("unseen", !this._isSeen(id));
         mark.classList.toggle("linked", related.has(id));
         mark.classList.toggle("partner", partners.has(id));
       }
-      // The lines of a chosen device are there in any case.
-      if (this._showsLines || this._selected !== null) this._drawLines();
+    }
+
+    // -- the room, the floor and the whole house --------------------------------------
+
+    /** The plans of this home; from two on they can be seen together. */
+    get _hasHouse() {
+      return !this._offering && this._gateway.floors.filter(({ unit }) => unit === this._floor?.unit).length > 1;
+    }
+
+    /** An open room is about its own devices; what is around it only tells where it is. */
+    _alone(frame) {
+      const floor = this._floor;
+      frame.classList.add("rolls");
+      for (const mark of this._paper.querySelectorAll(".mark")) mark.classList.toggle("elsewhere", !this._isHere(floor, mark.dataset.focus.slice(5)));
+      const [width, height] = sizeOf(this._ratio(floor));
+      this._paper.querySelector("svg").append(svg("path", { class: "around", d: `M0 0H${width}V${height}H0Z ${this._opened(floor).map((room) => outline(room, width, height)).join(" ")}` }));
+    }
+
+    _isHere(floor, id) {
+      return this._roomAt(floor, floor.places[id]) === this._open;
+    }
+
+    /** A room is shown whole. Only where a finger would hit two devices at once it gets wider than the screen. */
+    _spread(floor, [left, top, right, bottom], wide, high) {
+      const spots = Object.keys(floor.places).filter((id) => this._isHere(floor, id) && this._isSeen(id)).map((id) => this._spotOf(floor, id))
+        .map(([x, y]) => [(x - left) / (right - left) * wide, (y - top) / (bottom - top) * high]);
+      const gaps = spots.flatMap(([x, y], at) => spots.slice(at + 1).map(([u, v]) => Math.hypot(x - u, y - v)));
+      return Math.min(2, Math.max(1, FINGER / Math.max(1, Math.min(...gaps))));
+    }
+
+    /** A name that would cover a device or another name is left out; a tap on the device tells it. */
+    _tidyNames() {
+      const sheet = this._frame?.querySelector(".sheet.open");
+      if (!sheet) return;
+      const paper = this._paper.getBoundingClientRect();
+      // The room may still be growing.
+      const scale = paper.width / this._paper.offsetWidth || 1;
+      const place = (node) => {
+        const box = node.getBoundingClientRect();
+        const [x, y] = [this._paper.offsetLeft + (box.left - paper.left) / scale, this._paper.offsetTop + (box.top - paper.top) / scale];
+        return [x, y, x + box.width / scale, y + box.height / scale];
+      };
+      const marks = [...sheet.querySelectorAll(".mark")].filter((mark) => mark.getClientRects().length && getComputedStyle(mark).display !== "none")
+        .sort((a, b) => (b.getAttribute("aria-pressed") === "true") - (a.getAttribute("aria-pressed") === "true"));
+      const dots = marks.map((mark) => [mark, place(mark.querySelector(".dot"))]);
+      const full = [];
+      const meets = (one, other) => one[0] < other[2] - 2 && one[2] > other[0] + 2 && one[1] < other[3] - 2 && one[3] > other[1] + 2;
+      for (const mark of marks) {
+        const tag = mark.querySelector(".tag");
+        if (!tag) continue;
+        const box = place(tag);
+        const covers = full.some((other) => meets(box, other)) || dots.some(([other, dot]) => other !== mark && meets(box, dot))
+          || box[0] < 0 || box[2] > sheet.offsetWidth || box[3] > sheet.offsetHeight;
+        if (covers && mark.getAttribute("aria-pressed") !== "true") tag.classList.add("covered");
+        else full.push(box);
+      }
+    }
+
+    /** The way back: from a room to its floor, from there to all floors and the garden. */
+    _crumb() {
+      const floor = this._floor;
+      const back = (key, text, run) => {
+        const node = this._button("btn", "mdi:arrow-left", text, run);
+        node.dataset.focus = key;
+        return node;
+      };
+      if (this._offering && this._open === null) return null;
+      if (this._house) return el("div", { className: "crumb" }, el("h2", {}, this._texts.house), el("span", { className: "muted" }, this._say.open_floor));
+      if (this._opened(floor).length) {
+        const number = this._inRoom(floor, this._open).filter((id) => this._isSeen(id)).length;
+        return el("div", { className: "crumb" }, back("whole", floor.name, () => this._openRoom(null)), el("h2", {}, this._open.startsWith("#") ? this._roomTexts.none : this._open),
+          number > 0 && !this._small && el("span", { className: "muted" }, number === 1 ? this._texts.crowd_one : this._fill(this._texts.crowd, { number })));
+      }
+      return this._hasHouse ? el("div", { className: "crumb" }, back("house", this._texts.house, () => { this._selected = null; this._showHouse(); }), el("h2", {}, floor.name)) : null;
+    }
+
+    /** The cards are always beside it here, and the frame keeps a little distance. */
+    get _houseWidth() {
+      return (this._drawnFor || 800) - this._besideWidth - 12;
+    }
+
+    /** All floors and the garden at once. Everything is small here, so a tap never switches, it opens the floor. */
+    _houseDrawing() {
+      const frame = super._houseDrawing();
+      const house = frame.querySelector(".house");
+      this._dress(house);
+      const floors = new Map();
+      for (const name of house.querySelectorAll(".storey-name")) floors.set(name.dataset.level, name.dataset.focus.slice(7));
+      for (const node of house.querySelectorAll(".mark, .crowd")) {
+        node.tabIndex = -1;
+        node.setAttribute("aria-hidden", "true");
+      }
+      house.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const id = floors.get(event.target.closest("[data-level]")?.dataset.level);
+        if (!id) return;
+        this._floorId = id;
+        this._house = false;
+        this._selected = null;
+        this._render();
+      }, true);
       return frame;
     }
 
@@ -1121,7 +1242,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const sign = icon(other ? this._iconOf(other) : KIND_ICONS.button);
         if (!floor) return el("div", { className: "item" }, sign, text);
         // A tap goes there, also to another floor.
-        return el("button", { type: "button", className: "item", onclick: () => { this._floorId = floor.id; this._open = this._sure = null; this._refused = false; this._selected = other; this._render(); } }, sign, text, icon("mdi:chevron-right"));
+        return el("button", { type: "button", className: "item", onclick: () => { this._floorId = floor.id; this._house = false; this._open = this._sure = null; this._refused = false; this._selected = other; this._render(); } }, sign, text, icon("mdi:chevron-right"));
       };
       const rockers = (list) => list.length > 0 && this._fill(words.rocker, { names: list.join(", ") });
       const targets = this._linked.filter(({ from }) => from === id).flatMap(({ to }) => Object.entries(to));
@@ -1319,7 +1440,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const row = (id) => {
         const floor = this._gateway.floors.find(({ places }) => places[id]);
         const about = [group !== "light" && this._device(id)?.area, several && floor !== this._floor && floor?.name, this._liveOf(id)?.text].filter(Boolean).join(" · ");
-        const node = el("button", { type: "button", className: "item", onclick: () => { if (floor) this._floorId = floor.id; this._open = this._sure = null; this._refused = false; this._selected = id; this._render(); } },
+        const node = el("button", { type: "button", className: "item", onclick: () => { if (floor) this._floorId = floor.id; this._house = false; this._open = this._sure = null; this._refused = false; this._selected = id; this._render(); } },
           icon(this._iconOf(id)), el("span", {}, this._nameOf(id), about && el("small", {}, about)), icon("mdi:chevron-right"));
         node.dataset.focus = `listed ${id}`;
         return node;
@@ -1393,7 +1514,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     _offer() {
       this._offering = !this._offering;
-      this._choosing = false;
+      this._choosing = this._house = false;
       this._selected = null;
       this._choicesFor.clear();
       this._render();
@@ -1504,11 +1625,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._head.replaceChildren(...this._headParts(this._gateway.floors));
       this._main.style.setProperty("--away", `${this._away}px`);
       super._render();
+      this._tidyNames();
     }
 
     /** What stands above and below the plan; the scenes take a row of it. */
     get _away() {
-      return AWAY + (this._gateways && !this._offering && this._sceneStates().length ? SCENES_HIGH : 0);
+      return AWAY + (this._gateways && !this._offering && this._sceneStates().length ? SCENES_HIGH : 0) + (this._gateways && (this._open !== null || this._hasHouse) ? CRUMB_HIGH : 0);
     }
 
     get _tall() {
@@ -1545,9 +1667,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const node = this._button("chip", isOutside(floor.name) ? "mdi:tree-outline" : null, units && floor.unit ? `${floor.unit}: ${floor.name}` : floor.name, () => {
           this._floorId = floor.id;
           this._selected = this._open = null;
+          this._house = false;
           this._zoom = 0;
           this._render();
-        }, { "aria-pressed": String(floor === this._floor) });
+        }, { "aria-pressed": String(!this._house && floor === this._floor) });
         node.dataset.focus = `floor ${floor.id}`;
         return node;
       })), el("span", { className: "space" }),
@@ -1561,7 +1684,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         return [el("div", { className: "card empty" }, el("p", {}, this._say.no_floor), this._admin && this._anchor(EDITOR, { className: "btn" }, this._say.draw))];
       }
       this._scenesNode = el("div", { className: "scenes-box" }, ...this._sceneRow());
-      const stage = el("div", { className: "stage" }, this._scenesNode, this._crumb(), this._drawing());
+      if (!this._hasHouse) this._house = false;
+      const crumb = this._crumb();
+      const stage = el("div", { className: "stage" }, this._scenesNode, ...(crumb ? [crumb] : []), this._house ? this._houseDrawing() : this._drawing());
       this._cardsNode = el("div", { className: "side" }, ...this._cards());
       this._sideKey = null;
       return [el("div", { className: "work beside" }, stage, this._cardsNode)];

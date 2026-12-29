@@ -1528,7 +1528,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._started = true;
     // How much room there is decides which rooms are too full.
     this._resized ??= new ResizeObserver(() => {
-      if (this._drawnFor && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
+      // Drawn while the page was hidden, it had no width yet; a hidden page is not drawn for its size.
+      if (this._drawnFor !== undefined && this._content.clientWidth && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
         // While editing only when the cards move beside the plan or below it, as on a tablet that is turned.
         && (!this._editing || this._small || this._wide !== this._content.classList.contains("wide"))) this._render();
     });
@@ -4396,6 +4397,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._render();
   }
 
+  /** What the house has beside its card. */
+  get _houseWidth() {
+    const card = this._selected !== null || this._listed || this._link;
+    return (this._drawnFor || 800) - (card ? this._besideWidth : 0) - 2;
+  }
+
   /** All plans of the home seen from the side: the floors above each other, what is outside next to them. */
   _houseDrawing() {
     const plans = this._gateway.floors.filter(({ unit }) => unit === this._floor.unit);
@@ -4403,9 +4410,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     // From the attic down to the cellar; what has another name keeps its place in the order of the plans.
     const height = ({ name }) => [1, 2, 3, 0].find((_, at) => NAME_HINTS[at].test(name)) ?? 1.5;
     const floors = plans.filter((floor) => !beside.includes(floor)).map((floor, at) => [floor, height(floor) + at / 100]).sort((a, b) => b[1] - a[1]).map(([floor]) => floor);
-    const card = this._selected !== null || this._listed || this._link;
     this._drawnFor = this._content.clientWidth;
-    const wide = Math.max(280, (this._drawnFor || 800) - (card ? this._besideWidth : 0) - 2);
+    const wide = Math.max(280, this._houseWidth);
     const two = wide >= 640 && floors.length > 0 && beside.length > 0;
     const pad = wide >= 640 ? 22 : 12;
     let columns = two ? [[floors, pad, wide * 0.56 - pad], [beside, wide * 0.56 + pad, wide * 0.44 - 2 * pad]] : [[[...floors, ...beside], pad, wide - 2 * pad]];
@@ -6774,4 +6780,4 @@ if (!customElements.get("opus-floor-plan-panel")) {
 }
 
 // The house dashboard draws the same plan.
-export { KIND_ICONS, OpusFloorPlanPanel, STYLE, area, el, icon, inside, isCalm, isOutside, share, sizeOf, svg, wordsOf };
+export { KIND_ICONS, OpusFloorPlanPanel, STYLE, area, el, icon, inside, isCalm, isOutside, outline, share, sizeOf, svg, wordsOf };

@@ -1553,3 +1553,12 @@ def test_a_disabled_device_has_a_look_of_its_own() -> None:
     assert "!this._outputs().get(key)?.outputs.length" in script
     assert ".mark.disabled .dot::after {" in script
     assert 'mark.classList.remove("lit", "on", "disabled",' in script
+
+
+def test_a_plan_drawn_while_hidden_is_drawn_again() -> None:
+    """Without a width the whole house was drawn for 800 pixels and stayed so."""
+    source = PANEL_FILE.read_text(encoding="utf-8")
+    watching = source.split("new ResizeObserver(() => {", 1)[1].split(
+        "this._render();", 1
+    )[0]
+    assert "this._drawnFor !== undefined && this._content.clientWidth &&" in watching

@@ -12,6 +12,13 @@ It is off at first. Tap **House dashboard** below the floor plan, which opens **
 All users of your Home Assistant see the page, with the plans and pictures. Only administrators can
 switch it on or off and add devices.
 
+## Room, floor and whole house
+
+- Tap a room to see only that room, with its devices and their names. A name that would cover another device is left out; a tap on the device tells it.
+- The button with the arrow above the plan leads back to the floor.
+- With more than one plan, the same button on a floor leads to **Whole house**: all floors above each other, the garden beside or below them. A tap on a floor opens it. Nothing is switched there, because the symbols are too small to hit the right one.
+- On a phone a room fits on the screen. Only if two devices are too close for a finger, it gets wider, and you swipe sideways.
+
 ## Switch devices
 
 - A tap on a lamp switches it. Hold it to only open its controls.
