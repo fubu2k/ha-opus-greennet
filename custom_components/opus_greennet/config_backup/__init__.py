@@ -26,6 +26,7 @@ PANEL_ELEMENT = "opus-backup-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
 # Loaded by the page itself when it is needed, from the same address.
 HISTORY_FILE = PANEL_FILE.with_name("opus-backup-history.js")
+PROJECT_FILE = PANEL_FILE.with_name("opus-project-file.js")
 SHEET_FILE = PANEL_FILE.with_name("opus-emergency-sheet.js")
 REPLACE_FILE = PANEL_FILE.with_name("opus-backup-replace.js")
 COPY_FILE = PANEL_FILE.with_name("opus-settings-copy.js")
@@ -57,7 +58,15 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
     await manager.automatic.async_start()
     await manager.deviations.async_start()
     await manager.copies.async_start()
-    files = (PANEL_FILE, HISTORY_FILE, SHEET_FILE, REPLACE_FILE, COPY_FILE, SETUP_FILE)
+    files = (
+        PANEL_FILE,
+        HISTORY_FILE,
+        PROJECT_FILE,
+        SHEET_FILE,
+        REPLACE_FILE,
+        COPY_FILE,
+        SETUP_FILE,
+    )
     content = await hass.async_add_executor_job(
         lambda: b"".join(file.read_bytes() for file in files)
     )
