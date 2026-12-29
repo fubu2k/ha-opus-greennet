@@ -336,6 +336,8 @@ class DeviationWarning:
             raise JobError(
                 tr("Something else was changed meanwhile. Please look again.")
             )
+        # The times of a blind that is being measured since then are raised.
+        manager.raise_if_busy()
         return states
 
     def _without_ids(self, state: Fingerprint) -> Fingerprint:
