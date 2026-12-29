@@ -51,8 +51,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Gateway backup and restore.** Administrators can save encrypted backups
   and preview changes. Writing names, settings and links back to a device
   requires write access and confirmation. Start with **Thorough backup** off
-  to avoid extra radio traffic. See the [backup page](docs/backup-page.md).
-  requires write access and confirmation. See the [backup page](docs/backup-page.md). An opened
+  to avoid extra radio traffic. See the [backup page](docs/backup-page.md). An opened
   backup can be printed as an emergency sheet with all actuators by room, or
   downloaded as a device list (CSV).
   If you like, it runs [at night, but only after a change](docs/backup-page.md#automatic-backup).
