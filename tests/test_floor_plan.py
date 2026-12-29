@@ -1483,7 +1483,7 @@ def test_an_open_window_is_orange_and_a_dimmer_tells_its_brightness() -> None:
     # Only a light that reports a brightness gets the number.
     assert "Number.isFinite(attributes.brightness)" in script
     assert "value: dimmed ? [String(Math.max(1, Math.round(bright * 100)))" in script
-    # A brightness that is reported later is drawn as well, also one of 100 %.
+    # The number also comes when nothing else on the symbol changes.
     assert "${now.text} ${now.value" in script
 
 
@@ -1493,3 +1493,14 @@ def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:
     assert 'typeof heat.valve === "number" && heat.valve > 0' in script
     assert 'mark.style.setProperty("--heat"' in script
     assert ".mark .degrees.valve {" in script
+    # A valve that is hardly open is not told as closed, and is read out as a valve.
+    assert "Math.max(1, Math.round(heat.valve))" in script
+    assert "open === null ? texts.heat.now : texts.heat.valve" in script
+
+
+def test_a_tilted_door_in_the_wall_does_not_look_open() -> None:
+    """A tilted door is an open one too, so its own rule has to come later."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    opened = script.index(".window.doorway.open .leaf {")
+    assert script.index(".window.doorway.tilted .leaf {") > opened
+    assert ".window.doorway.open:not(.tilted) .swing {" in script

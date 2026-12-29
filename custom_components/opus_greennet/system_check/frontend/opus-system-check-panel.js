@@ -465,6 +465,7 @@ const STYLE = `
   .tile.draws ha-icon { animation: draws 1.6s ease-in-out infinite; }
   /* The further its valve is open, the warmer a radiator looks. */
   .tile.warm { color: #f4511e; background: color-mix(in srgb, #f4511e calc(6% + 22% * var(--level, 1)), var(--card-background-color)); }
+  .tile.warm .percent { color: color-mix(in srgb, #f4511e 55%, var(--primary-text-color)); }
   .tile .rising { position: absolute; left: 4px; bottom: 30px; width: 32px; height: 26px; overflow: visible; pointer-events: none; }
   .tile.figure .rising { left: 8px; bottom: 32px; width: 24px; height: 18px; }
   .rising path { fill: none; stroke: #f4511e; stroke-width: 2.6; stroke-linecap: round; opacity: .9;
@@ -1113,7 +1114,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         circuits.length > 1 && circuits.some((state) => ["on", "off"].includes(state)) && this._fill(texts.some, { on: circuits.filter((state) => state === "on").length, all: circuits.length })].filter(Boolean).join(" · ");
       if (open) return ["ajar", 1, null, text, true, "window"];
       const valve = symbol === "valve" && warm ? known(found.values).find((state) => this._hass.entities[state.entity_id]?.translation_key === "valve_position") : null;
-      const share = valve && Number(valve.state) > 0 ? Math.min(100, Math.round(Number(valve.state))) : null;
+      const share = valve && Number(valve.state) > 0 ? Math.min(100, Math.max(1, Math.round(Number(valve.state)))) : null;
       return text || warm ? [warm ? "warm" : "", share === null ? 1 : Math.max(.25, share / 100),
         // The air that rises is drawn, so the radiator goes without.
         warm && symbol === "valve" ? "mdi:radiator-disabled" : null, text, warm,
@@ -1174,7 +1175,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     const device = this._devices.find((one) => one.registry_id === id);
     if (!device) return false;
     if (HEATS.includes(symbol)) return heats(device);
-    return Boolean(device.room) && this._devices.some((other) => other.room === device.room && HEATS.includes(other.symbol) && heats(other));
+    return Boolean(device.room) && this._devices.some((other) => other.room === device.room && HEATS.includes(other.symbol)
+      // An actuator with several circuits heats other rooms than the one it hangs in.
+      && this._circuits(other.registry_id).length < 2 && heats(other));
   }
 
   /** The moving part on the tile of a device. */
