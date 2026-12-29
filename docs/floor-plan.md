@@ -236,9 +236,12 @@ If your device is set to reduce motion, the lines stand still.
 The ring around a device is always its reception. Inside the ring, and around it, the plan shows
 what the device is doing, as soon as Home Assistant knows it:
 
+The symbol always stays, so you can tell what a device is. A number, such as the brightness, the position of
+a blind or a temperature, sits small on the lower edge of the circle.
+
 | Device | On the plan |
 | --- | --- |
-| Lamp | Yellow while it is on, whatever colour its LED has. Glows and lights its room, brighter or darker with the dimmer. A dimmer shows its brightness as a number instead of the bulb; several lamps at one device only while they are equally bright |
+| Lamp | Yellow while it is on, whatever colour its LED has. Glows and lights its room, brighter or darker with the dimmer. A dimmer shows its brightness as a number; several lamps at one device only while they are equally bright |
 | Switching actuator, socket | Filled with blue while it is on, whatever colour its LED has. With two outputs and only one on it shows `1/2` |
 | Smoke or heat detector | Red, with rings and smoke; the room is red too if its devices are shown as one number |
 | Water detector | Red, with rings |
@@ -250,6 +253,7 @@ what the device is doing, as soon as Home Assistant knows it:
 | Room shown as a circle | Shows an alarm, movement, and the waves of the devices in it |
 | Actuator with an alarm system | Red with waves and a turning light while its output is on |
 | Power meter, current clamp | The present power or current as a number, which pulses while power is drawn |
+| Any device that is disabled in Home Assistant | Grey, with a dashed edge and a stroke through its symbol. An actuator also counts as disabled when all its outputs are |
 | Gateway | One wave for news from a device. A ring turns while it is backed up (down arrow), written to (orange, up arrow), checked, or ready to learn devices. Grey if it cannot be reached |
 
 A wave at the gateway does not tell which way a message took. With several gateways a running backup

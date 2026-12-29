@@ -1494,7 +1494,7 @@ def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:
     script = PANEL_FILE.read_text(encoding="utf-8")
     assert 'typeof heat.valve === "number" && heat.valve > 0' in script
     assert 'mark.style.setProperty("--heat"' in script
-    assert ".mark .degrees.valve {" in script
+    assert 'open === null ? "degrees" : "degrees valve"' in script
     # A thermostat in a warm room stays readable too.
     assert ".mark.warm .dot { color: color-mix(" in script
     # Only what heats itself is filled, so no thermostat looks hotter than its radiator.
@@ -1536,3 +1536,20 @@ def test_the_name_of_a_room_is_not_covered_by_a_window_above_it() -> None:
     assert "this._windows(floor)" in labels
     assert 'classList.toggle("under", above)' in labels
     assert ".sheet .label.under { padding-top: " in script
+
+
+def test_a_number_never_takes_the_place_of_the_symbol() -> None:
+    """A blind, a dimmer and a radiator can still be told apart."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert ".mark.measures .dot ha-icon" not in script
+    assert "degrees === null ? icon(" not in script
+    assert "shut || Number.isFinite(at) ? " in script
+
+
+def test_a_disabled_device_has_a_look_of_its_own() -> None:
+    """Whatever its kind, and also when only all its outputs are disabled."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert "this._hass?.devices?.[key]?.disabled_by" in script
+    assert "!this._outputs().get(key)?.outputs.length" in script
+    assert ".mark.disabled .dot::after {" in script
+    assert 'mark.classList.remove("lit", "on", "disabled",' in script

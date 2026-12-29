@@ -114,11 +114,11 @@ const TEXTS = {
     add: "Add devices", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
     open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
     start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", unlatch: "Open the door", gas: "Gas!", co: "Carbon monoxide!", fresh: "Air is good", stale: "Air the room", bad: "Bad air", coded: "This lock asks for a code. Open it in Home Assistant.", sure: "Really do this?", yes: "Yes", no: "No",
-    siren: "An alarm system hangs here. This page only shows it and never switches it.", nothing: "This device only reports, there is nothing to switch.", away: "Not reachable at the moment.",
+    siren: "An alarm system hangs here. This page only shows it and never switches it.", nothing: "This device only reports, there is nothing to switch.", away: "Not reachable at the moment.", disabled_hint: "Enable it again in Home Assistant to use it here.", disabled_open: "Open the device",
     refused: "That did not work. Perhaps the device is not reachable, or this user may not switch it.",
     switched_by: "Switched by", switches: "Starts", off: "switched off", starts_by: "Starts through {names}", acts_on: "Switches {names}", by_time: "Starts without a device, for example by the time",
     partly: "Some of it is only worked out when it runs.", edit: "Open the automation",
-    now: "In the house now", missing: "Not reachable", front_open: "Front door open", quiet: "no alarm", raised: "Alarm!",
+    now: "In the house now", missing: "Not reachable", disabled: "Disabled", front_open: "Front door open", quiet: "no alarm", raised: "Alarm!",
     all_closed: "all closed",
     offer: "Devices of other brands", offer_text: "Found in Home Assistant, with the room it belongs to by its area or its name. Check the rooms, then take them over. Nothing changes in OPUS or at the devices.",
     skip: "Do not show", take: "Take over {number}", take_one: "Take over 1", move: "Drag a square symbol to move it.", rest: "{number} without a matching room", empty: "Home Assistant has no other devices that could be shown here.",
@@ -142,11 +142,11 @@ const TEXTS = {
     add: "Geräte ergänzen", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
     open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
     start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", unlatch: "Tür öffnen", gas: "Gas!", co: "Kohlenmonoxid!", fresh: "Luft ist gut", stale: "Lüften", bad: "Schlechte Luft", coded: "Dieses Schloss verlangt einen Code. Öffne es in Home Assistant.", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
-    siren: "Hier hängt eine Alarmanlage. Diese Seite zeigt sie nur an und schaltet sie nie.", nothing: "Dieses Gerät meldet nur, hier gibt es nichts zu schalten.", away: "Gerade nicht erreichbar.",
+    siren: "Hier hängt eine Alarmanlage. Diese Seite zeigt sie nur an und schaltet sie nie.", nothing: "Dieses Gerät meldet nur, hier gibt es nichts zu schalten.", away: "Gerade nicht erreichbar.", disabled_hint: "Aktiviere es in Home Assistant wieder, dann geht es auch hier.", disabled_open: "Gerät öffnen",
     refused: "Das hat nicht geklappt. Vielleicht ist das Gerät nicht erreichbar, oder dieser Benutzer darf es nicht schalten.",
     switched_by: "Wird geschaltet von", switches: "Löst aus", off: "ausgeschaltet", starts_by: "Startet durch {names}", acts_on: "Schaltet {names}", by_time: "Startet ohne Gerät, zum Beispiel nach der Uhrzeit",
     partly: "Einen Teil rechnet sie erst beim Ablauf aus.", edit: "Automation öffnen",
-    now: "Jetzt im Haus", missing: "Nicht erreichbar", front_open: "Haustür offen", quiet: "kein Alarm", raised: "Alarm!",
+    now: "Jetzt im Haus", missing: "Nicht erreichbar", disabled: "Deaktiviert", front_open: "Haustür offen", quiet: "kein Alarm", raised: "Alarm!",
     all_closed: "alle zu",
     offer: "Geräte anderer Hersteller", offer_text: "Aus Home Assistant, mit dem Raum, der nach Bereich oder Name passt. Prüfe die Räume und übernimm sie dann. An OPUS und an den Geräten ändert sich nichts.",
     skip: "Nicht zeigen", take: "{number} übernehmen", take_one: "1 übernehmen", move: "Ein eckiges Symbol kannst du an seinen Platz ziehen.", rest: "{number} ohne passenden Raum", empty: "In Home Assistant gibt es keine weiteren Geräte, die hierher passen.",
@@ -569,7 +569,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return key ? this._entitiesOf(key).filter((entity) => !domain || entity.startsWith(`${domain}.`)).map((entity) => this._hass.states[entity]).filter(Boolean) : [];
     }
 
+    /** Of a device of another integration only the device itself counts: it may have nothing but a camera. */
+    _isDisabled(id) {
+      if (this._own.has(id)) return super._isDisabled(id);
+      return Boolean(this._hass.devices?.[this._gateway.live[id]?.id]?.disabled_by);
+    }
+
     _liveOf(id) {
+      if (this._isDisabled(id)) return this._disabledLive();
       const kind = this._kind(id);
       const states = this._statesOf(id);
       // While Home Assistant starts, a device of the gateway has no states yet.
@@ -1246,7 +1253,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         ...states.flatMap((state) => [several && el("h3", {}, this._entityName(state, device.name)), ...this._controls(id, state), this._moreButton(state)]),
         // What only reports still has a history, and a camera its picture.
         !states.length && this._moreButton(this._mainState(id)),
-        siren && el("p", { className: "muted" }, words.siren), !siren && !this._switchable(id).length && !this._linked.some(({ from }) => from === id) && el("p", { className: "muted" }, words.nothing),
+        siren && el("p", { className: "muted" }, words.siren), now?.disabled && el("p", { className: "muted" }, words.disabled_hint),
+        now?.disabled && this._admin && this._anchor(`/config/devices/device/${encodeURIComponent(this._gateway.live[id].id)}`, { className: "btn" }, words.disabled_open),
+        !siren && !now?.disabled && !this._switchable(id).length && !this._linked.some(({ from }) => from === id) && el("p", { className: "muted" }, words.nothing),
         this._refused && el("p", { role: "alert" }, words.refused),
         this._offering && !this._own.has(id) && this._button("btn danger", "mdi:close-circle-outline", words.remove, () => { this._place(id, null); this._selected = null; this._render(); }));
     }
@@ -1345,6 +1354,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const ids = this._gateway.floors.flatMap((floor) => Object.keys(floor.places));
       const live = ids.map((id) => [id, this._liveOf(id)]);
       const away = live.filter(([, now]) => now?.tone === "away").map(([id]) => this._nameOf(id));
+      const disabled = live.filter(([, now]) => now?.disabled).map(([id]) => this._nameOf(id));
+      const listed = (names) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", "));
       const line = (key, sign, text, value, shown, run) => {
         const node = this._button("group", sign, el("span", {}, text), run, { "aria-pressed": String(shown), title: `${text}: ${shown ? words.shown : words.hidden}` });
         node.append(el("b", {}, value), icon(shown ? "mdi:eye" : "mdi:eye-off-outline"));
@@ -1362,7 +1373,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
           const open = this._listing === group;
           const text = words.groups[group];
           const main = this._button("group", GROUPS[group][0], el("span", {}, text), () => { this._listing = open ? null : group; this._bulkRefused = false; this._refresh(true); }, { "aria-expanded": String(open) });
-          main.append(el("b", {}, this._stateOf(group, members)), icon(open ? "mdi:chevron-up" : "mdi:chevron-down"));
+          main.append(el("b", {}, this._stateOf(group, members.filter(([, now]) => !now?.disabled))), icon(open ? "mdi:chevron-up" : "mdi:chevron-down"));
           main.lastChild.classList.add("fold");
           main.dataset.focus = `group ${group}`;
           const label = this._fill(shown ? words.eye_hide : words.eye_show, { name: text });
@@ -1374,7 +1385,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         el("div", { className: "groups more" },
           line("names", "mdi:label-outline", words.names, "", this._tagged, () => { this._tagged = !this._tagged; keep(NAMES_KEY, this._tagged ? "on" : "off"); this._render(); }),
           this._sharesAutomations && line("lines", "mdi:transit-connection-variant", words.lines, "", this._showsLines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); })),
-        away.length > 0 && el("div", { className: "item" }, icon("mdi:lan-disconnect"), el("span", {}, words.missing, el("small", {}, away.length > 3 ? `${away.slice(0, 3).join(", ")} +${away.length - 3}` : away.join(", "))), el("b", {}, String(away.length))),
+        away.length > 0 && el("div", { className: "item" }, icon("mdi:lan-disconnect"), el("span", {}, words.missing, el("small", {}, listed(away))), el("b", {}, String(away.length))),
+        disabled.length > 0 && el("div", { className: "item" }, icon("mdi:cancel"), el("span", {}, words.disabled, el("small", {}, listed(disabled))), el("b", {}, String(disabled.length))),
         this._admin && !this._full && this._button("btn", "mdi:plus", words.add, () => this._offer()),
         this._admin && !this._full && this._button("btn", "mdi:palette-outline", words.choose_scenes, () => this._choose()));
     }
