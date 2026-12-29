@@ -839,6 +839,7 @@ async def gateway_record(
     record.update(await read_gateway_address(client, integration, entry["entry_id"]))
     if entry.get("supports_options"):
         record["options"] = await read_entry_options(client, entry["entry_id"])
+    record["find_excluded"] = await client.find_excluded(entry["entry_id"])
     record["travel_times"] = travel_times(
         await client.gateway_travel_times(entry["entry_id"])
     )
@@ -2856,8 +2857,39 @@ class Restorer:
             times = await self.travel_times_to_set(target["entry_id"], saved)
             if times is not None and allowed:
                 await self.set_travel_times(target, *times, label)
-            if (changes or options or times) and not allowed:
+            excluded = await self.missing_exclusions(target, saved)
+            if excluded and allowed:
+                self.report.action(
+                    tr("Gateway settings applied"),
+                    tr(
+                        "{label}: keep out of 'Find an actuator': {names}",
+                        label=label,
+                        names=", ".join(excluded),
+                    ),
+                )
+                if not self.dry_run:
+                    await self.client.exclude_from_find(target["entry_id"], excluded)
+            if (changes or options or times or excluded) and not allowed:
                 self.differs(label)
+
+    async def missing_exclusions(
+        self, target: dict[str, Any], saved: dict[str, Any]
+    ) -> list[str]:
+        """Return the actuators that were kept out of the search and are not now.
+
+        An exclusion added since the backup stays: it protects something.
+        """
+        wanted = saved.get("find_excluded")
+        if not isinstance(wanted, list):
+            return []
+        present = await self.client.find_excluded(target["entry_id"])
+        # A backup file can hold anything; only what names an output is kept.
+        named = {
+            key
+            for key in wanted
+            if isinstance(key, str) and FIND_OUTPUT_RE.fullmatch(key)
+        }
+        return sorted(named - {*present})
 
     async def travel_times_to_set(
         self, entry_id: str, saved: dict[str, Any]
@@ -4765,6 +4797,8 @@ ENTITY_COMPARE_FIELDS = (
     "categories",
 )
 DEVICE_COMPARE_FIELDS = ("name_by_user", "area", "labels", "disabled_by")
+# An output as "Find an actuator" names it: device ID and channel.
+FIND_OUTPUT_RE = re.compile(r"[0-9A-Fa-f]{8}_\d{1,3}")
 GATEWAY_COMPARE_FIELDS = (
     "title",
     "host",
@@ -4773,6 +4807,7 @@ GATEWAY_COMPARE_FIELDS = (
     "travel_times",
     "pref_disable_new_entities",
     "pref_disable_polling",
+    "find_excluded",
 )
 
 
@@ -5066,7 +5101,7 @@ class Comparison:
                 name
                 for name in GATEWAY_COMPARE_FIELDS
                 # A backup from before it was saved says nothing about it.
-                if name in saved
+                if name in saved and (name != "find_excluded" or name in match)
             ]
             self._diff_records("Gateways", saved["title"], before, after, fields)
 

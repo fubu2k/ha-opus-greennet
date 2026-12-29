@@ -169,6 +169,7 @@ const GERMAN = {
   "Your backups are still here. Add the gateway again to use them.":
     "Deine Sicherungen sind noch da. Füge das Gateway wieder hinzu, um sie zu nutzen.",
   "Add gateway": "Gateway hinzufügen",
+  "Open settings": "Einstellungen öffnen",
   "Gateway not backed up yet": "Gateway noch nicht gesichert",
   "Home Assistant not backed up yet": "Home Assistant noch nicht gesichert",
   "Nothing backed up yet": "Noch nichts gesichert",
@@ -348,7 +349,8 @@ const STYLE = `
   .btn:hover:not(:disabled) { filter: brightness(1.08); }
   .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .btn.danger { background: var(--bad); color: #fff; }
-  .btn.plain { background: transparent; }
+  /* Without a frame it looks like text and nobody presses it. */
+  .btn.plain { background: transparent; box-shadow: inset 0 0 0 1px var(--divider-color); }
   .icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%;
     background: transparent; --mdc-icon-size: 24px; }
   .icon:hover:not(:disabled) { background: var(--tint); }
@@ -417,7 +419,12 @@ const STYLE = `
   .lines li > :last-child { min-width: 0; }
   .lines b { flex: none; min-width: 28px; font-weight: 500; color: var(--primary-color); text-align: right; }
   details { border-radius: 14px; }
-  summary { cursor: pointer; padding: 10px 0; font-size: 14px; color: var(--secondary-text-color); }
+  /* The arrow is drawn: a marker of the browser is lost where the line is a flex box. */
+  summary { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 10px 0; font-size: 14px; color: var(--secondary-text-color); list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary:not(:has(ha-icon))::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px 0 4px; border: solid currentColor; border-width: 0 2px 2px 0;
+    transform: rotate(-45deg); transition: transform .15s; }
+  details[open] > summary:not(:has(ha-icon))::before { transform: rotate(45deg); }
   details ul { padding: 0 0 8px 20px; font-size: 14px; }
   details > .lines { padding-left: 4px; }
   .group { --tone: var(--divider-color); padding: 16px 16px 16px 20px; border-left: 4px solid var(--tone);
@@ -526,8 +533,13 @@ const placed = (device) => {
   const room = device.location || device.ha_area;
   return `${device.name || device.ha_name || device.id}${room ? ` (${room})` : ""}`;
 };
-/** The firmware a gateway had when a backup was made; opened, the file tells it. */
-const firmware = (backup, opened) => t("Firmware {version}", { version: opened?.firmware || backup.firmware || t("unknown") });
+/** The firmware a gateway had when a backup was made; opened, the file tells it. Empty if nobody knows it. */
+const firmware = (backup, opened) => {
+  const number = opened?.firmware || backup.firmware;
+  return number ? t("Firmware {version}", { version: number }) : "";
+};
+/** The parts that say something, as one line. */
+const inLine = (parts, mark = ", ") => parts.filter(Boolean).join(mark);
 
 /** What was running when a backup was made: the gateway's firmware or Home Assistant. */
 const version = (backup, opened) => (backup.kind === "ha" ? `Home Assistant ${backup.ha_version || t("unknown")}` : firmware(backup, opened));
@@ -877,7 +889,7 @@ class OpusBackupPanel extends HTMLElement {
     const now = this._info.ha_version;
     const undo = backup?.safety;
     this._confirm(t(undo ? "Undo now?" : "Restore now?"), [
-      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${version(backup)}` }),
+      backup && t("Backup: {backup}", { backup: inLine([inText(made(backup)), version(backup)]) }),
       t("To: {gateway}", { gateway: `Home Assistant ${now}` }),
       backup?.ha_version && backup.ha_version !== now && t("The backup was made with another version of Home Assistant. Look at the check closely."),
       t("Home Assistant will be changed as the check has shown."),
@@ -1024,8 +1036,8 @@ class OpusBackupPanel extends HTMLElement {
     const backup = this._info.backups.find((b) => b.id === job.backup_id);
     const saved = job.result.firmware;
     this._confirm(t(job.result.undo ? "Undo now?" : "Write to the gateway now?"), [
-      backup && t("Backup: {backup}", { backup: `${inText(made(backup))}, ${firmware(backup, job.result)}` }),
-      t("To: {gateway}", { gateway: `${gateway.title}, ${firmware(gateway)}` }),
+      backup && t("Backup: {backup}", { backup: inLine([inText(made(backup)), firmware(backup, job.result)]) }),
+      t("To: {gateway}", { gateway: inLine([gateway.title, firmware(gateway)]) }),
       saved && gateway.firmware && saved !== gateway.firmware && t("The gateway had another firmware when the backup was made. Look at the checked values closely."),
       names.join(", "),
       t("The checked values go to these devices by radio. Wrong values can change how they behave.")].filter(Boolean),
@@ -1044,7 +1056,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _delete(backup) {
-    this._confirm(t("Delete the backup?"), [`${this._name(backup)}, ${inText(made(backup))}, ${version(backup, this._selected === backup.id && this._opened)}`,
+    this._confirm(t("Delete the backup?"), [inLine([this._name(backup), inText(made(backup)), version(backup, this._selected === backup.id && this._opened)]),
       backup.safety && t("Without it, what was written can no longer be undone."),
       t("This cannot be undone.")].filter(Boolean), t("Delete"), () => this._run(async () => {
       await this._ws("delete", { backup_id: backup.id });
@@ -1086,6 +1098,13 @@ class OpusBackupPanel extends HTMLElement {
   _note(tone, ...content) {
     return el("div", { className: `note ${tone}`, role: tone === "bad" ? "alert" : "status" },
       icon(ICONS[tone] || ICONS.info), el("div", {}, ...content));
+  }
+
+  /** What is missing for writing, with the way there. */
+  _accessNote() {
+    return this._note("warn",
+      el("p", {}, t("Turn on write access first: Settings > Devices & services > {title} > Configure.", { title: TITLE })),
+      el("div", {}, this._button(t("Open settings"), () => this._navigate("/config/integrations/integration/opus_greennet"))));
   }
 
   _switch(title, text, checked, onchange, disabled = false) {
@@ -1245,7 +1264,7 @@ class OpusBackupPanel extends HTMLElement {
     if (backup.kind !== "ha") {
       const job = this._job;
       const read = job?.result?.firmware && job.backup_id === backup.id && job.result;
-      return `${firmware(backup, (this._selected === backup.id && this._opened) || read)} · ${t("Encrypted")}`;
+      return inLine([firmware(backup, (this._selected === backup.id && this._opened) || read), t("Encrypted")], " · ");
     }
     const { devices, helpers, configs } = backup.counts;
     const left = backup.skipped.length ? t(", without {parts}", { parts: backup.skipped.map((key) => t(PARTS[key] || key)).join(t(" and ")) }) : "";
@@ -1513,7 +1532,7 @@ class OpusBackupPanel extends HTMLElement {
         const pending = job.kind === "gateway_check" && job.state === "done" &&
           job.result.devices.some((device) => device.changes.length);
         if (pending && gateway && !gateway.writes_allowed) {
-          parts.push(this._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure.", { title: TITLE })));
+          parts.push(this._accessNote());
         }
         if (pending) parts.unshift(el("p", {}, t(undo ? "Nothing is written yet. Look at the values below, then press “Undo”."
           : "Nothing is written yet. Look at the values below, then press “Write back”.")));

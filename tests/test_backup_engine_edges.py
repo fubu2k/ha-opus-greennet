@@ -62,6 +62,7 @@ class _Home:
         self.answers = ws or {}
         self.views = rest or {}
         self.stored: dict[str, dict[str, Any]] = {}
+        self.excluded: list[str] = []
         self.sent: list[tuple[str, Any]] = []
         self.times: Any = None
         self.times_kept = True
@@ -69,6 +70,14 @@ class _Home:
     async def helper_options(self, entry_id: str) -> dict[str, Any] | None:
         """Return what a helper has stored, if anything is known."""
         return self.stored.get(entry_id)
+
+    async def find_excluded(self, entry_id: str) -> list[str]:
+        """Return the actuators kept out of the search."""
+        return self.excluded
+
+    async def exclude_from_find(self, entry_id: str, outputs: Any) -> None:
+        """Keep more actuators out of the search."""
+        self.excluded = sorted({*self.excluded, *outputs})
 
     async def gateway_travel_times(self, entry_id: str) -> Any:
         """Return the travel times that the gateway entry holds."""
@@ -729,6 +738,33 @@ async def test_gateway_options_behind_the_options_menu_are_read_and_written() ->
     restorer = await _gateway_settings(home, SAVED_GATEWAY)
     assert home.sent_to(f"POST {OPTIONS}/1")[-1] == SAVED_GATEWAY["options"]["values"]
     assert restorer.report.counts["Gateway settings applied"] == 2
+
+
+@pytest.mark.parametrize(
+    ("entry_id", "overwrite", "expected"),
+    [
+        ("old", False, ["019D0001_0", "019D0002_0"]),
+        ("gw", False, ["019D0002_0"]),
+        ("gw", True, ["019D0001_0", "019D0002_0"]),
+    ],
+)
+async def test_excluded_actuators_come_back(
+    entry_id: str, overwrite: bool, expected: list[str]
+) -> None:
+    """A siren must not become searchable because the gateway was added again."""
+    home = _Home()
+    home.excluded = ["019D0002_0"]
+    saved = {
+        "entry_id": entry_id,
+        "prefix": "GW1",
+        "title": "Cellar",
+        "find_excluded": ["019D0001_0", 5, "anything", "019D0001_0\n"],
+    }
+    restorer = await _gateway_settings(home, saved, options=False, overwrite=overwrite)
+    assert home.excluded == expected
+    assert restorer.report.counts == (
+        {"Gateway settings applied": 1} if "019D0001_0" in expected else {}
+    )
 
 
 async def test_an_options_menu_that_fails_is_closed() -> None:

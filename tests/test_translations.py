@@ -34,6 +34,10 @@ from custom_components.opus_greennet import (
 )
 from custom_components.opus_greennet.const import EEP_MAPPINGS
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
+from custom_components.opus_greennet.find_actuator import (
+    ISSUE_NOT_RESTORED,
+    FindResult,
+)
 
 INTEGRATION = Path(__file__).resolve().parents[1] / "custom_components/opus_greennet"
 STRINGS = json.loads((INTEGRATION / "strings.json").read_text(encoding="utf-8"))
@@ -187,13 +191,20 @@ def _flow_keys(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
 
 def test_config_flow_errors_and_aborts_are_translated() -> None:
     tree = ast.parse((INTEGRATION / "config_flow.py").read_text(encoding="utf-8"))
-    # The subentry flow (adding a device) has its own strings, checked below.
+    # The subentry flows have their own strings, checked below.
     subentry = [
         node
         for node in tree.body
         if isinstance(node, ast.ClassDef) and node.name == "AddDeviceSubentryFlow"
     ]
-    errors, aborts = _flow_keys([node for node in tree.body if node not in subentry])
+    finding = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "FindActuatorSubentryFlow"
+    ]
+    errors, aborts = _flow_keys(
+        [node for node in tree.body if node not in (*subentry, *finding)]
+    )
     # _abort_if_unique_id_configured() and async_update_reload_and_abort()
     # use the standard reasons.
     aborts |= {"already_configured", "reauth_successful", "reconfigure_successful"}
@@ -235,6 +246,20 @@ def test_config_flow_errors_and_aborts_are_translated() -> None:
     assert sub_errors == set(device["error"])
     assert sub_aborts == set(device["abort"])
     assert set(device["step"]) == {"user"}
+
+    # The results of a search are the error and abort keys of its dialog.
+    results = {result.value for result in FindResult} - {FindResult.FOUND.value}
+    aborting = {FindResult.RUNNING.value, FindResult.NOT_RESTORED.value}
+    find = STRINGS["config_subentries"]["find_actuator"]
+    _, find_aborts = _flow_keys(finding)
+    assert set(find["error"]) == results - aborting
+    assert set(find["abort"]) == find_aborts | aborting
+    # "finish" only closes the dialog.
+    assert set(find["step"]) == _steps("FindActuatorSubentryFlow") - {"finish"}
+    for texts in find["step"].values():
+        assert set(texts.get("data", {})) == set(texts.get("data_description", {}))
+    for state in ("on", "off", "dimmed"):
+        assert f"{ISSUE_NOT_RESTORED}_{state}" in STRINGS["issues"]
 
 
 def test_services_yaml_matches_service_strings() -> None:

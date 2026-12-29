@@ -98,6 +98,8 @@ gateway, helpers with their titles and options, blueprints, dashboards, floors,
 areas with their sensors, labels, categories and whether an automation is on or
 off. Options of an entity that were set after the backup are removed.
 Write access to device settings is never switched on or off by a restore.
+Actuators excluded from [finding an actuator](devices.md#finding-an-actuator) count
+as a gateway option, but a restore only adds them back and never removes one.
 
 - A new automation is on or off as in the backup. One that was off is never on in
   between, even if the restore stops halfway. The exception is an automation with

@@ -321,7 +321,9 @@ async def test_unload_stops_coordinator_after_platforms() -> None:
     coordinator = MagicMock()
     coordinator.async_unload = AsyncMock()
     entry = SimpleNamespace(
-        runtime_data=SimpleNamespace(coordinator=coordinator),
+        runtime_data=SimpleNamespace(
+            coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
+        ),
     )
     hass = MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
@@ -349,7 +351,9 @@ async def test_get_service_returns_response_for_selected_device() -> None:
         entry_id="entry-id",
         domain=DOMAIN,
         state=ConfigEntryState.LOADED,
-        runtime_data=SimpleNamespace(coordinator=coordinator),
+        runtime_data=SimpleNamespace(
+            coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
+        ),
     )
     hass = MagicMock()
     hass.services.has_service.return_value = False
@@ -411,7 +415,11 @@ async def test_the_saved_protection_is_restored_before_the_setup() -> None:
 async def test_failed_platform_unload_keeps_coordinator_running() -> None:
     coordinator = MagicMock()
     coordinator.async_unload = AsyncMock()
-    entry = SimpleNamespace(runtime_data=SimpleNamespace(coordinator=coordinator))
+    entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(
+            coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
+        )
+    )
     hass = MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=False)
 
