@@ -74,6 +74,8 @@ house are not listed.
 A wall switch or sensor that is linked with several devices without Home Assistant carries their number. Tap it, and
 lines lead to everything it controls; the card names each device with its rocker, also on other floors. Tapping a
 lamp shows its switches and what else they control. A wall switch that is no device in Home Assistant is only named in the card.
+Some blinds, lamps and sockets carry a rocker that controls something else. The line of the chosen device then says
+**Switch** and the rocker, because the rocker controls the device, not the blind. Where there is no room for the word, the card tells it.
 
 ## Disabled devices
 

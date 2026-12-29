@@ -19,6 +19,8 @@ const AUTOMATIONS_MS = 300000;
 const DARK_MS = 180000;
 /** A finger that stays this long only chooses the device. */
 const HOLD_MS = 500;
+// What switches or moves something itself and can carry a rocker that controls something else.
+const ACTUATORS = ["cover", "light", "switch"];
 /** So far a finger may slip while it holds, before that is a swipe. */
 const SLIP = 10;
 /** The way of a finger from one end of the slider to the other, and what stays free at the edge of the screen. */
@@ -124,7 +126,7 @@ const TEXTS = {
     scenes: "Scenes", choose_scenes: "Choose scenes", scenes_title: "Scenes as buttons", scenes_text: "Up to {number} scenes or scripts get a button above the plan. A tap starts them at once, for every user who may.",
     scenes_none: "Home Assistant has no scenes or scripts yet.", scenes_count: "{number} of {most} chosen", scene: "Scene", script: "Script", scene_failed: "“{name}” could not be started. Perhaps this user may not start it.", scenes_unsaved: "That could not be saved.",
     groups: { light: "Lights", cover: "Blinds", wing: "Windows and doors", climate: "Heating and air", power: "Sockets and appliances", media: "TV and music", safety: "Safety", energy: "Electricity", garden: "Garden and weather", other: "Wall switches and more" },
-    directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", radio_sensor: "Sensor", badge: "controls {number} devices",
+    directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", rocker_here: "Switch", rocker_named: "Switch, rocker {names}", radio_sensor: "Sensor", badge: "controls {number} devices",
     some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
     add: "Add devices", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
     open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
@@ -155,7 +157,7 @@ const TEXTS = {
     scenes: "Szenen", choose_scenes: "Szenen wählen", scenes_title: "Szenen als Knöpfe", scenes_text: "Bis zu {number} Szenen oder Skripte bekommen einen Knopf über dem Plan. Ein Tipp startet sie sofort, bei jedem Benutzer, der das darf.",
     scenes_none: "In Home Assistant gibt es noch keine Szenen oder Skripte.", scenes_count: "{number} von {most} gewählt", scene: "Szene", script: "Skript", scene_failed: "„{name}“ ließ sich nicht starten. Vielleicht darf dieser Benutzer das nicht.", scenes_unsaved: "Das ließ sich nicht speichern.",
     groups: { light: "Licht", cover: "Jalousien", wing: "Fenster und Türen", climate: "Heizung und Luft", power: "Steckdosen und Geräte", media: "Fernsehen und Musik", safety: "Sicherheit", energy: "Strom", garden: "Garten und Wetter", other: "Taster und Sonstiges" },
-    directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
+    directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", rocker_here: "Taster", rocker_named: "Taster, Wippe {names}", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
     some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
     add: "Geräte ergänzen", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
     open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
@@ -265,6 +267,7 @@ const HOUSE_STYLE = `
   /* A flex summary loses the arrow of the browser, so it gets one of its own. */
   details summary::-webkit-details-marker { display: none; } details summary::before { content: "▸"; transition: transform .2s; } details[open] > summary::before { transform: rotate(90deg); }
   .auto { z-index: 1; } .auto path { fill: none; stroke: #a56be0; stroke-width: 3.5; stroke-dasharray: .1 9; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .75; animation: flows 1.4s linear infinite; }
+  .wire { position: absolute; z-index: 2; transform: translate(-50%, -50%); padding: 2px 8px; border-radius: 10px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: 12px; line-height: 1.3; white-space: nowrap; pointer-events: none; }
   .auto path.faint { opacity: .16; animation: none; } .auto path.strong { opacity: 1; stroke-width: 4.5; } @keyframes flows { to { stroke-dashoffset: -18.2; } }
   .dark { position: fixed; inset: 0; z-index: 20; border: 0; padding: 0; width: 100%; background: rgb(0 0 0 / 93%); color: #9aa7b2; display: grid; place-content: center; text-align: center; }
   .mark { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -1013,7 +1016,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     /** A large slider under the finger that holds a symbol. Nothing is sent before the finger lets go. */
     _startPull(mark, id, { pointerId, clientY }) {
-      const aim = this._pulling ? null : this._pullable(id);
+      // News may have drawn the plan again: the symbol under the finger is gone, and with it the end of the touch.
+      const aim = this._pulling || !mark.isConnected ? null : this._pullable(id);
       if (!aim || aim.most <= aim.least) return;
       const words = this._say.pull;
       const [number, before, foot, bar] = [el("b"), el("p", { className: "before" }), el("p"), el("div", { className: "bar" }, el("i"))];
@@ -1045,9 +1049,11 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const end = (event) => {
         if (event.pointerId === pointerId) this._endPull(event.type === "pointerup" && now !== aim.value ? now : null);
       };
-      const escape = (event) => { if (event.key === "Escape") this._endPull(null); };
+      const escape = (event) => { if (event.key === "Escape") this._endPull(null, true); };
+      // Another touch: the first one ended unseen, or a second finger came. Neither may move anything.
+      const other = (event) => { if (event.pointerId !== pointerId || event.isPrimary) this._endPull(null, true); };
       const watched = [[window, "pointermove", move], [window, "pointerup", end],
-        [window, "pointercancel", end], [window, "keydown", escape]];
+        [window, "pointercancel", end], [window, "keydown", escape], [window, "pointerdown", other]];
       for (const [on, type, run] of watched) on.addEventListener(type, run);
       this._pulling = { id, aim, node, done: () => watched.forEach(([on, type, run]) => on.removeEventListener(type, run)) };
       paint();
@@ -1056,7 +1062,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     }
 
     /** The finger let go. Without a new value only the card opens, as before. */
-    _endPull(value) {
+    _endPull(value, pressed = false) {
       const { id, aim, node, done } = this._pulling;
       done();
       node.remove();
@@ -1065,7 +1071,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       // The same finger must not press what lies under it now.
       const swallow = (event) => { event.stopPropagation(); event.preventDefault(); };
       window.addEventListener("click", swallow, true);
-      setTimeout(() => window.removeEventListener("click", swallow, true), 350);
+      const free = () => setTimeout(() => window.removeEventListener("click", swallow, true), 350);
+      // After Escape the finger or the mouse may still be down for long.
+      if (pressed) for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, free, { once: true, capture: true });
+      else free();
       if (!this.isConnected || !this._gateways) return;
       this._refused = false;
       this._sure = null;
@@ -1373,9 +1382,49 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const [[x1, y1], [x2, y2]] = [one, other].map((id) => this._spotOf(floor, id)).map(([x, y]) => [x * width, y * height]);
         const long = Math.hypot(x2 - x1, y2 - y1) || 1;
         const bend = Math.min(60, long * 0.16) / long;
-        lines.append(svg("path", { class: chosen === "fixed" ? "fixed" : chosen ? "strong" : any ? "faint" : "", d: `M${x1} ${y1} Q${(x1 + x2) / 2 - (y2 - y1) * bend} ${(y1 + y2) / 2 + (x2 - x1) * bend} ${x2} ${y2}` }));
+        lines.append(svg("path", { "data-from": one, "data-to": other, class: chosen === "fixed" ? "fixed" : chosen ? "strong" : any ? "faint" : "", d: `M${x1} ${y1} Q${(x1 + x2) / 2 - (y2 - y1) * bend} ${(y1 + y2) / 2 + (x2 - x1) * bend} ${x2} ${y2}` }));
       }
       this._paper.querySelector("svg").after(lines);
+    }
+
+    /** The rocker on a blind or a lamp can control something else. Its line says so, or it looks as if the blind did. */
+    _tellLines() {
+      const id = this._selected;
+      if (!this._paper || this._house || this._offering || id === null) return;
+      const words = this._say;
+      const paths = [...this._paper.querySelectorAll(".auto path.fixed")];
+      const meets = (one, other) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top;
+      const taken = [...this._paper.querySelectorAll(".mark .dot, .mark .tag, .mark .measured")]
+        .filter((node) => getComputedStyle(node).visibility !== "hidden").map((node) => node.getBoundingClientRect()).filter(({ width }) => width);
+      const view = this._frame.getBoundingClientRect();
+      const told = new Set();
+      for (const path of paths) {
+        const { from, to } = path.dataset;
+        // Several lines of one device say it once.
+        const link = !told.has(from) && this._linked.find((one) => one.from === from && to in one.to && ACTUATORS.includes(one.kind));
+        if (!link) continue;
+        const rockers = link.to[to];
+        const node = el("span", { className: "wire" }, rockers.length ? this._fill(words.rocker_named, { names: rockers.join(", ") }) : words.rocker_here);
+        this._paper.append(node);
+        const long = path.getTotalLength();
+        const { width, height } = path.ownerSVGElement.viewBox.baseVal;
+        // Where it would cover a device or a name it is left out; the card tells the same.
+        const fits = () => [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75].some((part) => {
+          const { x, y } = path.getPointAtLength(long * part);
+          node.style.left = `${(x / width) * 100}%`;
+          node.style.top = `${(y / height) * 100}%`;
+          const box = node.getBoundingClientRect();
+          return box.left >= view.left && box.right <= view.right && !taken.some((other) => meets(box, other));
+        });
+        let free = fits();
+        if (!free && rockers.length) {
+          node.textContent = words.rocker_here;
+          free = fits();
+        }
+        if (!free) { node.remove(); continue; }
+        told.add(from);
+        taken.push(node.getBoundingClientRect());
+      }
     }
 
     /** Links at the devices themselves; they work without Home Assistant. */
@@ -1777,6 +1826,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._main.style.setProperty("--away", `${this._away}px`);
       super._render();
       this._tidyNames();
+      this._tellLines();
     }
 
     /** What stands above and below the plan; the scenes take a row of it. */

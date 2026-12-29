@@ -901,7 +901,7 @@ def test_a_pull_sends_one_command_when_the_finger_lets_go() -> None:
     assert "_act(" not in pull
     # A scroll that the browser took over, Escape and the old value send nothing.
     assert 'event.type === "pointerup" && now !== aim.value ? now : null' in pull
-    end = _method("_endPull(value)")
+    end = _method("_endPull(value, pressed = false)")
     assert end.index("if (value === null") < end.index("this._act(state")
     # The click that follows must not press what lies under the slider.
     assert 'window.addEventListener("click", swallow, true)' in end
@@ -919,6 +919,30 @@ def test_impulses_are_only_for_fingers() -> None:
     assert act.index("!known ||") < act.index('this._buzz("light")')
     # An answer of the gateway does not prove that the device moved.
     assert '_buzz("success")' not in script
+
+
+def test_a_pull_never_stays_without_a_finger() -> None:
+    """A plan drawn anew loses the end of a touch; the next touch ends the pull."""
+    pull = _method("_startPull(mark, id, { pointerId, clientY })")
+    assert "this._pulling || !mark.isConnected ? null" in pull
+    assert '[window, "pointerdown", other]' in pull
+    # Escape and another touch send nothing, and the late release is no tap.
+    assert pull.count("this._endPull(null, true)") == 2
+    end = _method("_endPull(value, pressed = false)")
+    assert 'if (pressed) for (const type of ["pointerup", "pointercancel"])' in end
+
+
+def test_the_line_of_a_rocker_on_a_blind_says_so() -> None:
+    """The rocker controls the lamp, not the blind it sits on."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'const ACTUATORS = ["cover", "light", "switch"];' in script
+    tell = _method("_tellLines()")
+    assert "ACTUATORS.includes(one.kind)" in tell
+    assert "id === null) return;" in tell
+    # It covers no device and no name.
+    assert "if (!free) { node.remove(); continue; }" in tell
+    for text in ('rocker_here: "Taster"', 'rocker_here: "Switch"'):
+        assert text in script
 
 
 def test_a_pull_is_not_taken_for_a_swipe() -> None:
