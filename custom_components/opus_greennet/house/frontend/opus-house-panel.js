@@ -28,6 +28,8 @@ const PULL = 300;
 const PULL_EDGE = 28;
 /** So many degrees up or down with one pull: nobody heats to 35 by accident. */
 const PULL_DEGREES = 6;
+/** So far the finger goes for one degree at least, also close to the edge of the screen. */
+const DEGREE = 20;
 /** A finger cannot tell impulses apart that follow closer than this, and the phone would lag behind. */
 const TICK_MS = 30;
 const PULLED_KEY = "opus_greennet_house_pulled";
@@ -1223,7 +1225,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _startPull(mark, id, { pointerId, clientY }) {
       // News may have drawn the plan again: the symbol under the finger is gone, and with it the end of the touch.
       const aim = this._pulling || !mark.isConnected ? null : this._pullable(id);
-      if (!aim || aim.most <= aim.least) return;
+      if (!aim) return;
+      if (aim.look === "heat") {
+        // Near an edge a heating goes less far instead of faster; another pull goes on from there.
+        const room = (space) => Math.floor(Math.max(40, space - PULL_EDGE) / DEGREE / aim.step) * aim.step;
+        aim.most = Math.min(aim.most, Math.round((aim.value + room(clientY)) * 100) / 100);
+        aim.least = Math.max(aim.least, Math.round((aim.value - room(window.innerHeight - clientY)) * 100) / 100);
+      }
+      if (aim.most <= aim.least) return;
       const words = this._say.pull;
       const [number, before, foot, bar] = [el("b"), el("p", { className: "before" }), el("p"), el("div", { className: "bar" }, el("i"))];
       const node = el("div", { className: `pull ${aim.look}`, "aria-hidden": "true" }, el("p", { className: "name" }, this._nameOf(id)), number, before,

@@ -24,7 +24,8 @@ switch it on or off and add devices.
 - A tap on a lamp switches it. Hold it to only open its controls.
 - Hold the symbol of a lamp that can be dimmed, a blind or a heating for half a second and pull up or down. A large
   slider shows the new value, and one command is sent when you let go. Let go at the old value, or press Escape, and
-  nothing is sent. A heating changes by at most 6 degrees with one pull. The same sliders and buttons are on the card
+  nothing is sent. A heating changes by at most 6 degrees with one pull, and by less if its
+  symbol is close to the edge of the screen; just pull again. The same sliders and buttons are on the card
   of the device. Garage doors, gates, locks and devices with several such outputs have no slider at the symbol.
 - With a finger you feel it: when the slider appears, at every percent of a lamp or a blind and every step of a heating, stronger
   at both ends, when a command is sent and when Home Assistant refuses it. A short double pulse and a green ring
