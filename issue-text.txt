@@ -10,7 +10,7 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 **All 52 features on this list are built** and installed together in my own Home Assistant with my real gateway (firmware 1.21.30), on top of 1.4.0b4. Below each feature it says exactly what was tested and what was not.
 
-It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259, #263 and #264 are open. Thank you! **You decide what you want, and in which order.** 52 points are a lot, so nobody expects you to take them all.
+It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259, #263 and #264 are open. Thank you!
 
 ## Where to start
 
