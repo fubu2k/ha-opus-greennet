@@ -721,7 +721,7 @@ async def test_a_key_that_did_not_reach_the_disk_is_not_used(
 async def test_the_page_refuses_a_backup_that_someone_else_made(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    """A forged file can be uploaded, but neither opened nor written back."""
+    """A forged file is refused; one in the folder is neither opened nor written."""
     entry_id = await _bridge(hass, gateway)
     jobs = BackupManager(hass)
     await jobs.async_key_set(PASSWORD)
@@ -732,9 +732,10 @@ async def test_the_page_refuses_a_backup_that_someone_else_made(
         content.encode(), X25519PublicKey.from_public_bytes(key.public), info=key.bound
     )
     forged = genuine[: keys.HEADER_BYTES] + body
-    backup_id = await jobs.async_import(
-        forged, "opus-gateway-20261224-090000-abcd.ogwp"
-    )
+    with pytest.raises(store.BackupFileError, match="damaged or was changed"):
+        await jobs.async_import(forged, "opus-gateway-20261224-090000-abcd.ogwp")
+    backup_id = "gateway-20261224-090000-abcd"
+    jobs.store.path(backup_id).write_bytes(forged)
     with pytest.raises(store.BackupFileError, match="not genuine"):
         await jobs.async_gateway_show(backup_id, PASSWORD)
     jobs.async_gateway_check(entry_id, backup_id, PASSWORD, [DEVICE])

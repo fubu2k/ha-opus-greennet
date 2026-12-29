@@ -1685,7 +1685,9 @@ async def build_backup(
                         path=path,
                     )
                 )
-            blueprints.append(record)
+            if valid_blueprint_path(kind, path):
+                # Another one would keep the whole backup from being opened.
+                blueprints.append(record)
 
     # Full registry entries for everything we keep.
     all_entity_ids = (
