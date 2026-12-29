@@ -403,7 +403,34 @@
         "name": "Leistungsaufnahme"
       },
       "signal_strength": {
-        "name": "Signalstärke"
+        "name": "Signalstärke",
+        "state_attributes": {
+          "path": {
+            "name": "Funkweg des letzten Telegramms",
+            "state": {
+              "direct": "Direkt",
+              "repeater": "Über Repeater"
+            }
+          },
+          "direct_last": {
+            "name": "Direkt: letzter Wert"
+          },
+          "direct_median": {
+            "name": "Direkt: Median"
+          },
+          "direct_received": {
+            "name": "Direkt: zuletzt empfangen"
+          },
+          "repeater_last": {
+            "name": "Über Repeater: letzter Wert"
+          },
+          "repeater_median": {
+            "name": "Über Repeater: Median"
+          },
+          "repeater_received": {
+            "name": "Über Repeater: zuletzt empfangen"
+          }
+        }
       },
       "last_seen": {
         "name": "Zuletzt gesehen"

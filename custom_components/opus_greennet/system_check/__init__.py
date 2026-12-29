@@ -274,6 +274,8 @@ def _device_result(
         # What it is, for its icon and the filter; unknown if not taken over yet.
         "kind": device_kind(device) if device else "unknown",
         "dbm": usable_dbm(device) if device else None,
+        "direct_dbm": device.reception.direct.median if device else None,
+        "repeater_dbm": device.reception.repeated.median if device else None,
         "last_contact": contact.isoformat() if contact else None,
         "settings_read_at": settings_read_at.isoformat() if settings_read_at else None,
     }

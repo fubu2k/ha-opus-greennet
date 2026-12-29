@@ -29,6 +29,7 @@ from ..const import (
 )
 from ..enocean_device import EnOceanDevice
 from ..protocol import metadata_text
+from ..radio_path import DBM_RANGE
 from ..wire import JsonObject, as_object, object_items, string_key
 
 # The gateway refuses to configure a device that is received weaker than this
@@ -53,8 +54,6 @@ BASE_ID_RANGE: Final = range(0xFF800000, 0xFFFFFFFF)
 # More than this between the clocks of gateway and Home Assistant: times are
 # not compared.
 CLOCK_TOLERANCE: Final = timedelta(hours=1)
-# Weaker or stronger than this is no signal strength.
-DBM_RANGE: Final = range(-150, 0)
 # Larger numbers cannot be sent to the page.
 LARGEST_NUMBER: Final = 2**53
 OPERATION_MODE_TIMER: Final = "timer"
@@ -254,6 +253,32 @@ def usable_dbm(device: EnOceanDevice) -> int | None:
     return device.dbm if device.dbm in DBM_RANGE else None
 
 
+def is_weak(device: EnOceanDevice, dbm: int) -> bool:
+    """Return whether messages of the device can get lost at this strength."""
+    if is_actuator(device):
+        return dbm <= WEAK_ACTUATOR_DBM
+    return dbm < SIGNAL_POOR_DBM
+
+
+def rated_dbm(device: EnOceanDevice) -> int | None:
+    """Return the strength to rate: heard directly, else the last known one."""
+    direct = device.reception.direct.median
+    return usable_dbm(device) if direct is None else direct
+
+
+def helped_by_repeater(device: EnOceanDevice) -> bool:
+    """Return whether a device that is weak itself arrives well by a repeater."""
+    direct = device.reception.direct.median
+    repeated = device.reception.repeated.median
+    return (
+        direct is not None
+        and repeated is not None
+        and device.reception.repeater_active
+        and is_weak(device, direct)
+        and not is_weak(device, repeated)
+    )
+
+
 def last_contact(device: EnOceanDevice) -> datetime | None:
     """Return when the gateway last heard or read the device."""
     times = [parse_time(device.last_seen), device.settings_read_at]
@@ -300,12 +325,15 @@ def check_device(
 
 
 def _check_reception(device: EnOceanDevice) -> list[Finding] | None:
-    if (dbm := usable_dbm(device)) is None:
+    if (dbm := rated_dbm(device)) is None:
         return None
+    if helped_by_repeater(device):
+        # Worth knowing, but nothing is lost: it does not count as a fault.
+        values = {"dbm": dbm, "repeater_dbm": device.reception.repeated.median}
+        return [Finding("reception_by_repeater", Status.OK, values)]
     if dbm < UNUSABLE_DBM:
         return [Finding("reception_unusable", Status.PROBLEM, {"dbm": dbm})]
-    weak = dbm <= WEAK_ACTUATOR_DBM if is_actuator(device) else dbm < SIGNAL_POOR_DBM
-    if weak:
+    if is_weak(device, dbm):
         return [Finding("reception_weak", Status.ATTENTION, {"dbm": dbm})]
     return []
 
