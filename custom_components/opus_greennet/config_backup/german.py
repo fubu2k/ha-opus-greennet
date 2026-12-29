@@ -22,6 +22,9 @@ GERMAN: dict[str, str] = {
     "{file} is not encrypted and is not copied.": "{file} ist nicht verschlüsselt und wird nicht kopiert.",
     "OPUS backups not copied": "OPUS-Sicherungen nicht kopiert",
     "Between 4 and 5 o'clock the gateway restarts and reads its actuators. Choose another time, best after 5 o'clock.": "Zwischen 4 und 5 Uhr startet das Gateway neu und liest seine Aktoren ein. Nimm eine andere Zeit, am besten nach 5 Uhr.",
+    "Something else ran while the gateway was read, so nothing was saved.": (
+        "Während des Lesens lief noch etwas anderes, deshalb wurde nichts gespeichert."
+    ),
     "The gateway lists no devices.": "Das Gateway nennt keine Geräte.",
     "Automatic backup: there is none yet to compare with.": "Automatische Sicherung: Es gibt noch keine zum Vergleichen.",
     "Automatic backup, because something was changed:": "Automatische Sicherung, weil sich etwas geändert hat:",
@@ -584,6 +587,10 @@ GERMAN: dict[str, str] = {
         "Restore aber nicht geschrieben."
     ),
     "shows the web page {url}": "zeigt die Webseite {url}",
+    "opens the web page {url}": "öffnet die Webseite {url}",
+    "uses the add-on {name}, which may run code": (
+        "nutzt die Erweiterung {name}, die Code ausführen kann"
+    ),
     "an action from an input (!input)": "eine Aktion aus einer Eingabe (!input)",
     "{domain}: {type} (device action)": "{domain}: {type} (Geräteaktion)",
     "an action whose name is only known when it runs": "eine Aktion, deren Name erst beim Ausführen entsteht",
