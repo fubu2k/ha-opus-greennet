@@ -619,7 +619,7 @@ function grownRooms(pixels, openings, known, names = []) {
     const large = parts.filter(({ area, edge, round }) => area > 0.02 * width * height && edge < 0.05 * round).map(({ wall }) => wall).sort((one, other) => one - other);
     const usual = Math.max(0.05, large.length > 3 ? large[Math.floor(0.8 * (large.length - 1))] : 0.5);
     // Which places a part has grown from, to find its own later.
-    const own = parts.map(({ from }, at) => (at < count ? new Set([at]) : null));
+    const own = parts.map((_, at) => (at < count ? new Set([at]) : null));
     for (let at = count; at < parts.length; at += 1) own[at] = new Set(parts[at].from.flatMap((one) => [...own[one]]));
     return parts.map((part, at) => {
       const [across, down] = [part.box[2] - part.box[0], part.box[3] - part.box[1]];
@@ -1577,7 +1577,7 @@ function findDrawn(pixels) {
     const whole = [...connected(filled, width, height, false)].sort((a, b) => b.part.length - a.part.length)[0];
     if (!whole) continue;
     const { corners, full, long, wide } = outlineOf(whole, width, height);
-    const [red, green, blue] = area.sums.map((sum) => sum / Math.max(1, area.sums[3]));
+    const [red, , blue] = area.sums.map((sum) => sum / Math.max(1, area.sums[3]));
     const cool = blue > red * 1.003 && !area.number;
     const kind = area.number === 1 ? "house" : area.number === 2 ? "bed" : area.number === 3 ? (size > 0.08 ? "lawn" : "bed")
       : area.number === 4 ? (full > 0.86 ? "pool" : "pond") : cool && size > 0.03 ? "lawn" : long && !wide ? "path" : "patio";
@@ -1800,8 +1800,10 @@ function signsFor(wants, signs, middle, doors, ratio) {
 export {
   ROOM_SIDE, WALL, boxArea, share, cornersOf, wallsOf, together, around, alongOf, area, shaped, inside,
   possible, mask, darkSpots, longParts, closed, SURE, planOn, roomsBetween, joined, findDrawn, findGarden,
-  distances, signsFor, withoutHoles,
+  distances, signsFor,
 };
+// Used here only; the tests call it on its own.
+export { withoutHoles };
 
 // -- as a worker ------------------------------------------------------------------
 

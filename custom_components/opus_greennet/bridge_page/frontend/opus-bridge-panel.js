@@ -233,7 +233,7 @@ class OpusBridgePanel extends HTMLElement {
       this._paths = paths;
       const focused = this._nav.contains(this.shadowRoot.activeElement)
         || this._nav.contains(this._content?.shadowRoot?.activeElement);
-      this._nav.replaceChildren(...tabs.map((tab, index) => {
+      this._nav.replaceChildren(...tabs.map((tab) => {
         const link = document.createElement("a");
         link.href = `/${this._panel.url_path}${tab === this._panel.config.tabs[0] ? "" : `/${tab.path}`}`;
         return link;

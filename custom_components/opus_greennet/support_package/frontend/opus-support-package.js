@@ -317,7 +317,7 @@ class OpusSupportPackage extends HTMLElement {
     let asked = false;
     for (let attempt = 0; ; attempt += 1) {
       let gateways = null;
-      let again = false;
+      let again;
       try {
         ({ gateways } = await this._hass.connection.sendMessagePromise({ type: CHECK }));
         again = gateways.some((gateway) => gateway.reason === "starting");
