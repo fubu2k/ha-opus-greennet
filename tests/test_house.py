@@ -1145,6 +1145,14 @@ def test_an_open_room_shows_only_what_belongs_to_it() -> None:
     assert not re.search(r"[}\n] *\.name(?::[\w-]+)? ?[,{]", script)
 
 
+def test_a_detector_without_an_alarm_still_tells_its_state() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    card = script.split("    _controlCard(id) {")[1].split("\n    }\n")[0]
+    assert 'now ? el("p", {}, now.text) : this._calmText(id)' in card
+    calm = script.split("    _calmText(id) {")[1].split("\n    }\n")[0]
+    assert "HAZARDS.includes(" in calm
+
+
 def test_a_room_fills_itself_only_when_it_opens() -> None:
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     opening = script.split("    _openRoom(key) {")[1].split("\n    }\n")[0]

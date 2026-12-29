@@ -953,6 +953,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return states.sort((a, b) => rank(a) - rank(b))[0] || null;
     }
 
+    /** What a detector reports while there is no alarm, in the words of Home Assistant. */
+    _calmText(id) {
+      const state = this._mainState(id);
+      if (!state?.entity_id.startsWith("binary_sensor.") || !HAZARDS.includes(state.attributes.device_class)) return null;
+      return el("p", {}, this._hass.formatEntityState?.(state) || state.state);
+    }
+
     /** Open the window Home Assistant has for every entity: colour, slats, mode, picture, history. */
     _showMore(entity) {
       this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: entity } }));
@@ -1712,7 +1719,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const close = this._button("btn round", "mdi:close", "", () => { this._selected = null; this._render(); }, { "aria-label": words.close, title: words.close });
       return el("div", { className: "card facts control" }, el("div", { className: "row spread" }, el("h2", {}, device.name), close),
         el("p", { className: "muted" }, [kind, device.area].filter(Boolean).join(" · ")),
-        now && el("p", {}, now.text), ...this._heatParts(id),
+        // A detector that found nothing says so too: "Dry" is worth as much as "Water!".
+        now ? el("p", {}, now.text) : this._calmText(id), ...this._heatParts(id),
         ...states.flatMap((state) => [several && el("h3", {}, this._entityName(state, device.name)), ...this._controls(id, state), this._moreButton(state)]),
         // Told until it was used once on this screen.
         this._pullable(id) && stored(PULLED_KEY) !== "yes" && el("p", { className: "muted" }, words.pull.hint),
