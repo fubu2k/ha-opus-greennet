@@ -102,6 +102,7 @@ python -m pip install -r requirements_test.txt
 ruff check .
 ruff format --check .
 python -m mypy
+npm ci --ignore-scripts && npm run lint
 pytest -v --cov --cov-report=json:coverage.json
 python script/check_coverage.py coverage.json
 ```

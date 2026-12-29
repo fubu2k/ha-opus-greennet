@@ -11,3 +11,12 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  # Only the check of the page scripts uses npm; nothing of it is shipped.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      page-checks:
+        patterns: ["*"]
