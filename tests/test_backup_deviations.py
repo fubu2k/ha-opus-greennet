@@ -7,7 +7,7 @@ import copy
 import json
 from datetime import timedelta
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from homeassistant.auth.models import User
@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet.blind_times import DATA_BLIND_TIMES
 from custom_components.opus_greennet.config_backup import device_setup
 from custom_components.opus_greennet.config_backup.deviations import (
     MAX_NAMED,
@@ -933,6 +934,30 @@ async def test_not_switched_on_while_the_page_writes(
         await ready.deviations.async_set(True)
     done.set()
     await _finish(ready)
+    assert not (await ready.deviations.async_info())["enabled"]
+
+
+async def test_not_switched_on_while_a_blind_is_measured(
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """Its raised times would count as the normal ones, and later as a change."""
+
+    async def meanwhile() -> Any:
+        ready.hass.data[DATA_BLIND_TIMES] = Mock(measuring=True)
+        return {}
+
+    times = ready.hass.data.get(DATA_BLIND_TIMES)
+    try:
+        with (
+            patch.object(ready.automatic, "async_states", meanwhile),
+            pytest.raises(JobError, match="A blind is being measured"),
+        ):
+            await ready.deviations.async_set(True)
+    finally:
+        if times is None:
+            ready.hass.data.pop(DATA_BLIND_TIMES)
+        else:
+            ready.hass.data[DATA_BLIND_TIMES] = times
     assert not (await ready.deviations.async_info())["enabled"]
 
 
