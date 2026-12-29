@@ -19,6 +19,14 @@ const AUTOMATIONS_MS = 300000;
 const DARK_MS = 180000;
 /** A finger that stays this long only chooses the device. */
 const HOLD_MS = 500;
+/** So far a finger may slip while it holds, before that is a swipe. */
+const SLIP = 10;
+/** The way of a finger from one end of the slider to the other, and what stays free at the edge of the screen. */
+const PULL = 240;
+const PULL_EDGE = 28;
+/** So many degrees up or down with one pull: nobody heats to 35 by accident. */
+const PULL_DEGREES = 6;
+const PULLED_KEY = "opus_greennet_house_pulled";
 /** An automation with more lines than this only shows them for a chosen device. */
 const MOST_LINES = 12;
 /** A central switch for the whole house does not light up everything around each of its devices. */
@@ -109,6 +117,8 @@ const TEXTS = {
     no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Automations", names: "Names", toggle: "A tap shows what is on. The eye shows or hides it on the plan.", all: "Show everything", shown: "on the plan", hidden: "hidden",
     eye_show: "{name}: show on the plan", eye_hide: "{name}: hide on the plan", all_lights_off: "All lights off", room_off: "Off", room_off_label: "{room}: lights off", no_room: "Without a room", more_listed: "and {number} more",
     open_floor: "Tap a floor to open it.",
+    pull: { before: "before: {value}", now: "now", light: "Let go to set the lamp", cover: "Let go to move the blind", climate: "Let go to set the heating", same: "Pull up or down", hint: "Quicker: hold the symbol on the plan and pull up or down.",
+      light_ways: ["brighter ↑", "darker ↓"], cover_ways: ["up ↑", "down ↓"], climate_ways: ["warmer ↑", "cooler ↓"] },
     idle: { on: "Nothing is on at the moment.", closed: "Everything is closed.", quiet: "There is no alarm at the moment.", none: "Nothing to tell at the moment." },
     more: "History and more", more_colour: "Colour and more", more_slats: "Slats and more", more_mode: "Mode and more", more_source: "Source and more", more_picture: "See the picture",
     scenes: "Scenes", choose_scenes: "Choose scenes", scenes_title: "Scenes as buttons", scenes_text: "Up to {number} scenes or scripts get a button above the plan. A tap starts them at once, for every user who may.",
@@ -138,6 +148,8 @@ const TEXTS = {
     no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen", names: "Namen", toggle: "Antippen zeigt, was an ist. Das Auge blendet auf dem Plan ein oder aus.", all: "Alles zeigen", shown: "auf dem Plan", hidden: "ausgeblendet",
     eye_show: "{name}: auf dem Plan zeigen", eye_hide: "{name}: auf dem Plan ausblenden", all_lights_off: "Alle Lichter aus", room_off: "Aus", room_off_label: "{room}: Licht aus", no_room: "Ohne Raum", more_listed: "und {number} weitere",
     open_floor: "Etage antippen zum Öffnen.",
+    pull: { before: "vorher {value}", now: "jetzt", light: "Loslassen stellt die Lampe ein", cover: "Loslassen fährt die Jalousie", climate: "Loslassen stellt die Heizung ein", same: "Nach oben oder unten ziehen", hint: "Schneller: Symbol auf dem Plan halten und nach oben oder unten ziehen.",
+      light_ways: ["heller ↑", "dunkler ↓"], cover_ways: ["hoch ↑", "runter ↓"], climate_ways: ["wärmer ↑", "kühler ↓"] },
     idle: { on: "Gerade ist nichts an.", closed: "Alles ist zu.", quiet: "Gerade gibt es keinen Alarm.", none: "Gerade gibt es nichts zu melden." },
     more: "Verlauf und mehr", more_colour: "Farbe und mehr", more_slats: "Lamellen und mehr", more_mode: "Betriebsart und mehr", more_source: "Quelle und mehr", more_picture: "Bild ansehen",
     scenes: "Szenen", choose_scenes: "Szenen wählen", scenes_title: "Szenen als Knöpfe", scenes_text: "Bis zu {number} Szenen oder Skripte bekommen einen Knopf über dem Plan. Ein Tipp startet sie sofort, bei jedem Benutzer, der das darf.",
@@ -182,6 +194,8 @@ const HOUSE_STYLE = `
   .sheet:not(.open) { overflow: visible; }
   .sheet.open .around { fill: var(--card-background-color); fill-rule: evenodd; opacity: .74; }
   .mark.elsewhere:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; } .sheet.open .tag.covered { visibility: hidden; }
+  /* Its name stands above it, beside the way back, and would only lie on the names of the devices here. */
+  .sheet.open .label { display: none; }
   .crumb { min-height: 44px; } .crumb .btn { min-height: 44px; border-radius: 22px; } .crumb .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
   /* The whole house is for looking and for going in: every tap opens a floor. */
   .house, .house .mark, .house .crowd { cursor: pointer; } .house .mark .tag, .house .mark .measured { display: none; } .storey:hover .plate path { stroke: var(--primary-color); }
@@ -253,14 +267,27 @@ const HOUSE_STYLE = `
   .auto { z-index: 1; } .auto path { fill: none; stroke: #a56be0; stroke-width: 3.5; stroke-dasharray: .1 9; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .75; animation: flows 1.4s linear infinite; }
   .auto path.faint { opacity: .16; animation: none; } .auto path.strong { opacity: 1; stroke-width: 4.5; } @keyframes flows { to { stroke-dashoffset: -18.2; } }
   .dark { position: fixed; inset: 0; z-index: 20; border: 0; padding: 0; width: 100%; background: rgb(0 0 0 / 93%); color: #9aa7b2; display: grid; place-content: center; text-align: center; }
+  .mark { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .pull { position: fixed; inset: 0; z-index: 19; display: grid; place-content: center; justify-items: center; gap: 4px; background: rgb(12 18 24 / 90%); color: #fff; text-align: center; cursor: grabbing; -webkit-user-select: none; user-select: none; animation: pulls .16s ease-out; }
+  @keyframes pulls { from { opacity: 0; } }
+  .pull p { margin: 0; font-size: 16px; } .pull .name { font-size: 18px; } .pull b { font-size: 46px; line-height: 1.15; font-variant-numeric: tabular-nums; } .pull .before { opacity: .85; }
+  .pull .pulls { display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px; margin: 12px 0; } .pull .ways { grid-column: 3; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 0; text-align: start; font-weight: 500; }
+  .pull .bar { grid-column: 2; position: relative; width: 124px; height: min(300px, 46vh); border-radius: 34px; overflow: hidden; background: #5b6066; box-shadow: 0 10px 34px rgb(0 0 0 / 45%); }
+  .pull .bar i { position: absolute; left: 0; right: 0; bottom: 0; height: var(--at); background: linear-gradient(#ffd75e, #ffc02e); }
+  .pull.heat .bar i { background: linear-gradient(#ff9a5a, #f4702c); }
+  .pull.shade .bar { background: #dff1fa; } .pull.shade .bar i { bottom: auto; top: 0; height: calc(100% - var(--at)); background: repeating-linear-gradient(#6fb3d3 0 13px, #4c94b8 13px 16px); border-bottom: 5px solid #2f6f90; box-sizing: border-box; }
   .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; translate: var(--x, 0) var(--y, 0); }
-  @media (prefers-reduced-motion: reduce) { .mark .dot ha-icon, .auto path { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .mark .dot ha-icon, .auto path, .pull { animation: none !important; } }
   @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
   @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; }
     .groups:not(.more) { grid-auto-flow: dense; } .grow { background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .grow.open { outline: 2px solid var(--primary-color); outline-offset: -2px; }
     .grow .group { grid-template-columns: auto 1fr auto; background: none; padding-right: 0; } .grow .group > span { grid-column: 2 / 4; overflow-wrap: break-word; hyphens: auto; } .grow .group b { grid-area: 2 / 2 / 3 / 3; } .grow .fold { grid-area: 2 / 3 / 3 / 4; margin: 0; } button.eye { width: 40px; align-self: start; min-height: 40px; }
     .members { grid-column: 1 / -1; margin: 0; background: none; outline: 2px solid var(--primary-color); outline-offset: -2px; } .scenes { overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .scenes .chip { flex: none; } }
 `;
+
+const canDim = ({ attributes }) => (attributes.supported_color_modes || []).some((mode) => !["onoff", "unknown"].includes(mode));
+/** The brightness of a lamp in percent, 0 when it is off. */
+const brightOf = ({ state, attributes }) => (state === "on" ? Math.max(1, Math.round((attributes.brightness ?? 255) / 2.55)) : 0);
 
 const stored = (key) => {
   try {
@@ -314,7 +341,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super.connectedCallback();
       this.toggleAttribute("calm", isCalm());
       this._ticking = setInterval(() => this._tick(), 5000);
-      this._wake = () => { this._touched = Date.now(); };
+      this._wake = (event) => {
+        this._touched = Date.now();
+        this._finger = event.pointerType === "touch";
+      };
       for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, this._wake, true);
       this._seenAgain = () => { if (!document.hidden && this._full) this._stayOn(); };
       document.addEventListener("visibilitychange", this._seenAgain);
@@ -325,6 +355,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super.disconnectedCallback();
       clearInterval(this._ticking);
       clearTimeout(this._holding);
+      if (this._pulling) this._endPull(null);
       clearTimeout(this._ranTimer);
       for (const type of ["pointerdown", "keydown"]) window.removeEventListener(type, this._wake, true);
       document.removeEventListener("visibilitychange", this._seenAgain);
@@ -738,10 +769,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!known || !ACTIONS[domain]?.includes(action) || this._sirens.has(entity)) return;
       this._sure = null;
       this._refused = false;
+      // The tap was taken. Whether the device did it, its symbol tells.
+      this._buzz("light");
       try {
         await this._hass.callService(domain, action, data, { entity_id: entity }, false);
       } catch (_) {
         // The page says so, and Home Assistant logs a failed action itself.
+        this._buzz("failure");
         // Somebody may look at another device by now, and that one refused nothing.
         this._refused = this._selected === chosen;
       }
@@ -760,10 +794,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._bulkRefused = false;
       this._bulkBusy = true;
       this._refresh(true);
+      this._buzz("light");
       try {
         await this._hass.callService("light", "turn_off", {}, { entity_id: entities }, false);
       } catch (_) {
         // The page says so, and Home Assistant logs a failed action itself.
+        this._buzz("failure");
         this._bulkRefused = true;
       }
       this._bulkBusy = false;
@@ -857,10 +893,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._ran = this._sceneFailed = null;
       this._showScenes();
       try {
+        this._buzz("light");
         await this._hass.callService(domain, "turn_on", {}, { entity_id: entity }, false);
         this._ran = entity;
       } catch (_) {
         // The page says so under the buttons, and Home Assistant logs a failed action itself.
+        this._buzz("failure");
         this._ran = null;
         this._sceneFailed = entity;
       }
@@ -943,6 +981,105 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (this._selected && !this._wide) requestAnimationFrame(() => this._content.querySelector(".control")?.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" }));
     }
 
+    // -- hold and pull -----------------------------------------------------------------
+
+    /** What a pull at the symbol sets: a dimmer, a blind or a heating, if the device has exactly one. Never what this page asks about first. */
+    _pullable(id) {
+      if (this._offering || this._house) return null;
+      const found = this._switchable(id).filter(({ state }) => state !== "unavailable").flatMap((state) => {
+        const { entity_id: entity, attributes } = state;
+        const domain = entity.split(".")[0];
+        const features = attributes.supported_features || 0;
+        const percent = (number) => `${number} %`;
+        if (domain === "light" && canDim(state)) {
+          return [{ entity, domain, look: "", value: brightOf(state), least: 0, most: 100, step: 1, mark: 10, show: (number) => (number ? percent(number) : this._say.all_off) }];
+        }
+        if (domain === "cover" && features & 4 && !GUARDED.includes(attributes.device_class) && Number.isFinite(attributes.current_position)) {
+          return [{ entity, domain, look: "shade", value: attributes.current_position, least: 0, most: 100, step: 5, mark: 10, show: (number) => this._fill(this._say.open_percent, { percent: number }) }];
+        }
+        const { temperature, min_temp: least = 7, max_temp: most = 35, target_temp_step: step = 0.5 } = attributes;
+        if (domain === "climate" && state.state !== "off" && Number.isFinite(temperature)) {
+          return [{ entity, domain, look: "heat", value: temperature, least: Math.max(least, temperature - PULL_DEGREES), most: Math.min(most, temperature + PULL_DEGREES), step, mark: 1, show: (number) => `${this._number(number)}°` }];
+        }
+        return [];
+      });
+      return found.length === 1 ? found[0] : null;
+    }
+
+    /** Felt only under a finger. The app of Home Assistant passes it on to the phone, a browser on Android if its user wants that. */
+    _buzz(kind) {
+      if (this._finger) window.dispatchEvent(new CustomEvent("haptic", { detail: kind }));
+    }
+
+    /** A large slider under the finger that holds a symbol. Nothing is sent before the finger lets go. */
+    _startPull(mark, id, { pointerId, clientY }) {
+      const aim = this._pulling ? null : this._pullable(id);
+      if (!aim || aim.most <= aim.least) return;
+      const words = this._say.pull;
+      const [number, before, foot, bar] = [el("b"), el("p", { className: "before" }), el("p"), el("div", { className: "bar" }, el("i"))];
+      const node = el("div", { className: `pull ${aim.look}`, "aria-hidden": "true" }, el("p", { className: "name" }, this._nameOf(id)), number, before,
+        el("div", { className: "pulls" }, bar, el("div", { className: "ways" }, ...words[`${aim.domain}_ways`].map((text) => el("span", {}, text)))), foot);
+      const range = aim.most - aim.least;
+      // Both ends can be reached, also from a symbol near the edge of the screen.
+      const reach = (space, part) => Math.max(0.1, Math.min(PULL / range, part ? Math.max(40, space - PULL_EDGE) / part : Infinity));
+      const [up, down] = [reach(clientY, aim.most - aim.value), reach(window.innerHeight - clientY, aim.value - aim.least)];
+      let now = aim.value;
+      const paint = () => {
+        number.textContent = aim.show(now);
+        before.textContent = now === aim.value ? words.now : this._fill(words.before, { value: aim.show(aim.value) });
+        foot.textContent = now === aim.value ? words.same : words[aim.domain];
+        bar.style.setProperty("--at", `${(now - aim.least) / range * 100}%`);
+      };
+      const move = (event) => {
+        if (event.pointerId !== pointerId) return;
+        const way = clientY - event.clientY;
+        const raw = aim.value + (Math.abs(way) <= SLIP ? 0 : (way - Math.sign(way) * SLIP) / (way > 0 ? up : down));
+        const to = Math.abs(way) <= SLIP ? aim.value : Math.min(aim.most, Math.max(aim.least, Math.round(Math.round(raw / aim.step) * aim.step * 100) / 100));
+        if (to === now) return;
+        const [old, last] = [Math.floor(now / aim.mark), now];
+        now = to;
+        if ((now === aim.least || now === aim.most) && last !== now) this._buzz("heavy");
+        else if (Math.floor(now / aim.mark) !== old) this._buzz("selection");
+        paint();
+      };
+      const still = (event) => { if (event.cancelable) event.preventDefault(); };
+      const end = (event) => {
+        if (event.pointerId === pointerId) this._endPull(event.type === "pointerup" && now !== aim.value ? now : null);
+      };
+      const escape = (event) => { if (event.key === "Escape") this._endPull(null); };
+      const watched = [[mark, "touchmove", still, { passive: false }], [mark, "touchend", still, { passive: false }], [window, "pointermove", move], [window, "pointerup", end],
+        [window, "pointercancel", end], [window, "keydown", escape]];
+      for (const [on, type, run, options] of watched) on.addEventListener(type, run, options);
+      this._pulling = { id, aim, node, done: () => watched.forEach(([on, type, run]) => on.removeEventListener(type, run)) };
+      paint();
+      this.shadowRoot.append(node);
+      this._buzz("medium");
+    }
+
+    /** The finger let go. Without a new value only the card opens, as before. */
+    _endPull(value) {
+      const { id, aim, node, done } = this._pulling;
+      done();
+      node.remove();
+      this._pulling = null;
+      this._held = this._sliding = false;
+      // The same finger must not press what lies under it now.
+      const swallow = (event) => { event.stopPropagation(); event.preventDefault(); };
+      window.addEventListener("click", swallow, true);
+      setTimeout(() => window.removeEventListener("click", swallow, true), 350);
+      if (!this.isConnected || !this._gateways) return;
+      this._refused = false;
+      this._sure = null;
+      this._selected = id;
+      this._render();
+      const state = this._hass.states[aim.entity];
+      if (value === null || !state || state.state === "unavailable") return;
+      keep(PULLED_KEY, "yes");
+      if (aim.domain === "light") this._act(state, ...(value ? ["turn_on", { brightness_pct: value }] : ["turn_off"]));
+      else if (aim.domain === "cover") this._act(state, "set_cover_position", { position: value });
+      else this._act(state, "set_temperature", { temperature: value });
+    }
+
     _mark(sheet, id, at, glow, ratio) {
       const mark = super._mark(sheet, id, at, glow, ratio);
       const kind = this._kind(id);
@@ -966,7 +1103,16 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         if (event.button) return;
         this._held = false;
         clearTimeout(this._holding);
-        this._holding = setTimeout(() => { this._held = true; }, HOLD_MS);
+        const [x, y] = [event.clientX, event.clientY];
+        this._down = { x, y };
+        this._holding = setTimeout(() => {
+          this._held = true;
+          this._startPull(mark, id, event);
+        }, HOLD_MS);
+      });
+      // A finger that moves at once wants to scroll.
+      mark.addEventListener("pointermove", (event) => {
+        if (!this._pulling && this._down && Math.hypot(event.clientX - this._down.x, event.clientY - this._down.y) > SLIP) clearTimeout(this._holding);
       });
       for (const type of ["pointerup", "pointercancel", "pointerleave"]) mark.addEventListener(type, () => clearTimeout(this._holding));
       mark.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -1311,8 +1457,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const toggle = () => this._button(`${value === "on" ? "btn" : "run"} toggle`, "mdi:power", value === "on" ? words.turn_off : words.turn_on, () => this._act(state, value === "on" ? "turn_off" : "turn_on"));
       const percent = (number) => `${Math.round(number)} %`;
       if (domain === "light") {
-        const dims = (attributes.supported_color_modes || []).some((mode) => !["onoff", "unknown"].includes(mode));
-        const bright = value === "on" ? Math.max(1, Math.round((attributes.brightness ?? 255) / 2.55)) : 0;
+        const dims = canDim(state);
+        const bright = brightOf(state);
         return [dims && this._slider({ value: bright, label: this._nameOf(id), shown: percent, lit: bright > 12 }, (to) => (to ? this._act(state, "turn_on", { brightness_pct: to }) : this._act(state, "turn_off"))), toggle()];
       }
       if (domain === "cover") {
@@ -1372,6 +1518,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         el("p", { className: "muted" }, [kind, device.area].filter(Boolean).join(" · ")),
         now && el("p", {}, now.text), ...this._heatParts(id),
         ...states.flatMap((state) => [several && el("h3", {}, this._entityName(state, device.name)), ...this._controls(id, state), this._moreButton(state)]),
+        // Told until it was used once on this screen.
+        this._pullable(id) && stored(PULLED_KEY) !== "yes" && el("p", { className: "muted" }, words.pull.hint),
         // What only reports still has a history, and a camera its picture.
         !states.length && this._moreButton(this._mainState(id)),
         siren && el("p", { className: "muted" }, words.siren), now?.disabled && el("p", { className: "muted" }, words.disabled_hint),
@@ -1616,6 +1764,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     }
 
     _render() {
+      // Under a finger the plan stays; it is drawn when the finger lets go.
+      if (this._pulling) return;
       if (this._off || !this._gateways) {
         this._frame = null;
         this._head.replaceChildren(...this._headParts([]));

@@ -845,6 +845,8 @@ def test_an_open_room_can_be_seen_whole_or_swiped() -> None:
     alone = script.split("    _alone(frame) {", 1)[1].split("\n    }", 1)[0]
     assert 'frame.classList.add("rolls")' in alone
     assert 'classList.toggle("elsewhere"' in alone
+    # The name of the room stands above it and never covers the names of its devices.
+    assert ".sheet.open .label { display: none; }" in script
     # Only the devices of the room itself may make it wider than the screen.
     spread = script.split("    _spread(floor, ", 1)[1].split("\n    }", 1)[0]
     assert "this._isHere(floor, id) && this._isSeen(id)" in spread
@@ -872,3 +874,48 @@ def test_a_tap_in_the_whole_house_switches_nothing() -> None:
     assert "}, true);" in tap
     assert "_tapDevice" not in house
     assert "node.tabIndex = -1;" in house
+
+
+def _method(name: str) -> str:
+    """Return the body of a method of the dashboard."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    return script.split(f"    {name} {{\n", 1)[1].split("\n    }\n", 1)[0]
+
+
+def test_a_pull_never_moves_what_the_page_asks_about_first() -> None:
+    """A garage door, a gate or a device with two outputs has no slider."""
+    pullable = _method("_pullable(id)")
+    assert "!GUARDED.includes(attributes.device_class)" in pullable
+    assert "found.length === 1 ? found[0] : null" in pullable
+    assert "if (this._offering || this._house) return null;" in pullable
+    # A slip of the finger does not heat to the end of the range.
+    assert "temperature + PULL_DEGREES" in pullable
+    assert "temperature - PULL_DEGREES" in pullable
+    assert 'domain === "climate" && state.state !== "off"' in pullable
+
+
+def test_a_pull_sends_one_command_when_the_finger_lets_go() -> None:
+    """The gateway sends one command after the other."""
+    pull = _method("_startPull(mark, id, { pointerId, clientY })")
+    assert "callService" not in pull
+    assert "_act(" not in pull
+    # A scroll that the browser took over, Escape and the old value send nothing.
+    assert 'event.type === "pointerup" && now !== aim.value ? now : null' in pull
+    end = _method("_endPull(value)")
+    assert end.index("if (value === null") < end.index("this._act(state")
+    # The click that follows must not press what lies under the slider.
+    assert 'window.addEventListener("click", swallow, true)' in end
+
+
+def test_impulses_are_only_for_fingers() -> None:
+    """The frontend of Home Assistant hands the event on to its app."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'this._finger = event.pointerType === "touch";' in script
+    buzz = _method("_buzz(kind)")
+    assert "if (this._finger) window.dispatchEvent(" in buzz
+    assert 'new CustomEvent("haptic", { detail: kind })' in buzz
+    assert "navigator.vibrate" not in script
+    act = _method("async _act(state, action, data = {})")
+    assert act.index("!known ||") < act.index('this._buzz("light")')
+    # An answer of the gateway does not prove that the device moved.
+    assert '_buzz("success")' not in script
