@@ -818,3 +818,11 @@ def test_a_device_home_assistant_does_not_know_yet_stops_nothing() -> None:
     method = source.split("    _entitiesOf(key) {", 1)[1].split("\n    }\n", 1)[0]
     assert "key?.includes(" in method
     assert "key.includes(" not in method
+
+
+def test_the_security_group_says_that_there_is_no_alarm() -> None:
+    """A word like "quiet" left open what it is about."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'quiet: "no alarm"' in script
+    assert 'quiet: "kein Alarm"' in script
+    assert "ruhig" not in script

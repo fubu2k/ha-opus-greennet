@@ -24,6 +24,13 @@ def without_repeat(name: str) -> str:
     return " ".join(words[:half]) if half and words[:half] == words[half:] else name
 
 
+def _own_part(device: str, output: str) -> str:
+    """Return the name of an output without the name of its device before it."""
+    if output == device:
+        return ""
+    return output.removeprefix(f"{device} ").strip()
+
+
 @callback
 def is_shown_as_light(hass: HomeAssistant, registry_id: str | None) -> bool:
     """Return whether Home Assistant shows a switch of this device as a light."""
@@ -49,7 +56,7 @@ def output_names(
         if registry_id is None or count[name.casefold(), room] < 2:
             continue
         own = [
-            state.name.removeprefix(name).strip()
+            _own_part(name, state.name)
             for entity in er.async_entries_for_device(entities, registry_id)
             if entity.platform == DOMAIN
             and entity.domain in OUTPUT_DOMAINS

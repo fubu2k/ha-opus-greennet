@@ -77,7 +77,14 @@ async def test_only_devices_that_look_alike_name_their_outputs(
     assert not output_names(
         hass, [(one.id, "Light", "Garden"), (three.id, "Light", "Hall")]
     )
-    assert two.id
+    # "Lights" only begins like "Light"; it is a word of its own.
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, f"{EURID}_{TWO}"
+    )
+    assert entity_id is not None
+    hass.states.async_set(entity_id, "on", {"friendly_name": "Lights"})
+    same = [(one.id, "Light", "Garden"), (two.id, "Light", "Garden")]
+    assert output_names(hass, same) == {one.id: "Beds", two.id: "Lights"}
 
 
 async def test_a_lamp_at_a_switch_and_a_siren_have_their_own_symbol(
