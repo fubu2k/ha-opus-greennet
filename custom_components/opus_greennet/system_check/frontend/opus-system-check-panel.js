@@ -403,8 +403,8 @@ const STYLE = `
     --mdc-icon-size: 22px; }
   /* A lamp that is on glows, a socket that is on is green, a blind shows whether it is open. */
   .tile { transition: background-color .4s, color .4s, box-shadow .4s; }
-  .tile.lit { background: color-mix(in srgb, #ffc107 calc(16% + 26% * var(--level, 1)), var(--card-background-color)); color: #f59f00;
-    box-shadow: 0 0 calc(4px + 14px * var(--level, 1)) color-mix(in srgb, #ffc107 calc(25% + 40% * var(--level, 1)), transparent); }
+  .tile.lit { background: color-mix(in srgb, #ffc107 calc(12% + 70% * var(--level, 1)), #fff8e1); color: #7a4b00;
+    box-shadow: 0 0 calc(3px + 16px * var(--level, 1)) rgb(255 193 7 / calc(35% + 45% * var(--level, 1))); }
   .tile.lit ha-icon { filter: drop-shadow(0 0 3px rgba(255, 193, 7, .75)); }
   .tile.on { background: var(--primary-color); color: var(--text-primary-color, #fff);
     box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 45%, transparent); }
@@ -422,14 +422,18 @@ const STYLE = `
   .slats .pane { fill: none; stroke: currentColor; stroke-width: 1.6; }
   .slats .travel { animation: travels .9s linear infinite; }
   .tile.upward .travel { animation-direction: reverse; }
-  /* How far a blind is open, below its sign. */
+  /* How far a blind or a valve is open and how bright a dimmed lamp is, below the sign. */
   .tile.figure { align-content: center; --mdc-icon-size: 18px; }
   .tile .percent { font-size: 10px; line-height: 1.1; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
   .percent b { font-size: 12px; font-weight: 700; }
-  /* A window that stands open is orange, a tilted one light blue: its wing swings a little. A closed one has a green tick. */
-  .tile.ajar { --glow: #ff9800; background: color-mix(in srgb, var(--glow) 30%, var(--card-background-color)); color: color-mix(in srgb, #e65100 65%, var(--primary-text-color));
-    box-shadow: 0 0 14px color-mix(in srgb, var(--glow) 55%, transparent); }
-  .tile.ajar.tilted { --glow: #81d4fa; background: color-mix(in srgb, var(--glow) 45%, var(--card-background-color)); color: color-mix(in srgb, #0288d1 60%, var(--primary-text-color)); }
+  /* Not closed is orange: strong and softly glowing when open, lighter and still when tilted. A closed window has a green tick. */
+  .tile.ajar { background: #fb8c00; color: #3e2723; box-shadow: 0 0 12px rgb(251 140 0 / 65%); }
+  .tile.ajar:not(.tilted, .turned) { animation: ajar 2.8s ease-in-out infinite; }
+  .tile.ajar.turned:not(.tilted) { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1), ajar 2.8s ease-in-out .5s infinite; }
+  .tile.ajar.tilted { background: #ffcc80; color: #4e342e; box-shadow: 0 0 6px rgb(251 140 0 / 45%); }
+  @keyframes ajar { 50% { box-shadow: 0 0 18px 3px rgb(251 140 0 / 80%); } }
+  .tile.turned .tick { animation: ticks .45s cubic-bezier(.3, 1.6, .5, 1) both; }
+  @keyframes ticks { from { transform: scale(0); } }
   .tile .tick { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
     background: #2e7d32; color: #fff; border: 2px solid var(--card-background-color); --mdc-icon-size: 12px; box-sizing: border-box; line-height: 0; }
   .tick ha-icon { display: flex; width: 12px; height: 12px; }
@@ -459,8 +463,10 @@ const STYLE = `
     animation: fumes 3.6s ease-out infinite; animation-delay: var(--late, 0ms); }
   .tile.draws { color: #f9a825; background: color-mix(in srgb, #ffc107 16%, transparent); }
   .tile.draws ha-icon { animation: draws 1.6s ease-in-out infinite; }
-  .tile.warm { color: #f4511e; background: color-mix(in srgb, #f4511e 14%, transparent); }
+  /* The further its valve is open, the warmer a radiator looks. */
+  .tile.warm { color: #f4511e; background: color-mix(in srgb, #f4511e calc(6% + 22% * var(--level, 1)), var(--card-background-color)); }
   .tile .rising { position: absolute; left: 4px; bottom: 30px; width: 32px; height: 26px; overflow: visible; pointer-events: none; }
+  .tile.figure .rising { left: 8px; bottom: 32px; width: 24px; height: 18px; }
   .rising path { fill: none; stroke: #f4511e; stroke-width: 2.6; stroke-linecap: round; opacity: .9;
     animation: rising 2.4s ease-in-out infinite; animation-delay: var(--late, 0ms); }
   .waiting { animation: breathe 1.6s ease-in-out infinite; }
@@ -1103,7 +1109,12 @@ class OpusSystemCheckPanel extends HTMLElement {
       const open = contact?.state === "on";
       const text = [contact && (open ? texts.open : texts.closed), degrees, ...more, warm && HEATS.includes(symbol) && texts.warm].filter(Boolean).join(" · ");
       if (open) return ["ajar", 1, null, text, true, "window"];
-      return text || warm ? [warm ? "warm" : "", 1, null, text, warm, warm && HEATS.includes(symbol) ? "warmth" : null] : null;
+      const valve = symbol === "valve" && warm ? known(found.values).find((state) => this._hass.entities[state.entity_id]?.translation_key === "valve_position") : null;
+      const share = valve && Number(valve.state) > 0 ? Math.min(100, Math.round(Number(valve.state))) : null;
+      return text || warm ? [warm ? "warm" : "", share === null ? 1 : Math.max(.25, share / 100),
+        // The air that rises is drawn, so the radiator goes without.
+        warm && symbol === "valve" ? "mdi:radiator-disabled" : null, text, warm,
+        warm && HEATS.includes(symbol) ? "warmth" : null, share === null ? null : String(share)] : null;
     }
     return undefined;
   }
@@ -1117,7 +1128,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       .some((entity) => ["door", "garage_door"].includes(this._hass.states[entity]?.attributes.device_class));
   }
 
-  /** What an alarm system on an actuator does; undefined if there is none, or if another output has more to tell. */
+  /** What an alarm system on an actuator does; undefined if there is none. */
   _alarmOf(id) {
     const alarms = this._devices.find((device) => device.registry_id === id)?.alarm_entities || [];
     if (!alarms.length) return undefined;
@@ -1125,8 +1136,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     const states = alarms.map((entity) => this._hass.states[entity]?.state);
     // It wakes the house, so it counts before all other outputs.
     if (states.includes("on")) return ["alarm siren", 1, "mdi:alarm-light", texts.siren, true, "siren"];
+    // Another output that is on must not look like a siren that is on.
     const switches = (this._outputs().get(id)?.outputs || []).filter((entity) => this._hass.entities[entity].platform === "opus_greennet");
-    if (switches.some((entity) => !alarms.includes(entity))) return undefined;
+    const others = switches.filter((entity) => !alarms.includes(entity) && this._hass.states[entity]?.state === "on").length;
+    if (others) return ["", 1, null, this._fill(texts.some, { on: others, all: switches.length }), false];
     return states.includes("off") ? ["", 1, null, texts.quiet, false] : null;
   }
 
@@ -1242,7 +1255,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     const set = this._hass.states[found.led]?.state;
     const led = set && !["unavailable", "unknown"].includes(set) ? set : this._ledOf(id);
     const tone = ["red", "green"].includes(led) ? `on ${led}` : kind === "light" || lights.length ? "lit" : "on";
-    return [tone, Math.max(.25, brightness / 255), null, text, true];
+    // Only a dimmer tells how bright it is.
+    const dimmed = lights.length > 0 && on.some((state) => Number.isFinite(state.attributes.brightness));
+    return [tone, Math.max(.25, brightness / 255), null, text, true, null, dimmed ? String(percent) : null];
   }
 
   /** Show on each device what it is doing, without drawing the list again. */
