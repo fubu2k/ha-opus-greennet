@@ -436,3 +436,16 @@ def test_what_moves_on_the_dashboard_can_be_taken_off_again() -> None:
         assert f".mark.{tone}" in script or f".{tone} .dot" in script, tone
     # With a thermometer in it a sensor stays a thermometer.
     assert 'measures("illuminance", "irradiance") && !measures("temperature"' in script
+
+
+def test_a_door_is_never_opened_by_one_tap_or_with_a_code() -> None:
+    """Unlocking and opening ask first, and a code is not handled here at all."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'lock: ["lock", "unlock", "open"]' in script
+    assert 'this._guarded(state, "unlock"' in script
+    assert 'this._guarded(state, "open"' in script
+    assert '_act(state, "unlock")' not in script
+    assert '_act(state, "open")' not in script
+    coded = script.index("if (state.attributes.code_format) return")
+    assert coded < script.index('this._guarded(state, "unlock"')
+    assert "code:" not in script.split("async _act(")[1].split("_tapDevice(")[0]

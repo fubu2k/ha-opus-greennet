@@ -48,7 +48,8 @@ Each kind has a symbol of its own, and it moves only while something happens:
 | Brightness sensor | Moon, clouds or sun, and the fuller the yellow the brighter it is; in full sun the sun turns slowly |
 | Awning | Slides out and back while it moves, otherwise shows how far it is out |
 | Garage door | Orange while it is open, and it moves while it runs |
-| Hot water, fridge, oven, coffee machine, lock | Shows its state; an open lock is orange |
+| Door lock | Orange while it is not locked, the key turns while it locks or unlocks, red if the bolt is jammed. **Unlock** and **Open the door** ask before they act. A lock that wants a code is only shown; open it in Home Assistant |
+| Hot water, fridge, oven, coffee machine | Shows its state |
 
 A wallbox, a heat pump, a ventilation system and a solar system are told by their name or by the integration they come from;
 call the device accordingly if it gets the wrong symbol. The rain sensor of an irrigation is not offered,
