@@ -22,7 +22,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -94,6 +94,15 @@ async def async_setup_house(hass: HomeAssistant) -> None:
     def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
         if entry.domain == DOMAIN:
             _update_panel(hass)
+
+    async def _entity_changed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        # A device without an entry in the device registry is known by its entity ID.
+        if event.data["action"] == "update" and "old_entity_id" in event.data:
+            await store.async_renamed(
+                event.data["old_entity_id"], event.data["entity_id"]
+            )
+
+    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed)
 
     hass.data[DATA_MODULES] = {
         "module_url": await async_serve_module(hass, PANEL_FILE),

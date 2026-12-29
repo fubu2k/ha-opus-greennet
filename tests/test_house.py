@@ -1525,6 +1525,47 @@ async def test_devices_that_are_gone_are_named_and_can_be_taken_off(
     assert await gone() == {"opus": {}, "others": {}}
 
 
+async def test_a_renamed_entity_keeps_its_place_and_its_button(
+    hass: HomeAssistant, entry: Any, ask: Any, floor: str
+) -> None:
+    """Another entity ID in Home Assistant does not make a device a lost one."""
+    hass.set_state(CoreState.running)
+    registry = er.async_get(hass)
+    for domain in ("light", "scene"):
+        one = registry.async_get_or_create(
+            domain, "other", "alone", suggested_object_id="alone"
+        )
+        hass.states.async_set(one.entity_id, "on", {"friendly_name": "Alone"})
+    await ask(f"{COMMAND}/place", floor_id=floor, places={"light.alone": [0.7, 0.8]})
+    await ask(f"{COMMAND}/scenes", scenes=["scene.alone"])
+    house = hass.data[DATA_HOUSE]
+
+    async def rename(old: str, new: str) -> None:
+        registry.async_update_entity(old, new_entity_id=new)
+        await hass.async_block_till_done()
+
+    await rename("light.alone", "light.garden")
+    await rename("scene.alone", "scene.evening")
+    assert house.places == {floor: {"light.garden": [0.7, 0.8]}}
+    assert house.names == {"light.garden": "Alone"}
+    assert house.scenes == ["scene.evening"]
+    again = HouseStore(hass)
+    await again.async_load()
+    assert (again.places, again.scenes) == (house.places, house.scenes)
+    assert house.gone_of([floor]) == []
+
+    # What is not on the page is not written, and a failed write changes nothing.
+    with patch.object(
+        HouseStore, "_async_save", side_effect=HouseError("save_failed")
+    ) as save:
+        registry.async_get_or_create("light", "other", "b", suggested_object_id="b")
+        await rename("light.b", "light.c")
+        save.assert_not_called()
+        await rename("light.garden", "light.hall")
+        save.assert_called_once()
+    assert house.places == {floor: {"light.garden": [0.7, 0.8]}}
+
+
 async def test_a_backup_holds_the_devices_of_other_brands_apart(
     hass: HomeAssistant,
     entry: Any,
