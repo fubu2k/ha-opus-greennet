@@ -1272,7 +1272,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     const outputs = lights.length ? lights : states.filter((state) => state.entity_id.startsWith("switch."));
     if (!outputs.length) return null;
     const on = outputs.filter((state) => state.state === "on");
-    if (!on.length) return ["off", 1, null, texts.off, false];
+    // A lamp at a switching actuator is shown as one, also while it is off.
+    const bulb = lights.length && symbol === "switch" ? KIND_ICONS.light : null;
+    if (!on.length) return ["off", 1, bulb, texts.off, false];
     const brightness = Math.max(...on.map((state) => state.attributes.brightness ?? 255));
     const percent = Math.max(1, Math.round(brightness / 2.55));
     const text = on.length < outputs.length ? this._fill(texts.some, { on: on.length, all: outputs.length })
@@ -1285,7 +1287,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const tone = kind === "light" || lights.length ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on";
     // Only a dimmer tells how bright it is.
     const dimmed = lights.length > 0 && on.some((state) => Number.isFinite(state.attributes.brightness));
-    return [tone, Math.max(.25, brightness / 255), null, text, true, null, dimmed ? String(percent) : null];
+    return [tone, Math.max(.25, brightness / 255), bulb, text, true, null, dimmed ? String(percent) : null];
   }
 
   /** Show on each device what it is doing, without drawing the list again. */
@@ -1349,7 +1351,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       const heading = el("h3", {}, room || texts.no_room);
       const cards = shown.filter((device) => (device.room || "") === room).map((device) => {
         const card = this._device(gateway, device);
-        this._words.set(card, [device.name, device.gateway_name, device.room, device.device_id, device.note]
+        this._words.set(card, [device.name, device.gateway_name, device.room, device.device_id, device.note, device.outputs || ""]
           .map((text) => text.toLowerCase()));
         return card;
       });
@@ -1434,7 +1436,7 @@ class OpusSystemCheckPanel extends HTMLElement {
         el("span", { className: "tile", "data-device": device.registry_id || "", "data-kind": kind, "data-symbol": symbol },
           el("ha-icon", { icon: SYMBOL_ICONS[symbol], "aria-hidden": "true" })),
         el("span", { className: "tight" }, el("span", { className: "name" }, device.name, el("span", { className: "live" })),
-          el("span", { className: "muted" }, [texts.symbols[symbol] || texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
+          el("span", { className: "muted" }, [device.outputs, texts.symbols[symbol] || texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
     // Before the card opens, so that it unfolds with its content.

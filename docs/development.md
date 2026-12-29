@@ -54,6 +54,7 @@ custom_components/opus_greennet/
 ├── enocean_device.py     # Device and channel data model
 ├── entity.py             # Shared entity and device-registry behaviour
 ├── diagnostics.py        # Redacted diagnostics
+├── told_apart.py         # Names of outputs where two devices look alike
 ├── link_plan/            # Link plan tab (see docs/link-plan.md)
 │                         # plan.py builds the plan, finder.py reports which wall switch is pressed,
 │                         # names.py keeps the names of unknown wall switches

@@ -35,6 +35,7 @@ from ..floor_plan.heating import heating_state
 from ..floor_plan.symbols import UNKNOWN as UNKNOWN_SYMBOL
 from ..page_log import error_text, logged, logged_async
 from ..protocol import metadata_text
+from ..told_apart import output_names
 from ..wire import JsonObject, sendable
 from .accepted import ACCEPTABLE, async_register_accept, is_accepted
 from .checks import (
@@ -360,6 +361,11 @@ async def _async_check_gateway(
         and device_id not in expected
         and data.get("operable") is not False
     ]
+    names = output_names(
+        hass, [(item["registry_id"], item["name"], item["room"]) for item in devices]
+    )
+    for item in devices:
+        item["outputs"] = names.get(item["registry_id"])
     devices.sort(
         key=lambda device: (
             STATUS_ORDER.index(device["status"]),

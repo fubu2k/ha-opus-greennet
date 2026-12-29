@@ -4906,7 +4906,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     const outputs = lights.length ? lights : of("switch");
     if (!outputs.length) return null;
     const on = outputs.filter(({ state }) => state === "on");
-    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: null };
+    // A lamp at a switching actuator is shown as one, also while it is off.
+    const bulb = lights.length && this._kind(id) === "switch" ? KIND_ICONS.light : null;
+    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: bulb };
     const bright = Math.max(...on.map(({ attributes }) => attributes.brightness ?? 255)) / 255;
     const set = this._hass.states[found.led];
     const led = known(set) ? set.state : live.led;
@@ -4918,7 +4920,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const part = !dimmed && on.length < outputs.length;
     // A lamp that is on is yellow, whatever colour the LED of its switch has: a red one would look like an alarm.
     const lit = lamp || this._kind(id) === "light";
-    return { tone: lit ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
+    return { tone: lit ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on", level: Math.max(0.25, bright), icon: bulb, lamp, on: true,
       value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : part ? [`${on.length}/${outputs.length}`, ""] : null,
       text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }

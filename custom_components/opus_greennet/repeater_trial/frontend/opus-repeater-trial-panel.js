@@ -300,7 +300,7 @@ const STYLE = `
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 12px; font-size: 14px; font-weight: 500;
     --mdc-icon-size: 18px; background: color-mix(in srgb, var(--tone) 16%, transparent); }
   .chip ha-icon { color: var(--tone); }
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   .share { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
   th, td { text-align: left; font-weight: 400; padding: 6px 8px 6px 0; border-top: 1px solid var(--divider-color); }
   thead td { border-top: 0; }
