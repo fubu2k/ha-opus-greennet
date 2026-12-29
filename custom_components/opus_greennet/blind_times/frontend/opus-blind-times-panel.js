@@ -46,7 +46,6 @@ const TEXTS = {
     travel: "Travel time", holding: "Maximum holding time",
     begin_blind: "Yes, raise it and start",
     begin_ha: "Start",
-    back: "Back",
     steps: {
       extending: "Raising the travel time …", extended: "Travel time raised to",
       up: "Opening", down: "Closing",
@@ -149,7 +148,6 @@ const TEXTS = {
     travel: "Fahrzeit", holding: "Maximale Haltezeit",
     begin_blind: "Ja, verlängern und starten",
     begin_ha: "Starten",
-    back: "Zurück",
     steps: {
       extending: "Fahrzeit wird verlängert …", extended: "Fahrzeit verlängert auf",
       up: "Hochfahren", down: "Runterfahren",

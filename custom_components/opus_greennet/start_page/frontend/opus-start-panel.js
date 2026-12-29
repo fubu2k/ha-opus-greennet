@@ -326,7 +326,7 @@ const MOTION_KEY = "opus_greennet_motion";
 function remembered(key, lasting = false) {
   try {
     return (lasting ? window.localStorage : window.sessionStorage).getItem(key);
-  } catch (err) {
+  } catch {
     return null;
   }
 }
@@ -334,7 +334,7 @@ function remembered(key, lasting = false) {
 function remember(key, value, lasting = false) {
   try {
     (lasting ? window.localStorage : window.sessionStorage).setItem(key, value);
-  } catch (err) {
+  } catch {
     // Then it starts as it always does.
   }
 }
