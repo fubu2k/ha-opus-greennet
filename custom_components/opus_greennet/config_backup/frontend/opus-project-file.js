@@ -243,7 +243,8 @@ export class ProjectView {
       try {
         project = await readProject(file);
       } catch (err) {
-        // The browser's own message can name the path of the file.
+        // The browser's own message can name the path of the file, so it is not passed on.
+        // eslint-disable-next-line preserve-caught-error
         throw new Error(t(err instanceof ProjectFileError ? err.message
           : "This is not a project file of the ConfigTool, or its format is not known."));
       }
@@ -394,7 +395,7 @@ export class ProjectView {
   _table(items) {
     const { el, t } = this._kit;
     const head = (text, scope, colSpan = 1) => el("th", { scope, colSpan }, text);
-    const value = (text) => el("td", { className: text == null ? "none" : "" }, text ?? t("none"));
+    const value = (text) => el("td", { className: (text ?? null) === null ? "none" : "" }, text ?? t("none"));
     return el("table", { className: "compare" },
       el("thead", {}, el("tr", {}, el("td", {}), head(t("Project file"), "col"), head(t("Gateway"), "col"))),
       ...items.map((item) => {

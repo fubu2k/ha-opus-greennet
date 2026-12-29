@@ -235,7 +235,7 @@ export class DeviceSetupView {
     const entry = this._entry;
     if (!entry) return;
     const request = this._request = {};
-    let state = null;
+    let state;
     try {
       state = await this._page._ws("setup_state", { entry_id: entry });
     } catch (err) {
@@ -775,7 +775,7 @@ export class DeviceSetupView {
   // -- backup -----------------------------------------------------------------
 
   _backupStep(device) {
-    const { el, t, when } = this._kit;
+    const { el, t } = this._kit;
     const page = this._page;
     const job = this._job("gateway_create");
     const state = job && page._jobState(job);

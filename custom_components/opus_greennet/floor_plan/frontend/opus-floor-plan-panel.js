@@ -13,7 +13,7 @@ const partOfPage = (name) => { const url = new URL(name, import.meta.url); url.s
 const {
   ROOM_SIDE, WALL, boxArea, share, cornersOf, wallsOf, together, around, alongOf, area, shaped, inside,
   possible, mask, darkSpots, longParts, closed, SURE, planOn, roomsBetween, joined, findDrawn, findGarden,
-  distances, signsFor, withoutHoles,
+  distances, signsFor,
 } = await import(partOfPage("opus-plan-reader.js"));
 
 const COMMAND = "opus_greennet/floor_plan";
@@ -3537,7 +3537,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   /** Draw what is made out in the picture of a floor, and ask about the rest. */
   async _drawFound(picture, floorId) {
     const garden = this._outside;
-    let found = [];
+    let found;
     let signs = [];
     if (garden) found = gardenIn(picture);
     else {
