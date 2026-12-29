@@ -121,6 +121,7 @@ from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
 from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
 from .reception_days import ReceptionDays, StoredDays
+from .usage import StoredUsage, UsageCounter
 from .wire import (
     JsonObject,
     WireFunction,
@@ -673,6 +674,7 @@ class OpusGreenNetCoordinator:
         config_entry_id: str | None = None,
         local_travel_times: Callable[[str], dict[int, float]] | None = None,
         reception_days_store: Store[StoredDays] | None = None,
+        usage_store: Store[StoredUsage] | None = None,
     ) -> None:
         """Initialize the coordinator.
 
@@ -695,6 +697,7 @@ class OpusGreenNetCoordinator:
         self._config_entry_id = config_entry_id
         self._local_travel_times = local_travel_times
         self._reception_days_store = reception_days_store
+        self._usage_store = usage_store
         self.devices: dict[str, EnOceanDevice] = {}
         self.gateway_info: JsonObject = {}
         self.gateway_uptime: str | None = None
@@ -837,6 +840,12 @@ class OpusGreenNetCoordinator:
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
         self.last_changes = ChangeTracker()
         self.reception_days = ReceptionDays()
+        self.usage = UsageCounter()
+        # What devices reported whose type only their profile tells, until the
+        # profiles are read during setup.
+        self._uncounted: (
+            list[tuple[str, Sequence[WireFunction], bool, bool]] | None
+        ) = []
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
@@ -876,6 +885,8 @@ class OpusGreenNetCoordinator:
         if self._reception_days_store is not None:
             # Before the first telegram, which would be counted for nothing.
             await self.reception_days.async_restore(self._reception_days_store)
+        if self._usage_store is not None:
+            await self.usage.async_restore(self._usage_store)
         info = await self.client.async_get("/system/info")
         self._apply_system_info(info)
         try:
@@ -970,6 +981,7 @@ class OpusGreenNetCoordinator:
                     "The protection of confirmed settings could not be saved: %s", err
                 )
         await self.reception_days.async_close(dt_util.now().date())
+        await self.usage.async_close()
 
     def _apply_system_info(self, document: JsonObject) -> None:
         """Store the gateway information and verify its identity."""
@@ -1076,8 +1088,17 @@ class OpusGreenNetCoordinator:
         """Replace the stream connection, e.g. after a gateway restart."""
         if self._stream_task is not None and not self._stream_task.done():
             self._stream_task.cancel()
-        self._stream_connected = False
+        self._stream_lost()
         self._start_stream()
+
+    @callback
+    def _stream_lost(self) -> None:
+        """Note that no telegrams arrive until the stream is open again."""
+        self._stream_connected = False
+        self.usage.interrupted()
+        if self._uncounted is not None:
+            # The next device list tells the state anew.
+            self._uncounted.clear()
 
     def stream_diagnostics(self) -> dict[str, object]:
         """Return cached stream facts for diagnostics.
@@ -1143,13 +1164,13 @@ class OpusGreenNetCoordinator:
                 )
             except OpusAuthError as err:
                 if self._is_current_stream(generation):
-                    self._stream_connected = False
+                    self._stream_lost()
                     if not self._resolve_first_device_list(err):
                         self._handle_auth_failure()
                 return
             except OpusPermissionError as err:
                 if self._is_current_stream(generation):
-                    self._stream_connected = False
+                    self._stream_lost()
                     if not self._resolve_first_device_list(err):
                         self._set_gateway_available(False)
                         _LOGGER.warning(
@@ -1185,7 +1206,7 @@ class OpusGreenNetCoordinator:
                 )
             if not self._is_current_stream(generation):
                 return
-            self._stream_connected = False
+            self._stream_lost()
             if connected_at is None:
                 # No document arrived: the gateway cannot be used right now.
                 self._set_gateway_available(False)
@@ -1240,6 +1261,7 @@ class OpusGreenNetCoordinator:
                     self.last_changes.reported(
                         device_id, states, monotonic(), dt_util.utcnow(), telegram=False
                     )
+                    self._count_usage(device_id, states, telegram=False)
                 self._apply_device_object(
                     data, authoritative=True, position_origin="reported"
                 )
@@ -1339,6 +1361,8 @@ class OpusGreenNetCoordinator:
 
     @callback
     def _async_refresh_tick(self, _now: datetime) -> None:
+        # A light that stays on for days reports nothing in between.
+        self.usage.save_later()
         if self._refresh_task is None or self._refresh_task.done():
             self._refresh_task = self._create_task(
                 self._async_periodic_refresh(), "device list refresh"
@@ -1437,6 +1461,9 @@ class OpusGreenNetCoordinator:
             self.profiles[signature] = profile
         for device in self.devices.values():
             device.profile = self.profiles.get(device.eep_names)
+        uncounted, self._uncounted = self._uncounted or [], None
+        for device_id, functions, telegram, listed in uncounted:
+            self._count_usage(device_id, functions, telegram=telegram, listed=listed)
 
     async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
         """Read the names of the products the gateway knows (no radio telegram).
@@ -1683,6 +1710,7 @@ class OpusGreenNetCoordinator:
             # rocker occurrence.
             device.clear_button_occurrence()
         self._record_last_movement_times(device_id, data)
+        listed_state = False
         functions = self._without_stale_settings(
             device_id,
             protocol.device_state_functions(data)
@@ -1695,6 +1723,7 @@ class OpusGreenNetCoordinator:
                 self.last_changes.listed(
                     device_id, functions, monotonic(), dt_util.utcnow()
                 )
+                listed_state = True
                 # The latency log measures from here, not from the device's
                 # last telegram.
                 device.last_update_source = "device list"
@@ -1704,6 +1733,8 @@ class OpusGreenNetCoordinator:
                 )
                 self._note_position_origin(device, functions, position_origin)
         self.devices[device_id] = device
+        if listed_state:
+            self._count_usage(device_id, functions, telegram=False, listed=True)
         if deleted_at is not None:
             # Availability writes state immediately, including to automations.
             # Publish it only after the new readings have replaced the old ones.
@@ -1763,6 +1794,10 @@ class OpusGreenNetCoordinator:
         # Taught in again it may hang elsewhere. A device that is only missing
         # from a list keeps its days: that is no deletion.
         self.reception_days.forget(device_id, dt_util.now().date())
+        # What was counted stays: it belongs to the hardware, not to its place.
+        self.usage.interrupted(device_id)
+        if self._uncounted is not None:
+            self._uncounted = [i for i in self._uncounted if i[0] != device_id]
         self._deleted_devices[device_id] = monotonic()
         ir.async_create_issue(
             self.hass,
@@ -1990,6 +2025,7 @@ class OpusGreenNetCoordinator:
         self.devices.pop(device_id, None)
         self.last_changes.forget(device_id)
         self.reception_days.forget(device_id, dt_util.now().date())
+        self.usage.forget(device_id)
         for key in list(self.last_cover_runs):
             if key[0] == device_id:
                 del self.last_cover_runs[key]
@@ -2167,6 +2203,7 @@ class OpusGreenNetCoordinator:
                 if queried is not None:
                     self._mark_cover_runs_queried(device_id, queried)
                     self.last_changes.queried(device_id, queried, received_at)
+                    self.usage.queried(device_id, queried)
             functions = protocol.outbound_state_functions(functions)
             if not protocol.has_target_state(functions):
                 return
@@ -2188,6 +2225,7 @@ class OpusGreenNetCoordinator:
                     device_id, functions, received_at, dt_util.utcnow()
                 )
         if not is_outbound:
+            self._count_usage(device_id, functions)
             self._record_confirmed_feedback(device_id, functions)
         applied = functions
         if is_outbound:
@@ -2245,6 +2283,36 @@ class OpusGreenNetCoordinator:
                     device_id, channel_id, fields=fields
                 )
 
+    @callback
+    def _count_usage(
+        self,
+        device_id: str,
+        functions: Sequence[WireFunction],
+        *,
+        telegram: bool = True,
+        listed: bool = False,
+    ) -> None:
+        """Count what an actuator reports towards its usage."""
+        device = self.devices.get(device_id)
+        if device is None:
+            return
+        waiting = self._uncounted
+        if waiting is not None and (
+            device.entity_type is None or any(item[0] == device_id for item in waiting)
+        ):
+            # Its profile can arrive in between; the order must stay.
+            waiting.append((device_id, functions, telegram, listed))
+            return
+        if device.entity_type in LINKABLE_ENTITY_TYPES:
+            self.usage.reported(
+                device_id,
+                functions,
+                dt_util.utcnow(),
+                telegram=telegram,
+                listed=listed,
+                travel_time=device.travel_time,
+            )
+
     def _note_foreign_command(
         self, device_id: str, received: Sequence[WireFunction], now: float
     ) -> None:
@@ -2257,6 +2325,7 @@ class OpusGreenNetCoordinator:
             and (channel := protocol.channel_from_functions(received)) is not None
         ):
             self.last_changes.queried(device_id, channel, now)
+            self.usage.queried(device_id, channel)
         functions = protocol.outbound_state_functions(received)
         if protocol.has_target_state(functions) and not self._is_own_echo(
             device_id, functions, now
@@ -3253,6 +3322,7 @@ class OpusGreenNetCoordinator:
                 if default is not None:
                     self._mark_cover_runs_queried(device_id, default)
                     self.last_changes.queried(device_id, default, sent_at[0])
+                    self.usage.queried(device_id, default)
             else:
                 self._last_sent[device_id] = (functions, math.inf)
                 self.last_changes.commanded(

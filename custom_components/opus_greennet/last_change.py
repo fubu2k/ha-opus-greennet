@@ -97,7 +97,7 @@ class _Command:
         numbers = [level for level in levels if isinstance(level, float)]
         if len(numbers) == len(levels) and sorted(numbers)[1] == numbers[1]:
             return True
-        target, result = _is_on(self.targets), _is_on(changed)
+        target, result = is_on(self.targets), is_on(changed)
         return target is None or result is None or target is result
 
     def answered(self, values: Mapping[str, OutputValue], now: float) -> float:
@@ -212,7 +212,7 @@ class ChangeTracker:
             ),
             None,
         )
-        for channel, targets in _by_channel(functions).items():
+        for channel, targets in by_channel(functions).items():
             output = (device_id, channel)
             self._replaced[output] = self._commands.get(output)
             self._commands[output] = _Command(source, now, targets, reference_end=end)
@@ -221,7 +221,7 @@ class ChangeTracker:
         self, device_id: str, functions: Sequence[WireFunction], sent_at: float
     ) -> None:
         """Drop a command the device never got; the one before may still count."""
-        for channel in _by_channel(functions):
+        for channel in by_channel(functions):
             output = (device_id, channel)
             command = self._commands.get(output)
             previous = self._replaced.get(output)
@@ -261,7 +261,7 @@ class ChangeTracker:
                 self._presses[device_id] = replace(last, at=now, held=False)
             else:
                 self._presses[device_id] = _Press(now, now, held)
-        for channel, values in _by_channel(functions).items():
+        for channel, values in by_channel(functions).items():
             output = (device_id, channel)
             if not isinstance(values.get(KEY_POSITION, 0.0), float):
                 # A blind that moves reports its position as "unknown".
@@ -285,7 +285,7 @@ class ChangeTracker:
         at: datetime,
     ) -> None:
         """Take the state at the start of a connection."""
-        for channel, values in _by_channel(functions).items():
+        for channel, values in by_channel(functions).items():
             if not isinstance(values.get(KEY_POSITION, 0.0), float):
                 # It moves: the report at the end of the run tells the rest.
                 continue
@@ -505,7 +505,7 @@ class ChangeTracker:
 
 def same_targets(first: Sequence[WireFunction], second: Sequence[WireFunction]) -> bool:
     """Return whether two commands ask for the same, so far as they tell."""
-    one, other = _by_channel(first), _by_channel(second)
+    one, other = by_channel(first), by_channel(second)
     if one.keys() != other.keys():
         return False
     for channel, targets in one.items():
@@ -532,7 +532,7 @@ def _readings(values: Mapping[str, OutputValue]) -> dict[str, OutputValue]:
     }
 
 
-def _is_on(values: Mapping[str, OutputValue]) -> bool | None:
+def is_on(values: Mapping[str, OutputValue]) -> bool | None:
     """Return whether these values mean on; None if they do not tell."""
     if isinstance(level := values.get(KEY_DIMMER), float):
         return level > 0
@@ -550,7 +550,7 @@ def _changed(
     }
 
 
-def _by_channel(
+def by_channel(
     functions: Sequence[WireFunction],
 ) -> dict[int, dict[str, OutputValue]]:
     """Return the output values of a message; a stop command has none."""
