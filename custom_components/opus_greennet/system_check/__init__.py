@@ -73,7 +73,6 @@ PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
 RECEPTION_FILE = PANEL_FILE.with_name("opus-reception-days.js")
 DATA_RECEPTION_URL: HassKey[str] = HassKey(f"{DOMAIN}_reception_days_url")
 STATUS_ORDER = list(Status)
-# LED colours the page shows on a device that is on.
 
 
 async def async_setup_system_check(hass: HomeAssistant) -> None:
