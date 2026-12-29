@@ -31,12 +31,25 @@ const ACTIONS = {
   light: ["turn_on", "turn_off"], switch: ["turn_on", "turn_off"], cover: ["open_cover", "close_cover", "stop_cover", "set_cover_position"],
   climate: ["set_temperature", "turn_on", "turn_off"], fan: ["turn_on", "turn_off"], humidifier: ["turn_on", "turn_off"],
   media_player: ["turn_on", "turn_off", "media_play_pause", "volume_set"], vacuum: ["start", "pause", "return_to_base"],
-  lawn_mower: ["start_mowing", "pause", "dock"], lock: ["lock", "unlock"],
+  lawn_mower: ["start_mowing", "pause", "dock"], lock: ["lock", "unlock"], valve: ["open_valve", "close_valve"],
 };
 /** Kinds the floor plan has no symbol for. */
 const MORE_ICONS = { tv: "mdi:television", speaker: "mdi:speaker", vacuum: "mdi:robot-vacuum", mower: "mdi:robot-mower", fan: "mdi:fan", lock: "mdi:lock",
-  garage: "mdi:garage", aircon: "mdi:air-conditioner", humidifier: "mdi:air-humidifier", dishwasher: "mdi:dishwasher", washer: "mdi:washing-machine",
-  dryer: "mdi:tumble-dryer", fridge: "mdi:fridge-outline", oven: "mdi:stove", coffee: "mdi:coffee-maker" };
+  garage: "mdi:garage", aircon: "mdi:air-conditioner", ventilation: "mdi:hvac", daylight: "mdi:white-balance-sunny", humidifier: "mdi:air-humidifier", dishwasher: "mdi:dishwasher", washer: "mdi:washing-machine",
+  dryer: "mdi:tumble-dryer", fridge: "mdi:fridge-outline", oven: "mdi:stove", coffee: "mdi:coffee-maker",
+  camera: "mdi:cctv", doorbell: "mdi:doorbell", sprinkler: "mdi:sprinkler-variant", tap: "mdi:pipe-valve", charger: "mdi:ev-station",
+  battery: "mdi:home-battery", solar: "mdi:solar-power-variant", heatpump: "mdi:heat-pump", boiler: "mdi:water-boiler" };
+// What a device is, told by its name or by the integration it comes from.
+const NAMED = [["charger", /wallbox|easee|go[-_ ]?e\b|keba|openwb|zaptec|ladestation|ev[-_ ]?charger/i],
+  ["heatpump", /w(ä|ae)rmepumpe|heat[-_ ]?pump|\bnibe\b|altherma/i],
+  ["solar", /photovolt|\bpv\b|\bsolar|wechselrichter|inverter|fronius|solaredge|kostal|growatt/i]];
+const VENTING = /l(ü|ue)ftung|bel(ü|ue)ftung|\bkwl\b|ventilation|zehnder|comfoair|helios|vallox|pluggit|maico/i;
+const COOLING = /klima(anlage|ger(ä|ae)t)|air[-_ ]?con|\bsplit\b/i;
+// From night to full sun: below each number of lux its symbol.
+const DAYLIGHT = [[10, "mdi:weather-night"], [1000, "mdi:weather-cloudy"], [10000, "mdi:weather-partly-cloudy"], [Infinity, "mdi:white-balance-sunny"]];
+const STORAGE = /speicher|powerwall|home[-_ ]?battery/i;
+const GARDEN = /hydrawise|gardena|rachio|rain[-_ ]?bird|sprinkler|bew(ä|ae)sser|irrigat|rasen|garten|beet|lawn|garden/i;
+const CHARGING = /^(charging|lädt|laden)$/i;
 const APPLIANCES = [["dishwasher", /sp(ü|ue)lmaschine|geschirrsp|dishwasher/i], ["dryer", /trockner|dryer/i], ["washer", /waschmaschine|washing|washer/i],
   ["fridge", /k(ü|ue)hlschrank|gefrier|fridge|freezer/i], ["oven", /backofen|\bofen\b|\bherd\b|\boven\b|stove|cooktop|kochfeld/i], ["coffee", /kaffee|coffee|espresso/i]];
 const SOCKET = /steckdose|socket|outlet|plug/i;
@@ -60,8 +73,10 @@ const TEXTS = {
     smoke: "Smoke", leak: "Water", none: "None", all_closed: "All closed",
     offer: "Devices of other brands", offer_text: "Found in Home Assistant, with the room it belongs to by its area or its name. Check the rooms, then take them over. Nothing changes in OPUS or at the devices.",
     skip: "Do not show", take: "Take over {number}", take_one: "Take over 1", move: "Drag a square symbol to move it.", rest: "{number} without a matching room", empty: "Home Assistant has no other devices that could be shown here.",
-    remove: "Take off the plan", kinds: { tv: "TV", speaker: "Speaker", vacuum: "Robot vacuum", mower: "Robot mower", fan: "Fan", lock: "Door lock", garage: "Garage door", aircon: "Air conditioner", humidifier: "Humidifier",
-      dishwasher: "Dishwasher", washer: "Washing machine", dryer: "Dryer", fridge: "Fridge", oven: "Oven", coffee: "Coffee machine" }, runs: "Running",
+    remove: "Take off the plan", kinds: { tv: "TV", speaker: "Speaker", vacuum: "Robot vacuum", mower: "Robot mower", fan: "Fan", lock: "Door lock", garage: "Garage door", aircon: "Air conditioner", ventilation: "Ventilation system", daylight: "Brightness sensor", humidifier: "Humidifier",
+      dishwasher: "Dishwasher", washer: "Washing machine", dryer: "Dryer", fridge: "Fridge", oven: "Oven", coffee: "Coffee machine",
+      camera: "Camera", doorbell: "Doorbell", sprinkler: "Irrigation", tap: "Water valve", charger: "Wallbox", battery: "Battery storage", solar: "Solar system", heatpump: "Heat pump", boiler: "Hot water" },
+    runs: "Running", open_valve: "Open the water", close_valve: "Close the water",
     count: "{number} devices", dark: "Tap to go on",
   },
   de: {
@@ -78,8 +93,10 @@ const TEXTS = {
     smoke: "Rauch", leak: "Wasser", none: "Keine", all_closed: "Alle zu",
     offer: "Geräte anderer Hersteller", offer_text: "Aus Home Assistant, mit dem Raum, der nach Bereich oder Name passt. Prüfe die Räume und übernimm sie dann. An OPUS und an den Geräten ändert sich nichts.",
     skip: "Nicht zeigen", take: "{number} übernehmen", take_one: "1 übernehmen", move: "Ein eckiges Symbol kannst du an seinen Platz ziehen.", rest: "{number} ohne passenden Raum", empty: "In Home Assistant gibt es keine weiteren Geräte, die hierher passen.",
-    remove: "Aus dem Plan nehmen", kinds: { tv: "Fernseher", speaker: "Lautsprecher", vacuum: "Saugroboter", mower: "Mähroboter", fan: "Ventilator", lock: "Türschloss", garage: "Garagentor", aircon: "Klimagerät", humidifier: "Luftbefeuchter",
-      dishwasher: "Spülmaschine", washer: "Waschmaschine", dryer: "Trockner", fridge: "Kühlschrank", oven: "Herd oder Backofen", coffee: "Kaffeemaschine" }, runs: "Läuft",
+    remove: "Aus dem Plan nehmen", kinds: { tv: "Fernseher", speaker: "Lautsprecher", vacuum: "Saugroboter", mower: "Mähroboter", fan: "Ventilator", lock: "Türschloss", garage: "Garagentor", aircon: "Klimaanlage", ventilation: "Lüftungsanlage", daylight: "Helligkeitssensor", humidifier: "Luftbefeuchter",
+      dishwasher: "Spülmaschine", washer: "Waschmaschine", dryer: "Trockner", fridge: "Kühlschrank", oven: "Herd oder Backofen", coffee: "Kaffeemaschine",
+      camera: "Kamera", doorbell: "Türklingel", sprinkler: "Bewässerung", tap: "Wasserventil", charger: "Wallbox", battery: "Batteriespeicher", solar: "Solaranlage", heatpump: "Wärmepumpe", boiler: "Warmwasser" },
+    runs: "Läuft", open_valve: "Wasser auf", close_valve: "Wasser zu",
     count: "{number} Geräte", dark: "Zum Weitermachen antippen",
   },
 };
@@ -106,6 +123,13 @@ const HOUSE_STYLE = `
   .mark.spins .dot ha-icon { animation: turns 1.6s linear infinite; }
   .mark.plays .dot ha-icon { animation: plays .9s ease-in-out infinite alternate; } @keyframes plays { to { transform: scale(1.16); } }
   .mark.runs .dot ha-icon { animation: runs .5s linear infinite alternate; } @keyframes runs { from { transform: translateX(-.7px); } to { transform: translateX(.7px); } }
+  .mark.blows .dot ha-icon { animation: blows 2.2s ease-in-out infinite; } @keyframes blows { 50% { transform: translateY(1.6px) scaleY(1.08); } }
+  .mark.slides .dot ha-icon { animation: slides 1.3s ease-in-out infinite; transform-origin: left center; } .mark.slides.back .dot ha-icon { animation-direction: reverse; }
+  @keyframes slides { from { transform: scaleX(.55); } to { transform: scaleX(1.1); } }
+  .mark.lifts .dot ha-icon { animation: lifts 1s ease-in-out infinite alternate; } @keyframes lifts { from { transform: translateY(1.6px); } to { transform: translateY(-1.6px); } }
+  .mark.daylight .dot { background: color-mix(in srgb, #ffca28 calc(85% * var(--level, 1)), var(--card-background-color)); color: #5d3a00; }
+  .mark.sunny .dot ha-icon { animation: turns 16s linear infinite; }
+  .mark.waters .dot ha-icon { animation: waters 1.3s ease-in-out infinite alternate; } @keyframes waters { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
   .mark.unlocked .dot { background: #ff9800; color: #3e2723; }
   .toggle { min-height: 52px; border-radius: 15px; width: 100%; }
   .level { position: relative; display: block; height: 56px; border-radius: 15px; overflow: hidden; background: color-mix(in srgb, var(--primary-text-color) 12%, var(--card-background-color)); }
@@ -119,7 +143,9 @@ const HOUSE_STYLE = `
   .item { display: flex; align-items: center; gap: 12px; min-height: 36px; } .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .item small { display: block; color: var(--secondary-text-color); font-size: 13px; line-height: 1.35; }
   .item.bad { color: var(--bad); font-weight: 600; } .item ha-icon { flex: none; --mdc-icon-size: 22px; } .item a { display: grid; place-items: center; width: 44px; height: 44px; color: inherit; }
   .offer { display: grid; gap: 6px; } .offer select { width: 100%; } .offer + .offer { border-top: 1px solid var(--divider-color); padding-top: 10px; }
-  .offer p { display: flex; gap: 8px; align-items: center; } details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 500; }
+  .offer p { display: flex; gap: 8px; align-items: center; } details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; font-weight: 500; list-style: none; }
+  /* A flex summary loses the arrow of the browser, so it gets one of its own. */
+  details summary::-webkit-details-marker { display: none; } details summary::before { content: "▸"; transition: transform .2s; } details[open] > summary::before { transform: rotate(90deg); }
   .auto { z-index: 1; } .auto path { fill: none; stroke: #a56be0; stroke-width: 3.5; stroke-dasharray: .1 9; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .75; animation: flows 1.4s linear infinite; }
   .auto path.faint { opacity: .16; animation: none; } .auto path.strong { opacity: 1; stroke-width: 4.5; } @keyframes flows { to { stroke-dashoffset: -18.2; } }
   .dark { position: fixed; inset: 0; z-index: 20; border: 0; padding: 0; width: 100%; background: rgb(0 0 0 / 93%); color: #9aa7b2; display: grid; place-content: center; text-align: center; }
@@ -153,7 +179,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super();
       this._names = true;
       this._strengths = false;
-      this._tones = ["drives", "spins", "plays", "runs", "unlocked", "away"];
+      this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "unlocked", "away"];
       this._automations = [];
       this._showsLines = stored(LINES_KEY) !== "off";
       this._offering = false;
@@ -334,12 +360,23 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (appliance && (has("switch") || has("sensor") || has("binary_sensor"))) return appliance[0];
       if (has("vacuum")) return "vacuum";
       if (has("lawn_mower")) return "mower";
+      const about = `${name} ${names.map((entity) => this._hass.entities?.[entity]?.platform || "").join(" ")}`;
+      if (states.some(({ entity_id: entity, attributes }) => entity.startsWith("event.") && attributes.device_class === "doorbell") || /klingel|doorbell/i.test(name)) return "doorbell";
+      if (has("camera")) return "camera";
+      if (has("valve")) return GARDEN.test(about) ? "sprinkler" : "tap";
+      if (has("water_heater")) return "boiler";
+      const power = states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && attributes.device_class === "power");
+      const named = NAMED.find(([, words]) => words.test(about));
+      if (named && (power || has("sensor") || has("binary_sensor"))) return named[0];
+      if (states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && attributes.device_class === "energy_storage") || (STORAGE.test(name) && power)) return "battery";
       if (has("alarm_control_panel") || has("siren")) return "siren";
       if (has("lock")) return "lock";
       const player = has("media_player");
       if (player) return player.attributes.device_class === "tv" || /\btv\b|fernseh|television/i.test(name) ? "tv" : "speaker";
       const climate = has("climate");
-      if (climate) return (climate.attributes.hvac_modes || []).includes("cool") ? "aircon" : "climate";
+      if (climate) return (climate.attributes.hvac_modes || []).includes("cool") || COOLING.test(about) ? "aircon" : "climate";
+      // A ventilation system comes as a fan, or only with its sensors.
+      if (VENTING.test(about) && (has("fan") || has("sensor") || has("binary_sensor"))) return "ventilation";
       if (has("fan")) return "fan";
       if (has("humidifier")) return "humidifier";
       const cover = has("cover");
@@ -349,9 +386,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (output) return output.attributes.device_class === "outlet" || SOCKET.test(name) ? "plug" : "switch";
       for (const state of states) {
         const kind = state.entity_id.startsWith("binary_sensor.") && SENSOR_KINDS[state.attributes.device_class];
-        if (kind) return kind;
+        // The rain sensor of an irrigation is wet without any water in the house.
+        if (kind && !(kind === "leak" && GARDEN.test(about))) return kind;
       }
-      return states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && ["temperature", "humidity"].includes(attributes.device_class)) ? "temperature" : null;
+      const measures = (...classes) => states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && classes.includes(attributes.device_class));
+      // A sensor that only tells how bright it is shows the sky; with a thermometer it stays a thermometer.
+      if (measures("illuminance", "irradiance") && !measures("temperature", "humidity")) return "daylight";
+      return measures("temperature", "humidity") ? "temperature" : null;
     }
 
     /** What could be added: devices of other integrations without a place. */
@@ -387,9 +428,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return Boolean(found?.outputs.some((entity) => entity.startsWith("light.")));
     }
 
+    _isAwning(id) {
+      return !this._own.has(id) && this._statesOf(id, "cover").some(({ attributes }) => attributes.device_class === "awning");
+    }
+
     _iconOf(id) {
       const kind = this._kind(id);
       if (kind in MORE_ICONS) return MORE_ICONS[kind];
+      if (kind === "cover" && this._isAwning(id)) return "mdi:awning-outline";
       if (kind === "switch") {
         if (this._isLamp(id)) return KIND_ICONS.light;
         if (SOCKET.test(this._nameOf(id))) return KIND_ICONS.plug;
@@ -416,8 +462,61 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const raised = siren.state === "triggered" || (siren.entity_id.startsWith("siren.") && siren.state === "on");
         return raised ? { tone: "alarm siren", level: 1, text: this._say.raised, icon: "mdi:alarm-light", alarm: true } : { tone: "", level: 1, text: told(siren), icon: "mdi:alarm-light-outline" };
       }
-      if (!(kind in MORE_ICONS)) return super._liveOf(id);
-      const state = { tv: of("media_player"), speaker: of("media_player"), vacuum: of("vacuum"), mower: of("lawn_mower"), fan: of("fan"), lock: of("lock"),
+      if (!(kind in MORE_ICONS)) {
+        const now = super._liveOf(id);
+        // An awning is a blind to Home Assistant, but not a shutter to the eye.
+        if (!now || !this._isAwning(id)) return now;
+        // It does not go up and down either: on its way it slides out and back.
+        if (now.slats) return { ...now, slats: false, icon: "mdi:awning-outline", tone: now.tone.includes("upward") ? "on slides" : "on slides back" };
+        return String(now.icon).startsWith("mdi:window-shutter") ? { ...now, icon: "mdi:awning-outline" } : now;
+      }
+      const watts = () => {
+        const power = states.find(({ entity_id: entity, attributes, state: value }) => entity.startsWith("sensor.") && attributes.device_class === "power" && Number.isFinite(Number(value)));
+        // Kilowatts count as much as watts.
+        return power ? { power, watts: Math.abs(Number(power.state)) * (power.attributes.unit_of_measurement === "kW" ? 1000 : 1) } : null;
+      };
+      const flag = (name) => states.some(({ entity_id: entity, attributes, state: value }) => entity.startsWith("binary_sensor.") && attributes.device_class === name && value === "on");
+      if (kind === "camera") {
+        const camera = of("camera");
+        // Somebody in the picture is worth a wave; a camera that just records is not.
+        const person = states.some(({ entity_id: entity, state: value }) => entity.startsWith("binary_sensor.") && /person/i.test(entity) && value === "on");
+        return camera ? { tone: person ? "senses" : "", level: 1, text: told(camera), icon: null, waves: person } : null;
+      }
+      if (kind === "doorbell") return flag("occupancy") || flag("sound") || states.some(({ entity_id: entity, state: value }) => entity.startsWith("binary_sensor.") && /ring|klingel|doorbell/i.test(entity) && value === "on")
+        ? { tone: "on plays", level: 1, text: "", icon: null, on: true } : { tone: "", level: 1, text: "", icon: null };
+      if (["sprinkler", "tap"].includes(kind)) {
+        const valve = of("valve");
+        const open = valve && ["open", "opening"].includes(valve.state);
+        return valve ? { tone: open ? "on waters" : "", level: 1, text: told(valve), icon: null, on: open } : null;
+      }
+      if (["charger", "battery", "solar", "heatpump"].includes(kind)) {
+        const found = watts();
+        const said = kind === "charger" ? states.some(({ entity_id: entity, state: value }) => entity.startsWith("sensor.") && CHARGING.test(value)) : kind === "heatpump" && flag("running");
+        const works = said || Boolean(found && found.watts > (kind === "heatpump" ? 100 : 10));
+        const text = found ? told(found.power) : "";
+        // A heat pump runs like an appliance; the others let energy flow.
+        return { tone: works ? (kind === "heatpump" ? "on runs" : "draws") : "", level: 1, text: works && kind === "heatpump" ? [this._say.runs, text].filter(Boolean).join(", ") : text, icon: null, on: works };
+      }
+      if (kind === "ventilation" && !of("fan")) {
+        const found = watts();
+        const works = flag("running") || Boolean(found && found.watts > 5);
+        return { tone: works ? "on spins" : "", level: 1, text: found ? told(found.power) : "", icon: null, on: works };
+      }
+      if (kind === "daylight") {
+        const sensor = states.find(({ entity_id: entity, attributes, state: value }) => entity.startsWith("sensor.") && ["illuminance", "irradiance"].includes(attributes.device_class) && Number.isFinite(Number(value)));
+        if (!sensor) return null;
+        // A weather station counts the sun in W/m²: full sun is about 1000 of them, or 120 000 lx.
+        const lux = Math.max(0, Number(sensor.state)) * (sensor.attributes.device_class === "irradiance" ? 120 : 1);
+        const [, sky] = DAYLIGHT.find(([below]) => lux < below);
+        // The eye counts light in steps of ten, so the colour does too: full at 100 000 lx.
+        return { tone: lux < 10 ? "" : lux < 10000 ? "daylight" : "daylight sunny", level: Math.min(1, Math.max(0.15, Math.log10(lux + 1) / 5)), text: told(sensor), icon: sky };
+      }
+      if (kind === "boiler") {
+        const heater = of("water_heater");
+        const degrees = heater && Number.isFinite(heater.attributes.current_temperature) ? `${this._number(heater.attributes.current_temperature)}°` : "";
+        return heater ? { tone: "", level: 1, text: [told(heater), degrees].filter(Boolean).join(", "), icon: null } : null;
+      }
+      const state = { tv: of("media_player"), speaker: of("media_player"), vacuum: of("vacuum"), mower: of("lawn_mower"), fan: of("fan"), ventilation: of("fan"), lock: of("lock"),
         aircon: of("climate"), humidifier: of("humidifier"), garage: of("cover") }[kind];
       const plain = (one, tone, on = Boolean(tone)) => ({ tone, level: 1, text: told(one), icon: null, on });
       if (!state) {
@@ -432,13 +531,16 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const value = state.state;
       if (["tv", "speaker"].includes(kind)) return plain(state, value === "playing" ? "on plays" : ["off", "standby", "idle", "unknown"].includes(value) ? "" : "on");
       if (["vacuum", "mower"].includes(kind)) return plain(state, ["cleaning", "returning", "mowing"].includes(value) ? "on drives" : "");
-      if (kind === "fan") return plain(state, value === "on" ? "on spins" : "");
+      if (["fan", "ventilation"].includes(kind)) return plain(state, value === "on" ? "on spins" : "");
       if (kind === "lock") return { ...plain(state, value === "locked" || value === "unknown" ? "" : "unlocked"), icon: value === "locked" ? "mdi:lock" : "mdi:lock-open-variant" };
+      if (kind === "garage" && ["opening", "closing"].includes(value)) return { ...plain(state, "unlocked lifts"), icon: "mdi:garage-open" };
       if (kind === "garage") return { ...plain(state, value === "closed" || value === "unknown" ? "" : "unlocked"), icon: value === "closed" ? "mdi:garage" : "mdi:garage-open" };
       if (kind === "aircon") {
         const { current_temperature: now, temperature } = state.attributes;
         const degrees = [now, temperature].filter(Number.isFinite).map((number) => `${this._number(number)}°`).join(" → ");
-        return { ...plain(state, value === "off" || value === "unknown" ? "" : "on"), text: [told(state), degrees].filter(Boolean).join(", ") };
+        // Cold air falls out of it while it works.
+        const works = state.attributes.hvac_action ? !["off", "idle"].includes(state.attributes.hvac_action) : !["off", "unknown", "unavailable"].includes(value);
+        return { ...plain(state, works ? "on blows" : value === "off" || value === "unknown" ? "" : "on"), text: [told(state), degrees].filter(Boolean).join(", ") };
       }
       return plain(state, value === "on" ? "on" : "");
     }
@@ -669,6 +771,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         return [busy ? this._button("btn toggle", "mdi:pause", words.pause, () => this._act(state, "pause")) : this._button("run toggle", "mdi:play", words.start, () => this._act(state, start)),
           value !== "docked" && this._button("btn toggle", "mdi:home-import-outline", words.home, () => this._act(state, back))];
       }
+      if (domain === "valve") return [value === "closed" ? this._button("run toggle", "mdi:water", words.open_valve, () => this._act(state, "open_valve")) : this._button("btn toggle", "mdi:water-off", words.close_valve, () => this._act(state, "close_valve"))];
       if (domain === "lock") return [value === "locked" ? this._guarded(state, "unlock", "mdi:lock-open-variant", words.unlock) : this._button("run toggle", "mdi:lock", words.lock, () => this._act(state, "lock"))];
       return [toggle()];
     }

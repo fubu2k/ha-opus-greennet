@@ -231,7 +231,7 @@ const TEXTS = {
       yes: "Yes, a room", yes_more: "Yes, these are {number} rooms", no: "No, no room", other: "Show another suggestion", neither: "Neither", later: "Leave out all the others", spot: "Question {at}: {what}" },
     homes: { title: "Where do these belong?", text: "Tap the room. The device is put there, and you can drag it afterwards.", area: "Area in Home Assistant: {room}", later: "Not now", more_one: "Then 1 more comes.", more: "Then {number} more come." },
     walls: { start: "Arrange the devices anew", text: "Blinds and handles go into the windows, switches and sockets to the walls, detectors to the middle. This also moves devices that you placed yourself.", back: "Back to where they were", done: "The devices are arranged anew. You can still drag each one freely, for example a switch under a table." },
-    live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
+    live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", part: "{on} of {all} on", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
       later: "The firmware of your gateway can do it. This page will learn it with a later update.",
@@ -395,7 +395,7 @@ const TEXTS = {
       yes: "Ja, ein Raum", yes_more: "Ja, das sind {number} Räume", no: "Nein, kein Raum", other: "Anderen Vorschlag zeigen", neither: "Keins von beiden", later: "Alle übrigen weglassen", spot: "Frage {at}: {what}" },
     homes: { title: "Wohin gehören diese Geräte?", text: "Tippe den Raum an. Das Gerät kommt dorthin, danach kannst du es noch ziehen.", area: "Bereich in Home Assistant: {room}", later: "Jetzt nicht", more_one: "Danach kommt noch 1 Gerät.", more: "Danach kommen noch {number} Geräte." },
     walls: { start: "Geräte neu anordnen", text: "Jalousien und Griffe kommen in die Fenster, Taster und Steckdosen an die Wände, Melder in die Mitte. Das verschiebt auch Geräte, die du selbst gesetzt hast.", back: "Zurück, wie es war", done: "Die Geräte sind neu angeordnet. Du kannst trotzdem jedes frei ziehen, zum Beispiel einen Taster unter den Tisch." },
-    live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
+    live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", part: "{on} von {all} an", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
       later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
@@ -4883,7 +4883,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         const tilted = alarm && sensors.every(({ state, entity_id: name }) => state !== "on" || this._hass.entities[name]?.translation_key === "handle_tilt");
         return { tone: alarm ? `ajar${tilted ? " tilted" : ""}` : "shutin", level: 1, text: tilted ? texts.tilted : alarm ? texts.open : texts.closed, icon: null, on: alarm, wing: alarm };
       }
-      if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: alarm ? texts.motion : texts.still, icon: null, waves: alarm } : null;
+      // A motion detector that also measures the light tells it beside the movement.
+      if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: [alarm ? texts.motion : texts.still, this._lux(live.id)].filter(Boolean).join(" · "), icon: null, waves: alarm } : null;
       return alarm ? { tone: `alarm ${kind}`, level: 1, text: texts[kind], icon: null, alarm: true } : null;
     }
     const states = found.outputs.map((entity) => this._hass.states[entity]).filter(known);
@@ -4913,9 +4914,18 @@ class OpusFloorPlanPanel extends HTMLElement {
     // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
     // Several lamps at one device have one number only while they are equally bright.
     const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
+    // Two outputs with only one on: the symbol says so instead of looking fully on.
+    const part = !dimmed && on.length < outputs.length;
     return { tone: ["red", "green"].includes(led) ? `on ${led}` : lamp ? "lit" : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
-      value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : null,
-      text: dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
+      value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : part ? [`${on.length}/${outputs.length}`, ""] : null,
+      text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
+  }
+
+  /** How bright a device of the gateway says it is, for the line under its name. */
+  _lux(registered) {
+    const state = (this._ownOf.get(registered) || []).map((entity) => this._hass.states[entity.entity_id])
+      .find((one) => one?.entity_id.startsWith("sensor.") && one.attributes.device_class === "illuminance" && Number.isFinite(Number(one.state)));
+    return state ? `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 0 }).format(Number(state.state))} ${state.attributes.unit_of_measurement || "lx"}` : "";
   }
 
   /** What a device that measures shows: water first, then an open contact, then its values. */

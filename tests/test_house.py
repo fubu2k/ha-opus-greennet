@@ -445,7 +445,46 @@ def test_a_plan_cut_to_its_rooms_pushes_no_bar_below_the_dashboard() -> None:
     assert "overflow: auto" not in frame.group(1)
 
 
+def test_every_kind_of_another_brand_has_a_symbol_and_a_name() -> None:
+    """A kind without a name would stand as a blank line in the list to take over."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    icons = re.search(r"const MORE_ICONS = \{(.*?)\};", script, re.DOTALL)
+    assert icons is not None
+    kinds = set(re.findall(r"(\w+): \"mdi:", icons.group(1)))
+    assert {
+        "camera",
+        "sprinkler",
+        "charger",
+        "heatpump",
+        "solar",
+        "ventilation",
+        "daylight",
+    } <= kinds
+    for language in ("en", "de"):
+        block = script.split(f"\n  {language}: {{", 1)[1].split("\n  },", 1)[0]
+        names = re.search(r"kinds: \{(.*?)\}", block, re.DOTALL)
+        assert names is not None
+        assert kinds <= set(re.findall(r"(\w+): \"", names.group(1))), language
+    # Water is opened and closed, nothing else of a valve is touched.
+    assert 'valve: ["open_valve", "close_valve"]' in script
+    # The rain sensor of an irrigation is no water in the house.
+    assert 'kind === "leak" && GARDEN.test(about)' in script
+
+
 def test_a_valve_on_the_dashboard_is_read_out_as_a_valve() -> None:
     """The number on a radiator alone does not say what it counts."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     assert 'contains("valve") ? this._fill(this._texts.heat.valve' in script
+
+
+def test_what_moves_on_the_dashboard_can_be_taken_off_again() -> None:
+    """A tone that is not in the list would stay on the symbol for good."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    tones = re.search(r"this\._tones = \[(.*?)\];", script)
+    assert tones is not None
+    known = set(re.findall(r'"(\w+)"', tones.group(1)))
+    for tone in ("slides", "back", "lifts", "daylight", "sunny", "blows", "waters"):
+        assert tone in known, tone
+        assert f".mark.{tone}" in script or f".{tone} .dot" in script, tone
+    # With a thermometer in it a sensor stays a thermometer.
+    assert 'measures("illuminance", "irradiance") && !measures("temperature"' in script

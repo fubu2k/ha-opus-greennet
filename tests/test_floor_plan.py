@@ -1484,13 +1484,12 @@ def test_an_open_window_is_orange_and_a_dimmer_tells_its_brightness() -> None:
     assert "Number.isFinite(on[0].attributes.brightness)" in script
     # Two lamps that differ have no number that would be true for both.
     assert "attributes.brightness === on[0].attributes.brightness" in script
-    assert "text: dimmed && bright < 0.995" in script
-    # A thermostat in a warm room stays readable too.
-    assert ".mark.warm .dot { color: color-mix(" in script
-    # Only what heats itself is filled, so no thermostat looks hotter than its radiator.
-    assert ".mark.warm.heats .dot { background:" in script
-    assert 'mark.classList.toggle("heats", warm && Boolean(source))' in script
+    assert "dimmed && bright < 0.995" in script
     assert "value: dimmed ? [String(Math.max(1, Math.round(bright * 100)))" in script
+    # A switch with two outputs tells when only one of them is on.
+    assert "const part = !dimmed && on.length < outputs.length;" in script
+    assert "part ? [`${on.length}/${outputs.length}`" in script
+    assert 'part: "{on} von {all} an"' in script
     # The number also comes when nothing else on the symbol changes.
     assert "${now.text} ${now.value" in script
 
@@ -1501,6 +1500,11 @@ def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:
     assert 'typeof heat.valve === "number" && heat.valve > 0' in script
     assert 'mark.style.setProperty("--heat"' in script
     assert ".mark .degrees.valve {" in script
+    # A thermostat in a warm room stays readable too.
+    assert ".mark.warm .dot { color: color-mix(" in script
+    # Only what heats itself is filled, so no thermostat looks hotter than its radiator.
+    assert ".mark.warm.heats .dot { background:" in script
+    assert 'mark.classList.toggle("heats", warm && Boolean(source))' in script
     # A valve that is hardly open is not told as closed, and is read out as a valve.
     assert "Math.max(1, Math.round(heat.valve))" in script
     assert "open === null ? texts.heat.now : texts.heat.valve" in script
@@ -1512,3 +1516,10 @@ def test_a_tilted_door_in_the_wall_does_not_look_open() -> None:
     opened = script.index(".window.doorway.open .leaf {")
     assert script.index(".window.doorway.tilted .leaf {") > opened
     assert ".window.doorway.open:not(.tilted) .swing {" in script
+
+
+def test_a_motion_detector_tells_the_light_it_measures() -> None:
+    """Movement stays the symbol; the brightness stands beside it in words."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert "alarm ? texts.motion : texts.still, this._lux(live.id)" in script
+    assert 'one.attributes.device_class === "illuminance"' in script
