@@ -1,5 +1,5 @@
 {
- "_source": "GET /profiles/<EEP> of an OPUS-IQ-DOT v1.21.30 gateway on 2026-11-03: catalog documents, no radio request. Only the reported ('from') functions, as key -> range (min, max, step, unit) and listed values. Equal keys in several function groups are merged.",
+ "_source": "GET /profiles/<EEP> of an OPUS-IQ-DOT v1.21.30 gateway on 2026-11-03 (F6-05-00 on 2026-12-29): catalog documents, no radio request. Only the reported ('from') functions, as key -> range (min, max, step, unit) and listed values. Equal keys in several function groups are merged.",
  "profiles": {
   "A5-08-01": {
    "title": "Light, Temperature and Occupancy Sensor, Range 0lx to 510lx, 0°C to +51°C and Occupancy Button",
@@ -785,6 +785,22 @@
      "step": 1,
      "values": [
       "notAvailable"
+     ]
+    }
+   }
+  },
+  "F6-05-00": {
+   "title": "Detectors - Wind Speed Threshold Detector",
+   "from": {
+    "energyStorage": {
+     "values": [
+      "low"
+     ]
+    },
+    "wind": {
+     "values": [
+      "below",
+      "exceeded"
      ]
     }
    }

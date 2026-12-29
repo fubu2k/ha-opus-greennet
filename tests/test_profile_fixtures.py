@@ -41,6 +41,8 @@ NOT_MAPPED: dict[str, set[str]] = {
         "heatCircuitsError",
     },
 }
+# Flags whose profile lists the alarm value alone: never "off", only unknown.
+ALARM_ONLY = {("F6-05-00", "energyStorage")}
 # Profiles with a dedicated model (climate and its typed channel fields): every
 # reported key must be a known state key.
 TYPED_PROFILES = ("D1-4B-03", "D1-4B-04")
@@ -81,7 +83,7 @@ def test_every_reading_matches_the_profile(eep: str) -> None:
             handled = set(spec.true_values) | set(spec.false_values)
             assert values <= handled | set(spec.unavailable), where
             assert values & set(spec.true_values), where
-            assert values & set(spec.false_values), where
+            assert bool(values & set(spec.false_values)) != (where in ALARM_ONLY), where
 
 
 @pytest.mark.parametrize("eep", sorted(READINGS))
