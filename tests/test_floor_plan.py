@@ -1518,3 +1518,21 @@ def test_a_motion_detector_tells_the_light_it_measures() -> None:
     script = PANEL_FILE.read_text(encoding="utf-8")
     assert "alarm ? texts.motion : texts.still, this._lux(live.id)" in script
     assert 'one.attributes.device_class === "illuminance"' in script
+
+
+def test_a_device_in_the_wall_is_as_big_as_one_in_the_room() -> None:
+    """Handles and blinds were drawn smaller than lamps, which looked wrong."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    style = script.split("const STYLE = `", 1)[1].split("`;", 1)[0]
+    rules = [line for line in style.splitlines() if "--size:" in line]
+    assert any(line.startswith("  .mark { --size: ") for line in rules)
+    assert not [line for line in rules if "inwall" in line]
+
+
+def test_the_name_of_a_room_is_not_covered_by_a_window_above_it() -> None:
+    """A handle or a blind in the upper wall is in the way of the name."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    labels = script.split("  _labels(floor, over) {", 1)[1].split("\n  }\n", 1)[0]
+    assert "this._windows(floor)" in labels
+    assert 'classList.toggle("under", above)' in labels
+    assert ".sheet .label.under { padding-top: " in script

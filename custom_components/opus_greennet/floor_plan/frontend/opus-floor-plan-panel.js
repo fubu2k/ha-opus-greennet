@@ -656,6 +656,7 @@ const STYLE = `
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
   .sheet .label.wide { width: auto !important; padding-left: 0; padding-right: 0; transform: translateX(-50%); overflow: visible; }
   .sheet .label.middle { padding: 0; transform: translate(-50%, -50%); }
+  .sheet .label.under { padding-top: calc(clamp(32px, 6cqw, 50px) / 2 + 3px); }
   .sheet .label.far, .sheet.open.tight .label { display: none; }
   /* More of the room is a swipe away: that side fades out. */
   .frame.more-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
@@ -705,10 +706,10 @@ const STYLE = `
   .weak { --tint: var(--bad); } .none { --tint: var(--secondary-text-color); }
   .frame.whole-house { max-height: none; }
   .mark { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 1; }
-  .mark { --size: clamp(26px, 6cqw, 50px); }
-  .mark.home { --size: clamp(32px, 7.4cqw, 60px); }
+  /* All as big as each other, in the wall as in the room, and big enough for a number. On a phone a room whose devices are too close is one circle. */
+  .mark { --size: clamp(32px, 6cqw, 50px); }
+  .mark.home { --size: clamp(38px, 7.4cqw, 60px); }
   /* A blind stands in the wall: a window with its switch in the middle. */
-  .mark.inwall { --size: clamp(24px, 4.4cqw, 34px); }
   .window .glass { fill: #cfeaf8; stroke: #fff; } .window .sill { stroke: rgb(255 255 255 / 75%); fill: none; }
   .window .leaf { fill: none; stroke: #546e7a; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1), stroke .4s; } .window.sashes .leaf { stroke: #fff; }
   .window.open .leaf { stroke: #fb8c00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
@@ -801,9 +802,9 @@ const STYLE = `
   .mark .measured { color: var(--primary-text-color); display: grid; place-items: center; font-size: calc(var(--size) * .24); line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .mark .measured b { font-size: 1.35em; }
   .mark.measures .dot ha-icon { display: none; } .mark.measures.draws .measured { animation: draws 1.6s ease-in-out infinite; }
   /* A blind: how far it is open as a number, and its slats as far down as they are. */
-  .mark.blind .measured { font-size: calc(var(--size) * .27); line-height: .95; } .mark.blind.inwall { --size: clamp(32px, 6cqw, 42px); }
+  .mark.blind .measured { font-size: calc(var(--size) * .27); line-height: .95; }
   /* Too small for a number in the whole house; there the slats tell it. */
-  .house .mark.blind.inwall { --size: calc(var(--dot) * .8); } .house .mark.blind .measured { display: none; } .house .mark.blind .dot ha-icon { display: flex; }
+  .house .mark.blind .measured { display: none; } .house .mark.blind .dot ha-icon { display: flex; }
   .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
   .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
@@ -912,7 +913,6 @@ const STYLE = `
   .house .mark, .house .crowd { --size: var(--dot); z-index: 3; }
   .house .crowd { --size: calc(var(--dot) * 1.25); } .house .crowd small { display: none; } .house .crowd .count { font-size: calc(var(--size) * .4); }
   .house .mark::before { width: 34px; height: 34px; left: -17px; top: -17px; }
-  .house .mark.inwall { --size: calc(var(--dot) * .8); }
   .house .mark .tag { font-size: 11px; }
   .storey-name { position: absolute; z-index: 3; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--primary-text-color);
     font-size: 15px; font-weight: 600; cursor: pointer; --mdc-icon-size: 18px; }
@@ -3005,6 +3005,9 @@ class OpusFloorPlanPanel extends HTMLElement {
         const line = box[1] + 0.035;
         const reach = [box[2], (box[2] + room.box[2]) / 2, room.box[2] - 0.02].filter((right) => right >= box[2] && inside(room, [right, line])).pop();
         label.style.width = `${(reach - box[0]) * 100}%`;
+        // Below a handle or a blind in the wall above it, which would cover it. A letter is about an eightieth of the sheet wide.
+        const above = [...this._windows(floor).values()].some(({ at: [x, y] }) => Math.abs(y - box[1]) < 0.04 && x > box[0] - 0.03 && x < box[0] + 0.05 + name.length / 80);
+        label.classList.toggle("under", above);
         // A pond or a winding path has no upper left corner: its name goes where it is widest.
         // In the chosen room the corners are full of handles.
         const chosen = this._editing && this._mode === "rooms" && floor.rooms[this._room] === room;
@@ -3013,6 +3016,7 @@ class OpusFloorPlanPanel extends HTMLElement {
           label.style.left = `${(from + to) / 2 * 100}%`;
           label.style.top = `${y * 100}%`;
           label.style.width = "";
+          label.classList.remove("under");
           label.classList.add("middle");
         }
         return label;
