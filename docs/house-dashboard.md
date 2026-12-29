@@ -29,7 +29,7 @@ on the plan or shows them again; the eye tells which it is. Groups that are not 
 
 - At first the plan leaves out what only reports: safety, electricity, garden and weather, wall switches. Their line still tells their state.
 - An alarm always shows its device, also when its group is hidden.
-- **Names** and **Automations** can be switched on in the same way. A chosen device always shows both.
+- **Names** and **Automations** can be switched on in the same way. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
 - **Show everything** brings all groups back.
 - The choice belongs to the screen: a phone can show something else than the tablet at the wall.
 

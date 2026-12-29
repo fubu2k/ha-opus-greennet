@@ -572,6 +572,29 @@ def test_every_kind_belongs_to_a_group_that_can_be_hidden() -> None:
     assert state.index('"away"') < state.index("words.quiet")
 
 
+def test_the_card_of_a_device_tells_only_about_that_device() -> None:
+    """The findings of looking at the dashboard in a real house."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    # The chosen device has its name, also in a wall and as a detector.
+    assert ".mark.quiet .tag { display: none; }" not in script
+    assert ".mark.quiet:not([aria-pressed=true]) .tag { display: none; }" in script
+    # What automations connect it with is there although its group is hidden.
+    assert ":not(.partner)" in script
+    # A refusal or a question stays with the device it belongs to.
+    act = script.split("    async _act(")[1].split("\n    }\n", 1)[0]
+    assert "this._refused = this._selected === chosen" in act
+    row = script.split("// A tap goes there, also to another floor.")[1].split("\n")[1]
+    assert "this._sure = null" in row
+    assert "this._refused = false" in row
+    # The output beside an alarm system is told by its name.
+    assert "const several = states.length > 1 || siren;" in script
+    # An appliance may tell its power in kilowatts.
+    assert "power ? power.watts > 5" in script
+    # An open window does not hide a door that is not locked.
+    wing = script.split('if (group === "wing") {')[1].split("\n      }\n", 1)[0]
+    assert "[words.some_open, on - loose], [words.unlocked, loose]" in wing
+
+
 async def test_which_switch_controls_several_devices(
     hass: HomeAssistant,
     gateway: FakeGateway,

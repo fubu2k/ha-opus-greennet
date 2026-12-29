@@ -151,10 +151,12 @@ const HOUSE_STYLE = `
   .sheet:not(.open) { overflow: visible; }
   .mark .dot { border-color: color-mix(in srgb, var(--primary-text-color) 18%, var(--card-background-color)); border-width: 2px; }
   .mark.square .dot { border-radius: 26%; } .mark.square .ping, .mark.square .wave { border-radius: 26%; }
-  .mark.quiet .tag { display: none; } .sheet.open .mark.quiet .tag { display: grid; }
+  /* The name of the chosen device is always there. */
+  .mark.quiet:not([aria-pressed=true]) .tag { display: none; } .sheet.open .mark.quiet .tag { display: grid; }
+  .control > .row.spread { flex-wrap: nowrap; align-items: flex-start; justify-self: stretch; margin: 0; } .control > .row.spread h2 { min-width: 0; padding-top: 10px; overflow-wrap: anywhere; } .control > .row.spread .btn { flex: none; }
   .mark.away { opacity: .45; }
   /* What is hidden still wakes the house: an alarm shows its device again, without drawing the plan anew. */
-  .mark.unseen:not(.alarm):not(.linked):not([aria-pressed=true]) { display: none; }
+  .mark.unseen:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; }
   .sheet.nameless:not(.open) .mark:not([aria-pressed=true]):not(.linked) .tag { display: none; }
   .mark.linked .dot { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   .mark .several { position: absolute; top: calc(var(--size) / -2 - 5px); left: calc(var(--size) / 2 - 11px); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
@@ -163,7 +165,7 @@ const HOUSE_STYLE = `
   .groups { display: grid; margin: 0 -8px; }
   .group { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 4px 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
   .group:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); } .group:focus-visible { outline: 3px solid var(--primary-color); outline-offset: -2px; }
-  .group ha-icon { flex: none; --mdc-icon-size: 22px; } .group > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; } .group b { text-align: end; }
+  .group ha-icon { flex: none; --mdc-icon-size: 22px; } .group > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; } .group b { max-width: 55%; text-align: end; }
   .group .eye { --mdc-icon-size: 20px; color: var(--primary-color); } .group[aria-pressed=false] > :not(b) { color: var(--secondary-text-color); } .group[aria-pressed=false] > ha-icon:first-child { opacity: .6; }
   .groups.more { border-top: 1px solid var(--divider-color); padding-top: 6px; margin-top: -2px; }
   .mark.drives .dot ha-icon { animation: drives 2.4s ease-in-out infinite; } @keyframes drives { 25% { transform: translateX(3px) rotate(12deg); } 75% { transform: translateX(-3px) rotate(-12deg); } }
@@ -201,7 +203,7 @@ const HOUSE_STYLE = `
   .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; translate: var(--x, 0) var(--y, 0); }
   @media (prefers-reduced-motion: reduce) { .mark .dot ha-icon, .auto path { animation: none !important; } }
   @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
-  @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; } }
+  @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; } }
 `;
 
 const stored = (key) => {
@@ -608,12 +610,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const plain = (one, tone, on = Boolean(tone)) => ({ tone, level: 1, text: told(one), icon: null, on });
       if (!state) {
         // An appliance: it runs while it draws power or says so.
-        const power = states.find(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && attributes.device_class === "power");
+        const power = watts();
         const said = states.find(({ entity_id: entity, state: value }) => /^(binary_)?sensor\./.test(entity) && RUNNING.test(value));
         const output = of("switch");
-        const runs = power && Number.isFinite(Number(power.state)) ? Number(power.state) > 5 : Boolean(said);
+        const runs = power ? power.watts > 5 : Boolean(said);
         if (runs) return { tone: "on runs", level: 1, text: this._say.runs, icon: null, on: true };
-        return output ? plain(output, output.state === "on" ? "on" : "") : power || said ? { tone: "", level: 1, text: told(power || said), icon: null } : null;
+        return output ? plain(output, output.state === "on" ? "on" : "") : power ? { tone: "", level: 1, text: told(power.power), icon: null } : null;
       }
       const value = state.state;
       if (["tv", "speaker"].includes(kind)) return plain(state, value === "playing" ? "on plays" : ["off", "standby", "idle", "unknown"].includes(value) ? "" : "on");
@@ -651,6 +653,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     }
 
     async _act(state, action, data = {}) {
+      const chosen = this._selected;
       const { entity_id: entity } = state;
       const [domain] = entity.split(".");
       const known = this._switchable(this._selected || "").some((one) => one.entity_id === entity);
@@ -661,7 +664,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         await this._hass.callService(domain, action, data, { entity_id: entity }, false);
       } catch (_) {
         // The page says so, and Home Assistant logs a failed action itself.
-        this._refused = true;
+        // Somebody may look at another device by now, and that one refused nothing.
+        this._refused = this._selected === chosen;
       }
       this._refresh(true);
     }
@@ -791,6 +795,17 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return found;
     }
 
+    /** What automations connect with a device: what starts them, or what they switch. One for the whole house shows no more than before. */
+    _partners(id) {
+      const found = new Set();
+      for (const { entity_id: entity, starts, acts } of id === null ? [] : this._automations) {
+        if (this._hass.states[entity]?.state === "off") continue;
+        for (const [one, other] of [[starts, acts], [acts, starts]]) if (one.has(id) && other.size <= MOST_LINKED) other.forEach((partner) => found.add(partner));
+      }
+      found.delete(id);
+      return found;
+    }
+
     _crowds(floor, places, ...rest) {
       // Also what belongs to the chosen device stands alone, so that it can be seen.
       const related = this._relatives(this._selected);
@@ -799,14 +814,22 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     // -- automations ----------------------------------------------------------------
 
+    /** A detector for smoke and gas that found gas shows no smoke. */
+    _alarm(id) {
+      const danger = this._liveOf(id)?.danger;
+      return super._alarm(id).filter((node) => !danger || danger === "smoke" || !node.classList.contains("fumes"));
+    }
+
     _drawing() {
       const frame = super._drawing();
       this._paper.parentElement.classList.toggle("nameless", !this._tagged && !this._offering);
       const related = this._relatives(this._selected);
+      const partners = this._partners(this._selected);
       for (const mark of this._paper.querySelectorAll(".mark")) {
         const id = mark.dataset.focus.slice(5);
         mark.classList.toggle("unseen", !this._isSeen(id));
         mark.classList.toggle("linked", related.has(id));
+        mark.classList.toggle("partner", partners.has(id));
       }
       // The lines of a chosen device are there in any case.
       if (this._showsLines || this._selected !== null) this._drawLines();
@@ -817,7 +840,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _drawLines() {
       const floor = this._floor;
       const [width, height] = sizeOf(this._ratio(floor));
-      const related = this._relatives(this._selected);
+      const related = new Set([...this._relatives(this._selected), ...this._partners(this._selected)]);
       const shown = new Set([...this._paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)).filter((id) => id === this._selected || related.has(id) || this._isSeen(id)));
       const pairs = new Map();
       const fixed = this._linked.flatMap(({ from, to }) => Object.keys(to).filter((id) => shown.has(from) && shown.has(id) && (from === this._selected || id === this._selected)).map((id) => [from, id, "fixed"]));
@@ -856,7 +879,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const sign = icon(other ? this._iconOf(other) : KIND_ICONS.button);
         if (!floor) return el("div", { className: "item" }, sign, text);
         // A tap goes there, also to another floor.
-        return el("button", { type: "button", className: "item", onclick: () => { this._floorId = floor.id; this._open = null; this._selected = other; this._render(); } }, sign, text, icon("mdi:chevron-right"));
+        return el("button", { type: "button", className: "item", onclick: () => { this._floorId = floor.id; this._open = this._sure = null; this._refused = false; this._selected = other; this._render(); } }, sign, text, icon("mdi:chevron-right"));
       };
       const rockers = (list) => list.length > 0 && this._fill(words.rocker, { names: list.join(", ") });
       const targets = this._linked.filter(({ from }) => from === id).flatMap(({ to }) => Object.entries(to));
@@ -975,8 +998,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const device = this._device(id);
       if (!device) return null;
       const states = this._switchable(id).filter(({ state }) => state !== "unavailable");
-      const several = states.length > 1;
       const siren = this._kind(id) === "siren";
+      // Beside an alarm system the other output says which one it is.
+      const several = states.length > 1 || siren;
       const now = this._liveOf(id);
       const kinds = this._texts.kinds;
       const kind = words.kinds[this._kind(id)] || (this._isLamp(id) ? kinds.light : kinds[this._kind(id)]);
@@ -1006,7 +1030,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         // A door that is not locked is not open yet.
         const loose = live.filter(([id, now]) => now?.on && this._kind(id) === "lock" && now.icon !== "mdi:door-open").length;
         if (loose && loose === on) return this._fill(words.unlocked, { number: loose });
-        if (loose) return this._fill(words.some_open, { number: on - loose });
+        if (loose) return [[words.some_open, on - loose], [words.unlocked, loose]].map(([text, number]) => this._fill(text, { number })).join(", ");
         const front = live.some(([id, now]) => now?.on && this._isDoor(id) && HOUSE_DOOR.test(this._nameOf(id)));
         return front && on === 1 ? words.front_open : on ? count(words.some_open) : live.some(([, now]) => now && now.tone !== "away") ? words.all_closed : "";
       }
