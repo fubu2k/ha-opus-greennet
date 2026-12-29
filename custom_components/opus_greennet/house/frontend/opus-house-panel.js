@@ -118,8 +118,8 @@ const RUNNING = /^(run|running|in_use|cleaning|on|active|program_running|läuft)
 const TEXTS = {
   en: {
     title: "My home", loading: "Loading …", failed: "No connection to Home Assistant. The page keeps trying by itself.", not_shown: "This dashboard is switched off. An administrator can show it in the floor plan, under Edit > Plan.",
-    no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Automations", names: "Names", toggle: "A tap shows what is on. The eye shows or hides it on the plan.", all: "Show everything", shown: "on the plan", hidden: "hidden",
-    eye_show: "{name}: show on the plan", eye_hide: "{name}: hide on the plan", all_lights_off: "All lights off", room_off: "Off", room_off_label: "{room}: lights off", no_room: "Without a room", more_listed: "and {number} more",
+    no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Automations", names: "Names", fit: "Adjust the dashboard", fit_shows: "Show on the plan", fit_text: "This is kept for this screen only.", fit_all: "For all screens", house_short: "House", all: "Show everything", shown: "on the plan", hidden: "hidden",
+     all_lights_off: "All lights off", room_off: "Off", room_off_label: "{room}: lights off", no_room: "Without a room", more_listed: "and {number} more",
     open_floor: "Tap a floor to open it.",
     pull: { before: "before: {value}", now: "now", light: "Let go to set the lamp", cover: "Let go to move the blind", climate: "Let go to set the heating", same: "Pull up or down", hint: "Quicker: hold the symbol on the plan and pull up or down.",
       light_ways: ["brighter ↑", "darker ↓"], cover_ways: ["up ↑", "down ↓"], climate_ways: ["warmer ↑", "cooler ↓"] },
@@ -130,7 +130,7 @@ const TEXTS = {
     groups: { light: "Lights", cover: "Blinds", wing: "Windows and doors", climate: "Heating and air", power: "Sockets and appliances", media: "TV and music", safety: "Safety", energy: "Electricity", garden: "Garden and weather", other: "Wall switches and more" },
     directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", rocker_here: "Switch", rocker_named: "Switch, rocker {names}", radio_sensor: "Sensor", badge: "controls {number} devices",
     some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
-    add: "Add devices", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
+    none_active: "none active", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
     open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
     start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", unlatch: "Open the door", gas: "Gas!", co: "Carbon monoxide!", fresh: "Air is good", stale: "Air the room", bad: "Bad air", coded: "This lock asks for a code. Open it in Home Assistant.", sure: "Really do this?", yes: "Yes", no: "No",
     siren: "An alarm system hangs here. This page only shows it and never switches it.", nothing: "This device only reports, there is nothing to switch.", away: "Not reachable at the moment.", disabled_hint: "Enable it again in Home Assistant to use it here.", disabled_open: "Open the device",
@@ -149,8 +149,8 @@ const TEXTS = {
   },
   de: {
     title: "Mein Haus", loading: "Lade …", failed: "Keine Verbindung zu Home Assistant. Die Seite versucht es von selbst weiter.", not_shown: "Dieses Dashboard ist ausgeschaltet. Ein Administrator kann es im Grundriss unter „Bearbeiten > Plan“ einschalten.",
-    no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen", names: "Namen", toggle: "Antippen zeigt, was an ist. Das Auge blendet auf dem Plan ein oder aus.", all: "Alles zeigen", shown: "auf dem Plan", hidden: "ausgeblendet",
-    eye_show: "{name}: auf dem Plan zeigen", eye_hide: "{name}: auf dem Plan ausblenden", all_lights_off: "Alle Lichter aus", room_off: "Aus", room_off_label: "{room}: Licht aus", no_room: "Ohne Raum", more_listed: "und {number} weitere",
+    no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen", names: "Namen", fit: "Dashboard anpassen", fit_shows: "Auf dem Plan zeigen", fit_text: "Das gilt nur für diesen Bildschirm.", fit_all: "Für alle Bildschirme", house_short: "Haus", all: "Alles zeigen", shown: "auf dem Plan", hidden: "ausgeblendet",
+     all_lights_off: "Alle Lichter aus", room_off: "Aus", room_off_label: "{room}: Licht aus", no_room: "Ohne Raum", more_listed: "und {number} weitere",
     open_floor: "Etage antippen zum Öffnen.",
     pull: { before: "vorher {value}", now: "jetzt", light: "Loslassen stellt die Lampe ein", cover: "Loslassen fährt die Jalousie", climate: "Loslassen stellt die Heizung ein", same: "Nach oben oder unten ziehen", hint: "Schneller: Symbol auf dem Plan halten und nach oben oder unten ziehen.",
       light_ways: ["heller ↑", "dunkler ↓"], cover_ways: ["hoch ↑", "runter ↓"], climate_ways: ["wärmer ↑", "kühler ↓"] },
@@ -161,7 +161,7 @@ const TEXTS = {
     groups: { light: "Licht", cover: "Jalousien", wing: "Fenster und Türen", climate: "Heizung und Luft", power: "Steckdosen und Geräte", media: "Fernsehen und Musik", safety: "Sicherheit", energy: "Strom", garden: "Garten und Wetter", other: "Taster und Sonstiges" },
     directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", rocker_here: "Taster", rocker_named: "Taster, Wippe {names}", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
     some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
-    add: "Geräte ergänzen", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
+    none_active: "nichts aktiv", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
     open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
     start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", unlatch: "Tür öffnen", gas: "Gas!", co: "Kohlenmonoxid!", fresh: "Luft ist gut", stale: "Lüften", bad: "Schlechte Luft", coded: "Dieses Schloss verlangt einen Code. Öffne es in Home Assistant.", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
     siren: "Hier hängt eine Alarmanlage. Diese Seite zeigt sie nur an und schaltet sie nie.", nothing: "Dieses Gerät meldet nur, hier gibt es nichts zu schalten.", away: "Gerade nicht erreichbar.", disabled_hint: "Aktiviere es in Home Assistant wieder, dann geht es auch hier.", disabled_open: "Gerät öffnen",
@@ -222,11 +222,7 @@ const HOUSE_STYLE = `
   .group ha-icon { flex: none; --mdc-icon-size: 22px; } .group > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; } .group b { max-width: 55%; text-align: end; }
   .group .eye { --mdc-icon-size: 20px; color: var(--primary-color); } .group[aria-pressed=false] > :not(b) { color: var(--secondary-text-color); } .group[aria-pressed=false] > ha-icon:first-child { opacity: .6; }
   /* A group has two things to tap: the line tells what is on, the eye shows or hides it on the plan. */
-  .grow { display: flex; align-items: stretch; min-width: 0; border-radius: 12px; } .grow .group { flex: 1; min-width: 0; width: auto; padding-right: 2px; }
-  .grow .fold { --mdc-icon-size: 18px; color: var(--secondary-text-color); margin-left: -8px; }
-  .grow.unshown .group > :not(b) { color: var(--secondary-text-color); } .grow.unshown .group > ha-icon:first-child { opacity: .6; }
-  button.eye { flex: none; display: grid; place-items: center; width: 44px; min-height: 44px; border: 0; padding: 0; border-radius: 12px; background: none; color: var(--primary-color); cursor: pointer; --mdc-icon-size: 20px; }
-  button.eye[aria-pressed=false] { color: var(--secondary-text-color); } button.eye:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); } button.eye:focus-visible { outline: 3px solid var(--primary-color); outline-offset: -2px; }
+  .group .fold { --mdc-icon-size: 18px; color: var(--secondary-text-color); margin-left: -8px; }
   .members { display: grid; gap: 4px; margin: 0 8px 8px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
   .members .place { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 4px; } .members .place h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .members .place .btn { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; } .members > .toggle { margin-bottom: 2px; }
@@ -238,7 +234,7 @@ const HOUSE_STYLE = `
   .pick { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; } .pick input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pick small { display: block; color: var(--secondary-text-color); font-size: 13px; } .pick ha-icon { flex: none; --mdc-icon-size: 22px; }
   .pick:has(input:disabled) { opacity: .5; cursor: default; }
-  .groups.more { border-top: 1px solid var(--divider-color); padding-top: 6px; margin-top: -2px; }
+  .fitting h3 { margin: 4px 0 0; } .fitting .muted { margin: 0; }
   .mark.drives .dot ha-icon { animation: drives 2.4s ease-in-out infinite; } @keyframes drives { 25% { transform: translateX(3px) rotate(12deg); } 75% { transform: translateX(-3px) rotate(-12deg); } }
   .mark.spins .dot ha-icon { animation: turns 1.6s linear infinite; }
   .mark.plays .dot ha-icon { animation: plays .9s ease-in-out infinite alternate; } @keyframes plays { to { transform: scale(1.16); } }
@@ -285,8 +281,8 @@ const HOUSE_STYLE = `
   @media (prefers-reduced-motion: reduce) { .mark .dot ha-icon, .auto path, .pull { animation: none !important; } }
   @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
   @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; }
-    .groups:not(.more) { grid-auto-flow: dense; } .grow { background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .grow.open { outline: 2px solid var(--primary-color); outline-offset: -2px; }
-    .grow .group { grid-template-columns: auto 1fr auto; background: none; padding-right: 0; } .grow .group > span { grid-column: 2 / 4; overflow-wrap: break-word; hyphens: auto; } .grow .group b { grid-area: 2 / 2 / 3 / 3; } .grow .fold { grid-area: 2 / 3 / 3 / 4; margin: 0; } button.eye { width: 40px; align-self: start; min-height: 40px; }
+    .groups { grid-auto-flow: dense; } .group[aria-expanded=true] { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+    .now .group > span { grid-column: 2 / 4; overflow-wrap: break-word; hyphens: auto; } .now .group b { grid-area: 2 / 2 / 3 / 3; } .now .group .fold { grid-area: 2 / 3 / 3 / 4; margin: 0; }
     .members { grid-column: 1 / -1; margin: 0; background: none; outline: 2px solid var(--primary-color); outline-offset: -2px; } .scenes { overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .scenes .chip { flex: none; } }
 `;
 
@@ -337,6 +333,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._ran = null;
       this._sceneFailed = null;
       this._choosing = false;
+      this._adapting = false;
       // What is still on its way: the lights together, and a scene. One device after the other is sent by radio.
       this._bulkBusy = false;
       this._running = null;
@@ -915,6 +912,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     _choose() {
       this._choosing = !this._choosing;
+      this._adapting = false;
       this._selected = null;
       this._scenesUnsaved = false;
       this._render();
@@ -1327,13 +1325,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         return node;
       };
       if (this._offering && this._open === null) return null;
-      if (this._house) return el("div", { className: "crumb" }, el("h2", {}, this._texts.house), el("span", { className: "muted" }, this._say.open_floor));
+      if (this._house) return el("div", { className: "crumb" }, el("span", { className: "muted" }, this._say.open_floor));
       if (this._opened(floor).length) {
         const number = this._inRoom(floor, this._open).filter((id) => this._isSeen(id)).length;
         return el("div", { className: "crumb" }, back("whole", floor.name, () => this._openRoom(null)), el("h2", {}, this._open.startsWith("#") ? this._roomTexts.none : this._open),
           number > 0 && !this._small && el("span", { className: "muted" }, number === 1 ? this._texts.crowd_one : this._fill(this._texts.crowd, { number })));
       }
-      return this._hasHouse ? el("div", { className: "crumb" }, back("house", this._texts.house, () => { this._selected = null; this._showHouse(); }), el("h2", {}, floor.name)) : null;
+      return null;
     }
 
     /** The cards are always beside it here, and the frame keeps a little distance. */
@@ -1620,7 +1618,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         // Nothing heats or blows: then the temperature of the rooms says more.
         const degrees = live.map(([id]) => this._heatOf(id)?.temperature).filter(Number.isFinite).map(Math.round);
         const [least, most] = [Math.min(...degrees), Math.max(...degrees)];
-        return degrees.length ? (least === most ? `${least}°` : `${least}–${most}°`) : live.length === 1 ? live[0][1]?.text || "" : live.some(([, now]) => now && "on" in now) ? words.all_off : "";
+        return degrees.length ? (least === most ? `${least}°` : `${least}–${most}°`) : (live.length === 1 && live[0][1]?.text) || words.none_active;
       }
       // One device can say it itself, for example the power of the meter.
       if (["energy", "garden"].includes(group) && live.length === 1) return live[0][1]?.text || "";
@@ -1684,44 +1682,56 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const away = live.filter(([, now]) => now?.tone === "away").map(([id]) => this._nameOf(id));
       const disabled = live.filter(([, now]) => now?.disabled).map(([id]) => this._nameOf(id));
       const listed = (names) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", "));
-      const line = (key, sign, text, value, shown, run) => {
-        const node = this._button("group", sign, el("span", {}, text), run, { "aria-pressed": String(shown), title: `${text}: ${shown ? words.shown : words.hidden}` });
-        node.append(el("b", {}, value), icon(shown ? "mdi:eye" : "mdi:eye-off-outline"));
-        node.lastChild.classList.add("eye");
-        node.dataset.focus = `group ${key}`;
-        return node;
-      };
       const found = Object.keys(GROUPS).map((group) => [group, live.filter(([id]) => this._groupOf(id) === group)]).filter(([, members]) => members.length);
-      const everything = found.every(([group]) => this._isShown(group));
       return el("div", { className: "card now" }, el("h2", {}, words.now),
         ...live.filter(([, now]) => now?.alarm).map(([id, now]) => el("div", { className: "item bad", role: "alert" }, icon("mdi:alert"), el("span", {}, now.text), el("b", {}, this._device(id)?.area || this._nameOf(id)))),
-        el("p", { className: "muted" }, words.toggle),
         el("div", { className: "groups" }, ...found.flatMap(([group, members]) => {
-          const shown = this._isShown(group);
           const open = this._listing === group;
           const text = words.groups[group];
           const main = this._button("group", GROUPS[group][0], el("span", {}, text), () => { this._listing = open ? null : group; this._bulkRefused = false; this._refresh(true); }, { "aria-expanded": String(open) });
           main.append(el("b", {}, this._stateOf(group, members.filter(([, now]) => !now?.disabled))), icon(open ? "mdi:chevron-up" : "mdi:chevron-down"));
           main.lastChild.classList.add("fold");
           main.dataset.focus = `group ${group}`;
-          const label = this._fill(shown ? words.eye_hide : words.eye_show, { name: text });
-          const eye = this._button("eye", shown ? "mdi:eye" : "mdi:eye-off-outline", "", () => this._showGroups({ [group]: !shown }), { "aria-pressed": String(shown), "aria-label": label, title: label });
-          eye.dataset.focus = `eye ${group}`;
-          return [el("div", { className: `grow${shown ? "" : " unshown"}${open ? " open" : ""}` }, main, eye), open && this._members(group, members)];
+          return [main, open && this._members(group, members)];
         })),
-        !everything && this._button("btn", "mdi:eye", words.all, () => this._showGroups(Object.fromEntries(found.map(([group]) => [group, true])))),
-        el("div", { className: "groups more" },
-          line("names", "mdi:label-outline", words.names, "", this._tagged, () => { this._tagged = !this._tagged; keep(NAMES_KEY, this._tagged ? "on" : "off"); this._render(); }),
-          this._sharesAutomations && line("lines", "mdi:transit-connection-variant", words.lines, "", this._showsLines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); })),
         away.length > 0 && el("div", { className: "item" }, icon("mdi:lan-disconnect"), el("span", {}, words.missing, el("small", {}, listed(away))), el("b", {}, String(away.length))),
         disabled.length > 0 && el("div", { className: "item" }, icon("mdi:cancel"), el("span", {}, words.disabled, el("small", {}, listed(disabled))), el("b", {}, String(disabled.length))),
-        this._admin && !this._full && this._button("btn", "mdi:plus", words.add, () => this._offer()),
-        this._admin && !this._full && this._button("btn", "mdi:palette-outline", words.choose_scenes, () => this._choose()));
+        this._button("btn", "mdi:tune-variant", words.fit, () => this._adapt()));
+    }
+
+    /** What is set once and then left alone, so that the list beside the plan only tells how the house is doing. */
+    _adapt() {
+      this._adapting = !this._adapting;
+      this._selected = null;
+      this._render();
+      this._content.querySelector(".fitting, .now")?.scrollIntoView({ block: "nearest" });
+    }
+
+    _adaptCard() {
+      const words = this._say;
+      const line = (key, sign, text, shown, run) => {
+        const node = this._button("group", sign, el("span", {}, text), run, { "aria-pressed": String(shown), title: `${text}: ${shown ? words.shown : words.hidden}` });
+        node.append(icon(shown ? "mdi:eye" : "mdi:eye-off-outline"));
+        node.lastChild.classList.add("eye");
+        node.dataset.focus = `fit ${key}`;
+        return node;
+      };
+      const ids = this._gateway.floors.flatMap((floor) => Object.keys(floor.places));
+      const found = Object.keys(GROUPS).filter((group) => ids.some((id) => this._groupOf(id) === group));
+      return el("div", { className: "card fitting" }, el("h2", {}, words.fit), el("h3", {}, words.fit_shows), el("p", { className: "muted" }, words.fit_text),
+        el("div", { className: "groups" }, ...found.map((group) => line(group, GROUPS[group][0], words.groups[group], this._isShown(group), () => this._showGroups({ [group]: !this._isShown(group) }))),
+          line("names", "mdi:label-outline", words.names, this._tagged, () => { this._tagged = !this._tagged; keep(NAMES_KEY, this._tagged ? "on" : "off"); this._render(); }),
+          this._sharesAutomations && line("lines", "mdi:transit-connection-variant", words.lines, this._showsLines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); })),
+        !found.every((group) => this._isShown(group)) && this._button("btn", "mdi:eye", words.all, () => this._showGroups(Object.fromEntries(found.map((group) => [group, true])))),
+        this._admin && !this._full && el("h3", {}, words.fit_all),
+        this._admin && !this._full && this._button("btn", "mdi:plus", words.offer, () => this._offer()),
+        this._admin && !this._full && this._button("btn", "mdi:palette-outline", words.choose_scenes, () => this._choose()),
+        this._button("run toggle", "mdi:check", words.done, () => this._adapt()));
     }
 
     _offer() {
       this._offering = !this._offering;
-      this._choosing = this._house = false;
+      this._choosing = this._adapting = this._house = false;
       this._selected = null;
       this._choicesFor.clear();
       this._render();
@@ -1774,7 +1784,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const id = this._selected;
       const error = this._error && el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"), el("p", {}, this._texts.errors[this._error] || this._texts.errors.other));
       const about = id !== null && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : [...this._linkCards(id), ...this._automationCards(id)])] : [];
-      return [error, ...about, this._offering ? this._offerCard() : this._choosing ? this._sceneCard() : this._nowCard()].filter(Boolean);
+      return [error, ...about, this._offering ? this._offerCard() : this._choosing ? this._sceneCard() : this._adapting ? this._adaptCard() : this._nowCard()].filter(Boolean);
     }
 
     /** Draw the cards anew when something they show has changed. */
@@ -1831,7 +1841,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         this._content.replaceChildren(el("p", { className: "muted", role: "status" }, this._off ? this._say.not_shown : this._lost ? this._say.failed : this._say.loading));
         return;
       }
+      const before = this._head.querySelector(".floors-row")?.scrollLeft || 0;
       this._head.replaceChildren(...this._headParts(this._gateway.floors));
+      const row = this._head.querySelector(".floors-row");
+      const tab = row.querySelector("[aria-pressed=true]");
+      // On a phone not every floor fits: the chosen one comes into sight, and the row then stays where it is swiped to.
+      const chosen = tab?.dataset.focus;
+      row.scrollLeft = !tab || chosen === this._tabShown ? before : Math.max(0, tab.offsetLeft + tab.offsetWidth + 12 - row.offsetLeft - row.clientWidth);
+      this._tabShown = chosen;
       this._main.style.setProperty("--away", `${this._away}px`);
       super._render();
       this._tidyNames();
@@ -1840,7 +1857,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     /** What stands above and below the plan; the scenes take a row of it. */
     get _away() {
-      return AWAY + (this._gateways && !this._offering && this._sceneStates().length ? SCENES_HIGH : 0) + (this._gateways && (this._open !== null || this._hasHouse) ? CRUMB_HIGH : 0);
+      return AWAY + (this._gateways && !this._offering && this._sceneStates().length ? SCENES_HIGH : 0) + (this._gateways && (this._open !== null || this._house) ? CRUMB_HIGH : 0);
     }
 
     get _tall() {
@@ -1873,7 +1890,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         return node;
       };
       const units = new Set(floors.map(({ unit }) => unit)).size > 1;
-      return [this._menu, this._time, el("div", { className: "row floors-row", role: "group", "aria-label": this._texts.floors }, ...floors.map((floor) => {
+      const whole = this._gateways && this._hasHouse && this._button("chip", null, this._small ? words.house_short : this._texts.house, () => { this._selected = null; this._showHouse(); },
+        { "aria-pressed": String(Boolean(this._house)), title: this._texts.house, "aria-label": this._texts.house });
+      if (whole) whole.dataset.focus = "house";
+      return [this._menu, this._time, el("div", { className: "row floors-row", role: "group", "aria-label": this._texts.floors }, whole, ...floors.map((floor) => {
         const node = this._button("chip", isOutside(floor.name) ? "mdi:tree-outline" : null, units && floor.unit ? `${floor.unit}: ${floor.name}` : floor.name, () => {
           this._floorId = floor.id;
           this._selected = this._open = null;
