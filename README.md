@@ -42,9 +42,6 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
-- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
-  two seconds and restores its previous state, after a confirmation that names it.
-  See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Gateway backup and restore.** Administrators can save encrypted backups
   and preview changes. Writing names, settings and links back to a device
   requires write access and confirmation. Start with **Thorough backup** off
@@ -52,6 +49,12 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 - **Backup of what Home Assistant keeps around your devices:** names, areas,
   helpers, automations and dashboards, for when the gateway entry was deleted.
 - **Undo for both.** The page saves the present state before it writes anything.
+- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
+  two seconds and restores its previous state, after a confirmation that names it.
+  See [docs/devices.md](docs/devices.md#finding-an-actuator).
+- **Rooms as areas.** The rooms stored on the gateway can be
+  [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
+  devices, nothing is assigned on its own.
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -165,8 +168,8 @@ time (Home Assistant)*, the repeater mode, ViNET and the action `opus_greennet.s
 directly to the device by radio, and a wrong value can make it malfunction. A
 **new entry therefore starts with write access off**. Reading settings (the
 *Read settings* button) is not affected. To switch it on, open
-**Settings → Devices & services → Opus GreenNet Bridge → Configure**, read the
-warning and tick the confirmation. If you enable an entity that changes a setting
+**Settings → Devices & services → Opus GreenNet Bridge → Configure → Write access to
+device settings**, read the warning and tick the confirmation. If you enable an entity that changes a setting
 while write access is off, a notice appears under **Settings → System → Repairs**,
 and a change is refused with a message that says where to enable it. Command
 entities of a profile (for example the LEDs of a REG central unit) send a

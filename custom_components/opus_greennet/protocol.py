@@ -139,6 +139,21 @@ def metadata_text(value: object) -> str:
     return ""
 
 
+def clean_text(text: str) -> str:
+    """Return a text on one line without control characters."""
+    return " ".join(
+        "".join(char if char.isprintable() else " " for char in text).split()
+    )
+
+
+def device_room(data: WireMapping) -> str | None:
+    """Return the room of a device object; None when it has no such field.
+
+    An empty text means that the gateway says there is no room.
+    """
+    return clean_text(metadata_text(data["location"])) if "location" in data else None
+
+
 def telegram_timestamp(value: object) -> float | None:
     """Return a gateway timestamp in epoch seconds.
 

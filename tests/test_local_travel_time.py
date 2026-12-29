@@ -154,6 +154,9 @@ async def test_the_options_dialog_keeps_the_times(
     await _set(hass, number, 22)
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"next_step_id": "write_access"}
+    )
+    await hass.config_entries.options.async_configure(
         flow["flow_id"], {CONF_ALLOW_SETTING_WRITES: False}
     )
     await hass.async_block_till_done()
