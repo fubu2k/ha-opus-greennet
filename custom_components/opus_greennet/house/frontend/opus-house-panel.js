@@ -454,7 +454,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
           this._groups.get(device).push(entity.entity_id);
         }
       }
-      return this._groups.get(key) || (key.includes(".") && this._hass.states[key] ? [key] : []);
+      return this._groups.get(key) || (key?.includes(".") && this._hass.states[key] ? [key] : []);
     }
 
     /** What a device of another integration is; null for one that does not belong on a plan. */

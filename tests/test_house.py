@@ -783,3 +783,11 @@ def test_the_button_of_a_room_reaches_lamps_the_list_leaves_out() -> None:
     members = script.split("    _members(group, live) {")[1].split("\n    }\n", 1)[0]
     assert "off(words.room_off, lights(room)" in members
     assert "const lights = (room) => lit.filter(" in members
+
+
+def test_a_device_home_assistant_does_not_know_yet_stops_nothing() -> None:
+    """While Home Assistant starts, the key of a placed device can be missing."""
+    source = Path(PANEL_FILE).read_text(encoding="utf-8")
+    method = source.split("    _entitiesOf(key) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "key?.includes(" in method
+    assert "key.includes(" not in method
