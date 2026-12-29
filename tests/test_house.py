@@ -472,7 +472,13 @@ def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
     """Only what endangers people wakes the dashboard; a stuffy room is a colour."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     assert 'gas: "gas", carbon_monoxide: "co"' in script
-    assert "text: this._say[kind], icon: null, alarm: true" in script
+    # A detector for smoke and gas warns of both, and the list beside the plan names it.
+    dangers = re.search(r"const DANGERS = (.*?);\n", script)
+    assert dangers is not None
+    for name in ("smoke", "heat", "carbon_monoxide", "gas"):
+        assert f'"{name}"' in dangers.group(1), name
+    assert "DANGERS.find(([, classes]) => classes.some(flag))" in script
+    assert "Object.keys(WARNINGS).map((kind)" in script
     air = script.split('if (kind === "air") {')[1].split('if (kind === "weather")')[0]
     assert "alarm" not in air
     assert '"stale"' in re.search(r"this\._tones = \[(.*?)\];", script).group(1)
