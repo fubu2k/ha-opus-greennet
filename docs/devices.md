@@ -491,7 +491,7 @@ show `opening` / `closing` while travelling instead of jumping to the target:
 Some motors, for example Becker tubular motors, have no `verticalMovementTime`.
 For these blinds you can enter the time yourself:
 
-The tab [Travel times](blind-times.md) measures it and enters it for you. By hand:
+[Calibrate a blind](blind-times.md) on the page in the sidebar measures it and enters it for you. By hand:
 
 1. Measure a full run with a stopwatch, or see
    [Measure the real travel time of a blind](examples.md#measure-the-real-travel-time-of-a-blind).

@@ -1,9 +1,10 @@
 # Measuring the travel time of a blind
 
-The tab **Travel times** of the **Opus GreenNet Bridge** page in the sidebar
-(administrators only) measures how long a blind really travels and stores the
-result. Positions in between are only right when this time is right. The tab is
-only there while a gateway has a blind; it appears when the first one is paired.
+**Calibrate a blind** on the start of the **Opus GreenNet Bridge** page in the
+sidebar (administrators only), or **Calibrate** at a blind in the tab **Devices**,
+measures how long a blind really travels and stores the result. Positions in
+between are only right when this time is right. Both are only there while a
+gateway has a blind; they appear when the first one is paired.
 
 A blind cannot tell when it has arrived: it reports by its own timer, which
 follows the stored time. So you watch it. You start each run and tap as soon as

@@ -6,7 +6,8 @@
  * another tab is opened. The list of tabs comes from bridge_page/__init__.py.
  * A tab with ``nav: false`` has an address but no entry in the row of tabs; the
  * entry of its ``parent`` is marked while it is open. Each tab also gets
- * ``pages``: the address of the page and all tabs, to link to the others.
+ * ``pages``: the address of the page and all tabs, to link to the others, and ``from``:
+ * the address of the tab that led here, until the user goes on inside the open one.
  */
 
 const STYLE = `
@@ -72,7 +73,7 @@ class OpusBridgePanel extends HTMLElement {
 
   /** What a tab needs to link to the others. */
   get _pages() {
-    return { url: `/${this._panel.url_path}`, tabs: this._panel.config.tabs };
+    return { url: `/${this._panel.url_path}`, tabs: this._panel.config.tabs, from: this._from };
   }
 
   /** The tab an address belongs to, and the route inside of it. */
@@ -90,13 +91,18 @@ class OpusBridgePanel extends HTMLElement {
     const [tab, route] = this._find();
     this._label();
     // Home Assistant can hand over a new list with the same tabs at any time.
+    const path = this._route.path || "";
+    const left = this._at;
+    this._at = path;
     if (this._tab === tab.path) {
+      if (left !== path) this._from = null;
       if (this._content) {
         this._content.pages = this._pages;
         this._content.route = route;
       }
       return;
     }
+    this._from = left === undefined ? null : `/${this._panel.url_path}${left}`;
     this._tab = tab.path;
     this._open(tab);
   }

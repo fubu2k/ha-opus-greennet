@@ -1,8 +1,21 @@
 # Backup page
 
-Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. Its
-tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
-without a separate program and without an access token.
+Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
+opens with **Start**: whether the gateway is connected, whether a device stands
+out, when the last backup was made, what waits for you, and the things you can do
+(set up a new device, replace a broken one, copy settings, calibrate a blind, look
+at the reception, find a device, back up). The other tabs are **Devices** with the
+[system check](system-check.md), **Who controls what** with the
+[link plan](link-plan.md), and **Backup**.
+
+The tab **Backup** saves and restores what Home Assistant and the gateway keep about your devices,
+without a separate program and without an access token. Below the two backups and
+the list, **How backups are made** holds the automatic backup and the password;
+uploading a backup file and the comparison with a ConfigTool project are folded
+away under **For advanced users**. Setting up a new actuator, copying settings and
+replacing an actuator are described here, but are opened from **Start** or from a
+device in **Devices**. Replacing starts with choosing the gateway backup that
+still holds the old device.
 
 The page follows the language in the user's Home Assistant profile: German for
 German users, English for everyone else. That includes messages, warnings and the
@@ -476,9 +489,9 @@ Rules for writing back:
 - Before the first write, the page notes everything it is about to write as open, and
   takes a part off once it is read back. So after a restart, a power cut or a gateway
   that went away in the middle, the backup names what has not been confirmed. The same
-  goes for a value a device refused. If you do not want a device to be named any more,
-  press the cross next to it. Once you have undone all that a run has written, the page
-  does not remind you of its backup any more.
+  goes for a value a device refused. **Start** points to it as well. If you do not want
+  a device to be named any more, press the cross next to it. Once you have undone all
+  that a run has written, the page does not remind you of its backup any more.
 - If the gateway fails or refuses access during the pre-write check, the
   device is skipped. A failure during writing can leave some changes applied.
 - If the answer of a device does not name a list of links, it counts as empty only if
