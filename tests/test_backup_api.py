@@ -127,6 +127,8 @@ async def test_the_page_saves_compares_restores_and_deletes(
         job = await _finish(manager)
         assert (job["kind"], job["state"]) == ("restore", "done"), job
 
+        forget = {"backup_id": backup_id, "devices": ["0511A001"]}
+        assert (await call("open_forget", **forget))["success"]
         assert (await call("delete", backup_id=backup_id))["success"]
         error = (await call("show", backup_id=backup_id))["error"]
         assert error == {
