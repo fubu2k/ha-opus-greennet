@@ -143,10 +143,16 @@ const TEXTS = {
       warning: "The file holds your pictures. Pass it on only if that is fine with you.",
       same_one: "A plan with this name exists already.", same: "{number} plans with these names exist already.",
       replace: "Replace", add: "Add as well", loaded_one: "1 plan was loaded.", loaded: "{number} plans were loaded.",
-      left_out_one: "1 device does not exist here and is missing on the plans.", left_out: "{number} devices do not exist here and are missing on the plans.",
+      others: "Also save the devices of other brands", others_text: "They are not part of OPUS and are only in the file if you want that.",
+      gone: "These OPUS devices do not exist here, they are missing on the plans: {names}", gone_others: "These devices of other brands do not exist here, they are missing on the plans: {names}",
+      others_failed: "The places of the devices of other brands could not be saved.",
+      not_saved: "These OPUS devices do not exist any more and are not in it: {names}", not_saved_others: "These devices of other brands do not exist any more and are not in it: {names}",
       first: "Load plans from a file", working: "Working on the plans …",
-      kept_back_one: "The file is saved. 1 wall switch or sensor that only link tables name is not in it. When you replace a plan it stays.",
-      kept_back: "The file is saved. {number} wall switches or sensors that only link tables name are not in it. When you replace a plan they stay." },
+      file_saved: "The file is saved.",
+      kept_back_one: "1 wall switch or sensor that only link tables name is not in it. When you replace a plan it stays.",
+      kept_back: "{number} wall switches or sensors that only link tables name are not in it. When you replace a plan they stay." },
+    gone: { title: "Not there any more", text: "These devices still have a place on your plans, but they do not exist any more.", opus: "OPUS", others: "Other brands", take_off: "Take off the plans",
+      opus_text: "If you teach in the same device again, it is back in its place. Once taken off, you have to place it again.", mark: "not there any more" },
     floors: "Floors", add_floor: "Add a plan", house: "Whole house", house_label: "All floors of the house with the devices", house_back: "Close the list", units: "Apartments", main_unit: "House",
     add: { title: "Another floor, a garage, the garden or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
       new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a plan of its own." },
@@ -309,10 +315,16 @@ const TEXTS = {
       warning: "Die Datei enthält deine Bilder. Gib sie nur weiter, wenn das für dich in Ordnung ist.",
       same_one: "Einen Plan mit diesem Namen gibt es schon.", same: "{number} Pläne mit diesen Namen gibt es schon.",
       replace: "Ersetzen", add: "Zusätzlich anlegen", loaded_one: "1 Plan wurde geladen.", loaded: "{number} Pläne wurden geladen.",
-      left_out_one: "1 Gerät gibt es hier nicht, es fehlt auf den Plänen.", left_out: "{number} Geräte gibt es hier nicht, sie fehlen auf den Plänen.",
+      others: "Geräte anderer Hersteller mitspeichern", others_text: "Sie gehören nicht zu OPUS und stehen nur in der Datei, wenn du das möchtest.",
+      gone: "Diese OPUS-Geräte gibt es hier nicht, sie fehlen auf den Plänen: {names}", gone_others: "Diese Geräte anderer Hersteller gibt es hier nicht, sie fehlen auf den Plänen: {names}",
+      others_failed: "Die Plätze der Geräte anderer Hersteller ließen sich nicht speichern.",
+      not_saved: "Diese OPUS-Geräte gibt es nicht mehr, sie stehen nicht darin: {names}", not_saved_others: "Diese Geräte anderer Hersteller gibt es nicht mehr, sie stehen nicht darin: {names}",
       first: "Pläne aus einer Datei laden", working: "Die Pläne werden verarbeitet …",
-      kept_back_one: "Die Datei ist gespeichert. 1 Taster oder Sensor, den nur Verknüpfungen nennen, steht nicht darin. Beim Ersetzen eines Plans bleibt er.",
-      kept_back: "Die Datei ist gespeichert. {number} Taster oder Sensoren, die nur Verknüpfungen nennen, stehen nicht darin. Beim Ersetzen eines Plans bleiben sie." },
+      file_saved: "Die Datei ist gespeichert.",
+      kept_back_one: "1 Taster oder Sensor, den nur Verknüpfungen nennen, steht nicht darin. Beim Ersetzen eines Plans bleibt er.",
+      kept_back: "{number} Taster oder Sensoren, die nur Verknüpfungen nennen, stehen nicht darin. Beim Ersetzen eines Plans bleiben sie." },
+    gone: { title: "Nicht mehr vorhanden", text: "Diese Geräte haben noch einen Platz auf deinen Plänen, es gibt sie aber nicht mehr.", opus: "OPUS", others: "Andere Hersteller", take_off: "Von den Plänen nehmen",
+      opus_text: "Lernst du dasselbe Gerät wieder an, steht es wieder an seinem Platz. Nimmst du es von den Plänen, musst du es danach neu setzen.", mark: "nicht mehr vorhanden" },
     floors: "Stockwerke", add_floor: "Plan hinzufügen", house: "Ganzes Haus", house_label: "Alle Stockwerke des Hauses mit den Geräten", house_back: "Liste schließen", units: "Wohnungen", main_unit: "Haus",
     add: { title: "Noch ein Stockwerk, eine Garage, der Garten oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
       new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigener Plan." },
@@ -731,6 +743,7 @@ const STYLE = `
     display: grid; place-items: center; border-radius: 50%; background: var(--card-background-color); color: var(--primary-text-color);
     border: calc(var(--size) / 10) solid var(--tint); --mdc-icon-size: calc(var(--size) * .54); box-shadow: 0 2px 6px rgb(0 0 0 / 35%); }
   .mark.relayed .dot { border-style: dashed; }
+  .mark.lost .dot { border: 2px dashed var(--bad); background: var(--card-background-color); color: var(--secondary-text-color); }
   .mark.home .dot { border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .mark .repeat { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.72); width: 20px; height: 20px; display: grid; place-items: center;
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
@@ -1596,6 +1609,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._trial = Boolean(plans.repeater_trial);
       this._dashboard = plans.house;
       this._dashboardAutomations = plans.house_automations;
+      this._hasOthers = plans.house_others === true;
       this._gateways = plans.gateways.map((gateway) => {
         const known = devices.gateways.find((item) => item.entry_id === gateway.entry_id);
         return { ...gateway, title: known?.title || "", loaded: Boolean(known?.loaded), limits: known?.signal_limits,
@@ -1661,7 +1675,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   _nameOf(id) {
-    return id === GATEWAY ? this._texts.gateway : this._device(id)?.name || id;
+    return id === GATEWAY ? this._texts.gateway : this._device(id)?.name || this._gateway.gone?.opus[id] || id;
   }
 
   /** Devices without a place on any floor, by room and name. */
@@ -4692,6 +4706,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const repeats = this._gateway.repeaters.some((other) => other.toUpperCase() === id);
     const name = this._nameOf(id);
     const value = dbm === null ? "–" : `${dbm} dBm`;
+    const lost = Boolean(this._gateway.gone?.opus[id]);
     const heat = this._heatOf(id);
     const source = heat && ["valve", "heating"].includes(this._kind(id));
     const warm = Boolean(heat) && this._isWarm(id);
@@ -4699,7 +4714,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     // A radiator that heats shows how far its valve is open, as a dimmer shows its brightness.
     const open = source && warm && typeof heat.valve === "number" && heat.valve > 0 ? Math.min(100, Math.max(1, Math.round(heat.valve))) : null;
     const degrees = open !== null ? `${open}%` : heat && !source && typeof heat.temperature === "number" ? `${Math.round(heat.temperature)}°` : null;
-    const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(open === null ? texts.heat.now : texts.heat.valve, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
+    const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(open === null ? texts.heat.now : texts.heat.valve, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater, lost && texts.gone.mark].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
       el("span", { className: "dot" }, icon(home ? "mdi:router-wireless" : this._iconOf(id)), degrees !== null && el("span", { className: open === null ? "degrees" : "degrees valve" }, degrees)),
@@ -4712,6 +4727,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     // At the side of the sheet the name goes into the room.
     if (pane && !this._house && Math.abs(pane.out[0]) > 0.5) mark.classList.add(pane.out[0] > 0 ? "at-right" : "at-left");
     mark.classList.toggle("warm", warm);
+    mark.classList.toggle("lost", lost);
     // The further the valve is open, the warmer the radiator looks.
     mark.classList.toggle("heats", warm && Boolean(source));
     mark.style.setProperty("--heat", String(open !== null ? Math.max(0.25, open / 100) : source ? 1 : 0.8));
@@ -6178,7 +6194,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _side() {
     const texts = this._texts;
     if (this._mode === "rooms") return el("div", { className: "side" }, (this._room === null || this._wide) && this._roomCard());
-    if (this._mode === "plan") return el("div", { className: "side" }, this._floorCard(), this._dashboardCard(), this._filesCard());
+    if (this._mode === "plan") return el("div", { className: "side" }, this._goneCard(), this._floorCard(), this._dashboardCard(), this._filesCard());
     const home = this._gateway.loaded ? this._atHome().length : 0;
     const search = el("input", { type: "text", placeholder: texts.search, "aria-label": texts.search, value: this._query || "",
       oninput: () => { this._query = search.value; this._list.replaceChildren(...this._waitingButtons()); } });
@@ -6186,7 +6202,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._list = el("div", { className: "waiting" }, ...this._waitingButtons());
     const sign = this._signCard();
     if (sign) return el("div", { className: "side" }, this._wide && sign);
-    return el("div", { className: "side" }, this._gateway.loaded && !home && this._askCard(),
+    return el("div", { className: "side" }, this._goneCard(), this._gateway.loaded && !home && this._askCard(),
       this._gateway.loaded && !this._waiting.length && el("div", { className: "card" }, el("p", {}, texts.all_placed)),
       this._gateway.loaded && this._waiting.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.list),
         home > 0 && this._button("run", "mdi:auto-fix", this._fill(home === 1 ? this._roomTexts.fill_one : this._roomTexts.fill, { number: home }), () => {
@@ -6196,6 +6212,19 @@ class OpusFloorPlanPanel extends HTMLElement {
           if (side) side.scrollTop = 0;
         }),
         home > 0 && el("p", { className: "muted" }, this._roomTexts.fill_text), search, this._list), this._gateway.loaded && this._wallsCard(), this._signsCard());
+  }
+
+  /** Devices that still have a place but do not exist any more; OPUS and other brands apart. */
+  _goneCard() {
+    const texts = this._texts.gone;
+    const parts = ["opus", "others"].flatMap((brand) => {
+      const gone = Object.entries(this._gateway.gone?.[brand] || {});
+      if (!gone.length) return [];
+      const take = this._button("btn", "mdi:map-marker-off-outline", texts.take_off, () => this._change({ type: `${COMMAND}/take_gone`, entry_id: this._gateway.entry_id, devices: gone.map(([id]) => id) }), { disabled: Boolean(this._busy), "aria-label": `${texts[brand]}: ${texts.take_off}` });
+      take.dataset.focus = `gone ${brand}`;
+      return [el("h3", {}, texts[brand]), el("p", {}, gone.map(([, name]) => name).join(", ")), brand === "opus" && el("p", { className: "muted" }, texts.opus_text), take];
+    });
+    return parts.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text), ...parts);
   }
 
   _waitingButtons() {
@@ -6320,6 +6349,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const texts = this._texts.files;
     const disabled = Boolean(this._busy);
     const incoming = this._incoming;
+    const others = this._hasOthers && !incoming && el("input", { type: "checkbox", checked: Boolean(this._withOthers), disabled, onchange: () => { this._withOthers = others.checked; } });
+    if (others) others.dataset.focus = "with others";
     return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
       incoming ? el("div", { className: "row" },
         el("p", { role: "alert" }, incoming.same === 1 ? texts.same_one : this._fill(texts.same, { number: incoming.same })),
@@ -6329,12 +6360,13 @@ class OpusFloorPlanPanel extends HTMLElement {
         : el("div", { className: "row" },
           this._button("btn", "mdi:tray-arrow-down", texts.save, () => this._save(), { disabled }),
           this._button("btn", "mdi:tray-arrow-up", texts.load, () => this._planFiles.click(), { disabled })),
+      others && el("label", { className: "switch" }, others, texts.others), others && el("p", { className: "muted" }, texts.others_text),
       el("p", { className: "muted" }, texts.warning));
   }
 
   /** Hand all plans of this gateway to the browser as a file. */
   async _save() {
-    const answer = await this._change({ type: `${COMMAND}/export`, entry_id: this._gateway.entry_id }, "file");
+    const answer = await this._change({ type: `${COMMAND}/export`, entry_id: this._gateway.entry_id, others: Boolean(this._hasOthers && this._withOthers) }, "file");
     if (!answer) return;
     const now = new Date();
     const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
@@ -6343,9 +6375,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     el("a", { href: url, download: `opus-grundriss-${day}.json` }).click();
     // The browser needs the address until the download has begun.
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    if (answer.left_out > 0) {
-      const texts = this._texts.files;
-      this._note = [answer.left_out === 1 ? texts.kept_back_one : this._fill(texts.kept_back, { number: answer.left_out })];
+    const texts = this._texts.files;
+    const note = [answer.left_out > 0 && (answer.left_out === 1 ? texts.kept_back_one : this._fill(texts.kept_back, { number: answer.left_out })),
+      answer.gone.length > 0 && this._fill(texts.not_saved, { names: answer.gone.join(", ") }),
+      answer.gone_others.length > 0 && this._fill(texts.not_saved_others, { names: answer.gone_others.join(", ") })].filter(Boolean);
+    if (note.length) {
+      this._note = [texts.file_saved, ...note];
       this._render();
     }
   }
@@ -6425,6 +6460,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     if (floor.others && typeof floor.others === "object") {
       checked.others = Object.fromEntries(Object.entries(floor.others).filter(([, at]) => pointed(at) && at.length === 2));
     }
+    if (floor.names && typeof floor.names === "object") {
+      checked.names = Object.fromEntries(Object.entries(floor.names).filter(([id, value]) => named(value) && (Object.hasOwn(places, id) || Object.hasOwn(checked.others || {}, id))));
+    }
     if (Array.isArray(floor.alarms)) checked.alarms = floor.alarms.filter((output) => typeof output === "string");
     if (JSON.stringify(checked).length > MESSAGE_BYTES) throw bad;
     return checked;
@@ -6439,7 +6477,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._render();
     let first = null;
     let done = 0;
-    let leftOut = 0;
+    const gone = new Set();
+    const goneOthers = new Set();
+    let failed = false;
     const key = (floor) => `${String(floor.unit ?? "").toLowerCase()}\n${String(floor.name ?? "").toLowerCase()}`;
     const taken = new Set();
     try {
@@ -6457,7 +6497,9 @@ class OpusFloorPlanPanel extends HTMLElement {
         taken.add(key(floor));
         first ||= answer.floor_id;
         done += 1;
-        leftOut += answer.left_out;
+        for (const name of answer.gone) gone.add(name);
+        for (const name of answer.gone_others) goneOthers.add(name);
+        failed ||= !answer.others_stored;
       }
     } catch (err) {
       window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
@@ -6466,7 +6508,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._busy = false;
     if (done) {
       this._note = [done === 1 ? texts.loaded_one : this._fill(texts.loaded, { number: done }),
-        leftOut > 0 && (leftOut === 1 ? texts.left_out_one : this._fill(texts.left_out, { number: leftOut }))].filter(Boolean);
+        gone.size > 0 && this._fill(texts.gone, { names: [...gone].join(", ") }),
+        goneOthers.size > 0 && this._fill(texts.gone_others, { names: [...goneOthers].join(", ") }), failed && texts.others_failed].filter(Boolean);
       this._floorId = first;
       this._editing = this._adding = false;
       this._selected = this._room = null;

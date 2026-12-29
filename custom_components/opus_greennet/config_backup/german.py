@@ -486,6 +486,27 @@ GERMAN: dict[str, str] = {
     "The replacement has a note of its own. That of the old device takes its place; an undo brings it back.": "Der Ersatz hat eine eigene Notiz. An ihre Stelle tritt die des alten Geräts, ein Rückgängig holt sie zurück.",
     "Your note": "Deine Notiz",
     "Notes about devices": "Notizen zu Geräten",
+    "Devices of other brands": "Geräte anderer Hersteller",
+    "Devices of other brands placed": "Geräte anderer Hersteller platziert",
+    "{label}: places of devices of other brands": (
+        "{label}: Plätze der Geräte anderer Hersteller"
+    ),
+    "{label}: places of devices of other brands: {n}": (
+        "{label}: Plätze der Geräte anderer Hersteller: {n}"
+    ),
+    "{label}: not all places of devices of other brands can be stored.": (
+        "{label}: Nicht alle Plätze der Geräte anderer Hersteller lassen sich speichern."
+    ),
+    "{label}: these devices of other brands do not exist in Home Assistant any more. "
+    "They get no place: {names}": (
+        "{label}: Diese Geräte anderer Hersteller gibt es in Home Assistant nicht mehr. "
+        "Sie bekommen keinen Platz: {names}"
+    ),
+    "{label}: the gateway does not have these devices any more. They get no place on "
+    "the floor plans: {names}": (
+        "{label}: Diese Geräte hat das Gateway nicht mehr. Sie bekommen auf den "
+        "Grundrissen keinen Platz: {names}"
+    ),
     "Floor plans": "Grundrisse",
     "Where the devices are": "Wo die Geräte sind",
     "The numbers are explained below each plan. A device that is on no plan is only in the lists.": "Die Nummern stehen unter jedem Plan. Ein Gerät, das auf keinem Plan liegt, steht nur in den Listen.",

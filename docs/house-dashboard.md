@@ -120,8 +120,8 @@ fits its area or its name. Check the rooms and take them over with one click. If
 you choose. These devices have a square symbol, can be dragged to their place and can be taken off again.
 
 They are only on this dashboard, not in the floor plan of OPUS and not in its links. The file from
-[**Save as a file**](floor-plan.md#as-a-file-in-the-backup-and-on-paper) holds their places, and so does a backup of
-Home Assistant itself. The page **Backup** does not save them.
+[**Save as a file**](floor-plan.md#as-a-file-in-the-backup-and-on-paper) and the page **Backup** keep their places
+only if you switch that on there. A backup of Home Assistant itself always holds them.
 
 Each kind has a symbol of its own, and it moves only while something happens:
 

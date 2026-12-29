@@ -53,7 +53,9 @@ administrator.
   names what is missing. For a thorough gateway backup use the button on its card.
 - **Save**: gateway entry, devices, entities, floors, areas and labels, and
   optionally helpers, automations/scripts/scenes (with blueprints) and
-  dashboards. Templates for settings and [floor plans](floor-plan.md) are always in it. Each optional part can be left out. The page shows what a backup
+  dashboards. Templates for settings and [floor plans](floor-plan.md) are always in it. If
+  devices of other brands have a place on the [house dashboard](house-dashboard.md), a switch adds
+  these places. It is off at first, because they are not part of OPUS. A restore names devices of the plans that do not exist any more, OPUS and other brands apart; they get no place, and nothing is created or deleted for them. Devices of other brands that were placed after the backup stay where they are. Each optional part can be left out. The page shows what a backup
   holds.
   An automation belongs to it if it names an OPUS entity or device, or an area, a
   floor or a label with one in it. Helpers on a saved dashboard are included.
