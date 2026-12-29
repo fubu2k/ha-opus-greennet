@@ -95,7 +95,8 @@ const HOUSE_STYLE = `
   .wide .work.beside > .side { top: 0; max-height: calc(100vh - 84px); }
   .side { display: grid; gap: 14px; align-content: start; }
   .side h2 { font-size: 18px; font-weight: 600; } .side .card { display: grid; gap: 10px; border-radius: 18px; }
-  .frame { border: 0; background: none; max-height: none; border-radius: 0; padding: 10px 6px; }
+  /* The dashboard never zooms, so nothing is scrolled here: a plan cut to its rooms would only push a bar below it. */
+  .frame { border: 0; background: none; max-height: none; border-radius: 0; padding: 10px 6px; overflow: hidden; overflow: clip; }
   .sheet:not(.open) { overflow: visible; }
   .mark .dot { border-color: color-mix(in srgb, var(--primary-text-color) 18%, var(--card-background-color)); border-width: 2px; }
   .mark.square .dot { border-radius: 26%; } .mark.square .ping, .mark.square .wave { border-radius: 26%; }
