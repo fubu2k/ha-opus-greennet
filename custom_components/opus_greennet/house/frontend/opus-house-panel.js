@@ -58,6 +58,9 @@ const APPLIANCES = [["dishwasher", /sp(ü|ue)lmaschine|geschirrsp|dishwasher/i],
   ["fridge", /k(ü|ue)hlschrank|gefrier|fridge|freezer/i], ["oven", /backofen|\bofen\b|\bherd\b|\boven\b|stove|cooktop|kochfeld/i], ["coffee", /kaffee|coffee|espresso/i]];
 const SOCKET = /steckdose|socket|outlet|plug/i;
 const SENSOR_KINDS = { smoke: "smoke", heat: "smoke", moisture: "leak", motion: "motion", occupancy: "motion", window: "contact", door: "contact", garage_door: "contact", opening: "contact", gas: "gas", carbon_monoxide: "co" };
+/** What a detector warns of, the most urgent first. */
+const DANGERS = [["smoke", ["smoke", "heat"]], ["co", ["carbon_monoxide"]], ["gas", ["gas"]]];
+const WARNINGS = { smoke: "mdi:smoke-detector-alert", leak: "mdi:water-alert", co: "mdi:molecule-co", gas: "mdi:gas-cylinder" };
 // What the air is judged by, and from where on it is stale and bad.
 const AIR = [["carbon_dioxide", 1000, 1500], ["pm25", 15, 35], ["volatile_organic_compounds", 300, 1000], ["volatile_organic_compounds_parts", 220, 660], ["aqi", 50, 100]];
 const SKIES = { "clear-night": "night", partlycloudy: "partly-cloudy", exceptional: "alert" };
@@ -478,6 +481,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const raised = siren.state === "triggered" || (siren.entity_id.startsWith("siren.") && siren.state === "on");
         return raised ? { tone: "alarm siren", level: 1, text: this._say.raised, icon: "mdi:alarm-light", alarm: true } : { tone: "", level: 1, text: told(siren), icon: "mdi:alarm-light-outline" };
       }
+      const flag = (name) => states.some(({ entity_id: entity, attributes, state: value }) => entity.startsWith("binary_sensor.") && attributes.device_class === name && value === "on");
+      // One detector can watch for smoke and gas at once: whatever it finds is the alarm, no matter as what it is shown.
+      const danger = !this._own.has(id) && DANGERS.some(([one]) => one === kind) && DANGERS.find(([, classes]) => classes.some(flag))?.[0];
+      if (danger) return { tone: `alarm${danger === "smoke" ? " smoke" : ""}`, level: 1, text: danger === "smoke" ? this._texts.live.smoke : this._say[danger], icon: null, alarm: true, danger };
       if (!(kind in MORE_ICONS)) {
         const now = super._liveOf(id);
         // An awning is a blind to Home Assistant, but not a shutter to the eye.
@@ -491,7 +498,6 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         // Kilowatts count as much as watts.
         return power ? { power, watts: Math.abs(Number(power.state)) * (power.attributes.unit_of_measurement === "kW" ? 1000 : 1) } : null;
       };
-      const flag = (name) => states.some(({ entity_id: entity, attributes, state: value }) => entity.startsWith("binary_sensor.") && attributes.device_class === name && value === "on");
       if (kind === "camera") {
         const camera = of("camera");
         // Somebody in the picture is worth a wave; a camera that just records is not.
@@ -509,8 +515,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       }
       if (["gas", "co"].includes(kind)) {
         const sensor = states.find(({ entity_id: entity, attributes }) => entity.startsWith("binary_sensor.") && attributes.device_class === (kind === "gas" ? "gas" : "carbon_monoxide"));
-        if (!sensor) return null;
-        return sensor.state === "on" ? { tone: "alarm", level: 1, text: this._say[kind], icon: null, alarm: true } : { tone: "", level: 1, text: told(sensor), icon: null };
+        return sensor ? { tone: "", level: 1, text: told(sensor), icon: null } : null;
       }
       if (kind === "air") {
         // The worst of its values decides; a good one beside it does not make the air better.
@@ -867,9 +872,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const sirens = live.filter(([, kind, now]) => kind === "siren" && now && now.tone !== "away");
       const away = live.filter(([, , now]) => now?.tone === "away").length;
       const open = (list) => list.filter(([, , now]) => now.on).length;
-      const warned = ["smoke", "leak"].map((kind) => [kind, live.find(([, , now]) => now?.alarm && now.tone.includes(kind))]).filter(([, one]) => one);
+      const warned = Object.keys(WARNINGS).map((kind) => [kind, live.find(([, , now]) => now?.alarm && (now.danger ? now.danger === kind : now.tone.split(" ").includes(kind)))]).filter(([, one]) => one);
       return el("div", { className: "card now" }, el("h2", {}, words.now),
-        ...warned.map(([kind, [id]]) => row(kind === "smoke" ? "mdi:smoke-detector-alert" : "mdi:water-alert", words[kind], this._device(id)?.area || this._nameOf(id), true)),
+        ...warned.map(([kind, [id]]) => row(WARNINGS[kind], words[kind], this._device(id)?.area || this._nameOf(id), true)),
         sirens.some(([, , now]) => now.alarm) && row("mdi:alarm-light", words.alarm, words.raised, true),
         row(lamps ? "mdi:lightbulb-on" : "mdi:lightbulb-outline", words.lamps, lamps ? String(lamps) : words.none),
         windows.length > 0 && row(open(windows) ? "mdi:window-open-variant" : "mdi:window-closed-variant", words.windows, open(windows) ? String(open(windows)) : words.all_closed),
