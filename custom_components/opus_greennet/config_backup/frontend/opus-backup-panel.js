@@ -17,6 +17,9 @@ const HISTORY_URL = new URL(`opus-backup-history.js${new URL(import.meta.url).se
 // So has the one that copies settings from one device to others.
 const COPY = "copy";
 const COPY_URL = new URL(`opus-settings-copy.js${new URL(import.meta.url).search}`, import.meta.url);
+// So has the one that links wall switches and sensors to devices.
+const LINKS = "link";
+const LINKS_URL = new URL(`opus-link-edit.js${new URL(import.meta.url).search}`, import.meta.url);
 // So has the comparison with a project file of the ConfigTool.
 const PROJECT = "project";
 const PROJECT_URL = new URL(`opus-project-file.js${new URL(import.meta.url).search}`, import.meta.url);
@@ -47,6 +50,8 @@ const JOBS = {
   copy_read: ["Reading the settings", "The settings are read", "Reading failed"],
   copy_check: ["Checking the devices", "Checked", "Check failed"],
   copy_restore: ["Copying settings", "Copying finished", "Copying failed"],
+  link_check: ["Checking the links", "Checked", "Check failed"],
+  link_restore: ["Writing the links", "The links are written", "Writing failed"],
   // The same job while an actuator is set up: nothing was copied there.
   setup_copy_restore: ["Writing the settings", "The settings are written", "Writing failed"],
 };
@@ -166,6 +171,10 @@ const GERMAN = {
   "Reading the settings": "Einstellungen werden gelesen",
   "The settings are read": "Einstellungen sind gelesen",
   "Reading failed": "Lesen fehlgeschlagen",
+  "Checking the links": "Verknüpfungen werden geprüft",
+  "Writing the links": "Verknüpfungen werden geschrieben",
+  "The links are written": "Die Verknüpfungen sind geschrieben",
+  "Link wall switches": "Taster verknüpfen",
   "Copying settings": "Einstellungen werden kopiert",
   "Copying finished": "Kopieren beendet",
   "Copying failed": "Kopieren fehlgeschlagen",
@@ -468,6 +477,8 @@ const GERMAN = {
     "Wähle die Geräte aus, die du zurückholen willst, und drücke dann „Prüfen“. Das vergleicht nur, geschrieben wird noch nichts.",
   "Nothing is written yet. Look at the values below, then press “Undo”.":
     "Es ist noch nichts geschrieben. Sieh dir die Werte unten an und drücke dann „Rückgängig machen“.",
+  "Now test it: use the button or sensor once and see whether every device does what it should.":
+    "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
   "Not what you wanted?": "Doch nicht so gewollt?",
   "The state before is saved. The page first shows you what an undo would set back.":
     "Der Stand davor ist gesichert. Die Seite zeigt dir zuerst, was zurückgesetzt würde.",
@@ -853,6 +864,7 @@ class OpusBackupPanel extends HTMLElement {
     // An emergency sheet shows what was in the backup.
     if (this._dialog?.querySelector("iframe")) this._dialog.close();
     const next = this._next;
+    if (this._selected === LINKS) this._links?.close();
     this._closeBackup();
     this._selected = id;
     this._message = null;
@@ -860,6 +872,10 @@ class OpusBackupPanel extends HTMLElement {
     if (id === COPY) {
       this._copy?.open();
       this._loadCopy();
+    }
+    if (id === LINKS) {
+      this._links?.open();
+      this._loadLinks();
     }
     if (id === PROJECT) this._loadProject();
     if (id === SETUP) {
@@ -887,6 +903,7 @@ class OpusBackupPanel extends HTMLElement {
     this._connection = null;
     this._dialog.close();
     this._closeBackup();
+    this._links?.close();
     if (unsubscribe) unsubscribe.then((stop) => stop()).catch(() => {});
   }
 
@@ -902,12 +919,15 @@ class OpusBackupPanel extends HTMLElement {
     // Its fields are labelled in the language of the page.
     this._history = null;
     this._copy = null;
+    this._links?.close();
+    this._links = null;
     this._setup = null;
     if (this._selected === HISTORY) this._loadHistory();
     this._project?.close();
     this._project = null;
     if (this._selected === PROJECT) this._loadProject();
     if (this._selected === COPY) this._loadCopy();
+    if (this._selected === LINKS) this._loadLinks();
     if (this._selected === SETUP) this._loadSetup();
     this._dialog = el("dialog");
     // Nothing typed into a dialog outlives it.
@@ -1004,7 +1024,7 @@ class OpusBackupPanel extends HTMLElement {
 
   /** A check is ready to be written, but write access has to be turned on first. */
   get _awaitsAccess() {
-    return ["gateway_check", "copy_check"].includes(this._job?.kind) && this._job.id !== this._closedJob &&
+    return ["gateway_check", "copy_check", "link_check"].includes(this._job?.kind) && this._job.id !== this._closedJob &&
       this._info.gateways.some((gateway) => gateway.entry_id === this._job.result?.entry_id && !gateway.writes_allowed);
   }
 
@@ -1045,9 +1065,10 @@ class OpusBackupPanel extends HTMLElement {
     if (news && job.state !== "running") {
       this._refresh();
       this._setup?.refresh();
+      this._links?.refresh();
     }
     // An opened backup shows only its own jobs. Rendering would close its list of gateways.
-    if (news || !this._selected || job.backup_id === this._selected || this._selected === COPY
+    if (news || !this._selected || job.backup_id === this._selected || [COPY, LINKS].includes(this._selected)
       || (this._selected === SETUP && job.setup)) this._render();
   }
 
@@ -1471,6 +1492,16 @@ class OpusBackupPanel extends HTMLElement {
     });
   }
 
+  _loadLinks() {
+    if (this._links) return;
+    this._run(async () => {
+      const { GERMAN: texts, LinkEditView } = await import(LINKS_URL);
+      Object.assign(GERMAN, texts);
+      this._links ??= new LinkEditView(this, { el, t, count, badge, title: TITLE });
+      this._render();
+    });
+  }
+
   _loadProject() {
     if (this._project) return;
     this._run(async () => {
@@ -1644,7 +1675,7 @@ class OpusBackupPanel extends HTMLElement {
     this._menu.hidden = Boolean(this._selected);
     this._back.hidden = !this._selected;
     this._tabs.hidden = Boolean(this._selected);
-    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === PROJECT ? t("Compare with ConfigTool project")
+    this._heading.textContent = this._selected === HISTORY ? t("What changed") : this._selected === COPY ? t("Settings and templates") : this._selected === LINKS ? t("Link wall switches") : this._selected === PROJECT ? t("Compare with ConfigTool project")
       : this._selected === SETUP ? t("Set up a new actuator") : this._selected === REPLACE ? t("Replace a broken device") : this._selected === SHEET ? t("Emergency sheet") : !backup ? TITLE : backup.kind === "ha" ? t("Home Assistant backup") : t("Gateway backup");
     const parts = [this._message && this._note(this._message.tone, this._message.text)];
     if (this._info) {
@@ -1653,7 +1684,10 @@ class OpusBackupPanel extends HTMLElement {
         parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted" }, t("Loading …"))]));
       }
       else if (this._selected === COPY) {
-        parts.push(...(this._copy?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._copy?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
+      }
+      else if (this._selected === LINKS) {
+        parts.push(...(this._links?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === PROJECT) {
         parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted" }, t("Loading …"))]));
@@ -1671,6 +1705,7 @@ class OpusBackupPanel extends HTMLElement {
     this._main.replaceChildren(...parts.filter(Boolean));
     this._filter();
     this._copy?.filter();
+    this._links?.filter();
     this._setup?.filter();
     const log = this.shadowRoot.querySelector(".log");
     if (log && this._busy) log.scrollTop = log.scrollHeight;
@@ -2172,8 +2207,9 @@ class OpusBackupPanel extends HTMLElement {
     if (!job || job.id === this._closedJob) return null;
     const close = this._iconButton("mdi:close", t("Hide"), () => { this._closedJob = job.id; this._render(); });
     const known = this._info.backups.some((backup) => backup.id === job.backup_id);
-    const copy = job.kind.startsWith("copy_");
-    const view = (known || copy) && this._button(t("View"), () => this._go(job.setup ? SETUP : copy ? COPY : job.backup_id));
+    const links = job.kind.startsWith("link_");
+    const copy = links || job.kind.startsWith("copy_");
+    const view = (known || copy) && this._button(t("View"), () => this._go(job.setup ? SETUP : links ? LINKS : copy ? COPY : job.backup_id));
     let parts = this._jobState(job, view, close);
     if (!parts && job.result.partial) {
       parts = [this._jobHead(job, "warn", "mdi:alert",
@@ -2195,14 +2231,15 @@ class OpusBackupPanel extends HTMLElement {
         ? this._jobHead(job, "warn", "mdi:alert", [...wrong, hint, t("The rest is saved, see the log.")].filter(Boolean).join(" "), close)
         : this._jobHead(job, "good", "mdi:check", hint || null, close), this._log(job)];
     }
-    if (!parts && ["gateway_check", "copy_check"].includes(job.kind)) {
+    if (!parts && ["gateway_check", "copy_check", "link_check"].includes(job.kind)) {
       const wrong = this._wrong(job);
       if (wrong || job.result.devices.some((device) => device.open?.length)) {
         parts = [this._jobHead(job, "warn", "mdi:alert", t(wrong ? (copy ? "Not everything can be written." : "Not everything can be written back.") : "Something is still open."), view, close)];
       }
     }
-    if (!parts && ["gateway_restore", "copy_restore"].includes(job.kind)) {
-      parts = [this._writtenHead(job, close), ...this._gatewayResult(job), this._log(job)];
+    if (!parts && ["gateway_restore", "copy_restore", "link_restore"].includes(job.kind)) {
+      parts = [this._writtenHead(job, close), job.kind === "link_restore" && !this._wrong(job) && this._note("info", t("Now test it: use the button or sensor once and see whether every device does what it should.")),
+        ...this._gatewayResult(job), this._log(job)];
     }
     if (!parts && ["create", "check", "restore"].includes(job.kind)) {
       const { errors = [], manual = [], warnings = [] } = job.result;
@@ -2628,7 +2665,7 @@ class OpusBackupPanel extends HTMLElement {
 
   /** One device of a check or of what was written, with the state it is in. */
   _deviceResult(device, check, same) {
-    const { changes, manual, errors, open = [], values = [] } = device;
+    const { changes, manual, errors, open = [], values = [], notes = [] } = device;
     const [tone, state] = errors.length ? ["bad", check ? "Not possible" : "Not everything worked"]
       : open.length ? ["warn", "Still open"]
       : changes.length ? (check ? ["", "Ready"] : ["good", "Confirmed"])
@@ -2648,6 +2685,7 @@ class OpusBackupPanel extends HTMLElement {
           device.place && el("p", { className: "muted" }, device.place)),
         el("span", { className: `tag ${tone || "info"}` }, t(state))),
       list(check ? t("This would be written:") : t("Written and read back:"), changes),
+      check && notes.length > 0 && this._note("warn", ...notes.map((line) => el("p", {}, line))),
       list(t("Still open, because it could not be read:"), open),
       list(t("You do this yourself:"), manual),
       errors.length > 0 && this._note("bad", ...errors.map((line) => el("p", {}, line))),

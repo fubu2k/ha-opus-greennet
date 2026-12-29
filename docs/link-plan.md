@@ -7,7 +7,7 @@ in the sidebar shows these links. It is for administrators.
 - **Plan:** a tree from left to right: room, wall switch or sensor, rocker and
   the actuators it controls. An actuator with several wall switches appears at
   each of them. Tap a device or a line to highlight only what belongs to it;
-  the channel and functions such as *central off* are named next to it.
+  the channel and functions such as *all off* are named next to it.
 - **List:** the same links as text, per actuator.
 - **Filter** by room, search for a name, a room or an address, or show only what
   needs a look. A filter also keeps the other end of each link.
@@ -110,5 +110,5 @@ gateway. Battery free wall switches are typically not known to the gateway.
 Unknown addresses are shortened to their last four characters, because one may be
 that of another gateway, whose address is its factory password.
 
-The page only shows links. Change them with the OPUS app or the configuration
-tool.
+The plan only shows links. **Link wall switches** above it leads to the view that
+changes them, see [Backup page](backup-page.md#linking-wall-switches-and-sensors).

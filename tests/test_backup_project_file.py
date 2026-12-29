@@ -239,12 +239,12 @@ async def test_each_kind_of_difference(compare: Compare) -> None:
         (
             "Button/sensor",
             None,
-            f"Taster, {BUTTON} (F6-02-01, rocker B0BI, centralOn = false)",
+            f"Taster, {BUTTON} (F6-02-01, rocker B)",
             unknown_time,
         ),
         (
             "Receiver",
-            f"Rollo, {BLIND} (F6-03-01, rocker A0AI)",
+            f"Rollo, {BLIND} (F6-03-01, rocker A)",
             None,
             unknown_time,
         ),

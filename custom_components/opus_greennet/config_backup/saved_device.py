@@ -34,6 +34,9 @@ SIDES = ("inbound", "outbound")
 # Profiles of buttons and sensors: a link with one of them leads to no gateway.
 SENDER_EEPS = ("A5-04-", "A5-07-", "A5-08-", "A5-20-", "A5-30-", "D5-", "F6-")
 # Names for the page; any other setting is shown with its own key.
+# While one of these contacts or window handles is open, a raised blind stays up.
+LOCKING_EEPS = ("D5-00-01", "F6-10-00")
+
 PARAMETER_NAMES = {
     "dimmerMode": "Dimming mode",
     "functionExternalInput": "External input function",
@@ -103,6 +106,20 @@ class Undo:
 
 
 @dataclass(frozen=True)
+class LinkEdit:
+    """Links to senders that are to be added to an actuator or taken from it.
+
+    An added link takes the place of one with the same button and channel. Those
+    in ``remove`` name the button and the channel, whatever else the link holds.
+    """
+
+    add: tuple[Link, ...] = ()
+    remove: tuple[Link, ...] = ()
+    # How many links the actuator can hold, None if it does not say.
+    size: int | None = None
+
+
+@dataclass(frozen=True)
 class SavedDevice:
     """What a backup holds about one device; never any device key."""
 
@@ -121,6 +138,8 @@ class SavedDevice:
     swap: tuple[str, str] | None = None
     # Profiles only the replaced device sends with. Its links with them stay.
     swap_not: frozenset[str] = frozenset()
+    # Links chosen on the page, instead of those of a backup.
+    edit: LinkEdit | None = None
     product_id: str | None = None
 
 
@@ -286,6 +305,34 @@ def unknown_receivers(
     }
 
 
+def rocker_text(value: Any) -> str:
+    """Name a rocker as the page and the link plan do: A0AI is rocker A."""
+    if value == "all":
+        return tr("all rockers")
+    letter = value[0] if value in ("A0AI", "B0BI", "C0CI", "D0DI") else value
+    return tr("rocker {value}", value=letter)
+
+
+def _link_setting(key: str, value: Any) -> str:
+    """Name one setting of a link."""
+    if key == "rocker":
+        return rocker_text(value)
+    if key == KEY_CHANNEL and isinstance(value, int):
+        # Counted from 1, like the entities.
+        return tr("channel {channel}", channel=value + 1)
+    names = {
+        "centralOn": tr("all on"),
+        "centralOff": tr("all off"),
+        "centralUp": tr("all blinds up"),
+        "centralDown": tr("all blinds down"),
+        "illuminationThreshold": tr("only when dark"),
+        "smartMotionSensor": tr("on at motion"),
+    }
+    if key in names and value_text(value).casefold() == "true":
+        return names[key]
+    return f"{key} = {value_text(value)}"
+
+
 def describe_link(
     link: Link, labels: Mapping[str, str] | None = None, side: str = "inbound"
 ) -> str:
@@ -295,12 +342,34 @@ def describe_link(
     if "channel" in link:
         parts.append(tr("channel {channel}", channel=link["channel"]))
     parts.extend(
-        tr("rocker {value}", value=value)
-        if key == "rocker"
-        else f"{key} = {value_text(value)}"
+        _link_setting(key, value)
         for key, value in link_parameters(link).items()
+        if not is_unused(value)
     )
     return f"{name} ({', '.join(parts)})" if parts else name
+
+
+def plain_link(
+    link: Link, labels: Mapping[str, str] | None = None, *, blind: bool = False
+) -> str:
+    """Say in plain words which button does what, without profile and address."""
+    sender = str(link["deviceId"])
+    parameters = link_parameters(link)
+    parts = [
+        (labels or {}).get(sender.upper()) or tr("Button/sensor") + f" {sender}",
+        *(
+            _link_setting(key, value)
+            for key, value in parameters.items()
+            if not is_unused(value)
+        ),
+    ]
+    if "rocker" in parameters and not any(
+        value_text(value).casefold() == "true" for value in parameters.values()
+    ):
+        parts.append(tr("up and down") if blind else tr("on and off"))
+    elif blind and str(link.get("eep")).upper() in LOCKING_EEPS:
+        parts.append(tr("wall switch does not move it down while open"))
+    return ", ".join(parts)
 
 
 def saved_values(

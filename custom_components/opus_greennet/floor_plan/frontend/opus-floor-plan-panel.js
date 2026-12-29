@@ -473,8 +473,8 @@ function isCalm() {
 /** Devices that belong to a heating; the gateway links them through a zone of its own. */
 const HEATING = ["valve", "heating", "panel", "temperature"];
 /** What a job of the page “Backup” means for the gateway; the others do not touch it. */
-const GATEWAY_JOBS = { gateway_create: "saving", create_all: "saving", gateway_restore: "writing", copy_restore: "writing",
-  gateway_check: "checking", copy_check: "checking", copy_read: "checking" };
+const GATEWAY_JOBS = { gateway_create: "saving", create_all: "saving", gateway_restore: "writing", link_restore: "writing", copy_restore: "writing",
+  gateway_check: "checking", link_check: "checking", copy_check: "checking", copy_read: "checking" };
 const GATEWAY_ICONS = { saving: "mdi:download", writing: "mdi:upload", checking: "mdi:magnify", learning: "mdi:plus", offline: "mdi:router-wireless-off" };
 /** How long the warm air above a radiator takes to rise, in milliseconds. */
 const RISING = 2400;

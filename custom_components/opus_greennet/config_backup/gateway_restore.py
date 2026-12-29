@@ -10,7 +10,8 @@ Link tables are merged, never replaced: what the device holds now stays exactly
 as it is, saved links are added. The gateway replaces each list that is sent, so
 a list always has to be complete (measured with firmware 1.21.30). Only an undo
 takes links away, namely those that a restore has added, and a replacement: links
-to the old device then lead to the new one.
+to the old device then lead to the new one. So do links that were chosen on the
+page, see ``LinkEdit``.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from .saved_device import (
     READ_ONLY_PARAMETERS,
     SIDES,
     Link,
+    LinkEdit,
     SavedDevice,
     Undo,
     describe_link,
@@ -50,6 +52,7 @@ from .saved_device import (
     parameter_name,
     parameter_units,
     parameter_values,
+    plain_link,
     setting_text,
     value_text,
 )
@@ -69,6 +72,10 @@ LINK_PARAMETER_FIELDS = frozenset({"key", "value"})
 LINK_PARAMETER_NOTES = frozenset({"description", "meaning", "unit"})
 # Profiles of wall switches: only their links have a rocker.
 ROCKER_EEPS = ("F6-02-", "F6-03-")
+# A text that begins with an address: nothing says yet what it belongs to.
+UNNAMED_RE = re.compile(r"([0-9A-F]{8}|…[0-9A-F]{4})\b", re.IGNORECASE)
+# Only one link of an actuator can have this function.
+ONLY_ONCE = "illuminationThreshold"
 
 
 @dataclass
@@ -90,6 +97,8 @@ class DevicePlan:
     changes: dict[str, str] = field(default_factory=dict)
     manual: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    # What to know before writing.
+    notes: list[str] = field(default_factory=list)
     # "settings" or "links" that could not be read, with the reason. Nothing of
     # them is known, so nothing of them is written or claimed.
     open: dict[str, str] = field(default_factory=dict)
@@ -161,6 +170,7 @@ class DevicePlan:
             "changes": list(self.changes.values()),
             "manual": list(self.manual.values()),
             "errors": self.errors,
+            "notes": self.notes,
             "open": list(self.open.values()),
             "wrong_code": self.wrong_code,
         }
@@ -221,6 +231,16 @@ def _functions(link: Link) -> list[tuple[str, str]]:
         for key, value in link_parameters(link).items()
         if key not in ("rocker", KEY_CHANNEL) and not is_unused(value)
     )
+
+
+def _slot(link: Any) -> tuple[Any, ...] | None:
+    """Return button and channel of a link: whatever else it holds, only one counts.
+
+    One wall switch can be linked with either of two profiles.
+    """
+    if (identity := _link_identity(link)) is None:
+        return None
+    return identity[0], *identity[2:]
 
 
 def link_key(link: Any) -> str:
@@ -306,13 +326,15 @@ def remove_links(
 ) -> tuple[list[Any], dict[str, str], dict[str, str]]:
     """Take links away that a restore has added; all others stay as they are.
 
-    As many stay as there were ``before``. Returns the links, what was removed and
-    what is left to the user.
+    As many stay as there were ``before``. One from before with other values, such as
+    the function a rocker had, is what an undo brings back and no change to report.
+    Returns the links, what was removed and what is left to the user.
     """
     left = list(current)
     added = list(added)
+    old = Counter(map(link_key, before))
     count = Counter(map(link_key, left))
-    count.subtract(map(link_key, before))
+    count.subtract(old)
     # One that is there more often than that was linked by hand since.
     more = count - Counter(map(link_key, added))
     changes: dict[str, str] = {}
@@ -325,7 +347,9 @@ def remove_links(
             count[key] -= 1
             changes[f"remove {key}"] = tr("{describe_link}: remove", describe_link=name)
         elif key in more or any(
-            _link_identity(m) == _link_identity(link) and link_key(m) != key
+            _link_identity(m) == _link_identity(link)
+            and link_key(m) != key
+            and link_key(m) not in old
             for m in left
         ):
             manual[f"remove {key}"] = tr(
@@ -334,6 +358,44 @@ def remove_links(
                 describe_link=name,
             )
     return left, changes, manual
+
+
+def edited_links(
+    current: Iterable[Any], edit: LinkEdit
+) -> tuple[list[Link], list[Link]]:
+    """Return the links to take away and those to add, by what the device has now.
+
+    Both are empty once the device has what is wanted.
+    """
+    current = list(current)
+    gone = {_slot(link) for link in edit.remove}
+    remove = [link for link in current if _slot(link) in gone]
+    add = []
+    for link in edit.add:
+        same = [m for m in current if _slot(m) == _slot(link)]
+        if len(same) == 1 and _functions(same[0]) == _functions(link):
+            continue
+        if same:
+            # Known to work with this device and this button.
+            link = {**link, "eep": same[0]["eep"]}
+        remove += same
+        add.append(link)
+    return remove, add
+
+
+def _refused(links: list[Any], edit: LinkEdit) -> str | None:
+    """Say why the actuator cannot hold these links, None if it can."""
+    if edit.size is not None and len(links) > edit.size:
+        return tr(
+            "All {number} places for buttons and sensors are taken. Remove a link "
+            "first.",
+            number=edit.size,
+        )
+    if sum(ONLY_ONCE in dict(_functions(m)) for m in links if _link_identity(m)) > 1:
+        return tr(
+            "Another sensor already decides whether it is dark enough. Only one can."
+        )
+    return None
 
 
 def _last_links(
@@ -792,7 +854,7 @@ async def _plan_links(
 ) -> None:
     remove = saved.undo.remove if saved.undo else {}
     before = saved.undo.links if saved.undo else {}
-    wanted = (*saved.links.values(), *remove.values(), saved.swap)
+    wanted = (*saved.links.values(), *remove.values(), saved.swap, saved.edit)
     if not any(wanted):
         return
     try:
@@ -810,6 +872,10 @@ async def _plan_links(
     plan.links = read
     plan.read["linkTables"] = {"linkTables": read}
     current = {side: read.get(side, []) for side in SIDES}
+    add = saved.links
+    if saved.edit is not None:
+        gone, new = edited_links(current["inbound"], saved.edit)
+        remove, add = {"inbound": gone}, {**saved.links, "inbound": new}
     tables: dict[str, list[Link]] = {}
     changed = False
     for side, title in zip(SIDES, (tr("Button/sensor"), tr("Receiver")), strict=True):
@@ -828,9 +894,26 @@ async def _plan_links(
                 plan.labels,
                 side,
             )
-        links, added, unclear = merge_links(left, saved.links[side], plan.labels, side)
+        links, added, unclear = merge_links(left, add[side], plan.labels, side)
         changes |= added
         manual |= unclear
+        if (
+            saved.edit is not None
+            and changes
+            and (reason := _refused(links, saved.edit)) is not None
+        ):
+            plan.manual[f"{side} refused"] = reason
+            links, changes = current[side], {}
+        elif saved.edit is not None and changes and not current[side]:
+            # Said before writing: this cannot be taken back completely.
+            plan.notes.append(
+                tr(
+                    "This is the first link of this device. The page cannot take it "
+                    "back completely: it writes no empty list, because some devices "
+                    "may answer wrongly after that. Only the OPUS ConfigTool can "
+                    "remove the last link."
+                )
+            )
         if current[side] and not links:
             links, changes = current[side], {}
             manual |= _last_links(links, plan.labels, side)
@@ -844,15 +927,39 @@ async def _plan_links(
             plan.open["links"] = tr("Links cannot be read: {err}", err=text)
             _drop_links(plan)
             return
-        if links and (side in read or changes):
+        # Links chosen on the page only touch the list they are in.
+        needed = side in read and saved.edit is None
+        if links and (needed or changes):
             # A side the device did not name is only sent if a link is added. An
             # empty one is left out: the gateway keeps a list it does not get.
             tables[side] = links
-        plan.changes.update({f"{side} {k}": f"{title} {v}" for k, v in changes.items()})
-        plan.manual.update({f"{side} {k}": f"{title} {v}" for k, v in manual.items()})
+        if saved.edit is not None and side == "inbound":
+            texts = _edit_texts(remove[side], add[side], plan.labels, saved.eep)
+            changes = {key: texts.get(key, text) for key, text in changes.items()}
+        for found, lines in ((plan.changes, changes), (plan.manual, manual)):
+            for key, text in lines.items():
+                # "Button/sensor Switch hall" would say the same twice.
+                bare = side == "inbound" and not UNNAMED_RE.match(text)
+                found[f"{side} {key}"] = text if bare else f"{title} {text}"
         changed = changed or bool(changes)
     if changed:
         plan.tables = tables
+
+
+def _edit_texts(
+    gone: Iterable[Link], new: Iterable[Link], labels: Labels | None, eep: str | None
+) -> dict[str, str]:
+    """Return what was chosen on the page in plain words, by the key of the change."""
+    blind = (eep or "").upper().startswith("D2-05-")
+    return {
+        f"remove {link_key(link)}": tr(
+            "Removed: {link}", link=plain_link(link, labels, blind=blind)
+        )
+        for link in gone
+    } | {
+        link_key(link): tr("New: {link}", link=plain_link(link, labels, blind=blind))
+        for link in new
+    }
 
 
 def _drop_links(plan: DevicePlan) -> None:

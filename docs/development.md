@@ -33,7 +33,8 @@ custom_components/opus_greennet/
 │                         # Scripts send what they catch as the window event opus-page-error
 ├── start_page/           # Start tab: state, what waits, tasks; reads what the other tabs read
 ├── config_backup/        # Backup tab (see docs/backup-page.md)
-│                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/
+│                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/;
+│                         # link_edit.py links wall switches and sensors to actuators
 ├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── system_check/         # Devices tab with the system check (see docs/system-check.md);
 │                         # accepted.py keeps the findings the user ticked off

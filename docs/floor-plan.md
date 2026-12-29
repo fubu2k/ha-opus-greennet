@@ -6,7 +6,7 @@ sidebar, or at the top of the tab **Devices**. It is for administrators.
 
 You change plans on a tablet or computer. On a phone, also a turned one, and in a narrow window the
 plan is there to look at: devices that are close together become one circle for their room, and tapping it
-shows the room large.
+shows the room large. Links and device settings can be opened there as everywhere else.
 
 ## From a picture to the plan
 
@@ -114,6 +114,9 @@ a photo or a small screenshot it finds the rooms at most.
   draw areas by hand. **Picture** switches between your picture and the drawing.
 - **Movements:** a plan draws itself when it is opened. With *reduce motion* set on your device it
   simply appears.
+- **Motion detectors outside** are placed and linked to lamps like anywhere else on the plan.
+  With the link you can set below how many lux and for how many minutes the lamp switches on, and
+  whether it goes off by itself. All of this is kept in the switched device and applies to everything linked to it.
 - **Sockets outside:** the catalogue of the OPUS config tool has no outdoor socket of its own. A
   fixed socket behind a flush-mounted actuator is shown like any other switching actuator, a
   plug-in socket as a plug-in socket.
@@ -167,14 +170,35 @@ longer; the page can be used meanwhile. With walls of
 thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
 photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
 
+## Link across two plans
+
+A wall switch in the house can control a lamp in the garden house. Choose the switch, tap **Link**, then
+choose the other plan above the drawing and tap the lamp. A button at the edge of the plan shows where
+the line comes from, or which plan it leads to, and takes you there.
+
 ## The whole house at once
 
 With two or more plans, **Whole house** in front of the floors shows all of them from the side, one
 above the other. The garden, the garage and a garden house stand next to it. A home with apartments
 shows the chosen apartment.
 
-A room with many devices is a ring with their number. Tap it to choose a device from a list. The name of a floor
+Link across the floors here, for example a motion detector downstairs with a light upstairs: tap the
+detector, then **Link**, then the light, or drag a line from one to the other. A room with many
+devices is a ring with their number. Tap it to choose a device from a list. The name of a floor
 leads to its own plan.
+
+## Change the settings of a device
+
+Tap an actuator on the plan and choose **Settings**. The page reads them from the device by radio, for
+example the timer, the operating mode or the colour of the LED. Change what you like, then:
+
+1. **Check** compares it with the device and shows what would change. Nothing is written yet.
+2. **Write** saves the present settings first, writes the new ones and reads them back.
+3. **Undo** leads to that backup.
+
+Writing needs the write access to device settings and a password for the backups. Devices that keep
+settings for each channel, and sensors, cannot be changed here.
+
 
 ## Rooms with many devices
 
@@ -182,7 +206,28 @@ A room with more devices than fit side by side shows their number, in a ring wit
 their reception. Tap the room and it grows until it fills the plan, with the names of its devices.
 **Whole plan** leads back.
 
-## What a device is doing
+## Link wall switches and sensors on the plan
+
+Tap a wall switch, a motion detector or another sensor in the normal view, not under **Edit**.
+Lines run to everything it controls directly, without Home Assistant.
+
+1. **Link**, then tap a device or drag a line to it. Devices that the gateway cannot link to it
+   are pale. A planned link is a dashed orange line, one that will be removed a dotted red one.
+2. Choose **what** should happen and, where there is a choice, **when**. The functions are those of
+   [Linking wall switches and sensors](backup-page.md#linking-wall-switches-and-sensors), and so are the limits: dimmers and blinds, for example,
+   accept no motion detector.
+3. **Check** reads what the devices accept and shows what would change. Nothing is written yet.
+4. **Write** saves the present links first, writes, reads back and turns the dashed line into a
+   running one. **Undo** leads to the saved state.
+
+Writing needs write access and a password for the backups, as on the backup page. The gateway does
+not list every radio wall switch. One that is already linked to a device can be placed too, by the
+last four characters of its address; press **Find it by pressing** in the tab **Who switches what**
+to see which one it is. Such a place is part of the backup, but not of a downloaded file.
+
+If your device is set to reduce motion, the lines stand still.
+
+### What a device is doing
 
 The ring around a device is always its reception. Inside the ring, and around it, the plan shows
 what the device is doing, as soon as Home Assistant knows it:
@@ -247,7 +292,7 @@ They are those of the [reception](link-plan.md#reception): now, or over the
 - The colour belongs to the device. It is not a measurement of the places around it.
 - A device whose repeater is switched on has a small sign. The gateway does not tell which
   repeater passed a telegram on, so the plan shows no radio paths.
-- Nothing is asked of the gateway or sent over the radio for the plan itself, only for switching a repeater.
+- Nothing is asked of the gateway or sent over the radio for the plan itself, only for checking and writing links.
 
 ## Symbols
 

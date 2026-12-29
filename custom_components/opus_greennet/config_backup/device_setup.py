@@ -704,11 +704,20 @@ class DeviceSetup:
     # -- settings --------------------------------------------------------------
 
     async def async_settings(self, entry_id: str, key: str) -> list[dict[str, Any]]:
-        """Read the settings of the device itself, to be changed by hand."""
+        """Read the settings of a new device, to be changed by hand."""
+        self._manager._coordinator(entry_id)
+        self._manager.raise_if_busy()
+        await self._async_record(entry_id, key.upper())
+        return await self.async_device_settings(entry_id, key)
+
+    async def async_device_settings(
+        self, entry_id: str, key: str
+    ) -> list[dict[str, Any]]:
+        """Read the settings of any actuator, to be changed by hand."""
         coordinator = self._manager._coordinator(entry_id)
         self._manager.raise_if_busy()
         key = key.upper()
-        await self._async_record(entry_id, key)
+        self._refuse_raised(entry_id, key)
         present = await self._async_present(coordinator)
         device = self._actuator(entry_id, present, key)
         raw_id = str(present[key]["deviceId"])
@@ -727,6 +736,42 @@ class DeviceSetup:
         )
         return sendable(
             editable_settings(parameters, units, choices(catalog, parameters))
+        )
+
+    def _refuse_raised(self, entry_id: str, key: str) -> None:
+        """Leave a blind alone whose travel time is still that of measuring it."""
+        if key in self._manager._raised_blinds(entry_id):
+            raise JobError(
+                tr(
+                    "The travel time of this blind may still be too long from "
+                    "measuring. Put the earlier values back under Calibrate "
+                    "blinds first."
+                )
+            )
+
+    async def async_device_check(
+        self, entry_id: str, key: str, parameters: dict[str, Any]
+    ) -> str:
+        """Compare any actuator with own values for the settings that were read."""
+        coordinator = self._manager._coordinator(entry_id)
+        key = key.upper()
+        self._refuse_raised(entry_id, key)
+        self._actuator(entry_id, await self._async_present(coordinator), key)
+        return self._check_own(entry_id, key, parameters)
+
+    def _check_own(self, entry_id: str, key: str, parameters: dict[str, Any]) -> str:
+        if (read := self._reads.get((entry_id, key))) is None:
+            raise JobError(tr("Please read the settings again first."))
+        self._manager._chosen(read.parameters, list(parameters))
+        values = {
+            # The page sends 900 where the device said 900.0.
+            k: float(v)
+            if isinstance(read.parameters[k], float) and type(v) is int
+            else v
+            for k, v in parameters.items()
+        }
+        return self._manager._start_settings_check(
+            entry_id, [key], read.type, read.eep, values, read.units
         )
 
     def _actuator(
@@ -770,19 +815,7 @@ class DeviceSetup:
         elif read_id is not None:
             job_id = manager.async_copy_check(read_id, settings or [], [key])
         elif parameters is not None:
-            if (read := self._reads.get((entry_id, key))) is None:
-                raise JobError(tr("Please read the settings again first."))
-            manager._chosen(read.parameters, list(parameters))
-            values = {
-                # The page sends 900 where the device said 900.0.
-                k: float(v)
-                if isinstance(read.parameters[k], float) and type(v) is int
-                else v
-                for k, v in parameters.items()
-            }
-            job_id = manager._start_settings_check(
-                entry_id, [key], read.type, read.eep, values, read.units
-            )
+            job_id = self._check_own(entry_id, key, parameters)
         else:
             job_id = await manager.async_copy_check_open(entry_id, [key])
         self._tag(entry_id, key)

@@ -3,7 +3,7 @@
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 opens with **Start**: whether the gateway is connected, whether a device stands
 out, when the last backup was made, what waits for you, and the things you can do
-(set up a new device, replace a broken one, test a repeater, copy settings, calibrate a blind, look
+(set up a new device, replace a broken one, link wall switches, test a repeater, copy settings, calibrate a blind, look
 at the reception and the floor plan, find a device, back up, print the emergency sheet). The other tabs are **Devices** with the
 [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
@@ -55,6 +55,8 @@ administrator.
   file name of a gateway backup holds the firmware, because the content is encrypted.
 - **Settings and templates**: copy settings from one actuator to others of the same
   type, or keep them as a template, see below.
+- **Link wall switches**: which wall switch or sensor controls an actuator directly, see
+  below.
 - **Set up a new actuator**: from learning in to the backup, step by step, see below.
 - **Check, then restore**: a restore only runs within 15 minutes after its own
   check: same administrator, same file, same options. The check is repeated right
@@ -675,6 +677,61 @@ delete a template that a restore created.
 
 Copying and templates were tested with the simulated gateway only, not on real hardware.
 
+## Linking wall switches and sensors
+
+**Link wall switches** on the start page and in the tab **Who controls what** links a wall
+switch, a motion detector or another sensor directly to actuators, or takes such a link
+away. The link is stored in the actuator, so it works without Home Assistant and without
+the gateway.
+
+1. Choose the wall switch or sensor. **Find it by pressing** listens for a minute. Firmware
+   1.21.30 often only reports the actuator that reacts; the page then offers the
+   switches linked to that actuator. The address of a switch nothing is linked to yet is
+   typed in from its label. The address of a gateway is refused.
+2. Choose the rocker, then tap what it should do: switch on and off, move blinds up and
+   down, *all off*, *all on* or, for blinds, *all up* and *all down* (the gateway calls the
+   last four central off, on, up and down). Below each function is what the rocker controls
+   with it now. A motion detector has no rocker; it can switch the devices on at motion and
+   decide whether it is dark enough for that. Above the list of devices you can then enter
+   below how many lux they switch on, for how many minutes they stay on and whether they go
+   off by themselves (operation mode *timer* or *toggle*). **More settings**, also there for
+   a wall switch that switches on and off, holds the warning before going off and the own
+   rocker of the device: uncoupled (*inactive*), it no longer switches the device, only
+   linked senders and Home Assistant do. An empty field changes nothing. All of these are
+   settings of the switched device, so everything linked to it shares them. The time
+   applies in the mode *timer* only, and in that mode the wall switch follows it too.
+   A linked motion detector needs that mode: a double switch did not react to motion in the
+   mode *toggle*, but did in the mode *timer*. The page warns if a chosen device is in
+   another mode. Dimmers and blinds do not have these settings on the page. Dimmers accept no motion detector. A smoke or
+   heat detector or a wind sensor can switch on or off or move the blinds up or down; the
+   gateway accepts this. A link cannot lock
+   the blinds at the top after a fire alarm; that takes an automation with the *Blockage*
+   switch of the blind. The page says what
+   happens and when, and only offers what the gateway can write. A door or window contact or
+   a window handle keeps the wall switch from moving a blind down while it is open; commands
+   from Home Assistant still move it down, and a tilted window does not count as open.
+   Test every link after setting it up. The page asks for this once the link is written.
+3. Tick the outputs. What is linked now is ticked already; taking a tick away removes the
+   link. **Select all** leaves out the outputs that are excluded from *Find an actuator*,
+   for example a siren.
+4. **Next** reads the links of each device and what it accepts by radio, and shows what
+   would change. **Write** saves the present state, writes, and reads back. **Undo** works
+   as described below. The rules for writing are those of a restore.
+
+A rocker has one function for each output: another one replaces it. All other links stay as
+they are. The page says so if all places of a device are taken (14 on the devices
+read so far) or if another sensor already decides on the brightness.
+
+The page never writes an empty list, see [Undo](#undo). So it does not remove the
+last link of a device, and it cannot take back the very first one. It says so before
+writing.
+
+If a device is silent, nothing is written to it and nothing is remembered: choose it
+again later.
+
+On a real gateway (firmware 1.21.30) a socket was linked to a rocker to switch on and off and
+as *all off*, and undone, and a motion detector switched a light in the mode *timer*. The lux
+value, blinds, dimmers and the other sensors were tested with the simulated gateway only.
 ## Setting up a new actuator
 
 **Set up a new actuator** on the start page leads through five steps. Only learning in

@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import suppress
 from contextvars import copy_context
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -23,7 +23,7 @@ import probatio as vol
 import yaml  # type: ignore[import-untyped]
 from homeassistant.auth.models import User
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP, __version__
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -75,6 +75,15 @@ from .gateway_history import created_at
 from .gateway_restore import accepts, same_value
 from .health import async_backup_troubles
 from .keys import MIN_PASSWORD_LENGTH, KeyStore, SealingKey
+from .link_edit import (
+    SWITCH_EEPS,
+    Output,
+    async_choice,
+    async_sender,
+    link_edit,
+    read_rules,
+    rocker_settings,
+)
 from .open_parts import OpenParts
 from .saved_device import (
     SavedDevice,
@@ -158,6 +167,7 @@ STORING_JOBS = (
     "restore",
     "gateway_restore",
     "copy_restore",
+    "link_restore",
 )
 # How many devices of a type are asked what the type accepts, each by radio.
 CATALOG_TRIES = 2
@@ -398,7 +408,7 @@ def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
     """Write what a check has found about one device to the log."""
     for line in plan.changes.values():
         say(f"  {line}")
-    for line in (*plan.manual.values(), *_open_lines(plan)):
+    for line in (*plan.manual.values(), *_open_lines(plan), *plan.notes):
         say(f"  {WARN}{line}")
     for line in plan.errors:
         say(f"  {BAD}{line}")
@@ -499,6 +509,8 @@ class BackupManager:
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
         self._forget_check: asyncio.TimerHandle | None = None
+        # The check of links that were chosen on the page.
+        self._link_check: str | None = None
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._async_stop)
 
     async def async_executor[**P, T](
@@ -1746,6 +1758,8 @@ class BackupManager:
                 "undo_id": undo_id,
             }
 
+        if check_id == self._link_check:
+            return self._start("link_restore", work)
         if copies is not None:
             return self._start("copy_restore", work)
         return self._start("gateway_restore", work, backup_id)
@@ -1945,6 +1959,161 @@ class BackupManager:
         }
         ids = dict.fromkeys(key.upper() for key in targets)
         return self._start_copy_check(entry_id, dict.fromkeys(ids, copy))
+
+    # -- links -----------------------------------------------------------------
+
+    def _entry(self, entry_id: str) -> ConfigEntry[Any]:
+        """Return the entry of a gateway that is connected."""
+        self._coordinator(entry_id)
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        assert entry is not None
+        return entry
+
+    @callback
+    def async_link_choice(self, entry_id: str) -> dict[str, Any]:
+        """Return what can be linked and what is linked now (no radio)."""
+        coordinator = self._coordinator(entry_id)
+        choice = async_choice(self.hass, self._entry(entry_id))
+        return sendable(_masked(choice, self._mask(coordinator, None)))
+
+    @callback
+    def async_link_check(
+        self,
+        entry_id: str,
+        *,
+        sender: str | None,
+        address: str | None,
+        rocker: str | None,
+        roles: list[str],
+        add: list[Output],
+        remove: list[Output],
+        settings: dict[str, int | str] | None = None,
+        tune: Iterable[str] = (),
+        uncouple: Iterable[Output] = (),
+        couple: Iterable[Output] = (),
+    ) -> str:
+        """Compare actuators with the links chosen for one button; writes nothing.
+
+        The devices in ``tune`` are to get the ``settings``, linked before or not.
+        The own rockers of a switch are to let go of the outputs in ``uncouple`` and
+        to switch those in ``couple`` again.
+        """
+        coordinator = self._coordinator(entry_id)
+        chosen = async_sender(self.hass, self._entry(entry_id), sender, address)
+        tuned = [device_id.upper() for device_id in tune] if settings else []
+        targets = list(
+            dict.fromkeys(
+                [
+                    *(o.device_id.upper() for o in (*add, *remove, *uncouple, *couple)),
+                    *tuned,
+                ]
+            )
+        )
+        if not targets:
+            raise JobError(tr("Select at least one device."))
+        if len({*add, *remove}) != len(add) + len(remove):
+            raise JobError(tr("A device was selected twice."))
+        if chosen.address in targets:
+            raise JobError(tr("A device cannot be linked to its own buttons."))
+
+        async def plan_one(
+            key: str,
+            target: CopyDevice | None,
+            now: dict[str, Any],
+            label: str,
+            labels: dict[str, str],
+        ) -> tuple[SavedDevice, gateway_restore.DevicePlan]:
+            new, old, free, bound = (
+                [o.channel for o in side if o.device_id.upper() == key]
+                for side in (add, remove, uncouple, couple)
+            )
+            raw_id = str(now["deviceId"])
+            try:
+                if target is None or not target.writable:
+                    raise JobError(tr("This device cannot be written to."))
+                rules = None
+                if new:
+                    rules = read_rules(await coordinator.async_get_link_rules(raw_id))
+                edit = None
+                if new or old:
+                    edit = link_edit(chosen, rocker, roles, new, old, rules)
+                values = dict(settings or {}) if key in tuned else {}
+                eep = (target.device.eep or "").upper()
+                if (values or free or bound) and eep not in SWITCH_EEPS:
+                    raise JobError(tr("Only switches and sockets have these settings."))
+                values |= rocker_settings(
+                    target.device.parameters, free, bound, eep == SWITCH_EEPS[1]
+                )
+            except (JobError, HomeAssistantError, OpusApiError) as err:
+                text = str(err)
+                if not isinstance(err, JobError):
+                    text = tr(
+                        "What this device accepts cannot be read: {err}",
+                        err=await async_error_text(self.hass, coordinator, err),
+                    )
+                nothing = saved_devices({"devices": [now]})[key]
+                refused = gateway_restore.DevicePlan(raw_id, label, errors=[text])
+                return wanted_device(nothing, None, {}), refused
+            device = replace(
+                wanted_device(target.device, target.device.eep, values), edit=edit
+            )
+            plan = await gateway_restore.async_plan(
+                coordinator, device, now, label=label, labels=labels
+            )
+            plan.title, plan.place = target.title, target.place
+            return device, plan
+
+        async def work(say: Say) -> JobResult:
+            self._async_hold()
+            # The state before writing is encrypted for this key.
+            await self.async_backup_key()
+            present, found = await self._async_copy_devices(coordinator, entry_id)
+            places = async_places(self.hass, entry_id)
+            labels = undo.known_labels(
+                {},
+                device_labels(saved_devices({"devices": [*present.values()]}), places),
+            )
+            labels |= coordinator.switch_names or {}
+            tables = [links_of(device) for device in present.values()]
+            mask = self._mask(coordinator, None, *unknown_receivers(tables, labels))
+            planned = []
+            missing = []
+            for number, key in enumerate(targets, start=1):
+                target = found.get(key)
+                label = mask(target.label if target else key)
+                say(f"[{number}/{len(targets)}] {label}")
+                if (now := present.get(key)) is None:
+                    missing.append(label)
+                    text = tr("The gateway did not return the requested device.")
+                    say(f"  {BAD}{text}")
+                    continue
+                device, plan = await plan_one(key, target, now, label, labels)
+                planned.append((device, plan))
+                _say_plan(lambda line: say(mask(line)), plan)
+            assert self.job is not None
+            self._link_check = self.job["id"]
+            self._async_hold(
+                self.job["id"],
+                entry_id,
+                monotonic(),
+                planned,
+                missing,
+                LANGUAGE.get(),
+                "",
+                None,
+                mask,
+                None,
+                None,
+                # Nothing is remembered: what did not work is simply chosen again.
+                {},
+            )
+            return {
+                "entry_id": entry_id,
+                "devices": [_masked(plan.as_dict(), mask) for _, plan in planned],
+                "missing": missing,
+            }
+
+        return self._start("link_check", work)
 
     # -- templates -------------------------------------------------------------
 

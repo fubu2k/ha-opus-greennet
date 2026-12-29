@@ -1,7 +1,7 @@
 /**
  * Link plan of the Opus GreenNet integration: which wall switch or sensor
  * directly controls which actuator, and which button was just pressed. It only
- * shows, it never changes anything.
+ * shows, links are changed in a view of the backup page.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway or from Home Assistant is set as text, never as HTML.
@@ -89,10 +89,12 @@ const GERMAN = {
   "Rocker not stated": "Wippe nicht angegeben",
   "Channel {channel}": "Kanal {channel}",
   "Channel not stated": "Kanal nicht angegeben",
-  "Central on": "Zentral ein",
-  "Central off": "Zentral aus",
-  "Brightness threshold": "Helligkeitsschwelle",
-  "Motion detector function": "Bewegungsmelder-Funktion",
+  "All on": "Alles einschalten",
+  "All off": "Alles ausschalten",
+  "All blinds up": "Alle Jalousien hoch",
+  "All blinds down": "Alle Jalousien runter",
+  "Only when dark": "Nur wenn es dunkel ist",
+  "On at motion": "Bei Bewegung einschalten",
   "Status report": "Statusmeldung",
   "Controls": "Schaltet",
   "Is controlled by": "Wird geschaltet von",
@@ -143,6 +145,7 @@ const GERMAN = {
     "Tippe auf ein Gerät oder eine Linie, um nur das Zugehörige zu sehen.",
   "Direct link": "Direkte Verknüpfung",
   "Find a wall switch": "Taster finden",
+  "Link wall switches": "Taster verknüpfen",
   "Stop": "Beenden",
   "Search again": "Noch einmal suchen",
   "Close": "Schließen",
@@ -205,10 +208,12 @@ const KINDS = {
 };
 
 const ROLES = {
-  centralOn: "Central on",
-  centralOff: "Central off",
-  illuminationThreshold: "Brightness threshold",
-  smartMotionSensor: "Motion detector function",
+  centralOn: "All on",
+  centralOff: "All off",
+  centralUp: "All blinds up",
+  centralDown: "All blinds down",
+  illuminationThreshold: "Only when dark",
+  smartMotionSensor: "On at motion",
 };
 
 // Icon and text next to the colour, so it never stands alone.
@@ -286,7 +291,7 @@ const STYLE = `
   .finder { display: grid; gap: 12px; justify-items: start; font-size: 14px; line-height: 1.45; }
   .finder.open { justify-items: stretch; padding: 16px 18px; border-radius: 20px; border: 1px solid var(--strong);
     background: var(--card-background-color); }
-  .finder .btn { display: inline-flex; align-items: center; gap: 8px; --mdc-icon-size: 20px; }
+  .finder .btn { display: inline-flex; color: inherit; text-decoration: none; box-sizing: border-box; align-items: center; gap: 8px; --mdc-icon-size: 20px; }
   .finder .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
   .finder .top > div:first-child { flex: 1 1 240px; }
   .finder h2 { font-size: 17px; font-weight: 600; }
@@ -850,6 +855,19 @@ class OpusLinkPlan extends HTMLElement {
           t("Show devices without links"), "_unlinked", "mdi:link-off")));
   }
 
+  /** A link to another part of the page, if it is there; the frame hands over `pages`. */
+  _pageLink(path, rest, className, name, text) {
+    const { url, tabs = [] } = this.pages || {};
+    if (!tabs.some((tab) => tab.path === path)) return null;
+    const href = `${url}/${path}${rest}`;
+    return el("a", { className, href, onclick: (event) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      window.history.pushState(null, "", href);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    } }, icon(name), text);
+  }
+
   /** Filters and notes about links have no meaning for the reception. */
   _fitView() {
     const signal = this._view === "signal";
@@ -1075,7 +1093,8 @@ class OpusLinkPlan extends HTMLElement {
     this._huntBox.className = `finder${hunt ? " open" : ""}`;
     if (!hunt) {
       this._spoken.textContent = "";
-      this._huntBox.replaceChildren(start(t("Find a wall switch")));
+      this._huntBox.replaceChildren(el("div", { className: "top" }, start(t("Find a wall switch")),
+        this._pageLink("backup", "/link", "btn", "mdi:link-variant-plus", t("Link wall switches"))));
       if (focused) this._finder.querySelector("button").focus();
       return;
     }
@@ -1576,7 +1595,7 @@ class OpusLinkPlan extends HTMLElement {
   }
 
   /**
-   * "Switch hall, rocker A → Ceiling light, channel 1 (central off)".
+   * "Switch hall, rocker A → Ceiling light, channel 1 (all off)".
    * The device whose links are listed is not named again in each of them.
    */
   _sentence(link, known = null) {

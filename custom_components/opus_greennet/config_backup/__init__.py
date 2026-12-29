@@ -15,7 +15,7 @@ from pathlib import Path
 from homeassistant.core import HomeAssistant
 from homeassistant.util.hass_dict import HassKey
 
-from ..bridge_page import Tab, async_add_tab
+from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab
 from ..const import DOMAIN
 from .manager import BackupManager
 
@@ -30,6 +30,7 @@ PROJECT_FILE = PANEL_FILE.with_name("opus-project-file.js")
 SHEET_FILE = PANEL_FILE.with_name("opus-emergency-sheet.js")
 REPLACE_FILE = PANEL_FILE.with_name("opus-backup-replace.js")
 COPY_FILE = PANEL_FILE.with_name("opus-settings-copy.js")
+LINK_FILE = PANEL_FILE.with_name("opus-link-edit.js")
 SETUP_FILE = PANEL_FILE.with_name("opus-device-setup.js")
 STATIC_PATH = f"/{DOMAIN}_static"
 STATIC_URL = f"{STATIC_PATH}/{PANEL_FILE.name}"
@@ -65,6 +66,7 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
         SHEET_FILE,
         REPLACE_FILE,
         COPY_FILE,
+        LINK_FILE,
         SETUP_FILE,
     )
     content = await hass.async_add_executor_job(
@@ -77,6 +79,7 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
         ]
     )
     version = hashlib.sha256(content).hexdigest()[:12]
+    hass.data[DATA_LINK_MODULE] = f"{STATIC_PATH}/{LINK_FILE.name}?v={version}"
 
     async_add_tab(
         hass,

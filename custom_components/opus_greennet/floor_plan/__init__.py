@@ -23,13 +23,13 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.util.hass_dict import HassKey
 
 from ..alarm_outputs import alarm_outputs, async_store_alarms
-from ..bridge_page import Tab, async_add_tab, async_serve_module
+from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
 from ..coordinator import OpusGreenNetCoordinator
 from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
 from ..page_log import logged_async
 from ..protocol import supports_heating_zones, supports_repeater_state
-from ..system_check.checks import can_repeat, repeater_of
+from ..system_check.checks import can_be_watched, can_repeat, repeater_of
 from ..wire import sendable
 from ..write_access import setting_writes_allowed
 from .alarm import async_alarm_choice, can_be_alarm, shown_symbol
@@ -253,6 +253,8 @@ async def _handle_get(
             # The devices whose repeater the page may switch, and how it is set.
             "repeater_modes": _repeater_modes(hass, entry),
             "writes": setting_writes_allowed(entry),
+            # The devices whose settings the page can offer to change.
+            "settable": _settable(hass, entry),
             # What each device is, for its icon.
             "symbols": _symbols(entry),
             # Temperatures and valves, for the devices of the heating.
@@ -275,11 +277,14 @@ async def _handle_get(
                 floor["places"] = _shown_places(hass, entry, floor["places"])
             gateway["floors"] = floors
         gateways.append(gateway)
+    # Where the page finds what a wall switch can do; None without the backup tab.
+    links = hass.data.get(DATA_LINK_MODULE)
     connection.send_result(
         msg["id"],
         sendable(
             {
                 "gateways": gateways,
+                "link_module": links,
                 # A trial switches one repeater in turns; another change ends it.
                 "repeater_trial": _trial_active(hass),
                 # Whether the house dashboard is shown; None without it.
@@ -413,6 +418,24 @@ def _switchable(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]:
         and device_id not in coordinator.deleted_device_ids
         and can_repeat(device)
     }
+
+
+def _settable(hass: HomeAssistant, entry: ConfigEntry[Any]) -> list[str]:
+    """Return the actuators, without a gateway that the list of devices names."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return []
+    from ..system_check import gateway_ids
+
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    gateways = gateway_ids(hass) | {coordinator.eag_id.upper()}
+    return [
+        device_id.upper()
+        for device_id, device in coordinator.devices.items()
+        if device_id.upper() not in gateways
+        and device_id not in coordinator.deleted_device_ids
+        and not device.read_only
+        and can_be_watched(device)
+    ]
 
 
 def _repeater_modes(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:

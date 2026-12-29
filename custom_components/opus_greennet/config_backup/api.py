@@ -16,13 +16,14 @@ from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView, require_admin
 from homeassistant.core import HomeAssistant, callback
 
-from ..const import DOMAIN
+from ..const import DOMAIN, KEY_OPERATION_MODE
 from ..page_log import logged, logged_async, safe_text
 from .automatic import MAX_KEEP_LAST, MAX_KEEP_MONTHS
 from .device_setup import DeviceSetup
 from .errors import JobError
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
+from .link_edit import OPERATION_MODES, ROCKERS, ROLES, SWITCH_SETTINGS, Output
 from .manager import BackupManager
 from .project_file import async_compare_project
 from .replace import async_candidates, async_replace_check
@@ -238,6 +239,28 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     async def copy_forget(_: Any, msg: dict[str, Any]) -> Any:
         await manager.async_copy_forget(msg["entry_id"], msg["devices"])
 
+    async def link_choice(_: Any, msg: dict[str, Any]) -> Any:
+        return manager.async_link_choice(msg["entry_id"])
+
+    async def link_check(_: Any, msg: dict[str, Any]) -> Any:
+        add, remove, uncouple, couple = (
+            [Output(chosen["device"], chosen["channel"]) for chosen in msg[side]]
+            for side in ("add", "remove", "uncouple", "couple")
+        )
+        return manager.async_link_check(
+            msg["entry_id"],
+            sender=msg.get("sender"),
+            address=msg.get("address"),
+            rocker=msg["rocker"],
+            roles=msg["roles"],
+            add=add,
+            remove=remove,
+            settings=msg["settings"],
+            tune=msg["tune"],
+            uncouple=uncouple,
+            couple=couple,
+        )
+
     async def template_save(_: Any, msg: dict[str, Any]) -> Any:
         return await manager.async_template_save(
             msg["read_id"], msg["name"], msg["settings"], msg.get("template_id")
@@ -279,6 +302,14 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
 
     async def setup_settings(_: Any, msg: dict[str, Any]) -> Any:
         return await setup.async_settings(msg["entry_id"], msg["device"])
+
+    async def device_settings(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_device_settings(msg["entry_id"], msg["device"])
+
+    async def device_check(_: Any, msg: dict[str, Any]) -> Any:
+        return await setup.async_device_check(
+            msg["entry_id"], msg["device"], msg["parameters"]
+        )
 
     async def setup_read(_: Any, msg: dict[str, Any]) -> Any:
         return await setup.async_read(msg["entry_id"], msg["device"], msg["source"])
@@ -458,6 +489,38 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     chosen = {**gateway, vol.Required("devices"): [str]}
     command("copy_check_open", chosen, copy_check_open)
     command("copy_forget", chosen, copy_forget)
+    command("link_choice", gateway, link_choice)
+    outputs = [
+        {
+            vol.Required("device"): str,
+            # Counted from 0, None for a device with one output.
+            vol.Required("channel"): vol.Any(
+                None, vol.All(int, vol.Range(min=0, max=31))
+            ),
+        }
+    ]
+    command(
+        "link_check",
+        {
+            **gateway,
+            # One of the two: a device of the page, or an address from a label.
+            vol.Exclusive("sender", "from"): str,
+            vol.Exclusive("address", "from"): vol.All(str, vol.Length(max=40)),
+            vol.Required("rocker"): vol.Any(None, vol.In(ROCKERS)),
+            vol.Required("roles"): vol.All([vol.In(ROLES)], vol.Unique()),
+            vol.Required("add"): outputs,
+            vol.Required("remove"): outputs,
+            vol.Optional("settings", default=dict): {
+                vol.Optional(key): vol.All(int, vol.Range(min=low, max=high))
+                for key, (low, high) in SWITCH_SETTINGS.items()
+            }
+            | {vol.Optional(KEY_OPERATION_MODE): vol.In(OPERATION_MODES)},
+            vol.Optional("tune", default=list): [str],
+            vol.Optional("uncouple", default=list): outputs,
+            vol.Optional("couple", default=list): outputs,
+        },
+        link_check,
+    )
     template = {vol.Required("template_id"): str}
     command(
         "template_save",
@@ -509,6 +572,13 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         setup_take,
     )
     command("setup_settings", device, setup_settings)
+    # The same for a device that was set up long ago, from its card on the plan.
+    # What the check has shown is written with "gateway_restore".
+    values = {str: vol.Any(bool, int, float, str)}
+    command("device_settings", device, device_settings)
+    command(
+        "device_check", {**device, vol.Required("parameters"): values}, device_check
+    )
     command("setup_read", {**device, vol.Required("source"): str}, setup_read)
     command(
         "setup_check",
@@ -518,9 +588,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             # them for what was sent before and has not arrived.
             vol.Exclusive("template_id", "source"): str,
             vol.Exclusive("read_id", "source"): str,
-            vol.Exclusive("parameters", "source"): {
-                str: vol.Any(bool, int, float, str)
-            },
+            vol.Exclusive("parameters", "source"): values,
             vol.Optional("settings"): [str],
         },
         setup_check,
