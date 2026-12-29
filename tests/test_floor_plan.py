@@ -1402,6 +1402,16 @@ def test_one_blind_hangs_in_front_of_windows_side_by_side() -> None:
     )
 
 
+def test_the_dashboard_is_found_below_the_plan() -> None:
+    """Its switch was only in the third part of the editor."""
+    script = PANEL_FILE.read_text("utf-8")
+    assert "!rooming && names, picture, this._dashboardChip());" in script
+    # Off: straight to the switch. On: straight to the dashboard.
+    assert 'this._setMode("plan");\n      this._render();' in script
+    assert """querySelector('[data-focus="dashboard"]')""" in script
+    assert 'this._anchor("/opus-house", { className: "chip" }, texts.open)' in script
+
+
 def test_the_page_turns_a_plan_to_both_sides() -> None:
     script = PANEL_FILE.read_text("utf-8")
     # Left is three quarters clockwise for the server.

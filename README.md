@@ -95,6 +95,10 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   devices into them and shows in colour how well each one is received. Rooms can have any shape,
   also with slanted walls and round corners. Plans can be saved as a file, are part of the backup
   and are printed on the emergency sheet; see [Floor plan](docs/floor-plan.md).
+- **House dashboard.** Show the floor plan as a page of its own to switch lights, blinds and heating,
+  also on a tablet at the wall. It switches all lights off at once, for the house or a room, starts the
+  scenes you choose, takes in devices of other brands and shows which automation switches
+  what; nothing of OPUS can be changed there. See [House dashboard](docs/house-dashboard.md).
 - **Measuring blinds.** *Calibrate a blind* measures how long a blind really
   travels while you watch it, and stores the result after your yes; see
   [Measuring the travel time](docs/blind-times.md).
@@ -442,6 +446,7 @@ Looking for an automation you can import? Browse the
 | [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
 | [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
 | [Floor plan](docs/floor-plan.md) | Uploading plans, rooms and devices, reception in colour |
+| [House dashboard](docs/house-dashboard.md) | The plan as a page to switch from, other brands, tablet |
 | [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |

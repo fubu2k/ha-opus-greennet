@@ -1,0 +1,783 @@
+"""House dashboard: for every user, and nothing of OPUS can be changed from it."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from homeassistant.auth.models import User
+from homeassistant.components.frontend import async_panel_exists
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import condition, trigger
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
+from homeassistant.setup import async_setup_component
+
+from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.floor_plan import COMMAND as PLAN
+from custom_components.opus_greennet.house import (
+    COMMAND,
+    PANEL_FILE,
+    PANEL_URL_PATH,
+    TITLES,
+)
+from custom_components.opus_greennet.house.automations import async_automations
+from custom_components.opus_greennet.house.store import (
+    DATA_HOUSE,
+    STORE_KEY,
+    STORE_VERSION,
+    HouseError,
+    HouseStore,
+)
+from tests.fake_gateway import EURID, FakeGateway, device_object
+from tests.ha_helpers import setup_bridge
+from tests.test_system_check import admin, page  # noqa: F401
+
+DEVICE = "0581AB01"
+OTHER = "0581AB02"
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, gateway: FakeGateway, admin: User) -> Any:  # noqa: F811
+    gateway.devices = [
+        device_object(DEVICE, "D2-01-01", friendly_id="Dose", dbm=-60),
+        device_object(OTHER, "D2-01-01", friendly_id="Licht", dbm=-84),
+    ]
+    return await setup_bridge(hass, gateway)
+
+
+@pytest.fixture
+async def ask(entry: Any, page: Any) -> Any:  # noqa: F811
+    async with page() as call:
+
+        async def send(command: str, **fields: Any) -> Any:
+            answer = await call(type=command, **fields)
+            return answer["result"] if answer["success"] else answer["error"]["code"]
+
+        yield send
+
+
+@pytest.fixture
+async def floor(entry: Any, ask: Any) -> str:
+    """Return a floor with one device of the gateway, on the shown page."""
+    target = {"entry_id": entry.entry_id}
+    saved = await ask(f"{PLAN}/save_floor", name="Ground floor", **target)
+    place = {"floor_id": saved["floor_id"], "device_id": DEVICE, "at": [0.2, 0.3]}
+    assert await ask(f"{PLAN}/place", **place, **target) is None
+    assert await ask(f"{COMMAND}/show", on=True) == {"shown": True}
+    return str(saved["floor_id"])
+
+
+def _id(hass: HomeAssistant, address: str) -> str:
+    return next(
+        device.id
+        for device in dr.async_get(hass).devices
+        if any(address in str(one).upper() for one in device.identifiers)
+    )
+
+
+def _foreign(hass: HomeAssistant, entry: ConfigEntry[Any], name: str = "lamp") -> str:
+    """Return the ID of a device that no gateway knows."""
+    return (
+        dr.async_get(hass)
+        .async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("other", name)}, name=name
+        )
+        .id
+    )
+
+
+async def test_the_page_is_off_until_an_administrator_shows_it(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    assert not async_panel_exists(hass, PANEL_URL_PATH)
+    for command, fields in (
+        ("get", {}),
+        ("image", {"image_id": "x"}),
+        ("automations", {}),
+        ("share_automations", {"on": True}),
+        ("place", {"floor_id": "x", "places": {}}),
+    ):
+        assert await ask(f"{COMMAND}/{command}", **fields) == "not_shown"
+    assert (await ask(f"{PLAN}/get"))["house"] is False
+
+    assert await ask(f"{COMMAND}/show", on=True) == {"shown": True}
+    assert async_panel_exists(hass, PANEL_URL_PATH)
+    assert (await ask(f"{PLAN}/get"))["house"] is True
+    assert (await ask(f"{COMMAND}/get"))["floors"] == []
+    # Still on after a restart.
+    store = HouseStore(hass)
+    await store.async_load()
+    assert store.shown
+
+    assert await ask(f"{COMMAND}/show", on=False) == {"shown": False}
+    assert not async_panel_exists(hass, PANEL_URL_PATH)
+    assert await ask(f"{COMMAND}/get") == "not_shown"
+
+    # Without a gateway there is no house.
+    await ask(f"{COMMAND}/show", on=True)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not async_panel_exists(hass, PANEL_URL_PATH)
+
+
+async def test_every_user_sees_the_house_but_no_address(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    floor: str,
+    page: Any,  # noqa: F811
+) -> None:
+    user = await hass.auth.async_create_user("Wall", group_ids=["system-users"])
+    gateway.requests.clear()
+    async with page(user) as call:
+        answer = (await call(type=f"{COMMAND}/get"))["result"]
+        for command, fields in (
+            ("show", {"on": False}),
+            ("place", {"floor_id": floor, "places": {}}),
+        ):
+            refused = await call(type=f"{COMMAND}/{command}", **fields)
+            assert refused["error"]["code"] == "unauthorized"
+    key = _id(hass, DEVICE)
+    assert answer["floors"][0]["places"] == {key: [0.2, 0.3]}
+    assert key in answer["own"]
+    assert answer["admin"] is False
+    assert answer["waiting"] is False
+    text = json.dumps(answer).upper()
+    assert not any(one in text for one in (DEVICE, OTHER, EURID.upper()))
+    # Looking asks the gateway for nothing.
+    assert gateway.requests == []
+
+
+async def test_automations_are_for_administrators_unless_shown_to_all(
+    hass: HomeAssistant,
+    floor: str,
+    ask: Any,
+    page: Any,  # noqa: F811
+) -> None:
+    """Home Assistant does not tell other users what an automation does either."""
+    await condition.async_setup(hass)
+    await trigger.async_setup(hass)
+    hass.states.async_set("light.a", "off")
+    action = {"action": "light.turn_on", "target": {"entity_id": "light.a"}}
+    motion = {"trigger": "time", "at": "12:00:00"}
+    yaml = [{"alias": "Noon", "triggers": [motion], "actions": [action]}]
+    assert await async_setup_component(hass, "automation", {"automation": yaml})
+    await hass.async_block_till_done()
+    share = f"{COMMAND}/share_automations"
+
+    async def shared_with(group: str) -> list[Any]:
+        user = await hass.auth.async_create_user("Wall", group_ids=[group])
+        async with page(user) as call:
+            assert (await call(type=share, on=True))["error"]["code"] == "unauthorized"
+            seen = (await call(type=f"{COMMAND}/get"))["result"]["automations"]
+            answer = await call(type=f"{COMMAND}/automations")
+        if not answer["success"]:
+            return [seen, answer["error"]["code"]]
+        return [seen, *(one["to"][0] for one in answer["result"]["automations"])]
+
+    groups = ("system-users", "system-read-only")
+    for group in groups:
+        assert await shared_with(group) == [False, "not_shared"]
+    assert (await ask(f"{COMMAND}/get"))["automations"] is True
+    assert len((await ask(f"{COMMAND}/automations"))["automations"]) == 1
+
+    assert (await ask(f"{PLAN}/get"))["house_automations"] is False
+    assert await ask(share, on=True) == {"shared": True}
+    assert (await ask(f"{PLAN}/get"))["house_automations"] is True
+    for group in groups:
+        assert await shared_with(group) == [True, ["light.a"]]
+    # Still so after a restart, and what could not be saved is not shown.
+    store = HouseStore(hass)
+    await store.async_load()
+    assert store.automations
+    with patch.object(Store, "async_save", side_effect=OSError):
+        assert await ask(share, on=False) == "save_failed"
+    assert (await ask(f"{PLAN}/get"))["house_automations"] is True
+    assert await ask(share, on=False) == {"shared": False}
+    assert await shared_with("system-users") == [False, "not_shared"]
+
+
+async def test_only_devices_of_others_get_a_place(
+    hass: HomeAssistant, entry: Any, gateway: FakeGateway, floor: str, ask: Any
+) -> None:
+    lamp = _foreign(hass, entry)
+    hass.states.async_set("light.alone", "on")
+    before = await ask(f"{PLAN}/get")
+    gateway.requests.clear()
+
+    async def place(places: Any, on: str = floor) -> Any:
+        return await ask(f"{COMMAND}/place", floor_id=on, places=places)
+
+    assert await place({lamp: [0.5, 0.5], "light.alone": [0.1, 0.1]}) is None
+    own = {_id(hass, DEVICE): [0.2, 0.3]}
+    shown = (await ask(f"{COMMAND}/get"))["floors"][0]["places"]
+    assert shown == {**own, lamp: [0.5, 0.5], "light.alone": [0.1, 0.1]}
+
+    for places, code in (
+        ({_id(hass, DEVICE): [0.9, 0.9]}, "not_found"),
+        ({"0" * 32: [0.9, 0.9]}, "not_found"),
+        ({"light.unknown": [0.9, 0.9]}, "not_found"),
+        ({lamp: [2, 0]}, "bad_place"),
+        ({"../x": [0, 0]}, "bad_place"),
+        ([lamp], "bad_place"),
+    ):
+        assert await place(places) == code
+    assert await place({lamp: [0, 0]}, "0" * 16) == "not_found"
+    assert (await ask(f"{COMMAND}/get"))["floors"][0]["places"] == shown
+
+    assert await place({"light.alone": None}) is None
+    assert "light.alone" not in (await ask(f"{COMMAND}/get"))["floors"][0]["places"]
+    # The floor plan and the gateway have seen nothing of all this.
+    assert await ask(f"{PLAN}/get") == before
+    assert gateway.requests == []
+
+
+async def test_the_house_stays_without_the_gateway(
+    hass: HomeAssistant, entry: Any, floor: str, ask: Any
+) -> None:
+    before = await ask(f"{COMMAND}/get")
+    key = _id(hass, DEVICE)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    after = await ask(f"{COMMAND}/get")
+    assert after["waiting"] is True
+    assert after["floors"] == before["floors"]
+    assert after["symbols"][key] == before["symbols"][key] != "unknown"
+    assert async_panel_exists(hass, PANEL_URL_PATH)
+
+
+async def test_the_output_of_an_alarm_system_is_locked(
+    hass: HomeAssistant, entry: Any, floor: str, ask: Any
+) -> None:
+    key = _id(hass, DEVICE)
+    assert (await ask(f"{COMMAND}/get"))["locked"] == []
+    answer = await ask(
+        f"{PLAN}/set_alarm",
+        entry_id=entry.entry_id,
+        device_id=DEVICE,
+        channel=0,
+        on=True,
+    )
+    assert isinstance(answer, dict)
+    entities = er.async_get(hass)
+    switch = next(
+        one
+        for one in er.async_entries_for_device(entities, key)
+        if one.domain == "switch" and one.platform == DOMAIN
+    )
+    # The same output, shown as a siren by the helper of Home Assistant.
+    helper = ConfigEntry(
+        data={},
+        discovery_keys=MappingProxyType({}),
+        domain="switch_as_x",
+        minor_version=1,
+        options={"entity_id": switch.id, "target_domain": "siren"},
+        source="user",
+        subentries_data=None,
+        title="Siren",
+        unique_id=None,
+        version=1,
+    )
+    hass.config_entries._entries[helper.entry_id] = helper
+    twin = entities.async_get_or_create(
+        "siren", "switch_as_x", "twin", config_entry=helper, device_id=key
+    )
+    want = sorted([switch.entity_id, twin.entity_id])
+    answer = await ask(f"{COMMAND}/get")
+    assert answer["locked"] == want
+    assert answer["symbols"][key] == "siren"
+    # Also while the gateway cannot be asked.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert (await ask(f"{COMMAND}/get"))["locked"] == want
+
+
+async def test_which_automation_switches_what(hass: HomeAssistant, admin: User) -> None:  # noqa: F811
+    area = ar.async_get(hass).async_create("Living room")
+    entities = er.async_get(hass)
+    names = {}
+    for domain, name in (("light", "room"), ("switch", "room")):
+        one = entities.async_get_or_create(domain, "test", name)
+        entities.async_update_entity(one.entity_id, area_id=area.id)
+        names[domain] = one.entity_id
+        hass.states.async_set(one.entity_id, "off")
+    for name in ("binary_sensor.motion", "light.a", "light.b", "light.c", "cover.d"):
+        hass.states.async_set(name, "off")
+    hass.states.async_set("group.both", "off", {"entity_id": ["light.a", "light.b"]})
+
+    def turn_on(**target: Any) -> dict[str, Any]:
+        return {"action": "light.turn_on", "target": target}
+
+    motion = {"trigger": "state", "entity_id": "binary_sensor.motion"}
+    yaml = [
+        {
+            "id": "nested",
+            "alias": "Nested",
+            "triggers": [motion],
+            "actions": [
+                {
+                    "choose": [
+                        {
+                            "conditions": [
+                                {
+                                    "condition": "state",
+                                    "entity_id": "light.c",
+                                    "state": "on",
+                                }
+                            ],
+                            "sequence": [turn_on(entity_id="group.both")],
+                        }
+                    ],
+                    "default": [
+                        {
+                            "action": "cover.open_cover",
+                            "target": {"entity_id": "cover.d"},
+                        }
+                    ],
+                }
+            ],
+        },
+        {
+            "alias": "Area",
+            "triggers": [{"trigger": "time", "at": "12:00:00"}],
+            "actions": [turn_on(area_id=area.id)],
+        },
+        {
+            "alias": "Template",
+            "variables": {"lamp": "light.a"},
+            "triggers": [
+                {
+                    "trigger": "template",
+                    "value_template": "{{ is_state('binary_sensor.motion', 'on') }}",
+                }
+            ],
+            "actions": [
+                turn_on(entity_id="{{ lamp }}"),
+                turn_on(entity_id="{{ states.light | first }}"),
+            ],
+        },
+    ]
+    await condition.async_setup(hass)
+    await trigger.async_setup(hass)
+    assert await async_setup_component(hass, "automation", {"automation": yaml})
+    await hass.async_block_till_done()
+    found = {
+        one["entity_id"].removeprefix("automation."): one
+        for one in async_automations(hass, admin)
+    }
+    nested = found["nested"]
+    assert nested["from"] == [["binary_sensor.motion"], []]
+    # The condition only asks for light.c.
+    assert nested["to"] == [["cover.d", "group.both", "light.a", "light.b"], []]
+    assert (nested["partly"], nested["edit"]) == (False, "nested")
+    assert found["area"]["to"][0] == [names["light"]]
+    assert found["template"]["from"][0] == ["binary_sensor.motion"]
+    assert found["template"]["to"][0] == ["light.a"]
+    assert found["template"]["partly"] is True
+
+    user = await hass.auth.async_create_user("Wall", group_ids=["system-users"])
+    assert all(one["edit"] is None for one in async_automations(hass, user))
+
+
+async def test_a_file_that_cannot_be_read_is_not_overwritten(
+    hass: HomeAssistant,
+) -> None:
+    store = HouseStore(hass)
+    with patch.object(Store, "async_load", side_effect=OSError):
+        await store.async_load()
+    with patch.object(Store, "async_save") as save:
+        with pytest.raises(HouseError):
+            await store.async_show(True)
+    assert not store.shown
+    save.assert_not_called()
+
+
+async def test_only_what_is_valid_comes_from_the_file(hass: HomeAssistant) -> None:
+    floor, key = "0" * 16, "a" * 32
+    file: Store[Any] = Store(hass, STORE_VERSION, STORE_KEY)
+    await file.async_save(
+        {
+            "shown": "yes",
+            "automations": 1,
+            "places": {
+                floor: {key: [0.1, 0.2], "x": [0, 0], "light.a": [5, 5]},
+                "no floor": {"light.b": [0, 0]},
+            },
+            "known": {key: {"symbol": "nonsense"}, "light.a": 5},
+        }
+    )
+    store = HouseStore(hass)
+    await store.async_load()
+    assert store.shown is False
+    assert store.automations is False
+    assert store.places == {floor: {key: [0.1, 0.2]}}
+    assert store.known == {}
+    assert DATA_HOUSE not in hass.data
+
+
+def test_the_page_only_uses_its_own_commands() -> None:
+    """The rule of the page: look and switch, never set up anything of OPUS."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert set(re.findall(r"\$\{COMMAND\}/(\w+)", script)) <= {
+        "get",
+        "image",
+        "automations",
+        "place",
+        "scenes",
+    }
+    assert f'"{DOMAIN}/house"' in script
+    assert "innerHTML" not in script
+    assert set(TITLES) == {"de", "en"}
+
+
+def test_a_plan_cut_to_its_rooms_pushes_no_bar_below_the_dashboard() -> None:
+    """Seen at a real house: the sheet lets its paper stick out, the frame scrolled."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    frame = re.search(r"^  \.frame \{([^}]*)\}", script, re.MULTILINE)
+    assert frame is not None
+    assert "overflow: clip" in frame.group(1)
+    assert "overflow: auto" not in frame.group(1)
+
+
+def test_every_kind_of_another_brand_has_a_symbol_and_a_name() -> None:
+    """A kind without a name would stand as a blank line in the list to take over."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    icons = re.search(r"const MORE_ICONS = \{(.*?)\};", script, re.DOTALL)
+    assert icons is not None
+    kinds = set(re.findall(r"(\w+): \"mdi:", icons.group(1)))
+    assert {
+        "camera",
+        "sprinkler",
+        "charger",
+        "heatpump",
+        "solar",
+        "ventilation",
+        "daylight",
+        "gas",
+        "air",
+        "weather",
+    } <= kinds
+    for language in ("en", "de"):
+        block = script.split(f"\n  {language}: {{", 1)[1].split("\n  },", 1)[0]
+        names = re.search(r"kinds: \{(.*?)\}", block, re.DOTALL)
+        assert names is not None
+        assert kinds <= set(re.findall(r"(\w+): \"", names.group(1))), language
+    # Water is opened and closed, nothing else of a valve is touched.
+    assert 'valve: ["open_valve", "close_valve"]' in script
+    # The rain sensor of an irrigation is no water in the house.
+    assert 'kind === "leak" && WATERING.test(about)' in script
+    watering = re.search(r"const WATERING = /(.*?)/i;", script)
+    assert watering is not None
+    # A water detector in the garden house still warns.
+    assert not re.search(watering.group(1), "Wassermelder Gartenhaus", re.IGNORECASE)
+    assert re.search(watering.group(1), "Gardena Regensensor", re.IGNORECASE)
+
+
+def test_a_gas_valve_cannot_be_opened_from_the_dashboard() -> None:
+    """A valve of Home Assistant can also be the one for gas."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'attributes.device_class === "gas"' in script
+    assert "if (valve && !isGas(valve))" in script
+    listed = script.split("    _switchable(id) {", 1)[1].split("\n    }", 1)[0]
+    assert "!isGas(state)" in listed
+
+
+def test_a_valve_on_the_dashboard_is_read_out_as_a_valve() -> None:
+    """The number on a radiator alone does not say what it counts."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'contains("valve") ? this._fill(this._texts.heat.valve' in script
+
+
+def test_what_moves_on_the_dashboard_can_be_taken_off_again() -> None:
+    """A tone that is not in the list would stay on the symbol for good."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    tones = re.search(r"this\._tones = \[(.*?)\];", script)
+    assert tones is not None
+    known = set(re.findall(r'"(\w+)"', tones.group(1)))
+    for tone in ("slides", "back", "lifts", "daylight", "sunny", "blows", "waters"):
+        assert tone in known, tone
+        assert f".mark.{tone}" in script or f".{tone} .dot" in script, tone
+    # With a thermometer in it a sensor stays a thermometer.
+    assert 'measures("illuminance", "irradiance") && !measures("temperature"' in script
+
+
+def test_a_door_is_never_opened_by_one_tap_or_with_a_code() -> None:
+    """Unlocking and opening ask first, and a code is not handled here at all."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'lock: ["lock", "unlock", "open"]' in script
+    assert 'this._guarded(state, "unlock"' in script
+    assert 'this._guarded(state, "open"' in script
+    assert '_act(state, "unlock")' not in script
+    assert '_act(state, "open")' not in script
+    coded = script.index("if (state.attributes.code_format) return")
+    assert coded < script.index('this._guarded(state, "unlock"')
+    assert "code:" not in script.split("async _act(")[1].split("_tapDevice(")[0]
+
+
+def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
+    """Only what endangers people wakes the dashboard; a stuffy room is a colour."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'gas: "gas", carbon_monoxide: "co"' in script
+    # A detector for smoke and gas warns of both, and the list beside the plan names it.
+    dangers = re.search(r"const DANGERS = (.*?);\n", script)
+    assert dangers is not None
+    for name in ("smoke", "heat", "carbon_monoxide", "gas"):
+        assert f'"{name}"' in dangers.group(1), name
+    assert "DANGERS.find(([, classes]) => classes.some(flag))" in script
+    assert "live.filter(([, now]) => now?.alarm).map(" in script
+    air = script.split('if (kind === "air") {')[1].split('if (kind === "weather")')[0]
+    assert "alarm" not in air
+    assert '"stale"' in re.search(r"this\._tones = \[(.*?)\];", script).group(1)
+
+
+def test_a_name_alone_does_not_make_a_device_something_else() -> None:
+    """A hot water tank is no battery and a window contact for airing no fan."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    storage = re.search(r"const STORAGE = /(.*?)/i;", script)
+    assert storage is not None
+    assert not re.search(storage.group(1), "Warmwasserspeicher", re.IGNORECASE)
+    assert re.search(storage.group(1), "Batteriespeicher Keller", re.IGNORECASE)
+    # Without a fan a ventilation system is only told after the detectors.
+    assert script.index("if (kind && !(kind ===") < script.index(
+        'if (VENTING.test(about) && (has("sensor")'
+    )
+    # A person in front of the door does not ring the bell.
+    bell = script.split('if (kind === "doorbell")')[1].split("\n")[0]
+    assert "occupancy" not in bell
+
+
+def test_every_kind_belongs_to_a_group_that_can_be_hidden() -> None:
+    """A kind without a group would hide among the wall switches."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    groups = script.split("const GROUPS = {")[1].split("\n};", 1)[0]
+    grouped = re.findall(r'"([a-z]+)"', groups)
+    assert len(grouped) == len(set(grouped))
+    icons = re.search(r"const MORE_ICONS = \{(.*?)\};", script, re.DOTALL)
+    assert icons is not None
+    assert set(re.findall(r"(\w+): \"mdi:", icons.group(1))) <= set(grouped)
+    names = set(re.findall(r"^  (\w+): \[", groups, re.MULTILINE))
+    for block in re.findall(r"\n    groups: \{(.*?)\}", script):
+        assert names == set(re.findall(r"(\w+): \"", block))
+    # An alarm shows its device, whatever is hidden.
+    assert ".mark.unseen:not(.alarm)" in script
+    # The group says so too, and devices nobody can reach are not told as quiet.
+    state = script.split("    _stateOf(group, live) {")[1].split("\n    }\n", 1)[0]
+    assert "words.raised : live" in state
+    assert state.index('"away"') < state.index("words.quiet")
+
+
+def test_the_card_of_a_device_tells_only_about_that_device() -> None:
+    """The findings of looking at the dashboard in a real house."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    # The chosen device has its name, also in a wall and as a detector.
+    assert ".mark.quiet .tag { display: none; }" not in script
+    assert ".mark.quiet:not([aria-pressed=true]) .tag { display: none; }" in script
+    # What automations connect it with is there although its group is hidden.
+    assert ":not(.partner)" in script
+    # A refusal or a question stays with the device it belongs to.
+    act = script.split("    async _act(")[1].split("\n    }\n", 1)[0]
+    assert "this._refused = this._selected === chosen" in act
+    row = script.split("// A tap goes there, also to another floor.")[1].split("\n")[1]
+    assert "this._sure = null" in row
+    assert "this._refused = false" in row
+    # The output beside an alarm system is told by its name.
+    assert "const several = states.length > 1 || siren;" in script
+    # An appliance may tell its power in kilowatts.
+    assert "power ? power.watts > 5" in script
+    # An open window does not hide a door that is not locked.
+    wing = script.split('if (group === "wing") {')[1].split("\n      }\n", 1)[0]
+    assert "[words.some_open, on - loose], [words.unlocked, loose]" in wing
+
+
+async def test_which_switch_controls_several_devices(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    page: Any,  # noqa: F811
+) -> None:
+    """Links at the devices are told by their names here, never by an address."""
+
+    def listens(*links: tuple[str, str]) -> dict[str, Any]:
+        return {
+            "inbound": [
+                {
+                    "deviceId": sender,
+                    "eep": "F6-02-01",
+                    "parameters": [{"key": "rocker", "value": rocker}],
+                }
+                for sender, rocker in links
+            ],
+            "outbound": [],
+        }
+
+    button, stranger = "FEF01001", "FEF0BEEF"
+    gateway.devices = [
+        device_object(button, "F6-02-01", friendly_id="Taster"),
+        device_object(
+            DEVICE,
+            "D2-01-01",
+            friendly_id="Dose",
+            linkTables=listens((button, "A0AI"), (stranger, "B0BI"), (EURID, "A0AI")),
+        ),
+        device_object(
+            OTHER,
+            "D2-01-01",
+            friendly_id="Licht",
+            linkTables=listens((button, "B0BI"), (stranger, "B0BI")),
+        ),
+    ]
+    await setup_bridge(hass, gateway)
+    async with page() as call:
+        await call(type=f"{COMMAND}/show", on=True)
+        answer = (await call(type=f"{COMMAND}/get"))["result"]
+    lamp, socket = _id(hass, OTHER), _id(hass, DEVICE)
+    by_source = {link["from"]: link for link in answer["links"]}
+    assert set(by_source) == {_id(hass, button), None}
+    assert by_source[_id(hass, button)]["to"] == {socket: ["A"], lamp: ["B"]}
+    assert by_source[None]["to"] == {socket: ["B"], lamp: ["B"]}
+    assert by_source[None]["name"] is None
+    text = json.dumps(answer).upper()
+    assert not any(one in text for one in (button, stranger, "BEEF", EURID.upper()))
+
+
+def test_a_lamp_that_is_on_is_yellow_whatever_its_led_shows() -> None:
+    """A red bulb would look like an alarm; only what is no lamp shows its LED."""
+    package = Path(PANEL_FILE).parents[2]
+    plan = package / "floor_plan/frontend/opus-floor-plan-panel.js"
+    colours = '? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on"'
+    for source in (plan,):
+        script = source.read_text(encoding="utf-8")
+        assert script.count("`on ${led}`") == 1
+        assert colours in script
+
+
+async def test_an_administrator_chooses_the_scenes_with_a_button(
+    hass: HomeAssistant,
+    ask: Any,
+    floor: str,
+    page: Any,  # noqa: F811
+) -> None:
+    """Up to six scenes or scripts; the page starts them, never this command."""
+    assert (await ask(f"{COMMAND}/get"))["scenes"] == []
+    hass.states.async_set("scene.good_night", "unknown")
+    hass.states.async_set("script.all_off", "off")
+    hass.states.async_set("light.lamp", "off")
+    chosen = ["scene.good_night", "script.all_off"]
+    assert await ask(f"{COMMAND}/scenes", scenes=chosen) == {"scenes": chosen}
+    assert (await ask(f"{COMMAND}/get"))["scenes"] == chosen
+    # Nothing but a scene or a script, each once, and only what exists.
+    for wrong in (
+        ["light.lamp"],
+        ["scene.good_night", "scene.good_night"],
+        "scene.good_night",
+        [7],
+        ["scene.Good Night"],
+        [f"scene.s{number}" for number in range(7)],
+    ):
+        assert await ask(f"{COMMAND}/scenes", scenes=wrong) == "bad_scenes", wrong
+    assert await ask(f"{COMMAND}/scenes", scenes=["scene.gone"]) == "not_found"
+    assert hass.data[DATA_HOUSE].scenes == chosen
+    # One that was deleted in Home Assistant has no button, and comes back with it.
+    hass.states.async_remove("script.all_off")
+    assert (await ask(f"{COMMAND}/get"))["scenes"] == ["scene.good_night"]
+    assert hass.data[DATA_HOUSE].scenes == chosen
+    # Every user sees the buttons, only an administrator chooses them.
+    user = await hass.auth.async_create_user("Wall", group_ids=["system-users"])
+    async with page(user) as call:
+        answer = await call(type=f"{COMMAND}/get")
+        assert answer["result"]["scenes"] == ["scene.good_night"]
+        refused = await call(type=f"{COMMAND}/scenes", scenes=[])
+        assert refused["error"]["code"] == "unauthorized"
+    assert await ask(f"{COMMAND}/scenes", scenes=[]) == {"scenes": []}
+    assert await ask(f"{COMMAND}/show", on=False) == {"shown": False}
+    assert await ask(f"{COMMAND}/scenes", scenes=chosen) == "not_shown"
+
+
+async def test_the_scenes_are_kept_and_a_broken_list_is_dropped(
+    hass: HomeAssistant,
+) -> None:
+    """The file is written by this page alone, but it is read like any other."""
+    store = HouseStore(hass)
+    await store.async_set_scenes(["scene.good_night", "script.all_off"])
+    again = HouseStore(hass)
+    await again.async_load()
+    assert again.scenes == ["scene.good_night", "script.all_off"]
+    await Store(hass, STORE_VERSION, STORE_KEY).async_save(
+        {"shown": True, "scenes": ["scene.good_night", "switch.siren"]}
+    )
+    broken = HouseStore(hass)
+    await broken.async_load()
+    assert broken.shown is True
+    assert broken.scenes == []
+    with patch.object(Store, "async_save", side_effect=OSError):
+        with pytest.raises(HouseError):
+            await store.async_set_scenes([])
+    assert store.scenes == ["scene.good_night", "script.all_off"]
+
+
+def test_only_lamps_are_switched_off_together() -> None:
+    """A fridge on a socket must not go off with the lights."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    lit = script.split("    _lit(id) {", 1)[1].split("\n    }", 1)[0]
+    assert 'this._groupOf(id) === "light"' in lit
+    assert 'entity.startsWith("light.") && state === "on"' in lit
+    # Through what can be switched here at all, so never what an alarm system hangs on.
+    assert "this._switchable(id).filter(" in lit
+    together = script.split("    async _lightsOff(ids) {", 1)[1].split("\n    }", 1)[0]
+    assert together.count("callService(") == 1
+    assert 'callService("light", "turn_off", {}, { entity_id: entities }' in together
+    assert "ids.flatMap((id) => this._lit(id))" in together
+    # The line of a group opens its list; only the eye hides it on the plan.
+    assert '"aria-expanded": String(open)' in script
+    assert "this._showGroups({ [group]: !shown })" in script
+
+
+def test_the_window_of_home_assistant_never_opens_for_what_the_page_protects() -> None:
+    """There a tap would unlock a door or switch a siren without a question."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'const NO_MORE = ["lock", "alarm_control_panel", "siren"];' in script
+    allowed = script.split("    _mayShowMore(state) {", 1)[1].split("\n    }", 1)[0]
+    assert "this._sirens.has(state.entity_id)" in allowed
+    assert "isGas(state)" in allowed
+    assert "NO_MORE.includes(domain)" in allowed
+    assert "GUARDED.includes(state.attributes.device_class)" in allowed
+    button = script.split("    _moreButton(state) {", 1)[1].split("\n    }", 1)[0]
+    assert button.lstrip().startswith("if (!this._mayShowMore(state)")
+    main = script.split("    _mainState(id) {", 1)[1].split("\n    }", 1)[0]
+    assert 'if (this._kind(id) === "siren") return null;' in main
+    assert "filter((state) => this._mayShowMore(state))" in main
+    # Only these two places open it, and the night closes it.
+    assert script.count("this._showMore(") == 2
+    assert "this._showMore(null)" in script
+
+
+def test_only_a_chosen_scene_is_started() -> None:
+    """The page starts nothing a user could make up."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'const STARTED = ["scene", "script"];' in script
+    run = script.split("    async _runScene(entity) {", 1)[1].split("\n    }", 1)[0]
+    guard = "if (!this._scenes.includes(entity) || !STARTED.includes(domain)) return;"
+    assert guard in run
+    assert run.index(guard) < run.index("callService(")
+    assert 'callService(domain, "turn_on", {}, { entity_id: entity }' in run
+    # Besides the devices, the lights together and the scenes, nothing is called.
+    assert script.count("callService(") == 3
+    for language in ("en", "de"):
+        block = script.split(f"\n  {language}: {{", 1)[1].split("\n  }},", 1)[0]
+        for word in ("all_lights_off", "choose_scenes", "more_colour", "eye_hide"):
+            assert f"{word}: " in block, (language, word)
+
+
+def test_the_button_of_a_room_reaches_lamps_the_list_leaves_out() -> None:
+    """With many lamps on, only the first are listed; none may stay on for that."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    members = script.split("    _members(group, live) {")[1].split("\n    }\n", 1)[0]
+    assert "off(words.room_off, lights(room)" in members
+    assert "const lights = (room) => lit.filter(" in members

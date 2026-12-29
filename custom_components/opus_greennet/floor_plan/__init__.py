@@ -63,6 +63,8 @@ from .store import (
 _LOGGER = logging.getLogger(__name__)
 
 DATA_READY: HassKey[bool] = HassKey(f"{DOMAIN}_floor_plan")
+# The address of the script of this page, which the house dashboard draws with.
+DATA_PLAN_MODULE: HassKey[str] = HassKey(f"{DOMAIN}_floor_plan_module")
 COMMAND = f"{DOMAIN}/floor_plan"
 PANEL_ELEMENT = "opus-floor-plan-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
@@ -178,12 +180,14 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         {**_ENTRY, vol.Required("floor"): object, vol.Required("replace"): bool},
         _import_floor,
     )
+    module_url = await async_serve_module(hass, PANEL_FILE, *READER_FILES)
+    hass.data[DATA_PLAN_MODULE] = module_url
     async_add_tab(
         hass,
         Tab(
             path="floor-plan",
             element=PANEL_ELEMENT,
-            module_url=await async_serve_module(hass, PANEL_FILE, *READER_FILES),
+            module_url=module_url,
             english="Floor plan",
             german="Grundriss",
             # Reached from the views of the devices.
@@ -273,6 +277,10 @@ async def _handle_get(
         sendable(
             {
                 "gateways": gateways,
+                # Whether the house dashboard is shown; None without it.
+                "house": _house_shown(hass),
+                # Whether every user sees the automations there.
+                "house_automations": _house_automations(hass),
             }
         ),
     )
@@ -408,6 +416,20 @@ def _repeater_modes(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, s
         device_id: str(repeater_of(device))
         for device_id, device in _switchable(hass, entry).items()
     }
+
+
+def _house_shown(hass: HomeAssistant) -> bool | None:
+    from ..house.store import DATA_HOUSE
+
+    house = hass.data.get(DATA_HOUSE)
+    return None if house is None else house.shown
+
+
+def _house_automations(hass: HomeAssistant) -> bool:
+    from ..house.store import DATA_HOUSE
+
+    house = hass.data.get(DATA_HOUSE)
+    return house is not None and house.automations
 
 
 async def _set_repeater(

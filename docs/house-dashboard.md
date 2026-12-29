@@ -1,0 +1,123 @@
+# House dashboard
+
+The house dashboard shows your [floor plan](floor-plan.md) as a page of its own in the sidebar, to
+look at and to switch from every day, for example on a tablet at the wall. Rooms, devices, symbols
+and animations are those of the floor plan.
+
+## Switch it on
+
+It is off at first. Tap **House dashboard** below the floor plan, which opens **Edit > Plan**, and tick **Show as a dashboard of its own**. Once it is on, the same button opens the dashboard.
+**My home** then appears in the sidebar; you can drag it to its place like any other entry.
+
+All users of your Home Assistant see the page, with the plans and pictures. Only administrators can
+switch it on or off and add devices.
+
+## Switch devices
+
+- A tap on a lamp switches it. Hold it to only open its controls.
+- Everything else opens a card with buttons first, so that no fridge goes off by accident: blinds with
+  up, stop, down and position, heating with its temperature, sockets with on and off.
+- Locks, garage doors and gates ask once more.
+- An output marked as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) shows its state
+  and is never switched from here.
+- The last button on the card of a device opens the window Home Assistant has for it: **Colour and more**
+  for a lamp with colours, **Slats and more** for a blind with slats, **Mode and more** for a heating or an air
+  conditioner, **See the picture** for a camera, and **History and more** for everything else, also for a
+  sensor that only reports. Locks, garage doors, gates and alarm systems have no such button, because
+  that window would open or switch them without asking.
+
+## All lights off
+
+Tap **Lights** in **In the house now**. The list tells which lamps are on, room by room, and a tap on one
+leads to it. **All lights off** switches off every lamp in the house, **Off** beside a room those of that room.
+Only lamps go off: a socket stays on, also one that is called a lamp, unless Home Assistant shows it as a light.
+
+## Scenes
+
+An administrator taps **Choose scenes** below the list beside the plan and ticks up to six scenes or scripts
+of Home Assistant. Each gets a button above the plan, for example *Good night*. A tap starts it at once
+and the button shows a tick; if the user may not start it, the page says so.
+
+A scene does what was put into it in Home Assistant. If it switches the output of an alarm system, the
+button does that too, so choose only what every user of the dashboard may start.
+
+## Show only what matters
+
+**In the house now** lists the devices in groups, each with how it is doing: lights, blinds, windows and doors,
+heating, sockets, TV and music, safety, electricity, garden, and wall switches. A tap on a group lists what is on
+or open in it. The eye beside it hides its devices on the plan or shows them again. Groups that are not in the
+house are not listed.
+
+- At first the plan leaves out what only reports: safety, electricity, garden and weather, wall switches. Their line still tells their state.
+- An alarm always shows its device, also when its group is hidden.
+- **Names** and **Automations** can be switched on in the same way. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
+- **Show everything** brings all groups back.
+- The choice belongs to the screen: a phone can show something else than the tablet at the wall.
+
+## What controls several devices
+
+A wall switch or sensor that is linked with several devices without Home Assistant carries their number. Tap it, and
+lines lead to everything it controls; the card names each device with its rocker, also on other floors. Tapping a
+lamp shows its switches and what else they control. A wall switch that is no device in Home Assistant is only named in the card.
+
+## Devices of other brands
+
+An administrator opens **Add devices** below the list beside the plan. The page lists what else Home Assistant has, each with the room that
+fits its area or its name. Check the rooms and take them over with one click. If more than one room fits,
+you choose. These devices have a square symbol, can be dragged to their place and can be taken off again.
+
+They are only on this dashboard: not in the floor plan of OPUS, not in its links, files or backups of the gateway.
+
+Each kind has a symbol of its own, and it moves only while something happens:
+
+| Device | On the dashboard |
+| --- | --- |
+| Smoke, heat and water detectors, motion detectors, window and door contacts | As the devices of OPUS: red with rings on an alarm, waves on movement, orange when open |
+| Robot vacuum, robot mower | Drives to and fro while it cleans, mows or returns |
+| TV, speaker | Pulses while it plays |
+| Camera | Waves while one of its sensors reports a person. Recording alone moves nothing |
+| Doorbell | Pulses while it rings |
+| Irrigation, water valve | Filled and swaying while the water runs; the card opens and closes the valve. A gas valve is left out |
+| Wallbox, battery storage, solar system | Glows while energy flows, and the card tells the power |
+| Heat pump, washing machine, dryer, dishwasher and other appliances | Trembles while it runs |
+| Ventilation system, fan | Turns while it runs |
+| Air conditioner | Sways while it cools or heats, and the card tells the temperatures |
+| Gas and carbon monoxide detectors | Red with rings on an alarm, and the dashboard comes back from the dimmed screen |
+| Air quality sensor (CO₂, fine dust, VOC) | Light orange when the room should be aired, orange when the air is bad; the card tells the value |
+| Weather station | The sky as it is now, with the temperature on the card |
+| Electricity meter, current clamp | Glows while energy flows, and the card tells the power |
+| Brightness sensor | Moon, clouds or sun, and the fuller the yellow the brighter it is; in full sun the sun turns slowly |
+| Awning | Slides out and back while it moves, otherwise shows how far it is out |
+| Garage door | Orange while it is open, and it moves while it runs |
+| Door lock | Orange while it is not locked, the key turns while it locks or unlocks, red if the bolt is jammed. **Unlock** and **Open the door** ask before they act. A lock that wants a code is only shown; open it in Home Assistant |
+| Hot water, fridge, oven, coffee machine | Shows its state |
+
+A wallbox, a heat pump, a ventilation system and a solar system are told by their name or by the integration they come from;
+call the device accordingly if it gets the wrong symbol. The rain sensor of an irrigation is not offered,
+because it would look like water in the house.
+
+## Which automation switches what
+
+Only administrators see this at first, as in Home Assistant itself. To show it to all users, for example
+on a tablet at the wall, tick **Show all users which automation switches what** below
+**Show as a dashboard of its own**.
+
+**Automations** in the list beside the plan draws a dotted line from what starts an automation to what it switches. The card
+of a device names them; administrators can open them from there. Automations are only read. If one works out its
+targets in a template when it runs, the page says that it does not know all of them.
+
+## On a tablet
+
+- **Full screen** hides the sidebar. After three minutes without a touch the page dims and shows
+  the time; a tap or an alarm brings it back.
+- Create a user without administrator rights for the tablet.
+- Browsers only let a page keep the screen on over HTTPS. Otherwise use the setting of the tablet or its kiosk app.
+
+## What it cannot do
+
+Nothing of OPUS can be set up or changed from here: no plan, link, setting or name. Devices are
+switched with the actions of Home Assistant, as from any other dashboard. Those of other
+brands go on working while the gateway is not reachable.
+
+The page keeps its settings in `.storage/opus_greennet.house`, which is part of the backups of Home
+Assistant. Switching it off keeps the places of the added devices for the next time.
