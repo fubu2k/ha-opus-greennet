@@ -40,14 +40,15 @@ const MORE_ICONS = { tv: "mdi:television", speaker: "mdi:speaker", vacuum: "mdi:
   camera: "mdi:cctv", doorbell: "mdi:doorbell", sprinkler: "mdi:sprinkler-variant", tap: "mdi:pipe-valve", charger: "mdi:ev-station",
   battery: "mdi:home-battery", solar: "mdi:solar-power-variant", heatpump: "mdi:heat-pump", boiler: "mdi:water-boiler" };
 // What a device is, told by its name or by the integration it comes from.
-const NAMED = [["charger", /wallbox|easee|go[-_ ]?e\b|keba|openwb|zaptec|ladestation|ev[-_ ]?charger/i],
+const NAMED = [["charger", /wallbox|easee|\bgo[-_ ]?e\b|keba|openwb|zaptec|ladestation|ev[-_ ]?charger/i],
   ["heatpump", /w(ä|ae)rmepumpe|heat[-_ ]?pump|\bnibe\b|altherma/i],
   ["solar", /photovolt|\bpv\b|\bsolar|wechselrichter|inverter|fronius|solaredge|kostal|growatt/i]];
 const VENTING = /l(ü|ue)ftung|bel(ü|ue)ftung|\bkwl\b|ventilation|zehnder|comfoair|helios|vallox|pluggit|maico/i;
 const COOLING = /klima(anlage|ger(ä|ae)t)|air[-_ ]?con|\bsplit\b/i;
 // From night to full sun: below each number of lux its symbol.
 const DAYLIGHT = [[10, "mdi:weather-night"], [1000, "mdi:weather-cloudy"], [10000, "mdi:weather-partly-cloudy"], [Infinity, "mdi:white-balance-sunny"]];
-const STORAGE = /speicher|powerwall|home[-_ ]?battery/i;
+// A hot water tank is a store too, so the word alone does not do.
+const STORAGE = /batterie[-_ ]?speicher|strom[-_ ]?speicher|heimspeicher|\bakku\b|powerwall|home[-_ ]?battery/i;
 const WATERING = /hydrawise|gardena|rachio|rain[-_ ]?bird|sprinkler|bew(ä|ae)sser|irrigat/i;
 const GARDEN = /rasen|garten|beet|lawn|garden/i;
 // A valve can also shut off gas, and that is nothing to open from a plan.
@@ -58,7 +59,7 @@ const APPLIANCES = [["dishwasher", /sp(ü|ue)lmaschine|geschirrsp|dishwasher/i],
 const SOCKET = /steckdose|socket|outlet|plug/i;
 const SENSOR_KINDS = { smoke: "smoke", heat: "smoke", moisture: "leak", motion: "motion", occupancy: "motion", window: "contact", door: "contact", garage_door: "contact", opening: "contact", gas: "gas", carbon_monoxide: "co" };
 // What the air is judged by, and from where on it is stale and bad.
-const AIR = [["carbon_dioxide", 1000, 1500], ["pm25", 15, 35], ["volatile_organic_compounds", 300, 1000], ["aqi", 50, 100]];
+const AIR = [["carbon_dioxide", 1000, 1500], ["pm25", 15, 35], ["volatile_organic_compounds", 300, 1000], ["volatile_organic_compounds_parts", 220, 660], ["aqi", 50, 100]];
 const SKIES = { "clear-night": "night", partlycloudy: "partly-cloudy", exceptional: "alert" };
 const GUARDED = ["garage", "gate", "door"];
 const HOUSE_DOOR = /haust|eingangst|front ?door|entrance/i;
@@ -380,8 +381,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (player) return player.attributes.device_class === "tv" || /\btv\b|fernseh|television/i.test(name) ? "tv" : "speaker";
       const climate = has("climate");
       if (climate) return (climate.attributes.hvac_modes || []).includes("cool") || COOLING.test(about) ? "aircon" : "climate";
-      // A ventilation system comes as a fan, or only with its sensors.
-      if (VENTING.test(about) && (has("fan") || has("sensor") || has("binary_sensor"))) return "ventilation";
+      if (VENTING.test(about) && has("fan")) return "ventilation";
       if (has("fan")) return "fan";
       if (has("humidifier")) return "humidifier";
       const cover = has("cover");
@@ -394,6 +394,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         // The rain sensor of an irrigation is wet without any water in the house. A detector in the garden house is not one.
         if (kind && !(kind === "leak" && WATERING.test(about))) return kind;
       }
+      // A ventilation system may come with its sensors only. A window contact for airing was told above.
+      if (VENTING.test(about) && (has("sensor") || has("binary_sensor"))) return "ventilation";
       const measures = (...classes) => states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && classes.includes(attributes.device_class));
       // A sensor that only tells how bright it is shows the sky; with a thermometer it stays a thermometer.
       if (has("weather")) return "weather";
@@ -491,7 +493,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const person = states.some(({ entity_id: entity, state: value }) => entity.startsWith("binary_sensor.") && /person/i.test(entity) && value === "on");
         return camera ? { tone: person ? "senses" : "", level: 1, text: told(camera), icon: null, waves: person } : null;
       }
-      if (kind === "doorbell") return flag("occupancy") || flag("sound") || states.some(({ entity_id: entity, state: value }) => entity.startsWith("binary_sensor.") && /ring|klingel|doorbell/i.test(entity) && value === "on")
+      // Somebody at the door is no ring; only the bell itself counts, for a minute after the press.
+      const pressed = states.some(({ entity_id: entity, attributes, state: value }) => entity.startsWith("event.") && attributes.device_class === "doorbell" && Date.now() - Date.parse(value) < 60000);
+      if (kind === "doorbell") return pressed || flag("sound") || states.some(({ entity_id: entity, state: value }) => entity.startsWith("binary_sensor.") && /ring|klingel|doorbell/i.test(entity) && value === "on")
         ? { tone: "on plays", level: 1, text: "", icon: null, on: true } : { tone: "", level: 1, text: "", icon: null };
       if (["sprinkler", "tap"].includes(kind)) {
         const valve = of("valve");
