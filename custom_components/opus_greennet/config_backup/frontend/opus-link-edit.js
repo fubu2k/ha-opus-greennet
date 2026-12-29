@@ -964,7 +964,7 @@ export class LinkEditView {
   // -- jobs -------------------------------------------------------------------------
 
   _jobCard(job) {
-    const { el, t, title } = this._kit;
+    const { el, t } = this._kit;
     const page = this._page;
     const check = job.kind === "link_check";
     const parts = page._jobState(job) || [!check && page._writtenHead(job),
@@ -977,7 +977,7 @@ export class LinkEditView {
       if (changes) {
         parts.unshift(el("p", {}, t("Nothing is written yet. Look at the links below, then press “Write”.")));
         if (gateway && !gateway.writes_allowed) {
-          parts.push(page._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure > Write access to device settings.", { title })));
+          parts.push(page._accessNote());
         }
       }
       const blocked = page._busy || !gateway?.loaded || !gateway.writes_allowed;

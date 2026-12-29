@@ -575,7 +575,7 @@ export class SettingsCopyView {
   // -- jobs -----------------------------------------------------------------
 
   _jobCard(job) {
-    const { el, t, title } = this._kit;
+    const { el, t } = this._kit;
     const page = this._page;
     const step = { copy_read: 0, copy_check: 2, copy_restore: 3 }[job.kind];
     const parts = page._jobState(job) || [job.kind === "copy_restore" && page._writtenHead(job), ...page._gatewayResult(job, false, t("Has these values already."), t(job.kind === "copy_check"
@@ -588,7 +588,7 @@ export class SettingsCopyView {
       const gateway = page._info.gateways.find((entry) => entry.entry_id === job.result?.entry_id);
       const again = () => { page._closedJob = job.id; page._render(); };
       if ((changes || silent) && gateway && !gateway.writes_allowed) {
-        parts.push(page._note("warn", t("Turn on write access first: Settings > Devices & services > {title} > Configure > Write access to device settings.", { title })));
+        parts.push(page._accessNote());
       }
       if (changes) parts.unshift(el("p", {}, t("Nothing is written yet. Look at the values below, then press “Write”.")));
       const blocked = page._busy || !gateway?.loaded || !gateway.writes_allowed;

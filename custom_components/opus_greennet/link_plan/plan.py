@@ -229,7 +229,8 @@ class _GatewayPlan:
             "key": device.device_id,
             "id": device.device_id,
             "name": name or device.friendly_id,
-            "area": area,
+            # The room at the gateway, as in the device list.
+            "area": area or device.location or None,
             "kind": kind,
             "actuator": tables is not None or kind in ACTUATOR_TYPES,
             "state": (

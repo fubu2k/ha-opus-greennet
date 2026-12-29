@@ -287,6 +287,7 @@ const STYLE = `
     background: color-mix(in srgb, var(--warn) 14%, transparent); }
   .note ha-icon { flex: none; color: var(--warn); }
   summary { cursor: pointer; border-radius: 6px; }
+  @media (pointer: coarse) { summary { padding: 10px 0; } }
   summary:focus-visible { outline: 3px solid var(--strong); outline-offset: 2px; }
   .fine p { padding: 4px 0 0 16px; }
   .fine { font-size: 13px; line-height: 1.5; color: var(--secondary-text-color); }

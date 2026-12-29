@@ -350,8 +350,7 @@ export class DeviceSetupView {
         : el("p", { className: "muted" }, t("Loading the devices …"))];
     }
     const gateway = page._info.gateways.find((entry) => entry.entry_id === this._entry);
-    const access = !gateway?.writes_allowed && page._note("warn",
-      t("Turn on write access first: Settings > Devices & services > {title} > Configure > Write access to device settings.", { title: this._kit.title }));
+    const access = !gateway?.writes_allowed && page._accessNote();
     const note = this._note && page._note("info", this._note);
     const other = page._busy && !this._job("copy_read", "copy_check", "copy_restore", "gateway_create")
       && page._note("info", t("Another job is running right now."));

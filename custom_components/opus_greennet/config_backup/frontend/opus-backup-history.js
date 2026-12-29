@@ -11,7 +11,7 @@ export const GERMAN = {
   "Older backup": "Ältere Sicherung",
   "Newer backup": "Neuere Sicherung",
   "Password": "Passwort",
-  "Password of the newer one, only if it is different": "Passwort der neueren, nur falls es ein anderes ist",
+  "Password of the newer one, only if it is different": "Passwort der neueren, falls anders",
   "Show changes": "Änderungen zeigen",
   "Comparing …": "Wird verglichen …",
   "It takes two backups of the same kind to compare them.": "Zum Vergleichen braucht es zwei Sicherungen derselben Art.",

@@ -14,7 +14,7 @@ const HOLDING = "maxHoldingTime";
 const TEXTS = {
   en: {
     intro: "You start each run and tap as soon as the blind has arrived. Stay where you can see it.",
-    heading: "Measure travel times",
+    heading: "Calibrate a blind",
     back: "Back",
     stepper: ["Prepare", "Close", "Open", "Save"],
     changes: "Changed for the measuring",
@@ -117,7 +117,7 @@ const TEXTS = {
   },
   de: {
     intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist. Bleib so stehen, dass du sie siehst.",
-    heading: "Fahrzeiten einmessen",
+    heading: "Jalousie einmessen",
     back: "Zurück",
     stepper: ["Vorbereiten", "Runterfahren", "Hochfahren", "Speichern"],
     changes: "Das wird für die Messung geändert",

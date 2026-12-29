@@ -12,7 +12,8 @@ in the sidebar shows these links. It is for administrators.
 - **Filter** by room, search for a name, a room or an address, or show only what
   needs a look. A filter also keeps the other end of each link.
 
-Names and rooms are those of Home Assistant (the areas of the devices).
+Names and rooms are those of Home Assistant (the areas of the devices). A device without an area
+is shown in the room stored at the gateway, as in the device list.
 
 ## When Home Assistant is down
 

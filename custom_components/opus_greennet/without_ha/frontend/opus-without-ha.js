@@ -14,7 +14,7 @@ const RETRIES = 40;
 
 const TEXTS = {
   en: {
-    title: "What still works?",
+    title: "Without Home Assistant",
     question: "What has failed?",
     modes: { ha: "Home Assistant is down", gateway: "The gateway is down too" },
     working: "These still work", stopped: "These stop working",
@@ -61,7 +61,7 @@ const TEXTS = {
     note_heating: "Heating zones are not listed. Whether they regulate on their own depends on their controller.",
   },
   de: {
-    title: "Was geht dann noch?",
+    title: "Ohne Home Assistant",
     question: "Was ist ausgefallen?",
     modes: { ha: "Home Assistant ist aus", gateway: "Gateway ist auch aus" },
     working: "Das geht weiter", stopped: "Das fällt aus",

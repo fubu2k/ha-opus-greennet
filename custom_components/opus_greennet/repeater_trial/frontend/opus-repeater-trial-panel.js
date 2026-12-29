@@ -20,6 +20,7 @@ const TEXTS = {
     gateway: "Gateway",
     no_candidates: "No device of this gateway can be tested as a repeater. It takes a switch or dimmer actuator whose repeater mode is known.",
     no_watchable: "This gateway has no other actuator whose reception could be compared.",
+    to_settings: "Open the settings",
     write_access: "Write access is off. Switch it on under Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.",
     unavailable: "The gateway cannot be reached at the moment.",
     who: "1. Which device should repeat?",
@@ -121,6 +122,7 @@ const TEXTS = {
     gateway: "Gateway",
     no_candidates: "Bei diesem Gateway lässt sich kein Gerät als Repeater testen. Nötig ist ein Schalt- oder Dimmaktor, dessen Repeater-Modus bekannt ist.",
     no_watchable: "Dieses Gateway hat keinen anderen Aktor, dessen Empfang sich vergleichen ließe.",
+    to_settings: "Zu den Einstellungen",
     write_access: "Der Schreibzugriff ist aus. Schalte ihn ein unter Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
     unavailable: "Das Gateway ist gerade nicht erreichbar.",
     who: "1. Welches Gerät soll Repeater sein?",
@@ -326,6 +328,8 @@ function backButton(text, leave) {
     el("ha-icon", { icon: "mdi:arrow-left", "aria-hidden": "true" }));
 }
 const TONES = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information" };
+const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
+
 const note = (tone, ...children) => el("div", { className: `note ${tone}` }, icon(TONES[tone]), el("div", {}, ...children));
 
 class OpusRepeaterTrialPanel extends HTMLElement {
@@ -461,7 +465,11 @@ class OpusRepeaterTrialPanel extends HTMLElement {
 
   /** Back to where the page was opened. */
   _leave() {
-    window.history.pushState(null, "", this.pages?.from || this.pages?.url || "/");
+    this._open(this.pages?.from || this.pages?.url || "/");
+  }
+
+  _open(url) {
+    window.history.pushState(null, "", url);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
@@ -524,7 +532,8 @@ class OpusRepeaterTrialPanel extends HTMLElement {
         })));
     }
     if (!gateway.available) return [...parts, note("warn", el("p", {}, texts.unavailable))];
-    if (!gateway.write_access) return [...parts, note("warn", el("p", {}, texts.write_access))];
+    if (!gateway.write_access) return [...parts, note("warn", el("p", {}, texts.write_access),
+      el("div", {}, this._button(texts.to_settings, () => this._open(INTEGRATION_URL), "", "to-settings")))];
     if (!gateway.candidates.length) return [...parts, el("p", { className: "card" }, texts.no_candidates)];
     const device = gateway.candidates.find(({ device_id: id }) => id === this._device);
     const watchable = gateway.watchable.filter(({ device_id: id }) => id !== device?.device_id);

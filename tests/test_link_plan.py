@@ -293,6 +293,20 @@ async def test_name_and_room_come_from_home_assistant(
     assert (node["name"], node["area"]) == ("Lamp", "Hall")
 
 
+async def test_room_of_the_gateway_counts_until_there_is_an_area(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The device list shows this room, so the plan must not say there is none."""
+    devices, _ = await _plan(
+        hass,
+        gateway,
+        {**_actuator(), "location": "Hall"},
+        {**_actuator(device_id=TWO_CHANNELS), "location": ""},
+    )
+    assert devices[ACTUATOR]["area"] == "Hall"
+    assert devices[TWO_CHANNELS]["area"] is None
+
+
 async def test_missing_tables_and_their_age_are_told_apart(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:

@@ -534,6 +534,8 @@ const STYLE = `
     .bar button.icon { display: grid; }
     a.run { position: fixed; z-index: 3; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       min-height: 56px; border-radius: 28px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
+    a.run.small { min-width: 56px; padding: 0; justify-content: center; }
+    a.run.small span { display: none; }
     main { padding-bottom: 96px; }
   }
   .bar .icon.turning ha-icon { animation: turn 1s linear infinite; }
@@ -793,11 +795,19 @@ class OpusSystemCheckPanel extends HTMLElement {
       const fold = summary?.parentElement;
       if (fold?.localName === "details") fold.classList.toggle("opening", !fold.open);
     });
-    this._add = setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device);
+    this._add = setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }),
+      el("span", {}, texts.add_device));
     this._main = el("main", {},
       el("div", { className: "top" }, this._views,
         this._add),
       this._list, this._daysBox, this._receptionBox);
+    this._topSeen?.disconnect();
+    if (this._add && reception) {
+      // On a phone the button floats. Among the devices only its sign stays, so it covers no state.
+      this._add.setAttribute("aria-label", texts.add_device);
+      this._topSeen = new IntersectionObserver(([entry]) => this._add.classList.toggle("small", !entry.isIntersecting));
+      this._topSeen.observe(this._views);
+    }
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
       el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE),
@@ -986,7 +996,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._kindsShown = shown;
     this._kinds.replaceChildren(...kinds.map(([kind, count]) => {
       const node = el("button", { onclick: () => { this._kind = this._kind === kind ? null : kind; this._render(); } },
-        el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" }), `${count} ${texts.kinds[kind]}`);
+        el("ha-icon", { icon: KIND_ICONS[kind], "aria-hidden": "true" }), `${texts.kinds[kind]} (${count})`);
       node.setAttribute("aria-pressed", String(this._kind === kind));
       node.dataset.kind = kind;
       return node;
