@@ -502,6 +502,56 @@
       "last_run_time": {
         "name": "Letzte Fahrzeit"
       },
+      "system_state": {
+        "name": "Zustand der Anlage",
+        "state": {
+          "ok": "In Ordnung",
+          "attention": "Einen Blick wert",
+          "problem": "Problem",
+          "offline": "Keine Verbindung zum Gateway"
+        },
+        "state_attributes": {
+          "devices": {
+            "name": "Auffällige Geräte"
+          },
+          "unexpected_changes": {
+            "name": "Unerwartet geändert"
+          },
+          "problems": {
+            "name": "Probleme"
+          },
+          "problem_since": {
+            "name": "Zuletzt neues Problem"
+          },
+          "since": {
+            "name": "Zuletzt dazugekommen"
+          }
+        }
+      },
+      "backup_state": {
+        "name": "Zustand der Sicherung",
+        "state": {
+          "ok": "In Ordnung",
+          "not_copied": "Nicht auf den Netzwerkspeicher kopiert",
+          "missing": "Noch keine Sicherung",
+          "incomplete": "Letzte Sicherung unvollständig",
+          "failed": "Automatische Sicherung fehlgeschlagen",
+          "damaged": "Letzte Sicherung beschädigt"
+        },
+        "state_attributes": {
+          "problems": {
+            "name": "Probleme"
+          }
+        }
+      },
+      "last_backup": {
+        "name": "Letzte Sicherung",
+        "state_attributes": {
+          "home_assistant": {
+            "name": "Home Assistant"
+          }
+        }
+      },
       "gateway_uptime": {
         "name": "Betriebszeit"
       },

@@ -70,6 +70,10 @@ const TEXTS = {
       problem: ["“{name}” has a problem", "{room}"],
       attention: ["“{name}” is worth a look", "{room}"],
       more: ["{number} more devices stand out", "The list of devices shows them all."],
+      damaged: ["The last backup is damaged", "It may not open any more. Back up again."],
+      backup_failed: ["The automatic backup of the gateway did not work", "Until it works again, changes are not backed up."],
+      incomplete: ["The last backup of the gateway is incomplete", "The gateway did not send everything. Back up again."],
+      not_copied: ["The backups are not copied to the network storage", "Check whether the storage is switched on and can be reached."],
       no_backup: ["Nothing is backed up yet", "A backup brings back names, settings and links after a failure."],
       no_ha_backup: ["Home Assistant is not backed up yet", "Names, areas and automations of your OPUS devices."],
       no_gateway_backup: ["The gateway is not backed up yet", "Settings and wall switches of every device."],
@@ -140,6 +144,10 @@ const TEXTS = {
       problem: ["„{name}“ hat ein Problem", "{room}"],
       attention: ["„{name}“ ist einen Blick wert", "{room}"],
       more: ["{number} weitere Geräte fallen auf", "Die Geräteliste zeigt alle."],
+      damaged: ["Die letzte Sicherung ist beschädigt", "Sie lässt sich vielleicht nicht mehr öffnen. Sichere noch einmal."],
+      backup_failed: ["Die automatische Sicherung des Gateways hat nicht geklappt", "Bis sie wieder läuft, werden Änderungen nicht gesichert."],
+      incomplete: ["Die letzte Sicherung des Gateways ist unvollständig", "Das Gateway hat nicht alles geliefert. Sichere noch einmal."],
+      not_copied: ["Die Sicherungen werden nicht auf den Netzwerkspeicher kopiert", "Prüfe, ob der Speicher eingeschaltet und erreichbar ist."],
       no_backup: ["Es ist noch nichts gesichert", "Eine Sicherung bringt nach einem Ausfall Namen, Einstellungen und Verknüpfungen zurück."],
       no_ha_backup: ["Home Assistant ist noch nicht gesichert", "Namen, Bereiche und Automationen deiner OPUS-Geräte."],
       no_gateway_backup: ["Das Gateway ist noch nicht gesichert", "Einstellungen und Taster jedes Geräts."],
@@ -555,6 +563,11 @@ class OpusStartPanel extends HTMLElement {
     } else if (changed.length) {
       add("warn", "mdi:alert-outline", texts.wait.changed, { number: changed.length }, texts.look, this._url("backup"));
     }
+    // The message to the phone leads here, so this names the same.
+    for (const trouble of info.troubles || []) {
+      add(trouble === "damaged" ? "bad" : "warn", "mdi:shield-alert", texts.wait[trouble === "failed" ? "backup_failed" : trouble],
+        {}, texts.look, this._url("backup"));
+    }
     // The first steps name the first backup already.
     if (info.gateways.length && !steps) {
       const ha = this._latestBackup("ha");
@@ -629,7 +642,8 @@ class OpusStartPanel extends HTMLElement {
       const text = ha && gateway
         ? [this._fill(texts.last, { when: this._when(newest) }), this._info.automatic?.enabled && texts.automatic].filter(Boolean).join(", ")
         : ha ? texts.only_ha : gateway ? texts.only_gateway : "";
-      tiles.push(tile(ha && gateway ? "good" : "warn", ha && gateway ? "mdi:shield-check" : "mdi:shield-alert",
+      const good = ha && gateway && !this._info.troubles?.length;
+      tiles.push(tile(good ? "good" : "warn", good ? "mdi:shield-check" : "mdi:shield-alert",
         title, text, this._url("backup")));
     }
     return el("div", { className: "three" }, ...tiles);

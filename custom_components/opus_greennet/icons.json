@@ -126,6 +126,23 @@
           "poor": "mdi:wifi-strength-alert-outline"
         }
       },
+      "system_state": {
+        "default": "mdi:home-heart",
+        "state": {
+          "attention": "mdi:home-search",
+          "problem": "mdi:home-alert",
+          "offline": "mdi:lan-disconnect"
+        }
+      },
+      "backup_state": {
+        "default": "mdi:shield-alert",
+        "state": {
+          "ok": "mdi:shield-check"
+        }
+      },
+      "last_backup": {
+        "default": "mdi:backup-restore"
+      },
       "gateway_uptime": {
         "default": "mdi:timer-outline"
       },
