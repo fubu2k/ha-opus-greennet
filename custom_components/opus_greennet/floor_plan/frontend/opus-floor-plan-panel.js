@@ -466,9 +466,15 @@ const KIND_ICONS = {
 };
 // They only tell something from time to time: values, or that they are there.
 const TELLING = new Set(["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"]);
-/** Whether movements are switched off in the system. */
+/** Whether movements are switched off, on the page “Start” or in the system. */
 function isCalm() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let off = false;
+  try {
+    off = window.localStorage.getItem("opus_greennet_motion") === "off";
+  } catch (_) {
+    // A browser that keeps nothing moves as usual.
+  }
+  return off || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 /** Devices that belong to a heating; the gateway links them through a zone of its own. */
 const HEATING = ["valve", "heating", "panel", "temperature"];

@@ -76,10 +76,12 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Start page.** The page in the sidebar opens with what waits for you and the
   things you can do, so nobody has to know which tab a task belongs to.
+  Six tasks are in sight, the others fold out in groups. The page moves softly; a switch on it turns the animations off.
 - **Devices and system check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md). You can keep a note about each actuator there,
-  and tick off what stands out but is fine for you.
+  and tick off what stands out but is fine for you. The list shows what each device is doing, as the floor plan does:
+  a lamp glows, a blind tells how far it is open, an open window is orange.
 - **A message when something is wrong.** Sensors tell how the installation and its backups are doing,
   and a ready-made blueprint sends a message to your phone; see
   [Sensors for automations](docs/system-check.md#sensors-for-automations).

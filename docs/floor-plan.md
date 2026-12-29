@@ -1,7 +1,7 @@
 # Floor plan
 
 **Floor plan** shows your devices in their rooms, coloured by how well the gateway
-hears them. Open it on the start of the **Opus GreenNet Bridge** page in the
+hears them. Open it under **More tasks** on the start of the **Opus GreenNet Bridge** page in the
 sidebar, or at the top of the tab **Devices**. It is for administrators.
 
 You change plans on a tablet or computer. On a phone, also a turned one, and in a narrow window the
@@ -199,6 +199,10 @@ example the timer, the operating mode or the colour of the LED. Change what you 
 Writing needs the write access to device settings and a password for the backups. Devices that keep
 settings for each channel, and sensors, cannot be changed here.
 
+## After an update
+
+A browser keeps the old page while its tab stays open. If the page has changed in the meantime, a
+line at the bottom says so and offers **Reload**. What you draw is saved at once, so nothing gets lost.
 
 ## Rooms with many devices
 
@@ -251,7 +255,7 @@ what the device is doing, as soon as Home Assistant knows it:
 A wave at the gateway does not tell which way a message took. With several gateways a running backup
 is not shown, because it does not name its gateway. The travel of a blind is worked out from its travel time, like in Home Assistant. Only devices of
 the gateway are on the plan, so a smoke detector of another system does not show here. The plan
-replaces no alarm. If your device is set to reduce motion nothing moves; the colours stay.
+replaces no alarm. The switch *Animations* on the page *Start* stops all movement; the colours stay.
 
 ### Heating
 
@@ -270,8 +274,8 @@ plan too. A thermostat or sensor shows its temperature instead of a symbol.
 
 An actuator does not tell what hangs on it. Tap it and choose **Alarm system or siren** under
 **What is connected?**; an actuator with two outputs asks for each of them. It then gets a sign of
-its own, and while the output is on the plan shows a red alarm with a turning light. With *reduce motion*
-the red colour stays.
+its own, and while the output is on the plan shows a red alarm with a turning light. With movements
+switched off the red colour stays.
 
 This only changes what is shown. Such an output is never switched by **Find an actuator** and never
 chosen together with all others. Home Assistant backups contain the choice.

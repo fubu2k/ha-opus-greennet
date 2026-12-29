@@ -17,7 +17,7 @@ is shown in the room stored at the gateway, as in the device list.
 
 ## When Home Assistant is down
 
-**What works without Home Assistant?** on **Start**, also linked from this tab, tells for every
+**What works without Home Assistant?** under **More tasks** on **Start**, also linked from this tab, tells for every
 lamp, socket and blind how it can still be switched. Choose **Home Assistant is down** or **The
 gateway is down too**. Each one is marked:
 

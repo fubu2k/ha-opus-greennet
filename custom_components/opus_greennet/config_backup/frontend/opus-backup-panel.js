@@ -56,6 +56,26 @@ const JOBS = {
   setup_copy_restore: ["Writing the settings", "The settings are written", "Writing failed"],
 };
 
+/** Where the data travels while a job runs: from and to, each as icon and name. Checks move nothing. */
+const AT_HOME = ["mdi:home-assistant", "Home Assistant"];
+const AT_GATEWAY = ["mdi:router-wireless", "Gateway"];
+const AT_DEVICES = ["mdi:lightbulb-group-outline", "Devices"];
+const AT_BACKUP = ["mdi:archive-lock-outline", "Backup"];
+const FLOWS = {
+  create_all: [["mdi:home-automation", "Home Assistant and gateway"], AT_BACKUP],
+  create: [AT_HOME, AT_BACKUP],
+  restore: [AT_BACKUP, AT_HOME],
+  gateway_create: [AT_GATEWAY, AT_BACKUP],
+  gateway_restore: [AT_BACKUP, AT_GATEWAY],
+  copy_read: [AT_DEVICES, AT_GATEWAY],
+  copy_restore: [AT_GATEWAY, AT_DEVICES],
+  link_restore: [AT_GATEWAY, AT_DEVICES],
+};
+/** Commands of a user that start such a job. */
+const STARTS = new Set(["create", "create_all", "restore", "gateway_create", "gateway_restore", "copy_read"]);
+const FLOW_MS = 1800;
+const POP_MS = 500;
+
 /** Parts of a Home Assistant backup that can be left out. */
 const PARTS = {
   helpers: "Helpers",
@@ -72,6 +92,12 @@ const CHECKS = {
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "Backup": "Sicherung",
+  "Devices": "Geräte",
+  "Home Assistant and gateway": "Home Assistant und Gateway",
+  "{done} of {all}": "{done} von {all}",
+  "Gateway": "Gateway",
+  "Home Assistant": "Home Assistant",
   "The content is undamaged. Whether your password opens it only shows when you open it.": "Der Inhalt ist unbeschädigt. Ob dein Passwort sie öffnet, zeigt sich erst beim Öffnen.",
   "The file can be read and its structure is right. It is not signed, so a changed value would not be noticed.": "Die Datei ist lesbar und richtig aufgebaut. Sie hat keine Unterschrift, ein veränderter Wert würde also nicht auffallen.",
   "Whether this file is undamaged only shows when you open it: it has a password of its own and no signature.": "Ob diese Datei unbeschädigt ist, zeigt sich erst beim Öffnen: Sie hat ein eigenes Passwort und keine Unterschrift.",
@@ -528,6 +554,8 @@ const GERMAN = {
 };
 
 const STYLE = `
+  /* Animations can be switched off on the start page. */
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
     --tint: color-mix(in srgb, var(--primary-color) 12%, transparent);
@@ -543,12 +571,12 @@ const STYLE = `
     white-space: nowrap; }
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
-  .card { background: var(--card-background-color); border-radius: 20px; padding: 24px; min-width: 0;
+  .card { background: var(--card-background-color); border-radius: var(--opus-card-radius, 20px); padding: 24px; min-width: 0;
     border: 1px solid var(--divider-color); }
   .cards { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
   .cards > .card { display: flex; flex-direction: column; gap: 16px; }
   h1, h2, h3, p, ul, ol { margin: 0; }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 18px; font-weight: 500; line-height: 1.3; }
   h3 { font-size: 15px; font-weight: 500; }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
@@ -646,6 +674,33 @@ const STYLE = `
     background: var(--primary-color); animation: slide 1.4s ease-in-out infinite; }
   @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
   @media (prefers-reduced-motion: reduce) { .progress::after { animation: none; width: 100%; opacity: .5; } }
+  :host([calm]) .progress::after { width: 100%; opacity: .5; }
+  .progress.known::after, :host([calm]) .progress.known::after { width: var(--share); opacity: 1; animation: none; }
+  /* A running job shows where the data goes: dots travel from one end to the other. */
+  .flow { display: flex; align-items: center; gap: 12px; }
+  .flow .end { flex: none; display: grid; justify-items: center; gap: 4px; width: 88px; font-size: 12px;
+    line-height: 1.25; text-align: center; color: var(--secondary-text-color); }
+  .flow .way { flex: 1; position: relative; height: 4px; margin-bottom: 20px; border-radius: 2px; background: var(--tint); }
+  .flow .way span { position: absolute; top: -3px; left: calc(12% + var(--n) * 30%); width: 10px; height: 10px;
+    border-radius: 50%; background: var(--primary-color); animation: travel 1.8s linear infinite;
+    animation-delay: calc(var(--phase) - var(--n) * .6s); }
+  .flow .end:last-child .badge { animation: take 1.8s ease-in-out infinite; animation-delay: var(--phase); }
+  @keyframes travel { from { left: 0; opacity: 0; } 15%, 85% { opacity: 1; } to { left: calc(100% - 10px); opacity: 0; } }
+  @keyframes take { 0%, 78%, 100% { transform: scale(1); } 90% { transform: scale(1.1); } }
+  .count { margin: 0; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  /* The gateway listens: waves come in to its sign. */
+  .listens { position: relative; flex: none; display: grid; place-items: center; width: 72px; height: 72px; }
+  .listens span:not(.badge) { position: absolute; inset: 4px; border: 2px solid var(--primary-color); border-radius: 50%; opacity: 0;
+    animation: listens 2.4s ease-in infinite; animation-delay: var(--late); }
+  @keyframes listens { from { transform: scale(1.25); opacity: 0; } 50% { opacity: .7; } to { transform: scale(.6); opacity: 0; } }
+  .steps li::before { transition: background-color .4s; }
+  @media (prefers-reduced-motion: reduce) { .waiting, .listens span:not(.badge) { animation: none; } }
+  /* A job that ends while the user looks: its sign comes in once. */
+  .badge.pop { animation: pop .5s ease-out; }
+  @keyframes pop { from { transform: scale(.6); opacity: .3; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .flow .way span, .flow .end:last-child .badge, .badge.pop { animation: none; } }
   .lines { list-style: none; padding: 0; display: grid; gap: 6px; }
   .lines li { display: flex; gap: 10px; font-size: 14px; }
   .lines li > :last-child { min-width: 0; }
@@ -698,6 +753,8 @@ const STYLE = `
     main { padding: 16px 12px 40px; gap: 14px; } .cards { gap: 14px; } .card { padding: 18px; border-radius: 18px; }
     .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
   }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .chip { min-height: 44px; border-radius: 22px; } summary { min-height: 44px; padding-block: 0; } }
 `;
 
 const ICONS = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information" };
@@ -991,6 +1048,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _ws(command, data = {}) {
+    if (STARTS.has(command)) this._askedAt = Date.now();
     return this._hass.connection.sendMessagePromise(
       { type: `${PREFIX}/${command}`, language: locale.language, ...data });
   }
@@ -1062,6 +1120,10 @@ class OpusBackupPanel extends HTMLElement {
     this._job = job;
     const news = !before || before.id !== job.id || before.state !== job.state;
     if (news && job.state === "failed") this._unfolded.add(`log-${job.id}`);
+    if (news && before?.id === job.id && job.state === "done") {
+      this._ended = { id: job.id, at: Date.now() };
+      setTimeout(() => { if (this._ended?.id === job.id) this._ended = null; }, POP_MS);
+    }
     if (news && job.state !== "running") {
       this._refresh();
       this._setup?.refresh();
@@ -1070,6 +1132,12 @@ class OpusBackupPanel extends HTMLElement {
     // An opened backup shows only its own jobs. Rendering would close its list of gateways.
     if (news || !this._selected || job.backup_id === this._selected || [COPY, LINKS].includes(this._selected)
       || (this._selected === SETUP && job.setup)) this._render();
+    if (news && job.state === "running" && Date.now() - (this._askedAt || 0) < 10000) {
+      this._askedAt = 0;
+      // The button may be far below what now happens. A dialog closes first and gives the focus back.
+      setTimeout(() => this.shadowRoot.querySelector(".flow")?.scrollIntoView({ block: "center",
+        behavior: this.hasAttribute("calm") || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 300);
+    }
   }
 
   /** With ``connection`` the message goes as soon as Home Assistant answers again. */
@@ -1681,7 +1749,7 @@ class OpusBackupPanel extends HTMLElement {
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
       else if (this._selected === HISTORY) {
-        parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === COPY) {
         parts.push(...(this._copy?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
@@ -1690,10 +1758,10 @@ class OpusBackupPanel extends HTMLElement {
         parts.push(...(this._links?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === PROJECT) {
-        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === SETUP) {
-        parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._setup?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === REPLACE) parts.push(...this._replaceStart());
       else if (this._selected === SHEET) parts.push(...this._sheetStart());
@@ -2182,15 +2250,55 @@ class OpusBackupPanel extends HTMLElement {
   _jobHead(job, tone, name, text, ...actions) {
     const [running, done, failed] = (job.setup && JOBS[`setup_${job.kind}`]) || JOBS[job.kind] || [job.kind, job.kind, job.kind];
     const title = job.result?.outcome === "incomplete" ? t("Backup incomplete") : t({ running, done, failed }[job.state]);
-    return el("div", { className: "head" }, badge(name, tone, true),
+    const sign = badge(name, tone, true);
+    if (this._ended?.id === job.id) {
+      sign.classList.add("pop");
+      // Drawn anew meanwhile: the sign goes on where it was.
+      sign.style.animationDelay = `-${Date.now() - this._ended.at}ms`;
+    }
+    return el("div", { className: "head" }, sign,
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
+  }
+
+  /** A sign that the gateway waits for a device to be heard. */
+  _listens(name) {
+    return el("div", { className: "listens", "aria-hidden": "true" },
+      ...[0, -800, -1600].map((ms) => {
+        const wave = el("span");
+        // Drawn anew meanwhile: the waves go on where they were.
+        wave.style.setProperty("--late", `${ms - (Date.now() % 2400)}ms`);
+        return wave;
+      }), badge(name, "", true));
+  }
+
+  /** What moves while a job runs: where the data goes, and how far it is where the log counts. */
+  _flow(job) {
+    const [, inset, done, all] = this._lines.map((line) => line.match(/^(\s*).*?\[(\d+)\/(\d+)\]/)).findLast(Boolean) || [];
+    // A title comes before the work on a device, an indented line after it.
+    const share = inset ? Number(done) / Number(all) : (Number(done) - .5) / Number(all);
+    // With all of them done, the rest of the job is not counted.
+    const known = Number(all) > 0 && share < 1;
+    const bar = el("div", { className: "progress" });
+    if (known) {
+      bar.classList.add("known");
+      bar.style.setProperty("--share", `${Math.round(share * 100)}%`);
+    }
+    const ends = FLOWS[job.kind];
+    if (!ends) return [bar];
+    const end = ([name, text]) => el("div", { className: "end" }, badge(name, "", true), t(text));
+    const way = el("div", { className: "way", "aria-hidden": "true" },
+      ...[0, 1, 2].map((n) => el("span", { style: `--n: ${n}` })));
+    const flow = el("div", { className: "flow" }, end(ends[0]), way, end(ends[1]));
+    // Drawn anew with every line of the log: the dots go on where they were.
+    flow.style.setProperty("--phase", `-${Date.now() % FLOW_MS}ms`);
+    return [flow, bar, known && el("p", { className: "count" }, t("{done} of {all}", { done, all }))];
   }
 
   /** Progress and failure look the same for every job. */
   _jobState(job, ...actions) {
     if (job.state === "running") {
       const last = this._lines.findLast((line) => line.trim());
-      return [this._jobHead(job, "", "mdi:progress-clock", splitMark(last || "")[1].replace(/^== /, "")), el("div", { className: "progress" }), this._log(job)];
+      return [this._jobHead(job, "", "mdi:progress-clock", splitMark(last || "")[1].replace(/^== /, "")), ...this._flow(job), this._log(job)];
     }
     if (job.state === "failed") return [this._jobHead(job, "bad", "mdi:alert-circle", job.error, ...actions), this._log(job)];
     return null;

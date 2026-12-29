@@ -1,6 +1,6 @@
 # Measuring the travel time of a blind
 
-**Calibrate a blind** on the start of the **Opus GreenNet Bridge** page in the
+**Calibrate a blind** under **More tasks** on the start of the **Opus GreenNet Bridge** page in the
 sidebar (administrators only), or **Calibrate** at a blind in the tab **Devices**,
 measures how long a blind really travels and stores the result. Positions in
 between are only right when this time is right. Both are only there while a

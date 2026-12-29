@@ -2,11 +2,14 @@
 
 Administrators get an **Opus GreenNet Bridge** entry in the Home Assistant sidebar. It
 opens with **Start**: whether the gateway is connected, whether a device stands
-out, when the last backup was made, what waits for you, and the things you can do
-(set up a new device, replace a broken one, link wall switches, test a repeater, copy settings, calibrate a blind, look
-at the reception and the floor plan, find a device, back up, print the emergency sheet, make a
-[support package](support-package.md)). The other tabs are **Devices** with the
-[system check](system-check.md), **Who controls what** with the
+out, when the last backup was made, what waits for you, and the things you can do.
+Six of them are in sight: set up a new device, replace a broken one, link wall switches,
+find a device, look at the reception, back up. **More tasks** folds out the others in
+groups: devices and radio (copy settings, calibrate a blind, test a repeater, floor plan),
+wall switches (who controls what, what works without Home Assistant), emergency and help
+(emergency sheet, [support package](support-package.md)). A task whose part is not
+installed is left out. The other
+tabs are **Devices** with the [system check](system-check.md), **Who controls what** with the
 [link plan](link-plan.md), and **Backup**.
 
 What you can do is there at once. The line at the top says **Still checking** until the
@@ -14,6 +17,13 @@ gateway and Home Assistant have answered, and tells you if an answer takes long,
 not come or the check fails. **Start** also names what is wrong with the backups: the
 last one is damaged or incomplete, the automatic one did not work, or the copies do not
 reach the network storage. That is the same as the sensor **Backup state** tells.
+
+The page moves softly: the mark of the open tab and of a chosen view slides, folds
+open gently and tiles answer to the finger. While a backup or a restore runs, dots
+travel from where the data is to where it goes, for example from the gateway to the
+backup, and a bar shows how many devices are done where the job counts them. **Animations** at the bottom of **Start**
+switches all of that off for this browser; it is on by default. Whoever asked the
+system for less motion sees none either way.
 
 Whoever begins finds **First steps** on **Start**: set a password, make the first
 backup, switch on the automatic one, assign the devices to rooms. What is done gets a
@@ -623,7 +633,7 @@ again.
 
 ## Copying settings to other actuators
 
-**Settings and templates** on the start page takes settings from one actuator to others on the
+**Copy settings** under **More tasks** on the start page takes settings from one actuator to others on the
 same gateway. A target must have the same profile, product ID and manufacturer.
 
 1. Choose the actuator that is set up the way you want it. The page reads its settings
@@ -776,7 +786,7 @@ Home Assistant ended it was not told apart. Not tried there: taking over a found
 
 ## Emergency sheet
 
-Choose **Print the emergency sheet** on **Start** or open **Emergency sheet** in the tab
+Choose **Print the emergency sheet** under **More tasks** on **Start** or open **Emergency sheet** in the tab
 **Backup**, pick a gateway backup (the newest one is chosen already) and enter its
 password. It is also in every opened gateway backup. Press **Show**, then **Print or save
 as PDF**. It is laid out for A4 in black and white and holds:

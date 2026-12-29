@@ -23,13 +23,16 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..api import OpusApiError
 from ..bridge_page import Tab, async_add_tab, async_serve_module
-from ..const import CONF_EAG_ID, DOMAIN
+from ..const import CONF_EAG_ID, DEFAULT_CHANNEL, DOMAIN
 from ..device_notes import (
     MAX_NOTE_LENGTH,
     async_set_note,
     clean_note,
     device_notes,
 )
+from ..floor_plan.alarm import async_alarm_choice, shown_symbol
+from ..floor_plan.heating import heating_state
+from ..floor_plan.symbols import UNKNOWN as UNKNOWN_SYMBOL
 from ..page_log import error_text, logged, logged_async
 from ..protocol import metadata_text
 from ..wire import JsonObject, sendable
@@ -69,6 +72,8 @@ PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
 RECEPTION_FILE = PANEL_FILE.with_name("opus-reception-days.js")
 DATA_RECEPTION_URL: HassKey[str] = HassKey(f"{DOMAIN}_reception_days_url")
 STATUS_ORDER = list(Status)
+# LED colours the page shows on a device that is on.
+LED_SHOWN = frozenset({"green", "red"})
 
 
 async def async_setup_system_check(hass: HomeAssistant) -> None:
@@ -390,6 +395,17 @@ def _why_not_asked(hass: HomeAssistant, entry: OpusGreenNetConfigEntry) -> str:
     return "setup_failed"
 
 
+def _led_color(device: Any) -> str | None:
+    """Return the colour the LED of the device is set to, if it is red or green.
+
+    The page shows a device that is on in this colour. Any other setting, and
+    a device that never reported one, keeps the usual look.
+    """
+    channel = device.channels.get(DEFAULT_CHANNEL) if device else None
+    color = getattr(channel, "led_color", None)
+    return color if color in LED_SHOWN else None
+
+
 def gateway_ids(hass: HomeAssistant) -> set[str]:
     """Return the IDs of all gateways that are set up here."""
     return {
@@ -461,5 +477,19 @@ def _device_result(
         "last_contact": contact.isoformat() if contact else None,
         # How long each output was on and how often it switched.
         "usage": coordinator.usage.as_list(device_id),
+        "led_color": _led_color(device),
+        # What it is and whether it heats, told the same way as on the floor plan.
+        "symbol": shown_symbol(entry, device) if device else UNKNOWN_SYMBOL,
+        # The switches of an alarm system: it is raised while one of them is on.
+        "alarm_entities": [
+            output["entity"]
+            for output in (
+                async_alarm_choice(hass, entry, coordinator.eag_id, device)
+                if device
+                else []
+            )
+            if output["alarm"] and output["entity"]
+        ],
+        "heating": heating_state(device) if device else None,
         "settings_read_at": settings_read_at.isoformat() if settings_read_at else None,
     }

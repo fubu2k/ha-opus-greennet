@@ -742,6 +742,11 @@ def test_the_page_sends_all_that_a_file_holds() -> None:
 
 def test_the_plan_keeps_still_if_movements_are_off() -> None:
     text = PANEL_FILE.read_text(encoding="utf-8")
+    # The switch on the page “Start” reaches the styles and the script.
+    assert ":host([calm]) *, " in text
+    start = PANEL_FILE.parents[2] / "start_page/frontend/opus-start-panel.js"
+    (key,) = re.findall(r'MOTION_KEY = "(\w+)"', start.read_text(encoding="utf-8"))
+    assert f'getItem("{key}") === "off"' in text
     assert text.count('prefers-reduced-motion: reduce)").matches') == 1
 
 

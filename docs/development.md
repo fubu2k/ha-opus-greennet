@@ -31,7 +31,7 @@ custom_components/opus_greennet/
 ├── page_log.py           # Debug log of the page: put @logged or @logged_async right above every new command;
 │                         # a field is only logged with its value if it is in PLAIN_FIELDS or DEVICE_FIELDS.
 │                         # Scripts send what they catch as the window event opus-page-error
-├── start_page/           # Start tab: state, what waits, tasks; reads what the other tabs read
+├── start_page/           # Start tab: state, what waits, tasks (six in sight, the rest in groups of _tasks())
 ├── config_backup/        # Backup tab (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/;
 │                         # link_edit.py links wall switches and sensors to actuators
