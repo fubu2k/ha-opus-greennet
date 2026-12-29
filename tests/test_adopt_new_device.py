@@ -66,7 +66,7 @@ async def _setup(hass: HomeAssistant, gateway: FakeGateway):
 async def _start_flow(hass: HomeAssistant, entry_id: str) -> tuple[Any, dict]:
     manager = _flow_manager(hass)
     result = await manager.async_init(
-        DOMAIN, data={"issue_id": _issue_id(entry_id, "NEW")}
+        DOMAIN, context={"issue_id": _issue_id(entry_id, "NEW")}
     )
     return manager, result
 

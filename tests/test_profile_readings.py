@@ -392,7 +392,7 @@ def test_heat_area_3_virtual_is_a_read_only_climate(make_device, make_telegram) 
     assert (entity.min_temp, entity.max_temp) == (5, 30)
     assert entity.target_temperature_step == 0.2
     assert entity.hvac_mode is HVACMode.COOL
-    assert entity.current_temperature == 24.1
+    assert entity.native_current_temperature == 24.1
     assert descriptions == {"heat_circuits_error", "data_mismatch", "missing_data"}
     assert device.channels[0].readings["missingData"] is True
 
