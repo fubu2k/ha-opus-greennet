@@ -15,11 +15,12 @@ from typing import Any, Final, TypedDict
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
-from ..floor_plan.store import Place, valid_place
+from ..floor_plan.store import Place, async_floor_ids, valid_place
 from ..floor_plan.symbols import SYMBOLS
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,6 +71,20 @@ def valid_scenes(value: object) -> list[str] | None:
     return scenes
 
 
+@callback
+def async_is_other(hass: HomeAssistant, key: str) -> bool:
+    """Return whether this is a device or an entity of another integration.
+
+    The devices of a gateway have their places in the floor plan.
+    """
+    device = dr.async_get(hass).async_get(key)
+    known = hass.states.get(key) if "." in key else device
+    return known is not None and not (
+        device is not None
+        and any(identifier[0] == DOMAIN for identifier in device.identifiers)
+    )
+
+
 def _mapping(value: object) -> Mapping[Any, Any]:
     return value if isinstance(value, Mapping) else {}
 
@@ -118,6 +133,7 @@ class HouseStore:
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Start with an empty dashboard that is switched off."""
+        self._hass = hass
         self._store: Store[dict[str, Any]] = Store(
             hass, STORE_VERSION, STORE_KEY, private=True, atomic_writes=True
         )
@@ -196,18 +212,20 @@ class HouseStore:
                 raise
 
     async def async_place(
-        self, floor_id: str, changes: Mapping[str, Place | None], floors: set[str]
+        self, floor_id: str, changes: Mapping[str, Place | None]
     ) -> None:
         """Put devices on a floor, or with None take them off all floors.
 
-        ``floors`` are those that still exist; the places on others are dropped.
+        The places on floors that do not exist any more are dropped.
         """
         async with self._lock:
+            # Only now: a plan that is loaded from a file meanwhile is one of them.
+            floors = await async_floor_ids(self._hass)
             before = self.places
             places = {
                 floor: {key: at for key, at in devices.items() if key not in changes}
                 for floor, devices in before.items()
-                if floor in floors
+                if floors is None or floor in floors
             }
             for key, at in changes.items():
                 if at is not None:
@@ -217,6 +235,23 @@ class HouseStore:
             self.places = {
                 floor: devices for floor, devices in places.items() if devices
             }
+            try:
+                await self._async_save()
+            except HouseError:
+                self.places = before
+                raise
+
+    async def async_turn(self, floor_id: str, quarters: int) -> None:
+        """Turn the devices of a floor clockwise with its picture."""
+        async with self._lock:
+            before = self.places
+            if not quarters % 4 or not (devices := before.get(floor_id)):
+                return
+            for _ in range(quarters % 4):
+                devices = {
+                    key: [round(1 - at[1], 4), at[0]] for key, at in devices.items()
+                }
+            self.places = {**before, floor_id: devices}
             try:
                 await self._async_save()
             except HouseError:

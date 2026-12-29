@@ -82,6 +82,11 @@ with the device.
 Whoever chooses a device there or in one of these lists sees it call from the plan: for six seconds rings spread from it and the
 other devices step back. An alarm never steps back.
 
+After **Show** in the search it calls for 15 seconds, and a finger can feel for it like a metal detector: hold it on the plan
+for half a second, then move it. The nearer it comes, the faster it pulses, and right at the device one strong
+pulse and **There it is!** tell so. A sign beside the finger shows the same for tablets and computers that cannot vibrate. Nothing is switched
+or set while a finger feels, not even when it starts or ends on a lamp or a blind.
+
 **Adjust the dashboard** below the list tells what the plan shows. Every group has an eye there: a tap hides its
 devices on the plan or shows them again. Every user can do that; only administrators see the buttons for scenes
 and devices of other brands below it. **Done** leads back to the list.
@@ -114,7 +119,9 @@ An administrator taps **Adjust the dashboard** below the list beside the plan, t
 fits its area or its name. Check the rooms and take them over with one click. If more than one room fits,
 you choose. These devices have a square symbol, can be dragged to their place and can be taken off again.
 
-They are only on this dashboard: not in the floor plan of OPUS, not in its links, files or backups of the gateway.
+They are only on this dashboard, not in the floor plan of OPUS and not in its links. The file from
+[**Save as a file**](floor-plan.md#as-a-file-in-the-backup-and-on-paper) holds their places, and so does a backup of
+Home Assistant itself. The page **Backup** does not save them.
 
 Each kind has a symbol of its own, and it moves only while something happens:
 
@@ -157,7 +164,8 @@ targets in a template when it runs, the page says that it does not know all of t
 ## On a tablet
 
 - **Full screen** hides the sidebar. After three minutes without a touch the page dims and shows
-  the time; a tap or an alarm brings it back.
+  the time and the date; a tap or an alarm brings it back.
+- Time and date follow your profile in Home Assistant: language, 12 or 24 hours, day or month first.
 - Create a user without administrator rights for the tablet.
 - Browsers only let a page keep the screen on over HTTPS. Otherwise use the setting of the tablet or its kiosk app.
 

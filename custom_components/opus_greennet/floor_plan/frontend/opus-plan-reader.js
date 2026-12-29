@@ -1093,6 +1093,113 @@ function filledWalls({ data, width, height }) {
 }
 
 /**
+ * Half of the widest wall, the largest cell of a hatch, the shortest wall and the longest sill, as shares of the longer side;
+ * the least area of all, and how much of it may be solid already; how much more the rooms have to cover then, and how much
+ * of what is filled may lie within the rooms.
+ */
+const OUTLINED = { half: 0.021, cell: 0.05, long: 0.06, sill: 0.13, least: 0.03, solid: 0.5, more: 1.02, within: 0.13 };
+
+/**
+ * The same picture with its walls filled, where they are only outlines or hatched; null if it has no such walls.
+ * Between the two lines of such a wall lies a narrow strip of paper, and between the strokes of a hatched one a row
+ * of small cells. Glass is drawn as strips side by side, so a strip with one right beside it stays empty.
+ */
+function outlinedWalls({ data, width, height }) {
+  const long = Math.max(width, height);
+  const dark = darkSpots({ data, width, height }, 0, 100, 0.9);
+  const depth = distances(dark, width, height);
+  const paper = dark.map((spot) => 1 - spot);
+  const owner = new Int32Array(width * height);
+  const pieces = [null];
+  for (const one of connected(paper, width, height, false)) {
+    const { part, left, right, top, bottom } = one;
+    if (!left || !top || right === width - 1 || bottom === height - 1) continue;
+    let half = 0;
+    for (const at of part) if (depth[at] > half) half = depth[at];
+    if (half < 1 || half > OUTLINED.half * long) continue;
+    const strip = part.length > 3 * (2 * half) ** 2 && Math.max(right - left, bottom - top) > 0.03 * long;
+    const cell = Math.max(right - left, bottom - top) < OUTLINED.cell * long;
+    if (!strip && !cell) continue;
+    for (const at of part) owner[at] = pieces.length;
+    pieces.push({ part, half, strip, across: right - left + 1, down: bottom - top + 1, beside: 0, rim: 0, next: [new Set(), new Set(), new Set(), new Set()] });
+  }
+  // How much of the rim of each piece has another one on the other side of a line, straight across.
+  const line = Math.max(3, Math.round(0.005 * long));
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const mine = owner[y * width + x];
+      if (!mine) continue;
+      for (const [side, [over, down]] of [[1, 0], [-1, 0], [0, 1], [0, -1]].entries()) {
+        const next = (step) => { const [u, v] = [x + over * step, y + down * step]; return u < 0 || v < 0 || u >= width || v >= height ? -1 : v * width + u; };
+        if (next(1) < 0 || !dark[next(1)]) continue;
+        pieces[mine].rim += 1;
+        let step = 1;
+        while (step <= line && next(step) >= 0 && dark[next(step)]) step += 1;
+        const other = next(step) >= 0 && step <= line ? owner[next(step)] : 0;
+        if (other && other !== mine) { pieces[mine].beside += 1; pieces[mine].next[side].add(other); }
+      }
+    }
+  }
+  const filled = new Uint8Array(width * height);
+  for (const piece of pieces.slice(1)) {
+    const lying = Math.max(piece.across, piece.down) / Math.min(piece.across, piece.down);
+    piece.hollow = piece.strip && piece.half >= 1.5 && piece.beside < 0.3 * piece.rim;
+    // The strokes of a hatch run at an angle: its cells are about as wide as high and do not fill their box, as tiles do.
+    piece.hatch = !piece.hollow && lying < 3 && piece.part.length < 0.8 * piece.across * piece.down && piece.beside > 0.3 * piece.rim;
+  }
+  const wall = (at) => pieces[at].hollow || pieces[at].hatch;
+  for (const piece of pieces.slice(1)) {
+    // A door can have a line on both sides of the wall: a short strip that wall goes on from at both ends.
+    const ends = piece.across > piece.down ? [0, 1] : [2, 3];
+    const sill = piece.hollow && Math.max(piece.across, piece.down) < OUTLINED.sill * long && piece.part.length > 0.8 * piece.across * piece.down
+      && ends.every((side) => [...piece.next[side]].some(wall));
+    if (!sill && (piece.hollow || piece.hatch)) for (const at of piece.part) filled[at] = 1;
+  }
+  // With the lines between them, but not beyond.
+  const near = shares(sumsOf(filled, width, height), width, height, line >> 1);
+  const walls = new Uint8Array(width * height);
+  for (let at = 0; at < walls.length; at += 1) if (filled[at] || (dark[at] && near[at] > 0)) walls[at] = 1;
+  // Tiles and stairs make a wide area, a wall never.
+  const wide = withoutThin(walls, width, height, Math.round(OUTLINED.half * long * 1.25));
+  let much = 0;
+  const kept = new Uint8Array(width * height);
+  for (const { part, left, right, top, bottom } of connected(walls.map((spot, at) => (wide[at] ? 0 : spot)), width, height, true)) {
+    if (Math.max(right - left, bottom - top) < OUTLINED.long * long) continue;
+    for (const at of part) kept[at] = 1;
+    much += part.length;
+  }
+  const solid = withoutThin(dark, width, height, Math.max(2, Math.round(0.003 * long))).reduce((sum, spot, at) => sum + (spot && !kept[at] ? 1 : 0), 0);
+  if (much < OUTLINED.least * long * long || solid > OUTLINED.solid * much) return null;
+  const drawn = new Uint8ClampedArray(data);
+  kept.forEach((spot, at) => { if (spot) drawn.fill(0, at * 4, at * 4 + 3); });
+  return { data: drawn, width, height, kept, much };
+}
+
+/** The rooms of a plan, whose walls may be only outlines; what is filled then has to show more rooms than the plan as it is. */
+function roomsOnPlan(plan) {
+  const rooms = roomsIn(plan);
+  if (plan.drawn.length) return rooms;
+  const [pixels, closer] = [outlinedWalls(plan.pixels), outlinedWalls(plan.closer)];
+  if (!pixels || !closer) return rooms;
+  const filled = roomsIn({ ...plan, pixels, closer });
+  const cover = (all) => coveredBy(all.map(({ boxes }) => boxes)) / 40000 / ((plan.part[2] - plan.part[0]) * (plan.part[3] - plan.part[1]));
+  return cover(filled) > OUTLINED.more * cover(rooms) ? filled : rooms;
+}
+
+/** Windows and doors, with the walls filled where they are only outlines. What fills up the rooms is furniture, not walls. */
+function openingsOnPlan(pixels, rooms) {
+  const filled = outlinedWalls(pixels);
+  if (!filled) return findOpenings(pixels, rooms);
+  let within = 0;
+  const { width, height } = pixels;
+  // Not the rim of a room, that reaches into the wall.
+  const rim = OUTLINED.half * Math.max(width, height);
+  const deep = (room, x, y) => [[-rim, 0], [rim, 0], [0, -rim], [0, rim]].every(([over, down]) => inside(room, [(x + over) / width, (y + down) / height]));
+  filled.kept.forEach((spot, at) => { if (spot && rooms.some((room) => deep(room, at % width + 0.5, Math.floor(at / width) + 0.5))) within += 1; });
+  return findOpenings(within > OUTLINED.within * filled.much ? pixels : filled, rooms);
+}
+
+/**
  * All rooms of a plan as `{ boxes, sure, options }`, from its pixels in two sizes; `drawn` are the rooms that the
  * lines of an electrical plan show.
  */
@@ -1803,12 +1910,12 @@ export {
   distances, signsFor,
 };
 // Used here only; the tests call it on its own.
-export { withoutHoles };
+export { withoutHoles, outlinedWalls };
 
 // -- as a worker ------------------------------------------------------------------
 
 if (typeof document === "undefined") {
   globalThis.onmessage = ({ data: { job, ...plan } }) => {
-    globalThis.postMessage(job === "rooms" ? roomsIn(plan) : findOpenings(plan.pixels, plan.rooms));
+    globalThis.postMessage(job === "rooms" ? roomsOnPlan(plan) : openingsOnPlan(plan.pixels, plan.rooms));
   };
 }

@@ -72,6 +72,10 @@ const PAST_MS = 24 * 60 * 60 * 1000;
 const MOST_EVENTS = 15;
 /** So long a device calls that was chosen in a list. */
 const SOUGHT_MS = 6000;
+// Whoever comes from the search may want to feel for the device, that takes longer.
+const FELT_MS = 15000;
+// The pulses of the search under the finger: far away and right beside the device, and how near counts as found.
+const [FAR_MS, NEAR_MS, FOUND] = [800, 90, 24];
 /** So many are there at once, the older ones by a tap: they fit on a phone without scrolling far. */
 const FIRST_EVENTS = 6;
 /** A lamp or a blind that changes again so soon stays one line. */
@@ -154,6 +158,7 @@ const TEXTS = {
     directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", rocker_here: "Switch", rocker_named: "Switch, rocker {names}", radio_sensor: "Sensor", badge: "controls {number} devices",
     some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
     seek: "Find a device", seek_hint: "Type a name, a room or a kind, for example “bath” or “blind”.", seek_none: "Nothing on your plans fits.", show: "Show",
+    feel: "Hold a finger on the plan and move it: the nearer, the faster it pulses.", cold: "cold", warm: "warm", hot: "hot", there: "There it is!",
     check: "All good?", check_good: "Everything is shut, all lights are off", check_shut: "Everything is shut", check_dark: "All lights are off", check_none: "Nothing to report", check_found: "Have a look at this", check_lost: "No connection. Nothing can be checked now.",
     check_parts: { alarm: "Alarm", open: "Open", lit: "Lights on", runs: "Running", unsure: "Not known" }, check_about: "Lights, windows, doors, locks and alarms on your plans",
     past: "What happened?", past_none: "Nothing happened in the last 24 hours.", past_failed: "Home Assistant did not tell its history.", past_about: "The last 24 hours", older: "Show older ones ({number})", less: "Show fewer", changes: "{number} changes",
@@ -191,6 +196,7 @@ const TEXTS = {
     directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", rocker_here: "Taster", rocker_named: "Taster, Wippe {names}", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
     some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
     seek: "Gerät suchen", seek_hint: "Tippe einen Namen, einen Raum oder eine Art ein, zum Beispiel „Bad“ oder „Jalousie“.", seek_none: "Auf deinen Plänen passt nichts dazu.", show: "Anzeigen",
+    feel: "Finger auf dem Plan halten und bewegen: je näher, desto schneller pulsiert es.", cold: "kalt", warm: "warm", hot: "heiß", there: "Da ist es!",
     check: "Alles gut?", check_good: "Alles zu, alle Lichter aus", check_shut: "Alles zu", check_dark: "Alle Lichter aus", check_none: "Nichts zu melden", check_found: "Schau hier noch einmal hin", check_lost: "Keine Verbindung. Gerade lässt sich nichts prüfen.",
     check_parts: { alarm: "Alarm", open: "Offen", lit: "Licht an", runs: "Läuft noch", unsure: "Nicht bekannt" }, check_about: "Lichter, Fenster, Türen, Schlösser und Alarme auf deinen Plänen",
     past: "Was war los?", past_none: "In den letzten 24 Stunden war nichts.", past_failed: "Home Assistant hat seinen Verlauf nicht geliefert.", past_about: "Die letzten 24 Stunden", older: "Ältere zeigen ({number})", less: "Weniger zeigen", changes: "{number} Änderungen",
@@ -218,7 +224,8 @@ const TEXTS = {
 const HOUSE_STYLE = `
   main { max-width: none; padding: 10px 20px 20px; gap: 10px; }
   .top { display: flex; align-items: center; gap: 10px; padding: 10px 20px 0; flex-wrap: wrap; }
-  .top .clock { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 10px 0 4px; }
+  .top .clock { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 10px 0 4px; line-height: 1.1; white-space: nowrap; }
+  .clock span { display: block; font-size: 13px; font-weight: 500; opacity: .75; }
   .top .floors-row { flex: 1 1 auto; min-width: 0; }
   .top .chip { min-height: 44px; border-radius: 22px; }
   .top .chip[aria-pressed=true] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
@@ -296,6 +303,10 @@ const HOUSE_STYLE = `
   /* Chosen in a list: stronger than the calm waves of a motion detector, in a colour no state has. */
   .mark.sought { z-index: 6; --call: #e91e63; } .mark.sought .dot { outline: 4px solid var(--call); outline-offset: 3px; box-shadow: 0 0 0 3px #fff, 0 0 28px 10px color-mix(in srgb, var(--call) 70%, transparent); animation: call .9s ease-in-out infinite alternate; }
   .sonar { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 5px solid var(--call); border-radius: 50%; pointer-events: none; opacity: 0; animation: sonar 1.35s ease-out infinite; }
+  /* The search under the finger: a sign beside it for everyone whose device cannot vibrate. */
+  .feel { position: fixed; z-index: 18; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 24px; background: rgb(12 18 24 / 90%); color: #fff; font-size: 15px; line-height: 1.35; text-align: center; pointer-events: none; }
+  .feeler { position: fixed; z-index: 19; left: 0; top: 0; display: grid; place-content: center; justify-items: center; box-sizing: border-box; width: 104px; height: 104px; margin: -52px 0 0 -52px; border: 4px solid #fff; border-radius: 50%; background: color-mix(in srgb, #d81b60 var(--near), #1565c0); color: #fff; font-size: 16px; font-weight: 600; text-align: center; line-height: 1.15; pointer-events: none; box-shadow: 0 6px 24px rgb(0 0 0 / 40%); }
+  .seeking { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   @keyframes sonar { from { transform: scale(1); opacity: 1; } to { transform: scale(4.5); opacity: 0; } } @keyframes call { to { scale: 1.22; } }
   .mark, .crowd { transition: opacity .3s; } .seeking .mark:not(.sought):not(.alarm), .seeking .crowd:not(.alarm) { opacity: .3; }
   @media (prefers-reduced-motion: reduce) { .sonar { display: none; } .mark.sought .dot { animation: none; } } :host([calm]) .sonar { display: none; } :host([calm]) .mark.sought .dot { animation: none; }
@@ -347,7 +358,8 @@ const HOUSE_STYLE = `
   .pull .bar i { position: absolute; left: 0; right: 0; bottom: 0; height: var(--at); background: linear-gradient(#ffd75e, #ffc02e); }
   .pull.heat .bar i { background: linear-gradient(#ff9a5a, #f4702c); }
   .pull.shade .bar { background: #dff1fa; } .pull.shade .bar i { bottom: auto; top: 0; height: calc(100% - var(--at)); background: repeating-linear-gradient(#6fb3d3 0 13px, #4c94b8 13px 16px); border-bottom: 5px solid #2f6f90; box-sizing: border-box; }
-  .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; translate: var(--x, 0) var(--y, 0); }
+  .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.1; translate: var(--x, 0) var(--y, 0); }
+  .dark b span { font-size: .2em; font-weight: 400; }
   @media (prefers-reduced-motion: reduce) { .mark .dot, .mark .dot ha-icon, .auto path, .pull { animation: none !important; } }
   @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
   @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; }
@@ -377,6 +389,20 @@ const keep = (key, value) => {
 };
 
 /** The page itself; the classes and helpers it builds on come from the script of the floor plan. */
+/** The time and the date below it as the profile of the user wants them: "18:13", "Di., 29. Dezember" or "6:13 PM", "Tue, December 29". */
+export function clockTexts(hass, at = new Date()) {
+  const { language: chosen, time_format: clock, date_format: order, time_zone: zone } = hass.locale || {};
+  const own = chosen || hass.language || "en";
+  // The page itself speaks German or English; English puts the day first in some countries.
+  let language = /^(de|en)\b/i.test(own) ? own : "en";
+  if (/^en\b/i.test(language) && ["DMY", "MDY"].includes(order)) language = order === "DMY" ? "en-GB" : "en-US";
+  const where = zone === "server" && hass.config?.time_zone ? { timeZone: hass.config.time_zone } : {};
+  const usual = new Intl.DateTimeFormat(clock === "system" ? undefined : own, { hour: "numeric" }).resolvedOptions().hour12;
+  const noon = clock === "12" || (clock !== "24" && usual);
+  const say = (options) => new Intl.DateTimeFormat(language, { ...options, ...where }).format(at);
+  return [say({ hour: noon ? "numeric" : "2-digit", minute: "2-digit", hourCycle: noon ? "h12" : "h23" }), say({ weekday: "short", day: "numeric", month: "long" })];
+}
+
 function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOutside, outline, sizeOf, svg }) {
   if (customElements.get("opus-house-view")) return;
 
@@ -439,6 +465,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       clearInterval(this._ticking);
       clearTimeout(this._holding);
       if (this._pulling) this._endPull(null);
+      this._feeling?.end();
       clearTimeout(this._ranTimer);
       this._seek(null);
       for (const { timer } of [...this._waits.values(), ...this._replies.values()]) clearTimeout(timer);
@@ -1245,13 +1272,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       node.remove();
       this._pulling = null;
       this._held = this._sliding = false;
-      // The same finger must not press what lies under it now.
-      const swallow = (event) => { event.stopPropagation(); event.preventDefault(); };
-      window.addEventListener("click", swallow, true);
-      const free = () => setTimeout(() => window.removeEventListener("click", swallow, true), 350);
-      // After Escape the finger or the mouse may still be down for long.
-      if (pressed) for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, free, { once: true, capture: true });
-      else free();
+      this._swallow(pressed);
       if (!this.isConnected || !this._gateways) return;
       this._refused = false;
       this._sure = null;
@@ -1263,6 +1284,16 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (aim.domain === "light") this._act(state, ...(value ? ["turn_on", { brightness_pct: value }] : ["turn_off"]));
       else if (aim.domain === "cover") this._act(state, "set_cover_position", { position: value });
       else this._act(state, "set_temperature", { temperature: value });
+    }
+
+    /** The finger that was just let go must not press what lies under it now. */
+    _swallow(pressed) {
+      const swallow = (event) => { event.stopPropagation(); event.preventDefault(); };
+      window.addEventListener("click", swallow, true);
+      const free = () => setTimeout(() => window.removeEventListener("click", swallow, true), 350);
+      // After Escape the finger or the mouse may still be down for long.
+      if (pressed) for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, free, { once: true, capture: true });
+      else free();
     }
 
     _mark(sheet, id, at, glow, ratio) {
@@ -1291,6 +1322,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const [x, y] = [event.clientX, event.clientY];
         this._down = { x, y };
         this._holding = setTimeout(() => {
+          // While a device is looked for, a held finger feels for it and sets nothing.
+          if (this._sought) return;
           this._held = true;
           this._startPull(mark, id, event);
         }, HOLD_MS);
@@ -1410,6 +1443,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     _drawing() {
       const frame = super._drawing();
+      this._feelOn(frame);
       this._paper.parentElement.classList.toggle("nameless", !this._tagged && !this._offering);
       this._dress(this._paper);
       if (this._open !== null) this._alone(frame);
@@ -1819,16 +1853,93 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._house = false; this._open = this._sure = null;
       this._refused = false;
       this._selected = id;
-      this._seek(id);
+      this._seek(id, this._looking === "search");
       this._render();
       // On a phone the list is below the plan: first the eye finds the device, its card follows below.
       this._frame?.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" });
     }
 
     /** The device that was looked for calls from the plan for some seconds, and the others step back. */
-    _seek(id) {
+    _seek(id, felt = false) {
       clearTimeout(this._sought?.timer);
-      this._sought = id === null ? null : { id, timer: setTimeout(() => { this._seek(null); this._showSought(); }, SOUGHT_MS) };
+      this._sought = id === null ? null : { id, felt, timer: setTimeout(() => { this._seek(null); this._showSought(); }, felt ? FELT_MS : SOUGHT_MS) };
+    }
+
+    /** A finger held on the plan feels for the device: the nearer, the faster the pulses. Nothing is switched or set by it. */
+    _feelOn(frame) {
+      let waiting = null;
+      let from = null;
+      const stop = () => { clearTimeout(waiting); waiting = null; };
+      frame.addEventListener("pointerdown", (event) => {
+        stop();
+        if (!this._sought || this._offering || event.button || !event.isPrimary) return;
+        from = [event.clientX, event.clientY];
+        waiting = setTimeout(() => this._startFeel(event), HOLD_MS);
+      });
+      // A finger that moves at once wants to scroll.
+      frame.addEventListener("pointermove", (event) => { if (waiting && Math.hypot(event.clientX - from[0], event.clientY - from[1]) > SLIP) stop(); });
+      for (const type of ["pointerup", "pointercancel", "pointerleave"]) frame.addEventListener(type, stop);
+      for (const type of ["touchmove", "touchend"]) frame.addEventListener(type, (event) => { if (this._feeling && event.cancelable) event.preventDefault(); }, { passive: false });
+      frame.addEventListener("contextmenu", (event) => { if (this._sought) event.preventDefault(); });
+    }
+
+    _startFeel({ pointerId, clientX, clientY }) {
+      const { id, felt } = this._sought || {};
+      if (this._feeling || this._pulling || !this._frame?.querySelector(".mark.sought")) return;
+      const words = this._say;
+      const node = el("div", { className: "feeler", "aria-hidden": "true" });
+      let at = [clientX, clientY];
+      let found = false;
+      let beat = null;
+      const look = () => {
+        const dot = this._frame?.querySelector(".mark.sought .dot")?.getBoundingClientRect();
+        if (!dot) return 0;
+        const away = Math.hypot(at[0] - dot.left - dot.width / 2, at[1] - dot.top - dot.height / 2);
+        const { width, height } = this._frame.getBoundingClientRect();
+        const near = Math.max(0, 1 - Math.max(0, away - FOUND) / (0.6 * Math.max(200, Math.min(width, window.innerWidth), Math.min(height, window.innerHeight))));
+        const before = found;
+        // At the rim it does not change to and fro.
+        found = away <= FOUND + (found ? 12 : 0);
+        node.textContent = found ? words.there : near > 0.8 ? words.hot : near > 0.45 ? words.warm : words.cold;
+        node.style.setProperty("--near", `${Math.round(near * 100)}%`);
+        // Beside the finger, never under it.
+        node.style.left = `${Math.min(window.innerWidth - 60, Math.max(60, at[0]))}px`;
+        node.style.top = `${at[1] > 180 ? at[1] - 110 : at[1] + 110}px`;
+        if (found && !before) this._buzz("heavy");
+        return near;
+      };
+      const pulse = () => {
+        const near = look();
+        if (!found) {
+          this._buzz(near > 0.8 ? "medium" : "light");
+          if (!isCalm()) node.animate([{ transform: "scale(1.18)" }, { transform: "scale(1)" }], { duration: 80 + 200 * (1 - near), easing: "ease-out" });
+        }
+        beat = setTimeout(pulse, FAR_MS + (NEAR_MS - FAR_MS) * near);
+      };
+      const move = (event) => {
+        if (event.pointerId !== pointerId) return;
+        at = [event.clientX, event.clientY];
+        look();
+      };
+      const end = (pressed) => {
+        clearTimeout(beat);
+        for (const [type, run] of watched) window.removeEventListener(type, run);
+        node.remove();
+        this._feeling = null;
+        this._swallow(pressed);
+        if (!this.isConnected) return;
+        this._seek(id, felt);
+        this._render();
+      };
+      const up = (event) => { if (event.pointerId === pointerId) end(false); };
+      const watched = [["pointermove", move], ["pointerup", up], ["pointercancel", up], ["keydown", (event) => { if (event.key === "Escape") end(true); }],
+        ["pointerdown", (event) => { if (event.pointerId !== pointerId || event.isPrimary) end(true); }]];
+      for (const [type, run] of watched) window.addEventListener(type, run);
+      // The device calls as long as the finger is down.
+      clearTimeout(this._sought.timer);
+      this._feeling = { end: () => end(true) };
+      this.shadowRoot.append(node);
+      pulse();
     }
 
     _showSought() {
@@ -1842,6 +1953,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         mark.classList.toggle("sought", sought);
       }
       this._paper?.parentElement?.classList.toggle("seeking", found);
+      const hint = this.shadowRoot.querySelector(".feel");
+      if (!found || !this._sought.felt) hint?.remove();
+      else if (!hint) this.shadowRoot.append(el("p", { className: "feel", role: "status" }, this._say.feel));
     }
 
     /** A device in a list. */
@@ -2103,7 +2217,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const minutes = Math.floor((Date.now() - at) / 60000);
       if (minutes < 1) return this._say.just_now;
       if (minutes < 60) return new Intl.RelativeTimeFormat(language, { style: "short" }).format(-minutes, "minute");
-      return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit" }).format(at);
+      return clockTexts(this._hass, at)[0];
     }
 
     /** Where the card is wide, the newest are on the left and the older ones beside them. */
@@ -2289,14 +2403,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._main = el("main", {}, this._banner, this._content);
       this._main.style.setProperty("--away", `${AWAY}px`);
       this._main.style.setProperty("--least", "260px");
-      this._night = el("button", { type: "button", className: "dark", hidden: true, "aria-label": this._say.dark, onclick: () => { this._night.hidden = true; } }, el("b", {}));
+      this._night = el("button", { type: "button", className: "dark", hidden: true, "aria-label": this._say.dark, onclick: () => { this._night.hidden = true; } }, el("b", { className: "clock" }));
       this.shadowRoot.replaceChildren(el("style", { textContent: STYLE + HOUSE_STYLE }), this._head, this._main, this._night);
       this._render();
     }
 
     _render() {
       // Under a finger the plan stays; it is drawn when the finger lets go.
-      if (this._pulling) return;
+      if (this._pulling || this._feeling) return;
       if (this._off || !this._gateways) {
         this._frame = null;
         this._head.replaceChildren(...this._headParts([]));
@@ -2335,8 +2449,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return false;
     }
 
+    /** The time with the date below it. */
     _clock() {
-      return new Intl.DateTimeFormat(this._german ? "de" : "en", { hour: "2-digit", minute: "2-digit" }).format(new Date());
+      const [time, date] = clockTexts(this._hass);
+      return [time, el("span", {}, date)];
     }
 
     _headParts(floors) {
@@ -2345,7 +2461,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._menu.hass = this._hass;
       this._menu.narrow = this._narrow;
       this._menu.hidden = Boolean(this._full);
-      this._time = el("div", { className: "clock" }, this._clock());
+      this._time = el("div", { className: "clock" }, ...this._clock());
       const tool = (sign, text, run, props = {}) => {
         const node = this._button("chip tool", sign, el("span", { className: "words" }, text), run, { title: text, "aria-label": text, ...props });
         node.dataset.focus = `tool ${sign}`;
@@ -2417,7 +2533,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     }
 
     _tick() {
-      if (this._time) this._time.textContent = this._clock();
+      if (this._time) this._time.replaceChildren(...this._clock());
       if (this._looking === "past" && this._gateways && !document.hidden && Date.now() - this._pastAt > 30000) this._loadPast();
       if (!this._night || !this._gateways) return;
       const alarm = this._gateway.floors.some((floor) => Object.keys(floor.places).some((id) => this._liveOf(id)?.alarm));
@@ -2430,7 +2546,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       }
       this._night.hidden = !dark;
       if (!dark) return;
-      this._night.firstChild.textContent = this._clock();
+      this._night.firstChild.replaceChildren(...this._clock());
       // Nothing stays on the same spot of the screen for hours.
       const minute = Math.floor(Date.now() / 60000);
       this._night.style.setProperty("--x", `${(minute % 7 - 3) * 4}vw`);
