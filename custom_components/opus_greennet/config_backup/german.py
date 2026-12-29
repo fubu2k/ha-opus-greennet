@@ -33,6 +33,9 @@ GERMAN: dict[str, str] = {
     "not on the gateway any more": "nicht mehr am Gateway",
     "now called “{name}”": "heißt jetzt „{name}“",
     "changed: {names}": "geändert: {names}",
+    "Something else ran while the gateway was read, so nothing was saved.": (
+        "Während des Lesens lief noch etwas anderes, deshalb wurde nichts gespeichert."
+    ),
     "Something else was changed meanwhile. Please look again.": "Inzwischen hat sich noch etwas geändert. Bitte sieh noch einmal nach.",
     "OPUS: unexpected changes on the gateway": "OPUS: unerwartete Änderungen am Gateway",
     "and {number} more devices": "und {number} weitere Geräte",
