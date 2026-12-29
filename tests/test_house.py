@@ -951,3 +951,14 @@ def test_a_pull_is_not_taken_for_a_swipe() -> None:
     still = 'for (const type of ["touchmove", "touchend"]) mark.addEventListener(type, '
     assert still in mark
     assert "{ passive: false });" in mark.split(still, 1)[1].split("\n", 1)[0]
+
+
+def test_a_finger_feels_every_percent() -> None:
+    """Lamps and blinds go by one percent, a heating by its own step."""
+    pullable = _method("_pullable(id)")
+    assert pullable.count("least: 0, most: 100, step: 1, show") == 2
+    pull = _method("_startPull(mark, id, { pointerId, clientY })")
+    assert "else this._notch();" in pull
+    # A fast finger does not leave a queue of impulses behind.
+    tick = _method("_notch()")
+    assert tick.index("< TICK_MS) return;") < tick.index('this._buzz("selection")')
