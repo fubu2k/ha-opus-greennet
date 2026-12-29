@@ -426,7 +426,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const own = this._own.has(id);
       if (!own) gateway.symbols[id] = this._foreignKind(key, about.name);
       gateway.devices.push({ id, key, ...about, state: "known", kind: gateway.symbols[id] });
-      gateway.live[id] = { id: key, led: this._answer.leds[key] || null };
+      gateway.live[id] = { id: key };
     }
 
     /** The name and the room of a device, or of an entity without a device. */
