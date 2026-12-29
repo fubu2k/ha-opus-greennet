@@ -85,6 +85,9 @@ async def test_only_devices_that_look_alike_name_their_outputs(
     hass.states.async_set(entity_id, "on", {"friendly_name": "Lights"})
     same = [(one.id, "Light", "Garden"), (two.id, "Light", "Garden")]
     assert output_names(hass, same) == {one.id: "Beds", two.id: "Lights"}
+    # An output called like its device adds nothing.
+    hass.states.async_set(entity_id, "on", {"friendly_name": "Light"})
+    assert output_names(hass, same) == {one.id: "Beds"}
 
 
 async def test_a_lamp_at_a_switch_and_a_siren_have_their_own_symbol(
