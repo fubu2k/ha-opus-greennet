@@ -1291,6 +1291,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!active.length) return box(el("p", { className: "muted" }, words.idle[{ light: "on", power: "on", media: "on", energy: "on", climate: "on", cover: "closed", wing: "closed", safety: "quiet" }[group] || "none"]));
       if (group !== "light") return box(...active.slice(0, MOST_LISTED).map(row), rest);
       const lit = active.filter((id) => this._lit(id).length);
+      const lights = (room) => lit.filter((id) => (this._device(id)?.area || "") === room);
       const rooms = new Map();
       for (const id of active.slice(0, MOST_LISTED)) {
         const room = this._device(id)?.area || "";
@@ -1300,8 +1301,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const off = (text, ids, props = {}) => this._button(props["aria-label"] ? "btn" : "btn toggle", props["aria-label"] ? null : "mdi:lightbulb-off-outline", text, () => this._lightsOff(ids), props);
       return box(lit.length > 0 && off(words.all_lights_off, lit),
         ...sorted.flatMap(([room, ids]) => [el("div", { className: "place" }, el("h3", {}, room || words.no_room),
-          // With one room this would be the button above once more.
-          rooms.size > 1 && ids.some((id) => this._lit(id).length) && off(words.room_off, ids, { "aria-label": this._fill(words.room_off_label, { room: room || words.no_room }) })), ...ids.map(row)]),
+          // With one room this would be the button above once more. It switches off the whole room, also what the list leaves out.
+          lights(room).length > 0 && lights(room).length < lit.length && off(words.room_off, lights(room), { "aria-label": this._fill(words.room_off_label, { room: room || words.no_room }) })), ...ids.map(row)]),
         rest, this._bulkRefused && el("p", { role: "alert" }, words.refused));
     }
 

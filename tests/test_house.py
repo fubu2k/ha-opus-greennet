@@ -774,3 +774,11 @@ def test_only_a_chosen_scene_is_started() -> None:
         block = script.split(f"\n  {language}: {{", 1)[1].split("\n  }},", 1)[0]
         for word in ("all_lights_off", "choose_scenes", "more_colour", "eye_hide"):
             assert f"{word}: " in block, (language, word)
+
+
+def test_the_button_of_a_room_reaches_lamps_the_list_leaves_out() -> None:
+    """With many lamps on, only the first are listed; none may stay on for that."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    members = script.split("    _members(group, live) {")[1].split("\n    }\n", 1)[0]
+    assert "off(words.room_off, lights(room)" in members
+    assert "const lights = (room) => lit.filter(" in members
