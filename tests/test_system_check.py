@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -824,3 +825,16 @@ async def test_only_administrators_may_check(
         answer = await call()
     assert answer["error"]["code"] == "unauthorized"
     assert gateway.request_queries == []
+
+
+def test_the_page_reads_the_heating_circuits_by_their_real_names() -> None:
+    page = PANEL_FILE.read_text(encoding="utf-8")
+    strings = json.loads(
+        (PANEL_FILE.parents[2] / "strings.json").read_text(encoding="utf-8")
+    )
+    sensors = strings["entity"]["sensor"]
+    assert set(sensors["channel_circuit_state"]["state"]) == {"off", "on"}
+    assert "cooling" in sensors["heater_mode"]["state"]
+    for name in ("channel_circuit_state", "heater_mode", "valve_position"):
+        assert name in sensors
+        assert f'"{name}"' in page

@@ -1101,13 +1101,16 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     if ([...HEATS, ...MEASURES].includes(symbol)) {
       const warm = [...HEATS, "panel", "temperature"].includes(symbol) && this._isWarm(id, symbol);
-      const sensor = measured("temperature");
+      // Several heating circuits at one actuator have no temperature in common.
+      const circuits = this._circuits(id);
+      const sensor = circuits.length > 1 ? null : measured("temperature");
       const climate = known(found.values).find((state) => Number.isFinite(state.attributes.current_temperature));
       const degrees = climate ? value({ attributes: { unit_of_measurement: this._hass.config?.unit_system?.temperature } }, climate.attributes.current_temperature)
         : sensor && value(sensor);
       const more = MEASURES.includes(symbol) ? ["humidity", "illuminance"].map(measured).filter(Boolean).map((state) => value(state)) : [];
       const open = contact?.state === "on";
-      const text = [contact && (open ? texts.open : texts.closed), degrees, ...more, warm && HEATS.includes(symbol) && texts.warm].filter(Boolean).join(" · ");
+      const text = [contact && (open ? texts.open : texts.closed), degrees, ...more, warm && HEATS.includes(symbol) && texts.warm,
+        circuits.length > 1 && circuits.some((state) => ["on", "off"].includes(state)) && this._fill(texts.some, { on: circuits.filter((state) => state === "on").length, all: circuits.length })].filter(Boolean).join(" · ");
       if (open) return ["ajar", 1, null, text, true, "window"];
       const valve = symbol === "valve" && warm ? known(found.values).find((state) => this._hass.entities[state.entity_id]?.translation_key === "valve_position") : null;
       const share = valve && Number(valve.state) > 0 ? Math.min(100, Math.round(Number(valve.state))) : null;
@@ -1143,6 +1146,12 @@ class OpusSystemCheckPanel extends HTMLElement {
     return states.includes("off") ? ["", 1, null, texts.quiet, false] : null;
   }
 
+  /** What each heating circuit of an actuator reports. */
+  _circuits(id) {
+    return (this._outputs().get(id)?.values || []).filter((entity) => this._hass.entities[entity]?.translation_key === "channel_circuit_state")
+      .map((entity) => this._hass.states[entity]?.state);
+  }
+
   /** Whether a heating heats, or for a thermostat, one in its room. */
   _isWarm(id, symbol) {
     const heats = (device) => {
@@ -1154,6 +1163,11 @@ class OpusSystemCheckPanel extends HTMLElement {
       const names = { valve: ["valve_position"], heating: ["load", "power"] }[device.symbol] || [];
       const tells = names.flatMap((name) => values.filter((entity) => this._hass.entities[entity]?.translation_key === name));
       if (tells.length) return Number.parseFloat(tells.map((entity) => this._hass.states[entity]?.state).find((state) => Number.isFinite(Number.parseFloat(state)))) > 0;
+      const circuits = this._circuits(device.registry_id);
+      if (circuits.length) {
+        // In summer the same circuits can cool.
+        return circuits.includes("on") && !values.some((entity) => this._hass.entities[entity]?.translation_key === "heater_mode" && this._hass.states[entity]?.state === "cooling");
+      }
       const action = states.map((state) => state.attributes.hvac_action).find(Boolean);
       return action ? action === "heating" : device.heating?.warm === true;
     };
