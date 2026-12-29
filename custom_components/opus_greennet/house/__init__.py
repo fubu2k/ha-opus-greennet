@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import probatio as vol
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -30,7 +31,7 @@ from homeassistant.util.hass_dict import HassKey
 from ..alarm_outputs import alarm_outputs
 from ..bridge_page import async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
-from ..coordinator import OpusGreenNetCoordinator
+from ..coordinator import SIGNAL_COMMAND_ANSWER, OpusGreenNetCoordinator
 from ..floor_plan import DATA_PLAN_MODULE
 from ..floor_plan.alarm import async_alarm_choice, shown_symbol
 from ..floor_plan.heating import heating_state
@@ -44,7 +45,7 @@ from ..floor_plan.store import (
 )
 from ..floor_plan.symbols import SIREN, UNKNOWN
 from ..link_plan.plan import async_build_plan
-from ..page_log import logged_async
+from ..page_log import logged, logged_async
 from ..wire import sendable
 from .automations import async_automations
 from .store import (
@@ -80,6 +81,7 @@ async def async_setup_house(hass: HomeAssistant) -> None:
         _get,
         _image,
         _automations,
+        _answers,
         _show,
         _share_automations,
         _scenes,
@@ -261,6 +263,46 @@ def _config_of(
 
 
 @callback
+def _shown_as(
+    hass: HomeAssistant, entity: er.RegistryEntry, own: list[er.RegistryEntry]
+) -> set[str]:
+    """Return an entity and those Home Assistant shows the same output as."""
+    return {entity.entity_id} | {
+        other.entity_id
+        for other in own
+        if other.platform == "switch_as_x"
+        and (config := _config_of(hass, other)) is not None
+        and config.options.get("entity_id") in (entity.entity_id, entity.id)
+    }
+
+
+@callback
+def _output_entities(
+    hass: HomeAssistant, eag_id: str, device_id: str, channel_id: int
+) -> set[str]:
+    """Return the lamps, sockets and blinds that are one output of a gateway device."""
+    entities = er.async_get(hass)
+    found: set[str] = set()
+    for domain in ("light", "switch", "cover"):
+        for unique_id in (
+            f"{eag_id}_{device_id}_ch{channel_id}",
+            f"{eag_id}_{device_id}",
+        ):
+            if (
+                entity_id := entities.async_get_entity_id(domain, DOMAIN, unique_id)
+            ) is None or (entity := entities.async_get(entity_id)) is None:
+                continue
+            own = (
+                er.async_entries_for_device(entities, entity.device_id)
+                if entity.device_id
+                else []
+            )
+            found |= _shown_as(hass, entity, own)
+            break
+    return found
+
+
+@callback
 def _sirens(
     hass: HomeAssistant, entry: ConfigEntry[Any], ids: dict[str, str]
 ) -> tuple[set[str], set[str]]:
@@ -287,15 +329,7 @@ def _sirens(
         for entity in named:
             if several and not entity.unique_id.endswith(f"_ch{channel}"):
                 continue
-            switches.add(entity.entity_id)
-            # The same output, shown by Home Assistant as another kind of device.
-            switches.update(
-                other.entity_id
-                for other in own
-                if other.platform == "switch_as_x"
-                and (config := _config_of(hass, other)) is not None
-                and config.options.get("entity_id") in (entity.entity_id, entity.id)
-            )
+            switches |= _shown_as(hass, entity, own)
     return devices, switches
 
 
@@ -429,6 +463,41 @@ async def _automations(
     connection.send_result(
         msg["id"], {"automations": async_automations(hass, connection.user)}
     )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/answers"})
+@callback
+@logged
+def _answers(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Tell whether devices report after a command. Nothing is asked for that."""
+    try:
+        _shown_store(hass)
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+
+    @callback
+    def _answer(eag_id: str, device_id: str, channel_id: int, answered: bool) -> None:
+        may = connection.user.permissions.check_entity
+        if entities := sorted(
+            entity
+            for entity in _output_entities(hass, eag_id, device_id, channel_id)
+            if may(entity, POLICY_READ)
+        ):
+            connection.send_message(
+                websocket_api.event_message(
+                    msg["id"], {"entities": entities, "answered": answered}
+                )
+            )
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_COMMAND_ANSWER, _answer
+    )
+    connection.send_result(msg["id"])
 
 
 @websocket_api.require_admin

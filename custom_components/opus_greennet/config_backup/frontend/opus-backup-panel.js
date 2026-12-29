@@ -959,11 +959,15 @@ class OpusBackupPanel extends HTMLElement {
 
   connectedCallback() {
     if (!this._main) this._build();
+    // Nobody at a mouse holds the phone that would vibrate.
+    this._touch ||= (event) => { this._finger = event.pointerType === "touch"; };
+    window.addEventListener("pointerdown", this._touch, true);
     this._connect();
   }
 
   disconnectedCallback() {
     clearTimeout(this._watching);
+    window.removeEventListener("pointerdown", this._touch, true);
     this._connection?.removeEventListener("ready", this._onReady);
     const unsubscribe = this._unsubscribe;
     this._unsubscribe = null;
@@ -1134,6 +1138,7 @@ class OpusBackupPanel extends HTMLElement {
       this._ended = { id: job.id, at: Date.now() };
       setTimeout(() => { if (this._ended?.id === job.id) this._ended = null; }, POP_MS);
     }
+    if (news && before?.id === job.id && before.state === "running" && job.state !== "running") this._feel(job);
     if (news && job.state !== "running") {
       this._refresh();
       this._setup?.refresh();
@@ -1148,6 +1153,14 @@ class OpusBackupPanel extends HTMLElement {
       setTimeout(() => this.shadowRoot.querySelector(".flow")?.scrollIntoView({ block: "center",
         behavior: this.hasAttribute("calm") || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 300);
     }
+  }
+
+  /** The end of a job that wrote or read much, felt on the phone where this page is still open. Checks are short. */
+  _feel(job) {
+    if (!this._finger || document.hidden || !(job.kind in FLOWS)) return;
+    const missed = job.state === "done" && (job.result?.outcome === "incomplete" || job.result?.missing?.length || job.result?.devices?.some?.((device) => device.errors?.length) ||
+      job.result?.home?.error || job.result?.home?.blocked?.length);
+    window.dispatchEvent(new CustomEvent("haptic", { detail: job.state === "failed" ? "failure" : missed ? "warning" : "success" }));
   }
 
   /** With ``connection`` the message goes as soon as Home Assistant answers again. */
