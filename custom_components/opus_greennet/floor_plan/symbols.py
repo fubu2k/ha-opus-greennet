@@ -45,6 +45,7 @@ BY_EEP: Final[dict[str, str]] = {
     "D2-34-10": "heating",
     "D2-35-00": "heating",
     "D5-00-01": "contact",
+    "F6-05-00": "wind",
     "F6-05-01": "leak",
     "F6-05-02": "smoke",
     "F6-10-00": "handle",
