@@ -985,7 +985,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         el("p", { className: "muted" }, [kind, device.area].filter(Boolean).join(" · ")),
         now && el("p", {}, now.text), ...this._heatParts(id),
         ...states.flatMap((state) => [several && el("h3", {}, this._entityName(state, device.name)), ...this._controls(id, state)]),
-        siren && el("p", { className: "muted" }, words.siren), !siren && !this._switchable(id).length && el("p", { className: "muted" }, words.nothing),
+        siren && el("p", { className: "muted" }, words.siren), !siren && !this._switchable(id).length && !this._linked.some(({ from }) => from === id) && el("p", { className: "muted" }, words.nothing),
         this._refused && el("p", { role: "alert" }, words.refused),
         this._offering && !this._own.has(id) && this._button("btn danger", "mdi:close-circle-outline", words.remove, () => { this._place(id, null); this._selected = null; this._render(); }));
     }
