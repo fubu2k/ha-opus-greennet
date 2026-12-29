@@ -31,7 +31,7 @@ const ACTIONS = {
   light: ["turn_on", "turn_off"], switch: ["turn_on", "turn_off"], cover: ["open_cover", "close_cover", "stop_cover", "set_cover_position"],
   climate: ["set_temperature", "turn_on", "turn_off"], fan: ["turn_on", "turn_off"], humidifier: ["turn_on", "turn_off"],
   media_player: ["turn_on", "turn_off", "media_play_pause", "volume_set"], vacuum: ["start", "pause", "return_to_base"],
-  lawn_mower: ["start_mowing", "pause", "dock"], lock: ["lock", "unlock"], valve: ["open_valve", "close_valve"],
+  lawn_mower: ["start_mowing", "pause", "dock"], lock: ["lock", "unlock", "open"], valve: ["open_valve", "close_valve"],
 };
 /** Kinds the floor plan has no symbol for. */
 const MORE_ICONS = { tv: "mdi:television", speaker: "mdi:speaker", vacuum: "mdi:robot-vacuum", mower: "mdi:robot-mower", fan: "mdi:fan", lock: "mdi:lock",
@@ -67,7 +67,7 @@ const TEXTS = {
     no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Show automations",
     add: "Add devices", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
     open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
-    start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", sure: "Really do this?", yes: "Yes", no: "No",
+    start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", unlatch: "Open the door", coded: "This lock asks for a code. Open it in Home Assistant.", sure: "Really do this?", yes: "Yes", no: "No",
     siren: "An alarm system hangs here. This page only shows it and never switches it.", nothing: "This device only reports, there is nothing to switch.", away: "Not reachable at the moment.",
     refused: "That did not work. Perhaps the device is not reachable, or this user may not switch it.",
     switched_by: "Switched by", switches: "Starts", off: "switched off", starts_by: "Starts through {names}", acts_on: "Switches {names}", by_time: "Starts without a device, for example by the time",
@@ -87,7 +87,7 @@ const TEXTS = {
     no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen zeigen",
     add: "Geräte ergänzen", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
     open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
-    start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
+    start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", unlatch: "Tür öffnen", coded: "Dieses Schloss verlangt einen Code. Öffne es in Home Assistant.", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
     siren: "Hier hängt eine Alarmanlage. Diese Seite zeigt sie nur an und schaltet sie nie.", nothing: "Dieses Gerät meldet nur, hier gibt es nichts zu schalten.", away: "Gerade nicht erreichbar.",
     refused: "Das hat nicht geklappt. Vielleicht ist das Gerät nicht erreichbar, oder dieser Benutzer darf es nicht schalten.",
     switched_by: "Wird geschaltet von", switches: "Löst aus", off: "ausgeschaltet", starts_by: "Startet durch {names}", acts_on: "Schaltet {names}", by_time: "Startet ohne Gerät, zum Beispiel nach der Uhrzeit",
@@ -132,6 +132,7 @@ const HOUSE_STYLE = `
   .mark.lifts .dot ha-icon { animation: lifts 1s ease-in-out infinite alternate; } @keyframes lifts { from { transform: translateY(1.6px); } to { transform: translateY(-1.6px); } }
   .mark.daylight .dot { background: color-mix(in srgb, #ffca28 calc(85% * var(--level, 1)), var(--card-background-color)); color: #5d3a00; }
   .mark.sunny .dot ha-icon { animation: turns 16s linear infinite; }
+  .mark.keys .dot ha-icon { animation: keys .55s ease-in-out infinite alternate; } @keyframes keys { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
   .mark.waters .dot ha-icon { animation: waters 1.3s ease-in-out infinite alternate; } @keyframes waters { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
   .mark.unlocked .dot { background: #ff9800; color: #3e2723; }
   .toggle { min-height: 52px; border-radius: 15px; width: 100%; }
@@ -182,7 +183,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super();
       this._names = true;
       this._strengths = false;
-      this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "unlocked", "away"];
+      this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "keys", "unlocked", "away"];
       this._automations = [];
       this._showsLines = stored(LINES_KEY) !== "off";
       this._offering = false;
@@ -537,7 +538,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (["tv", "speaker"].includes(kind)) return plain(state, value === "playing" ? "on plays" : ["off", "standby", "idle", "unknown"].includes(value) ? "" : "on");
       if (["vacuum", "mower"].includes(kind)) return plain(state, ["cleaning", "returning", "mowing"].includes(value) ? "on drives" : "");
       if (["fan", "ventilation"].includes(kind)) return plain(state, value === "on" ? "on spins" : "");
-      if (kind === "lock") return { ...plain(state, value === "locked" || value === "unknown" ? "" : "unlocked"), icon: value === "locked" ? "mdi:lock" : "mdi:lock-open-variant" };
+      if (kind === "lock") {
+        // A bolt that does not get home is the one thing here that is wrong, so it is red.
+        if (value === "jammed") return { ...plain(state, "on red"), icon: "mdi:lock-alert" };
+        if (["locking", "unlocking"].includes(value)) return { ...plain(state, "unlocked keys"), icon: "mdi:lock-clock" };
+        if (["open", "opening"].includes(value)) return { ...plain(state, "unlocked"), icon: "mdi:door-open" };
+        return { ...plain(state, value === "locked" || value === "unknown" ? "" : "unlocked"), icon: value === "locked" ? "mdi:lock" : "mdi:lock-open-variant" };
+      }
       if (kind === "garage" && ["opening", "closing"].includes(value)) return { ...plain(state, "unlocked lifts"), icon: "mdi:garage-open" };
       if (kind === "garage") return { ...plain(state, value === "closed" || value === "unknown" ? "" : "unlocked"), icon: value === "closed" ? "mdi:garage" : "mdi:garage-open" };
       if (kind === "aircon") {
@@ -777,7 +784,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
           value !== "docked" && this._button("btn toggle", "mdi:home-import-outline", words.home, () => this._act(state, back))];
       }
       if (domain === "valve") return [value === "closed" ? this._button("run toggle", "mdi:water", words.open_valve, () => this._act(state, "open_valve")) : this._button("btn toggle", "mdi:water-off", words.close_valve, () => this._act(state, "close_valve"))];
-      if (domain === "lock") return [value === "locked" ? this._guarded(state, "unlock", "mdi:lock-open-variant", words.unlock) : this._button("run toggle", "mdi:lock", words.lock, () => this._act(state, "lock"))];
+      if (domain === "lock") {
+        // A code is never typed, kept or logged on this page.
+        if (state.attributes.code_format) return [el("p", { className: "hint" }, words.coded)];
+        // Unlocking and opening ask first: a wrong tap would open the house.
+        return [value === "locked" ? this._guarded(state, "unlock", "mdi:lock-open-variant", words.unlock) : this._button("run toggle", "mdi:lock", words.lock, () => this._act(state, "lock")),
+          can(1) && !["open", "opening"].includes(value) && this._guarded(state, "open", "mdi:door-open", words.unlatch)];
+      }
       return [toggle()];
     }
 
