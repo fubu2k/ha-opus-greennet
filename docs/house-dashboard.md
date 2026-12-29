@@ -14,7 +14,7 @@ switch it on or off and add devices.
 
 ## Room, floor and whole house
 
-- Tap a room to see only that room, with its devices and their names. A name that would cover another device is left out; a tap on the device tells it.
+- Tap a room to see only that room, with its devices, and their names if **Names** is switched on. A name that would cover another device is left out; a tap on the device tells it.
 - The button with the arrow above the plan leads back to the floor.
 - With more than one plan, **Whole house** is the first button beside the floors (**House** on a phone): all floors above each other, the garden beside or below them. A tap on a floor opens it. Nothing is switched there, because the symbols are too small to hit the right one.
 - On a phone a room fits on the screen. Only if two devices are too close for a finger, it gets wider, and you swipe sideways.
@@ -27,7 +27,10 @@ switch it on or off and add devices.
   nothing is sent. A heating changes by at most 6 degrees with one pull. The same sliders and buttons are on the card
   of the device. Garage doors, gates, locks and devices with several such outputs have no slider at the symbol.
 - With a finger you feel it: when the slider appears, at every percent of a lamp or a blind and every step of a heating, stronger
-  at both ends, when a command is sent and when Home Assistant refuses it. The sliders on the card do the same. This needs the Home Assistant app on an iPhone or an Android phone with vibration, or
+  at both ends, when a command is sent and when Home Assistant refuses it. A short double pulse and a green ring
+  tell that a lamp, socket or blind of the gateway reported what it was told, a different pulse and a dashed orange
+  ring that it did not. For a lamp that takes up to half a minute, for a blind longer. The page then only tells
+  you: it never repeats a command. The sliders on the card do the same. This needs the Home Assistant app on an iPhone or an Android phone with vibration, or
   a browser on Android with **Vibrate** switched on in your user profile. An iPad has no hardware for it.
 - Everything else opens a card with buttons first, so that no fridge goes off by accident: blinds with
   up, stop, down and position, heating with its temperature, sockets with on and off.
@@ -60,7 +63,17 @@ button does that too, so choose only what every user of the dashboard may start.
 
 **In the house now** lists the devices in groups, each with how it is doing: lights, blinds, windows and doors,
 heating, sockets, TV and music, safety, electricity, garden, and wall switches. A tap on a group lists what is on
-or open in it. Groups that are not in the house are not listed.
+or open in it. Groups that are not in the house are not listed. A coloured symbol says that something is on or
+open in the group, a grey one that nothing is. Red is only used for an alarm.
+
+**All good?** is for leaving the house or going to bed. It lists only what still needs a look: an alarm, open windows,
+doors and water taps, locks that are not locked, lights, a running oven, coffee maker, TV or speaker. The lights go off
+from there with one tap. A window, door or lock that does not tell its state is listed as not known, never as shut.
+Sockets, blinds and heating are not judged. Only devices on your plans are checked.
+
+**What happened?** lists the last events of 24 hours from the history of Home Assistant: lights, blinds, windows, doors,
+locks and alarms. What happens together, for example all lights going off, is one line. Every user of Home Assistant can
+open it and sees the devices this user may see. Without the recorder of Home Assistant there is no list.
 
 **Adjust the dashboard** below the list tells what the plan shows. Every group has an eye there: a tap hides its
 devices on the plan or shows them again. Every user can do that; only administrators see the buttons for scenes

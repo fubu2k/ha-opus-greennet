@@ -10,7 +10,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.auth.models import User
+from homeassistant.auth.models import Group, User
 from homeassistant.components.frontend import async_panel_exists
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -37,7 +37,7 @@ from custom_components.opus_greennet.house.store import (
     HouseError,
     HouseStore,
 )
-from tests.fake_gateway import EURID, FakeGateway, device_object
+from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge
 from tests.test_system_check import admin, page  # noqa: F401
 
@@ -254,6 +254,111 @@ async def test_the_house_stays_without_the_gateway(
     assert async_panel_exists(hass, PANEL_URL_PATH)
 
 
+def _switch(hass: HomeAssistant, key: str) -> er.RegistryEntry:
+    return next(
+        one
+        for one in er.async_entries_for_device(er.async_get(hass), key)
+        if one.domain == "switch" and one.platform == DOMAIN
+    )
+
+
+def _helper(
+    hass: HomeAssistant, switch: er.RegistryEntry, shown_as: str
+) -> ConfigEntry[Any]:
+    """Return the helper of Home Assistant that shows a switch as something else."""
+    helper: ConfigEntry[Any] = ConfigEntry(
+        data={},
+        discovery_keys=MappingProxyType({}),
+        domain="switch_as_x",
+        minor_version=1,
+        options={"entity_id": switch.id, "target_domain": shown_as},
+        source="user",
+        subentries_data=None,
+        title=shown_as,
+        unique_id=None,
+        version=1,
+    )
+    hass.config_entries._entries[helper.entry_id] = helper
+    return helper
+
+
+async def test_the_page_hears_whether_a_device_answered(
+    hass: HomeAssistant,
+    entry: Any,
+    gateway: FakeGateway,
+    floor: str,
+    page: Any,  # noqa: F811
+) -> None:
+    """Told by its entities, never by its address, and nothing is sent for it."""
+    switch = _switch(hass, key := _id(hass, DEVICE))
+    helper = _helper(hass, switch, "light")
+    twin = er.async_get(hass).async_get_or_create(
+        "light", "switch_as_x", "twin", config_entry=helper, device_id=key
+    )
+    want = sorted([switch.entity_id, twin.entity_id])
+    target = {"entity_id": switch.entity_id}
+    report = telegram(DEVICE, [{"key": "switch", "channel": 0, "value": "on"}])
+    async with page() as call:
+        assert (await call(type=f"{COMMAND}/answers"))["success"]
+        before = len(gateway.requests)
+        # What nobody asked for is no answer.
+        await gateway.push(report)
+        assert (await call(type="ping"))["type"] == "pong"
+        assert len(gateway.requests) == before
+
+        await hass.services.async_call("switch", "turn_on", target, blocking=True)
+        await gateway.push(report)
+        told = await call(type="ping")
+        assert told["event"] == {"entities": want, "answered": True}
+        assert DEVICE not in json.dumps(told)
+
+    async with page() as call:
+        await call(type=f"{COMMAND}/answers")
+        await hass.services.async_call("switch", "turn_off", target, blocking=True)
+        coordinator = entry.runtime_data.coordinator
+        coordinator._clear_switch_estimate((DEVICE, 0), notify=True)
+        told = await call(type="ping")
+        assert told["event"] == {"entities": want, "answered": False}
+
+
+async def test_an_answer_is_only_told_to_who_may_see_the_device(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    floor: str,
+    ask: Any,
+    page: Any,  # noqa: F811
+) -> None:
+    switch = _switch(hass, _id(hass, DEVICE))
+    twin = _switch(hass, _id(hass, OTHER))
+    user = await hass.auth.async_create_user("Guest", group_ids=["system-users"])
+    policy = {"entities": {"entity_ids": {twin.entity_id: True}}}
+    user.groups = [Group(name="Guests", policy=policy)]
+    user.invalidate_cache()
+    async with page(user) as call:
+        assert (await call(type=f"{COMMAND}/answers"))["success"]
+        for one, address in ((switch, DEVICE), (twin, OTHER)):
+            target = {"entity_id": one.entity_id}
+            await hass.services.async_call("switch", "turn_on", target, blocking=True)
+            function = {"key": "switch", "channel": 0, "value": "on"}
+            await gateway.push(telegram(address, [function]))
+        told = await call(type="ping")
+        assert told["event"]["entities"] == [twin.entity_id]
+    assert await ask(f"{COMMAND}/show", on=False) == {"shown": False}
+    assert await ask(f"{COMMAND}/answers") == "not_shown"
+
+
+def test_only_a_report_that_fits_counts_as_done() -> None:
+    """What Home Assistant expects is no answer, and nothing is sent twice."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    check = script.split("    _check() {", 1)[1].split("\n    }\n", 1)[0]
+    assert "if (answered && state && done(state)) this._tell(entity, true)" in check
+    waiting = script.split("    _expect(id, entity", 1)[1].split("    _hush(id) {", 1)[
+        0
+    ]
+    assert "callService" not in waiting
+    assert "_act(" not in waiting
+
+
 async def test_the_output_of_an_alarm_system_is_locked(
     hass: HomeAssistant, entry: Any, floor: str, ask: Any
 ) -> None:
@@ -268,25 +373,9 @@ async def test_the_output_of_an_alarm_system_is_locked(
     )
     assert isinstance(answer, dict)
     entities = er.async_get(hass)
-    switch = next(
-        one
-        for one in er.async_entries_for_device(entities, key)
-        if one.domain == "switch" and one.platform == DOMAIN
-    )
+    switch = _switch(hass, key)
     # The same output, shown as a siren by the helper of Home Assistant.
-    helper = ConfigEntry(
-        data={},
-        discovery_keys=MappingProxyType({}),
-        domain="switch_as_x",
-        minor_version=1,
-        options={"entity_id": switch.id, "target_domain": "siren"},
-        source="user",
-        subentries_data=None,
-        title="Siren",
-        unique_id=None,
-        version=1,
-    )
-    hass.config_entries._entries[helper.entry_id] = helper
+    helper = _helper(hass, switch, "siren")
     twin = entities.async_get_or_create(
         "siren", "switch_as_x", "twin", config_entry=helper, device_id=key
     )
@@ -429,6 +518,7 @@ def test_the_page_only_uses_its_own_commands() -> None:
         "get",
         "image",
         "automations",
+        "answers",
         "place",
         "scenes",
     }
@@ -743,6 +833,18 @@ def test_only_lamps_are_switched_off_together() -> None:
     assert "words.fit," in now
 
 
+def test_the_colour_of_a_group_follows_what_its_list_counts() -> None:
+    """A coloured symbol with an empty list below it would contradict itself."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    now = script.split("    _nowCard() {", 1)[1].split("\n    }\n", 1)[0]
+    assert "this._activeIn(group, members).length) main.classList.add(" in now
+    # Red belongs to an alarm alone.
+    assert "now?.alarm)) main.classList.add(" in now
+    tones = script.split("  .is-light {", 1)[1].split("\n", 1)[0]
+    assert "--bad" not in tones
+    assert ".now .group.raised { --tone: var(--bad)" in script
+
+
 def test_what_is_set_once_is_not_in_the_way_of_what_is_on() -> None:
     """Every user sets what the plan shows, only an administrator what all see."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
@@ -977,3 +1079,95 @@ def test_a_finger_feels_every_percent() -> None:
     # A fast finger does not leave a queue of impulses behind.
     tick = _method("_notch()")
     assert tick.index("< TICK_MS) return;") < tick.index('this._buzz("selection")')
+
+
+def test_no_field_of_the_page_hides_a_method_of_the_plan() -> None:
+    """A field with the name of an inherited method breaks what calls the method."""
+    house = Path(PANEL_FILE).read_text(encoding="utf-8")
+    plan = (
+        Path(PANEL_FILE).parents[2] / "floor_plan/frontend/opus-floor-plan-panel.js"
+    ).read_text(encoding="utf-8")
+
+    def methods(script: str) -> set[str]:
+        found = r"^ {2,4}(?:static |async |get |set )*(_\w+)\([^\n]*\) \{"
+        return set(re.findall(found, script, re.M))
+
+    def fields(script: str) -> set[str]:
+        return set(re.findall(r"this\.(_\w+) (?:=|\|\|=|\?\?=) ", script))
+
+    assert "_told" in methods(plan)
+    assert not (fields(house) | fields(plan)) & (methods(house) | methods(plan))
+
+
+def test_the_check_never_takes_silence_for_shut() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    unsure = script.split("    _isUnsure(id, now) {")[1].split("\n    }\n")[0]
+    assert 'now.tone === "away" || now.disabled) return true' in unsure
+    assert '"unknown", "unavailable"' in unsure
+    card = script.split("    _checkCard() {")[1].split("\n    }\n")[0]
+    # Without a connection nothing is judged, and lamps go off by a tap only.
+    assert card.index("away ?") < card.index("words.check_good")
+    assert card.count("_lightsOff(") == card.count("() => this._lightsOff(") == 1
+
+
+def test_what_happened_only_asks_the_history_of_home_assistant() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'const HISTORY = "history/history_during_period";' in script
+    assert script.count("type: HISTORY") == 1
+    load = script.split("    async _loadPast() {")[1].split("\n    }\n")[0]
+    assert "entity_ids: [...owner.keys()]" in load
+    # Motion and cameras tell who is where, so they are left out.
+    assert '["light", "cover", "wing", "safety"].includes(group)' in load
+    assert "motion" not in load
+    assert "camera" not in load
+
+
+def test_a_handle_is_judged_by_its_position() -> None:
+    """The window contacts of a handle are diagnostics, which the page leaves out."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert "if (entity.entity_category || entity.hidden) continue;" in script
+    for name in ("_isUnsure(id, now)", "_deed(entity, state)", "async _loadPast()"):
+        body = script.split(f"    {name} {{")[1].split("\n    }\n")[0]
+        assert "this._isHandle(" in body
+    handle = script.split("    _isHandle(entity) {")[1].split("\n    }\n")[0]
+    assert 'translation_key === "handle_state"' in handle
+
+
+def test_an_open_room_shows_only_what_belongs_to_it() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    # The switch for the names counts in an open room as well.
+    hidden = ".sheet.nameless .mark:not([aria-pressed=true]):not(.linked) .tag {"
+    assert hidden in script
+    # No line may end at a device that is hidden because another room is open.
+    lines = script.split("    _drawLines() {")[1].split("\n    }\n")[0]
+    assert "this._isSeen(id) && this._isHere(floor, id)" in lines
+    # The plan has a class of this name for its devices.
+    assert not re.search(r"[}\n] *\.name(?::[\w-]+)? ?[,{]", script)
+
+
+def test_a_detector_without_an_alarm_still_tells_its_state() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    card = script.split("    _controlCard(id) {")[1].split("\n    }\n")[0]
+    assert 'now ? el("p", {}, now.text) : this._calmText(id)' in card
+    calm = script.split("    _calmText(id) {")[1].split("\n    }\n")[0]
+    assert "HAZARDS.includes(" in calm
+
+
+def test_a_room_fills_itself_only_when_it_opens() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    opening = script.split("    _openRoom(key) {")[1].split("\n    }\n")[0]
+    assert "super._openRoom(key);" in opening
+    assert opening.index("isCalm()") < opening.index(".animate(")
+
+
+def test_what_is_quiet_has_no_colour_in_the_list_of_events() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    card = script.split("    _pastCard() {")[1].split("\n    }\n")[0]
+    assert "[off, closed, locked, calm].includes(deed)" in card
+    assert 'deed === alarm ? "raised"' in card
+    # The parts of the check and their names belong together, in both languages.
+    parts = script.split("const PARTS = {")[1].split("\n};")[0]
+    names = re.findall(r"check_parts: \{([^}]*)\}", script)
+    assert len(names) == 2
+    for one in names:
+        assert re.findall(r"(\w+): \"", one) == re.findall(r"(\w+): \[", parts)
