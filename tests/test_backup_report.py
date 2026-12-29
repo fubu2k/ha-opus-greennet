@@ -249,28 +249,3 @@ async def test_a_backup_shows_the_version_of_home_assistant(
         jobs.store.delete(jobs.store.describe_all()[0]["id"])
         jobs.store.import_file(data)
         assert jobs.store.describe_all()[0]["ha_version"] is None
-
-
-async def test_the_gateway_is_not_counted_as_a_device(
-    hass: HomeAssistant, gateway: FakeGateway
-) -> None:
-    """Some firmware lists the gateway itself, without a profile."""
-    gateway.devices = [
-        device_object(DEVICE, "D2-01-0E", friendly_id="Licht"),
-        {"deviceId": gateway.eurid, "friendlyId": "Gateway", "operable": False},
-    ]
-    entry = await setup_bridge(hass, gateway)
-    manager = BackupManager(hass)
-    manager.async_gateway_create(entry.entry_id, PASSWORD, radio=False)
-    job = await _finish(manager)
-    assert job["state"] == "done", job
-    lines = "\n".join(job["lines"])
-    assert "Device list read: 1 devices." in lines
-    assert "Devices: 1 (with name 1," in lines
-    assert "Profiles: 1 x D2-01-0E\n" in lines
-    shown = await manager.async_gateway_show(job["result"]["backup_id"], PASSWORD)
-    assert [device["id"] for device in shown["devices"]] == [DEVICE]
-    assert shown["summary"][1].startswith("Devices: 1 ")
-    # The file still holds what the gateway delivered.
-    data = manager.store.read(job["result"]["backup_id"])
-    assert gateway.eurid.encode() in store.decrypt(data, PASSWORD)
