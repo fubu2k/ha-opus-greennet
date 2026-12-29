@@ -754,10 +754,12 @@ def test_the_window_of_home_assistant_never_opens_for_what_the_page_protects() -
     assert button.lstrip().startswith("if (!this._mayShowMore(state)")
     main = script.split("    _mainState(id) {", 1)[1].split("\n    }", 1)[0]
     assert 'if (this._kind(id) === "siren") return null;' in main
-    assert "filter((state) => this._mayShowMore(state))" in main
-    # Only these two places open it, and the night closes it.
-    assert script.count("this._showMore(") == 2
-    assert "this._showMore(null)" in script
+    assert "&& this._mayShowMore(state))" in main
+    # Only the button opens it. The night closes it: it would lie above the dark
+    # screen, and an event without an entity does not close it (seen in 2026.12.4).
+    assert script.count("this._showMore(") == 1
+    assert "if (dark && this._night.hidden) this._closeMore();" in script
+    assert 'querySelector("ha-more-info-dialog")?.closeDialog?.()' in script
 
 
 def test_only_a_chosen_scene_is_started() -> None:
@@ -769,6 +771,9 @@ def test_only_a_chosen_scene_is_started() -> None:
     assert guard in run
     assert run.index(guard) < run.index("callService(")
     assert 'callService(domain, "turn_on", {}, { entity_id: entity }' in run
+    # A scene takes its time by radio: a second tap sends nothing once more.
+    assert run.index("if (this._running) return;") < run.index("callService(")
+    assert run.count("this._running = null;") == 1
     # Besides the devices, the lights together and the scenes, nothing is called.
     assert script.count("callService(") == 3
     for language in ("en", "de"):
@@ -783,6 +788,28 @@ def test_the_button_of_a_room_reaches_lamps_the_list_leaves_out() -> None:
     members = script.split("    _members(group, live) {")[1].split("\n    }\n", 1)[0]
     assert "off(words.room_off, lights(room)" in members
     assert "const lights = (room) => lit.filter(" in members
+
+
+def test_a_second_tap_does_not_send_the_lights_off_again() -> None:
+    """The gateway sends one command after the other, so the first takes a while."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    together = script.split("    async _lightsOff(ids) {", 1)[1].split("\n    }", 1)[0]
+    guard = "if (!entities.length || this._bulkBusy) return;"
+    assert together.index(guard) < together.index("callService(")
+    # After an error as well: the buttons come back.
+    assert together.index("} catch") < together.index("this._bulkBusy = false;")
+    assert "disabled: this._bulkBusy" in script
+
+
+def test_a_device_that_only_has_a_button_offers_no_window() -> None:
+    """The window of a button presses it, and that can be the one of a gate."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    main = script.split("    _mainState(id) {", 1)[1].split("\n    }", 1)[0]
+    order = re.search(r"const order = \[(.*?)\];", main)
+    assert order is not None
+    reporting = {"camera", "weather", "sensor", "binary_sensor", "event"}
+    assert set(re.findall(r'"(\w+)"', order.group(1))) == reporting
+    assert "rank(state) >= 0" in main
 
 
 def test_a_device_home_assistant_does_not_know_yet_stops_nothing() -> None:

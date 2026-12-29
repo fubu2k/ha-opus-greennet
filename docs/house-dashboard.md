@@ -29,7 +29,8 @@ switch it on or off and add devices.
 ## All lights off
 
 Tap **Lights** in **In the house now**. The list tells which lamps are on, room by room, and a tap on one
-leads to it. **All lights off** switches off every lamp in the house, **Off** beside a room those of that room.
+leads to it. **All lights off** switches off every lamp that is on the plans, on all floors, **Off** beside a room those
+of that room. A lamp that was not put on a plan is not switched.
 Only lamps go off: a socket stays on, also one that is called a lamp, unless Home Assistant shows it as a light.
 
 ## Scenes

@@ -199,9 +199,11 @@ const HOUSE_STYLE = `
   .members { display: grid; gap: 4px; margin: 0 8px 8px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
   .members .place { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 4px; } .members .place h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .members .place .btn { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; } .members > .toggle { margin-bottom: 2px; }
-  .scenes-box:empty { display: none; } .scenes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 6px; }
-  .scenes .chip { min-height: 44px; border-radius: 22px; max-width: 100%; } .scenes .chip.done { background: var(--good, #2e7d32); border-color: var(--good, #2e7d32); color: #fff; }
-  .scenes p { flex-basis: 100%; margin: 0; color: var(--bad); }
+  .scenes-box:empty { display: none; } .scenes { display: flex; gap: 8px; align-items: center; padding: 0 6px; }
+  /* Always one row, so that the plan keeps its height: long names are cut, the whole one is told by the button. */
+  .scenes .chip { min-height: 44px; border-radius: 22px; min-width: 0; } .scenes .chip ha-icon { flex: none; } .scenes .chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scenes .chip[aria-disabled=true] { opacity: .6; } .scenes .chip.done { background: var(--good, #2e7d32); border-color: var(--good, #2e7d32); color: #fff; }
+  .scenes-box > p { margin: 6px 6px 0; color: var(--bad); }
   .pick { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; } .pick input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pick small { display: block; color: var(--secondary-text-color); font-size: 13px; } .pick ha-icon { flex: none; --mdc-icon-size: 22px; }
   .pick:has(input:disabled) { opacity: .5; cursor: default; }
@@ -244,7 +246,7 @@ const HOUSE_STYLE = `
   @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; }
     .groups:not(.more) { grid-auto-flow: dense; } .grow { background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .grow.open { outline: 2px solid var(--primary-color); outline-offset: -2px; }
     .grow .group { grid-template-columns: auto 1fr auto; background: none; padding-right: 0; } .grow .group > span { grid-column: 2 / 4; overflow-wrap: break-word; hyphens: auto; } .grow .group b { grid-area: 2 / 2 / 3 / 3; } .grow .fold { grid-area: 2 / 3 / 3 / 4; margin: 0; } button.eye { width: 40px; align-self: start; min-height: 40px; }
-    .members { grid-column: 1 / -1; margin: 0; background: none; outline: 2px solid var(--primary-color); outline-offset: -2px; } .scenes { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .scenes .chip { flex: none; } }
+    .members { grid-column: 1 / -1; margin: 0; background: none; outline: 2px solid var(--primary-color); outline-offset: -2px; } .scenes { overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .scenes .chip { flex: none; } }
 `;
 
 const stored = (key) => {
@@ -290,6 +292,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._ran = null;
       this._sceneFailed = null;
       this._choosing = false;
+      // What is still on its way: the lights together, and a scene. One device after the other is sent by radio.
+      this._bulkBusy = false;
+      this._running = null;
     }
 
     connectedCallback() {
@@ -401,7 +406,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._own = new Set(answer.own.map((key) => this._idOf(key)));
       this._sirens = new Set(answer.locked);
       // An older Home Assistant side of this page knows no scenes yet. While they are chosen, the list under the finger stays.
-      if (!this._choosing) this._scenes = (answer.scenes || []).filter((entity) => STARTED.includes(entity.split(".")[0]));
+      if (!this._choosing) {
+        this._scenes = (answer.scenes || []).filter((entity) => STARTED.includes(entity.split(".")[0]));
+        this._keptScenes = null;
+      }
       const big = (map) => Object.fromEntries(Object.entries(map).map(([key, value]) => [this._idOf(key), value]));
       const floors = answer.floors.map((floor) => ({ ...floor, places: big(floor.places) }));
       const placed = [...new Set([...answer.own, ...answer.floors.flatMap((floor) => Object.keys(floor.places))])];
@@ -728,14 +736,17 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     /** Switch off the lamps of these devices with one action, for the house or for a room. */
     async _lightsOff(ids) {
       const entities = [...new Set(ids.flatMap((id) => this._lit(id)).map(({ entity_id: entity }) => entity))];
+      if (!entities.length || this._bulkBusy) return;
       this._bulkRefused = false;
-      if (!entities.length) return;
+      this._bulkBusy = true;
+      this._refresh(true);
       try {
         await this._hass.callService("light", "turn_off", {}, { entity_id: entities }, false);
       } catch (_) {
         // The page says so, and Home Assistant logs a failed action itself.
         this._bulkRefused = true;
       }
+      this._bulkBusy = false;
       this._refresh(true);
     }
 
@@ -746,18 +757,23 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return !NO_MORE.includes(domain) && !(domain === "cover" && GUARDED.includes(state.attributes.device_class));
     }
 
-    /** What tells most about a device that has nothing to switch. */
+    /** What tells most about a device that has nothing to switch. Never a button or the like: its window would press it, perhaps to open a gate. */
     _mainState(id) {
       if (this._kind(id) === "siren") return null;
-      const states = this._statesOf(id).filter((state) => this._mayShowMore(state));
-      const order = ["camera", "climate", "weather", "media_player", "sensor", "binary_sensor"];
-      const rank = ({ entity_id: entity }) => { const at = order.indexOf(entity.split(".")[0]); return at < 0 ? order.length : at; };
+      const order = ["camera", "weather", "sensor", "binary_sensor", "event"];
+      const rank = ({ entity_id: entity }) => order.indexOf(entity.split(".")[0]);
+      const states = this._statesOf(id).filter((state) => rank(state) >= 0 && this._mayShowMore(state));
       return states.sort((a, b) => rank(a) - rank(b))[0] || null;
     }
 
-    /** Open or, without an entity, close the window Home Assistant has for every entity: colour, slats, mode, picture, history. */
+    /** Open the window Home Assistant has for every entity: colour, slats, mode, picture, history. */
     _showMore(entity) {
       this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: entity } }));
+    }
+
+    /** Close that window again. Home Assistant has no event for it; without its window nothing happens. */
+    _closeMore() {
+      document.querySelector("home-assistant")?.shadowRoot?.querySelector("ha-more-info-dialog")?.closeDialog?.();
     }
 
     _moreButton(state) {
@@ -786,15 +802,16 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _sceneRow() {
       const words = this._say;
       const scenes = this._offering ? [] : this._sceneStates();
-      if (!scenes.length) return null;
+      if (!scenes.length) return [];
       const failed = this._sceneFailed && this._hass.states[this._sceneFailed];
-      return el("div", { className: "scenes", role: "group", "aria-label": words.scenes }, ...scenes.map((state) => {
+      return [el("div", { className: "scenes", role: "group", "aria-label": words.scenes }, ...scenes.map((state) => {
         const done = this._ran === state.entity_id;
-        const sign = done ? "mdi:check" : state.attributes.icon || (state.entity_id.startsWith("script.") ? "mdi:script-text-play-outline" : "mdi:palette-outline");
-        const node = this._button(`chip${done ? " done" : ""}`, sign, state.attributes.friendly_name || state.entity_id, () => this._runScene(state.entity_id));
+        const name = state.attributes.friendly_name || state.entity_id;
+        const sign = done ? "mdi:check" : this._running === state.entity_id ? "mdi:timer-sand" : state.attributes.icon || (state.entity_id.startsWith("script.") ? "mdi:script-text-play-outline" : "mdi:palette-outline");
+        const node = this._button(`chip${done ? " done" : ""}`, sign, el("span", {}, name), () => this._runScene(state.entity_id), { title: name, "aria-disabled": String(Boolean(this._running)) });
         node.dataset.focus = `scene ${state.entity_id}`;
         return node;
-      }), failed && el("p", { role: "alert" }, this._fill(words.scene_failed, { name: failed.attributes.friendly_name || failed.entity_id })));
+      })), failed && el("p", { role: "alert" }, this._fill(words.scene_failed, { name: failed.attributes.friendly_name || failed.entity_id }))].filter(Boolean);
     }
 
     /** Draw the row of the scenes anew, without the plan. */
@@ -802,10 +819,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!this._scenesNode?.isConnected) return;
       const focus = this.shadowRoot.activeElement?.dataset.focus;
       const before = this._scenesNode.childElementCount > 0;
-      const row = this._sceneRow();
-      this._scenesNode.replaceChildren(...(row ? [row] : []));
+      const parts = this._sceneRow();
+      this._scenesNode.replaceChildren(...parts);
       // The plan is as high as the row leaves it.
-      if (before !== Boolean(row)) { this._render(); return; }
+      if (before !== parts.length > 0) { this._render(); return; }
       if (focus?.startsWith("scene ")) [...this._scenesNode.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focus)?.focus({ preventScroll: true });
     }
 
@@ -813,8 +830,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     async _runScene(entity) {
       const [domain] = entity.split(".");
       if (!this._scenes.includes(entity) || !STARTED.includes(domain)) return;
+      // A second tap must not send everything once more.
+      if (this._running) return;
       clearTimeout(this._ranTimer);
-      this._sceneFailed = null;
+      this._running = entity;
+      this._ran = this._sceneFailed = null;
+      this._showScenes();
       try {
         await this._hass.callService(domain, "turn_on", {}, { entity_id: entity }, false);
         this._ran = entity;
@@ -823,8 +844,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         this._ran = null;
         this._sceneFailed = entity;
       }
+      this._running = null;
       this._showScenes();
-      if (this._ran) this._ranTimer = setTimeout(() => { this._ran = null; this._showScenes(); }, SCENE_MS);
+      // An error stays longer, it has to be read, but not for good.
+      this._ranTimer = setTimeout(() => { this._ran = this._sceneFailed = null; this._showScenes(); }, this._ran ? SCENE_MS : SCENE_MS * 4);
     }
 
     _choose() {
@@ -835,21 +858,25 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     }
 
     async _setScenes(scenes) {
-      const before = this._scenes;
+      this._keptScenes ??= this._scenes;
       this._scenes = scenes;
       this._scenesUnsaved = false;
       this._refresh(true);
       this._showScenes();
       // One after the other, so that the last tick is what is kept.
-      const mine = this._savingScenes = (this._savingScenes || Promise.resolve()).then(() => this._send({ type: `${COMMAND}/scenes`, scenes }));
+      const send = async () => {
+        await this._send({ type: `${COMMAND}/scenes`, scenes });
+        this._keptScenes = scenes;
+      };
+      // A tick that failed does not keep the next one from being sent.
+      const mine = this._savingScenes = (this._savingScenes || Promise.resolve()).then(send, send);
       try {
         await mine;
       } catch (_) {
         // The command is in the debug log; here the list goes back to what is kept.
         if (this._scenes !== scenes) return;
-        this._scenes = before;
+        this._scenes = this._keptScenes;
         this._scenesUnsaved = true;
-        this._savingScenes = null;
         this._refresh(true);
         this._showScenes();
       }
@@ -859,7 +886,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _sceneCard() {
       const words = this._say;
       const nameOf = (state) => state.attributes.friendly_name || state.entity_id;
-      const all = Object.values(this._hass.states).filter(({ entity_id: entity }) => STARTED.includes(entity.split(".")[0]) && /^[a-z]+\.[a-z0-9_]+$/.test(entity) && !this._hass.entities?.[entity]?.hidden)
+      const all = Object.values(this._hass.states).filter(({ entity_id: entity }) => STARTED.includes(entity.split(".")[0]) && /^[a-z]+\.[a-z0-9_]+$/.test(entity) && (this._scenes.includes(entity) || !this._hass.entities?.[entity]?.hidden))
         .sort((a, b) => nameOf(a).localeCompare(nameOf(b), this._german ? "de" : "en", { numeric: true }));
       const chosen = this._scenes.filter((entity) => all.some((state) => state.entity_id === entity));
       const full = chosen.length >= MOST_SCENES;
@@ -1283,8 +1310,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const row = (id) => {
         const floor = this._gateway.floors.find(({ places }) => places[id]);
         const about = [group !== "light" && this._device(id)?.area, several && floor !== this._floor && floor?.name, this._liveOf(id)?.text].filter(Boolean).join(" · ");
-        return el("button", { type: "button", className: "item", onclick: () => { if (floor) this._floorId = floor.id; this._open = this._sure = null; this._refused = false; this._selected = id; this._render(); } },
+        const node = el("button", { type: "button", className: "item", onclick: () => { if (floor) this._floorId = floor.id; this._open = this._sure = null; this._refused = false; this._selected = id; this._render(); } },
           icon(this._iconOf(id)), el("span", {}, this._nameOf(id), about && el("small", {}, about)), icon("mdi:chevron-right"));
+        node.dataset.focus = `listed ${id}`;
+        return node;
       };
       const rest = active.length > MOST_LISTED && el("p", { className: "muted" }, this._fill(words.more_listed, { number: active.length - MOST_LISTED }));
       const box = (...parts) => el("div", { className: "members", role: "group", "aria-label": words.groups[group] }, ...parts);
@@ -1298,7 +1327,11 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         rooms.set(room, [...(rooms.get(room) || []), id]);
       }
       const sorted = [...rooms].sort(([a], [b]) => (a ? b ? a.localeCompare(b, this._german ? "de" : "en", { numeric: true }) : -1 : 1));
-      const off = (text, ids, props = {}) => this._button(props["aria-label"] ? "btn" : "btn toggle", props["aria-label"] ? null : "mdi:lightbulb-off-outline", text, () => this._lightsOff(ids), props);
+      const off = (text, ids, props = {}) => {
+        const node = this._button(props["aria-label"] ? "btn" : "btn toggle", props["aria-label"] ? null : "mdi:lightbulb-off-outline", text, () => this._lightsOff(ids), { ...props, disabled: this._bulkBusy });
+        node.dataset.focus = `off ${props["aria-label"] || ""}`;
+        return node;
+      };
       return box(lit.length > 0 && off(words.all_lights_off, lit),
         ...sorted.flatMap(([room, ids]) => [el("div", { className: "place" }, el("h3", {}, room || words.no_room),
           // With one room this would be the button above once more. It switches off the whole room, also what the list leaves out.
@@ -1414,11 +1447,15 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!now && key === this._sideKey) return;
       this._sideKey = key;
       const focus = this.shadowRoot.activeElement;
+      const named = focus?.dataset?.focus;
       const at = [...this._cardsNode.querySelectorAll("button, input")].indexOf(focus);
       const top = this._cardsNode.scrollTop;
       this._cardsNode.replaceChildren(...this._cards());
       this._cardsNode.scrollTop = top;
-      if (at >= 0) this._cardsNode.querySelectorAll("button, input")[at]?.focus({ preventScroll: true });
+      if (at < 0) return;
+      // The lists change their length: a button with a name is found by it, never the next one in its place.
+      const all = [...this._cardsNode.querySelectorAll("button, input")];
+      (named ? all.find((node) => node.dataset.focus === named) : all[at])?.focus({ preventScroll: true });
     }
 
     _showLive(fresh = false) {
@@ -1511,8 +1548,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!this._gateway.floors.length) {
         return [el("div", { className: "card empty" }, el("p", {}, this._say.no_floor), this._admin && this._anchor(EDITOR, { className: "btn" }, this._say.draw))];
       }
-      const row = this._sceneRow();
-      this._scenesNode = el("div", { className: "scenes-box" }, ...(row ? [row] : []));
+      this._scenesNode = el("div", { className: "scenes-box" }, ...this._sceneRow());
       const stage = el("div", { className: "stage" }, this._scenesNode, this._crumb(), this._drawing());
       this._cardsNode = el("div", { className: "side" }, ...this._cards());
       this._sideKey = null;
@@ -1557,7 +1593,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const alarm = this._gateway.floors.some((floor) => Object.keys(floor.places).some((id) => this._liveOf(id)?.alarm));
       const dark = Boolean(this._full) && !alarm && !this._offering && Date.now() - this._touched > DARK_MS;
       // A window of Home Assistant that was left open does not shine through the night.
-      if (dark && this._night.hidden) this._showMore(null);
+      if (dark && this._night.hidden) this._closeMore();
       if (dark && this._night.hidden && (this._selected !== null || this._open !== null)) {
         this._selected = this._open = null;
         this._render();
