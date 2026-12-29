@@ -836,3 +836,39 @@ def test_a_disabled_device_does_not_look_switched_off() -> None:
     assert "!siren && !now?.disabled && !this._switchable(id).length" in script
     assert "words.disabled, el(" in script
     assert 'disabled: "Deaktiviert"' in script
+
+
+def test_an_open_room_can_be_seen_whole_or_swiped() -> None:
+    """On a phone the right half of an open room was cut off and out of reach."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert ".frame.rolls { overflow: auto hidden; }" in script
+    alone = script.split("    _alone(frame) {", 1)[1].split("\n    }", 1)[0]
+    assert 'frame.classList.add("rolls")' in alone
+    assert 'classList.toggle("elsewhere"' in alone
+    # Only the devices of the room itself may make it wider than the screen.
+    spread = script.split("    _spread(floor, ", 1)[1].split("\n    }", 1)[0]
+    assert "this._isHere(floor, id) && this._isSeen(id)" in spread
+
+
+def test_the_way_back_leads_from_room_to_floor_to_house() -> None:
+    """One step at a time, and the house only where there is more than one plan."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    crumb = script.split("    _crumb() {", 1)[1].split("\n    }\n", 1)[0]
+    assert 'back("whole", floor.name, () => this._openRoom(null))' in crumb
+    assert 'this._hasHouse ? el("div", { className: "crumb" }, back("house"' in crumb
+    several = script.split("    get _hasHouse() {", 1)[1].split("\n    }", 1)[0]
+    assert ".length > 1" in several
+    # A device that is chosen from a list is shown on its floor, not in the house.
+    assert script.count("this._house = false; this._open = this._sure = null;") == 2
+
+
+def test_a_tap_in_the_whole_house_switches_nothing() -> None:
+    """The symbols are too small there to hit the right one."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    house = script.split("    _houseDrawing() {", 1)[1].split("\n    }\n", 1)[0]
+    tap = house.split('house.addEventListener("click"', 1)[1]
+    assert "event.stopPropagation();" in tap
+    # Before the devices get the tap.
+    assert "}, true);" in tap
+    assert "_tapDevice" not in house
+    assert "node.tabIndex = -1;" in house
