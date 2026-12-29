@@ -33,7 +33,7 @@ import re
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -4149,6 +4149,19 @@ class OpusGreenNetCoordinator:
             priority=PRIORITY_QUERY,
             kind="link_tables_read",
         )
+        # Read from the device itself, so newer than the list of the gateway. An
+        # answer without the inbound links says nothing about them.
+        device = self.get_device(device_id)
+        block = as_object(document.get("linkTables")) or {}
+        if device is not None and isinstance(block.get("inbound"), list):
+            tables = protocol.link_tables(document)
+            known = device.link_tables
+            if tables and known and not isinstance(block.get("outbound"), list):
+                # Nor does an answer without the outbound links say anything
+                # about those.
+                tables = replace(tables, outbound=known.outbound)
+            device.link_tables = tables
+            self._dispatch_state(device)
         if not mask:
             return document
         masked = protocol.mask_gateway_id(document, self.eag_id)

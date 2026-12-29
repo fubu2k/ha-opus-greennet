@@ -36,6 +36,7 @@ from .const import (
     CONF_EAG_ID,
     DEFAULT_CHANNEL,
     DOMAIN,
+    LINKABLE_ENTITY_TYPES,
     REMAN_STATES,
     SIGNAL_GOOD_DBM,
     SIGNAL_POOR_DBM,
@@ -54,12 +55,9 @@ from .coordinator import (
 from .enocean_device import EnOceanChannel, EnOceanDevice
 from .entity import OpusGreenNetEntity, migrate_legacy_entity_suffix
 from .number import DEVICE_TIMES, PRESENCE_SETTINGS, DeviceTime
-from .protocol import learn_mode_supported
+from .protocol import learn_mode_supported, parse_last_seen
 from .readings import CHANNEL_READINGS, READINGS, ReadingSpec
 from .select import DEVICE_SELECTS, DeviceSelect, option_slug
-
-# Actuators hold link tables; sensors and wall switches never list one.
-LINKABLE_ENTITY_TYPES: Final = frozenset({"switch", "light", "cover"})
 
 # Sensor state is pushed by the coordinator.
 PARALLEL_UPDATES = 0
@@ -743,23 +741,6 @@ class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
         if dbm > SIGNAL_GOOD_DBM:
             return "good"
         return "sufficient" if dbm >= SIGNAL_POOR_DBM else "poor"
-
-
-def parse_last_seen(value: str) -> datetime | None:
-    """Return the gateway's last-seen time, or None when it is not usable.
-
-    The gateway writes an ISO 8601 time with a UTC offset (for example
-    ``2026-10-19T18:17:17.571+0200``). A missing, malformed or offset-less
-    value is unknown: a timestamp sensor must be timezone-aware, and the
-    time zone is never guessed.
-    """
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
 
 
 class OpusGreenNetDeviceIdSensor(OpusGreenNetBaseSensor):

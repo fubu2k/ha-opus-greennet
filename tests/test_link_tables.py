@@ -151,6 +151,30 @@ async def test_link_tables_are_read_over_the_radio_with_the_long_timeout(
     coord.client.async_put.assert_not_awaited()
 
 
+async def test_an_answer_without_outbound_links_keeps_the_known_ones(coord) -> None:
+    """Half an answer says nothing about the other half."""
+    device = EnOceanDevice("DEV1", "Desk", [{"eep": "D2-01-01"}])
+    coord.devices["DEV1"] = device
+    await coord.async_get_device_link_tables("DEV1")
+    known = device.link_tables
+    assert known is not None and known.outbound
+    half = _document()
+    del half["linkTables"]["outbound"]
+    half["linkTables"]["inbound"] = []
+    coord.client.async_get.return_value = half
+    await coord.async_get_device_link_tables("DEV1")
+    assert device.link_tables is not None
+    assert device.link_tables.inbound == ()
+    assert device.link_tables.outbound == known.outbound
+
+
+def test_a_channel_next_to_the_device_is_read_as_well() -> None:
+    link = {"deviceId": "WALL1", "eep": "F6-02-01", "channel": 1}
+    parsed = protocol.link_tables({"linkTables": {"inbound": [link]}})
+    assert parsed is not None
+    assert parsed.inbound[0].parameters == (("channel", "1"),)
+
+
 async def test_link_table_request_fails_fast_while_gateway_unavailable(coord) -> None:
     coord._gateway_available = False
     with pytest.raises(HomeAssistantError) as error:
