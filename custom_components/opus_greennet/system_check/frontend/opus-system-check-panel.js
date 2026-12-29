@@ -621,6 +621,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const actions = [
       device.actuator && listed && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
       device.kind === "cover" && listed && ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
+      device.actuator && listed && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
       links && listed && ["mdi:gesture-tap-button", texts.links, `${links}?search=${encodeURIComponent(device.name)}`],
       device.registry_id && ["mdi:open-in-new", this._texts.open, `/config/devices/device/${encodeURIComponent(device.registry_id)}`],
     ].filter((action) => action && action[2]);
