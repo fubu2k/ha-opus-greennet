@@ -44,6 +44,7 @@ from ..floor_plan.store import (
 )
 from ..floor_plan.symbols import SIREN, UNKNOWN
 from ..link_plan.plan import async_build_plan
+from ..page_log import logged_async
 from ..wire import sendable
 from .automations import async_automations
 from .store import (
@@ -312,6 +313,7 @@ def _fail(
 
 @websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/get"})
 @websocket_api.async_response
+@logged_async
 async def _get(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -394,6 +396,7 @@ async def _get(
     {vol.Required("type"): f"{COMMAND}/image", vol.Required("image_id"): str}
 )
 @websocket_api.async_response
+@logged_async
 async def _image(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -417,6 +420,7 @@ async def _image(
 
 @websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/automations"})
 @websocket_api.async_response
+@logged_async
 async def _automations(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -439,6 +443,7 @@ async def _automations(
     {vol.Required("type"): f"{COMMAND}/show", vol.Required("on"): bool}
 )
 @websocket_api.async_response
+@logged_async
 async def _show(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -459,6 +464,7 @@ async def _show(
     {vol.Required("type"): f"{COMMAND}/share_automations", vol.Required("on"): bool}
 )
 @websocket_api.async_response
+@logged_async
 async def _share_automations(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -482,6 +488,7 @@ async def _share_automations(
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _scenes(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -516,6 +523,7 @@ async def _scenes(
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _place(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,

@@ -240,6 +240,7 @@ export class DeviceSetupView {
     try {
       state = await this._page._ws("setup_state", { entry_id: entry });
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       if (this._request !== request || !this._shown) return;
       this._failed = !this._state;
       this._page._fail(err);

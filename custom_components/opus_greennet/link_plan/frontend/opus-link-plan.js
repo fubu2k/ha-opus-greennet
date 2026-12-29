@@ -718,6 +718,7 @@ class OpusLinkPlan extends HTMLElement {
       this._gateways = gateways;
       this._failed = false;
     } catch (error) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: error }));
       if (request !== this._request) return;
       // Meanwhile a plan that is already shown stays, but it may be outdated.
       this._restarted = true;
@@ -1012,6 +1013,7 @@ class OpusLinkPlan extends HTMLElement {
       hunt.unsubscribe = () => unsubscribe().catch(() => {});
       if (!hunt.listening) hunt.unsubscribe();
     } catch (error) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: error }));
       if (!hunt.listening) return;
       hunt.error = error?.code === "not_connected"
         ? t("The gateway is not connected right now, so no wall switch can be heard.") : t("The search could not be started.");
@@ -1561,7 +1563,8 @@ class OpusLinkPlan extends HTMLElement {
       try {
         await this._hass.callWS({ type: COMMAND_NAME, entry_id: entry, key: device.key, name: naming.sent });
         await this._load();
-      } catch {
+      } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         error.textContent = t("The name could not be saved. Refresh the page and try again.");
       } finally {
         busy = false;

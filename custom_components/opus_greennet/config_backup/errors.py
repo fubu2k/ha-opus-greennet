@@ -23,6 +23,7 @@ from ..api import (
 )
 from ..const import DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
+from ..page_log import error_text
 from .texts import LANGUAGE, tr
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,11 +54,10 @@ async def async_error_text(
     ``str(err)`` is English whatever the user's language is. It may also name the
     gateway, whose ID is a password, so it is masked.
     """
-    _LOGGER.debug(
-        "Gateway request of the backup page failed: %s: %s",
-        type(err).__name__,
-        coordinator.mask_gateway_identifiers(str(err)),
-    )
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        _LOGGER.debug(
+            "Gateway request of the backup page failed: %s", error_text(hass, err)
+        )
     text = str(err)
     if isinstance(err, HomeAssistantError) and err.translation_key is not None:
         texts = await async_get_translations(

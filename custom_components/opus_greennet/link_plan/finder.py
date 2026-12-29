@@ -6,6 +6,7 @@ sends nothing, and it ends by itself.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -21,10 +22,14 @@ from ..const import (
     BUTTON_VALUE_PRESSED,
     BUTTON_VALUE_RELEASED,
     DOMAIN,
+    log_text,
 )
 from ..coordinator import OpusGreenNetCoordinator
+from ..page_log import device_text, logged
 from ..wire import JsonObject, as_object, object_items, sendable, string_key
 from .plan import async_describe_sender
+
+_LOGGER = logging.getLogger(__name__)
 
 COMMAND_FIND = f"{DOMAIN}/link_plan/find_button"
 SEARCH_SECONDS = 60
@@ -113,6 +118,13 @@ def async_find_button(
         sender = async_describe_sender(hass, entry, address, heard_keys)
         if sender is None:
             return
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "Button search: %s %s, button=%s",
+                device_text(hass, address),
+                action,
+                log_text(button),
+            )
         several = button == MULTIPLE_BUTTONS
         # "buttonA0" is one side of rocker A.
         side = None if button is None or several else button.removeprefix("button")
@@ -135,7 +147,9 @@ def async_find_button(
     @callback
     def end(_now: datetime) -> None:
         stop()
-        send({"event": "end", "interrupted": _connection_mark(entry) != mark})
+        interrupted = _connection_mark(entry) != mark
+        _LOGGER.debug("Button search ended, interrupted=%s", interrupted)
+        send({"event": "end", "interrupted": interrupted})
 
     @callback
     def check(now: datetime) -> None:
@@ -160,6 +174,7 @@ def async_register_finder(hass: HomeAssistant) -> None:
         {vol.Required("type"): COMMAND_FIND, vol.Required("entry_id"): str}
     )
     @callback
+    @logged
     def find_button(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,

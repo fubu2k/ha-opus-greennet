@@ -22,6 +22,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN, SETTING_CONSTRAINTS
 from ..coordinator import OpusGreenNetCoordinator
+from ..page_log import logged_async
 from .checks import CLOCK_TOLERANCE, parse_time
 
 COMMAND_ACCEPT = f"{DOMAIN}/system_check/accept"
@@ -226,6 +227,7 @@ def async_register_accept(hass: HomeAssistant) -> None:
         }
     )
     @websocket_api.async_response
+    @logged_async
     async def accept(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,

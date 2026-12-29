@@ -27,6 +27,7 @@ from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
 from ..coordinator import OpusGreenNetCoordinator
 from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
+from ..page_log import logged_async
 from ..protocol import supports_heating_zones, supports_repeater_state
 from ..system_check.checks import can_repeat, repeater_of
 from ..wire import sendable
@@ -211,6 +212,7 @@ def _register(
         {vol.Required("type"): f"{COMMAND}/{name}", **fields}
     )
     @websocket_api.async_response
+    @logged_async
     async def handle(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,
@@ -232,6 +234,7 @@ def _register(
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/get"})
 @websocket_api.async_response
+@logged_async
 async def _handle_get(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,

@@ -25,6 +25,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from ..page_log import device_text, safe_text
 from .errors import JobError
 from .fingerprint import OWN, Fingerprint, fingerprint, hashed, merge
 from .gateway_restore import DevicePlan, part_of, unexpected_links
@@ -411,7 +412,7 @@ class DeviationWarning:
             settled = self._set_up(known, now, started)
             known["written"] = {}
             # What the gateway does not deliver right now stays as it was seen.
-            merge(known["seen"], now)
+            held = merge(known["seen"], now).held
             for key, device in now["devices"].items():
                 if "settings" in device["carried"]:
                     # Taken over as a whole, so with its gaps.
@@ -420,7 +421,36 @@ class DeviationWarning:
             for key in settled:
                 known["confirmed"]["devices"][key] = copy.deepcopy(now["devices"][key])
             _settle(known)
+            self._log_look(entry_id, known, held)
         await self._store.async_save(data)
+
+    def _log_look(
+        self, entry_id: str, known: Mapping[str, Any], held: Mapping[str, list[str]]
+    ) -> None:
+        """Write what differs, and what does not count, to the debug log."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        found = _deviations(known)
+        _LOGGER.debug(
+            "Unexpected changes: gateway entry %s has %d devices, %d with changes",
+            entry_id,
+            len(known["seen"]["devices"]),
+            len(found),
+        )
+        lines = [
+            (key, deviation["status"], [f"{p} {k}" for p, k in deviation["different"]])
+            for key, deviation in found.items()
+        ]
+        lines += [
+            (key, "not counted, no newer reading", names) for key, names in held.items()
+        ]
+        for key, status, names in lines:
+            _LOGGER.debug(
+                "Unexpected changes: device %s %s: %s",
+                device_text(self._hass, key),
+                status,
+                safe_text(self._hass, ", ".join(names)) or "all of it",
+            )
 
     @staticmethod
     def _set_up(
@@ -644,6 +674,12 @@ class DeviationWarning:
         if "links" in plan.sent:
             for side in plan.tables or {}:
                 note(side, "", answered="linkTables" in read, refused=False)
+        _LOGGER.debug(
+            "Unexpected changes: the page wrote to %s, sent=%s, waits for %d values",
+            device_text(self._hass, key),
+            sorted(plan.sent),
+            sum(len(names) for names in known["pending"].get(key, {}).values()),
+        )
         await self._store.async_save(data)
 
     def _present(self, data: Mapping[str, Any]) -> Iterable[tuple[dict[str, Any], Any]]:
@@ -731,6 +767,11 @@ class DeviationWarning:
         try:
             set_language(self._hass.config.language)
             found = (await self.async_info())["found"]
+            _LOGGER.debug(
+                "Unexpected changes: %d devices to confirm, notification %s",
+                len(found),
+                "sent" if found and fresh else "not sent",
+            )
             if not found:
                 persistent_notification.async_dismiss(self._hass, NOTIFICATION)
             elif fresh:

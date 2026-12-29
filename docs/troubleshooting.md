@@ -226,6 +226,34 @@ configured EURID. If the gateway reports a different EURID, the error shows
 only its last four characters. Gateways before WebUI 2026 use the EURID as
 their default password.
 
+### What the page in the sidebar logs
+
+With debug logging the page writes what it does as well:
+
+| Line | Content |
+| --- | --- |
+| `OPUS page command … asked` | Which command a tab has sent, with its fields |
+| `OPUS page command … done` / `refused` / `failed` | How it ended, after how many milliseconds, the error code and what caused it |
+| `OPUS page error in the browser` | An error in the scripts of the page: tab, kind, script with line and column, browser |
+| `OPUS backup job …` | Every line of the log a backup, check or restore shows on the page |
+| `Blind times`, `Button search`, `System check`, `Automatic backup` | The steps of these features, and what they are waiting for |
+| `Unexpected changes` | What the warning about changes found, which values it left out because the gateway has no newer reading, and whether it sent a notification |
+| `Health sensor` | What the sensors behind the phone message found out at each look |
+
+Whether the message reached your phone is not in this log: the trace of the automation
+shows whether it ran.
+
+To find an error, open the page first, turn on debug logging, reproduce the error and
+turn it off again. An error in the browser is logged again if it happens again after a
+minute.
+
+Of a field only its length or number of entries is logged unless its value is known to
+be harmless, so a password or a note is not in there. IDs
+of gateways become `<gateway-id>`, and of an address that is no device of your gateway
+only the last four characters stay. The error of a file that could not be read is logged
+without its text, which can quote the file. The lines of backup jobs name your devices
+and rooms. Read the log before you attach it to an issue.
+
 For persistent logging add to `configuration.yaml`:
 
 ```yaml

@@ -44,6 +44,7 @@ from ..const import (
     markdown_text,
 )
 from ..coordinator import CommandDelivery
+from ..page_log import error_text
 from ..travel_time import MAX_LOCAL_TRAVEL_SECONDS, async_store_travel_times
 from ..write_access import setting_writes_allowed
 
@@ -250,6 +251,19 @@ class BlindTimes:
     @callback
     def async_changed(self) -> None:
         """Tell every open page."""
+        if (session := self.session) is not None:
+            _LOGGER.debug(
+                "Blind times: session %d %s channel=%d phase=%s position=%s "
+                "measured=%s notice=%s outcome=%s",
+                session.number,
+                log_text(session.device_id),
+                session.channel,
+                session.phase,
+                session.position,
+                session.measured,
+                session.notice,
+                session.outcome,
+            )
         for listener in list(self._listeners):
             listener()
 
@@ -502,7 +516,13 @@ class BlindTimes:
             await coordinator.async_set_blind_times(
                 session.device_id, times, before_write=_still_wanted
             )
-        except HomeAssistantError:
+        except HomeAssistantError as err:
+            _LOGGER.debug(
+                "Blind times: %s did not take %s: %s",
+                log_text(session.device_id),
+                times,
+                error_text(self.hass, err),
+            )
             # The blind can have stored another value than it was sent.
             device = coordinator.get_device(session.device_id)
             for name in times:
@@ -594,6 +614,9 @@ class BlindTimes:
             )
         except HomeAssistantError as err:
             error, delivery = err, None
+            _LOGGER.debug(
+                "Blind times: the run was not sent: %s", error_text(self.hass, err)
+            )
         if session.run is not run:
             # Stopped or cancelled in the meantime; the stop went out after this.
             return
@@ -708,6 +731,10 @@ class BlindTimes:
                     )
                 except HomeAssistantError as err:
                     session.detail = str(err)
+                    _LOGGER.debug(
+                        "Blind times: the stop was not sent: %s",
+                        error_text(self.hass, err),
+                    )
                     continue
                 if delivery is CommandDelivery.SENT:
                     session.detail = None
@@ -788,6 +815,8 @@ class BlindTimes:
         self.async_changed()
         stopped = not moving or await self._async_send_stop(session)
         session.notice = None if stopped else "stop_failed"
+        if error is not None:
+            _LOGGER.debug("Blind times: ended by %s", error_text(self.hass, error))
         if error is not None and not isinstance(error, MeasuringError):
             session.detail = str(error)
         key = _pending_key(session.entry_id, session.device_id)
@@ -856,6 +885,11 @@ class BlindTimes:
                     ):
                         session.changed = True
                         session.notice = session.notice or "changed"
+                _LOGGER.debug(
+                    "Blind times: %s gets back %s",
+                    log_text(pending["device_id"]),
+                    values or "nothing",
+                )
                 if values:
                     await coordinator.async_set_blind_times(
                         pending["device_id"], values

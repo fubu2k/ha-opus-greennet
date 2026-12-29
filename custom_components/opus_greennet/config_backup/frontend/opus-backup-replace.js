@@ -59,6 +59,7 @@ export function replaceDialog(page, { el, t, placed }) {
       fresh.append(...found.map((item) => option(item.id, item.name, [item.successor && t("successor model"), item.known && t("already in this backup")].filter(Boolean).join(", "))));
       fresh.disabled = !found.length;
     } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       if (old.value === device) hint.textContent = err.message || String(err);
     }
   });

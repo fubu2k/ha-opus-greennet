@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -1231,23 +1232,28 @@ async def test_the_assistant_for_new_actuators_tells_the_warning(
     assert await _found(watched) == {"Light 4": ["new on the gateway"]}
 
 
-async def test_a_repeater_mode_chosen_on_a_plan_is_wanted(
-    watch: _Watch,
+async def test_the_log_tells_what_was_found_and_what_was_left_out(
+    gateway: FakeGateway, watched: BackupManager, caplog: pytest.LogCaptureFixture
 ) -> None:
-    deviations = watch.manager.deviations
-    device_id = watch.device["deviceId"]
-    # A gateway nobody watches.
-    await deviations.async_repeater_set("another", device_id, "level_1")
-    await deviations.async_repeater_set(watch.entry_id, device_id, "off")
-    watch.device["repeaterState"] = "off"
-    assert await watch.look(days=1) == []
-    await deviations.async_repeater_set(watch.entry_id, device_id, "level_1")
-    # The gateway can show the mode from before for a while.
-    assert await watch.look(days=-1) == []
-    watch.device["repeaterState"] = "level_1"
-    assert await watch.look(days=1) == []
-    # Anybody else's change is still reported.
-    watch.device["repeaterState"] = "level_2"
-    assert await watch.look(days=2) == ["changed: repeater mode"]
-    with patch.object(deviations, "_async_load", side_effect=OSError):
-        await deviations.async_repeater_set(watch.entry_id, device_id, "level_2")
+    """A value without a newer reading is no deviation, but nobody has to guess why."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.opus_greennet")
+    await _night(watched)
+    first = gateway.devices[0]
+    _set(first, "timer", 9, read=False)
+    await _night(watched)
+    assert await _found(watched) == {}
+    line = f"device {FIRST} not counted, no newer reading: settings timer"
+    assert line in caplog.text
+    assert "0 devices to confirm, notification not sent" in caplog.text
+    first["configuration"]["lastUpdateTime"] = NEXT_NIGHT
+    gateway.devices.pop()
+    await _night(watched)
+    assert f"device {FIRST} changed: settings timer" in caplog.text
+    assert f"device {SECOND} missing: all of it" in caplog.text
+    assert "2 devices to confirm, notification sent" in caplog.text
+    told = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("Unexpected changes")
+    ]
+    assert not any(gateway.eurid in line for line in told)

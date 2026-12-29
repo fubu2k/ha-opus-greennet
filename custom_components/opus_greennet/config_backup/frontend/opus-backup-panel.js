@@ -1053,6 +1053,7 @@ class OpusBackupPanel extends HTMLElement {
 
   /** With ``connection`` the message goes as soon as Home Assistant answers again. */
   _fail(err, connection = false) {
+    window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
     this._message = { tone: "bad", text: (err && err.message) || t("Unknown error"), connection };
     this._render();
   }
@@ -1148,6 +1149,7 @@ class OpusBackupPanel extends HTMLElement {
         else this._render();
       } catch (err) {
         if (!save.isConnected) return this._fail(err);
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }
@@ -1186,6 +1188,7 @@ class OpusBackupPanel extends HTMLElement {
         if (save.isConnected) this._dialog.close();
       } catch (err) {
         if (!save.isConnected) return this._fail(err);
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }
@@ -1247,6 +1250,7 @@ class OpusBackupPanel extends HTMLElement {
         gone.textContent = names.length ? t("The next automatic backup would delete: {backups}", { backups: names.join("; ") })
           : t("The next automatic backup would delete nothing.");
       } catch (err) {
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         if (number === asked) complain(err.message || t("Unknown error"));
       }
     };
@@ -1266,6 +1270,7 @@ class OpusBackupPanel extends HTMLElement {
         await this._refresh();
       } catch (err) {
         if (!save.isConnected) return this._fail(err);
+        window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         save.disabled = false;
         complain(err.message || t("Unknown error"));
       }
@@ -1965,6 +1970,7 @@ class OpusBackupPanel extends HTMLElement {
           await this._refresh();
         } catch (err) {
           if (!save.isConnected) return this._fail(err);
+          window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
           save.disabled = false;
           error.lastChild.textContent = err.message || t("Unknown error");
           error.hidden = false;
@@ -2000,6 +2006,7 @@ class OpusBackupPanel extends HTMLElement {
           await this._refresh();
         } catch (err) {
           if (!own.isConnected) return this._fail(err);
+          window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
           own.disabled = false;
           error.lastChild.textContent = err.message || t("Unknown error");
           error.hidden = false;

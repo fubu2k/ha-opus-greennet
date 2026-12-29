@@ -19,6 +19,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..bridge_page import Tab, async_add_tab, async_serve_module, async_tabs_changed
 from ..const import DOMAIN
+from ..page_log import logged, logged_async
 from ..wire import sendable
 from .measuring import (
     BOTTOM,
@@ -125,6 +126,7 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/subscribe"})
 @callback
+@logged
 def _handle_subscribe(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -164,6 +166,7 @@ def _handle_subscribe(
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _handle_start(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -189,6 +192,7 @@ async def _handle_start(
     }
 )
 @callback
+@logged
 def _handle_at(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -212,6 +216,7 @@ def _handle_at(
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _handle_run(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -235,6 +240,7 @@ async def _handle_run(
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _handle_step(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -269,6 +275,7 @@ async def _handle_step(
     }
 )
 @websocket_api.async_response
+@logged_async
 async def _handle_pending(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,

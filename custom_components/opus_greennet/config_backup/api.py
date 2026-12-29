@@ -5,6 +5,7 @@ Every command and view is for administrators only.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from typing import Any
@@ -16,6 +17,7 @@ from homeassistant.components.http import HomeAssistantView, require_admin
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
+from ..page_log import logged, logged_async, safe_text
 from .automatic import MAX_KEEP_LAST, MAX_KEEP_MONTHS
 from .device_setup import DeviceSetup
 from .errors import JobError
@@ -26,6 +28,8 @@ from .project_file import async_compare_project
 from .replace import async_candidates, async_replace_check
 from .store import MAX_FILE_BYTES, BackupFileError
 from .texts import set_language, tr
+
+_LOGGER = logging.getLogger(__name__)
 
 PREFIX = f"{DOMAIN}/config_backup"
 VIEW_URL = f"/api/{DOMAIN}/config_backup"
@@ -42,6 +46,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     def command(name: str, schema: dict[Any, Any], handler: Handler) -> None:
         @websocket_api.require_admin
         @websocket_api.async_response
+        @logged_async
         async def handle(
             hass: HomeAssistant,
             connection: websocket_api.ActiveConnection,
@@ -532,6 +537,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/subscribe"})
     @callback
+    @logged
     def subscribe(
         hass: HomeAssistant,
         connection: websocket_api.ActiveConnection,
@@ -582,7 +588,12 @@ class BackupDownloadView(HomeAssistantView):
         try:
             data = await self._manager.async_executor(store.read, backup_id)
         except BackupFileError as err:
+            _LOGGER.debug(
+                "The backup to download was not read: %s",
+                safe_text(self._manager.hass, err),
+            )
             return self.json_message(str(err), HTTPStatus.NOT_FOUND)
+        _LOGGER.debug("Backup downloaded, %d bytes", len(data))
         return web.Response(
             body=data,
             content_type="application/octet-stream",
@@ -623,5 +634,11 @@ class BackupUploadView(HomeAssistantView):
                 bytes(data), request.query.get("name", "")
             )
         except BackupFileError as err:
+            _LOGGER.debug(
+                "The uploaded file with %d bytes was refused: %s",
+                len(data),
+                safe_text(self._manager.hass, err),
+            )
             return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
+        _LOGGER.debug("Backup uploaded, %d bytes", len(data))
         return self.json({"backup_id": backup_id})
