@@ -48,7 +48,10 @@ const COOLING = /klima(anlage|ger(ä|ae)t)|air[-_ ]?con|\bsplit\b/i;
 // From night to full sun: below each number of lux its symbol.
 const DAYLIGHT = [[10, "mdi:weather-night"], [1000, "mdi:weather-cloudy"], [10000, "mdi:weather-partly-cloudy"], [Infinity, "mdi:white-balance-sunny"]];
 const STORAGE = /speicher|powerwall|home[-_ ]?battery/i;
-const GARDEN = /hydrawise|gardena|rachio|rain[-_ ]?bird|sprinkler|bew(ä|ae)sser|irrigat|rasen|garten|beet|lawn|garden/i;
+const WATERING = /hydrawise|gardena|rachio|rain[-_ ]?bird|sprinkler|bew(ä|ae)sser|irrigat/i;
+const GARDEN = /rasen|garten|beet|lawn|garden/i;
+// A valve can also shut off gas, and that is nothing to open from a plan.
+const isGas = ({ entity_id: entity, attributes }) => entity.startsWith("valve.") && attributes.device_class === "gas";
 const CHARGING = /^(charging|lädt|laden)$/i;
 const APPLIANCES = [["dishwasher", /sp(ü|ue)lmaschine|geschirrsp|dishwasher/i], ["dryer", /trockner|dryer/i], ["washer", /waschmaschine|washing|washer/i],
   ["fridge", /k(ü|ue)hlschrank|gefrier|fridge|freezer/i], ["oven", /backofen|\bofen\b|\bherd\b|\boven\b|stove|cooktop|kochfeld/i], ["coffee", /kaffee|coffee|espresso/i]];
@@ -363,11 +366,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const about = `${name} ${names.map((entity) => this._hass.entities?.[entity]?.platform || "").join(" ")}`;
       if (states.some(({ entity_id: entity, attributes }) => entity.startsWith("event.") && attributes.device_class === "doorbell") || /klingel|doorbell/i.test(name)) return "doorbell";
       if (has("camera")) return "camera";
-      if (has("valve")) return GARDEN.test(about) ? "sprinkler" : "tap";
+      const valve = has("valve");
+      if (valve && !isGas(valve)) return WATERING.test(about) || GARDEN.test(about) ? "sprinkler" : "tap";
       if (has("water_heater")) return "boiler";
       const power = states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && attributes.device_class === "power");
       const named = NAMED.find(([, words]) => words.test(about));
-      if (named && (power || has("sensor") || has("binary_sensor"))) return named[0];
+      // A garden lamp with a solar cell is a lamp, an air conditioner with an inverter an air conditioner.
+      if (named && !(named[0] === "solar" && (has("light") || has("climate"))) && (power || has("sensor") || has("binary_sensor"))) return named[0];
       if (states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && attributes.device_class === "energy_storage") || (STORAGE.test(name) && power)) return "battery";
       if (has("alarm_control_panel") || has("siren")) return "siren";
       if (has("lock")) return "lock";
@@ -386,8 +391,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (output) return output.attributes.device_class === "outlet" || SOCKET.test(name) ? "plug" : "switch";
       for (const state of states) {
         const kind = state.entity_id.startsWith("binary_sensor.") && SENSOR_KINDS[state.attributes.device_class];
-        // The rain sensor of an irrigation is wet without any water in the house.
-        if (kind && !(kind === "leak" && GARDEN.test(about))) return kind;
+        // The rain sensor of an irrigation is wet without any water in the house. A detector in the garden house is not one.
+        if (kind && !(kind === "leak" && WATERING.test(about))) return kind;
       }
       const measures = (...classes) => states.some(({ entity_id: entity, attributes }) => entity.startsWith("sensor.") && classes.includes(attributes.device_class));
       // A sensor that only tells how bright it is shows the sky; with a thermometer it stays a thermometer.
@@ -586,7 +591,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     /** What of a device can be switched here. Never what an alarm system hangs on. */
     _switchable(id) {
       if (this._kind(id) === "siren" && !this._own.has(id)) return [];
-      return this._statesOf(id).filter(({ entity_id: entity }) => entity.split(".")[0] in ACTIONS && !this._sirens.has(entity));
+      return this._statesOf(id).filter((state) => state.entity_id.split(".")[0] in ACTIONS && !this._sirens.has(state.entity_id) && !isGas(state));
     }
 
     async _act(state, action, data = {}) {

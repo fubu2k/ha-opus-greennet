@@ -419,7 +419,21 @@ def test_every_kind_of_another_brand_has_a_symbol_and_a_name() -> None:
     # Water is opened and closed, nothing else of a valve is touched.
     assert 'valve: ["open_valve", "close_valve"]' in script
     # The rain sensor of an irrigation is no water in the house.
-    assert 'kind === "leak" && GARDEN.test(about)' in script
+    assert 'kind === "leak" && WATERING.test(about)' in script
+    watering = re.search(r"const WATERING = /(.*?)/i;", script)
+    assert watering is not None
+    # A water detector in the garden house still warns.
+    assert not re.search(watering.group(1), "Wassermelder Gartenhaus", re.IGNORECASE)
+    assert re.search(watering.group(1), "Gardena Regensensor", re.IGNORECASE)
+
+
+def test_a_gas_valve_cannot_be_opened_from_the_dashboard() -> None:
+    """A valve of Home Assistant can also be the one for gas."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'attributes.device_class === "gas"' in script
+    assert "if (valve && !isGas(valve))" in script
+    listed = script.split("    _switchable(id) {", 1)[1].split("\n    }", 1)[0]
+    assert "!isGas(state)" in listed
 
 
 def test_a_valve_on_the_dashboard_is_read_out_as_a_valve() -> None:
