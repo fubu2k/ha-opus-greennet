@@ -149,7 +149,7 @@ async def test_without_keys_the_state_gets_the_password_of_the_backup(
     assert info["encryption"] == "password"
 
 
-async def test_the_history_opens_both_kinds(
+async def test_history_sheet_and_list_open_both_kinds(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
     """A backup for the keys is read like one with a password of its own."""
@@ -160,6 +160,25 @@ async def test_the_history_opens_both_kinds(
     assert result["items"]
     with pytest.raises(Exception, match="Wrong password"):
         await async_history(jobs, (choices[0], Choice(sealed_id, PASSWORD)))
+    for backup_id, password in ((own_id, PASSWORD), (sealed_id, KEY_PASSWORD)):
+        sheet = await jobs.async_gateway_sheet(backup_id, password)
+        table = await jobs.async_gateway_csv(backup_id, password)
+        assert sheet and table
+        assert DEVICE in str(sheet) and DEVICE in str(table)
+    for method in (jobs.async_gateway_sheet, jobs.async_gateway_csv):
+        with pytest.raises(BackupFileError, match="Wrong password"):
+            await method(sealed_id, PASSWORD)
+
+
+async def test_the_state_before_writing_gives_no_sheet_or_list(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """It holds only what was written to and must not pass for all devices."""
+    jobs, entry_id, own_id, _ = await _own_and_sealed(hass, gateway)
+    undo_id = await _undo_id(jobs, await _check(jobs, entry_id, own_id, PASSWORD))
+    for method in (jobs.async_gateway_sheet, jobs.async_gateway_csv):
+        with pytest.raises(BackupFileError, match="only the devices"):
+            await method(undo_id, KEY_PASSWORD)
 
 
 async def test_nothing_is_deleted_or_uploaded_while_the_password_changes(
