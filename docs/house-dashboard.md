@@ -20,12 +20,28 @@ switch it on or off and add devices.
 - Locks, garage doors and gates ask once more.
 - An output marked as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) shows its state
   and is never switched from here.
-- **In the house now** lists lights that are on, open windows and doors, alarms and devices that are
-  not reachable.
+
+## Show only what matters
+
+**In the house now** lists the devices in groups, each with how it is doing: lights, blinds, windows and doors,
+heating, sockets, TV and music, safety, electricity, garden, and wall switches. A tap on a group hides its devices
+on the plan or shows them again; the eye tells which it is. Groups that are not in the house are not listed.
+
+- At first the plan leaves out what only reports: safety, electricity, garden and weather, wall switches. Their line still tells their state.
+- An alarm always shows its device, also when its group is hidden.
+- **Names** and **Automations** can be switched on in the same way. A chosen device always shows both.
+- **Show everything** brings all groups back.
+- The choice belongs to the screen: a phone can show something else than the tablet at the wall.
+
+## What controls several devices
+
+A wall switch or sensor that is linked with several devices without Home Assistant carries their number. Tap it, and
+lines lead to everything it controls; the card names each device with its rocker, also on other floors. Tapping a
+lamp shows its switches and what else they control. A wall switch that is no device in Home Assistant is only named in the card.
 
 ## Devices of other brands
 
-An administrator opens **Add devices**. The page lists what else Home Assistant has, each with the room that
+An administrator opens **Add devices** below the list beside the plan. The page lists what else Home Assistant has, each with the room that
 fits its area or its name. Check the rooms and take them over with one click. If more than one room fits,
 you choose. These devices have a square symbol, can be dragged to their place and can be taken off again.
 
@@ -65,7 +81,7 @@ Only administrators see this at first, as in Home Assistant itself. To show it t
 on a tablet at the wall, tick **Show all users which automation switches what** below
 **Show as a dashboard of its own**.
 
-**Show automations** draws a dotted line from what starts an automation to what it switches. The card
+**Automations** in the list beside the plan draws a dotted line from what starts an automation to what it switches. The card
 of a device names them; administrators can open them from there. Automations are only read. If one works out its
 targets in a template when it runs, the page says that it does not know all of them.
 

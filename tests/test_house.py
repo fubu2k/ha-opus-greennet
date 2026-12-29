@@ -530,7 +530,7 @@ def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
     for name in ("smoke", "heat", "carbon_monoxide", "gas"):
         assert f'"{name}"' in dangers.group(1), name
     assert "DANGERS.find(([, classes]) => classes.some(flag))" in script
-    assert "Object.keys(WARNINGS).map((kind)" in script
+    assert "live.filter(([, now]) => now?.alarm).map(" in script
     air = script.split('if (kind === "air") {')[1].split('if (kind === "weather")')[0]
     assert "alarm" not in air
     assert '"stale"' in re.search(r"this\._tones = \[(.*?)\];", script).group(1)
@@ -550,3 +550,74 @@ def test_a_name_alone_does_not_make_a_device_something_else() -> None:
     # A person in front of the door does not ring the bell.
     bell = script.split('if (kind === "doorbell")')[1].split("\n")[0]
     assert "occupancy" not in bell
+
+
+def test_every_kind_belongs_to_a_group_that_can_be_hidden() -> None:
+    """A kind without a group would hide among the wall switches."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    groups = script.split("const GROUPS = {")[1].split("\n};", 1)[0]
+    grouped = re.findall(r'"([a-z]+)"', groups)
+    assert len(grouped) == len(set(grouped))
+    icons = re.search(r"const MORE_ICONS = \{(.*?)\};", script, re.DOTALL)
+    assert icons is not None
+    assert set(re.findall(r"(\w+): \"mdi:", icons.group(1))) <= set(grouped)
+    names = set(re.findall(r"^  (\w+): \[", groups, re.MULTILINE))
+    for block in re.findall(r"\n    groups: \{(.*?)\}", script):
+        assert names == set(re.findall(r"(\w+): \"", block))
+    # An alarm shows its device, whatever is hidden.
+    assert ".mark.unseen:not(.alarm)" in script
+    # The group says so too, and devices nobody can reach are not told as quiet.
+    state = script.split("    _stateOf(group, live) {")[1].split("\n    }\n", 1)[0]
+    assert "words.raised : live" in state
+    assert state.index('"away"') < state.index("words.quiet")
+
+
+async def test_which_switch_controls_several_devices(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    page: Any,  # noqa: F811
+) -> None:
+    """Links at the devices are told by their names here, never by an address."""
+
+    def listens(*links: tuple[str, str]) -> dict[str, Any]:
+        return {
+            "inbound": [
+                {
+                    "deviceId": sender,
+                    "eep": "F6-02-01",
+                    "parameters": [{"key": "rocker", "value": rocker}],
+                }
+                for sender, rocker in links
+            ],
+            "outbound": [],
+        }
+
+    button, stranger = "FEF01001", "FEF0BEEF"
+    gateway.devices = [
+        device_object(button, "F6-02-01", friendly_id="Taster"),
+        device_object(
+            DEVICE,
+            "D2-01-01",
+            friendly_id="Dose",
+            linkTables=listens((button, "A0AI"), (stranger, "B0BI"), (EURID, "A0AI")),
+        ),
+        device_object(
+            OTHER,
+            "D2-01-01",
+            friendly_id="Licht",
+            linkTables=listens((button, "B0BI"), (stranger, "B0BI")),
+        ),
+    ]
+    await setup_bridge(hass, gateway)
+    async with page() as call:
+        await call(type=f"{COMMAND}/show", on=True)
+        answer = (await call(type=f"{COMMAND}/get"))["result"]
+    lamp, socket = _id(hass, OTHER), _id(hass, DEVICE)
+    by_source = {link["from"]: link for link in answer["links"]}
+    assert set(by_source) == {_id(hass, button), None}
+    assert by_source[_id(hass, button)]["to"] == {socket: ["A"], lamp: ["B"]}
+    assert by_source[None]["to"] == {socket: ["B"], lamp: ["B"]}
+    assert by_source[None]["name"] is None
+    text = json.dumps(answer).upper()
+    assert not any(one in text for one in (button, stranger, "BEEF", EURID.upper()))

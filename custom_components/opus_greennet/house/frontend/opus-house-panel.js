@@ -21,8 +21,12 @@ const DARK_MS = 180000;
 const HOLD_MS = 500;
 /** An automation with more lines than this only shows them for a chosen device. */
 const MOST_LINES = 12;
+/** A central switch for the whole house does not light up everything around each of its devices. */
+const MOST_LINKED = 8;
 const FULL_KEY = "opus_greennet_house_full";
 const LINES_KEY = "opus_greennet_house_lines";
+const NAMES_KEY = "opus_greennet_house_names";
+const GROUPS_KEY = "opus_greennet_house_groups";
 /** Above the plan and below it. */
 const AWAY = 128;
 
@@ -60,10 +64,24 @@ const SOCKET = /steckdose|socket|outlet|plug/i;
 const SENSOR_KINDS = { smoke: "smoke", heat: "smoke", moisture: "leak", motion: "motion", occupancy: "motion", window: "contact", door: "contact", garage_door: "contact", opening: "contact", gas: "gas", carbon_monoxide: "co" };
 /** What a detector warns of, the most urgent first. */
 const DANGERS = [["smoke", ["smoke", "heat"]], ["co", ["carbon_monoxide"]], ["gas", ["gas"]]];
-const WARNINGS = { smoke: "mdi:smoke-detector-alert", leak: "mdi:water-alert", co: "mdi:molecule-co", gas: "mdi:gas-cylinder" };
 // What the air is judged by, and from where on it is stale and bad.
 const AIR = [["carbon_dioxide", 1000, 1500], ["pm25", 15, 35], ["volatile_organic_compounds", 300, 1000], ["volatile_organic_compounds_parts", 220, 660], ["aqi", 50, 100]];
 const SKIES = { "clear-night": "night", partlycloudy: "partly-cloudy", exceptional: "alert" };
+/** What belongs together is shown and hidden together: the symbol of the group, its kinds, and whether it is shown at first. */
+const GROUPS = {
+  light: ["mdi:lightbulb-outline", ["light"], true],
+  cover: ["mdi:window-shutter", ["cover"], true],
+  wing: ["mdi:window-closed-variant", ["handle", "contact", "garage", "lock"], true],
+  climate: ["mdi:thermostat", ["valve", "heating", "panel", "climate", "temperature", "aircon", "ventilation", "fan", "humidifier", "heatpump", "boiler", "air"], true],
+  power: ["mdi:power-socket-de", ["switch", "plug", "vacuum", "dishwasher", "washer", "dryer", "fridge", "oven", "coffee"], true],
+  media: ["mdi:television", ["tv", "speaker"], true],
+  // They only report. An alarm shows its device in any case.
+  safety: ["mdi:shield-home-outline", ["smoke", "leak", "gas", "co", "siren", "motion", "camera", "doorbell"], false],
+  energy: ["mdi:lightning-bolt-outline", ["meter", "clamp", "gauge", "charger", "battery", "solar"], false],
+  garden: ["mdi:tree-outline", ["sprinkler", "tap", "mower", "wind", "daylight", "weather"], false],
+  other: ["mdi:light-switch", ["button", "input", "timer", "control", "sensor", "multisensor", "unknown"], false],
+};
+const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([group, [, kinds]]) => kinds.map((kind) => [kind, group])));
 const GUARDED = ["garage", "gate", "door"];
 const HOUSE_DOOR = /haust|eingangst|front ?door|entrance/i;
 const RUNNING = /^(run|running|in_use|cleaning|on|active|program_running|läuft)$/i;
@@ -71,7 +89,10 @@ const RUNNING = /^(run|running|in_use|cleaning|on|active|program_running|läuft)
 const TEXTS = {
   en: {
     title: "My home", loading: "Loading …", failed: "No connection to Home Assistant. The page keeps trying by itself.", not_shown: "This dashboard is switched off. An administrator can show it in the floor plan, under Edit > Plan.",
-    no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Show automations",
+    no_floor: "There is no floor plan yet.", draw: "Draw the floor plan", full: "Full screen", leave_full: "Leave full screen", lines: "Automations", names: "Names", toggle: "A tap shows or hides it.", all: "Show everything", shown: "on the plan", hidden: "hidden",
+    groups: { light: "Lights", cover: "Blinds", wing: "Windows and doors", climate: "Heating and air", power: "Sockets and appliances", media: "TV and music", safety: "Safety", energy: "Electricity", garden: "Garden and weather", other: "Wall switches and more" },
+    directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", radio_sensor: "Sensor", badge: "controls {number} devices",
+    some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
     add: "Add devices", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
     open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
     start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", unlatch: "Open the door", gas: "Gas!", co: "Carbon monoxide!", fresh: "Air is good", stale: "Air the room", bad: "Bad air", coded: "This lock asks for a code. Open it in Home Assistant.", sure: "Really do this?", yes: "Yes", no: "No",
@@ -79,8 +100,8 @@ const TEXTS = {
     refused: "That did not work. Perhaps the device is not reachable, or this user may not switch it.",
     switched_by: "Switched by", switches: "Starts", off: "switched off", starts_by: "Starts through {names}", acts_on: "Switches {names}", by_time: "Starts without a device, for example by the time",
     partly: "Some of it is only worked out when it runs.", edit: "Open the automation",
-    now: "In the house now", missing: "Not reachable", lamps: "Lights on", windows: "Windows open", doors: "Doors open", front_door: "Front door", alarm: "Alarm system", open: "open", closed: "closed", quiet: "quiet", raised: "Alarm!",
-    smoke: "Smoke", leak: "Water", none: "None", all_closed: "All closed",
+    now: "In the house now", missing: "Not reachable", front_open: "Front door open", quiet: "quiet", raised: "Alarm!",
+    all_closed: "all closed",
     offer: "Devices of other brands", offer_text: "Found in Home Assistant, with the room it belongs to by its area or its name. Check the rooms, then take them over. Nothing changes in OPUS or at the devices.",
     skip: "Do not show", take: "Take over {number}", take_one: "Take over 1", move: "Drag a square symbol to move it.", rest: "{number} without a matching room", empty: "Home Assistant has no other devices that could be shown here.",
     remove: "Take off the plan", kinds: { tv: "TV", speaker: "Speaker", vacuum: "Robot vacuum", mower: "Robot mower", fan: "Fan", lock: "Door lock", garage: "Garage door", aircon: "Air conditioner", ventilation: "Ventilation system", daylight: "Brightness sensor", gas: "Gas detector", co: "CO detector", air: "Air quality sensor", weather: "Weather station", gauge: "Electricity meter", humidifier: "Humidifier",
@@ -91,7 +112,10 @@ const TEXTS = {
   },
   de: {
     title: "Mein Haus", loading: "Lade …", failed: "Keine Verbindung zu Home Assistant. Die Seite versucht es von selbst weiter.", not_shown: "Dieses Dashboard ist ausgeschaltet. Ein Administrator kann es im Grundriss unter „Bearbeiten > Plan“ einschalten.",
-    no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen zeigen",
+    no_floor: "Es gibt noch keinen Grundriss.", draw: "Grundriss anlegen", full: "Vollbild", leave_full: "Vollbild beenden", lines: "Automationen", names: "Namen", toggle: "Antippen blendet ein oder aus.", all: "Alles zeigen", shown: "auf dem Plan", hidden: "ausgeblendet",
+    groups: { light: "Licht", cover: "Jalousien", wing: "Fenster und Türen", climate: "Heizung und Luft", power: "Steckdosen und Geräte", media: "Fernsehen und Musik", safety: "Sicherheit", energy: "Strom", garden: "Garten und Wetter", other: "Taster und Sonstiges" },
+    directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
+    some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
     add: "Geräte ergänzen", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
     open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
     start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", unlatch: "Tür öffnen", gas: "Gas!", co: "Kohlenmonoxid!", fresh: "Luft ist gut", stale: "Lüften", bad: "Schlechte Luft", coded: "Dieses Schloss verlangt einen Code. Öffne es in Home Assistant.", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
@@ -99,8 +123,8 @@ const TEXTS = {
     refused: "Das hat nicht geklappt. Vielleicht ist das Gerät nicht erreichbar, oder dieser Benutzer darf es nicht schalten.",
     switched_by: "Wird geschaltet von", switches: "Löst aus", off: "ausgeschaltet", starts_by: "Startet durch {names}", acts_on: "Schaltet {names}", by_time: "Startet ohne Gerät, zum Beispiel nach der Uhrzeit",
     partly: "Einen Teil rechnet sie erst beim Ablauf aus.", edit: "Automation öffnen",
-    now: "Jetzt im Haus", missing: "Nicht erreichbar", lamps: "Lampen an", windows: "Fenster offen", doors: "Türen offen", front_door: "Haustür", alarm: "Alarmanlage", open: "offen", closed: "zu", quiet: "ruhig", raised: "Alarm!",
-    smoke: "Rauch", leak: "Wasser", none: "Keine", all_closed: "Alle zu",
+    now: "Jetzt im Haus", missing: "Nicht erreichbar", front_open: "Haustür offen", quiet: "ruhig", raised: "Alarm!",
+    all_closed: "alle zu",
     offer: "Geräte anderer Hersteller", offer_text: "Aus Home Assistant, mit dem Raum, der nach Bereich oder Name passt. Prüfe die Räume und übernimm sie dann. An OPUS und an den Geräten ändert sich nichts.",
     skip: "Nicht zeigen", take: "{number} übernehmen", take_one: "1 übernehmen", move: "Ein eckiges Symbol kannst du an seinen Platz ziehen.", rest: "{number} ohne passenden Raum", empty: "In Home Assistant gibt es keine weiteren Geräte, die hierher passen.",
     remove: "Aus dem Plan nehmen", kinds: { tv: "Fernseher", speaker: "Lautsprecher", vacuum: "Saugroboter", mower: "Mähroboter", fan: "Ventilator", lock: "Türschloss", garage: "Garagentor", aircon: "Klimaanlage", ventilation: "Lüftungsanlage", daylight: "Helligkeitssensor", gas: "Gasmelder", co: "CO-Melder", air: "Luftqualität", weather: "Wetterstation", gauge: "Stromzähler", humidifier: "Luftbefeuchter",
@@ -129,6 +153,19 @@ const HOUSE_STYLE = `
   .mark.square .dot { border-radius: 26%; } .mark.square .ping, .mark.square .wave { border-radius: 26%; }
   .mark.quiet .tag { display: none; } .sheet.open .mark.quiet .tag { display: grid; }
   .mark.away { opacity: .45; }
+  /* What is hidden still wakes the house: an alarm shows its device again, without drawing the plan anew. */
+  .mark.unseen:not(.alarm):not(.linked):not([aria-pressed=true]) { display: none; }
+  .sheet.nameless:not(.open) .mark:not([aria-pressed=true]):not(.linked) .tag { display: none; }
+  .mark.linked .dot { outline: 3px solid var(--primary-color); outline-offset: 2px; }
+  .mark .several { position: absolute; top: calc(var(--size) / -2 - 5px); left: calc(var(--size) / 2 - 11px); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  .auto path.fixed { stroke: var(--primary-color); stroke-width: 4; stroke-dasharray: 10 7; opacity: 1; animation: fixed 1.1s linear infinite; } @keyframes fixed { to { stroke-dashoffset: -17; } }
+  button.item { width: 100%; min-height: 44px; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; } button.item:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; border-radius: 8px; }
+  .groups { display: grid; margin: 0 -8px; }
+  .group { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 4px 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  .group:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); } .group:focus-visible { outline: 3px solid var(--primary-color); outline-offset: -2px; }
+  .group ha-icon { flex: none; --mdc-icon-size: 22px; } .group > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; } .group b { text-align: end; }
+  .group .eye { --mdc-icon-size: 20px; color: var(--primary-color); } .group[aria-pressed=false] > :not(b) { color: var(--secondary-text-color); } .group[aria-pressed=false] > ha-icon:first-child { opacity: .6; }
+  .groups.more { border-top: 1px solid var(--divider-color); padding-top: 6px; margin-top: -2px; }
   .mark.drives .dot ha-icon { animation: drives 2.4s ease-in-out infinite; } @keyframes drives { 25% { transform: translateX(3px) rotate(12deg); } 75% { transform: translateX(-3px) rotate(-12deg); } }
   .mark.spins .dot ha-icon { animation: turns 1.6s linear infinite; }
   .mark.plays .dot ha-icon { animation: plays .9s ease-in-out infinite alternate; } @keyframes plays { to { transform: scale(1.16); } }
@@ -164,6 +201,7 @@ const HOUSE_STYLE = `
   .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; translate: var(--x, 0) var(--y, 0); }
   @media (prefers-reduced-motion: reduce) { .mark .dot ha-icon, .auto path { animation: none !important; } }
   @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
+  @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; } }
 `;
 
 const stored = (key) => {
@@ -193,7 +231,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._strengths = false;
       this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "keys", "stale", "unlocked", "away"];
       this._automations = [];
-      this._showsLines = stored(LINES_KEY) !== "off";
+      this._showsLines = stored(LINES_KEY) === "on";
+      this._tagged = stored(NAMES_KEY) === "on";
+      // Only what somebody chose on this screen; everything else is as at first.
+      this._chosen = this._readGroups();
       this._offering = false;
       this._choicesFor = new Map();
       // What needs a second tap, for example to unlock a door.
@@ -314,6 +355,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const placed = [...new Set([...answer.own, ...answer.floors.flatMap((floor) => Object.keys(floor.places))])];
       this._gateways = [{ entry_id: "house", title: "", loaded: true, floors, repeaters: [], repeater_modes: {}, settable: [],
         symbols: big(answer.symbols), alarms: big(answer.alarms), heating: big(answer.heating), live: {}, devices: [] }];
+      this._linked = answer.links.map(({ from, to, ...about }) => ({ ...about, from: from && this._idOf(from), to: big(to) }));
       this._outputsOf = null;
       for (const key of placed) this._know(key);
       for (const floor of floors) {
@@ -655,6 +697,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const foreign = !this._own.has(id);
       mark.classList.toggle("square", foreign);
       mark.classList.toggle("quiet", mark.classList.contains("inwall") || ["motion", "leak", "siren", "smoke"].includes(kind));
+      const many = new Set(this._linked.filter(({ from }) => from === id).flatMap(({ to }) => Object.keys(to))).size;
+      if (many > 1) {
+        mark.append(el("span", { className: "several" }, String(many)));
+        mark.title = `${label}, ${this._fill(this._say.badge, { number: many })}`;
+        mark.setAttribute("aria-label", mark.title);
+      }
       mark.addEventListener("pointerdown", (event) => {
         if (event.button) return;
         this._held = false;
@@ -695,11 +743,73 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return node;
     }
 
+    // -- what is shown --------------------------------------------------------------
+
+    _readGroups() {
+      try {
+        const kept = JSON.parse(stored(GROUPS_KEY) || "{}");
+        return Object.fromEntries(Object.keys(GROUPS).filter((group) => typeof kept?.[group] === "boolean").map((group) => [group, kept[group]]));
+      } catch (_) {
+        // Something else wrote there.
+        return {};
+      }
+    }
+
+    /** A switch that switches a lamp belongs to the lights. */
+    _groupOf(id) {
+      const kind = this._kind(id);
+      return kind === "switch" && this._isLamp(id) ? "light" : GROUP_OF[kind] || "other";
+    }
+
+    _isShown(group) {
+      return this._chosen[group] ?? GROUPS[group][2];
+    }
+
+    /** While devices are put in their places, all of them are there. */
+    _isSeen(id) {
+      return this._offering || this._isShown(this._groupOf(id));
+    }
+
+    _showGroups(shown) {
+      Object.assign(this._chosen, shown);
+      keep(GROUPS_KEY, JSON.stringify(this._chosen));
+      this._render();
+    }
+
+    /** What belongs to a device by a link at the devices themselves: what it controls, or its switches and what else they control. */
+    _relatives(id) {
+      const found = new Set();
+      for (const { from, to } of id === null ? [] : this._linked) {
+        const targets = Object.keys(to);
+        if (from === id) targets.forEach((target) => found.add(target));
+        else if (id in to) {
+          if (from) found.add(from);
+          if (targets.length <= MOST_LINKED) targets.forEach((target) => found.add(target));
+        }
+      }
+      found.delete(id);
+      return found;
+    }
+
+    _crowds(floor, places, ...rest) {
+      // Also what belongs to the chosen device stands alone, so that it can be seen.
+      const related = this._relatives(this._selected);
+      return super._crowds(floor, places.filter(([id]) => this._isSeen(id) && !related.has(id)), ...rest);
+    }
+
     // -- automations ----------------------------------------------------------------
 
     _drawing() {
       const frame = super._drawing();
-      if (this._showsLines) this._drawLines();
+      this._paper.parentElement.classList.toggle("nameless", !this._tagged && !this._offering);
+      const related = this._relatives(this._selected);
+      for (const mark of this._paper.querySelectorAll(".mark")) {
+        const id = mark.dataset.focus.slice(5);
+        mark.classList.toggle("unseen", !this._isSeen(id));
+        mark.classList.toggle("linked", related.has(id));
+      }
+      // The lines of a chosen device are there in any case.
+      if (this._showsLines || this._selected !== null) this._drawLines();
       return frame;
     }
 
@@ -707,8 +817,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _drawLines() {
       const floor = this._floor;
       const [width, height] = sizeOf(this._ratio(floor));
-      const shown = new Set([...this._paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)));
+      const related = this._relatives(this._selected);
+      const shown = new Set([...this._paper.querySelectorAll(".mark")].map((mark) => mark.dataset.focus.slice(5)).filter((id) => id === this._selected || related.has(id) || this._isSeen(id)));
       const pairs = new Map();
+      const fixed = this._linked.flatMap(({ from, to }) => Object.keys(to).filter((id) => shown.has(from) && shown.has(id) && (from === this._selected || id === this._selected)).map((id) => [from, id, "fixed"]));
       for (const { entity_id: entity, starts, acts } of this._automations) {
         if (this._hass.states[entity]?.state === "off") continue;
         const from = [...starts].filter((id) => shown.has(id));
@@ -717,20 +829,45 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         for (const one of from) {
           for (const other of to) {
             const chosen = one === this._selected || other === this._selected;
-            if (one !== other && (!many || chosen)) pairs.set(`${one} ${other}`, [one, other, chosen]);
+            if (one !== other && (chosen || (this._showsLines && !many))) pairs.set(`${one} ${other}`, [one, other, chosen]);
           }
         }
       }
-      if (!pairs.size) return;
+      if (!pairs.size && !fixed.length) return;
       const any = [...pairs.values()].some(([, , chosen]) => chosen);
       const lines = svg("svg", { class: "auto", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
-      for (const [one, other, chosen] of pairs.values()) {
+      for (const [one, other, chosen] of [...pairs.values(), ...fixed]) {
         const [[x1, y1], [x2, y2]] = [one, other].map((id) => this._spotOf(floor, id)).map(([x, y]) => [x * width, y * height]);
         const long = Math.hypot(x2 - x1, y2 - y1) || 1;
         const bend = Math.min(60, long * 0.16) / long;
-        lines.append(svg("path", { class: chosen ? "strong" : any ? "faint" : "", d: `M${x1} ${y1} Q${(x1 + x2) / 2 - (y2 - y1) * bend} ${(y1 + y2) / 2 + (x2 - x1) * bend} ${x2} ${y2}` }));
+        lines.append(svg("path", { class: chosen === "fixed" ? "fixed" : chosen ? "strong" : any ? "faint" : "", d: `M${x1} ${y1} Q${(x1 + x2) / 2 - (y2 - y1) * bend} ${(y1 + y2) / 2 + (x2 - x1) * bend} ${x2} ${y2}` }));
       }
       this._paper.querySelector("svg").after(lines);
+    }
+
+    /** Links at the devices themselves; they work without Home Assistant. */
+    _linkCards(id) {
+      const words = this._say;
+      const short = (names) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", "));
+      const several = this._gateway.floors.length > 1;
+      const row = (other, about, name = this._nameOf(other)) => {
+        const floor = other && this._gateway.floors.find(({ places }) => places[other]);
+        const text = el("span", {}, name, el("small", {}, [other && this._device(other)?.area, several && floor && floor !== this._floor && floor.name, about].filter(Boolean).join(" · ")));
+        const sign = icon(other ? this._iconOf(other) : KIND_ICONS.button);
+        if (!floor) return el("div", { className: "item" }, sign, text);
+        // A tap goes there, also to another floor.
+        return el("button", { type: "button", className: "item", onclick: () => { this._floorId = floor.id; this._open = null; this._selected = other; this._render(); } }, sign, text, icon("mdi:chevron-right"));
+      };
+      const rockers = (list) => list.length > 0 && this._fill(words.rocker, { names: list.join(", ") });
+      const targets = this._linked.filter(({ from }) => from === id).flatMap(({ to }) => Object.entries(to));
+      const sources = this._linked.filter(({ to }) => id in to);
+      return [targets.length > 0 && el("div", { className: "card" }, el("h2", {}, targets.length === 1 ? words.directly_one : this._fill(words.directly, { number: targets.length })),
+        ...targets.map(([other, list]) => row(other, rockers(list)))),
+      sources.length > 0 && el("div", { className: "card" }, el("h2", {}, words.by_link), ...sources.map(({ from, to, name, kind }) => {
+        const others = Object.keys(to).filter((other) => other !== id).map((other) => this._nameOf(other));
+        return row(from, [rockers(to[id]), others.length ? this._fill(words.also, { names: short(others) }) : words.alone].filter(Boolean).join(" · "),
+          from ? undefined : name || (kind === "button" ? words.radio_switch : words.radio_sensor));
+      }))];
     }
 
     _automationCards(id) {
@@ -858,30 +995,74 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return name.startsWith(device) && name.length > device.length ? name.slice(device.length).trim() : name;
     }
 
-    /** What matters at a glance: what is on, what is open, and whether everything is quiet. */
+    /** How a group is doing, in two or three words. */
+    _stateOf(group, live) {
+      const words = this._say;
+      const on = live.filter(([, now]) => now?.on).length;
+      const count = (text) => this._fill(text, { number: on });
+      // Nobody answers: then neither "off" nor "quiet" is known.
+      if (live.every(([, now]) => now?.tone === "away")) return "–";
+      if (group === "wing") {
+        // A door that is not locked is not open yet.
+        const loose = live.filter(([id, now]) => now?.on && this._kind(id) === "lock" && now.icon !== "mdi:door-open").length;
+        if (loose && loose === on) return this._fill(words.unlocked, { number: loose });
+        if (loose) return this._fill(words.some_open, { number: on - loose });
+        const front = live.some(([id, now]) => now?.on && this._isDoor(id) && HOUSE_DOOR.test(this._nameOf(id)));
+        return front && on === 1 ? words.front_open : on ? count(words.some_open) : live.some(([, now]) => now && now.tone !== "away") ? words.all_closed : "";
+      }
+      if (group === "cover") {
+        const known = live.filter(([, now]) => now && now.tone !== "away" && "shut" in now);
+        const open = known.filter(([, now]) => now.shut < 1).length;
+        return open ? this._fill(words.some_open, { number: open }) : known.length ? words.all_closed : "";
+      }
+      if (group === "safety") return live.some(([, now]) => now?.alarm) ? words.raised : live.some(([, now]) => now?.waves) ? words.moving : words.quiet;
+      if (group === "climate") {
+        const works = live.filter(([id, now]) => now?.on || (["valve", "heating"].includes(this._kind(id)) && this._heatOf(id)?.warm)).length;
+        if (works) return this._fill(words.works, { number: works });
+        // Nothing heats or blows: then the temperature of the rooms says more.
+        const degrees = live.map(([id]) => this._heatOf(id)?.temperature).filter(Number.isFinite).map(Math.round);
+        const [least, most] = [Math.min(...degrees), Math.max(...degrees)];
+        return degrees.length ? (least === most ? `${least}°` : `${least}–${most}°`) : live.length === 1 ? live[0][1]?.text || "" : live.some(([, now]) => now && "on" in now) ? words.all_off : "";
+      }
+      // One device can say it itself, for example the power of the meter.
+      if (["energy", "garden"].includes(group) && live.length === 1) return live[0][1]?.text || "";
+      if (["energy", "garden"].includes(group)) return on ? count(words.works) : "";
+      return group === "other" ? "" : on ? count(words.some_on) : words.all_off;
+    }
+
+    /** What matters at a glance. Each line also shows or hides its devices on the plan, so no other menu is needed for it. */
     _nowCard() {
       const words = this._say;
       const ids = this._gateway.floors.flatMap((floor) => Object.keys(floor.places));
-      const live = ids.map((id) => [id, this._kind(id), this._liveOf(id)]);
-      const row = (sign, text, value, bad = false) => el("div", { className: `item${bad ? " bad" : ""}` }, icon(sign), el("span", {}, text), el("b", {}, value));
-      const lamps = live.filter(([, , now]) => now?.on && now.lamp).length;
-      const wings = live.filter(([, kind, now]) => ["handle", "contact"].includes(kind) && now && now.tone !== "away");
-      const front = wings.filter(([id]) => this._isDoor(id) && HOUSE_DOOR.test(this._nameOf(id)));
-      const doors = wings.filter((one) => this._isDoor(one[0]) && !front.includes(one));
-      const windows = wings.filter(([id]) => !this._isDoor(id));
-      const sirens = live.filter(([, kind, now]) => kind === "siren" && now && now.tone !== "away");
-      const away = live.filter(([, , now]) => now?.tone === "away").length;
-      const open = (list) => list.filter(([, , now]) => now.on).length;
-      const warned = Object.keys(WARNINGS).map((kind) => [kind, live.find(([, , now]) => now?.alarm && (now.danger ? now.danger === kind : now.tone.split(" ").includes(kind)))]).filter(([, one]) => one);
+      const live = ids.map((id) => [id, this._liveOf(id)]);
+      const away = live.filter(([, now]) => now?.tone === "away").map(([id]) => this._nameOf(id));
+      const line = (key, sign, text, value, shown, run) => {
+        const node = this._button("group", sign, el("span", {}, text), run, { "aria-pressed": String(shown), title: `${text}: ${shown ? words.shown : words.hidden}` });
+        node.append(el("b", {}, value), icon(shown ? "mdi:eye" : "mdi:eye-off-outline"));
+        node.lastChild.classList.add("eye");
+        node.dataset.focus = `group ${key}`;
+        return node;
+      };
+      const found = Object.keys(GROUPS).map((group) => [group, live.filter(([id]) => this._groupOf(id) === group)]).filter(([, members]) => members.length);
+      const everything = found.every(([group]) => this._isShown(group));
       return el("div", { className: "card now" }, el("h2", {}, words.now),
-        ...warned.map(([kind, [id]]) => row(WARNINGS[kind], words[kind], this._device(id)?.area || this._nameOf(id), true)),
-        sirens.some(([, , now]) => now.alarm) && row("mdi:alarm-light", words.alarm, words.raised, true),
-        row(lamps ? "mdi:lightbulb-on" : "mdi:lightbulb-outline", words.lamps, lamps ? String(lamps) : words.none),
-        windows.length > 0 && row(open(windows) ? "mdi:window-open-variant" : "mdi:window-closed-variant", words.windows, open(windows) ? String(open(windows)) : words.all_closed),
-        doors.length > 0 && row(open(doors) ? "mdi:door-open" : "mdi:door-closed", words.doors, open(doors) ? String(open(doors)) : words.all_closed),
-        front.length > 0 && row(open(front) ? "mdi:door-open" : "mdi:door-closed", words.front_door, open(front) ? words.open : words.closed),
-        sirens.length > 0 && !sirens.some(([, , now]) => now.alarm) && row("mdi:shield-home", words.alarm, words.quiet),
-        away > 0 && row("mdi:lan-disconnect", words.missing, String(away)));
+        ...live.filter(([, now]) => now?.alarm).map(([id, now]) => el("div", { className: "item bad", role: "alert" }, icon("mdi:alert"), el("span", {}, now.text), el("b", {}, this._device(id)?.area || this._nameOf(id)))),
+        el("p", { className: "muted" }, words.toggle),
+        el("div", { className: "groups" }, ...found.map(([group, members]) => line(group, GROUPS[group][0], words.groups[group], this._stateOf(group, members), this._isShown(group),
+          () => this._showGroups({ [group]: !this._isShown(group) })))),
+        !everything && this._button("btn", "mdi:eye", words.all, () => this._showGroups(Object.fromEntries(found.map(([group]) => [group, true])))),
+        el("div", { className: "groups more" },
+          line("names", "mdi:label-outline", words.names, "", this._tagged, () => { this._tagged = !this._tagged; keep(NAMES_KEY, this._tagged ? "on" : "off"); this._render(); }),
+          this._sharesAutomations && line("lines", "mdi:transit-connection-variant", words.lines, "", this._showsLines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); })),
+        away.length > 0 && el("div", { className: "item" }, icon("mdi:lan-disconnect"), el("span", {}, words.missing, el("small", {}, away.length > 3 ? `${away.slice(0, 3).join(", ")} +${away.length - 3}` : away.join(", "))), el("b", {}, String(away.length))),
+        this._admin && !this._full && this._button("btn", "mdi:plus", words.add, () => this._offer()));
+    }
+
+    _offer() {
+      this._offering = !this._offering;
+      this._selected = null;
+      this._choicesFor.clear();
+      this._render();
     }
 
     /** The devices that Home Assistant has besides OPUS, each with the room that fits. */
@@ -930,7 +1111,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _cards() {
       const id = this._selected;
       const error = this._error && el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"), el("p", {}, this._texts.errors[this._error] || this._texts.errors.other));
-      const about = id !== null && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : this._automationCards(id))] : [];
+      const about = id !== null && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : [...this._linkCards(id), ...this._automationCards(id)])] : [];
       return [error, ...about, this._offering ? this._offerCard() : this._nowCard()].filter(Boolean);
     }
 
@@ -1022,8 +1203,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         node.dataset.focus = `floor ${floor.id}`;
         return node;
       })), el("span", { className: "space" }),
-      floors.length > 0 && this._admin && (!this._full || this._offering) && tool(this._offering ? "mdi:check" : "mdi:plus", this._offering ? words.done : words.add, () => { this._offering = !this._offering; this._selected = null; this._choicesFor.clear(); this._render(); }, { "aria-pressed": String(this._offering) }),
-      floors.length > 0 && this._sharesAutomations && tool("mdi:transit-connection-variant", words.lines, () => { this._showsLines = !this._showsLines; keep(LINES_KEY, this._showsLines ? "on" : "off"); this._render(); }, { "aria-pressed": String(this._showsLines) }),
+      // Everything else that can be chosen stands beside the plan.
+      this._offering && tool("mdi:check", words.done, () => this._offer(), { "aria-pressed": "true" }),
       tool(this._full ? "mdi:fullscreen-exit" : "mdi:fullscreen", this._full ? words.leave_full : words.full, () => this._setFull(!this._full))].filter(Boolean);
     }
 

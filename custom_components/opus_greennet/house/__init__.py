@@ -43,6 +43,7 @@ from ..floor_plan.store import (
     valid_place,
 )
 from ..floor_plan.symbols import SIREN, UNKNOWN
+from ..link_plan.plan import async_build_plan
 from ..page_log import logged_async
 from ..wire import sendable
 from .automations import async_automations
@@ -206,6 +207,40 @@ def _told(
 
 
 @callback
+def _links(hass: HomeAssistant, by_entry: dict[str, dict[str, str]]) -> list[Any]:
+    """Return which switch or sensor controls which devices without Home Assistant.
+
+    From the link tables the gateway told already. A wall switch that is no
+    device of its own has only its name; its address is not passed on.
+    """
+    found: list[Any] = []
+    for plan in async_build_plan(hass):
+        ids = by_entry.get(plan["entry_id"], {})
+        nodes = {node["key"]: node for node in plan["devices"]}
+        by_source: dict[str, dict[str, set[str]]] = {}
+        for link in plan["links"]:
+            source, target = nodes[link["source"]], ids.get(link["target"].upper())
+            known = ids.get(link["source"].upper())
+            if target is None or target == known:
+                continue
+            if known is None and source["state"] not in ("unknown", "named"):
+                continue
+            rockers = by_source.setdefault(link["source"], {}).setdefault(target, set())
+            if link["rocker"] in ("A", "B", "C", "D"):
+                rockers.add(link["rocker"])
+        found += [
+            {
+                "from": (known := ids.get(source.upper())),
+                "name": None if known else nodes[source]["name"],
+                "kind": nodes[source]["kind"],
+                "to": {key: sorted(rockers) for key, rockers in targets.items()},
+            }
+            for source, targets in by_source.items()
+        ]
+    return found
+
+
+@callback
 def _config_of(
     hass: HomeAssistant, entity: er.RegistryEntry
 ) -> ConfigEntry[Any] | None:
@@ -330,6 +365,7 @@ async def _get(
                 "locked": sorted(locked),
                 "heating": heating,
                 "leds": leds,
+                "links": _links(hass, by_entry),
                 "waiting": waiting,
                 # Whether this user may add devices of other integrations.
                 "admin": connection.user.is_admin,
