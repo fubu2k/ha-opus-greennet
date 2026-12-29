@@ -159,6 +159,7 @@ EEP_MAPPINGS: Final = {
     # 4-Button Switch (F6-03-xx)
     "F6-03-01": ("event", "Rocker Switch, 4 Rocker"),
     "F6-03-02": ("event", "Rocker Switch, 4 Rocker"),
+    "F6-05-00": ("binary_sensor", "Wind Speed Threshold Detector"),
     "F6-05-02": ("binary_sensor", "OPUS RWM Smoke Detector"),
     "A5-07-01": ("binary_sensor", "OPUS SMS Presence Detector"),
     "A5-07-03": ("binary_sensor", "OPUS SMS Presence Detector"),

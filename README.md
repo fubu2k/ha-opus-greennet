@@ -139,6 +139,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 | OPUS motion detector | F6-02-01 + A5-04-01 | Motion, temperature, humidity |
 | Smoke detectors (RWM) | F6-05-02 | Smoke alarm, low battery |
 | Water sensors | F6-05-01 | Moisture |
+| Wind speed threshold detectors | F6-05-00 (from the gateway's profile, not tested with a real device) | Wind alarm, low battery |
 | Contacts | D5-00-01 | Contact |
 | HOPPE window handles | D2-06-40, F6-10-00, D2-03-10 | Handle position, open / tilted / closed, battery; AutoLock lock (D2-06-40) |
 | Rocker switches | F6-02-01, -02, -03; F6-03-01, -02 | Button events |

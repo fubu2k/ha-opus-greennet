@@ -10,6 +10,7 @@ profiles see [Supported devices](../README.md#supported-devices).
 - [Presence detectors (A5-07)](#presence-detectors-a5-07)
 - [HOPPE window handles](#hoppe-window-handles)
 - [Water sensors (F6-05-01)](#water-sensors-f6-05-01)
+- [Wind speed threshold detectors (F6-05-00)](#wind-speed-threshold-detectors-f6-05-00)
 - [Single input contacts (D5-00-01)](#single-input-contacts-d5-00-01)
 - [Sensor values](#sensor-values)
 - [Newly found devices](#newly-found-devices)
@@ -661,6 +662,22 @@ is nothing to map.
 The leak sensor sends only when its state changes, and the gateway lists no
 state for it. Until it has reported water, the binary sensor shows *dry*
 instead of *unknown*; a gateway outage still shows *unavailable*.
+
+## Wind speed threshold detectors (F6-05-00)
+
+A *Wind alarm* binary sensor: `exceeded` appears as `on`, `below` as `off`. It
+stays `unknown` until the detector has reported, so an automation that protects
+blinds should also handle `unknown` and `unavailable` instead of reading them as
+"no wind". The integration moves no blind by itself.
+
+*Battery low* turns on when the detector reports it. The profile has no value
+for a good battery, so the sensor is `unknown` before that, and after a battery
+change it stays on until the integration is reloaded.
+
+The keys and values come from the profile the gateway describes (firmware
+1.21.30). No real detector has been tested. The gateway may list a transmitter
+module that supports several profiles under another one first; it then appears
+as that device type.
 
 ## Single input contacts (D5-00-01)
 
