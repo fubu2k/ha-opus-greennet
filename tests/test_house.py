@@ -1141,6 +1141,18 @@ def test_a_finger_feels_every_percent() -> None:
     assert tick.index("< TICK_MS) return;") < tick.index('this._buzz("selection")')
 
 
+def test_a_heating_near_the_edge_goes_less_far_not_faster() -> None:
+    """A few millimetres of a finger must not make six degrees."""
+    pull = _method("_startPull(mark, id, { pointerId, clientY })")
+    shorter = pull.split('if (aim.look === "heat") {')[1].split("\n      }\n")[0]
+    assert "space - PULL_EDGE) / DEGREE / aim.step) * aim.step" in shorter
+    assert "aim.most = Math.min(aim.most, " in shorter
+    assert "aim.least = Math.max(aim.least, " in shorter
+    # The slider is drawn, and nothing is offered, by what is left.
+    assert pull.index(shorter) < pull.index("aim.most <= aim.least) return;")
+    assert pull.index(shorter) < pull.index("const range = aim.most - aim.least;")
+
+
 def test_no_field_of_the_page_hides_a_method_of_the_plan() -> None:
     """A field with the name of an inherited method breaks what calls the method."""
     house = Path(PANEL_FILE).read_text(encoding="utf-8")
