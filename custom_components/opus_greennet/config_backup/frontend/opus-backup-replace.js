@@ -8,22 +8,22 @@
 /** German texts; the English ones are in the code. */
 export const GERMAN = {
   "Learn the new actuator in first. Then choose which one it replaces. The check only reads and shows what would change.":
-    "Lerne den neuen Aktor zuerst an. Wähle dann, welchen er ersetzt. Das Prüfen liest nur und zeigt, was sich ändern würde.",
-  "Replace an actuator": "Aktor ersetzen",
+    "Lerne das neue Gerät zuerst an. Wähle dann, welches es ersetzt. Das Prüfen liest nur und zeigt, was sich ändern würde.",
+  "Replace an actuator": "Defektes Gerät austauschen",
   "Check": "Prüfen",
   "Cancel": "Abbrechen",
-  "Old actuator": "Alter Aktor",
-  "New actuator": "Neuer Aktor",
+  "Old actuator": "Altes Gerät",
+  "New actuator": "Neues Gerät",
   "Choose …": "Auswählen …",
   "missing on the gateway": "fehlt im Gateway",
   "already in this backup": "schon in dieser Sicherung",
   "successor model": "Nachfolgemodell",
-  "Looking for actuators of the same type …": "Aktoren vom gleichen Typ werden gesucht …",
+  "Looking for actuators of the same type …": "Geräte vom gleichen Typ werden gesucht …",
   "There is no other actuator of the same type at the gateway. Learn the new one in, then open this again.":
-    "Im Gateway ist kein anderer Aktor vom gleichen Typ. Lerne den neuen an und öffne das hier dann noch einmal.",
+    "Im Gateway ist kein anderes Gerät vom gleichen Typ. Lerne das neue an und öffne das hier dann noch einmal.",
   "Take over the entity IDs in Home Assistant": "Entity-IDs in Home Assistant übernehmen",
   "Automations, helpers and dashboards then go on with the new actuator.":
-    "Automationen, Helfer und Dashboards laufen dann mit dem neuen Aktor weiter.",
+    "Automationen, Helfer und Dashboards laufen dann mit dem neuen Gerät weiter.",
 };
 
 /** ``kit`` holds the building blocks of the page: el, t and placed. */

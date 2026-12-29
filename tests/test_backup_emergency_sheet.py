@@ -362,7 +362,7 @@ async def test_the_sheet_comes_out_of_a_backup_and_leaves_nothing_behind(
     before = {p.name: p.read_bytes() for p in manager.store.folder.iterdir()}
     sheet = await manager.async_gateway_sheet(backup_id, PASSWORD)
     assert sheet["language"] == "de"
-    assert sheet["title"] == "Notfallblatt für OPUS-Aktoren"
+    assert sheet["title"] == "Notfallblatt für OPUS-Geräte"
     ((room, (device,)),) = [(r["name"], r["devices"]) for r in sheet["rooms"]]
     assert (room, device["name"], device["id"]) == ("Bad", "Rollo Süd", DEVICE)
     lines = dict(device["lines"])
@@ -432,7 +432,7 @@ async def test_only_administrators_get_the_sheet(
     fields = {"backup_id": backup_id, "password": PASSWORD}
     async with (await login(admin)).connect() as call:
         answer = await call("gateway_sheet", **fields, language="de-DE")
-        assert answer["result"]["title"] == "Notfallblatt für OPUS-Aktoren"
+        assert answer["result"]["title"] == "Notfallblatt für OPUS-Geräte"
         answer = await call("gateway_sheet", backup_id=backup_id, password="x" * 12)
         assert answer["error"]["message"].startswith("Wrong password")
     user = await hass.auth.async_create_user("User", group_ids=["system-users"])

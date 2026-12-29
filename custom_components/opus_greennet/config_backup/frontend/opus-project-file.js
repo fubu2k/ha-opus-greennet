@@ -49,7 +49,7 @@ export const GERMAN = {
   "Only the labels differ. That has no effect on how the devices work.": "Nur die Beschriftung ist anders. Auf die Funktion hat das keinen Einfluss.",
   "Only in the file": "Nur in der Datei",
   "The gateway does not list these devices. That can be on purpose: for devices that were hidden or taken out, or wall switches that are linked with an actuator directly.":
-    "Diese Geräte stehen nicht in der Geräteliste des Gateways. Das kann gewollt sein, zum Beispiel bei ausgeblendeten oder ausgebauten Geräten und bei Wandsendern, die direkt mit einem Aktor verknüpft sind.",
+    "Diese Geräte stehen nicht in der Geräteliste des Gateways. Das kann gewollt sein, zum Beispiel bei ausgeblendeten oder ausgebauten Geräten und bei Wandsendern, die direkt mit einem Gerät verknüpft sind.",
   "Only on the gateway": "Nur im Gateway",
   "These devices are missing in the file, for example because they were learned in without the ConfigTool.":
     "Diese Geräte fehlen in der Datei, zum Beispiel weil sie ohne das ConfigTool angelernt wurden.",

@@ -575,6 +575,8 @@ async def test_a_check_reads_the_device_list_once_and_nothing_else(
     assert lamp_["name"] == "Deckenlampe"
     assert lamp_["gateway_name"] == "Lampe"
     assert lamp_["room"] == "Küche"
+    # A room of the gateway is no area yet; the first steps count on that.
+    assert (socket_["has_area"], lamp_["has_area"]) == (False, True)
     assert lamp_["registry_id"] == lamp.id
     assert lamp_["last_contact"] == now.isoformat()
     assert lamp_["unknown"] == ["times"]

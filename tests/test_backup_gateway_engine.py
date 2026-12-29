@@ -472,7 +472,7 @@ async def test_an_empty_answer_does_not_pass_for_a_read(
     backup = await _run(FakeGateway(), radio=True)
     assert part not in backup["radio_reads"][ACTUATOR]
     assert gb.report(backup)[0] == "note"
-    assert "0 von 1 Aktoren vollständig" in "\n".join(gb.summary(backup))
+    assert "0 von 1 abgefragten Geräten vollständig" in "\n".join(gb.summary(backup))
 
 
 @pytest.mark.parametrize("again", [False, True])
@@ -537,7 +537,7 @@ def test_summary_has_no_ids_or_keys() -> None:
     }
     text = "\n".join(gb.summary(backup))
     assert ACTUATOR not in text and "SECRET" not in text
-    assert "1 von 1 Aktoren vollständig" in text
+    assert "1 von 1 abgefragten Geräten vollständig" in text
 
 
 @pytest.mark.parametrize(
@@ -754,10 +754,10 @@ def test_the_result_depends_on_the_age_of_stored_settings(
     found, text = gb.report(_aged(created))
     assert found == outcome
     assert text == (
-        "Ergebnis: Erfolgreich. Alles ist da, bei 1 Aktoren teilweise aus dem Speicher "
+        "Ergebnis: Erfolgreich. Alles ist da, bei 1 Geräten teilweise aus dem Speicher "
         "des Gateways, höchstens 24 Stunden alt."
         if outcome == "successful"
-        else "Ergebnis: Erfolgreich mit Hinweis. Alles ist da, aber bei diesen Aktoren "
+        else "Ergebnis: Erfolgreich mit Hinweis. Alles ist da, aber bei diesen Geräten "
         "sind gespeicherte Werte älter als 24 Stunden oder ihr Alter ist unbekannt: "
         "Kueche-Licht"
     )

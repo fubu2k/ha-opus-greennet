@@ -23,14 +23,14 @@ export const GERMAN = {
   "The devices could not be loaded.": "Die Geräte ließen sich nicht laden.",
   "Learn in a new device": "Neues Gerät anlernen",
   "Start learn mode, then press the learn button on the actuator. What the gateway finds is listed here. Nothing is taken over until you choose it.":
-    "Starte den Lernmodus und drücke dann die Lerntaste am Aktor. Was das Gateway findet, steht hier in der Liste. Übernommen wird erst etwas, wenn du es auswählst.",
+    "Starte den Lernmodus und drücke dann die Lerntaste am Gerät. Was das Gateway findet, steht hier in der Liste. Übernommen wird erst etwas, wenn du es auswählst.",
   "Learn mode ends by itself after three minutes, also if you close this page.":
     "Der Lernmodus endet nach drei Minuten von selbst, auch wenn du diese Seite schließt.",
   "Start learn mode": "Lernmodus starten",
   "Start again": "Neu starten",
   "End learn mode": "Lernmodus beenden",
   "Learn mode is on, {time} left": "Lernmodus läuft, noch {time}",
-  "Press the learn button on the actuator now.": "Drücke jetzt die Lerntaste am Aktor.",
+  "Press the learn button on the actuator now.": "Drücke jetzt die Lerntaste am Gerät.",
   "This gateway has no learn mode that can be started from here. Learn the device in at the gateway or with the OPUS ConfigTool, then choose it below.":
     "Bei diesem Gateway lässt sich der Lernmodus nicht von hier starten. Lerne das Gerät am Gateway oder mit dem OPUS ConfigTool an und wähle es dann unten aus.",
   "New devices": "Neue Geräte",
@@ -48,7 +48,7 @@ export const GERMAN = {
   "Choose {name}": "{name} auswählen",
   "Already on the gateway": "Schon am Gateway",
   "Learned in with the ConfigTool or earlier? Then choose the actuator here and go on with the next step.":
-    "Mit dem ConfigTool oder schon früher angelernt? Dann wähle den Aktor hier aus und mach mit dem nächsten Schritt weiter.",
+    "Mit dem ConfigTool oder schon früher angelernt? Dann wähle das Gerät hier aus und mach mit dem nächsten Schritt weiter.",
   "Not finished yet": "Noch nicht fertig",
   "Still to do: {steps}": "Noch zu tun: {steps}",
   "Everything is done, you can finish.": "Alles ist erledigt, du kannst abschließen.",
@@ -85,10 +85,10 @@ export const GERMAN = {
     "Das Gateway liest dieses Gerät noch ein. Das dauert etwa eine Minute, die Seite macht dann von selbst weiter.",
   "Where should the settings come from?": "Woher sollen die Einstellungen kommen?",
   "Template “{name}”": "Vorlage „{name}“",
-  "The same as another actuator": "Wie bei einem anderen Aktor",
+  "The same as another actuator": "Wie bei einem anderen Gerät",
   "Set the values myself": "Werte selbst einstellen",
   "The page reads the settings of this device by radio first.": "Dafür liest die Seite zuerst die Einstellungen dieses Geräts per Funk.",
-  "The page reads the settings of that actuator by radio first.": "Dafür liest die Seite zuerst die Einstellungen jenes Aktors per Funk.",
+  "The page reads the settings of that actuator by radio first.": "Dafür liest die Seite zuerst die Einstellungen jenes Geräts per Funk.",
   "Select what this device is to get. The check only compares, nothing is written yet.":
     "Wähle aus, was dieses Gerät bekommen soll. Prüfen vergleicht nur, geschrieben wird noch nichts.",
   "Change what you need. The check only compares, nothing is written yet.":
@@ -100,7 +100,7 @@ export const GERMAN = {
   "Write to this device now?": "Jetzt auf dieses Gerät schreiben?",
   "The present state is saved first, so you can undo this.": "Zuerst wird der jetzige Stand gesichert, damit du es rückgängig machen kannst.",
   "The page asks the actuator for its state three times and looks how well the gateway hears the answers. Nothing is switched.":
-    "Die Seite fragt den Aktor dreimal nach seinem Zustand und schaut, wie gut das Gateway die Antworten hört. Geschaltet wird nichts.",
+    "Die Seite fragt das Gerät dreimal nach seinem Zustand und schaut, wie gut das Gateway die Antworten hört. Geschaltet wird nichts.",
   "The page looks how well the gateway heard this device last.": "Die Seite schaut, wie gut das Gateway dieses Gerät zuletzt gehört hat.",
   "Check reception": "Empfang prüfen",
   "Checking reception …": "Empfang wird geprüft …",
@@ -115,11 +115,11 @@ export const GERMAN = {
   "The gateway hears this device only faintly. Mostly that is enough for switching, but now and then a command can get lost, and reading or writing settings fails more often.":
     "Das Gateway hört dieses Gerät nur leise. Zum Schalten reicht das meistens, aber ab und zu kann ein Befehl verloren gehen, und Einstellungen lassen sich öfter nicht lesen oder schreiben.",
   "Tip: an actuator about halfway to the gateway can pass the radio on. Open it in Home Assistant and set “Repeater mode” to “Level 1”. One is often enough. Metal and concrete in between make it worse, a gateway placed more openly makes it better.":
-    "Tipp: Ein Aktor auf etwa halbem Weg zum Gateway kann den Funk weitergeben. Öffne ihn in Home Assistant und stelle „Repeater-Modus“ auf „Level 1“. Oft reicht einer. Metall und Beton dazwischen machen es schlechter, ein freier aufgestelltes Gateway macht es besser.",
+    "Tipp: Ein fest angeschlossenes Gerät auf etwa halbem Weg zum Gateway kann den Funk weitergeben. Öffne es in Home Assistant und stelle „Repeater-Modus“ auf „Level 1“. Oft reicht eines. Metall und Beton dazwischen machen es schlechter, ein freier aufgestelltes Gateway macht es besser.",
   "No answer": "Keine Antwort",
   "The gateway did not hear this device.": "Das Gateway hat dieses Gerät nicht gehört.",
   "Tip: does it have power? Right after learning in, wait a minute and check again. If it stays silent, it is too far away: an actuator about halfway can pass the radio on if you set “Repeater mode” to “Level 1” there.":
-    "Tipp: Hat es Strom? Warte direkt nach dem Anlernen eine Minute und prüfe noch einmal. Bleibt es stumm, ist es zu weit weg: Ein Aktor auf etwa halbem Weg kann den Funk weitergeben, wenn du dort „Repeater-Modus“ auf „Level 1“ stellst.",
+    "Tipp: Hat es Strom? Warte direkt nach dem Anlernen eine Minute und prüfe noch einmal. Bleibt es stumm, ist es zu weit weg: Ein fest angeschlossenes Gerät auf etwa halbem Weg kann den Funk weitergeben, wenn du dort „Repeater-Modus“ auf „Level 1“ stellst.",
   "Strength unknown": "Stärke unbekannt",
   "The gateway does not say how well it hears this device.": "Das Gateway sagt nicht, wie gut es dieses Gerät hört.",
   "{answered} of {asked} answers": "{answered} von {asked} Antworten",
@@ -127,7 +127,7 @@ export const GERMAN = {
   "A new gateway backup holds the device with its name, settings and buttons.":
     "Eine neue Gateway-Sicherung enthält das Gerät mit Name, Einstellungen und Tastern.",
   "Queries all actuators by radio, also the new one. Takes a few minutes. Without it the backup holds what the gateway knew last.":
-    "Fragt alle Aktoren per Funk ab, auch den neuen. Dauert ein paar Minuten. Ohne das enthält die Sicherung, was das Gateway zuletzt wusste.",
+    "Fragt alle Geräte per Funk ab, auch das neue. Dauert ein paar Minuten. Ohne das enthält die Sicherung, was das Gateway zuletzt wusste.",
   "Name and room in Home Assistant are in the Home Assistant backup. You make that one on the start page.":
     "Name und Raum aus Home Assistant stehen in der Home-Assistant-Sicherung. Die machst du auf der Startseite.",
   "All set up": "Fertig eingerichtet",
