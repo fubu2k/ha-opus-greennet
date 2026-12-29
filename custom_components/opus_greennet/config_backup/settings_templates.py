@@ -20,6 +20,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
 from .gateway_engine import as_object, as_objects, as_text
+from .saved_device import setting_text
 from .settings_copy import copyable, shown_settings
 from .texts import tr
 
@@ -127,6 +128,25 @@ def choices(document: Mapping[str, Any], keys: Iterable[str]) -> dict[str, Any]:
             ),
         }
     return found
+
+
+def editable_settings(
+    parameters: Mapping[str, Any], units: Mapping[str, str], found: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """Return settings for the page to change them, ``found`` as from ``choices``."""
+    return [
+        {
+            **shown,
+            "raw": parameters[shown["key"]],
+            "unit": units.get(shown["key"]),
+            "range": (choice := found.get(shown["key"], {})).get("range"),
+            "values": [
+                {"value": value, "text": setting_text(shown["key"], value)}
+                for value in choice.get("values", [])
+            ],
+        }
+        for shown in shown_settings(parameters, units)
+    ]
 
 
 class SettingTemplates:

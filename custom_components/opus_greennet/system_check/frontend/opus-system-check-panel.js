@@ -416,6 +416,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._kinds = el("div", { className: "filters" });
     this._result = el("div", { className: "gateway" });
     this._state = el("p", { className: "muted", role: "status" });
+    const setup = this._url("backup", "/setup");
     const reception = this._url("links") && this._url("devices", `/${RECEPTION}`);
     this._views = el("nav", { className: "views", "aria-label": texts.view.label },
       this._link(this._url("devices") || "#", { }, texts.view.list),
@@ -426,7 +427,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     // The reception is drawn by the element of the tab with the links.
     this._receptionBox = el("div");
     this._main = el("main", {},
-      el("div", { className: "top" }, this._views),
+      el("div", { className: "top" }, this._views,
+        setup && this._link(setup, { className: "run" }, el("ha-icon", { icon: "mdi:plus", "aria-hidden": "true" }), texts.add_device)),
       this._list, this._receptionBox);
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),

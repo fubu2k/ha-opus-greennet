@@ -388,6 +388,22 @@ def _built_home() -> _Home:
     )
 
 
+async def test_a_backup_finds_the_devices_by_the_new_field() -> None:
+    """Home Assistant 2027.8 can leave the old list out; no device may be missing."""
+    home: Any = _built_home()
+    home.answers["config/device_registry/list"] = [
+        _device("a" * 32, "05000001", name="Gateway"),
+        _device("b" * 32, "05000001_05000002", name="Lamp"),
+        _device("c" * 32, "05000003_05000004", entry="other", name="Not here"),
+    ]
+    args = argparse.Namespace(
+        integration="opus_greennet", everything=False, skip=[], config_dir=None
+    )
+    backup = await build_backup(home, args)
+    assert backup is not None
+    assert {d["name"] for d in backup["devices"]} == {"Gateway", "Lamp"}
+
+
 async def test_a_backup_holds_what_hangs_together_and_names_the_rest() -> None:
     """Items are followed in both directions; gaps become notes."""
     home: Any = _built_home()
