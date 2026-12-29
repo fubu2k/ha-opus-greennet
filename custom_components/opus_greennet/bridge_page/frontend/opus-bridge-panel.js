@@ -106,17 +106,34 @@ class OpusBridgePanel extends HTMLElement {
     const german = /^de\b/i.test(this._hass.locale?.language || this._hass.language || "");
     this._texts = german ? TEXTS.de : TEXTS.en;
     const tabs = this._listed;
-    if (!this._nav.childElementCount) {
-      this._nav.append(...tabs.map((tab, index) => {
+    // A tab can come and go while the page is open.
+    const paths = tabs.map((tab) => tab.path).join("/");
+    if (this._paths !== paths) {
+      this._paths = paths;
+      const focused = this._nav.contains(this.shadowRoot.activeElement)
+        || this._nav.contains(this._content?.shadowRoot?.activeElement);
+      this._nav.replaceChildren(...tabs.map((tab, index) => {
         const link = document.createElement("a");
         link.href = `/${this._panel.url_path}${tab === this._panel.config.tabs[0] ? "" : `/${tab.path}`}`;
         return link;
       }));
+      this._mark();
+      if (focused) this._nav.querySelector("[aria-current]")?.focus();
     }
     if (this._nav.ariaLabel !== this._texts.tabs) this._nav.ariaLabel = this._texts.tabs;
     tabs.forEach((tab, index) => {
       const name = german ? tab.german : tab.english;
       if (this._nav.children[index].textContent !== name) this._nav.children[index].textContent = name;
+    });
+  }
+
+  /** Say which tab is open. */
+  _mark() {
+    const open = this._panel.config.tabs.find((item) => item.path === this._shown);
+    const marked = open && open.nav === false ? open.parent : this._shown;
+    this._listed.forEach((item, index) => {
+      if (item.path === marked) this._nav.children[index].setAttribute("aria-current", "page");
+      else this._nav.children[index].removeAttribute("aria-current");
     });
   }
 
@@ -138,10 +155,8 @@ class OpusBridgePanel extends HTMLElement {
     content.narrow = this._narrow;
     content.pages = this._pages;
     [, content.route] = this._find();
-    this._panel.config.tabs.forEach((item, index) => {
-      if (item.path === tab.path) this._nav.children[index].setAttribute("aria-current", "page");
-      else this._nav.children[index].removeAttribute("aria-current");
-    });
+    this._shown = tab.path;
+    this._mark();
     (content.querySelector(".tabs") || content).append(this._nav);
     this.shadowRoot.append(content);
     window.scrollTo(0, 0);

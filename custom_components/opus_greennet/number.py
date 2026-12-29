@@ -16,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import OpusGreenNetConfigEntry
 from .const import (
+    BLIND_TIME_EEPS,
     CONF_EAG_ID,
     DEFAULT_CHANNEL,
     DEVICE_SETTINGS,
@@ -78,7 +79,6 @@ MAX_ILLUMINATION_LUX = 1500
 # The parameter catalogs were read from a D2-05-02 blind, a D2-01-03 dimmer and
 # a D2-01-01 and a D2-01-11 switch. Other types get no settings until their
 # catalog is known.
-BLIND_TIME_EEPS = frozenset({"D2-05-02"})
 DIMMER_TIME_EEPS = frozenset({"D2-01-03"})
 SWITCH_SETTING_EEPS = frozenset({"D2-01-01", "D2-01-11"})
 # Only the device list of an A5-07-03 presence detector was read so far.

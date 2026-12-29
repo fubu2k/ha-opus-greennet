@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
+from custom_components.opus_greennet.blind_times import async_blind_times
 from custom_components.opus_greennet.config_backup import manager as manager_module
 from custom_components.opus_greennet.config_backup import settings_copy
 from custom_components.opus_greennet.config_backup.manager import (
@@ -745,3 +746,48 @@ async def test_what_was_given_up_is_not_written(
     with pytest.raises(JobError, match="check first"):
         jobs.async_gateway_restore(check_id)
     assert _writes(gateway) == []
+
+
+async def test_nothing_starts_while_a_blind_is_measured(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Its raised times must not get to other blinds or into a backup."""
+    jobs, entry = setup
+    before = _values(gateway, BLIND)
+    times = async_blind_times(jobs.hass)
+    await times.async_start(entry.entry_id, BLIND, 0, 200)
+    assert _values(gateway, BLIND)["verticalMovementTime"] == 200
+    with pytest.raises(JobError, match="being measured"):
+        jobs.async_copy_read(entry.entry_id, BLIND)
+    with pytest.raises(JobError, match="being measured"):
+        await jobs.deviations.async_set(True)
+
+    assert times.session is not None
+    await times.async_cancel(times.session.number)
+    assert _values(gateway, BLIND) == before
+    jobs.async_copy_read(entry.entry_id, BLIND)
+    await _result(jobs)
+
+
+async def test_nothing_is_copied_from_a_blind_with_raised_times(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Its earlier times could not be put back; other blinds are not affected."""
+    jobs, entry = setup
+    path = f"/devices/{BLIND}/configuration"
+    times = async_blind_times(jobs.hass)
+    await times.async_start(entry.entry_id, BLIND, 0, 200)
+    assert times.session is not None
+    gateway.status[path] = 502
+    await times.async_cancel(times.session.number)
+    gateway.status.clear()
+    assert times.pending
+
+    jobs.async_copy_read(entry.entry_id, BLIND.lower())
+    assert "may still be too long" in await _error(jobs)
+    jobs.async_copy_read(entry.entry_id, BLIND_2)
+    await _result(jobs)
+
+    await times.async_restore(entry.entry_id, BLIND)
+    jobs.async_copy_read(entry.entry_id, BLIND)
+    await _result(jobs)
