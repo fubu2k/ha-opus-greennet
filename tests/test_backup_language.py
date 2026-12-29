@@ -50,7 +50,10 @@ FOLDER = (
     Path(__file__).resolve().parents[1]
     / "custom_components/opus_greennet/config_backup"
 )
-PANEL = (FOLDER / "frontend/opus-backup-panel.js").read_text(encoding="utf-8")
+PANEL, HISTORY = (
+    (FOLDER / "frontend" / name).read_text(encoding="utf-8")
+    for name in ("opus-backup-panel.js", "opus-backup-history.js")
+)
 GERMAN_LETTERS = re.compile("[äöüßÄÖÜ„]")
 
 
@@ -75,12 +78,12 @@ def _python_texts() -> set[str]:
     return found
 
 
-def _panel_parts() -> tuple[dict[str, str], str]:
-    """Return the German table of the page and the code around it."""
-    start = PANEL.index("const GERMAN = {")
-    end = PANEL.index("\n};\n", start)
-    table = PANEL[start + len("const GERMAN = ") : end].rstrip(",") + "}"
-    return json.loads(table), PANEL[:start] + PANEL[end:]
+def _panel_parts(script: str) -> tuple[dict[str, str], str]:
+    """Return the German table of a script and the code around it."""
+    start = script.index("const GERMAN = {")
+    end = script.index("\n};\n", start)
+    table = script[start + len("const GERMAN = ") : end].rstrip(",") + "}"
+    return json.loads(table), script[:start] + script[end:]
 
 
 @pytest.mark.parametrize(
@@ -121,9 +124,10 @@ def test_every_message_has_both_languages() -> None:
             assert not GERMAN_LETTERS.search(path.read_text(encoding="utf-8")), path
 
 
-def test_every_text_of_the_page_has_both_languages() -> None:
+@pytest.mark.parametrize("script", [PANEL, HISTORY], ids=["page", "history"])
+def test_every_text_of_the_page_has_both_languages(script: str) -> None:
     """The table fits the code of the page."""
-    table, code = _panel_parts()
+    table, code = _panel_parts(script)
     assert not GERMAN_LETTERS.search(code)
     used = set(re.findall(r'\bt\("([^"]+)"', code))
     literals = set(re.findall(r'"([^"\n]*)"', code))
