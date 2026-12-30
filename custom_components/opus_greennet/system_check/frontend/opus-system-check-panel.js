@@ -526,7 +526,7 @@ const STYLE = `
     details.device > summary > .state span { display: none; }
     .views { flex: 1 1 100%; } .views a { flex: 1 1 auto; padding: 0 8px; }
     /* The tools take one row each; the first device stands in the upper half. */
-    .row { display: none; }
+    .row.intro { display: none; }
     .bar button.icon { display: grid; }
     a.run { position: fixed; z-index: 3; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       min-height: 56px; border-radius: 28px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
@@ -783,7 +783,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       // A tab of its own, which shows the same three views.
       ...(this._url("floor-plan") ? [this._link(this._url("floor-plan"), { }, texts.view.plan)] : []));
     this._views.hidden = !reception;
-    this._list = el("div", { className: "gateway" }, el("div", { className: "row" }, el("p", {}, texts.intro), this._button),
+    this._list = el("div", { className: "gateway" }, el("div", { className: "row intro" }, el("p", {}, texts.intro), this._button),
       this._state, this._filters, this._kinds, this._search, this._result);
     this._daysBox = el("div", { className: "days" });
     // The reception is drawn by the element of the tab with the links.
