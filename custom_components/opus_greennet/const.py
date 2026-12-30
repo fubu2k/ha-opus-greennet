@@ -278,6 +278,9 @@ KEY_VERTICAL_MOVEMENT_TIME: Final = "verticalMovementTime"
 KEY_MAX_HOLDING_TIME: Final = "maxHoldingTime"
 # Blinds whose parameter catalog lists these times (read from a D2-05-02).
 BLIND_TIME_EEPS: Final = frozenset({"D2-05-02"})
+# Becker (manufacturer ID 0x06C) blinds list this profile of their own next to their
+# blind profile. Alone it proves nothing: what it carries is not documented.
+BECKER_BLIND_EEP: Final = "D1-6C-00"
 # Configuration parameters of D2-01 dimmers (seconds) and switches (seconds, lux).
 KEY_RAMPING_TIME: Final = "rampingTime"
 KEY_SHORT_PRESS: Final = "shortPress"
