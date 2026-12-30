@@ -250,10 +250,15 @@ class ActuatorFinder:
             for output in self.outputs().values()
             if is_alarm(self._entry, output.device_id, output.channel)
         }
+        return self.chosen_exclusions | alarms
+
+    @property
+    def chosen_exclusions(self) -> frozenset[str]:
+        """Return what the user excluded, without the marked alarm outputs."""
         stored = self._entry.options.get(CONF_FIND_EXCLUDED)
         if not isinstance(stored, list | tuple):
-            return frozenset(alarms)
-        return frozenset(key for key in stored if isinstance(key, str)) | alarms
+            return frozenset()
+        return frozenset(key for key in stored if isinstance(key, str))
 
     def outputs(self) -> dict[str, Output]:
         """Return every output that could be searched, by its key."""
@@ -439,6 +444,7 @@ class ActuatorFinder:
         field = KEY_DIMMER if device.is_dimmable else KEY_SWITCH
         revision = self._revision(output, field)
         restored = FindResult.NOT_RESTORED
+        remembered = self._remembered(output)
         try:
             try:
                 async with asyncio.timeout(REQUEST_SECONDS):
@@ -466,12 +472,26 @@ class ActuatorFinder:
             restored = await self._async_restore(output, field, switch_back, before)
         finally:
             self._coordinator.set_radio_hold(RadioHold.NONE)
+            if not before and restored is FindResult.FOUND:
+                self._remember(output, remembered)
             if sent and restored is FindResult.NOT_RESTORED:
                 self._abandoned = True
                 self._report_not_restored(output, name, before)
         if restored is FindResult.FOUND and not confirmed:
             return FindResult.UNCONFIRMED
         return restored
+
+    def _remembered(self, output: Output) -> int | None:
+        """Return the brightness a dimmer that is off comes back with."""
+        device = self._coordinator.get_device(output.device_id)
+        channel = device.channels.get(output.channel) if device else None
+        return channel.last_reported_brightness if channel else None
+
+    def _remember(self, output: Output, brightness: int | None) -> None:
+        """Forget the brightness the search has set: the user did not choose it."""
+        device = self._coordinator.get_device(output.device_id)
+        if channel := device.channels.get(output.channel) if device else None:
+            channel.last_reported_brightness = brightness
 
     def _not_sent(self, output: Output, before: Level) -> FindResult:
         if (obstacle := self._obstacle(output)) is not None:

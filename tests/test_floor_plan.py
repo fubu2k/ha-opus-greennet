@@ -1583,6 +1583,7 @@ def test_the_rooms_stay_when_the_search_for_windows_fails() -> None:
         const roomsOf = async () => [{{ boxes: [[0.1, 0.1, 0.5, 0.5]], sure: 1 }}];
         const page = {{ {body},
           _gateway: {{ floors: [{{ id: "a" }}] }}, isConnected: true,
+          _maybes: new Map(),
           _readSigns: async () => ({{ rooms: [], signs: [] }}), _writtenRooms: () => [],
           _freeSigns: () => [], _freshName: () => "Room 1", _ratio: () => 1,
           _oneShape: (rooms) => rooms, _namedByPlan: (rooms) => rooms,

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -72,6 +72,8 @@ RUNS = {UP: (BOTTOM, TOP, 0), DOWN: (TOP, BOTTOM, 100)}
 # Added to the longer of both measured times. The tap comes a little late
 # anyway; the blind adds about five seconds of its own at an end stop.
 SURCHARGE_SECONDS = 0.5
+# When a file that could not be written is tried once more.
+SAVE_AGAIN_SECONDS = 600
 # The OPUS app sets the maximum holding time this much above the travel time.
 HOLDING_MARGIN_SECONDS = 3
 # How much longer than the stored time a run may last while measuring.
@@ -150,6 +152,9 @@ class Session:
     on_blind: bool
     limit: float
     old: dict[str, float]
+    # What the blind got for measuring, and whether it may have lost that again.
+    raised: dict[str, float] = field(default_factory=dict)
+    lowered: bool = False
     # The motor reports its arrival, so a run can end without a tap.
     reports_arrival: bool = False
     phase: Phase = Phase.EXTENDING
@@ -493,6 +498,7 @@ class BlindTimes:
             raise MeasuringError("limit_too_short")
         if session.phase is not Phase.EXTENDING:
             return
+        session.raised = raised
         self.pending[_pending_key(session.entry_id, session.device_id)] = {
             "entry_id": session.entry_id,
             "device_id": session.device_id,
@@ -530,7 +536,7 @@ class BlindTimes:
 
         _still_wanted()
         if not saved:
-            if phase is Phase.EXTENDING:
+            if phase is Phase.EXTENDING and not session.lowered:
                 # Nothing was written to the blind yet.
                 del self.pending[key]
             raise MeasuringError("disk")
@@ -610,11 +616,28 @@ class BlindTimes:
         session.detail = None
         self._ready(session)
 
-    @callback
-    def async_again(self, number: int) -> None:
+    async def async_again(self, number: int) -> None:
         """Drop both measured times and go on from where the blind is."""
         session = self._active(number, Phase.READY)
         session.measured.clear()
+        if session.lowered:
+            # A failed save can have left the new time on it: too short to measure.
+            _, coordinator = self._loaded(session.entry_id)
+            self._clear_timer()
+            session.phase = Phase.EXTENDING
+            session.notice = session.detail = None
+            self.async_changed()
+            try:
+                await self._async_write(
+                    session, coordinator, session.raised, Phase.EXTENDING
+                )
+            except (HomeAssistantError, OSError) as err:
+                if session.phase is Phase.EXTENDING:
+                    await self._async_end(session, "extend_failed", err)
+                return
+            session.lowered = False
+            if session.phase is not Phase.EXTENDING:
+                return
         if session.notice != "stop_failed":
             session.notice = session.detail = None
         self._ready(session, session.notice)
@@ -834,6 +857,7 @@ class BlindTimes:
         self.async_changed()
         try:
             if session.on_blind:
+                session.lowered = True
                 await self._async_write(session, coordinator, new, Phase.SAVING)
                 if session.phase is not Phase.SAVING:
                     # Interrupted: the earlier values are being put back.
@@ -916,6 +940,11 @@ class BlindTimes:
             self.hass, DOMAIN, _issue_id(pending["entry_id"], pending["device_id"])
         )
         await self._store.async_save(self.pending)
+        # A failed save is only logged by Home Assistant, so look. Else a restart
+        # would put the earlier values back.
+        disk: Store[dict[str, Pending]] = Store(self.hass, 1, STORE_KEY)
+        if key in (await disk.async_load() or {}) and key not in self.pending:
+            self._store.async_delay_save(lambda: self.pending, SAVE_AGAIN_SECONDS)
 
     async def async_forget(self, entry_id: str, device_id: str) -> None:
         """Give up putting the earlier values back, on the user's request."""
@@ -940,6 +969,8 @@ class BlindTimes:
         async with self._restoring:
             if (pending := self.pending.get(key)) is None:
                 return True
+            values: dict[str, float] = {}
+            sent = False
             try:
                 _, coordinator = self._loaded(pending["entry_id"])
                 device = coordinator.get_device(pending["device_id"])
@@ -968,12 +999,14 @@ class BlindTimes:
                     values or "nothing",
                 )
                 if values:
+                    sent = True
                     await coordinator.async_set_blind_times(
                         pending["device_id"], values
                     )
                 await self._async_forget(key)
             except (HomeAssistantError, OSError) as err:
-                await self._async_note_readings(pending)
+                if sent:
+                    await self._async_note_readings(pending, values)
                 _LOGGER.warning(
                     "The travel time of OPUS blind %s could not be put back: %s",
                     log_text(pending["device_id"]),
@@ -983,7 +1016,9 @@ class BlindTimes:
                 return False
             return True
 
-    async def _async_note_readings(self, pending: Pending) -> None:
+    async def _async_note_readings(
+        self, pending: Pending, names: Iterable[str]
+    ) -> None:
         """Keep what the blind shows after a failed write as written by us.
 
         The blind can have stored another value than it was sent. Without this
@@ -995,7 +1030,7 @@ class BlindTimes:
             return
         device = coordinator.get_device(pending["device_id"])
         added = False
-        for name in pending["original"]:
+        for name in names:
             now = device.setting_reading(name) if device else None
             known = pending["written"].setdefault(name, [])
             if isinstance(now, int | float) and not any(_same(now, v) for v in known):
