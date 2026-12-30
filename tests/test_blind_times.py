@@ -1269,11 +1269,11 @@ async def _begin(hass: HomeAssistant, entry: ConfigEntry) -> tuple[BlindTimes, S
     [
         (_becker(), None),
         (_becker(configuration={"parameters": []}), None),
+        # Has a time of its own and reports by it, even if nobody can read it.
         (
             device_object(MOTOR, "D2-05-02", remanState="WrongSecureCode"),
-            None,
+            "not_read",
         ),
-        # The settings of this one can still be read.
         (device_object(MOTOR, "D2-05-02"), "not_read"),
         (
             _becker(configuration={"parameters": [{"key": "verticalMovementTime"}]}),
@@ -1388,3 +1388,83 @@ async def test_a_blind_with_a_stored_time_still_needs_the_tap(
     await gateway.push(telegram(BLIND, [{"key": "position", "value": "100"}]))
     assert session.phase is Phase.RUNNING
     assert session.measured == {}
+
+
+async def test_only_becker_motors_end_a_run_by_their_report(
+    times: BlindTimes, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    await times.async_start(entry.entry_id, MOTOR, 0, 90)
+    session = times.session
+    assert session is not None
+    assert not session.reports_arrival
+    times.async_at(session.number, "top")
+    await times.async_run(session.number, "down")
+    await _report(gateway, "100")
+    assert session.phase is Phase.RUNNING
+
+
+async def test_a_report_that_comes_too_early_is_no_arrival(
+    hass: HomeAssistant,
+    becker: ConfigEntry,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(measuring, "MIN_RUN_SECONDS", 2.0)
+    times, session = await _begin(hass, becker)
+    await times.async_run(session.number, "down")
+    await _report(gateway, "100")
+    assert session.phase is Phase.RUNNING
+    assert session.position is None
+    assert session.measured == {}
+
+
+async def test_a_query_while_the_command_waits_is_noticed(
+    hass: HomeAssistant, becker: ConfigEntry, gateway: FakeGateway
+) -> None:
+    times, session = await _begin(hass, becker)
+    path = f"/devices/{MOTOR}/state"
+    gateway.delays[path] = 0.2
+    run = hass.async_create_task(times.async_run(session.number, "down"))
+    await wait_until(lambda: bool(_commands(gateway, path)))
+    await gateway.push(
+        telegram(MOTOR, [{"key": "query", "value": "status"}], direction="to")
+    )
+    await run
+    await _report(gateway, "100")
+    assert session.phase is Phase.RUNNING
+    assert session.measured == {}
+
+
+async def test_an_end_that_is_reported_a_little_off_counts(
+    hass: HomeAssistant, becker: ConfigEntry, gateway: FakeGateway
+) -> None:
+    times, session = await _begin(hass, becker)
+    for direction, position in (("down", "99"), ("up", "1"), ("down", "99")):
+        await times.async_run(session.number, direction)
+        await _report(gateway, position)
+        assert (session.phase, session.notice) == (Phase.READY, None)
+    assert set(session.measured) == {"down", "up"}
+
+
+async def test_the_user_is_believed_when_the_position_is_unknown(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [_becker()]
+    gateway.devices[0]["states"] = []
+    entry = await setup_bridge(hass, gateway)
+    times, session = await _begin(hass, entry)
+    await times.async_run(session.number, "down")
+    await _report(gateway, "100")
+    assert (session.phase, session.notice) == (Phase.READY, None)
+    assert set(session.measured) == {"down"}
+
+
+async def test_unloading_during_a_run_ends_listening(
+    hass: HomeAssistant, becker: ConfigEntry, gateway: FakeGateway
+) -> None:
+    times, session = await _begin(hass, becker)
+    await times.async_run(session.number, "down")
+    assert times._reports is not None
+    await hass.config_entries.async_unload(becker.entry_id)
+    assert session.outcome == "interrupted"
+    assert times._reports is None

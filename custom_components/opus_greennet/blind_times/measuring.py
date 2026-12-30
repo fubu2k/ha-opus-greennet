@@ -42,11 +42,14 @@ from ..const import (
     ISSUE_DATA_CONFIG_ENTRY_ID,
     KEY_MAX_HOLDING_TIME,
     KEY_VERTICAL_MOVEMENT_TIME,
-    REMAN_STATES,
     log_text,
     markdown_text,
 )
-from ..coordinator import SIGNAL_DEVICE_STATE_UPDATE, CommandDelivery
+from ..coordinator import (
+    COVER_RUN_TARGET_TOLERANCE,
+    SIGNAL_DEVICE_STATE_UPDATE,
+    CommandDelivery,
+)
 from ..page_log import error_text
 from ..travel_time import MAX_LOCAL_TRAVEL_SECONDS, async_store_travel_times
 from ..write_access import setting_writes_allowed
@@ -147,6 +150,8 @@ class Session:
     on_blind: bool
     limit: float
     old: dict[str, float]
+    # The motor reports its arrival, so a run can end without a tap.
+    reports_arrival: bool = False
     phase: Phase = Phase.EXTENDING
     position: str | None = None
     run: Run | None = None
@@ -191,16 +196,13 @@ def _same(one: object, other: float) -> bool:
     return isinstance(one, int | float) and abs(one - other) <= 0.005
 
 
-def _never_tells_its_time(device: EnOceanDevice) -> bool:
-    """Return whether reading the settings of a blind would not help.
+def _is_becker(device: EnOceanDevice) -> bool:
+    """Return whether this is a Becker motor.
 
-    The gateway lists no settings for it, and either the motor has no travel
-    time or the gateway does not know the security code to read it with.
+    Such a motor has no travel time, so there is none to read, and it reports
+    when it reaches its own end stop. Others report by a timer of their own.
     """
-    return device.reported_settings is None and (
-        BECKER_BLIND_EEP in device.eep_names
-        or device.reman_state == REMAN_STATES["WrongSecureCode"]
-    )
+    return BECKER_BLIND_EEP in device.eep_names
 
 
 def time_kind(device: EnOceanDevice, channel_id: int) -> str:
@@ -218,7 +220,7 @@ def time_kind(device: EnOceanDevice, channel_id: int) -> str:
         not BLIND_TIME_EEPS.isdisjoint(device.eep_names)
         and device.reports_setting(KEY_VERTICAL_MOVEMENT_TIME)
         and (channel is None or channel.vertical_movement_time is None)
-        and not _never_tells_its_time(device)
+        and not (_is_becker(device) and device.reported_settings is None)
     ):
         # The blind has the setting, only its value was not read yet.
         return "not_read"
@@ -390,6 +392,7 @@ class BlindTimes:
             "channel": session.channel,
             "name": session.name,
             "on_blind": session.on_blind,
+            "reports_arrival": session.reports_arrival,
             "limit": session.limit,
             "old": session.old,
             "new": session.new,
@@ -438,15 +441,17 @@ class BlindTimes:
         known = device.travel_time(channel_id)
         if limit < (known or 0) + MIN_EXTRA_SECONDS:
             raise MeasuringError("limit_too_short")
+        on_blind = time_kind(device, channel_id) == "blind"
         session = self.session = Session(
             next(self._numbers),
             entry_id,
             device_id,
             channel_id,
             self._names(entry, device)[0],
-            time_kind(device, channel_id) == "blind",
+            on_blind,
             limit,
             {} if known is None else {KEY_VERTICAL_MOVEMENT_TIME: known},
+            reports_arrival=not on_blind and _is_becker(device),
         )
         self.async_changed()
         if session.on_blind:
@@ -659,7 +664,7 @@ class BlindTimes:
         self._timer = async_call_later(
             self.hass, session.limit + STOP_AFTER_SECONDS, _too_long
         )
-        if not session.on_blind:
+        if session.reports_arrival:
             self._listen_for_arrival(session, run, coordinator)
         self.async_changed()
 
@@ -669,11 +674,11 @@ class BlindTimes:
     ) -> None:
         """End a run when the motor itself reports that it has arrived.
 
-        Motors that store no travel time report their end stop by themselves,
-        Becker motors within a second. The coordinator times such a run and
-        drops it if somebody asked for the status on the way: the answer names
-        the target long before the blind is there. Then the user's tap counts.
+        The coordinator times such a run and drops it if somebody asked for the
+        status on the way: the answer names the target long before the blind is
+        there. Then the user's tap counts.
         """
+        start = RUNS[DOWN if run.direction == UP else UP][2]
 
         @callback
         def _reported(_device: EnOceanDevice) -> None:
@@ -689,10 +694,14 @@ class BlindTimes:
                 or run.confirmed is None
                 # Another controller has moved the blind since.
                 or not run.started <= timed.started_at <= run.confirmed
+                # No blind is that fast. It may still be moving.
+                or timed.seconds < MIN_RUN_SECONDS
             ):
                 return
-            if run.full and not (
-                timed.full_travel and timed.seconds >= MIN_RUN_SECONDS
+            if (
+                run.full
+                and timed.start_position is not None
+                and abs(timed.start_position - start) > COVER_RUN_TARGET_TOLERANCE
             ):
                 run.full = False
                 session.notice = "not_full"

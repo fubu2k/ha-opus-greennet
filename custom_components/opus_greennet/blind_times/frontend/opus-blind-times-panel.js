@@ -8,12 +8,14 @@
 
 const COMMAND = "opus_greennet/blind_times";
 const RETRY_MS = 3000;
+// A tap that comes just after the motor's own report must not press what stands there now.
+const LATE_TAP_MS = 1200;
 const TRAVEL = "verticalMovementTime";
 const HOLDING = "maxHoldingTime";
 
 const TEXTS = {
   en: {
-    intro: "You start each run and tap as soon as the blind has arrived. Stay where you can see it.",
+    intro: "You start each run and tap as soon as the blind has arrived, unless its motor reports that itself. Stay where you can see it.",
     heading: "Calibrate a blind",
     back: "Back",
     stepper: ["Prepare", "Close", "Open", "Save"],
@@ -64,8 +66,8 @@ const TEXTS = {
     run_down: "Close and measure", run_up: "Open and measure",
     running: { up: "The blind opens …", down: "The blind closes …" },
     running_text: "Tap in the moment it stops at the end.",
-    ready_ha: "Press the button and watch the blind. Many motors, for example Becker, report by themselves when they have arrived. Otherwise tap.",
-    running_ha: "If the motor reports its arrival, this goes on by itself. If nothing happens although it stands still, tap here.",
+    ready_reports: "Press the button and watch the blind. This motor reports by itself when it has arrived.",
+    running_reports: "This goes on by itself as soon as the motor reports its arrival. If nothing happens although it stands still, tap here.",
     sending: "Sending the command …",
     arrived: { up: "Now it is fully open", down: "Now it is fully closed" },
     stop: "Stop",
@@ -118,7 +120,7 @@ const TEXTS = {
     seconds: "{value} s",
   },
   de: {
-    intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist. Bleib so stehen, dass du sie siehst.",
+    intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist, außer der Motor meldet das selbst. Bleib so stehen, dass du sie siehst.",
     heading: "Jalousie einmessen",
     back: "Zurück",
     stepper: ["Vorbereiten", "Runterfahren", "Hochfahren", "Speichern"],
@@ -169,8 +171,8 @@ const TEXTS = {
     run_down: "Runterfahren und messen", run_up: "Hochfahren und messen",
     running: { up: "Die Jalousie fährt hoch …", down: "Die Jalousie fährt runter …" },
     running_text: "Tippe in dem Moment, in dem sie am Ende stehen bleibt.",
-    ready_ha: "Drücke den Knopf und schau hin. Viele Motoren, zum Beispiel von Becker, melden selbst, wenn sie angekommen sind. Sonst tippst du.",
-    running_ha: "Meldet der Motor seine Ankunft, geht es von selbst weiter. Passiert nichts, obwohl sie steht, tippe hier.",
+    ready_reports: "Drücke den Knopf und schau hin. Dieser Motor meldet selbst, wenn er angekommen ist.",
+    running_reports: "Sobald der Motor seine Ankunft meldet, geht es von selbst weiter. Passiert nichts, obwohl sie steht, tippe hier.",
     sending: "Der Befehl wird gesendet …",
     arrived: { up: "Jetzt ganz oben", down: "Jetzt ganz unten" },
     stop: "Stopp",
@@ -484,11 +486,15 @@ class OpusBlindTimesPanel extends HTMLElement {
     this._received = performance.now();
     if (state.session) this._chosen = null;
     if (before?.phase !== state.session?.phase) this._error = null;
+    if (before?.phase === "running" && state.session?.phase === "ready" && !this._sending) {
+      this._lateTapUntil = performance.now() + LATE_TAP_MS;
+    }
     this._render();
   }
 
   async _send(command, fields) {
     if (this._sending && fields.step !== "stop") return;
+    if (performance.now() < this._lateTapUntil && (command === "run" || fields.step === "save")) return;
     // The pressed button is disabled or gone in a moment: keep the place.
     this._focusKey = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
     this._sending = true;
@@ -499,7 +505,9 @@ class OpusBlindTimesPanel extends HTMLElement {
     } catch (err) {
       window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       const texts = this._texts;
-      this._error = texts.errors[err?.code] || texts.problems[err?.code] || texts.errors.other;
+      // The motor's report was faster than the tap: nothing went wrong.
+      const reported = fields.step === "arrived" && err?.code === "not_now" && this._state?.session?.phase === "ready";
+      this._error = reported ? null : texts.errors[err?.code] || texts.problems[err?.code] || texts.errors.other;
     }
     this._sending = false;
     this._render();
@@ -786,7 +794,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       const arrived = this._button(texts.arrived[direction], () => this._step("arrived"), "primary big", "arrived");
       arrived.disabled = !sent;
       return [el("h2", { role: "status" }, texts.running[direction]), this._clock,
-        el("p", {}, sent ? (session.on_blind ? texts.running_text : texts.running_ha) : texts.sending), arrived];
+        el("p", {}, sent ? (session.reports_arrival ? texts.running_reports : texts.running_text) : texts.sending), arrived];
     }
     if (session.phase !== "ready") {
       const [title, text] = texts.phase[session.phase];
@@ -795,10 +803,10 @@ class OpusBlindTimesPanel extends HTMLElement {
     }
     if (session.new) return this._result(session);
     if (session.position === "top") {
-      return [el("h2", {}, texts.ready_top[0]), el("p", {}, session.on_blind ? texts.ready_top[1] : texts.ready_ha), run(texts.run_down, "down")];
+      return [el("h2", {}, texts.ready_top[0]), el("p", {}, session.reports_arrival ? texts.ready_reports : texts.ready_top[1]), run(texts.run_down, "down")];
     }
     if (session.position === "bottom") {
-      return [el("h2", {}, texts.ready_bottom[0]), el("p", {}, session.on_blind ? texts.ready_bottom[1] : texts.ready_ha), run(texts.run_up, "up")];
+      return [el("h2", {}, texts.ready_bottom[0]), el("p", {}, session.reports_arrival ? texts.ready_reports : texts.ready_bottom[1]), run(texts.run_up, "up")];
     }
     return [el("h2", {}, texts.ready_unknown[0]), el("p", {}, texts.ready_unknown[1]), run(texts.open_fully, "up"),
       this._button(texts.at_top, () => this._send("at", { session: session.number, position: "top" }), "", "at-top")];

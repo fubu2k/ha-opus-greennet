@@ -23,8 +23,8 @@ the blind stands still at the end.
    0.5 seconds, rounded up to a tenth. It is written after your yes and read
    back from the blind.
 
-**Motors without a stored travel time**, for example Becker tubular motors, switch off
-at their own end stops, and Becker motors report that themselves: in
+**Becker tubular motors** (they list the profile D1-6C-00) store no travel time. They
+switch off at their own end stops and report that themselves: in
 [tests on two of them](https://github.com/kegelmeier/ha-opus-greennet/issues/187) the
 report came at the real end of the run. The page then goes on by itself and takes the
 time from sending the command to that report. Tap only if nothing happens although
@@ -71,7 +71,7 @@ same distance.
 | Blind | Result |
 |-------|--------|
 | D2-05-02 with a stored travel time | Written to the blind. Needs [write access](devices.md#settings-entities-by-device-type) |
-| Motors without a stored travel time, for example Becker | Kept in Home Assistant only, like the [time entered by hand](devices.md#travel-time-entered-in-home-assistant). Nothing is written to the blind. Also possible if the gateway lists no settings for a Becker motor or reports `WrongSecureCode` for a blind it has no settings of |
+| Motors without a stored travel time, for example Becker | Kept in Home Assistant only, like the [time entered by hand](devices.md#travel-time-entered-in-home-assistant). Nothing is written to the blind. Becker motors can also be measured when the gateway cannot read their settings (`WrongSecureCode`) |
 | Other types that report a travel time | Shown, but cannot be changed |
 
 **The turning time of slats is not measured.** Writing it has never been tried on
@@ -79,7 +79,7 @@ hardware, and the end of the turn is hard to see. It stays as it is.
 
 ## Tested on hardware
 
-Motors without a stored travel time were only measured with a simulated gateway so far.
+Becker motors were only measured with a simulated gateway so far.
 
 On one blind (D2-05-02, firmware 1.21.30): raising both times in one request,
 a full run down and up with the wait after each tap, and putting the earlier
