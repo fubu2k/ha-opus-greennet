@@ -1101,10 +1101,15 @@ class BackupManager:
                 self._gateway_check = None
             return result
 
+        before = self.job
         self._start("gateway_create", work)
         job, task = self.job, self._task
         assert job is not None and task is not None
         await asyncio.wait({task})
+        if before is not None and self.job is job:
+            # Nobody asked for this one: what the last one left to do stays.
+            self.job = before
+            self._notify_soon()
         if job["state"] != "done":
             raise JobError(job["error"])
         return str(job["result"]["backup_id"])
