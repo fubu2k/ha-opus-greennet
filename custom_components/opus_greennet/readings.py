@@ -612,6 +612,25 @@ READINGS: Final[dict[str, tuple[ReadingSpec, ...]]] = {
             enabled=False,
         ),
     ),
+    # Wind speed threshold detector. The profile lists no value for a good
+    # battery, so that reading is either "low" or unknown.
+    "F6-05-00": (
+        flag(
+            "wind",
+            "wind_alarm",
+            ("exceeded",),
+            ("below",),
+            device_class="safety",
+        ),
+        flag(
+            "energyStorage",
+            "battery_low",
+            ("low",),
+            (),
+            device_class="battery",
+            diagnostic=True,
+        ),
+    ),
 }
 
 

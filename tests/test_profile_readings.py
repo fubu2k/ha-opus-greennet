@@ -322,6 +322,29 @@ def test_binary_reading_states(make_device, make_telegram) -> None:
     assert description.value_fn(device) is False
 
 
+def test_wind_detector_states(make_device, make_telegram) -> None:
+    device = make_device("F6-05-00")
+    wind, battery = (
+        next(
+            d
+            for d in BINARY_SENSOR_DESCRIPTIONS
+            if d.key == key and d.applies_to(device)
+        )
+        for key in ("wind_alarm", "battery_low")
+    )
+
+    def report(key: str, value: str) -> tuple[bool | None, bool | None]:
+        device.update_from_telegram(make_telegram([{"key": key, "value": value}]))
+        return wind.value_fn(device), battery.value_fn(device)
+
+    # Silence and unlisted values never read as "no alarm".
+    assert (wind.value_fn(device), battery.value_fn(device)) == (None, None)
+    assert report("wind", "strong") == (None, None)
+    assert report("wind", "exceeded") == (True, None)
+    assert report("energyStorage", "low") == (True, True)
+    assert report("wind", "below") == (False, True)
+
+
 def test_reading_sensor_metadata(make_device, make_telegram) -> None:
     device = make_device("D2-14-54")
     spec = next(s for s in READINGS["D2-14-54"] if s.key == "temperature")

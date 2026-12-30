@@ -164,6 +164,9 @@
       "water_leak": {
         "name": "Water leak"
       },
+      "wind_alarm": {
+        "name": "Wind alarm"
+      },
       "window": {
         "name": "Window"
       },

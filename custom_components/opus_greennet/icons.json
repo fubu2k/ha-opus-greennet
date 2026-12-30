@@ -42,6 +42,13 @@
           "off": "mdi:toggle-switch-off"
         }
       },
+      "wind_alarm": {
+        "default": "mdi:help-circle-outline",
+        "state": {
+          "on": "mdi:weather-windy",
+          "off": "mdi:weather-windy-variant"
+        }
+      },
       "wake_signal": {
         "default": "mdi:alarm"
       },
