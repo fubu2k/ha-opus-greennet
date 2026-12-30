@@ -30,8 +30,10 @@ report came at the real end of the run. The page then goes on by itself and take
 time from sending the command to that report. Tap only if nothing happens although
 the blind stands still. During such a run Home Assistant does not ask the motor for its
 status, because a Becker motor would answer with its target long before it arrives. If
-something else asks, for example another controller, only your tap counts. A run that
-did not start at the other end is not counted and is measured again.
+something else asks through the same gateway, or the connection to the gateway drops
+during the run, only your tap counts. Home Assistant cannot see a query sent past this
+gateway. If the page goes on while the blind is still moving, measure again. A run
+that did not start at the other end is not counted and is measured again.
 
 The maximum holding time is kept if it is at least 3 seconds longer than the new
 travel time, otherwise it is raised to that. The OPUS app is reported to use the
