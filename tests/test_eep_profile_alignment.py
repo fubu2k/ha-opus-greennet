@@ -1207,8 +1207,8 @@ def test_runs_without_a_usable_end_record_nothing() -> None:
     assert key not in coord._cover_runs  # noqa: SLF001
     # A status query in between makes the time meaningless.
     start(device, [{"key": "position", "value": "100"}], monotonic_now())
-    coord._mark_cover_runs_queried("DEV1", 0)  # noqa: SLF001
-    coord._mark_cover_runs_queried("DEV1", 3)  # noqa: SLF001
+    coord._mark_cover_runs_queried("DEV1", 0, monotonic_now())  # noqa: SLF001
+    coord._mark_cover_runs_queried("DEV1", 3, monotonic_now())  # noqa: SLF001
     _report_position(coord, 100)
     # Too old runs are dropped.
     start(device, [{"key": "position", "value": "100"}], monotonic_now() - 400)
