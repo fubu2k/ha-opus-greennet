@@ -491,7 +491,7 @@ async def test_a_storage_that_is_off_is_made_up_for(
         info = await ready.copies.async_info()
         assert info["missing"] == 1 and "not connected" in info["error"]
         (text,) = _notices(hass)
-        assert "nas" in text and "not affected" in text
+        assert "nas" in text and "Nothing was changed" in text
         # Closed by the user: the same reason does not bring it back.
         persistent_notification.async_dismiss(hass, copies.NOTIFICATION)
         for _ in range(3):

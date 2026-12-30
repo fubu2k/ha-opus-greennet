@@ -12,6 +12,7 @@ GERMAN: dict[str, str] = {
     "Unknown network storage.": "Unbekannter Netzwerkspeicher.",
     "The network storage is not connected.": "Der Netzwerkspeicher ist nicht verbunden.",
     "The network storage cannot be used: {reason}": "Der Netzwerkspeicher lässt sich nicht nutzen: {reason}",
+    "The network storage refuses access to {file}: {reason}": "Der Netzwerkspeicher verweigert den Zugriff auf {file}: {reason}",
     "The network storage does not answer.": "Der Netzwerkspeicher antwortet nicht.",
     "On the network storage there is another file with the name {file}. It was left alone.": "Auf dem Netzwerkspeicher liegt eine andere Datei mit dem Namen {file}. Sie wurde nicht angefasst.",
     "The backup is no longer on the network storage.": "Die Sicherung liegt nicht mehr auf dem Netzwerkspeicher.",
@@ -880,7 +881,7 @@ GERMAN: dict[str, str] = {
     "{entity_id} is not created: there is another helper named '{name}' with other values, please check.": "{entity_id} wird nicht angelegt: Es gibt einen anderen Helfer namens '{name}' mit anderen Werten, bitte prüfen.",
     "{label}: title, now '{title}'": "{label}: Titel, jetzt '{title}'",
     "{label}: set {names}": "{label}: {names} setzen",
-    "The copy on the network storage {name} is not complete: {error}\n\nYour backups in Home Assistant are not affected. The copy is made up for on its own once the storage works again.": "Die Kopie auf dem Netzwerkspeicher {name} ist nicht vollständig: {error}\n\nDeine Sicherungen in Home Assistant sind davon nicht betroffen. Die Kopie wird von selbst nachgeholt, sobald der Speicher wieder geht.",
+    "The copy on the network storage {name} is not complete. The backup page tells why.\n\nNothing was changed in your backups in Home Assistant. The copy is made up for on its own once the storage works again.": "Die Kopie auf dem Netzwerkspeicher {name} ist nicht vollständig. Auf der Seite „Sicherung“ steht, woran es liegt.\n\nAn deinen Sicherungen in Home Assistant wurde nichts geändert. Die Kopie wird von selbst nachgeholt, sobald der Speicher wieder geht.",
     (
         "Set by hand: rooms, repeaters and sensors as on this sheet, heating "
         "calendars anew, and everything the page names as open. A replacement "
