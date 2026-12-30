@@ -75,6 +75,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Start page.** The page in the sidebar opens with what waits for you and the
   things you can do, so nobody has to know which tab a task belongs to.
+  Five tasks are in sight, the others fold out in groups. The page moves softly; a switch on it turns the animations off.
 - **Devices and system check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md). You can keep a note about each actuator there.
