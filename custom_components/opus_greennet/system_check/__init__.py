@@ -22,6 +22,7 @@ from homeassistant.util.hass_dict import HassKey
 from ..api import OpusApiError
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
+from ..find_actuator import supports_finding
 from ..protocol import metadata_text
 from ..wire import JsonObject, sendable
 from .checks import (
@@ -270,6 +271,8 @@ def _device_result(
         "findings": [finding.as_dict() for finding in check.findings],
         "unknown": list(check.unknown),
         "actuator": device is not None and is_actuator(device),
+        # Blinds are not switched to find them.
+        "findable": device is not None and supports_finding(device),
         # What it is, for its icon and the filter; unknown if not taken over yet.
         "kind": device_kind(device) if device else "unknown",
         "dbm": usable_dbm(device) if device else None,
