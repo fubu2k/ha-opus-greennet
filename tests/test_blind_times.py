@@ -1324,6 +1324,22 @@ async def test_an_answer_to_a_query_is_no_arrival(
     assert set(session.measured) == {"down"}
 
 
+async def test_a_report_after_a_lost_stream_is_no_arrival(
+    hass: HomeAssistant, becker: ConfigEntry, gateway: FakeGateway
+) -> None:
+    """A query may have been missed while no telegrams arrived."""
+    times, session = await _begin(hass, becker)
+    coord = becker.runtime_data.coordinator
+    await times.async_run(session.number, "down")
+    connects = coord.stream_connects
+    await gateway.close_streams()
+    await wait_until(lambda: coord.stream_connects > connects)
+    await _report(gateway, "100")
+    assert session.phase is Phase.RUNNING
+    times.async_arrived(session.number)
+    assert set(session.measured) == {"down"}
+
+
 async def test_a_run_from_the_middle_is_not_counted(
     hass: HomeAssistant, becker: ConfigEntry, gateway: FakeGateway
 ) -> None:
