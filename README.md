@@ -266,7 +266,7 @@ In a [hardware report on v1.2.0](https://github.com/kegelmeier/ha-opus-greennet/
 a user switched from HTTP to HTTPS with an Installateur account and kept all
 306 entities. Motion events and switching worked again after a gateway reboot
 without another login. The [corrected report](https://github.com/kegelmeier/ha-opus-greennet/issues/170#issuecomment-7883529423) confirms firmware 2.1.002 and API 2.6.9.0 after the WebUI update.
-Measurement corrections and link table capacity require firmware 2.1.002 or newer.
+Measurement corrections require firmware 2.1.002 or newer, link table capacity 1.21.30 or newer.
 
 The manufacturer documents WebUI 2026 and its REST API
 [online](https://enocean-gateway.eu/images/documents/Documentation/de/index.html).
@@ -422,7 +422,7 @@ written by the integration on hardware so far**: try a single device first.
 | Repeater mode (blinds) | Select | ✅ 24 blinds of a second installation: *off* on four blinds that had a repeater (two at level 2, two at level 1), level 2 on one blind and back to *off*, read back each time; the repeater indicator of the MyOPUS app disappeared. Whether the radio behaviour changes at level 2 was not verified |
 | ViNET Router (switches) | Select | ✅ *on* on 28 of 28 switches of a second installation (the gateway reported *on*); whether routing takes place was not verified |
 | ViNET routing (blinds) | Action `set_device_configuration` | ✅ 0.3 s accepted and read back by 22 of 24 blinds of a second installation; two did not answer radio configuration requests at first |
-| Link table capacity (maximum and used entries) | Action `get_device_link_table_capacity`, sensor attributes, diagnostics | read only, on request; gateway firmware 2.1.002 or later only, not yet read on such a gateway |
+| Link table capacity (maximum and used entries) | Action `get_device_link_table_capacity`, sensor attributes, diagnostics | read only, on request; documented for gateway firmware 2.1.002 or later, 1.21.30 answered it too |
 | Link tables (wall switch links) | Action, sensor, diagnostics; changing them on the backup page | reading confirmed on hardware, changing them confirmed for switches, the rest with a simulated gateway |
 | Measurement corrections (factor, offset, decimal places, unit) | Action `get_device_measurement_corrections` | read only; gateway firmware 2.1.002 or later only (1.21.30 does not know the endpoint), not yet read on such a gateway |
 

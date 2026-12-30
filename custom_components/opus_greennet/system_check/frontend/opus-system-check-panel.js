@@ -408,10 +408,6 @@ const STYLE = `
   .tile.lit ha-icon { filter: drop-shadow(0 0 3px rgba(255, 193, 7, .75)); }
   .tile.on { background: var(--primary-color); color: var(--text-primary-color, #fff);
     box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 45%, transparent); }
-  .tile.on.red { background: #e53935; box-shadow: 0 0 14px rgba(229, 57, 53, .6); }
-  .tile.on.green { background: #43a047; box-shadow: 0 0 14px rgba(67, 160, 71, .6); }
-  .tile.on.red + .tight .live.active { background: rgba(229, 57, 53, .18); }
-  .tile.on.green + .tight .live.active { background: rgba(67, 160, 71, .2); }
   .tile.off { background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); }
   .tile.turned { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
   .tile { position: relative; }
@@ -1028,18 +1024,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     field?.setSelectionRange(selectionStart, selectionEnd);
   }
 
-  /** The colour the device set for its LED when it was last checked, by its ID in Home Assistant. */
-  _ledOf(id) {
-    if (this._ledsOf !== this._gateways) {
-      this._ledsOf = this._gateways;
-      this._leds = new Map((this._gateways || []).flatMap((gateway) => gateway.devices || [])
-        .filter((device) => device.registry_id && device.led_color)
-        .map((device) => [device.registry_id, device.led_color]));
-    }
-    return this._leds.get(id);
-  }
-
-  /** What Home Assistant has for each device, by the ID of the device there: its outputs and the colour of its LED. */
+  /** What Home Assistant has for each device, by the ID of the device there: its outputs and what it measures. */
   _outputs() {
     const entities = this._hass.entities || {};
     if (this._outputsOf !== entities) {
@@ -1053,10 +1038,9 @@ class OpusSystemCheckPanel extends HTMLElement {
         const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain))
           || (domain === "light" && entity.platform === "switch_as_x"));
         if (!output && !own) continue;
-        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], senses: [], events: [], values: [], led: null });
+        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], senses: [], events: [], values: [] });
         const found = this._byDevice.get(entity.device_id);
         if (output) found.outputs.push(entity.entity_id);
-        else if (domain === "select" && entity.translation_key === "led_color") found.led = entity.entity_id;
         else if (domain === "event") found.events.push(entity.entity_id);
         else if (domain === "climate" || (domain === "sensor" && !entity.entity_category)) found.values.push(entity.entity_id);
         // Water of the last days is no water now.
@@ -1247,7 +1231,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     if (sensed !== undefined) return sensed;
     const raised = this._alarmOf(id);
     if (raised !== undefined) return raised;
-    const found = this._outputs().get(id) || { outputs: [], led: null };
+    const found = this._outputs().get(id) || { outputs: [] };
     const states = found.outputs.map((entity) => this._hass.states[entity])
       .filter((state) => state && !["unavailable", "unknown"].includes(state.state));
     if (kind === "cover") {
@@ -1272,20 +1256,18 @@ class OpusSystemCheckPanel extends HTMLElement {
     const outputs = lights.length ? lights : states.filter((state) => state.entity_id.startsWith("switch."));
     if (!outputs.length) return null;
     const on = outputs.filter((state) => state.state === "on");
-    if (!on.length) return ["off", 1, null, texts.off, false];
+    // A lamp at a switching actuator is shown as one, also while it is off.
+    const bulb = lights.length && symbol === "switch" ? KIND_ICONS.light : null;
+    if (!on.length) return ["off", 1, bulb, texts.off, false];
     const brightness = Math.max(...on.map((state) => state.attributes.brightness ?? 255));
     const percent = Math.max(1, Math.round(brightness / 2.55));
     const text = on.length < outputs.length ? this._fill(texts.some, { on: on.length, all: outputs.length })
       : lights.length && percent < 100 ? this._fill(texts.level, { percent }) : texts.on;
-    // The LED of the device is red or green while it is on: then the page shows what is no lamp in the same colour.
-    // The setting is read from its entity while that is enabled, else from the last check.
-    const set = this._hass.states[found.led]?.state;
-    const led = set && !["unavailable", "unknown"].includes(set) ? set : this._ledOf(id);
-    // A lamp that is on is yellow, whatever colour its LED has: a red one would look like an alarm.
-    const tone = kind === "light" || lights.length ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on";
+    // A lamp that is on is yellow, anything else that is on blue. Red is left to alarms.
+    const tone = kind === "light" || lights.length ? "lit" : "on";
     // Only a dimmer tells how bright it is.
     const dimmed = lights.length > 0 && on.some((state) => Number.isFinite(state.attributes.brightness));
-    return [tone, Math.max(.25, brightness / 255), null, text, true, null, dimmed ? String(percent) : null];
+    return [tone, Math.max(.25, brightness / 255), bulb, text, true, null, dimmed ? String(percent) : null];
   }
 
   /** Show on each device what it is doing, without drawing the list again. */
@@ -1299,7 +1281,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       const before = tile.dataset.live;
       tile.dataset.live = key;
       const [tone, level, name, text, lively, moves, figure] = now || ["", 1, null, "", false];
-      tile.classList.remove("lit", "on", "red", "green", "off", "moving", "upward", "downward", "turned", "ajar", "tilted", "senses", "alarm", "smoke", "leak", "draws", "warm", "siren");
+      tile.classList.remove("lit", "on", "off", "moving", "upward", "downward", "turned", "ajar", "tilted", "senses", "alarm", "smoke", "leak", "draws", "warm", "siren");
       tile.querySelectorAll(".extra, .wave:not(.once)").forEach((node) => node.remove());
       tile.append(...this._moving(moves));
       tile.classList.toggle("figure", Boolean(figure));

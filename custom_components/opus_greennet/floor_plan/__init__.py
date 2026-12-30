@@ -9,10 +9,10 @@ which devices have their repeater switched on.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import probatio as vol
 from homeassistant.components import websocket_api
@@ -22,7 +22,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util.hass_dict import HassKey
 
-from ..alarm_outputs import alarm_outputs, async_store_alarms
+from ..alarm_outputs import alarm_outputs, async_store_alarms, valid_outputs
 from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
 from ..coordinator import OpusGreenNetCoordinator
@@ -37,9 +37,12 @@ from .heating import heating_state
 from .store import (
     GATEWAY,
     RADIO,
+    FileFloor,
+    Floor,
     FloorPlanError,
     Place,
-    async_export,
+    SavedFloor,
+    async_export_by_id,
     async_floors,
     async_image,
     async_import,
@@ -85,8 +88,6 @@ READER_FILES = tuple(
 )
 REPEATER_ACTIVE = ("level_1", "level_2")
 REPEATER_OFF = "off"
-# Colours of an LED that the page shows for a device that is on.
-LED_SHOWN = ("green", "red")
 
 _ENTRY: dict[str | vol.Marker, Any] = {vol.Required("entry_id"): str}
 _FLOOR: dict[str | vol.Marker, Any] = {**_ENTRY, vol.Required("floor_id"): str}
@@ -174,7 +175,18 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
         },
         _set_alarm,
     )
-    _register(hass, "export", _ENTRY, _export)
+    _register(
+        hass,
+        "take_gone",
+        {**_ENTRY, vol.Required("devices"): [str]},
+        _take_gone,
+    )
+    _register(
+        hass,
+        "export",
+        {**_ENTRY, vol.Optional("others", default=False): bool},
+        _export,
+    )
     _register(
         hass,
         "import_floor",
@@ -273,6 +285,7 @@ async def _handle_get(
         }
         with suppress(FloorPlanError):
             floors = await async_floors(hass, entry.entry_id)
+            gateway["gone"] = _gone(hass, entry, floors)
             for floor in floors:
                 floor["places"] = _shown_places(hass, entry, floor["places"])
             gateway["floors"] = floors
@@ -291,8 +304,58 @@ async def _handle_get(
                 "house": _house_shown(hass),
                 # Whether every user sees the automations there.
                 "house_automations": _house_automations(hass),
+                # Whether devices of other brands have a place on it.
+                "house_others": _house_others(hass),
             }
         ),
+    )
+
+
+@callback
+def _house_others(hass: HomeAssistant) -> bool:
+    from ..house.store import DATA_HOUSE
+
+    return (house := hass.data.get(DATA_HOUSE)) is not None and bool(house.places)
+
+
+@callback
+def _gone(
+    hass: HomeAssistant, entry: ConfigEntry[Any], floors: list[Floor]
+) -> dict[str, dict[str, str]]:
+    """Return the names of placed devices that do not exist any more.
+
+    Their places stay until somebody takes them away: a device that is learned
+    again is back where it was. Nothing is gone while the gateway is not loaded.
+    """
+    from ..house.store import DATA_HOUSE
+
+    if entry.state is not ConfigEntryState.LOADED:
+        return {"opus": {}, "others": {}}
+    names = _device_names(hass, entry)
+    house = hass.data.get(DATA_HOUSE)
+    return {
+        "opus": {
+            key: names.get(key, key)
+            for floor in floors
+            for key in floor["places"]
+            if _is_gone(hass, entry, key)
+        },
+        "others": {
+            key: house.name_of(key)
+            for key in house.gone_of(floor["id"] for floor in floors)
+        }
+        if house is not None
+        else {},
+    }
+
+
+@callback
+def _is_gone(hass: HomeAssistant, entry: ConfigEntry[Any], key: str) -> bool:
+    return (
+        entry.state is ConfigEntryState.LOADED
+        and key != GATEWAY
+        and not key.startswith(RADIO)
+        and not _is_known(hass, entry, key)
     )
 
 
@@ -342,28 +405,19 @@ def _alarms(
 
 
 def _live(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:
-    """Return the ID of each device in Home Assistant and the colour of its LED.
-
-    The page shows a device that is on in this colour. Any other setting, and a
-    device that never reported one, keeps the usual look.
-    """
+    """Return the ID of each device in Home Assistant."""
     if entry.state is not ConfigEntryState.LOADED:
         return {}
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     registry = dr.async_get(hass)
     found: dict[str, dict[str, Any]] = {}
-    for device_id, device in coordinator.devices.items():
+    for device_id in coordinator.devices:
         registered = registry.async_get_device_by_identifier(
             (DOMAIN, f"{coordinator.eag_id}_{device_id}"), entry.entry_id
         )
         if registered is None:
             continue
-        channel = device.channels.get(0)
-        colour = channel.led_color if channel is not None else None
-        found[device_id.upper()] = {
-            "id": registered.id,
-            "led": colour if colour in LED_SHOWN else None,
-        }
+        found[device_id.upper()] = {"id": registered.id}
     return found
 
 
@@ -559,14 +613,14 @@ async def _set_image(
         if not isinstance(picture, dict) or not isinstance(picture.get("data"), str):
             raise FloorPlanError("no_image")
         picture = (picture["data"], picture.get("width"), picture.get("height"))
+    turned = int(msg.get("turned", 0))
+    image = await async_set_image(
+        hass, entry.entry_id, msg["floor_id"], picture, turned=turned
+    )
+    if turned:
+        await _turn_others(hass, msg["floor_id"], turned)
     return {
-        "image": await async_set_image(
-            hass,
-            entry.entry_id,
-            msg["floor_id"],
-            picture,
-            turned=int(msg.get("turned", 0)),
-        )
+        "image": image,
     }
 
 
@@ -646,17 +700,71 @@ async def _place(
     await async_place(hass, entry.entry_id, msg["floor_id"], device, at)
 
 
+async def _take_gone(
+    hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
+) -> None:
+    """Take devices off the plans that do not exist any more, and only those."""
+    from ..house.store import DATA_HOUSE, HouseError
+
+    wanted = set(msg["devices"])
+    floors = await async_floors(hass, entry.entry_id)
+    gone = _gone(hass, entry, floors)
+    for floor in floors:
+        for key in wanted & gone["opus"].keys() & floor["places"].keys():
+            await async_place(hass, entry.entry_id, floor["id"], key, None)
+    if others := wanted & gone["others"].keys():
+        try:
+            await hass.data[DATA_HOUSE].async_place("", dict.fromkeys(others))
+        except HouseError as err:
+            raise FloorPlanError("save_failed") from err
+
+
 async def _export(
     hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
 ) -> dict[str, Any]:
-    """Send the floors as a file holds them, pictures included."""
-    floors = await async_export(hass, entry.entry_id)
-    for floor in floors:
+    """Send the floors as a file holds them, pictures included.
+
+    The devices of other brands belong to the house dashboard, not to OPUS. They
+    are only in the file if that was asked for. What does not exist any more is
+    left out and named, unless the gateway is not there to tell.
+    """
+    from ..house.store import DATA_HOUSE
+
+    house = hass.data.get(DATA_HOUSE) if msg["others"] else None
+    marked = alarm_outputs(entry)
+    names = _device_names(hass, entry)
+    floors: list[FileFloor] = []
+    left_out = 0
+    gone: dict[str, str] = {}
+    gone_others: dict[str, str] = {}
+    for floor_id, saved in await async_export_by_id(hass, entry.entry_id):
         # The full address of a sender nobody listed stays here.
-        floor["places"] = {
-            key: at for key, at in floor["places"].items() if not key.startswith(RADIO)
+        places = {
+            key: at for key, at in saved["places"].items() if not key.startswith(RADIO)
         }
-    return sendable({"floors": floors})
+        left_out += len(saved["places"]) - len(places)
+        lost = {key for key in places if _is_gone(hass, entry, key)}
+        gone |= {key: names.get(key, key) for key in lost}
+        places = {key: at for key, at in places.items() if key not in lost}
+        saved["places"] = places
+        floor = cast(FileFloor, saved)
+        floor["names"] = {key: names[key] for key in places if key in names}
+        if house is not None and (others := house.places.get(floor_id)):
+            away = {key: house.name_of(key) for key in house.gone_of([floor_id])}
+            gone_others |= away
+            floor["others"] = {k: at for k, at in others.items() if k not in away}
+            floor["names"] |= {key: house.name_of(key) for key in floor["others"]}
+        if alarms := sorted(key for key in marked if key.partition("_")[0] in places):
+            floor["alarms"] = alarms
+        floors.append(floor)
+    return sendable(
+        {
+            "floors": floors,
+            "left_out": left_out,
+            "gone": sorted(gone.values()),
+            "gone_others": sorted(gone_others.values()),
+        }
+    )
 
 
 async def _import_floor(
@@ -671,14 +779,120 @@ async def _import_floor(
     ):
         # Which devices there are is not known yet; all would lose their place.
         raise FloorPlanError("not_ready")
-    floor_id, left_out = await async_import(
+    names = _names_in(msg["floor"])
+    gone = [
+        names.get(key, key)
+        for key in saved["places"]
+        if key != GATEWAY and not _is_known(hass, entry, key)
+    ]
+    floor_id, _ = await async_import(
         hass,
         entry.entry_id,
         saved,
         replace=msg["replace"],
         known=lambda device: _is_known(hass, entry, device),
+        keep_senders=True,
     )
-    return {"floor_id": floor_id, "left_out": left_out}
+    others, stored = await _import_others(hass, floor_id, msg["floor"].get("others"))
+    _import_alarms(hass, entry, saved, msg["floor"].get("alarms"))
+    return sendable(
+        {
+            "floor_id": floor_id,
+            "gone": gone,
+            "gone_others": [names.get(key, key) for key in others],
+            "others_stored": stored,
+        }
+    )
+
+
+def _device_names(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
+    """Return what the user calls the devices of the gateway, by their ID."""
+    prefix = f"{entry.data.get(CONF_EAG_ID, '')}_".casefold()
+    return {
+        identifier[len(prefix) :].upper(): name
+        for device in dr.async_entries_for_config_entry(
+            dr.async_get(hass), entry.entry_id
+        )
+        for domain, identifier in device.identifiers
+        if domain == DOMAIN
+        and identifier.casefold().startswith(prefix)
+        and (name := device.name_by_user or device.name)
+    }
+
+
+def _names_in(floor: Mapping[str, Any]) -> dict[str, str]:
+    """Return the names of devices in a file; it can come from anywhere."""
+    names = floor.get("names")
+    return {
+        key: name
+        for key, value in (names if isinstance(names, dict) else {}).items()
+        if (name := clean_name(value))
+    }
+
+
+async def _turn_others(hass: HomeAssistant, floor_id: str, quarters: int) -> None:
+    """Turn the devices of other brands with the picture of their floor."""
+    from ..house.store import DATA_HOUSE, HouseError
+
+    if (house := hass.data.get(DATA_HOUSE)) is None:
+        return
+    try:
+        await house.async_turn(floor_id, quarters)
+    except HouseError as err:
+        # The plan is turned already; these can be moved by hand.
+        _LOGGER.warning("The house dashboard could not be changed: %s", err.code)
+
+
+async def _import_others(
+    hass: HomeAssistant, floor_id: str, others: object
+) -> tuple[list[str], bool]:
+    """Put the devices of other brands back.
+
+    Return those that do not exist here, and whether the rest could be stored.
+
+    Those that are on the dashboard and not in the file stay where they are.
+    """
+    from ..house.store import DATA_HOUSE, HouseError, async_is_other, valid_key
+
+    if not isinstance(others, dict) or not others:
+        return [], True
+    if (house := hass.data.get(DATA_HOUSE)) is None:
+        return [], False
+    places = {
+        key: place
+        for name, at in others.items()
+        if (key := valid_key(name))
+        and (place := valid_place(at))
+        and async_is_other(hass, key)
+    }
+    try:
+        await house.async_place(floor_id, places)
+    except HouseError as err:
+        _LOGGER.warning("The house dashboard could not be changed: %s", err.code)
+        return [], False
+    return [str(key) for key in others if key not in places], True
+
+
+@callback
+def _import_alarms(
+    hass: HomeAssistant, entry: ConfigEntry[Any], saved: SavedFloor, alarms: object
+) -> None:
+    """Mark the outputs again that an alarm system hangs on; none is taken away."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    marked = alarm_outputs(entry)
+    for output in valid_outputs(alarms):
+        address, _, channel = output.partition("_")
+        device = coordinator.get_device(address)
+        if (
+            address in saved["places"]
+            and device is not None
+            and can_be_alarm(device)
+            and int(channel) < device.channel_count
+        ):
+            marked.add(f"{address}_{int(channel)}")
+    async_store_alarms(hass, entry, marked)
 
 
 def _is_known(hass: HomeAssistant, entry: ConfigEntry[Any], device_id: str) -> bool:
