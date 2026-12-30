@@ -25,7 +25,7 @@ const TEXTS = {
     starting: "Home Assistant is still connecting to the gateway …",
     none: "The gateway has no blinds.",
     no_time: "No travel time yet",
-    in_ha: "This motor does not store a travel time. The result is kept in Home Assistant only.",
+    in_ha: "Home Assistant cannot read a travel time from this motor. The result is kept in Home Assistant only, nothing is written to the motor.",
     measure: "Measure",
     to_settings: "Open the settings",
     problems: {
@@ -64,6 +64,8 @@ const TEXTS = {
     run_down: "Close and measure", run_up: "Open and measure",
     running: { up: "The blind opens …", down: "The blind closes …" },
     running_text: "Tap in the moment it stops at the end.",
+    ready_ha: "Press the button and watch the blind. Many motors, for example Becker, report by themselves when they have arrived. Otherwise tap.",
+    running_ha: "If the motor reports its arrival, this goes on by itself. If nothing happens although it stands still, tap here.",
     sending: "Sending the command …",
     arrived: { up: "Now it is fully open", down: "Now it is fully closed" },
     stop: "Stop",
@@ -79,6 +81,7 @@ const TEXTS = {
       run_failed: "The blind did not confirm the command and was stopped to be safe.",
       stop_failed: "The blind did not confirm the stop. Use its wall switch if it is still moving.",
       sent_late: "The command was sent late, so this run was not counted. Measure this direction again.",
+      not_full: "The blind did not start at its end, so this run was not counted. This direction is measured again.",
       save_failed: "The new value was not saved. Try again, or cancel to put the earlier values back.",
       changed: "Somebody changed a time of the blind in the meantime. That value stays.",
     },
@@ -127,7 +130,7 @@ const TEXTS = {
     starting: "Home Assistant verbindet sich noch mit dem Gateway …",
     none: "Das Gateway hat keine Jalousien.",
     no_time: "Noch keine Fahrzeit",
-    in_ha: "Dieser Motor speichert keine Fahrzeit. Das Ergebnis bleibt nur in Home Assistant.",
+    in_ha: "Von diesem Motor kann Home Assistant keine Fahrzeit lesen. Das Ergebnis bleibt nur in Home Assistant, am Motor wird nichts geändert.",
     measure: "Einmessen",
     to_settings: "Zu den Einstellungen",
     problems: {
@@ -166,6 +169,8 @@ const TEXTS = {
     run_down: "Runterfahren und messen", run_up: "Hochfahren und messen",
     running: { up: "Die Jalousie fährt hoch …", down: "Die Jalousie fährt runter …" },
     running_text: "Tippe in dem Moment, in dem sie am Ende stehen bleibt.",
+    ready_ha: "Drücke den Knopf und schau hin. Viele Motoren, zum Beispiel von Becker, melden selbst, wenn sie angekommen sind. Sonst tippst du.",
+    running_ha: "Meldet der Motor seine Ankunft, geht es von selbst weiter. Passiert nichts, obwohl sie steht, tippe hier.",
     sending: "Der Befehl wird gesendet …",
     arrived: { up: "Jetzt ganz oben", down: "Jetzt ganz unten" },
     stop: "Stopp",
@@ -181,6 +186,7 @@ const TEXTS = {
       run_failed: "Die Jalousie hat den Befehl nicht bestätigt und wurde zur Sicherheit gestoppt.",
       stop_failed: "Die Jalousie hat den Stopp nicht bestätigt. Nimm den Taster an der Wand, falls sie noch fährt.",
       sent_late: "Der Befehl ging verspätet raus, deshalb zählt diese Fahrt nicht. Miss diese Richtung noch einmal.",
+      not_full: "Die Jalousie stand vor der Fahrt nicht ganz am Ende, deshalb zählt diese Fahrt nicht. Diese Richtung wird noch einmal gemessen.",
       save_failed: "Der neue Wert wurde nicht gespeichert. Versuch es noch einmal, oder brich ab, dann kommen die früheren Werte zurück.",
       changed: "Jemand hat zwischendurch eine Zeit der Jalousie geändert. Dieser Wert bleibt.",
     },
@@ -780,7 +786,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       const arrived = this._button(texts.arrived[direction], () => this._step("arrived"), "primary big", "arrived");
       arrived.disabled = !sent;
       return [el("h2", { role: "status" }, texts.running[direction]), this._clock,
-        el("p", {}, sent ? texts.running_text : texts.sending), arrived];
+        el("p", {}, sent ? (session.on_blind ? texts.running_text : texts.running_ha) : texts.sending), arrived];
     }
     if (session.phase !== "ready") {
       const [title, text] = texts.phase[session.phase];
@@ -789,10 +795,10 @@ class OpusBlindTimesPanel extends HTMLElement {
     }
     if (session.new) return this._result(session);
     if (session.position === "top") {
-      return [el("h2", {}, texts.ready_top[0]), el("p", {}, texts.ready_top[1]), run(texts.run_down, "down")];
+      return [el("h2", {}, texts.ready_top[0]), el("p", {}, session.on_blind ? texts.ready_top[1] : texts.ready_ha), run(texts.run_down, "down")];
     }
     if (session.position === "bottom") {
-      return [el("h2", {}, texts.ready_bottom[0]), el("p", {}, texts.ready_bottom[1]), run(texts.run_up, "up")];
+      return [el("h2", {}, texts.ready_bottom[0]), el("p", {}, session.on_blind ? texts.ready_bottom[1] : texts.ready_ha), run(texts.run_up, "up")];
     }
     return [el("h2", {}, texts.ready_unknown[0]), el("p", {}, texts.ready_unknown[1]), run(texts.open_fully, "up"),
       this._button(texts.at_top, () => this._send("at", { session: session.number, position: "top" }), "", "at-top")];

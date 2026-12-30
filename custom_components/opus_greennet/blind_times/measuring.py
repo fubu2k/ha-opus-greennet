@@ -29,10 +29,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
 from ..const import (
+    BECKER_BLIND_EEP,
     BLIND_TIME_EEPS,
     COVER_END_STOP_GRACE_SECONDS,
     DEFAULT_CHANNEL,
@@ -40,10 +42,11 @@ from ..const import (
     ISSUE_DATA_CONFIG_ENTRY_ID,
     KEY_MAX_HOLDING_TIME,
     KEY_VERTICAL_MOVEMENT_TIME,
+    REMAN_STATES,
     log_text,
     markdown_text,
 )
-from ..coordinator import CommandDelivery
+from ..coordinator import SIGNAL_DEVICE_STATE_UPDATE, CommandDelivery
 from ..page_log import error_text
 from ..travel_time import MAX_LOCAL_TRAVEL_SECONDS, async_store_travel_times
 from ..write_access import setting_writes_allowed
@@ -188,6 +191,18 @@ def _same(one: object, other: float) -> bool:
     return isinstance(one, int | float) and abs(one - other) <= 0.005
 
 
+def _never_tells_its_time(device: EnOceanDevice) -> bool:
+    """Return whether reading the settings of a blind would not help.
+
+    The gateway lists no settings for it, and either the motor has no travel
+    time or the gateway does not know the security code to read it with.
+    """
+    return device.reported_settings is None and (
+        BECKER_BLIND_EEP in device.eep_names
+        or device.reman_state == REMAN_STATES["WrongSecureCode"]
+    )
+
+
 def time_kind(device: EnOceanDevice, channel_id: int) -> str:
     """Return where the travel time of a blind is kept, or why it cannot be set."""
     if device.reported_travel_time(channel_id) is not None:
@@ -203,6 +218,7 @@ def time_kind(device: EnOceanDevice, channel_id: int) -> str:
         not BLIND_TIME_EEPS.isdisjoint(device.eep_names)
         and device.reports_setting(KEY_VERTICAL_MOVEMENT_TIME)
         and (channel is None or channel.vertical_movement_time is None)
+        and not _never_tells_its_time(device)
     ):
         # The blind has the setting, only its value was not read yet.
         return "not_read"
@@ -220,6 +236,7 @@ class BlindTimes:
         self._store: Store[dict[str, Pending]] = Store(hass, 1, STORE_KEY)
         self._listeners: set[Callable[[], None]] = set()
         self._timer: Callable[[], None] | None = None
+        self._reports: Callable[[], None] | None = None
         self._numbers = count(1)
         self._restoring = asyncio.Lock()
 
@@ -576,6 +593,9 @@ class BlindTimes:
         if self._timer is not None:
             self._timer()
             self._timer = None
+        if self._reports is not None:
+            self._reports()
+            self._reports = None
 
     @callback
     def async_at(self, number: int, position: str) -> None:
@@ -639,7 +659,50 @@ class BlindTimes:
         self._timer = async_call_later(
             self.hass, session.limit + STOP_AFTER_SECONDS, _too_long
         )
+        if not session.on_blind:
+            self._listen_for_arrival(session, run, coordinator)
         self.async_changed()
+
+    @callback
+    def _listen_for_arrival(
+        self, session: Session, run: Run, coordinator: OpusGreenNetCoordinator
+    ) -> None:
+        """End a run when the motor itself reports that it has arrived.
+
+        Motors that store no travel time report their end stop by themselves,
+        Becker motors within a second. The coordinator times such a run and
+        drops it if somebody asked for the status on the way: the answer names
+        the target long before the blind is there. Then the user's tap counts.
+        """
+
+        @callback
+        def _reported(_device: EnOceanDevice) -> None:
+            if session.run is not run or session.phase is not Phase.RUNNING:
+                return
+            timed = coordinator.last_cover_runs.get(
+                (session.device_id, session.channel)
+            )
+            if (
+                timed is None
+                or timed.seconds is None
+                or timed.target != RUNS[run.direction][2]
+                or run.confirmed is None
+                # Another controller has moved the blind since.
+                or not run.started <= timed.started_at <= run.confirmed
+            ):
+                return
+            if run.full and not (
+                timed.full_travel and timed.seconds >= MIN_RUN_SECONDS
+            ):
+                run.full = False
+                session.notice = "not_full"
+            self._arrived(session, run, timed.seconds)
+
+        self._reports = async_dispatcher_connect(
+            self.hass,
+            f"{SIGNAL_DEVICE_STATE_UPDATE}_{coordinator.eag_id}_{session.device_id}",
+            _reported,
+        )
 
     def _settled_at(self, session: Session, run: Run) -> float:
         """Return when the blind has ended the run by its own clock."""
@@ -656,9 +719,14 @@ class BlindTimes:
             raise MeasuringError("not_now")
         if now - run.started < MIN_RUN_SECONDS:
             raise MeasuringError("too_early")
+        self._arrived(session, run, now - run.started)
+
+    @callback
+    def _arrived(self, session: Session, run: Run, seconds: float) -> None:
+        """Take the time of a run that has reached its end."""
         self._clear_timer()
         if run.full:
-            session.measured[run.direction] = round(now - run.started, 2)
+            session.measured[run.direction] = round(seconds, 2)
         session.position = RUNS[run.direction][1]
         late = session.notice
         if not session.on_blind:
@@ -677,7 +745,7 @@ class BlindTimes:
                 self._ready(session, late)
 
         self._timer = async_call_later(
-            self.hass, max(0.0, self._settled_at(session, run) - now), _settled
+            self.hass, max(0.0, self._settled_at(session, run) - monotonic()), _settled
         )
         self.async_changed()
 

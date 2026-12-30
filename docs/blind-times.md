@@ -6,8 +6,8 @@ measures how long a blind really travels and stores the result. Positions in
 between are only right when this time is right. Both are only there while a
 gateway has a blind; they appear when the first one is paired.
 
-A blind cannot tell when it has arrived: it reports by its own timer, which
-follows the stored time. So you watch it. You start each run and tap as soon as
+A blind that stores its travel time cannot tell when it has arrived: it reports by
+its own timer, which follows the stored time. So you watch it. You start each run and tap as soon as
 the blind stands still at the end.
 
 ## What happens
@@ -22,6 +22,16 @@ the blind stands still at the end.
 4. The page shows the old and the new value: the longer of both times plus
    0.5 seconds, rounded up to a tenth. It is written after your yes and read
    back from the blind.
+
+**Motors without a stored travel time**, for example Becker tubular motors, switch off
+at their own end stops, and Becker motors report that themselves: in
+[tests on two of them](https://github.com/kegelmeier/ha-opus-greennet/issues/187) the
+report came at the real end of the run. The page then goes on by itself and takes the
+time from sending the command to that report. Tap only if nothing happens although
+the blind stands still. During such a run Home Assistant does not ask the motor for its
+status, because a Becker motor would answer with its target long before it arrives. If
+something else asks, for example another controller, only your tap counts. A run that
+did not start at the other end is not counted and is measured again.
 
 The maximum holding time is kept if it is at least 3 seconds longer than the new
 travel time, otherwise it is raised to that. The OPUS app is reported to use the
@@ -61,13 +71,15 @@ same distance.
 | Blind | Result |
 |-------|--------|
 | D2-05-02 with a stored travel time | Written to the blind. Needs [write access](devices.md#settings-entities-by-device-type) |
-| Motors without a stored travel time, for example Becker | Kept in Home Assistant only, like the [time entered by hand](devices.md#travel-time-entered-in-home-assistant). Nothing is written to the blind |
+| Motors without a stored travel time, for example Becker | Kept in Home Assistant only, like the [time entered by hand](devices.md#travel-time-entered-in-home-assistant). Nothing is written to the blind. Also possible if the gateway lists no settings for a Becker motor or reports `WrongSecureCode` for a blind it has no settings of |
 | Other types that report a travel time | Shown, but cannot be changed |
 
 **The turning time of slats is not measured.** Writing it has never been tried on
 hardware, and the end of the turn is hard to see. It stays as it is.
 
 ## Tested on hardware
+
+Motors without a stored travel time were only measured with a simulated gateway so far.
 
 On one blind (D2-05-02, firmware 1.21.30): raising both times in one request,
 a full run down and up with the wait after each tap, and putting the earlier
