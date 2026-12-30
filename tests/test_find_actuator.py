@@ -995,7 +995,7 @@ async def test_a_command_that_never_got_the_radio_is_no_attempt(
 
     async def occupy() -> None:
         await queue.acquire()
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(2)
         queue.release()
 
     async def busy(number: int) -> None:
@@ -1004,7 +1004,8 @@ async def test_a_command_that_never_got_the_radio_is_no_attempt(
 
     actuators.on_command = busy
     with (
-        patch.object(find_actuator, "REQUEST_SECONDS", 0.1),
+        # Long enough for the first command on a busy computer.
+        patch.object(find_actuator, "REQUEST_SECONDS", 0.5),
         patch.object(find_actuator, "RESTORE_DELAYS", (0.0,)),
         patch.object(find_actuator, "OUTAGE_SECONDS", 5.0),
     ):
