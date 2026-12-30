@@ -1864,3 +1864,18 @@ async def test_every_step_needs_a_loaded_entry(
     finally:
         entry._async_set_state(hass, ConfigEntryState.LOADED, None)
     assert flow["reason"] == "entry_not_loaded"
+
+
+async def test_a_dimmer_keeps_the_brightness_it_had_before_the_search(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The next time it is switched on, the search must not be what counts."""
+    dimmer = entry.runtime_data.coordinator.get_device(DIMMER)
+    assert dimmer is not None
+    actuators.level[DIMMER, 0] = 0
+    await actuators._report(DIMMER, 0)
+    await wait_until(lambda: dimmer.channels[0].brightness == 0)
+    before = dimmer.turn_on_brightness(0)
+    assert before == 37
+    await _finder(entry).async_find(Output(DIMMER, 0))
+    assert dimmer.turn_on_brightness(0) == before
