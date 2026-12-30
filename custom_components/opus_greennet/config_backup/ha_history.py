@@ -66,6 +66,7 @@ def _field_name(name: str) -> str:
         "entity_id": tr("Entity ID"),
         "floor_id": tr("Floor"),
         "floor_plans": tr("Floor plans"),
+        "other_brands": tr("Devices of other brands"),
         "hidden_by": tr("Hidden"),
         "host": tr("Address"),
         "icon": tr("Icon"),
@@ -226,7 +227,12 @@ class PlainComparison(Comparison):
                 }
                 for side in (gateway, match)
             ]
-            for name in ("travel_times", "device_notes", "floor_plans"):
+            for name in (
+                "travel_times",
+                "device_notes",
+                "floor_plans",
+                "other_brands",
+            ):
                 if name not in gateway or name not in match:
                     # A backup from before they were saved knows nothing about them.
                     gateway.pop(name, None)

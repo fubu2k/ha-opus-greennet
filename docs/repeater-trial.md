@@ -1,6 +1,6 @@
 # Testing a repeater
 
-**Test a repeater** on the start of the **Opus GreenNet Bridge** page in the
+**Test a repeater** under **More tasks** on the start of the **Opus GreenNet Bridge** page in the
 sidebar (administrators only) finds out whether a repeater is worth it. One device
 repeats on some days and not on others, and in the end the page compares them. A
 weak device in the reception of the last days links to it as well.

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Coroutine, Iterable
+from collections.abc import Coroutine, Iterable, Mapping
 from typing import Any
 
 from aiohttp import web
@@ -30,12 +30,20 @@ from ..device_notes import async_store_notes, device_notes
 from ..floor_plan.store import (
     GATEWAY,
     FloorPlanError,
+    Place,
     SavedFloor,
     async_export,
+    async_floors,
     async_import,
     placeable,
 )
-from .ha_engine import TRAVEL_TIMES, HAError
+from ..house.store import (
+    DATA_HOUSE,
+    HouseError,
+    async_is_other,
+    valid_key,
+)
+from .ha_engine import TRAVEL_TIMES, HAError, OtherBrand
 from .settings_templates import TemplateError, async_setting_templates
 from .texts import tr
 
@@ -287,6 +295,84 @@ class InternalClient:
             except FloorPlanError:
                 return False
             return True
+
+        return await self._on_hass_loop(write())
+
+    async def other_brands(self, entry_id: str) -> dict[str, OtherBrand] | None:
+        """Return the devices of other brands on the plans of a gateway.
+
+        They belong to the house dashboard. None if their places cannot be read.
+        """
+
+        async def read() -> dict[str, OtherBrand] | None:
+            house = self._hass.data.get(DATA_HOUSE)
+            if house is None or not house.readable:
+                return None
+            try:
+                floors = await async_floors(self._hass, entry_id)
+            except FloorPlanError:
+                return None
+            return {
+                key: {
+                    "name": house.name_of(key),
+                    "unit": floor["unit"],
+                    "floor": floor["name"],
+                    "at": [*at],
+                }
+                for floor in floors
+                for key, at in house.places.get(floor["id"], {}).items()
+                # One that is gone has no place that could come back.
+                if async_is_other(self._hass, key)
+            }
+
+        return await self._on_hass_loop(read())
+
+    async def known_others(self, keys: Iterable[str]) -> set[str]:
+        """Return which of these are devices of other brands here."""
+
+        async def read() -> set[str]:
+            return {
+                key
+                for key in keys
+                if valid_key(key) and async_is_other(self._hass, key)
+            }
+
+        return await self._on_hass_loop(read())
+
+    async def set_other_brands(
+        self, entry_id: str, changes: Mapping[str, OtherBrand | None]
+    ) -> bool:
+        """Give these devices their places, None takes one away; all others stay.
+
+        False if the places cannot be stored or a floor plan is missing.
+        """
+
+        async def write() -> bool:
+            if (house := self._hass.data.get(DATA_HOUSE)) is None:
+                return False
+            try:
+                floors = {
+                    (floor["unit"].casefold(), floor["name"].casefold()): floor["id"]
+                    for floor in reversed(await async_floors(self._hass, entry_id))
+                }
+                placed: dict[str, dict[str, Place | None]] = {}
+                missing = False
+                for key, brand in changes.items():
+                    # Which floor does not matter for one that is taken away.
+                    floor_id: str | None = ""
+                    if brand is not None:
+                        floor_id = floors.get(
+                            (brand["unit"].casefold(), brand["floor"].casefold())
+                        )
+                    if floor_id is None:
+                        missing = True
+                        continue
+                    placed.setdefault(floor_id, {})[key] = brand and brand["at"]
+                for floor_id, places in placed.items():
+                    await house.async_place(floor_id, places)
+            except FloorPlanError, HouseError:
+                return False
+            return not missing
 
         return await self._on_hass_loop(write())
 

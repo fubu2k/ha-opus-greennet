@@ -263,6 +263,13 @@ const STYLE = `
   .views button { min-height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: transparent; }
   .views button[aria-pressed=true] { background: var(--strong); color: var(--text-primary-color, #fff);
     font-weight: 600; }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  /* The chosen view is marked by a field that moves over to it. */
+  .views { position: relative; }
+  .views.slide button { position: relative; z-index: 1; background: none; transition: color .22s; }
+  .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
+    transform: translateX(var(--field-left, 0)); border-radius: 18px; background: var(--strong); }
+  .views.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px;
     font-size: 14px; border: 1px solid var(--divider-color); background: transparent; --mdc-icon-size: 18px; }
@@ -360,6 +367,15 @@ const STYLE = `
   .selecting .link { opacity: .14; }
   .selecting .link.on { opacity: 1; }
   .link.on .line { stroke-width: 4; }
+  /* On the chosen lines light points run from the button to what it switches. */
+  .link .run { visibility: hidden; stroke: var(--card-background-color); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 17; }
+  .link.on:not(.odd) .run { visibility: visible; animation: run 1s linear infinite; }
+  @keyframes run { to { stroke-dashoffset: -18; } }
+  :host([calm]) .link .run { display: none; }
+  @media (prefers-reduced-motion: reduce) { .link .run { display: none; } }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
 
   .pill { justify-self: center; position: relative; padding: 4px 12px; border-radius: 14px; font-size: 13px;
     line-height: 1.3; text-align: center; overflow-wrap: anywhere; border: 1.5px solid var(--strong);
@@ -438,7 +454,8 @@ const STYLE = `
   .list h3 { font-size: 15px; font-weight: 600; }
   .list li { padding-left: 12px; border-left: 3px solid var(--strong); }
   .list li.odd { border-left: 3px dashed var(--warn); }
-  @media (max-width: 700px) {
+  /* Also a little wider, where the sidebar of Home Assistant takes a part of the window. */
+  @media (max-width: 700px), (min-width: 871px) and (max-width: 980px) {
     main { padding: 12px 10px 32px; }
     .views { order: -1; flex: 1 1 100%; }
     .views button { flex: 1; padding: 0 8px; }
@@ -472,6 +489,8 @@ const STYLE = `
     .fork .tile, .leaves .tile { width: 36px; height: 36px; border-radius: 12px; --mdc-icon-size: 20px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .views button, .chip, .details li button { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */
@@ -484,6 +503,29 @@ function el(tag, props = {}, ...children) {
   }
   node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
   return node;
+}
+
+/** Put the field behind the chosen entry of a switch; from the second time on it moves there. */
+function slideField(box, still = false) {
+  const open = box.querySelector("[aria-pressed=true]");
+  if (!open || !open.offsetWidth) {
+    box.classList.remove("slide", "moving");
+    box.dataset.field = "";
+    return;
+  }
+  const at = `${open.offsetLeft} ${open.offsetWidth}`;
+  if (box.dataset.field === at) return;
+  if (!box.dataset.watched) {
+    box.dataset.watched = "yes";
+    // A box that changes its width takes the field along, without a move.
+    new ResizeObserver(() => slideField(box, true)).observe(box);
+  }
+  box.dataset.field = at;
+  const placed = box.classList.contains("slide");
+  box.classList.add("slide");
+  box.classList.toggle("moving", placed && !still);
+  box.style.setProperty("--field-left", `${open.offsetLeft}px`);
+  box.style.setProperty("--field-width", `${open.offsetWidth}px`);
 }
 
 function svg(tag, attributes = {}, ...children) {
@@ -790,7 +832,7 @@ class OpusLinkPlan extends HTMLElement {
     }
     if (!this._gateways || !this._gateways.length) {
       this._closeHunt();
-      this._main.replaceChildren(el("p", { className: "empty" },
+      this._main.replaceChildren(el("p", { className: this._gateways ? "empty" : "empty waiting" },
         this._gateways ? t("No gateway is set up.") : t("Loading …")));
       return;
     }
@@ -820,9 +862,11 @@ class OpusLinkPlan extends HTMLElement {
         type: "button", "aria-pressed": String(view === this._view), onclick: (event) => {
           this._view = view;
           for (const button of views.children) button.setAttribute("aria-pressed", String(button === event.currentTarget));
+          slideField(views);
           this._fitView();
           again();
         } }, text)));
+    requestAnimationFrame(() => slideField(views));
     const chip = (text, title, field, name) => el("button", { className: "chip", type: "button", title,
       "aria-pressed": String(this[field]), onclick: (event) => {
         this[field] = !this[field];
@@ -1363,7 +1407,9 @@ class OpusLinkPlan extends HTMLElement {
     const dot = svg("circle", { class: "dot", r: 4 });
     // Only the last piece has the colour of the device; the trunk is shared.
     const base = kind.startsWith("signal") ? svg("path", { class: "base" }) : null;
-    const group = svg("g", { class: `link ${kind}` }, ...(base ? [base] : []), line, dot);
+    // Reception is no way anything is switched, so nothing runs there.
+    const run = base ? null : svg("path", { class: "run" });
+    const group = svg("g", { class: `link ${kind}` }, ...(base ? [base] : []), line, ...(run ? [run] : []), dot);
     let hit = null;
     if (target) {
       hit = svg("path", { class: "hit" });
@@ -1371,7 +1417,7 @@ class OpusLinkPlan extends HTMLElement {
       group.append(hit);
     }
     this._lines.append(group);
-    this._shown.push({ ...lit, group, base, line, dot, hit, from, spot, to });
+    this._shown.push({ ...lit, group, base, line, run, dot, hit, from, spot, to });
   }
 
   _state(device) {
@@ -1410,7 +1456,7 @@ class OpusLinkPlan extends HTMLElement {
         trunk: Math.max(column.right, a.right) - origin.left,
         x2: b.left - origin.left, y2: b.top + b.height / 2 - origin.top };
     });
-    this._shown.forEach(({ from, base, line, dot, hit }, index) => {
+    this._shown.forEach(({ from, base, line, run, dot, hit }, index) => {
       const { stacked, x1, y1, trunk, x2, y2 } = spots[index];
       const middle = trunk + Math.min(18, (x2 - trunk) / 2);
       const bend = Math.min(12, Math.abs(y2 - y1) / 2, Math.abs(x2 - middle));
@@ -1431,6 +1477,7 @@ class OpusLinkPlan extends HTMLElement {
       const path = `${start}${bent}H${x2}`;
       base?.setAttribute("d", start);
       line.setAttribute("d", base ? `M${turn}${bent}H${x2}` : path);
+      run?.setAttribute("d", path);
       hit?.setAttribute("d", path);
       // A knot only where a line divides.
       dot.setAttribute("r", !stacked && children.get(from) > 1 ? 4 : 0);

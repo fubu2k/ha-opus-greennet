@@ -12,7 +12,6 @@ export const GERMAN = {
   "Learn in": "Anlernen",
   "Name and room": "Name und Raum",
   "Reception": "Empfang",
-  "Backup": "Sicherung",
   "Overview": "Übersicht",
   "Switching actuator for a lamp or socket": "Schaltaktor für Lampe oder Steckdose",
   "Dimmer": "Dimmer",
@@ -131,7 +130,7 @@ export const GERMAN = {
   "Name and room in Home Assistant are in the Home Assistant backup. You make that one on the start page.":
     "Name und Raum aus Home Assistant stehen in der Home-Assistant-Sicherung. Die machst du auf der Startseite.",
   "All set up": "Fertig eingerichtet",
-  "What is open stays here until you do it or finish.": "Was offen ist, bleibt hier stehen, bis du es nachholst oder abschließt.",
+  "What is left to do stays here until you do it or finish.": "Was noch zu tun ist, bleibt hier stehen, bis du es nachholst oder abschließt.",
   "done": "erledigt",
   "open": "offen",
   "Do now": "Jetzt machen",
@@ -427,7 +426,7 @@ export class DeviceSetupView {
       supported ? el("p", {}, t("Start learn mode, then press the learn button on the actuator. What the gateway finds is listed here. Nothing is taken over until you choose it."))
         : page._note("info", t("This gateway has no learn mode that can be started from here. Learn the device in at the gateway or with the OPUS ConfigTool, then choose it below.")),
       supported && !on && el("p", { className: "muted" }, t("Learn mode ends by itself after three minutes, also if you close this page.")),
-      on && el("div", { className: "result" }, el("div", { className: "tight" }, clock, el("p", {}, t("Press the learn button on the actuator now.")),
+      on && el("div", { className: "result" }, page._listens("mdi:access-point"), el("div", { className: "tight" }, clock, el("p", {}, t("Press the learn button on the actuator now.")),
         el("p", { className: "muted" }, t("Learn mode ends by itself after three minutes, also if you close this page."))), el("div", { className: "progress" })),
       supported && el("div", { className: "row" },
         page._button(t(on ? "Start again" : "Start learn mode"), () => learn(true), { primary: !on, disabled: this._acting || !this._writes, name: "mdi:access-point" }),
@@ -605,7 +604,7 @@ export class DeviceSetupView {
     };
     return [
       open && page._note("warn", t("Not all settings have arrived yet.")),
-      open && el("div", {}, page._button(t("Check what is open"), () => this._check(device, {}), { primary: true, disabled: this._busy, name: "mdi:magnify" })),
+      open && el("div", {}, page._button(t("See what is missing"), () => this._check(device, {}), { primary: true, disabled: this._busy, name: "mdi:magnify" })),
       device.done.includes("settings") && page._note("good", t("Everything has arrived and was read back.")),
       el("h3", {}, t("Where should the settings come from?")),
       el("div", { className: "list" }, ...options.map(({ key, text, hint, field }) => {
@@ -724,8 +723,8 @@ export class DeviceSetupView {
     const check = job.kind === "copy_check";
     const parts = page._jobState(job) || [!check && page._writtenHead(job),
       ...page._gatewayResult(job, false, t("Has these values already."), t(check
-        ? "What is open could not be reached by radio. If you go on, the page remembers it and you can try again later."
-        : "What is open is not written. The page remembers it: check again later.")), page._undoHint(job), page._log(job)];
+        ? "Some values could not be read by radio. If you go on, the page remembers it and you can try again later."
+        : "What could not be read is not written. The page remembers it: check again later.")), page._undoHint(job), page._log(job)];
     if (job.state === "running") return parts;
     const result = job.state === "done" ? job.result.devices : [];
     const changes = check && result.some((entry) => entry.changes.length);
@@ -807,7 +806,7 @@ export class DeviceSetupView {
     return [
       el("div", { className: "head" }, badge(open.length ? "mdi:progress-wrench" : "mdi:check", open.length ? "warn" : "good"),
         el("div", { className: "tight" }, el("h3", {}, t(open.length ? "Not finished yet" : "All set up")),
-          open.length > 0 && el("p", { className: "muted" }, t("What is open stays here until you do it or finish.")))),
+          open.length > 0 && el("p", { className: "muted" }, t("What is left to do stays here until you do it or finish.")))),
       el("div", { className: "list" }, ...STEPS.filter((step) => step !== "settings" || device.actuator).map((step) => {
         const later = open.includes(step);
         const title = t(TITLES[step]);
