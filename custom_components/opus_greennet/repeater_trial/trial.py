@@ -657,7 +657,9 @@ class RepeaterTrial:
                 trial["outcome"] = "changed"
             await self._async_done(trial, restored=mode == trial["original"])
             return
-        if trial["state"] == RUNNING and self._other_repeater_changed(trial, entry):
+        if trial["state"] == RUNNING and await self._async_other_changed(
+            trial, entry, coordinator
+        ):
             await self._async_end(trial, "others_changed")
         if trial["state"] == RESTORING:
             await self._async_restore(trial, entry, coordinator)
@@ -755,9 +757,13 @@ class RepeaterTrial:
             return None
         return str(function["value"])
 
-    def _other_repeater_changed(
-        self, trial: Trial, entry: OpusGreenNetConfigEntry
+    async def _async_other_changed(
+        self,
+        trial: Trial,
+        entry: OpusGreenNetConfigEntry,
+        coordinator: OpusGreenNetCoordinator,
     ) -> bool:
+        """Return whether another repeater was switched, as the device itself says."""
         changed = False
         for device in self._devices(entry):
             mode = repeater_of(device)
@@ -769,6 +775,16 @@ class RepeaterTrial:
                 # Only known now; saved with the next round.
                 trial["others"][device.device_id] = mode
             elif mode != before:
+                # The gateway's list can be older than the start of the trial.
+                try:
+                    function = repeater_state_function(
+                        await coordinator.async_get_repeater_state(device.device_id)
+                    )
+                except HomeAssistantError:
+                    # Asked again with the next round.
+                    continue
+                if function is None or str(function["value"]) == before:
+                    continue
                 changed = True
                 _LOGGER.debug(
                     "Repeater trial: another repeater %s was switched from %s to %s",

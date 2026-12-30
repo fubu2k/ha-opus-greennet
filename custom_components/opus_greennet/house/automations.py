@@ -77,7 +77,26 @@ class _Found:
         entities |= places["entity_id"] - {"all", "none"}
         devices |= places["device_id"]
         self._add_areas(config, places, entities)
-        return self._expanded(entities), devices
+        entities = self._expanded(entities)
+        self._leave_out(config, entities, devices)
+        return entities, devices
+
+    def _leave_out(
+        self, config: Mapping[str, Any], entities: set[str], devices: set[str]
+    ) -> None:
+        """Take out what the target excludes, for example one lamp of a room."""
+        excluded = _mapping(_mapping(config.get("target")).get("exclude"))
+        if not excluded:
+            return
+        without = {name: set(self.texts(excluded.get(name))) for name in _TARGETS}
+        out = set(without["entity_id"])
+        self._add_areas(config, without, out)
+        out = self._expanded(out)
+        for entity in er.async_get(self.hass).entities.values():
+            if entity.device_id in without["device_id"]:
+                out.add(entity.entity_id)
+        entities -= out
+        devices -= without["device_id"]
 
     def _add_areas(
         self, config: Mapping[str, Any], places: dict[str, set[str]], out: set[str]
@@ -116,12 +135,21 @@ class _Found:
                 found.update(str(member) for member in members)
         return found
 
+    def _is_off(self, item: Mapping[str, Any]) -> bool:
+        """Tell whether a trigger or a step is switched off in the editor."""
+        enabled = item.get("enabled", True)
+        enabled = getattr(enabled, "template", enabled)
+        if isinstance(enabled, str) and "{" in enabled:
+            self.partly = True
+            return False
+        return str(enabled).casefold() in ("false", "no", "off", "0")
+
     def triggers(self, config: object) -> tuple[set[str], set[str]]:
         """Return what starts the automation."""
         entities: set[str] = set()
         devices: set[str] = set()
         for item in config if isinstance(config, list) else [config]:
-            if not isinstance(item, Mapping):
+            if not isinstance(item, Mapping) or self._is_off(item):
                 continue
             own = self.targets(item)
             entities |= own[0]
@@ -147,7 +175,7 @@ class _Found:
         if deep > _DEEPEST:
             return entities, devices
         for item in config if isinstance(config, list) else [config]:
-            if not isinstance(item, Mapping):
+            if not isinstance(item, Mapping) or self._is_off(item):
                 continue
             parts = [
                 self.actions(item[name], deep + 1) for name in _NESTED if name in item

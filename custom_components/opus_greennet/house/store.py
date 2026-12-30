@@ -8,6 +8,7 @@ about their own, so that the page also works while a gateway is not reachable.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from collections.abc import Iterable, Mapping
@@ -224,10 +225,17 @@ class HouseStore:
     async def _async_save(self) -> None:
         if not self._readable:
             raise HouseError("save_failed")
+        # As it is read again: a file has lists only.
+        data = json.loads(json.dumps(self._data()))
         try:
-            await self._store.async_save(self._data())
+            await self._store.async_save(data)
+            # A failed save is only logged by Home Assistant, so look.
+            disk: Store[dict[str, Any]] = Store(self._hass, STORE_VERSION, STORE_KEY)
+            stored = await disk.async_load()
         except (OSError, HomeAssistantError) as err:
             raise HouseError("save_failed") from err
+        if stored != data:
+            raise HouseError("save_failed")
 
     async def async_show(self, shown: bool) -> None:
         """Switch the dashboard on or off; its devices stay for the next time."""
