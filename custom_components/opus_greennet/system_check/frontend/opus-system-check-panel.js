@@ -1060,7 +1060,9 @@ class OpusSystemCheckPanel extends HTMLElement {
         if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], senses: [], events: [], values: [] });
         const found = this._byDevice.get(entity.device_id);
         if (output) found.outputs.push(entity.entity_id);
-        else if (domain === "event") found.events.push(entity.entity_id);
+        if (output && own) found.enabled = true;
+        if (output) continue;
+        if (domain === "event") found.events.push(entity.entity_id);
         else if (domain === "climate" || (domain === "sensor" && !entity.entity_category)) found.values.push(entity.entity_id);
         // Water of the last days is no water now.
         else if (domain === "binary_sensor" && entity.translation_key !== "past_leak_detection" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"))) found.senses.push(entity.entity_id);
@@ -1250,7 +1252,7 @@ class OpusSystemCheckPanel extends HTMLElement {
   /** Whether the device, or every output of an actuator, is disabled in Home Assistant. Such an entity is not in the list at all. */
   _isDisabled(id, kind, symbol) {
     if (this._hass.devices?.[id]?.disabled_by) return true;
-    return (["light", "switch", "cover"].includes(kind) || symbol === "siren") && this._outputs().size > 0 && !this._outputs().get(id)?.outputs.length;
+    return (["light", "switch", "cover"].includes(kind) || symbol === "siren") && this._outputs().size > 0 && !this._outputs().get(id)?.enabled;
   }
 
   _liveOf(id, kind, symbol) {

@@ -4798,6 +4798,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [] });
         const found = this._byDevice.get(device);
         (alarm ? found.alarms : found.outputs).push(entity.entity_id);
+        // A helper that shows a switch as a light stays when the switch is disabled.
+        if (output && own) found.enabled = true;
       }
     }
     return this._byDevice;
@@ -4879,7 +4881,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const key = this._gateway?.live?.[id]?.id;
     if (!key) return false;
     if (this._hass?.devices?.[key]?.disabled_by) return true;
-    return ["light", "switch", "cover", "siren"].includes(this._kind(id)) && this._outputs().size > 0 && !this._outputs().get(key)?.outputs.length;
+    return ["light", "switch", "cover", "siren"].includes(this._kind(id)) && this._outputs().size > 0 && !this._outputs().get(key)?.enabled;
   }
 
   _disabledLive() {

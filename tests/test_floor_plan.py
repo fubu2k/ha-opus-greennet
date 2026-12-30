@@ -1564,7 +1564,7 @@ def test_a_disabled_device_has_a_look_of_its_own() -> None:
     """Whatever its kind, and also when only all its outputs are disabled."""
     script = PANEL_FILE.read_text(encoding="utf-8")
     assert "this._hass?.devices?.[key]?.disabled_by" in script
-    assert "!this._outputs().get(key)?.outputs.length" in script
+    assert "!this._outputs().get(key)?.enabled" in script
     assert ".mark.disabled .dot::after {" in script
     assert 'mark.classList.remove("lit", "on", "disabled",' in script
 
