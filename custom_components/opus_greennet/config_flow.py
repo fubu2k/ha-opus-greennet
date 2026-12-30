@@ -1143,12 +1143,17 @@ class FindActuatorSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             entry = self._get_entry()
             # An excluded actuator the form did not show stays excluded.
-            kept = finder.excluded.difference(self._offered)
+            chosen = finder.chosen_exclusions
+            kept = chosen.difference(self._offered)
+            # An alarm output is left out as long as it is marked, not for good.
+            marked = finder.excluded - chosen
             self.hass.config_entries.async_update_entry(
                 entry,
                 options={
                     **entry.options,
-                    CONF_FIND_EXCLUDED: sorted(kept.union(user_input[CONF_EXCLUDED])),
+                    CONF_FIND_EXCLUDED: sorted(
+                        kept.union(user_input[CONF_EXCLUDED]) - marked
+                    ),
                 },
             )
             return self.async_abort(reason="exclusions_saved")

@@ -1276,3 +1276,16 @@ async def test_a_repeater_mode_chosen_on_a_plan_is_wanted(
     assert await watch.look(days=2) == ["changed: repeater mode"]
     with patch.object(deviations, "_async_load", side_effect=OSError):
         await deviations.async_repeater_set(watch.entry_id, device_id, "level_2")
+
+
+async def test_an_empty_device_list_is_nothing_to_compare_with(
+    watched: BackupManager,
+) -> None:
+    """Else every device would be reported as new the night after."""
+    entry_id = watched.gateways()[0]["entry_id"]
+    data = await watched.deviations._async_load()
+    data["gateways"].clear()
+    now = {"firmware": "1", "clock": True, "complete": True, "devices": {}}
+    await watched.deviations.async_look(entry_id, now, dt_util.utcnow())
+    await _night(watched)
+    assert await _found(watched) == {}

@@ -25,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.opus_greennet import find_actuator
+from custom_components.opus_greennet.alarm_outputs import async_store_alarms
 from custom_components.opus_greennet.api import OpusConnectionError
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
@@ -1789,6 +1790,20 @@ async def test_an_excluded_actuator_listed_again_meanwhile_stays_excluded(
     assert entry.options == {CONF_FIND_EXCLUDED: [f"{SWITCH}_0"]}
 
 
+async def test_an_alarm_output_is_left_out_only_while_it_is_marked(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> None:
+    """Saving the list must not exclude it for good."""
+    async_store_alarms(hass, entry, [f"{SWITCH}_0"])
+    assert f"{SWITCH}_0" in _finder(entry).excluded
+    flow = await _next(hass, await _open(hass, entry), {"next_step_id": "exclude"})
+    shown = flow["data_schema"]({})["excluded"]
+    await _next(hass, flow, {"excluded": [*shown, f"{DIMMER}_0"]})
+    assert entry.options[CONF_FIND_EXCLUDED] == [f"{DIMMER}_0"]
+    async_store_alarms(hass, entry, [])
+    assert f"{SWITCH}_0" not in _finder(entry).excluded
+
+
 async def test_an_actuator_excluded_while_choosing(
     hass: HomeAssistant, entry: ConfigEntry, actuators: Actuators
 ) -> None:
@@ -1867,3 +1882,18 @@ async def test_every_step_needs_a_loaded_entry(
     finally:
         entry._async_set_state(hass, ConfigEntryState.LOADED, None)
     assert flow["reason"] == "entry_not_loaded"
+
+
+async def test_a_dimmer_keeps_the_brightness_it_had_before_the_search(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """The next time it is switched on, the search must not be what counts."""
+    dimmer = entry.runtime_data.coordinator.get_device(DIMMER)
+    assert dimmer is not None
+    actuators.level[DIMMER, 0] = 0
+    await actuators._report(DIMMER, 0)
+    await wait_until(lambda: dimmer.channels[0].brightness == 0)
+    before = dimmer.turn_on_brightness(0)
+    assert before == 37
+    await _finder(entry).async_find(Output(DIMMER, 0))
+    assert dimmer.turn_on_brightness(0) == before

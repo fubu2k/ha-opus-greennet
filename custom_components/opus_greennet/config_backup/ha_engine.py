@@ -79,9 +79,11 @@ PLACE_LISTS = {"areas_display": "area_id", "floors_display": "floor_id"}
 CATEGORY_SCOPES = ("automation", "script", "scene", "helpers")
 # The templates for settings of actuators, in a backup.
 TEMPLATES = "setting_templates"
+# Not in the file: how many of them could not be used.
+TEMPLATES_LEFT_OUT = "setting_templates_left_out"
 BLUEPRINT_DOMAINS = ("automation", "script", "template")
 # Entity option domains that an integration owns; they are rebuilt, not copied.
-OWNED_OPTION_DOMAINS = frozenset({"switch_as_x"})
+OWNED_OPTION_DOMAINS = frozenset({"switch_as_x", DEFAULT_INTEGRATION})
 OWNED_OPTION_SUFFIX = ".private"
 # Gateway options that switch on something the integration asks the user to
 # confirm after a warning. A restore never switches them on by itself.
@@ -1690,10 +1692,12 @@ async def build_backup(
     blueprints: list[dict[str, Any]] = []
     for kind in BLUEPRINT_DOMAINS:
         used = {
-            cfg["config"]["use_blueprint"]["path"]
+            path
             for cfg in included_configs.values()
             if cfg["kind"] == kind
-            and isinstance(cfg["config"].get("use_blueprint"), dict)
+            and isinstance(use := cfg["config"].get("use_blueprint"), dict)
+            # One that is written wrong must not keep all others from the backup.
+            and isinstance(path := use.get("path"), str)
         }
         kept = {p for domain, p in keep.get("blueprints", ()) if domain == kind}
         try:
@@ -4952,9 +4956,14 @@ class Restorer:
     async def restore_templates(self) -> None:
         """Put back templates that are missing; nothing goes to a device."""
         saved = self.backup.get(TEMPLATES, [])
-        if not saved:
+        left_out = self.backup.get(TEMPLATES_LEFT_OUT)
+        if not saved and not left_out:
             return
         self.report.step(tr("Templates for settings"))
+        if left_out:
+            self.report.error(
+                tr("Damaged templates that are left out: {count}", count=left_out)
+            )
         try:
             present = {t["id"]: t for t in await self.client.setting_templates()}
         except HAError as err:

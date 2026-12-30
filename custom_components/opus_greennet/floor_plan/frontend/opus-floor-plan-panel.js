@@ -1432,6 +1432,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._from = null;
     // By gateway: which buttons control which outputs.
     this._choices = new Map();
+    // What the page is not sure of, by floor: several plans can be taken at once.
+    this._maybes = new Map();
     // What is being linked in the plan; null while it is only looked at.
     this._link = null;
     // Whether all floors are shown at once, and the full room whose devices are listed there.
@@ -3567,7 +3569,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       return room;
     });
     for (const { boxes, sure } of found) if (sure >= SURE && rooms.length + boxes.length <= MOST_ROOMS) drawn([boxes], rooms);
-    this._maybe = null;
+    this._maybes.delete(floorId);
     if (garden) {
       if (rooms.length) this._saveRooms(floor, rooms);
       return;
@@ -3641,17 +3643,19 @@ class OpusFloorPlanPanel extends HTMLElement {
   _doubt(floor, all) {
     // The rest can be drawn by hand faster than answering.
     const asks = all.sort((one, other) => Boolean(one.opening) - Boolean(other.opening) || other.sure - one.sure).slice(0, MOST_QUESTIONS);
-    this._maybe = asks.length ? { floor: floor.id, asks, at: 0 } : null;
+    if (asks.length) this._maybes.set(floor.id, { asks, at: 0 });
+    else this._maybes.delete(floor.id);
   }
 
   /** The questions that are left for this plan, or null. */
   _asked(floor) {
-    return this._maybe?.floor === floor.id && this._maybe.asks.length ? this._maybe : null;
+    return this._maybes.get(floor.id) || null;
   }
 
   /** Take what was asked about into the plan, or leave it out; then comes the next question. */
   _answer(floor, kind) {
-    const { asks, at } = this._maybe;
+    const maybe = this._maybes.get(floor.id);
+    const { asks, at } = maybe;
     const { options, pick, openings, opening } = asks[at];
     const now = this._newest(floor);
     if (kind && options && now.rooms.length + options[pick].length > MOST_ROOMS) {
@@ -3660,14 +3664,14 @@ class OpusFloorPlanPanel extends HTMLElement {
       return;
     }
     asks.splice(at, 1);
-    this._maybe.at = Math.min(at, asks.length - 1);
+    maybe.at = Math.min(at, asks.length - 1);
     if (kind && options) {
       const others = [...now.rooms];
       const rooms = options[pick].map((room) => { const named = { ...room, name: this._freshName(others) }; others.push(named); return named; });
       this._saveRooms(now, [...now.rooms, ...rooms]);
       if (openings.length) this._saveOpenings(now, [...(now.openings || []), ...openings].slice(0, MOST_OPENINGS));
     } else if (kind) this._saveOpenings(now, [...(now.openings || []), { ...opening, kind }].slice(0, MOST_OPENINGS));
-    if (!asks.length) this._maybe = null;
+    if (!asks.length) this._maybes.delete(floor.id);
     this._render();
   }
 
@@ -3727,7 +3731,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return el("div", { className: "card asks" }, el("h2", {}, texts[kind || "room"]),
       el("p", { role: "status" }, `${number > 1 ? this._fill(texts.step, { at: maybe.at + 1, number }) : texts.one} ${texts.text}`),
       el("div", { className: "choices" }, ...answers),
-      number > 1 && el("div", {}, button("later", null, texts.later, () => { this._maybe = null; this._render(); })));
+      number > 1 && el("div", {}, button("later", null, texts.later, () => { this._maybes.delete(floor.id); this._render(); })));
   }
 
   /** The signs of an electrical plan and the rooms between its lines; nothing of both for any other picture. */
