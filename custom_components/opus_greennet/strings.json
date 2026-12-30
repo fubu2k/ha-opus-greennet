@@ -472,6 +472,20 @@
           }
         }
       },
+      "last_changed_by_channel": {
+        "name": "Channel {channel} last changed by",
+        "state": {
+          "device_button": "Button on the device",
+          "home_assistant": "Home Assistant",
+          "other_controller": "Another controller through the gateway",
+          "wireless_or_timer": "Wall switch or timer"
+        },
+        "state_attributes": {
+          "changed_at": {
+            "name": "Changed at"
+          }
+        }
+      },
       "last_run_time": {
         "name": "Last run time"
       },

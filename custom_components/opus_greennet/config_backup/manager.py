@@ -565,7 +565,7 @@ class BackupManager:
             for device_id in devices
         }
         return {
-            device_id: mask(name)
+            device_id: sendable(mask(name))
             for device_id in sorted(ids)
             if (name := places.get(device_id.upper(), (None, None))[0])
         }
@@ -1351,10 +1351,15 @@ class BackupManager:
                 self._gateway_check = None
             return result
 
+        before = self.job
         self._start("gateway_create", work)
         job, task = self.job, self._task
         assert job is not None and task is not None
         await asyncio.wait({task})
+        if before is not None and self.job is job:
+            # Nobody asked for this one: what the last one left to do stays.
+            self.job = before
+            self._notify_soon()
         if job["state"] != "done":
             raise JobError(job["error"])
         return str(job["result"]["backup_id"])
@@ -1559,6 +1564,9 @@ class BackupManager:
                     )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
+                        if index == 0 and replacement and not replacement.undo:
+                            # Silent itself, it must not get what others have.
+                            stopped = bool(plan.open or plan.errors)
                         # Nothing to write, but open steps stay on the screen.
                         if plan.manual or plan.errors or plan.open:
                             results.append(_masked(plan.as_dict(), mask))
@@ -1589,7 +1597,10 @@ class BackupManager:
                             backup_id, entry_id, device.device_id, left, unsure
                         )
                     elif index == 0:
-                        stopped = bool(result["errors"]) and not plan.sent
+                        # The name alone is only stored at the gateway.
+                        stopped = bool(
+                            result["errors"] or result["open"]
+                        ) and plan.sent <= {"name"}
                     results.append(_masked(result, mask))
                 if home is not None and moving:
                     # Stopped right then, the entities are moved all the same.
@@ -1610,7 +1621,11 @@ class BackupManager:
             if undone and not missing:
                 left_over = any(d["errors"] or d["open"] for d in results)
                 if not left_over:
-                    await self.open_parts.async_taken_back(undone, entry_id)
+                    await self.open_parts.async_taken_back(
+                        undone,
+                        entry_id,
+                        [plan.device_id.upper() for _, plan in planned],
+                    )
             return {
                 **_shown(replacement, mask),
                 "home": _masked(shown_home, mask),
@@ -1857,7 +1872,7 @@ class BackupManager:
                 present, found = await self._async_copy_devices(
                     coordinator, gateway["entry_id"]
                 )
-            except gateway_engine.GatewayError:
+            except gateway_engine.GatewayError, JobError:
                 continue
             for key, device in found.items():
                 if device.type != device_type:
