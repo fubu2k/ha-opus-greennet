@@ -136,8 +136,8 @@ completely. Incomplete backups are counted apart, so they never replace a comple
 for a backup made while the gateway did not list some values it had before. Another one
 follows once it lists them again.
 Each deletion is in the log of the backup and in the log of Home Assistant. Backups
-you made or uploaded, those from before writing and those with something still open are
-never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After
+you made or uploaded, those from before writing and those with something not confirmed yet
+are never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After
 you deleted a gateway in Home Assistant, its automatic backups stay as well.
 
 Home Assistant cannot open its own backups. For the comparison it therefore keeps, in
@@ -419,12 +419,14 @@ Rules for writing back:
 - Settings changed in Home Assistant meanwhile wait until the device is done. Links
   are read again right before they are sent; if a button was linked in between, they
   are not sent.
-- Settings and links are read by radio, each on its own. One that cannot be read stays
-  **open**: nothing of it is written, the name and the other one are. The page
-  remembers what is open for each backup, also after a restart. Once the device
-  answers again, open the backup and press **Check what is open**. Only the device ID,
-  the gateway entry and the open parts are kept in Home Assistant, no saved values.
-  A check alone is enough to note a part as open.
+- Settings and links are read by radio, each on its own. One that cannot be read is
+  **not confirmed yet**: nothing of it is written, the name and the other one are. The
+  page remembers this for each backup, also after a restart. Below the backup in the
+  list it names the device and the parts and says why. Once the device answers again,
+  press **See what is missing** there and open the backup. **Do not remind me** only
+  removes the reminder and needs no password; nothing is written to the device. Only the
+  device ID, the gateway entry and the parts are kept in Home Assistant, no saved values.
+  A check alone is enough to note a part.
   After a failed device read, the page checks the gateway’s last remote
   management status with one extra gateway request, without a radio query.
   If the gateway reports *Wrong secure code*, waiting is unlikely to help.
@@ -554,9 +556,9 @@ sent. The first check asks for a password for gateway backups if there is none,
 because the state before writing is stored encrypted.
 
 Once you press **Write**, or **Try again later** if no target could be reached, what
-does not arrive is listed as **Still open** with its values, also after a restart of
-Home Assistant. A check alone remembers nothing. **Check what is
-open** starts with a check again. A setting the device does not accept
+does not arrive is listed as **Not confirmed yet** with its values, also after a restart of
+Home Assistant. A check alone remembers nothing. **See what is
+missing** starts with a check again. A setting the device does not accept
 stays on the list as well. The cross takes a device off the list; nothing is written to
 it. If the gateway is deleted in Home Assistant, its list is gone too.
 
@@ -573,7 +575,7 @@ time, slat rotation time and maximum holding time are only in it if you select t
 
 - **Use** offers the actuators of the same type on the selected gateway. From there on
   everything works as for copying: check, state saved before, values read back, **Undo**
-  and **Still open**. Measured values are not preselected here either.
+  and **Not confirmed yet**. Measured values are not preselected here either.
 - The pencil changes the name and the values and takes settings out. For this the page
   asks one device of the type by radio which values it accepts, a second one if the
   first is silent, and keeps the answer for 15 minutes. If none answers, only
@@ -737,7 +739,7 @@ written and set back. Everything else was tested with the simulated gateway only
   helper. The check already names any other integration, or one that is not
   installed. Its entry is left out, the rest is restored.
 - After a power or network interruption, wait for the gateway to recover. Open the
-  backup again. For a gateway backup choose **Check what is open**, for a Home Assistant
+  backup again. For a gateway backup press **See what is missing**, for a Home Assistant
   backup check all of it. Verify the current values and review each remaining change
   before deciding whether to write again. Each run has its own undo; to get back to
   the very start, undo the newest one first.
