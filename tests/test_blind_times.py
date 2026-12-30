@@ -810,7 +810,7 @@ async def test_a_tap_for_a_motor_whose_gateway_is_gone(
 
 async def test_measuring_again_starts_over(times: BlindTimes, session: Session) -> None:
     session.measured = {"up": 20.0, "down": 20.0}
-    times.async_again(session.number)
+    await times.async_again(session.number)
     assert session.measured == {}
 
 
@@ -1478,3 +1478,17 @@ async def test_unloading_during_a_run_ends_listening(
     await hass.config_entries.async_unload(becker.entry_id)
     assert session.outcome == "interrupted"
     assert times._reports is None
+
+
+async def test_a_travel_time_set_by_somebody_else_stays(
+    times: BlindTimes, session: Session, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    """Only the time that the measurement itself has set is taken back."""
+    await entry.runtime_data.coordinator.async_set_device_parameter(
+        BLIND, "verticalMovementTime", 30, step=0.01
+    )
+    gateway.status[CONFIGURATION] = 502
+    await times.async_cancel(session.number)
+    gateway.status.clear()
+    await times.async_restore(entry.entry_id, BLIND)
+    assert _stored(gateway)["verticalMovementTime"] == 30

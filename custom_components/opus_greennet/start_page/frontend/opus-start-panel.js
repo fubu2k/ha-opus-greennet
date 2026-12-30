@@ -18,6 +18,8 @@ const RETRIES = 40;
 const RETRY_MS = 3000;
 // After this time the page says that the answer takes longer than usual.
 const SLOW_MS = 8000;
+// What the page says is read again after this time, as long as somebody can see it.
+const FRESH_MS = 300000;
 // How long the page takes no taps after an answer has moved what is on it.
 const SETTLE_MS = 500;
 // How many devices are named one by one before the rest is counted.
@@ -66,6 +68,7 @@ const TEXTS = {
       setup: ["A new device is not set up completely", "Some steps were skipped and can be done now."],
       copy: ["Settings have not reached every device", "Some devices did not answer when the settings were copied."],
       restore: ["Not everything from a backup was confirmed", "A device did not answer or did not take a value. The page shows you what is missing."],
+      blind_time: ["The travel time of “{name}” is still raised", "Until it is put back, positions in between are wrong."],
       changed_one: ["“{name}” was changed unexpectedly", "Confirm the change if you wanted it."],
       changed: ["{number} devices were changed unexpectedly", "Confirm the changes if you wanted them."],
       problem: ["“{name}” has a problem", "{room}"],
@@ -147,6 +150,7 @@ const TEXTS = {
       setup: ["Ein neues Gerät ist noch nicht fertig eingerichtet", "Einige Schritte wurden übersprungen und lassen sich jetzt nachholen."],
       copy: ["Einstellungen sind noch nicht bei jedem Gerät angekommen", "Beim Übertragen haben einige Geräte nicht geantwortet."],
       restore: ["Aus einer Sicherung wurde nicht alles bestätigt", "Ein Gerät hat nicht geantwortet oder einen Wert nicht übernommen. Die Seite zeigt dir, was fehlt."],
+      blind_time: ["Die Fahrzeit von „{name}“ ist noch erhöht", "Bis sie zurückgestellt ist, stimmen Zwischenstellungen nicht."],
       changed_one: ["„{name}“ wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
       changed: ["{number} Geräte wurden unerwartet geändert", "Bestätige die Änderungen, wenn du sie wolltest."],
       problem: ["„{name}“ hat ein Problem", "{room}"],
@@ -360,6 +364,9 @@ class OpusStartPanel extends HTMLElement {
     this._moreOpen = remembered(MORE_KEY) === "open";
     // The latest reading; the answer to an older one has no say any more.
     this._latest = 0;
+    // After a restart of Home Assistant nothing from before may stay. The gateway can fail at any time.
+    this._onReady = () => this._load();
+    this._onVisible = () => { if (!document.hidden && Date.now() - this._loadedAt >= FRESH_MS / 2) this._load(); };
   }
 
   set hass(hass) {
@@ -371,7 +378,7 @@ class OpusStartPanel extends HTMLElement {
       this._language = language;
       if (this._main) this._render();
     }
-    if (first && this.isConnected) this._load();
+    if (first && this.isConnected) this._start();
   }
 
   set narrow(narrow) {
@@ -392,13 +399,24 @@ class OpusStartPanel extends HTMLElement {
 
   connectedCallback() {
     if (!this._main) this._build();
-    if (this._hass) this._load();
+    if (this._hass) this._start();
+  }
+
+  _start() {
+    this._connection = this._hass.connection;
+    this._connection.addEventListener("ready", this._onReady);
+    document.addEventListener("visibilitychange", this._onVisible);
+    this._fresh = setInterval(this._onVisible, FRESH_MS);
+    this._load();
   }
 
   disconnectedCallback() {
     // Coming back shows the state of that moment, never an old one.
     clearTimeout(this._retry);
     clearTimeout(this._slowTimer);
+    clearInterval(this._fresh);
+    this._connection?.removeEventListener("ready", this._onReady);
+    document.removeEventListener("visibilitychange", this._onVisible);
     this._latest += 1;
     this._info = this._gateways = null;
     this._read.clear();
@@ -432,6 +450,7 @@ class OpusStartPanel extends HTMLElement {
     clearTimeout(this._retry);
     clearTimeout(this._slowTimer);
     const reading = ++this._latest;
+    this._loadedAt = Date.now();
     this._failed = this._slow = false;
     if (!this._info) this._read.delete("info");
     if (!this._gateways) this._read.delete("check");
@@ -595,7 +614,7 @@ class OpusStartPanel extends HTMLElement {
         badge(ready ? "mdi:check" : name, ready ? "good" : "", true),
         el("div", { className: "tight" }, el("span", { className: "name" }, title),
           el("span", { className: "muted" }, ready ? texts.done : this._fill(text, values))),
-        !ready && this._link(href, { className: "btn" }, this._texts.open))),
+        !ready && this._link(href, { className: "btn", "data-key": `step ${name}` }, this._texts.open))),
       el("div", { className: "item" }, el("p", { className: "muted tight" }, this._fill(texts.progress, { done, all: steps.length })),
         el("button", { className: "btn plain", type: "button", onclick: () => this._endSteps() }, texts.hide)))];
   }
@@ -647,6 +666,9 @@ class OpusStartPanel extends HTMLElement {
     const unfinished = (info.backups || []).find((backup) => info.open?.[backup.id]);
     if (unfinished) {
       add("warn", "mdi:backup-restore", texts.wait.restore, {}, texts.go_on, this._url("backup", `/${unfinished.id}`));
+    }
+    for (const name of info.raised_times || []) {
+      add("warn", "mdi:window-shutter", texts.wait.blind_time, { name }, texts.go_on, this._url("blind-times"));
     }
     const changed = info.deviations?.found || [];
     if (changed.length === 1) {
@@ -849,7 +871,7 @@ class OpusStartPanel extends HTMLElement {
     const [tone, name, title, text] = this._headline(waiting, steps);
     const head = el("div", { className: "head", role: this._failed ? "alert" : "status" }, badge(name, tone),
       el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
-    const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button",
+    const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button", "data-key": "again",
       onclick: () => this._load() }, texts.again)), this._status()].filter(Boolean);
     // The tasks stand above what comes and goes, so they never move under a finger.
     parts.push(el("h2", {}, texts.tasks), this._tasks());
@@ -859,7 +881,7 @@ class OpusStartPanel extends HTMLElement {
           el("div", { className: "tight" }, el("span", { className: "name" }, item.title),
             item.text && el("span", { className: "muted" }, item.text),
             item.key && item.key === this._notSaved && el("span", { role: "alert" }, texts.not_saved)),
-          item.accept && el("button", { className: "btn plain", type: "button", disabled: this._saving.has(item.key),
+          item.accept && el("button", { className: "btn plain", type: "button", "data-key": `accept ${item.key}`, disabled: this._saving.has(item.key),
             "aria-label": this._fill(texts.accept_label, { name: item.device }), onclick: item.accept }, icon("mdi:check"), texts.accept),
           this._link(item.href, { className: "btn", "data-key": `look ${item.key || item.title}` }, item.button)))));
       if (waiting.some((item) => item.accept)) parts.push(el("p", { className: "muted hint" }, texts.accept_hint));
@@ -870,7 +892,7 @@ class OpusStartPanel extends HTMLElement {
     if (accepted && list) {
       parts.push(el("p", { className: "muted hint" },
         accepted === 1 ? texts.accepted_one : this._fill(texts.accepted, { number: accepted }), " · ",
-        this._link(list, {}, texts.show)));
+        this._link(list, { "data-key": "accepted" }, texts.show)));
     }
     if (steps) parts.push(...this._stepsCard(steps));
     parts.push(this._motion());

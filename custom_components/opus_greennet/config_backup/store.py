@@ -117,7 +117,6 @@ REQUIRED_FIELDS: dict[str, dict[str, type]] = {
     "storage_helpers": {"entity_id": str, "domain": str, "item": dict},
     "configs": {"entity_id": str, "kind": str, "key": str, "config": dict},
     "blueprints": {"domain": str, "path": str},
-    "setting_templates": {"id": str, "name": str, "type": str, "parameters": dict},
     "dashboards": {"config": dict},
 }
 REQUIRED_LISTS = ("gateways", "areas", "devices", "entities")
@@ -272,8 +271,16 @@ def parse_ha_backup(data: bytes, password: str | None = None) -> dict[str, Any]:
     if not all(_valid_blueprint(b) for b in backup.get("blueprints", [])):
         raise BackupFileError(tr("The backup is damaged (blueprints)."))
     templates = backup.get(ha_engine.TEMPLATES, [])
-    if not all(map(valid_template, templates)):
+    if not isinstance(templates, list):
         raise BackupFileError(tr("The backup is damaged (setting_templates)."))
+    usable = [t for t in templates if valid_template(t)]
+    if ha_engine.TEMPLATES in backup:
+        backup[ha_engine.TEMPLATES] = usable
+    if left_out := len(templates) - len(usable):
+        # One of them must not cost the whole backup.
+        backup[ha_engine.TEMPLATES_LEFT_OUT] = left_out
+    else:
+        backup.pop(ha_engine.TEMPLATES_LEFT_OUT, None)
     if any(
         not ha_engine.valid_storage_helper(h)
         or not isinstance(h["item"].get("id"), str)
