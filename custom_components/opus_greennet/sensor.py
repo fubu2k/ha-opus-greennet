@@ -1318,6 +1318,9 @@ class OpusGreenNetLastChangeSensor(OpusGreenNetEntity, RestoreEntity, SensorEnti
         self._attr_unique_id = (
             f"{eag_id}_{device.device_id}_last_changed_by{channel_suffix}"
         )
+        if channel_suffix:
+            self._attr_translation_key = "last_changed_by_channel"
+            self._attr_translation_placeholders = {"channel": str(channel_id)}
         self._output = (device.device_id, channel_id)
 
     async def async_added_to_hass(self) -> None:
