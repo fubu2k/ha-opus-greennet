@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
@@ -311,24 +311,34 @@ def _check_address(hass: HomeAssistant, address: str) -> None:
 def async_receivers(hass: HomeAssistant, entry_id: str) -> list[dict[str, Any]]:
     """Return who else actuators report to, for example a former gateway.
 
-    No device of this gateway and no gateway of Home Assistant is among them. Without
-    the base ID of the gateway one of them could be the gateway itself.
+    No device of this gateway and no gateway of Home Assistant is among them. As long
+    as the base ID of any of these gateways is not known, one of them could be it.
     """
     entry = hass.config_entries.async_get_entry(entry_id)
-    if entry is None or not own_addresses(entry):
+    if entry is None or any(
+        other.state is not ConfigEntryState.LOADED or not own_addresses(other)
+        for other in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+    ):
         return []
     plan = _plan(hass, entry_id)
     nodes = {node["key"]: node for node in plan["devices"]}
     found: dict[str, dict[str, dict[str, Any]]] = {
-        key: {} for key, node in nodes.items() if node["state"] == "receiver"
+        # A former gateway can also be among the senders of an actuator.
+        key: {}
+        for key, node in nodes.items()
+        if node["state"] in ("receiver", "unknown", "base")
     }
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
-    for link in plan["links"]:
-        source = nodes[link["source"]]
-        device = coordinator.get_device(source["key"])
-        if link["target"] in found and device is not None:
-            found[link["target"]][source["key"]] = {
-                **{key: source[key] for key in ("key", "name", "area", "kind")},
+    keys = hass.data.get(DATA_KEYS, {})
+    for device in coordinator.devices.values():
+        source = nodes.get(device.device_id)
+        if source is None or device.link_tables is None:
+            continue
+        for linked in device.link_tables.outbound:
+            if (key := keys.get(linked.device_id.casefold())) not in found:
+                continue
+            found[key][source["key"]] = {
+                **{name: source[name] for name in ("key", "name", "area", "kind")},
                 "writable": not device.read_only,
             }
     return [
@@ -394,6 +404,9 @@ def _choose_eep(sender: Sender, rocker: str | None, rules: Rules) -> str:
         fitting = [eep for eep in fitting if eep in WALL_SWITCHES]
         if rocker in MORE_ROCKERS and "F6-03-01" in fitting:
             return "F6-03-01"
+    else:
+        # A motion detector that also sends like a wall switch is meant as detector.
+        fitting = [eep for eep in fitting if eep not in WALL_SWITCHES] or fitting
     if not fitting:
         raise JobError(
             tr("This device cannot be linked to this wall switch or sensor.")

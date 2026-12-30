@@ -1302,3 +1302,16 @@ async def test_the_log_tells_what_was_found_and_what_was_left_out(
         if record.getMessage().startswith("Unexpected changes")
     ]
     assert not any(gateway.eurid in line for line in told)
+
+
+async def test_an_empty_device_list_is_nothing_to_compare_with(
+    watched: BackupManager,
+) -> None:
+    """Else every device would be reported as new the night after."""
+    entry_id = watched.gateways()[0]["entry_id"]
+    data = await watched.deviations._async_load()
+    data["gateways"].clear()
+    now = {"firmware": "1", "clock": True, "complete": True, "devices": {}}
+    await watched.deviations.async_look(entry_id, now, dt_util.utcnow())
+    await _night(watched)
+    assert await _found(watched) == {}

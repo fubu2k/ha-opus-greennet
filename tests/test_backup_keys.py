@@ -743,3 +743,14 @@ async def test_the_page_refuses_a_backup_that_someone_else_made(
     assert (job["state"], job["result"]) == ("failed", None)
     assert "not genuine" in job["error"]
     assert not [r for r in gateway.requests if r[0] != "GET"]
+
+
+async def test_a_damaged_key_file_is_not_taken_for_a_missing_password(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A new password would make the backups so far unreadable for good."""
+    await _bridge(hass, gateway)
+    await BackupManager(hass).async_key_set(PASSWORD)
+    Path(hass.config.path(KEY_FILE)).write_text('{"version": 1, "ke')
+    info = (await BackupManager(hass).async_info())["key"]
+    assert info is not None and info["unreadable"]
