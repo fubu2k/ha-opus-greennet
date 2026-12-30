@@ -232,6 +232,8 @@ const STYLE = `
     outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .run { min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; font-weight: 500;
     background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
+    background: transparent; }
   .filters { display: flex; flex-wrap: wrap; gap: 8px; }
   .filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
     border-radius: 20px; border: 1px solid var(--divider-color); background: var(--card-background-color);
