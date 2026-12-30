@@ -170,6 +170,10 @@ GERMAN: dict[str, str] = {
     "The receivers of this device cannot be changed by radio.": "Die Empfänger dieses Geräts lassen sich nicht per Funk ändern.",
     "The gateway did not return the requested device.": "Das Gateway hat nicht das angeforderte Gerät gemeldet.",
     "Changed in the meantime, so they were not sent.": "Haben sich inzwischen geändert und wurden darum nicht gesendet.",
+    "The settings were not sent, because the links are not written.": (
+        "Die Einstellungen wurden nicht gesendet, weil die Verknüpfungen nicht "
+        "geschrieben sind."
+    ),
     "Changed since the check.": "Hat sich seit dem Prüfen geändert.",
     (
         "The device could not be read afterwards. Possibly only a part has "
