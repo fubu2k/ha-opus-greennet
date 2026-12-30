@@ -412,6 +412,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._logs = new Map();
     // Notes that are being written, by gateway and device.
     this._drafts = new Map();
+    // Notes that were saved, with the time: an answer that was asked for earlier does not know them.
+    this._savedNotes = new Map();
     this._queriesHidden = true;
   }
 
@@ -477,6 +479,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._running = false;
     this._logs.clear();
     this._drafts.clear();
+    this._savedNotes.clear();
     this._latest += 1;
     clearTimeout(this._retry);
   }
@@ -575,9 +578,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._error = false;
     this._render();
     try {
+      const asked = performance.now();
       const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND });
       if (check !== this._latest) return;
-      this._gateways = gateways;
+      this._gateways = this._withSavedNotes(gateways, asked);
     } catch (err) {
       if (check !== this._latest) return;
       // While Home Assistant starts, the command does not exist yet.
@@ -593,6 +597,17 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._follow(check, 0);
   }
 
+  /** Keep the notes that were saved while this answer was on its way. */
+  _withSavedNotes(gateways, asked) {
+    for (const gateway of gateways) {
+      for (const device of gateway.devices || []) {
+        const saved = this._savedNotes.get(`${gateway.entry_id}|${device.device_id}`);
+        if (saved && saved.at > asked) device.note = saved.note;
+      }
+    }
+    return gateways;
+  }
+
   /** After a restart the gateways follow later than the page. Only they are asked again. */
   _follow(check, attempt) {
     const starting = (this._gateways || [])
@@ -601,8 +616,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._retry = setTimeout(async () => {
       let fresh = new Map();
       try {
+        const asked = performance.now();
         const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND, entry_ids: starting });
-        fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
+        fresh = new Map(this._withSavedNotes(gateways, asked).map((gateway) => [gateway.entry_id, gateway]));
       } catch (err) {
         // The next attempt may work.
       }
@@ -861,6 +877,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     try {
       const { note } = await this._hass.connection.sendMessagePromise(
         { type: COMMAND_NOTE, entry_id: gateway.entry_id, device_id: device.device_id, note: draft.text });
+      this._savedNotes.set(`${gateway.entry_id}|${device.device_id}`, { note, at: performance.now() });
       // The list may have been read again in the meantime, before this was saved.
       for (const { entry_id: entryId, devices } of this._gateways || []) {
         const shown = entryId === gateway.entry_id && devices?.find((item) => item.device_id === device.device_id);

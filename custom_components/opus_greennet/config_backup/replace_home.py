@@ -391,6 +391,16 @@ def _own_again(
     return options
 
 
+def _note_moves(notes: Mapping[str, str], old: str, earlier: _Kept) -> bool:
+    """Tell whether the note of ``old`` goes along.
+
+    A replacement that had the only note keeps it: it was not taken over.
+    """
+    key = old.upper()
+    own = valid_notes({key: earlier.get("note")})
+    return key in notes and not (own and earlier.get("note_moved") is False)
+
+
 async def _async_keep_own(
     hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan
 ) -> _Kept:
@@ -401,13 +411,22 @@ async def _async_keep_own(
     except HomeAssistantError:
         loaded = None
     known = loaded if isinstance(loaded, dict) else {}
+    earlier: _Kept = {}
+    if plan.undo:
+        # A former version noted some of it at the entities.
+        theirs = _theirs(hass, entry, plan.old, plan.new, plan.undo)
+        earlier = {**_place_before(theirs), **as_object(known.get(plan.old.upper()))}
+    notes = device_notes(entry)
     options = {k: v for k, v in entry.options.items() if k != CONF_DEVICE_NOTES}
     known[plan.new.upper()] = {
         "options": _parts(options, plan.new),
         "theirs": _parts(options, plan.old),
+        # Not at the entities: everybody could read it there.
+        "note": notes.get(plan.new.upper()),
+        "note_moved": _note_moves(notes, plan.old, earlier),
     }
     await store.async_save(known)
-    return as_object(known.get(plan.old.upper())) if plan.undo else {}
+    return earlier
 
 
 def _place_before(theirs: _Entries) -> Mapping[str, Any]:
@@ -509,17 +528,12 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan, kept: _Kept) 
         devices.async_remove_device(target[0].id)
     notes = device_notes(entry)
     old_id, new_id = plan.old.upper(), plan.new.upper()
-    earlier = _place_before(theirs) if plan.undo else {}
-    own_note = valid_notes({old_id: earlier.get("note")})
-    # A replacement that had the only note keeps it: it was not taken over.
-    moves = old_id in notes and not (own_note and earlier.get("note_moved") is False)
     # Only one can stay; an undo gives the other one back.
-    place |= {"note": notes.get(new_id), "note_moved": moves}
-    if moves:
+    if _note_moves(notes, plan.old, kept):
         notes[new_id] = notes.pop(old_id)
-    if earlier.get("note_moved"):
+    if kept.get("note_moved"):
         # Also if the one that took its place was deleted since.
-        notes |= own_note
+        notes |= valid_notes({old_id: kept.get("note")})
     devices.async_update_device(
         device.id,
         new_identifiers=(device.identifiers - {identifier})
