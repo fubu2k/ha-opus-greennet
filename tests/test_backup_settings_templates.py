@@ -33,7 +33,6 @@ from custom_components.opus_greennet.config_backup.settings_templates import (
     valid_template,
 )
 from custom_components.opus_greennet.config_backup.store import (
-    BackupFileError,
     parse_ha_backup,
 )
 from tests.fake_gateway import FakeGateway
@@ -388,8 +387,11 @@ def test_only_real_templates_come_from_a_backup(change: dict[str, Any]) -> None:
     assert not valid_template(record)
     with pytest.raises(TemplateError):
         settings_templates.as_template(record)
-    with pytest.raises(BackupFileError):
-        parse_ha_backup(json.dumps({**MINIMAL, "setting_templates": [record]}).encode())
+    # One of them must not cost the whole backup.
+    saved = {**MINIMAL, "setting_templates": [record, RECORD]}
+    backup = parse_ha_backup(json.dumps(saved).encode())
+    assert backup["setting_templates"] == [RECORD]
+    assert backup["setting_templates_left_out"] == 1
 
 
 async def _restore(
