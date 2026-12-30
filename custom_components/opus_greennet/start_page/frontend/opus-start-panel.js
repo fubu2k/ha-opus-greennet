@@ -13,6 +13,8 @@ const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
 const RETRY_MS = 3000;
+// What the page says is read again after this time, as long as somebody can see it.
+const FRESH_MS = 300000;
 // How many devices are named one by one before the rest is counted.
 const NAMED = 3;
 
@@ -48,6 +50,7 @@ const TEXTS = {
       setup: ["A new device is not set up completely", "Some steps were skipped and can be done now."],
       copy: ["Settings have not reached every device", "Some devices did not answer when the settings were copied."],
       restore: ["Not everything from a backup was confirmed", "A device did not answer or did not take a value. The page shows you what is missing."],
+      blind_time: ["The travel time of “{name}” is still raised", "Until it is put back, positions in between are wrong."],
       changed_one: ["“{name}” was changed unexpectedly", "Confirm the change if you wanted it."],
       changed: ["{number} devices were changed unexpectedly", "Confirm the changes if you wanted them."],
       problem: ["“{name}” has a problem", "{room}"],
@@ -100,6 +103,7 @@ const TEXTS = {
       setup: ["Ein neues Gerät ist noch nicht fertig eingerichtet", "Einige Schritte wurden übersprungen und lassen sich jetzt nachholen."],
       copy: ["Einstellungen sind noch nicht bei jedem Gerät angekommen", "Beim Übertragen haben einige Geräte nicht geantwortet."],
       restore: ["Aus einer Sicherung wurde nicht alles bestätigt", "Ein Gerät hat nicht geantwortet oder einen Wert nicht übernommen. Die Seite zeigt dir, was fehlt."],
+      blind_time: ["Die Fahrzeit von „{name}“ ist noch erhöht", "Bis sie zurückgestellt ist, stimmen Zwischenstellungen nicht."],
       changed_one: ["„{name}“ wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
       changed: ["{number} Geräte wurden unerwartet geändert", "Bestätige die Änderungen, wenn du sie wolltest."],
       problem: ["„{name}“ hat ein Problem", "{room}"],
@@ -274,6 +278,9 @@ class OpusStartPanel extends HTMLElement {
     this._moreOpen = remembered(MORE_KEY) === "open";
     // The latest reading; the answer to an older one has no say any more.
     this._latest = 0;
+    // After a restart of Home Assistant nothing from before may stay. The gateway can fail at any time.
+    this._onReady = () => this._load();
+    this._onVisible = () => { if (!document.hidden && Date.now() - this._loadedAt >= FRESH_MS / 2) this._load(); };
   }
 
   set hass(hass) {
@@ -285,7 +292,7 @@ class OpusStartPanel extends HTMLElement {
       this._language = language;
       if (this._main) this._render();
     }
-    if (first && this.isConnected) this._load();
+    if (first && this.isConnected) this._start();
   }
 
   set narrow(narrow) {
@@ -306,12 +313,23 @@ class OpusStartPanel extends HTMLElement {
 
   connectedCallback() {
     if (!this._main) this._build();
-    if (this._hass) this._load();
+    if (this._hass) this._start();
+  }
+
+  _start() {
+    this._connection = this._hass.connection;
+    this._connection.addEventListener("ready", this._onReady);
+    document.addEventListener("visibilitychange", this._onVisible);
+    this._fresh = setInterval(this._onVisible, FRESH_MS);
+    this._load();
   }
 
   disconnectedCallback() {
     // Coming back shows the state of that moment, never an old one.
     clearTimeout(this._retry);
+    clearInterval(this._fresh);
+    this._connection?.removeEventListener("ready", this._onReady);
+    document.removeEventListener("visibilitychange", this._onVisible);
     this._latest += 1;
     this._info = this._gateways = null;
   }
@@ -342,6 +360,7 @@ class OpusStartPanel extends HTMLElement {
   async _load(attempt = 0) {
     clearTimeout(this._retry);
     const reading = ++this._latest;
+    this._loadedAt = Date.now();
     this._failed = false;
     const ask = (message) => this._hass.connection.sendMessagePromise(message);
     // Without the backup part of the page its command never comes. The rest is still worth showing.
@@ -459,6 +478,9 @@ class OpusStartPanel extends HTMLElement {
     const unfinished = (info.backups || []).find((backup) => info.open?.[backup.id]);
     if (unfinished) {
       add("warn", "mdi:backup-restore", texts.wait.restore, {}, texts.go_on, this._url("backup", `/${unfinished.id}`));
+    }
+    for (const name of info.raised_times || []) {
+      add("warn", "mdi:window-shutter", texts.wait.blind_time, { name }, texts.go_on, this._url("blind-times"));
     }
     const changed = info.deviations?.found || [];
     if (changed.length === 1) {

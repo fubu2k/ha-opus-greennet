@@ -591,8 +591,23 @@ class BackupManager:
             "automatic": await self.automatic.async_info(),
             "deviations": await self.deviations.async_info(),
             "storage_copies": await self.copies.async_info(),
+            # The blinds whose travel time a measurement could not put back.
+            "raised_times": [
+                sendable(pending["name"]) for pending in self._blinds_to_put_back()
+            ],
             "ha_version": __version__,
         }
+
+    def _blinds_to_put_back(self) -> list[blind_times.measuring.Pending]:
+        """Return what still has to go back, apart from the blind being measured."""
+        times = blind_times.async_blind_times(self.hass)
+        return [
+            pending
+            for pending in times.pending.values()
+            if (session := times.session) is None
+            or session.entry_id != pending["entry_id"]
+            or session.device_id != pending["device_id"]
+        ]
 
     # -- jobs ----------------------------------------------------------------
 
