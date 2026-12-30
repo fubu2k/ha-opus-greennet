@@ -1148,6 +1148,9 @@ class OpusGreenNetCoordinator:
                         if connected_at is None:
                             connected_at = monotonic()
                             self._stream_connected = True
+                            # Queries and reports may have been missed.
+                            for run in self._cover_runs.values():
+                                run.queried = True
                             self._stream_limited = False
                             self.stream_connects += 1
                             self.last_changes.connected(connected_at)
