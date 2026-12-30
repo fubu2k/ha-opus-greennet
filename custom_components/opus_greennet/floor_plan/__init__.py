@@ -485,15 +485,11 @@ def _settable(hass: HomeAssistant, entry: ConfigEntry[Any]) -> list[str]:
     """Return the actuators, without a gateway that the list of devices names."""
     if entry.state is not ConfigEntryState.LOADED:
         return []
-    from ..system_check import gateway_ids
-
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
-    gateways = gateway_ids(hass) | {coordinator.eag_id.upper()}
     return [
         device_id.upper()
-        for device_id, device in coordinator.devices.items()
-        if device_id.upper() not in gateways
-        and device_id not in coordinator.deleted_device_ids
+        for device_id, device in _listed(hass, entry).items()
+        if device_id not in coordinator.deleted_device_ids
         and not device.read_only
         and can_be_watched(device)
     ]
