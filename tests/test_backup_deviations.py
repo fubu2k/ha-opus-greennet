@@ -1229,3 +1229,16 @@ async def test_the_assistant_for_new_actuators_tells_the_warning(
     gateway.devices.append(_actuator("0511A004"))
     await _night(watched)
     assert await _found(watched) == {"Light 4": ["new on the gateway"]}
+
+
+async def test_an_empty_device_list_is_nothing_to_compare_with(
+    watched: BackupManager,
+) -> None:
+    """Else every device would be reported as new the night after."""
+    entry_id = watched.gateways()[0]["entry_id"]
+    data = await watched.deviations._async_load()
+    data["gateways"].clear()
+    now = {"firmware": "1", "clock": True, "complete": True, "devices": {}}
+    await watched.deviations.async_look(entry_id, now, dt_util.utcnow())
+    await _night(watched)
+    assert await _found(watched) == {}

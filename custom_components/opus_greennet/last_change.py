@@ -409,8 +409,10 @@ class ChangeTracker:
             elif not fading:
                 self._runs.pop(output, None)
         elif cover or KEY_DIMMER in values:
-            # A blind did not move, or a dimmer came back to where it was.
-            self._runs.pop(output, None)
+            # A blind did not move, or a dimmer came back to where it was. The end
+            # of a run can be reported twice; its cause still counts then.
+            if run is None or run.moving:
+                self._runs.pop(output, None)
             idle = self._commands.get(output)
             if telegram and idle is not None and now - idle.at > LATE_START_SECONDS:
                 # The command was lost on the way.
