@@ -10,7 +10,7 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 **All 52 features on this list are built** and installed together in my own Home Assistant with my real gateway (firmware 1.21.30), on top of 1.4.0b4. Below each feature it says exactly what was tested and what was not.
 
-It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259, #263, #264 and #265 are waiting for the next beta. The last three have been tried by a tester on a second gateway, see "Good to know". Thank you!
+It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259, #263, #264 and #265 are waiting for the next beta. All four have been tried by a tester on a second gateway, see "Good to know". Thank you!
 
 ## Where to start
 
@@ -26,7 +26,7 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 |---|---|:---:|---|---|
 | A1 | Encrypted gateway backup | ✅ | – | #242, ✅ in 1.4.0b2 · #260, ✅ in 1.4.0b3 · #262, ✅ in 1.4.0b4 · #264 and #265, 🔍 in review |
 | A2 | Write back to the gateway | ✅ | A1 | #257, ✅ in 1.4.0b2 |
-| A3 | Back up and restore Home Assistant data | 🟡 | A2 | #259, 🔍 in review |
+| A3 | Back up and restore Home Assistant data | ✅ | A2 | #259, 🔍 in review |
 | A4 | One password, signed backups | ✅ | A3 | – |
 | A5 | Safety copy and undo | ✅ | A2 | with A3 |
 | A6 | What changed between two backups | ✅ | A4 | – |
@@ -77,7 +77,7 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 | F8 | Save and load your plans | ✅ | B7 | – |
 | F9 | House dashboard, your plan for every day | ✅ | B7, F7 | – |
 
-**Tried for real:** ✅ yes (35) · 🟡 partly, see below (10) · ⬜ simulated gateway only so far (7)
+**Tried for real:** ✅ yes (36) · 🟡 partly, see below (9) · ⬜ simulated gateway only so far (7)
 
 **The newest ones:** B6, B7, C6, D8, D9 and E5 have been in my own Home Assistant since December 26. Linking a wall switch (C6) already worked there with a real socket, and the operating hours (D9) match the history. The floor plan (B7) shows my own home. The repeater test (D8) gave its first real answer on December 28. Reception over several days (D7) now gives its first hints. B6 and E5 open with my real devices, but still have to prove themselves. **The new interface, F1 to F8, arrived there on the same day.** Changing a setting and linking a wall switch on the plan already worked with my real gateway (F4, F5). The plan shows what really happens at home (F7), and the house dashboard (F9) is in use there: a dimmer, a blind and a scene were operated from it. F2 and F6 were only tried with the simulated gateway so far. C7, C8 and D10 came last.
 
@@ -108,7 +108,7 @@ A device was deleted by accident? Learn it in again, tick it in the backup, done
 
 Delete the gateway entry in Home Assistant, and your "switch as light" helpers vanish with it. I learned that the hard way. This brings helpers, names, areas, automations and dashboards around your OPUS devices back, instead of an evening of clicking.
 
-*Tested:* full restore in a disposable Home Assistant connected to my real gateway, which was only read. In my own Home Assistant only the name of one device so far.
+*Tested:* full restore in a disposable Home Assistant connected to my real gateway, which was only read. A tester went all the way as well, with a Home Assistant of its own on a second gateway: the gateway entry and everything around it deleted, the gateway added again, then restored. Floor, area, label, names, helpers, automations (each one on or off as before), script, scene, dashboard and the travel times of the blinds all came back. In my own Home Assistant only the name of one device so far.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/03-helper-restored.png" alt="A deleted helper is back" width="640">
 
@@ -124,7 +124,7 @@ Set a password once and forget about it until you need a backup. New backups the
 
 Trying things out should not be scary. Before the page writes anything, it saves how things are right now; without that copy it does not write at all. If you do not like the result, press Undo. After bringing back Home Assistant data, Undo no longer asks for the password a second time.
 
-*Tested:* undo on the real gateway, everything was as before. In my own Home Assistant as well, on my phone: I wrote back the name of one device, the safety copy was made by itself, and undo brought the old name back. Undoing changed automations, helpers or dashboards: simulated gateway.
+*Tested:* undo on the real gateway, everything was as before. In my own Home Assistant as well, on my phone: I wrote back the name of one device, the safety copy was made by itself, and undo brought the old name back. A tester undid more on a second gateway: automations, helpers, a dashboard, a name and the travel time of a blind were changed, restored and undone, and each time everything was as before. After a complete restore only the preview of the undo was looked at. That Undo asks for the password only once came after this test.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/380c70adf5dbc53ababe2c70546176b078666137/gui/05-undo.png" alt="What an undo would set back" width="640">
 
@@ -584,7 +584,8 @@ And for the tablet on the wall: in full screen, the plan dims after three minute
 ## Good to know
 
 - **One gateway, one house.** Unless it says otherwise, the real tests were done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested these for real: the gateway backup (A1, with b1), writing back to one socket (A2, with b2), and with b4 the thorough backup (A1, all 35 actuators read) and deleting a backup, finding an actuator (B4, one socket), the preview of the rooms (B5, nothing taken over), the system check (B1, 51 devices) and the link plan (B2, 48 links). For b4 that was a build with all features together, not the single branches. The floor plan and the house dashboard (B7, F1, F3, F7, F9) and the reception over several days (D7) run in my own home on such a build as well. Everything else has run on the 1.4.0 betas with the simulated gateway only so far. In their latest state, the full test suite ran on eight of the 47 branches, among them the last one, which contains everything before it (6,604 tests). The others were linted and ran the tests that belong to what changed.
-- **A second gateway.** On December 30 a tester tried 1.4.0b4 with #263, #264 and #265 together, on a gateway with firmware 1.21.31 and ten devices, among them four Becker blinds. No warnings or errors in the log.
+- **A second gateway.** On December 30 a tester tried 1.4.0b4 with #259, #263, #264 and #265, on a gateway with firmware 1.21.31 and ten devices, among them four Becker blinds. Writing to devices was switched off in the page. No unexpected warnings or errors in the log.
+  - #259: backing up, comparing, downloading, restoring and undoing Home Assistant data worked, also after the gateway was deleted and added again, see A3 and A5. The check named the dashboard add-ons and web links from the backup.
   - #263: a real dimmer came back with its last brightness, also after it was switched off at the wall or slowly. After a start without a known brightness it went to 100 %. Not tried: switching on a light that is already on.
   - #264: after a new backup was deleted, the message was gone, for a standard and a thorough backup. This was checked through the interface of the page, not by clicking in a browser.
   - #265: a thorough backup with the Becker blinds no longer warned about heating.
