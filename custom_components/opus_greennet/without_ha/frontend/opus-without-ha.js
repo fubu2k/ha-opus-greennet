@@ -441,7 +441,7 @@ class OpusWithoutHa extends HTMLElement {
       output.timer && texts.timer].filter(Boolean);
     return el("article", { className: `card tile ${status}` },
       el("div", { className: "head" }, icon(KIND_ICONS[kind]), el("div", {},
-        el("h3", {}, channel === null ? name : fill(texts.channel, { name, channel })),
+        el("h3", {}, channel === null ? name : fill(texts.channel, { name, channel: channel - 1 })),
         el("div", { className: "state" }, icon(STATUS_ICONS[status]), texts.status[status]))),
       ways.length > 0 && el("ul", { className: "ways" }, ...[...ways].sort((a, b) => (a.kind === "own") - (b.kind === "own")).map((way) => this._way(way, output))),
       ...notes.map((note) => el("p", { className: "muted" }, note)),
