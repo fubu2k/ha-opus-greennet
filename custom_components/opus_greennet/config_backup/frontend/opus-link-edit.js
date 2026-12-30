@@ -797,6 +797,8 @@ export class LinkEditView {
       const open = el("button", { className: "open", type: "button", disabled: page._busy, onclick: () => {
         this.close();
         this._receiver = receiver;
+        // There is no field for it in the next step.
+        this._search.value = "";
         this._changed = new Map();
         window.scrollTo(0, 0);
         page._render();

@@ -439,6 +439,12 @@ def _reported_faults(device: EnOceanDevice) -> list[Finding] | None:
     """
     channels = device.channels.values()
     batteries = [c.battery_low for c in channels if c.battery_low is not None]
+    # Some detectors report it as one of their readings, a wind detector for example.
+    batteries += [
+        bool(low)
+        for channel in channels
+        if (low := channel.readings.get("battery_low")) is not None
+    ]
     if not is_actuator(device) and not device.is_climate:
         batteries += [
             channel.battery_level <= LOW_BATTERY_PERCENT

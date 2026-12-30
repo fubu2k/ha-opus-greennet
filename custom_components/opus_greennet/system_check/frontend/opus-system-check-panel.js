@@ -32,7 +32,7 @@ const TEXTS = {
     kinds: { light: "Lights", switch: "Switching actuators", cover: "Blinds", climate: "Heating",
       button: "Wall switches", sensor: "Sensors", motion: "Motion detectors", unknown: "Other" },
     live: { on: "On", off: "Off", some: "{on} of {all} on", level: "On · {percent} %", open: "Open", closed: "Closed",
-      position: "{percent} % open", opening: "Opening", closing: "Closing", tilted: "Tilted", smoke: "Smoke detected!", leak: "Water detected!",
+      position: "{percent} % open", opening: "Opening", closing: "Closing", tilted: "Tilted", smoke: "Smoke detected!", leak: "Water detected!", wind: "Strong wind!",
       motion: "Movement detected", still: "No movement", siren: "Alarm!", quiet: "No alarm", draws: "{value} now", warm: "Heating" },
     // Named more exactly than by the kind of its entities; the same words as on the floor plan.
     symbols: { siren: "Alarm system or siren", valve: "Radiator thermostat", heating: "Heating control", panel: "Room thermostat", smoke: "Smoke or heat detector",
@@ -176,7 +176,7 @@ const TEXTS = {
     kinds: { light: "Licht", switch: "Schaltaktoren", cover: "Jalousien", climate: "Heizung",
       button: "Taster", sensor: "Sensoren", motion: "Bewegungsmelder", unknown: "Sonstige" },
     live: { on: "An", off: "Aus", some: "{on} von {all} an", level: "An · {percent} %", open: "Offen", closed: "Geschlossen",
-      position: "{percent} % offen", opening: "Fährt hoch", closing: "Fährt runter", tilted: "Gekippt", smoke: "Rauch erkannt!", leak: "Wasser erkannt!",
+      position: "{percent} % offen", opening: "Fährt hoch", closing: "Fährt runter", tilted: "Gekippt", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", wind: "Starker Wind!",
       motion: "Bewegung erkannt", still: "Keine Bewegung", siren: "Alarm!", quiet: "Kein Alarm", draws: "{value} gerade", warm: "Heizt" },
     symbols: { siren: "Alarmanlage oder Sirene", valve: "Heizkörperthermostat", heating: "Heizungssteuerung", panel: "Raumthermostat", smoke: "Rauch- oder Hitzemelder",
       temperature: "Temperatur- und Feuchtesensor", plug: "Zwischenstecker", timer: "Zeitschaltuhr", wind: "Windwarner", clamp: "Strommessklemme",
@@ -1084,6 +1084,9 @@ class OpusSystemCheckPanel extends HTMLElement {
       const on = known(found.senses).filter((state) => state.state === "on").map((state) => state.attributes.device_class);
       if (on.includes("moisture")) return ["alarm leak", 1, "mdi:water-alert", texts.leak, true, "waves"];
       contact = symbol === "multisensor" && known(found.senses).find((state) => state.attributes.device_class === "opening");
+    }
+    if (symbol === "wind" && known(found.senses).some((state) => state.state === "on" && state.attributes.device_class === "safety")) {
+      return ["alarm wind", 1, "mdi:weather-windy", texts.wind, true, "waves"];
     }
     if (SENSES[symbol]) {
       const sensors = known(found.senses).filter((state) => SENSES[symbol].includes(state.attributes.device_class));
