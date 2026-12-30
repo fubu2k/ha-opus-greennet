@@ -47,7 +47,7 @@ electrical plan becomes a window with a blind; other blinds cannot be told from 
 them yourself. Under **Edit > Rooms** you tap a window or door to say what it is or to remove it, drag
 it along the walls, and draw missing ones. **Look for them in the picture** searches a plan whose rooms
 are drawn already. Blinds, handles and contacts of the room take their place there. Clear plans with filled
-walls work best; with hatched walls more is missing, and in a pale picture or one with walls of two thin lines
+walls work best; with hatched walls or walls of two thin lines more is missing, and in a pale picture
 the page finds little. A garage door may be taken for a window. Look through the result once and correct it.
 
 A **roof window** is in no wall, so the page does not find it. **Draw a roof window** and tap the room
@@ -164,10 +164,10 @@ become one room when they get the same name.
 - **A small room is missing** inside a large one: tap into it. It may lie on top of the large one.
 - **A room is missing:** tap where it is.
 
-The page recognises walls that are drawn dark or filled, also in a colour of their own, and white walls
-between coloured floors, and it copes with many scanned plans. It takes some seconds, on a phone or with a photo
+The page recognises walls that are drawn dark or filled, also in a colour of their own, white walls
+between coloured floors, and walls that are hatched or only two lines, and it copes with many scanned plans. It takes some seconds, on a phone or with a photo
 longer; the page can be used meanwhile. With walls of
-thin lines or a sketch it may find nothing; then you draw the rooms by tapping. A
+a single thin line or a sketch it may find nothing; then you draw the rooms by tapping. A
 photo should be taken from above. A round room is recognised as a circle. Slanted and other round walls are not recognised, but can be drawn.
 
 ## Link across two plans
@@ -226,8 +226,9 @@ Lines run to everything it controls directly, without Home Assistant.
 
 Writing needs write access and a password for the backups, as on the backup page. The gateway does
 not list every radio wall switch. One that is already linked to a device can be placed too, by the
-last four characters of its address; press **Find it by pressing** in the tab **Who switches what**
-to see which one it is. Such a place is part of the backup, but not of a downloaded file.
+last four characters of its address; press **Find it by pressing** in the tab **Who controls what**
+to see which one it is. Such a place is part of the backup, but not of a downloaded file; the page says so when you save one, and
+the place stays when you replace the plan with the file.
 
 If your device is set to reduce motion, the lines stand still.
 
@@ -236,9 +237,12 @@ If your device is set to reduce motion, the lines stand still.
 The ring around a device is always its reception. Inside the ring, and around it, the plan shows
 what the device is doing, as soon as Home Assistant knows it:
 
+The symbol always stays, so you can tell what a device is. A number, such as the brightness, the position of
+a blind or a temperature, sits small on the lower edge of the circle.
+
 | Device | On the plan |
 | --- | --- |
-| Lamp | Yellow while it is on, whatever colour its LED has. Glows and lights its room, brighter or darker with the dimmer. A dimmer shows its brightness as a number instead of the bulb; several lamps at one device only while they are equally bright |
+| Lamp | Yellow while it is on, whatever colour its LED has. Glows and lights its room, brighter or darker with the dimmer. A dimmer shows its brightness as a number; several lamps at one device only while they are equally bright |
 | Switching actuator, socket | Filled with blue while it is on, whatever colour its LED has. With two outputs and only one on it shows `1/2` |
 | Smoke or heat detector | Red, with rings and smoke; the room is red too if its devices are shown as one number |
 | Water detector | Red, with rings |
@@ -250,6 +254,7 @@ what the device is doing, as soon as Home Assistant knows it:
 | Room shown as a circle | Shows an alarm, movement, and the waves of the devices in it |
 | Actuator with an alarm system | Red with waves and a turning light while its output is on |
 | Power meter, current clamp | The present power or current as a number, which pulses while power is drawn |
+| Any device that is disabled in Home Assistant | Grey, with a dashed edge and a stroke through its symbol. An actuator also counts as disabled when all its outputs are |
 | Gateway | One wave for news from a device. A ring turns while it is backed up (down arrow), written to (orange, up arrow), checked, or ready to learn devices. Grey if it cannot be reached |
 
 A wave at the gateway does not tell which way a message took. With several gateways a running backup
@@ -313,10 +318,12 @@ gets a neutral one.
 
 ## As a file, in the backup and on paper
 
-- **Save as a file** under **Edit > Plan** downloads all plans of the gateway with rooms, places and
-  pictures. **Load from a file** brings them back, also in another Home Assistant. A plan with
+- **Save as a file** under **Edit > Plan** downloads all plans of the gateway with rooms, windows and doors,
+  places and pictures, and which outputs of the devices on the plans an alarm system hangs on.
+  [Devices of other brands](house-dashboard.md#devices-of-other-brands) are not part of OPUS: their places are only in
+  the file if you tick **Also save the devices of other brands**. **Load from a file** brings the plans back, also in another Home Assistant. A plan with
   the same name in the same apartment is replaced or added as one more, as you choose. Devices
-  that the gateway there does not know get no place. A picture from a file is drawn again like one
+  that are not known there get no place, and the page names them. Devices of other brands that are not in the file stay where they are. A picture from a file is drawn again like one
   you upload, and a file with a broken plan loads nothing. The file holds your pictures, so pass it
   on only if that is fine with you.
 - The [backup of Home Assistant](backup-page.md) holds the plans of each gateway with their
@@ -327,6 +334,18 @@ gets a neutral one.
   30 MB; beyond that the largest are left out, and the backup says of which plans.
 - The [emergency sheet](backup-page.md#emergency-sheet) prints the drawn rooms with the devices
   as numbered points. The picture you uploaded is not printed.
+
+### Devices that do not exist any more
+
+A device that was removed from the gateway, or a device of another brand that was removed from Home
+Assistant, is never taken off your plans by itself. While editing, **Not there any more** names them,
+OPUS and other brands apart, and **Take off the plans** removes their places. Until then an OPUS
+device that is taught in again is back where it was. A replacement has another ID: use
+[Replace an actuator](backup-page.md#replacing-an-actuator), and it takes over the place.
+
+A new file leaves such devices out and says which. An older file, or a backup, that still has them
+loads everything else and names them. Nothing is created or deleted for them, neither in Home
+Assistant nor on the gateway. While the gateway cannot be reached, nothing counts as removed.
 
 ## Where it is kept
 
