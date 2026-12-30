@@ -85,7 +85,10 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         connection: websocket_api.ActiveConnection, msg: dict[str, Any]
     ) -> Any:
         return manager.async_create(
-            connection.user, everything=msg["everything"], skip=msg["skip"]
+            connection.user,
+            everything=msg["everything"],
+            skip=msg["skip"],
+            other_brands=msg["other_brands"],
         )
 
     async def create_all(
@@ -96,6 +99,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
             await manager.async_backup_key(),
             everything=msg["everything"],
             skip=msg["skip"],
+            other_brands=msg["other_brands"],
         )
 
     async def show(_: Any, msg: dict[str, Any]) -> Any:
@@ -349,6 +353,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     parts: dict[Any, Any] = {
         vol.Optional("everything", default=False): bool,
         vol.Optional("skip", default=list): [vol.In(OPTIONAL_PARTS)],
+        # Not part of OPUS: only if the user asks for it.
+        vol.Optional("other_brands", default=False): bool,
     }
     command("create", parts, create)
     command("create_all", parts, create_all)

@@ -463,16 +463,17 @@ def _linked_devices(value: object) -> tuple[LinkedDevice, ...]:
     return tuple(linked)
 
 
-# Gateway firmware for which the REST API 1.0 documents ``linkTablesMetadata``
-# (section 5.5). Whether older firmware knows the path is not documented.
-LINK_TABLE_CAPACITY_MIN_FIRMWARE = (2, 1, 2)
+# The REST API 1.0 documents ``linkTablesMetadata`` (section 5.5) for firmware
+# 2.1.002 on. 1.21.30 answered it too, for a switch, a dimmer, a blind and a
+# motion detector; whether anything older does is not known.
+LINK_TABLE_CAPACITY_MIN_FIRMWARE = (1, 21, 30)
 # Far above any real table; a larger number from the gateway is not believed
 # (Home Assistant cannot serialize integers beyond 64 bits).
 LINK_TABLE_CAPACITY_MAX = 0xFFFF
 
 
 def link_table_capacity_supported(version: object) -> bool:
-    """Return whether the reported firmware documents ``linkTablesMetadata``.
+    """Return whether the reported firmware answers ``linkTablesMetadata``.
 
     A text without three dot-separated numbers counts as unknown firmware.
     """

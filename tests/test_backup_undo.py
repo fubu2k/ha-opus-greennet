@@ -42,6 +42,7 @@ from custom_components.opus_greennet.config_backup.store import (
 )
 from custom_components.opus_greennet.device_notes import async_set_note, device_notes
 from custom_components.opus_greennet.floor_plan import store
+from custom_components.opus_greennet.house.store import DATA_HOUSE, HouseStore
 from tests.fake_gateway import FakeGateway
 from tests.test_backup_restore_home import _furnish, _Home, _settings, home
 from tests.test_backup_restore_races import Checked, _check, _restore, checked
@@ -628,6 +629,37 @@ async def test_floor_plans_come_back_and_can_be_undone(home: _Home) -> None:  # 
     await store.async_save_floor(home.hass, entry.entry_id, later, "Later on")
     await home.restore(undo_id, overwrite=True)
     assert await places() == {**before, "EG": {}, "Later on": {}}
+
+
+async def test_devices_of_other_brands_are_only_saved_on_request(home: _Home) -> None:  # noqa: F811
+    """Their places come back and an undo knows where they were."""
+    hass, manager = home.hass, home.manager
+    (entry,) = hass.config_entries.async_entries("opus_greennet")
+    house = hass.data[DATA_HOUSE] = HouseStore(hass)
+    floor = await store.async_save_floor(hass, entry.entry_id, None, "EG")
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Floor lamp"})
+    await house.async_place(floor, {"light.lamp": [0.1, 0.1]})
+    assert (await manager.async_info())["other_brands"] is True
+    without = await home.backup()
+    assert b"Floor lamp" not in manager.store.read(without)
+
+    manager.async_create(home.user, everything=False, other_brands=True)
+    backup_id = (await _finish(manager))["result"]["backup_id"]
+    contents = (await manager.async_show(backup_id, None))["contents"]
+    assert contents["Devices of other brands"] == ["Floor lamp"]
+    await house.async_place(floor, {"light.lamp": [0.9, 0.9]})
+    # The one without them does not count as different.
+    for one, different in ((without, False), (backup_id, True)):
+        manager.async_compare(home.user, one)
+        sections = (await _finish(manager))["result"]["sections"]
+        assert ("Gateways" in sections) is different
+
+    await home.restore(without, overwrite=True)
+    assert house.places == {floor: {"light.lamp": [0.9, 0.9]}}
+    undo_id = (await home.restore(backup_id, overwrite=True))["undo_id"]
+    assert house.places == {floor: {"light.lamp": [0.1, 0.1]}}
+    await home.restore(undo_id, overwrite=True)
+    assert house.places == {floor: {"light.lamp": [0.9, 0.9]}}
 
 
 def test_only_changed_floor_plans_are_kept_for_an_undo() -> None:

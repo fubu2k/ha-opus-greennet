@@ -159,6 +159,9 @@ SIGNAL_AVAILABILITY_UPDATE = f"{DOMAIN}_availability_update"
 SIGNAL_GATEWAY_UPTIME_UPDATE = f"{DOMAIN}_gateway_uptime_update"
 SIGNAL_GATEWAY_INFO_UPDATE = f"{DOMAIN}_gateway_info_update"
 SIGNAL_LEARN_MODE_UPDATE = f"{DOMAIN}_learn_mode_update"
+# Whether a device reported after a command, or did not until the estimate was
+# withdrawn: gateway ID, device ID, channel, answered.
+SIGNAL_COMMAND_ANSWER = f"{DOMAIN}_command_answer"
 
 GATEWAY_HEALTH_INTERVAL = timedelta(seconds=60)
 # Learn mode of the gateway (REST API 4.1, firmware 1.21 or newer): it ends
@@ -2656,6 +2659,7 @@ class OpusGreenNetCoordinator:
                         outcome="confirmed",
                         fields=awaited,
                     )
+                    self._tell_command_answer(pending_key, answered=True)
                     _LOGGER.debug(
                         "OPUS device %s channel %s reported %s",
                         device_id,
@@ -2816,6 +2820,12 @@ class OpusGreenNetCoordinator:
             }
         )
 
+    def _tell_command_answer(self, key: tuple[str, int], *, answered: bool) -> None:
+        """Tell the pages; a report alone does not say the target was reached."""
+        async_dispatcher_send(
+            self.hass, SIGNAL_COMMAND_ANSWER, self.eag_id, *key, answered
+        )
+
     def _cancel_switch_estimate_timeout(self, key: tuple[str, int]) -> None:
         if (cancel := self._switch_estimate_timeouts.pop(key, None)) is not None:
             cancel()
@@ -2842,6 +2852,7 @@ class OpusGreenNetCoordinator:
                 channel_id,
             )
             self._dispatch_state(device)
+            self._tell_command_answer(key, answered=False)
 
     def _schedule_switch_estimate_timeout(self, key: tuple[str, int]) -> None:
         self._cancel_switch_estimate_timeout(key)
@@ -2870,6 +2881,7 @@ class OpusGreenNetCoordinator:
                 channel_id,
             )
             self._dispatch_state(device)
+            self._tell_command_answer(key, answered=False)
 
     def _schedule_dim_estimate_timeout(self, key: tuple[str, int]) -> None:
         self._cancel_dim_estimate_timeout(key)
@@ -2904,6 +2916,7 @@ class OpusGreenNetCoordinator:
                 channel_id,
             )
             self._dispatch_state(device)
+            self._tell_command_answer(key, answered=False)
 
     def _schedule_cover_estimate_timeout(self, key: tuple[str, int]) -> None:
         self._cancel_cover_estimate_timeout(key)
@@ -4570,7 +4583,7 @@ class OpusGreenNetCoordinator:
     async def async_get_device_link_table_capacity(self, device_id: str) -> JsonObject:
         """Read how many entries the link tables of a device hold (read only).
 
-        Read only when asked and only from gateway firmware 2.1.002 on; older
+        Read only when asked and only from gateway firmware 1.21.30 on; older
         or unknown firmware is refused before any request. A field missing in
         the answer keeps the value known from an earlier read.
         """

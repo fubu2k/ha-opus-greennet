@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from custom_components.opus_greennet.config_backup import ha_engine
+from custom_components.opus_greennet.config_backup import ha_engine, undo_home
 from custom_components.opus_greennet.config_backup.ha_engine import (
     Comparison,
     HAError,
@@ -72,6 +72,7 @@ class _Home:
         self.notes: dict[str, str] = {}
         self.alarms: list[str] = []
         self.plans: Any = []
+        self.brands: Any = {}
         self.templates: Any = []
         self.template_answer: Any = None
 
@@ -128,6 +129,21 @@ class _Home:
                 if (p["unit"], p["name"].casefold())
                 != (plan["unit"], plan["name"].casefold())
             ] + [dict(plan)]
+        return self.times_kept
+
+    async def other_brands(self, entry_id: str) -> Any:
+        """Return the devices of other brands, None if they cannot be read."""
+        return None if self.brands is None else dict(self.brands)
+
+    async def known_others(self, keys: Any) -> set[str]:
+        """Return the devices of other brands that exist."""
+        return {*keys} & {"light.lamp", "light.desk", "light.new"}
+
+    async def set_other_brands(self, entry_id: str, changes: Any) -> bool:
+        """Store the places, None takes one away."""
+        if self.times_kept:
+            merged = {**self.brands, **changes}
+            self.brands = {key: one for key, one in merged.items() if one}
         return self.times_kept
 
     async def set_gateway_notes(self, entry_id: str, notes: dict[str, str]) -> bool:
@@ -2800,6 +2816,106 @@ async def test_a_plan_that_comes_back_leaves_the_others_alone() -> None:
     restorer = await _set_times(home, {"floor_plans": [PLAN]}, overwrite=True)
     assert home.moved
     assert "devices moved there from other plans: 1" in restorer.report.steps[-1]
+
+
+def _brand(x: float, floor: str = "Attic", name: str = "Lamp") -> dict[str, Any]:
+    return {"name": name, "unit": "", "floor": floor, "at": [x, 0.5]}
+
+
+def _placed(restorer: Restorer) -> int:
+    return restorer.report.counts.get("Devices of other brands placed", 0)
+
+
+async def test_devices_of_other_brands_come_back_only_with_a_backup_of_them() -> None:
+    home = _Home()
+    home.brands = {"light.new": _brand(0.9)}
+    # A backup without them leaves them alone.
+    assert not _placed(await _set_times(home, {}, overwrite=True))
+    saved = {
+        "other_brands": {
+            "light.lamp": _brand(0.1),
+            "light.desk": _brand(0.2),
+            "light.gone": _brand(0.3, name="Lava lamp"),
+            "light.odd": 7,
+            "light.bad": {**_brand(0), "at": [7, 7]},
+        }
+    }
+    check = await _set_times(home, {})
+    check.dry_run = True
+    await check.restore_other_brands({"entry_id": "gw"}, saved, "GW")
+    assert _placed(check) == 1
+    assert home.brands == {"light.new": _brand(0.9)}
+    # One that is gone is named; one that came later stays.
+    restorer = await _set_times(home, saved)
+    both = {"light.lamp": _brand(0.1), "light.desk": _brand(0.2)}
+    assert home.brands == {"light.new": _brand(0.9), **both}
+    (told,) = restorer.report.manual
+    assert told.endswith("They get no place: Lava lamp")
+    # A new name or other letters are no other place.
+    home.brands["light.lamp"] = _brand(0.1, "ATTIC", "Renamed")
+    assert not _placed(await _set_times(home, saved, overwrite=True))
+
+    home.brands["light.lamp"] = _brand(0.7)
+    assert not _placed(await _set_times(home, saved))
+    assert home.brands["light.lamp"] == _brand(0.7)
+    assert _placed(await _set_times(home, saved, overwrite=True)) == 1
+    assert home.brands == {"light.new": _brand(0.9), **both}
+
+    home.brands, home.times_kept = {}, False
+    restorer = await _set_times(home, saved)
+    assert not _placed(restorer) and len(restorer.report.errors) == 1
+    home.brands = None
+    assert len((await _set_times(home, saved)).report.errors) == 1
+
+
+async def test_an_undo_puts_devices_of_other_brands_back() -> None:
+    home = _Home()
+    then = {"light.lamp": _brand(0.1)}
+    now = {"light.lamp": _brand(0.8), "light.new": _brand(0.9)}
+    home.brands = dict(now)
+    before = {**then, "light.new": None, "light.desk": None}
+    saved = {**SAVED_GATEWAY, "other_brands": then, "other_brands_before": before}
+
+    async def undo(gateway: dict[str, Any], safety: dict[str, Any]) -> None:
+        restorer = await _gateway_settings(home, gateway, options=False, overwrite=True)
+        restorer.backup["safety"] = safety
+        await restorer.restore_other_brands({"entry_id": "gw"}, gateway, "x")
+
+    await undo(saved, {"changed": {}})
+    assert home.brands == then
+    # It stopped before it was known what it had changed: all as it was.
+    home.brands = dict(now)
+    del saved["other_brands_before"]
+    await undo(saved, {})
+    assert home.brands == then
+
+
+def test_only_the_changed_devices_of_other_brands_are_kept_for_an_undo() -> None:
+    then = {"other_brands": {"a": _brand(0), "b": _brand(0)}}
+    now = {"other_brands": {"a": _brand(0), "b": _brand(1), "c": _brand(1)}}
+    assert undo_home._changed_brands(then, now) == {"b": _brand(0), "c": None}
+    assert undo_home._changed_brands(then, {}) == {}
+    assert undo_home._changed_brands(then, None) == {}
+
+
+async def test_a_device_the_gateway_lost_is_named_when_its_plan_comes_back() -> None:
+    """Its place is left out; that was not told before."""
+    home = _Home()
+    lost = {"0000AA09": [0, 0], "0000AA0A": [0, 0]}
+    plan = {**PLAN, "places": {**PLAN["places"], **lost}}
+    restorer = await _gateway_settings(
+        home, {**SAVED_GATEWAY, "options": {}, "floor_plans": [plan]}, options=False
+    )
+    restorer.backup["devices"] = [
+        {"id": "d", "keys": ["x_0000aa09"], "name": "Relay", "name_by_user": "Porch"},
+        {"id": "e", "keys": ["x_0000AA01"], "name": "Known"},
+    ]
+    await restorer.restore_floor_plans(
+        {"entry_id": "gw"}, {"floor_plans": [plan]}, "GW"
+    )
+    # The other one was not there at the time of the backup either.
+    (told,) = restorer.report.manual
+    assert told.endswith("no place on the floor plans: Porch")
 
 
 async def test_pictures_that_do_not_fit_are_left_out(

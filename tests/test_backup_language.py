@@ -282,3 +282,11 @@ async def test_gateway_check_and_restore_in_different_languages(
     (result,) = (await _finish(manager))["result"]["devices"]
     assert f"Not accepted: {plan['changes'][2]}" in result["errors"]
     assert result["changes"] == plan["changes"][:2]
+
+
+def test_the_end_of_a_backup_is_felt_by_a_finger_only() -> None:
+    feel = PANEL.split("  _feel(job) {")[1].split("\n  }\n")[0]
+    assert "!this._finger || document.hidden" in feel
+    assert 'job.state === "failed" ? "failure" : missed ? "warning"' in feel
+    # Only a job that was seen running, so opening the page is never felt.
+    assert 'before.state === "running" && job.state !== "running") this._feel' in PANEL

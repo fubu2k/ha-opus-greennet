@@ -40,6 +40,7 @@ from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
 from ..device_notes import device_notes
 from ..floor_plan.store import Floor, FloorPlanError, async_floors
+from ..house.store import DATA_HOUSE
 from ..page_log import safe_text
 from ..write_access import setting_writes_allowed
 from . import (
@@ -70,7 +71,7 @@ from .errors import (
     sendable,
 )
 from .fingerprint import Fingerprint
-from .gateway_engine import source_eurid
+from .gateway_engine import as_object, source_eurid
 from .gateway_history import created_at
 from .gateway_restore import accepts, same_value
 from .health import async_backup_troubles
@@ -84,7 +85,7 @@ from .link_edit import (
     read_rules,
     rocker_settings,
 )
-from .open_parts import OpenParts
+from .open_parts import OpenDevices, OpenParts
 from .saved_device import (
     SavedDevice,
     async_places,
@@ -401,7 +402,9 @@ def _say_checked(say: Say, *, encrypted: bool) -> None:
 
 def _open_lines(plan: gateway_restore.DevicePlan) -> list[str]:
     """Name for the log what stays open because it could not be read."""
-    return [tr("Still open: {reason}", reason=text) for text in plan.open.values()]
+    return [
+        tr("Not confirmed yet: {reason}", reason=text) for text in plan.open.values()
+    ]
 
 
 def _say_plan(say: Say, plan: gateway_restore.DevicePlan) -> None:
@@ -584,17 +587,41 @@ class BackupManager:
             )
         ]
 
+    @callback
+    def _open_names(self, waiting: dict[str, OpenDevices]) -> dict[str, str]:
+        """Name the devices with open parts: the list only knows their IDs."""
+        places = async_places(self.hass, None)
+        mask = self._gateway_mask()
+        ids = {
+            device_id
+            for entries in waiting.values()
+            for devices in entries.values()
+            for device_id in devices
+        }
+        return {
+            device_id: mask(name)
+            for device_id in sorted(ids)
+            if (name := places.get(device_id.upper(), (None, None))[0])
+        }
+
     async def async_info(self) -> dict[str, Any]:
         """Return everything the page shows besides the job."""
         return {
             "gateways": self.gateways(),
             "backups": (backups := await self.async_executor(self.store.describe_all)),
-            "open": await self.open_parts.async_all(backup["id"] for backup in backups),
+            "open": (
+                waiting := await self.open_parts.async_all(b["id"] for b in backups)
+            ),
+            "open_names": self._open_names(waiting),
             "copies": _masked(
                 await self.open_copies.async_shown(), self._gateway_mask()
             ),
             # None if the file cannot be read.
             "templates": await self.templates.async_shown(),
+            # Whether devices of other brands have a place on the house dashboard.
+            "other_brands": bool(
+                (house := self.hass.data.get(DATA_HOUSE)) and house.places
+            ),
             "folder": str(self.store.folder),
             "key": await self._async_key_info(),
             "min_password_length": MIN_PASSWORD_LENGTH,
@@ -842,7 +869,9 @@ class BackupManager:
         What is there but cannot be read is added to ``failed``.
         """
         failed = set() if failed is None else failed
-        args = self._engine_args(everything=True, skip=[], failed=failed)
+        args = self._engine_args(
+            everything=True, skip=[], failed=failed, other_brands=True
+        )
         backup = await self._async_engine(
             lambda _: None, lambda: ha_engine.build_backup(client, args, verbose=False)
         )
@@ -937,16 +966,30 @@ class BackupManager:
 
     @callback
     def async_create(
-        self, user: User, *, everything: bool, skip: list[str] | None = None
+        self,
+        user: User,
+        *,
+        everything: bool,
+        skip: list[str] | None = None,
+        other_brands: bool = False,
     ) -> str:
         """Back up what Home Assistant keeps around the gateways."""
         return self._start(
-            "create", self._ha_work(user, everything=everything, skip=skip)
+            "create",
+            self._ha_work(
+                user, everything=everything, skip=skip, other_brands=other_brands
+            ),
         )
 
     @callback
     def async_create_all(
-        self, user: User, key: SealingKey, *, everything: bool, skip: list[str]
+        self,
+        user: User,
+        key: SealingKey,
+        *,
+        everything: bool,
+        skip: list[str],
+        other_brands: bool = False,
     ) -> str:
         """Back up Home Assistant and then every gateway, without radio requests.
 
@@ -955,7 +998,9 @@ class BackupManager:
         entries = self.hass.config_entries.async_entries(
             DOMAIN, include_ignore=False, include_disabled=False
         )
-        ha_work = self._ha_work(user, everything=everything, skip=skip)
+        ha_work = self._ha_work(
+            user, everything=everything, skip=skip, other_brands=other_brands
+        )
 
         async def gateway(say: Say, entry_id: str) -> JobResult:
             return await self._gateway_work(entry_id, key, radio=False)(say)
@@ -1015,7 +1060,12 @@ class BackupManager:
         return self._start("create_all", work)
 
     def _ha_work(
-        self, user: User, *, everything: bool, skip: list[str] | None
+        self,
+        user: User,
+        *,
+        everything: bool,
+        skip: list[str] | None,
+        other_brands: bool,
     ) -> Callable[[Say], Awaitable[JobResult]]:
         """Return the work that backs up the side of Home Assistant."""
         client: Any = InternalClient(self.hass, user)
@@ -1026,7 +1076,12 @@ class BackupManager:
             backup = await self._async_engine(
                 lambda text: say(mask(text)),
                 lambda: ha_engine.build_backup(
-                    client, self._engine_args(everything=everything, skip=skip or [])
+                    client,
+                    self._engine_args(
+                        everything=everything,
+                        skip=skip or [],
+                        other_brands=other_brands,
+                    ),
                 ),
             )
             if backup is None:
@@ -2801,6 +2856,14 @@ def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
         tr("Floors"): names("floors", "name"),
         tr("Areas"): names("areas", "name"),
         "Labels": names("labels", "name"),
+        tr("Devices of other brands"): sorted(
+            (
+                str(as_object(brand).get("name") or "?")
+                for gateway in backup.get("gateways") or []
+                for brand in as_object(gateway.get(ha_engine.OTHER_BRANDS)).values()
+            ),
+            key=str.casefold,
+        ),
         tr("Helpers"): names("entry_helpers", "title")
         + names("storage_helpers", "entity_id"),
         **{
