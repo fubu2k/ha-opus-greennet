@@ -94,9 +94,19 @@ variables:
     {% else %}
       0
     {% endif %}
+  # Each device with its own time: a new one must not hold up the others.
   devices_due: >-
-    {% set since = state_attr(system_state, 'since' if attention else 'problem_since') %}
-    {{ as_timestamp(since) + wait_minutes * 60 if since else 0 }}
+    {% set found = namespace(all=[]) %}
+    {% for item in state_attr(system_state, 'devices_since' if attention else 'problems_since') or [] %}
+      {% set found.all = found.all + [{'name': item.name, 'due': as_timestamp(item.since) + wait_minutes * 60}] %}
+    {% endfor %}
+    {{ found.all }}
+  changes_due: >-
+    {% set found = namespace(all=[]) %}
+    {% for item in (state_attr(system_state, 'changes_since') or []) if attention %}
+      {% set found.all = found.all + [{'name': item.name, 'due': as_timestamp(item.since) + wait_minutes * 60}] %}
+    {% endfor %}
+    {{ found.all }}
   # Whoever makes no backups at all is not told.
   backups_due: >-
     {% set found = namespace(all={}) %}
@@ -127,15 +137,13 @@ variables:
     {% if 0 < outage_due <= time %}
       {% set lines.all = lines.all + [text.offline] %}
     {% endif %}
-    {% if 0 < devices_due <= time %}
-      {% set devices = state_attr(system_state, 'devices' if attention else 'problems') or [] %}
-      {% set changes = state_attr(system_state, 'unexpected_changes') or [] %}
-      {% if devices %}
-        {% set lines.all = lines.all + [text.devices ~ names(devices)] %}
-      {% endif %}
-      {% if changes and attention %}
-        {% set lines.all = lines.all + [text.changes ~ names(changes)] %}
-      {% endif %}
+    {% set devices = devices_due | selectattr('due', 'le', time) | map(attribute='name') | unique | list %}
+    {% set changes = changes_due | selectattr('due', 'le', time) | map(attribute='name') | unique | list %}
+    {% if devices %}
+      {% set lines.all = lines.all + [text.devices ~ names(devices)] %}
+    {% endif %}
+    {% if changes %}
+      {% set lines.all = lines.all + [text.changes ~ names(changes)] %}
     {% endif %}
     {% for state, due in backups_due.items() if due <= time %}
       {% set lines.all = lines.all + [text[state]] %}
@@ -153,7 +161,8 @@ conditions:
     condition: template
     value_template: >-
       {% set time = now().timestamp() %}
-      {{ ([outage_due, devices_due] + backups_due.values() | list)
+      {{ ([outage_due] + (devices_due + changes_due) | map(attribute='due') | list
+          + backups_due.values() | list)
          | select('gt', told) | select('le', time) | list | count > 0 }}
 
 actions:
