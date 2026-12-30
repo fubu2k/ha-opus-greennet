@@ -425,6 +425,8 @@ async def ready(
 
 
 async def _night(manager: BackupManager, attempt: int = 1) -> dict[str, Any]:  # noqa: F811
+    if manager.job is not None and manager.job["state"] != "running":
+        manager.job = None  # Else the last job of the user stays in view.
     await manager.automatic._async_night(None, attempt)
     info = await manager.automatic.async_info()
     result: dict[str, Any] = info["last"]["results"][0]
@@ -742,7 +744,9 @@ async def test_the_id_of_a_gateway_is_not_shown(
 ) -> None:
     """A gateway that is listed without a name is called by its ID."""
     await ready.automatic.async_set(True, **KEEP)
-    gateway.devices.append({"deviceId": gateway.eurid, "eeps": []})
+    named = {"deviceId": "0511C0DE", "friendlyId": gateway.eurid, "eeps": []}
+    # The gateway itself is no device that has been added.
+    gateway.devices += [named, {"deviceId": gateway.eurid, "eeps": []}]
     result = await _night(ready)
     assert result["new"] == ["<gateway-id>"]
     assert ready.store.exists(result["backup_id"])
@@ -1082,3 +1086,18 @@ async def test_no_backup_of_a_state_that_a_job_wrote_into(
     assert "nothing was saved" in failed["error"]
     assert len(await hass.async_add_executor_job(ready.store.describe_all)) == 1
     assert (await _night(ready))["outcome"] == "saved"
+
+
+async def test_a_backup_at_night_leaves_the_last_result_in_view(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """What a restore has left to do by hand would be gone in the morning."""
+    entry_id = ready.gateways()[0]["entry_id"]
+    ready.async_gateway_create(entry_id, await ready.async_backup_key(), radio=False)
+    by_hand = await _finish(ready)
+    await ready.automatic.async_set(True, **KEEP)
+    gateway.devices[0]["location"] = "Bath"
+    await ready.automatic._async_night(None, 1)
+    info = await ready.automatic.async_info()
+    assert info["last"]["results"][0]["outcome"] == "saved"
+    assert ready.job is by_hand

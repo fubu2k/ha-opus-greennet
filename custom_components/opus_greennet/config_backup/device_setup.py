@@ -385,9 +385,12 @@ class DeviceSetup:
                 self._came[entry_id] = self._found(entry_id, present)
                 # What is listed later and not here is new.
                 self._known[entry_id] = set(present)
+            started = active
             try:
                 await coordinator.async_set_learn_mode(active, clean_up=ours)
             except HomeAssistantError as err:
+                # One that somebody else starts later is not ours to end.
+                started = active and not certainly_refused(err)
                 raise JobError(
                     await async_error_text(self.hass, coordinator, err)
                 ) from err
@@ -398,7 +401,7 @@ class DeviceSetup:
                         cancel()
                     await self._async_note_found(entry_id, coordinator)
             finally:
-                if active:
+                if started:
                     # Also if the answer is lost: the gateway may have started it.
                     self._watch_learn_end(entry_id)
 
@@ -500,7 +503,7 @@ class DeviceSetup:
         async with self._taking:
             present = await self._async_present(coordinator)
             if (device := present.get(key)) is None:
-                raise JobError(tr("The gateway does not know the device any more."))
+                raise JobError(tr("The gateway did not return the requested device."))
             waiting = device.get("operable") is False
             before = name_text(device.get("friendlyId"))
             taken = {
@@ -778,7 +781,7 @@ class DeviceSetup:
         self, entry_id: str, present: Mapping[str, dict[str, Any]], key: str
     ) -> CopyDevice:
         if key not in present:
-            raise JobError(tr("The gateway does not know the device any more."))
+            raise JobError(tr("The gateway did not return the requested device."))
         found = copy_devices(present, async_places(self.hass, entry_id))
         if present[key].get("operable") is False or key not in found:
             raise JobError(
@@ -921,7 +924,7 @@ class DeviceSetup:
         raw_id = record["raw_id"]
         listed = (await self._async_present(coordinator)).get(key)
         if listed is None:
-            raise JobError(tr("The gateway does not know the device any more."))
+            raise JobError(tr("The gateway did not return the requested device."))
         if listed.get("operable") is False:
             raise JobError(
                 tr(
@@ -981,7 +984,12 @@ class DeviceSetup:
             await coordinator.async_query_device_status(raw_id)
             async with asyncio.timeout(ANSWER_SECONDS):
                 await heard.wait()
-        except HomeAssistantError, TimeoutError:
+        except (HomeAssistantError, TimeoutError) as err:
+            if isinstance(err, HomeAssistantError) and certainly_refused(err):
+                # The device was never asked, so this says nothing about it.
+                raise JobError(
+                    await async_error_text(self.hass, coordinator, err)
+                ) from err
             if not heard.is_set():
                 return False, None
         finally:

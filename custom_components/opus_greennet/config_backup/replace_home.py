@@ -30,13 +30,22 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.storage import Store
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import ISSUE_DEVICE_DELETED
 from ..device_notes import CONF_DEVICE_NOTES, device_notes, valid_notes
 from ..entity import OUTPUT_DOMAINS
 from ..floor_plan.store import async_rename_device
+from .gateway_engine import as_object
 from .texts import tr
+
+type _Kept = dict[str, Any]
+
+
+def replaced_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, _Kept]]:
+    """Return what the replacements of a gateway had before, for an undo."""
+    return Store(hass, 1, f"{DOMAIN}.replaced.{entry_id}")
 
 
 @dataclass(frozen=True)
@@ -304,7 +313,8 @@ def async_plan(
             )
         )
     unused = sorted(item.entity_id for key, item in theirs.items() if key not in own)
-    if successor and unused:
+    # Without any entities yet, nothing is known about what fits.
+    if successor and unused and own:
         plan.manual.append(
             tr(
                 "The successor model has no counterpart for these entities so far: "
@@ -341,6 +351,83 @@ def _renamed(value: Any, old: str, new: str) -> Any:
         items = [_renamed(part, old, new) for part in value]
         return [item for i, item in enumerate(items) if item not in items[:i]]
     return value
+
+
+def _parts(options: Mapping[str, Any], device_id: str) -> dict[str, Any]:
+    """Return what the options of a gateway say about one device."""
+    token = re.compile(rf"{re.escape(device_id)}(?![0-9A-Za-z])", re.IGNORECASE)
+    found: dict[str, Any] = {}
+    for name, value in options.items():
+        part: Any = None
+        if isinstance(value, Mapping):
+            part = {key: v for key, v in value.items() if token.match(key)}
+        elif isinstance(value, (list, tuple)):
+            part = [v for v in value if isinstance(v, str) and token.match(v)]
+        if part:
+            found[name] = part
+    return found
+
+
+def _own_again(
+    options: dict[str, Any], kept: _Kept, old: str, new: str
+) -> dict[str, Any]:
+    """Give ``old``, a former replacement, the options back that were its own.
+
+    ``options`` are already those of ``new``. What came along from the replacement
+    and is still the same goes; what somebody changed since stays.
+    """
+    mine, theirs = as_object(kept.get("options")), as_object(kept.get("theirs"))
+    for name, part in mine.items():
+        moved, had, now = _renamed(part, old, new), theirs.get(name), options.get(name)
+        if isinstance(part, dict) and isinstance(now, Mapping | None):
+            left = {
+                key: value
+                for key, value in (now or {}).items()
+                if key in (had or ()) or key not in moved or moved[key] != value
+            }
+            options[name] = left | part
+        elif isinstance(part, list) and isinstance(now, list | tuple | None):
+            left_items = [v for v in now or () if v in (had or ()) or v not in moved]
+            options[name] = [*left_items, *part]
+    return options
+
+
+def _note_moves(notes: Mapping[str, str], old: str, earlier: _Kept) -> bool:
+    """Tell whether the note of ``old`` goes along.
+
+    A replacement that had the only note keeps it: it was not taken over.
+    """
+    key = old.upper()
+    own = valid_notes({key: earlier.get("note")})
+    return key in notes and not (own and earlier.get("note_moved") is False)
+
+
+async def _async_keep_own(
+    hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan
+) -> _Kept:
+    """Note what the device that takes over has; return what the other one had."""
+    store = replaced_store(hass, entry.entry_id)
+    try:
+        loaded = await store.async_load()
+    except HomeAssistantError:
+        loaded = None
+    known = loaded if isinstance(loaded, dict) else {}
+    earlier: _Kept = {}
+    if plan.undo:
+        # A former version noted some of it at the entities.
+        theirs = _theirs(hass, entry, plan.old, plan.new, plan.undo)
+        earlier = {**_place_before(theirs), **as_object(known.get(plan.old.upper()))}
+    notes = device_notes(entry)
+    options = {k: v for k, v in entry.options.items() if k != CONF_DEVICE_NOTES}
+    known[plan.new.upper()] = {
+        "options": _parts(options, plan.new),
+        "theirs": _parts(options, plan.old),
+        # Not at the entities: everybody could read it there.
+        "note": notes.get(plan.new.upper()),
+        "note_moved": _note_moves(notes, plan.old, earlier),
+    }
+    await store.async_save(known)
+    return earlier
 
 
 def _place_before(theirs: _Entries) -> Mapping[str, Any]:
@@ -410,7 +497,7 @@ def _check(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
 
 
 @callback
-def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
+def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan, kept: _Kept) -> None:
     """Give the entries of the old device to the new one, all in one go."""
     entities, devices = er.async_get(hass), dr.async_get(hass)
     source = _device(hass, entry, plan.old)
@@ -442,17 +529,12 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
         devices.async_remove_device(target[0].id)
     notes = device_notes(entry)
     old_id, new_id = plan.old.upper(), plan.new.upper()
-    earlier = _place_before(theirs) if plan.undo else {}
-    own_note = valid_notes({old_id: earlier.get("note")})
-    # A replacement that had the only note keeps it: it was not taken over.
-    moves = old_id in notes and not (own_note and earlier.get("note_moved") is False)
     # Only one can stay; an undo gives the other one back.
-    place |= {"note": notes.get(new_id), "note_moved": moves}
-    if moves:
+    if _note_moves(notes, plan.old, kept):
         notes[new_id] = notes.pop(old_id)
-    if earlier.get("note_moved"):
+    if kept.get("note_moved"):
         # Also if the one that took its place was deleted since.
-        notes |= own_note
+        notes |= valid_notes({old_id: kept.get("note")})
     devices.async_update_device(
         device.id,
         new_identifiers=(device.identifiers - {identifier})
@@ -476,6 +558,7 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
         plan.old,
         plan.new,
     )
+    options = _own_again(options, kept, plan.old, plan.new)
     if notes:
         # Only the device has changed, not what somebody wrote about it.
         options[CONF_DEVICE_NOTES] = notes
@@ -490,6 +573,7 @@ async def async_take_over(
 ) -> tuple[bool, str | None]:
     """Carry out a plan; return whether anything was changed and what went wrong."""
     failed = tr("The gateway could not be unloaded in Home Assistant.")
+    kept = await _async_keep_own(hass, entry, plan)
     try:
         if not await hass.config_entries.async_unload(entry.entry_id):
             return False, failed
@@ -502,7 +586,7 @@ async def async_take_over(
         _check(hass, entry, plan)
         # From here on an undo is needed, also if it stops halfway.
         done = True
-        _move(hass, entry, plan)
+        _move(hass, entry, plan, kept)
         # The place on the floor plan goes along, also back with an undo.
         await async_rename_device(hass, entry.entry_id, plan.old, plan.new)
     except (HomeAssistantError, ValueError) as err:

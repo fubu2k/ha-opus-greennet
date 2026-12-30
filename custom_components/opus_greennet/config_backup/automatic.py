@@ -611,8 +611,8 @@ class AutomaticBackup:
         # writing right now would be read half done.
         await manager.async_backup_key()
         manager.raise_if_busy()
-        job = manager.job
         started = dt_util.utcnow()
+        job = manager.job
         backup, places, gateway_time = await manager.async_read_stored(entry_id)
         # Reading is no job, so something else could run meanwhile and write to the
         # gateway: then the state may be mixed.

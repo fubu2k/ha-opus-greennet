@@ -1131,7 +1131,7 @@ async def test_the_repeater_is_switched_from_the_plan(
     assert gateway["writes"] is True
     assert DEVICE in gateway["settable"]
     assert "gateway" not in gateway["settable"]
-    assert (await ask("get"))["repeater_trial"] is False
+    assert gateway["repeater_trial"] is False
 
     assert await ask("set_repeater", device_id=DEVICE, on=True) == {"mode": "level_1"}
     assert written == [(DEVICE, "repeaterState", "level_1")]
@@ -1146,7 +1146,9 @@ async def test_the_repeater_is_switched_from_the_plan(
     assert await ask("set_repeater", device_id=DEVICE, on=True) == "repeater_failed"
     assert await ask("set_repeater", device_id="FFFFFF00", on=True) == "not_found"
     fails = False
-    hass.data[DATA_REPEATER_TRIAL] = SimpleNamespace(active=True)
+    hass.data[DATA_REPEATER_TRIAL] = SimpleNamespace(
+        active=True, trial={"entry_id": entry.entry_id}
+    )
     assert await ask("set_repeater", device_id=DEVICE, on=True) == "repeater_trial"
     del hass.data[DATA_REPEATER_TRIAL]
     hass.config_entries.async_update_entry(
@@ -1562,7 +1564,7 @@ def test_a_disabled_device_has_a_look_of_its_own() -> None:
     """Whatever its kind, and also when only all its outputs are disabled."""
     script = PANEL_FILE.read_text(encoding="utf-8")
     assert "this._hass?.devices?.[key]?.disabled_by" in script
-    assert "!this._outputs().get(key)?.outputs.length" in script
+    assert "!this._outputs().get(key)?.enabled" in script
     assert ".mark.disabled .dot::after {" in script
     assert 'mark.classList.remove("lit", "on", "disabled",' in script
 
@@ -1590,6 +1592,7 @@ def test_the_rooms_stay_when_the_search_for_windows_fails() -> None:
         const roomsOf = async () => [{{ boxes: [[0.1, 0.1, 0.5, 0.5]], sure: 1 }}];
         const page = {{ {body},
           _gateway: {{ floors: [{{ id: "a" }}] }}, isConnected: true,
+          _maybes: new Map(),
           _readSigns: async () => ({{ rooms: [], signs: [] }}), _writtenRooms: () => [],
           _freeSigns: () => [], _freshName: () => "Room 1", _ratio: () => 1,
           _oneShape: (rooms) => rooms, _namedByPlan: (rooms) => rooms,

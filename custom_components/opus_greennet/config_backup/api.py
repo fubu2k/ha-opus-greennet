@@ -377,7 +377,6 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         restore,
     )
     command("delete", backup_id, delete)
-    command("open_forget", {**backup_id, vol.Required("devices"): [str]}, open_forget)
     command(
         "gateway_create",
         {
@@ -485,6 +484,7 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
     )
     # Writes what a check has shown, of a backup or of settings to be copied.
     command("gateway_restore", {vol.Required("check_id"): str}, gateway_restore)
+    command("open_forget", {**backup_id, vol.Required("devices"): [str]}, open_forget)
     gateway = {vol.Required("entry_id"): str}
     command("copy_devices", gateway, copy_devices)
     command("copy_read", {**gateway, vol.Required("source"): str}, copy_read)

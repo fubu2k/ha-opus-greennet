@@ -1460,6 +1460,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._from = null;
     // By gateway: which buttons control which outputs.
     this._choices = new Map();
+    // What the page is not sure of, by floor: several plans can be taken at once.
+    this._maybes = new Map();
     // What is being linked in the plan; null while it is only looked at.
     this._link = null;
     // Whether all floors are shown at once, and the full room whose devices are listed there.
@@ -1606,7 +1608,6 @@ class OpusFloorPlanPanel extends HTMLElement {
       const [plans, devices] = await Promise.all([this._send({ type: `${COMMAND}/get` }), this._send({ type: COMMAND_DEVICES })]);
       if (mine !== this._reading) return;
       this._linkModule = plans.link_module;
-      this._trial = Boolean(plans.repeater_trial);
       this._dashboard = plans.house;
       this._dashboardAutomations = plans.house_automations;
       this._hasOthers = plans.house_others === true;
@@ -3599,7 +3600,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       return room;
     });
     for (const { boxes, sure } of found) if (sure >= SURE && rooms.length + boxes.length <= MOST_ROOMS) drawn([boxes], rooms);
-    this._maybe = null;
+    this._maybes.delete(floorId);
     if (garden) {
       if (rooms.length) this._saveRooms(floor, rooms);
       return;
@@ -3679,17 +3680,19 @@ class OpusFloorPlanPanel extends HTMLElement {
   _doubt(floor, all) {
     // The rest can be drawn by hand faster than answering.
     const asks = all.sort((one, other) => Boolean(one.opening) - Boolean(other.opening) || other.sure - one.sure).slice(0, MOST_QUESTIONS);
-    this._maybe = asks.length ? { floor: floor.id, asks, at: 0 } : null;
+    if (asks.length) this._maybes.set(floor.id, { asks, at: 0 });
+    else this._maybes.delete(floor.id);
   }
 
   /** The questions that are left for this plan, or null. */
   _asked(floor) {
-    return this._maybe?.floor === floor.id && this._maybe.asks.length ? this._maybe : null;
+    return this._maybes.get(floor.id) || null;
   }
 
   /** Take what was asked about into the plan, or leave it out; then comes the next question. */
   _answer(floor, kind) {
-    const { asks, at } = this._maybe;
+    const maybe = this._maybes.get(floor.id);
+    const { asks, at } = maybe;
     const { options, pick, openings, opening } = asks[at];
     const now = this._newest(floor);
     if (kind && options && now.rooms.length + options[pick].length > MOST_ROOMS) {
@@ -3698,14 +3701,14 @@ class OpusFloorPlanPanel extends HTMLElement {
       return;
     }
     asks.splice(at, 1);
-    this._maybe.at = Math.min(at, asks.length - 1);
+    maybe.at = Math.min(at, asks.length - 1);
     if (kind && options) {
       const others = [...now.rooms];
       const rooms = options[pick].map((room) => { const named = { ...room, name: this._freshName(others) }; others.push(named); return named; });
       this._saveRooms(now, [...now.rooms, ...rooms]);
       if (openings.length) this._saveOpenings(now, [...(now.openings || []), ...openings].slice(0, MOST_OPENINGS));
     } else if (kind) this._saveOpenings(now, [...(now.openings || []), { ...opening, kind }].slice(0, MOST_OPENINGS));
-    if (!asks.length) this._maybe = null;
+    if (!asks.length) this._maybes.delete(floor.id);
     this._render();
   }
 
@@ -3765,7 +3768,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return el("div", { className: "card asks" }, el("h2", {}, texts[kind || "room"]),
       el("p", { role: "status" }, `${number > 1 ? this._fill(texts.step, { at: maybe.at + 1, number }) : texts.one} ${texts.text}`),
       el("div", { className: "choices" }, ...answers),
-      number > 1 && el("div", {}, button("later", null, texts.later, () => { this._maybe = null; this._render(); })));
+      number > 1 && el("div", {}, button("later", null, texts.later, () => { this._maybes.delete(floor.id); this._render(); })));
   }
 
   /** The signs of an electrical plan and the rooms between its lines; nothing of both for any other picture. */
@@ -4795,6 +4798,8 @@ class OpusFloorPlanPanel extends HTMLElement {
         if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [] });
         const found = this._byDevice.get(device);
         (alarm ? found.alarms : found.outputs).push(entity.entity_id);
+        // A helper that shows a switch as a light stays when the switch is disabled.
+        if (output && own) found.enabled = true;
       }
     }
     return this._byDevice;
@@ -4876,7 +4881,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const key = this._gateway?.live?.[id]?.id;
     if (!key) return false;
     if (this._hass?.devices?.[key]?.disabled_by) return true;
-    return ["light", "switch", "cover", "siren"].includes(this._kind(id)) && this._outputs().size > 0 && !this._outputs().get(key)?.outputs.length;
+    return ["light", "switch", "cover", "siren"].includes(this._kind(id)) && this._outputs().size > 0 && !this._outputs().get(key)?.enabled;
   }
 
   _disabledLive() {
@@ -5005,6 +5010,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     for (const mark of this._frame.querySelectorAll(".mark")) {
       const id = mark.dataset.focus.slice(5);
       const now = this._liveOf(id);
+      // A lamp at full brightness reads the same with and without a dimmer that tells it.
       const key = now ? `${now.tone} ${now.level} ${now.text} ${now.value ?? ""}` : "";
       if (mark._live === key) continue;
       const before = mark._tone;
@@ -5460,7 +5466,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const note = relay?.note && el("p", { className: relay.good ? "good" : "warn", role: "status" }, icon(relay.good ? "mdi:check-circle" : "mdi:alert"), el("span", {}, relay.note));
     if (relay?.step === "busy") return [el("p", { className: "muted", role: "status" }, texts.busy)];
     if (!this._gateway.writes) return [el("p", { className: "muted" }, texts.writes)];
-    if (this._trial) return [el("p", { className: "muted" }, texts.trial)];
+    if (this._gateway.repeater_trial) return [el("p", { className: "muted" }, texts.trial)];
     if (relay?.step === "ask") {
       return [el("p", {}, on ? texts.ask_on : texts.ask_off), el("div", { className: "row" },
         this._button("run", on ? "mdi:repeat" : "mdi:repeat-off", on ? texts.yes_on : texts.yes_off, () => this._setRelay(id, on)),

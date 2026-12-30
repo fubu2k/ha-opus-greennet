@@ -168,6 +168,13 @@ async def test_an_answer_without_outbound_links_keeps_the_known_ones(coord) -> N
     assert device.link_tables.outbound == known.outbound
 
 
+def test_a_channel_next_to_the_device_is_read_as_well() -> None:
+    link = {"deviceId": "WALL1", "eep": "F6-02-01", "channel": 1}
+    parsed = protocol.link_tables({"linkTables": {"inbound": [link]}})
+    assert parsed is not None
+    assert parsed.inbound[0].parameters == (("channel", "1"),)
+
+
 async def test_link_table_request_fails_fast_while_gateway_unavailable(coord) -> None:
     coord._gateway_available = False
     with pytest.raises(HomeAssistantError) as error:

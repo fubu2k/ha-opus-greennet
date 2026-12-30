@@ -844,22 +844,6 @@ async def test_the_client_only_adds_to_the_excluded_actuators(
     assert await run(client.find_excluded("unknown")) == []
 
 
-async def test_the_client_only_adds_to_the_alarm_systems(
-    hass: HomeAssistant, admin: User
-) -> None:
-    client = InternalClient(hass, admin)
-    ours = _entry(DOMAIN, {}, {"alarm_outputs": ["019D0002_0", 5]})
-    hass.config_entries._entries[ours.entry_id] = ours
-
-    async def run(call: Any) -> Any:
-        return await hass.async_add_executor_job(lambda: asyncio.run(call))
-
-    assert await run(client.alarm_outputs(ours.entry_id)) == ["019D0002_0"]
-    await run(client.add_alarm_outputs(ours.entry_id, ["019d0001_1", "wrong"]))
-    assert ours.options["alarm_outputs"] == ["019D0001_1", "019D0002_0"]
-    assert await run(client.alarm_outputs("unknown")) == []
-
-
 async def test_internal_client_sends_the_command_it_was_given(
     hass: HomeAssistant, admin: User
 ) -> None:
@@ -1062,6 +1046,30 @@ def test_a_link_in_another_spelling_is_not_added_twice(change: dict[str, Any]) -
     other = {**LINK, **change}
     assert merge_links([LINK], [other]) == ([LINK], {}, {})
     assert merge_links([other], [LINK]) == ([other], {}, {})
+
+
+def test_a_function_that_is_off_makes_no_other_link() -> None:
+    """The gateway stores a function that is off, a backup can leave it out."""
+    for off in (False, "false"):
+        other = _with(LINK, rocker="A0AI", centralOn=off)
+        assert merge_links([LINK], [other]) == ([LINK], {}, {})
+        assert merge_links([other], [LINK]) == ([other], {}, {})
+
+
+def test_one_button_can_be_linked_to_both_channels() -> None:
+    """The gateway names the channel among the parameters."""
+    first, second = (_with(LINK, rocker="A0AI", channel=n) for n in (0, 1))
+    merged, changes, manual = merge_links([first], [first, second])
+    assert merged == [first, second]
+    assert len(changes) == 1 and not manual
+    # Channel 0 is what a link without a channel means.
+    assert merge_links([LINK], [first]) == ([LINK], {}, {})
+
+
+def test_only_the_link_of_a_wall_switch_has_a_rocker() -> None:
+    sensor = {**LINK, "eep": "A5-07-01", "parameters": []}
+    other = _with(sensor, rocker="A0AI")
+    assert merge_links([sensor], [other]) == ([sensor], {}, {})
 
 
 def test_a_saved_link_is_written_without_its_explanations() -> None:
@@ -1447,3 +1455,19 @@ async def test_a_name_is_sent_the_way_the_firmware_takes_it(
     entry = await setup_bridge(hass, gateway)
     await entry.runtime_data.coordinator.async_rename_gateway_device(DEVICE, "Saved")
     assert gateway.requests_to("POST", f"/devices/{DEVICE}") == [{"device": named}]
+
+
+async def test_the_client_only_adds_to_the_alarm_systems(
+    hass: HomeAssistant, admin: User
+) -> None:
+    client = InternalClient(hass, admin)
+    ours = _entry(DOMAIN, {}, {"alarm_outputs": ["019D0002_0", 5]})
+    hass.config_entries._entries[ours.entry_id] = ours
+
+    async def run(call: Any) -> Any:
+        return await hass.async_add_executor_job(lambda: asyncio.run(call))
+
+    assert await run(client.alarm_outputs(ours.entry_id)) == ["019D0002_0"]
+    await run(client.add_alarm_outputs(ours.entry_id, ["019d0001_1", "wrong"]))
+    assert ours.options["alarm_outputs"] == ["019D0001_1", "019D0002_0"]
+    assert await run(client.alarm_outputs("unknown")) == []

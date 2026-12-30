@@ -508,7 +508,7 @@ async def test_a_template_that_cannot_be_read(
     jobs.async_copy_read(entry.entry_id, SOURCE)
     assert "cannot be read" in await _error(jobs)
     jobs.async_copy_read(entry.entry_id, "0511FFFF")
-    assert "does not know the device" in await _error(jobs)
+    assert "did not return the requested" in await _error(jobs)
     gateway.devices[0]["configuration"]["parameters"] = [{"key": "x", "value": 1}]
     gateway.status.clear()
     jobs.async_copy_read(entry.entry_id, SOURCE)

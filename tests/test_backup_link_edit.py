@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -42,7 +44,21 @@ SWITCHES = ["F6-02-01", "F6-03-01", "F6-05-02"]
 CENTRAL = ["centralOn", "centralOff"]
 SENSOR = ["illuminationThreshold", "smartMotionSensor"]
 
+FRONTEND = (
+    Path(__file__).parents[1] / "custom_components/opus_greennet/config_backup/frontend"
+)
+
 type Setup = tuple[BackupManager, ConfigEntry]
+
+
+def test_page_has_what_linking_calls() -> None:
+    """The view only calls methods of the page that exist."""
+    view = (FRONTEND / "opus-link-edit.js").read_text(encoding="utf-8")
+    page = (FRONTEND / "opus-backup-panel.js").read_text(encoding="utf-8")
+    methods = set(re.findall(r"^  (?:async )?(_\w+)\(", page, re.MULTILINE))
+    called = set(re.findall(r"\bpage\.(_\w+)\(", view))
+    assert called
+    assert called <= methods
 
 
 def _link(
@@ -698,7 +714,7 @@ async def test_the_check_names_links_in_plain_words(
     assert changes == [
         "Neu: Taster Bad, Wippe A, ein und aus",
         "Neu: Taster Bad, Wippe A, hoch und runter",
-        "Neu: Taster Bad, Wippe A, Alles ausschalten, Kanal 2",
+        "Neu: Taster Bad, Wippe A, Alles ausschalten, Kanal 1",
         "Neu: Bewegung Flur, Nur wenn es dunkel ist, Bei Bewegung einschalten",
         f"Neu: Taster/Sensor {NEW}, Wippe A, ein und aus",
     ]
@@ -1039,3 +1055,22 @@ def test_only_a_clear_no_keeps_the_receivers() -> None:
     assert keeps_receivers(
         {"linkTablesMetadata": {"outbound": {"linkTableSupported": False}}}
     )
+
+
+async def test_a_link_that_does_not_fit_leaves_the_own_rocker_alone(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Else the light would have no switch at all."""
+    _with_settings(gateway, LAMP)
+    gateway.responses[_rules_path(LAMP)] = _rules(CENTRAL, SWITCHES, size=1)
+    lamp = Output(LAMP, None)
+    _, check = await _check(setup, add=[lamp], uncouple=[lamp])
+    assert not check["devices"][0]["changes"]
+
+
+async def test_a_motion_sensor_that_minds_the_light_gets_both_channels(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    both = [Output(DOUBLE, 0), Output(DOUBLE, 1)]
+    _, check = await _check(setup, MOTION, rocker=None, roles=SENSOR, add=both)
+    assert check["devices"][0]["changes"]

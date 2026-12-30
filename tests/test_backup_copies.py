@@ -787,9 +787,9 @@ async def test_copies_that_vanish_are_noticed_within_a_day(
     assert (await ready.copies.async_info())["missing"] == 0
     look, every = track.call_args.args[1:]
     assert every.days == 1
-    # Anything else would run in a worker thread, outside the event loop.
+    # Else Home Assistant would run it in a worker thread.
     assert is_callback(look)
-    look(dt_util.utcnow())
+    look(None)
     assert (await _copied(ready))["error"] is None
     assert nas.files == [f"{backup_id}.ogwp"]
     ready.copies.async_shutdown()

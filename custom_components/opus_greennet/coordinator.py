@@ -3319,8 +3319,8 @@ class OpusGreenNetCoordinator:
         revisions: dict[tuple[int, str], int] = {}
         started_movements: dict[int, CoverMovement] = {}
         sent_at: list[float] = []
-        previous_commands: dict[int, tuple[int, str | None]] = {}
         in_flight = False
+        previous_commands: dict[int, tuple[int, str | None]] = {}
         body = {"state": {"functions": list(functions)}}
         _LOGGER.debug("Sending command to OPUS device %s: %s", device_id, body)
 
@@ -3467,12 +3467,11 @@ class OpusGreenNetCoordinator:
             return delivery
         finally:
             if sent_at:
-                now = monotonic()
-                self._record_sent_command(device_id, functions, now)
+                self._record_sent_command(device_id, functions, monotonic())
                 if not is_query:
                     self._last_sent[device_id] = (
                         functions,
-                        now + OWN_COMMAND_ECHO_SECONDS,
+                        monotonic() + OWN_COMMAND_ECHO_SECONDS,
                     )
             if in_flight:
                 self._command_waiters.pop(device_id, None)

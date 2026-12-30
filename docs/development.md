@@ -16,8 +16,8 @@ custom_components/opus_greennet/
 ├── discovery.py          # mDNS search, gateway identification by EURID, detection of WebUI 2026 gateways
 ├── api.py                # REST client: requests, error mapping, event stream splitting, gateway generations (HTTP/basic, HTTPS/token)
 ├── protocol.py           # Pure helpers that read gateway documents
-├── device_notes.py       # Notes about devices, kept in the config entry
 ├── last_change.py        # Works out who switched an output last
+├── device_notes.py       # Notes about devices, kept in the config entry
 ├── health_sensors.py     # System state, backup state and last backup, on the gateway device
 ├── radio_path.py         # Signal strength directly and through a repeater
 ├── reception_days.py     # Counts the received telegrams per device and day
@@ -51,6 +51,7 @@ custom_components/opus_greennet/
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
+├── alarm_outputs.py      # Outputs with an alarm system, never switched by the search
 ├── find_actuator.py      # Finding an actuator: switch it over briefly and restore its state
 ├── enocean_device.py     # Device and channel data model
 ├── entity.py             # Shared entity and device-registry behaviour

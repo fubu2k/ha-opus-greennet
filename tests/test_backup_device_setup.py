@@ -479,7 +479,7 @@ async def test_names_the_gateway_would_refuse_are_not_sent(
             await helper.async_take(entry_id, NEW, gateway_name=name)
     with pytest.raises(JobError, match="area no longer"):
         await helper.async_take(entry_id, NEW, gateway_name="Neu", area_id="weg")
-    with pytest.raises(JobError, match="does not know"):
+    with pytest.raises(JobError, match="did not return the requested"):
         await helper.async_take(entry_id, "0511FFFF", gateway_name="Neu")
     assert _writes(gateway) == []
     assert (await helper.async_state(entry_id))["setups"] == []
@@ -792,7 +792,7 @@ async def test_settings_need_a_device_that_was_read_in(
     with pytest.raises(JobError, match="not read the settings"):
         await helper.async_settings(entry_id, NEW)
     gateway.devices.remove(device)
-    with pytest.raises(JobError, match="does not know"):
+    with pytest.raises(JobError, match="did not return the requested"):
         await helper.async_settings(entry_id, NEW)
     assert (await helper.async_state(entry_id))["setups"][0]["missing"]
 

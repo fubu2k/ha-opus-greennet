@@ -103,11 +103,12 @@ class StorageCopies:
         def started(_: HomeAssistant) -> None:
             self.async_soon()
 
+        async_at_started(self._hass, started)
+
         @callback
         def look(_: datetime) -> None:
             self.async_soon()
 
-        async_at_started(self._hass, started)
         if self._stop_looking is None:
             self._stop_looking = async_track_time_interval(self._hass, look, LOOK_AGAIN)
 
@@ -404,12 +405,11 @@ class StorageCopies:
             persistent_notification.async_create(
                 self._hass,
                 tr(
-                    "The copy on the network storage {name} is not complete: "
-                    "{error}\n\nNothing was changed in your backups in Home "
-                    "Assistant. The copy is made up for on its own once the "
+                    "The copy on the network storage {name} is not complete. The "
+                    "backup page tells why.\n\nNothing was changed in your backups "
+                    "in Home Assistant. The copy is made up for on its own once the "
                     "storage works again.",
                     name=self._chosen,
-                    error=error,
                 ),
                 tr("OPUS backups not copied"),
                 NOTIFICATION,
@@ -553,6 +553,10 @@ class StorageCopies:
                 except StorageConflictError as err:
                     # Not ours any more: do not touch it again.
                     problems.append(str(err))
+                except StorageFileError as err:
+                    # Still ours, so it is tried again.
+                    problems.append(str(err))
+                    continue
                 else:
                     _LOGGER.info("Old copy on the network storage removed: %s", file)
                 del copies[backup_id]

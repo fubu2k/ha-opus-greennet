@@ -22,7 +22,7 @@ from custom_components.opus_greennet.config_backup.store import BackupStore
 from custom_components.opus_greennet.const import DOMAIN
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
-from tests.test_config_backup import _finish, admin  # noqa: F401
+from tests.test_config_backup import admin  # noqa: F401
 
 PASSWORD = "correct horse battery"
 DEVICE = "0511A001"

@@ -42,10 +42,10 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
-- **Backup of the gateway.** An encrypted copy of names, rooms, settings and
-  links of every device, and a way to write most of it back after a deleted
-  device was learned in again; see [Backup page](docs/backup-page.md). Start with
-  **Thorough backup** off to avoid extra radio traffic. An opened
+- **Gateway backup and restore.** Administrators can save encrypted backups
+  and preview changes. Writing names, settings and links back to a device
+  requires write access and confirmation. Start with **Thorough backup** off
+  to avoid extra radio traffic. See the [backup page](docs/backup-page.md). An opened
   backup can be printed as an emergency sheet with all actuators by room, or
   downloaded as a device list (CSV); both name the
   [article number](docs/backup-page.md#article-numbers) of the actuators it is known for. A project file of the OPUS ConfigTool can be
@@ -75,10 +75,12 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   See [docs/devices.md](docs/devices.md#finding-an-actuator).
 - **Start page.** The page in the sidebar opens with what waits for you and the
   things you can do, so nobody has to know which tab a task belongs to.
+  Six tasks are in sight, the others fold out in groups. The page moves softly; a switch on it turns the animations off.
 - **Devices and system check.** A tab of the page in the sidebar shows for every device whether all is
   right, something stands out or there is a problem, and what to do about it;
   see [System check](docs/system-check.md). You can keep a note about each actuator there,
-  and tick off what stands out but is fine for you.
+  and tick off what stands out but is fine for you. The list shows what each device is doing, as the floor plan does:
+  a lamp glows, a blind tells how far it is open, an open window is orange.
 - **A message when something is wrong.** Sensors tell how the installation and its backups are doing,
   and a ready-made blueprint sends a message to your phone; see
   [Sensors for automations](docs/system-check.md#sensors-for-automations).
@@ -142,12 +144,20 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 | Rocker switches | F6-02-01, -02, -03; F6-03-01, -02 | Button events |
 
 Signal strength and battery level are available where the gateway reports them.
+Every output of a switch, dimmer or blind has a diagnostic **Last changed by**
+sensor: the button on the device, Home Assistant, another controller, or a wall
+switch or timer. It is worked out from the telegrams, without sending anything; see
+[docs/devices.md](docs/devices.md).
+
 Every device also has a diagnostic **Last seen** time, and the gateway's own
 device shows when it started (**Uptime**). Signal strength and Last seen are
 disabled by default because they change with every telegram; enable them where
 you need them.
 A **Transmit modes** sensor (also disabled by default, read only) shows the
 gateway's transmit switches per function.
+
+The model of a device is the product name from the gateway's product catalog with
+the EEP behind it, for example *ViACT-1C, 1-Kanal Schaltaktor (D2-01-01)*.
 
 The gateway's device information shows its **serial number** (as reported by
 `/system/info`, not the EURID). Further diagnostic sensors show the
@@ -381,7 +391,7 @@ is still open is offered the same way once it is safe to write:
 |--------|----------|
 | Switch actuators (D2-01-00/-01, 2-channel D2-01-11) | Function of rocker A and B (channel assignment). Available: timer durations, switch-off warning, its signal duration and illumination threshold are available as numbers; operation mode, LED colour, LED channel, external input function, routing off/on and repeater mode as selects |
 | Blinds (D2-05-02) | Function of rocker A and B (vertical movement time, rotation time and maximum holding time are available as numbers; ViNET routing off/on and repeater mode as selects) |
-| All actuators | Link tables (linked wall switches and their role, e.g. central on/off or up/down) can already be read with the `get_device_link_tables` action, and a diagnostic *Wall switch links* sensor and the diagnostics download show them without a radio request. Links of wall switches and sensors can be changed on the backup page, tested with a simulated gateway only |
+| All actuators | Link tables (linked wall switches and their role, e.g. central on/off or up/down) can already be read with the `get_device_link_tables` action, and a diagnostic *Wall switch links* sensor and the diagnostics download show them without a radio request. Links of wall switches and sensors can be changed on the backup page; on a real gateway (firmware 1.21.30) this was tried with one socket and one rocker, everything else with a simulated gateway |
 | Gateway | Services such as HomeKit, Alexa, MQTT, InfluxDB, scheduler and heating zones. Available as diagnostic sensors: firmware, app and API version, received telegrams and average signal strength, plus (disabled by default) the number of activated gateway processes that do not run |
 
 Settings are written over the radio, so a change can take several seconds and

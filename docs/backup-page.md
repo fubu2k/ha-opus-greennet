@@ -123,6 +123,12 @@ The start page shows the state, one card per kind of backup and the list of
 backups. Each backup opens as its own page (`/opus-backup/<id>`) that leads
 through the steps. The help button explains the rest in a few sentences.
 
+Start with **Thorough backup** switched off. The optional scan generates extra
+radio traffic and can take several minutes. During an earlier experimental
+scan a gateway went offline and its uptime reset. The cause is unknown.
+If the gateway drops offline, wait for it to recover and check the log
+before considering another scan.
+
 ## Automatic backup
 
 **Automatic backup** on the gateway card switches it on. It needs the password for
@@ -458,10 +464,10 @@ names the source), those that read other files, secrets or environment variables
 and those whose YAML cannot be checked. One that is there but that Home Assistant
 cannot read is replaced only with **Overwrite what exists**.
 
-Restoring one entity name was tested in a real installation. Everything else was
-restored in test installations with the simulated gateway only. The largest one had 40
-devices, 60 automations and 29 helpers, also with Home Assistant killed at several
-steps and the restore repeated. Neither has been tested with a real gateway.
+In an installation in daily use only one entity name was restored. A full restore ran in
+test installations: with the simulated gateway, and with a real one (firmware 1.21.30)
+that was only read. The largest had 51 devices and 60 automations. Home Assistant was
+also killed at several steps and the restore repeated.
 
 An encrypted backup that you upload keeps the date in its file name
 (`opus-gateway-<date>-…` or `opus-ha-<date>-…`). If you
@@ -556,7 +562,9 @@ written back to one switch, also with the connection cut in the middle and
 finished afterwards. Room, other settings and links stayed as they were. A wall
 switch entry was added to the link table of another switch in the same way, also
 with the connection cut before and after the write. The entries for the two
-gateways stayed. Other kinds of links and devices were not tried.
+gateways stayed. The other switch was also deleted on the gateway and learned in again:
+it had kept its settings and links, and its name and LED colour, changed by hand
+afterwards, were written back. Other kinds of links and devices were not tried.
 
 ## Replacing an actuator
 
