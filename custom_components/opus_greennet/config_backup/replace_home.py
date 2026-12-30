@@ -304,7 +304,8 @@ def async_plan(
         for name in sorted(users)
     )
     unused = sorted(item.entity_id for key, item in theirs.items() if key not in own)
-    if successor and unused:
+    # Without any entities yet, nothing is known about what fits.
+    if successor and unused and own:
         plan.manual.append(
             tr(
                 "The successor model has no counterpart for these entities so far: "
