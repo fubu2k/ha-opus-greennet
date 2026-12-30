@@ -10,7 +10,7 @@ Do you know that feeling when a device is gone from the gateway and nobody remem
 
 **All 52 features on this list are built** and installed together in my own Home Assistant with my real gateway (firmware 1.21.30), on top of 1.4.0b4. Below each feature it says exactly what was tested and what was not.
 
-It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259, #263 and #264 are open. Thank you!
+It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 beta since b2, the fixes from #260 since b3 and those from #262 since b4. #259, #263, #264 and #265 are open. Thank you!
 
 ## Where to start
 
@@ -18,13 +18,13 @@ It follows on from #238. The first two parts, #242 and #257, are in the 1.4.0 be
 2. **The core:** A1 Encrypted gateway backup (#242) and A2 Write back to the gateway (#257) are in, A3 with A5 Home Assistant data and undo is open (#259). B1 System check, B2 Link plan and A4 One password follow. With these you can save your installation, bring it back and see how it is doing.
 3. **Everything else is optional.** Pick what you like. The new interface (F) is the youngest part, and I would plan the floor plan (B7, F3 to F9) for **version 2.0**. The column "Builds on" shows what has to be there first.
 
-**How the pull requests work:** the branches are built on **1.4.0b4**. They carry their number in the name, from `feat/1.4-03-find-actuator` to `feat/1.4-49-disabled-devices`, and each one adds exactly one step. The ones without a number are out of date. Open are #259 (A3 with A5, now also on 1.4.0b4), #263 (a dimmer comes back with its last brightness, for #261) and #264 (deleting a new backup also clears the message that the gateway is backed up). After that I suggest B4 Find an actuator, then B5 Gateway rooms as areas and B1 System check. I open them one after the other. Each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. All of them already contain #259, #263 and #264. Every part has its branch now, F1 and F2 too (`feat/1.4-42-dashboard-look`). C6 comes together with F4 and F5 (`feat/1.4-39-link-wall-switches`). Leaving something out or changing the order is no problem, I then rebuild the rest.
+**How the pull requests work:** the branches are built on **1.4.0b4**. They carry their number in the name, from `feat/1.4-03-find-actuator` to `feat/1.4-49-disabled-devices`, and each one adds exactly one step. The ones without a number are out of date. Open are #259 (A3 with A5, now also on 1.4.0b4), #263 (a dimmer comes back with its last brightness, for #261), #264 (deleting a new backup also clears the message that the gateway is backed up) and #265 (Becker blinds are no longer taken for a heating zone that could not be read). After that I suggest B4 Find an actuator, then B5 Gateway rooms as areas and B1 System check. I open them one after the other. Each branch builds on the one before it, so a pull request also shows the earlier parts until they are merged. All of them already contain #259, #263, #264 and #265. Every part has its branch now, F1 and F2 too (`feat/1.4-42-dashboard-look`). C6 comes together with F4 and F5 (`feat/1.4-39-link-wall-switches`). Leaving something out or changing the order is no problem, I then rebuild the rest.
 
 ## Overview
 
 | | Feature | Tried for real | Builds on | Pull request |
 |---|---|:---:|---|---|
-| A1 | Encrypted gateway backup | ✅ | – | #242, ✅ in 1.4.0b2 · #260, ✅ in 1.4.0b3 · #262, ✅ in 1.4.0b4 · #264, 🔍 in review |
+| A1 | Encrypted gateway backup | ✅ | – | #242, ✅ in 1.4.0b2 · #260, ✅ in 1.4.0b3 · #262, ✅ in 1.4.0b4 · #264 and #265, 🔍 in review |
 | A2 | Write back to the gateway | ✅ | A1 | #257, ✅ in 1.4.0b2 |
 | A3 | Back up and restore Home Assistant data | 🟡 | A2 | #259, 🔍 in review |
 | A4 | One password, signed backups | ✅ | A3 | – |
@@ -270,9 +270,13 @@ Take a photo of your floor plan, and the page finds the rooms, turns them into a
 
 "50 %" should really be half way. Start the blind, tap when it has arrived, and the page works out the time and stores it after your yes. No stopwatch, and a big Stop button is always there.
 
-*Tested:* one real blind: ran down and up, cancelled, the earlier values came back. Not yet tried: saving a measured time on a real blind.
+New: Becker motors report by themselves when they have arrived, so you do not even have to tap. They cannot store a travel time, so Home Assistant remembers it and nothing is written to the motor.
+
+*Tested:* one real blind: ran down and up, cancelled, the earlier values came back. Not yet tried: saving a measured time on a real blind. Becker motors: only with a simulated motor so far, I have none. If you have one, I would love to hear how it goes.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/39-calibrate-blind.png" alt="The measured travel time" width="640">
+
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/d7910e80202f0f86a5b6b912792aeb00bf9a800e/gui/86-motor-reports-arrival.png" alt="The run ends by itself as soon as the motor reports its arrival" width="640">
 
 ### C2. Copy settings to several actuators
 
@@ -579,7 +583,7 @@ And for the tablet on the wall: in full screen, the plan dims after three minute
 
 ## Good to know
 
-- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested these for real: the gateway backup (A1, with b1), writing back to one socket (A2, with b2), and with b4 the thorough backup (A1, all 35 actuators read) and deleting a backup, finding an actuator (B4, one socket), the preview of the rooms (B5, nothing taken over), the system check (B1, 51 devices) and the link plan (B2, 48 links). For b4 that was a build with all features together, not the single branches. The floor plan and the house dashboard (B7, F1, F3, F7, F9) and the reception over several days (D7) run in my own home on such a build as well. Everything else has run on the 1.4.0 betas with the simulated gateway only so far. In their latest state, the full test suite ran on three of the 47 steps, among them the last one, which contains everything before it (6,574 tests). The others were linted and ran the tests that belong to what changed.
+- **One gateway, one house.** The real tests were all done with my gateway and firmware 1.21.30, mostly with single devices, and on top of 1.3.x. On the 1.4.0 betas I have tested these for real: the gateway backup (A1, with b1), writing back to one socket (A2, with b2), and with b4 the thorough backup (A1, all 35 actuators read) and deleting a backup, finding an actuator (B4, one socket), the preview of the rooms (B5, nothing taken over), the system check (B1, 51 devices) and the link plan (B2, 48 links). For b4 that was a build with all features together, not the single branches. The floor plan and the house dashboard (B7, F1, F3, F7, F9) and the reception over several days (D7) run in my own home on such a build as well. Everything else has run on the 1.4.0 betas with the simulated gateway only so far. In their latest state, the full test suite ran on three of the 47 steps, among them the last one, which contains everything before it (6,604 tests). The others were linted and ran the tests that belong to what changed.
 - **Nothing happens behind your back.** Pages that only show something do not change anything. Before settings are written you see what will change, and automatic backup and warnings are off until you switch them on.
 - **One entry in the sidebar.** Most of it lives in "Opus GreenNet Bridge", for administrators only, and starts from its start page. Finding an actuator and taking over rooms are on the integration page.
 - **Order of the branches:** B4 (03); B5; B1; B2; D2; D4; A4; A6; A7; A8 with A9; A10; A13; A11; A12; C2; C3; C4; C1; B3; C5; D1; D3; D5; D6; E1; E2; E3; E4; D7; the floor plan in three steps (32 to 34: reading plans, the page, its part in the backup and the emergency sheet; B7 with F3, F6, F7 and F8); the house dashboard (F9); a debug log for the page, because D8, B6 and E5 use it; D9; D8; C6 with F4 and F5; B6; E5; F1 with F2 (42); C8 (43); D10 (44); C7 (45). C8 could also come earlier. Four branches have no letter: corrections for devices with the same name and for colours, plus what Home Assistant 2027.11 and 2027.12 will ask for (46), ESLint for the pages (47), clearer reminders after writing back (48, belongs to A2: the page names the device and the parts that are "not confirmed yet"), and disabled devices shown in grey (49, which also brings the newest parts of F9: whole house, floor and room, hold and pull, the three questions).
