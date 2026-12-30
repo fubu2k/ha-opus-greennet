@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import json
 import re
+import shutil
+import subprocess
 from itertools import chain
 from pathlib import Path
 from string import Formatter
@@ -258,3 +260,33 @@ def test_the_end_of_a_backup_is_felt_by_a_finger_only() -> None:
     assert 'job.state === "failed" ? "failure" : missed ? "warning"' in feel
     # Only a job that was seen running, so opening the page is never felt.
     assert 'before.state === "running" && job.state !== "running") this._feel' in PANEL
+
+
+def test_undoing_a_restore_keeps_the_password_of_the_open_backup() -> None:
+    """A backup of Home Assistant does not ask twice; one of a gateway never did."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    undo = PANEL.split("  _undo(id) {")[1].split("\n  }\n")[0]
+    script = f"""
+const undo = function (id) {{{undo}\n}};
+const next = (page) => {{
+  page._go = () => {{}};
+  undo.call(page, "before");
+  return page._next;
+}};
+console.log(JSON.stringify([
+  next({{ _opened: null, _details: {{}}, _password: "secret" }}),
+  next({{ _opened: {{}}, _details: null, _password: "secret" }}),
+  next({{ _opened: null, _details: {{}}, _password: null }}),
+]));
+"""
+    done = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    kept = {"id": "before", "password": "secret"}
+    assert json.loads(done.stdout) == [kept, kept, None]
