@@ -150,6 +150,18 @@ async def test_the_own_button_is_a_setting_of_the_actuator(
     }
 
 
+async def test_a_window_contact_does_not_move_a_blind(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """It only keeps the blind up while the window is open."""
+    contacts = (_entry("0190BB01", "D5-00-01"), _entry("0190BB02", "F6-10-00"))
+    outputs = await _outputs(
+        hass, gateway, _actuator(ONE, BLIND, *contacts, settings=_off())
+    )
+    assert outputs[f"{ONE}_0"]["status"] == "none"
+    assert _ways(outputs[f"{ONE}_0"]) == []
+
+
 async def test_a_button_whose_function_is_not_known_is_not_counted(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:

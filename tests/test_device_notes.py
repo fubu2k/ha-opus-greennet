@@ -41,6 +41,7 @@ TEXT = "Dose hinter dem Schrank"
         ("👩\u200d🔧", "👩\u200d🔧"),
         ("<b>x</b>", "<b>x</b>"),
         (" \n ", ""),
+        ("Pumpe\u00a0im\u2003Keller", "Pumpe im Keller"),
     ],
 )
 def test_only_what_can_be_seen_is_kept(text: str, note: str) -> None:

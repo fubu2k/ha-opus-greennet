@@ -344,6 +344,8 @@ export class LinkEditView {
     this._rocker = null;
     this._task = null;
     this._changed = new Map();
+    // The page calls ``filter`` also while another view is open.
+    this._rows = this._groups = this._foot = null;
     this._search.value = "";
     this._address.value = "";
     this._clearSettings();
@@ -360,7 +362,7 @@ export class LinkEditView {
     const task = this._task;
     if (!task || task.old) return [];
     // Only something that switches on and off can go off by itself.
-    if (this._sender.buttons) return task.blinds || task.roles.length ? [] : SETTINGS.filter(({ key }) => key !== "illuminationThreshold");
+    if (this._byRocker()) return task.blinds || task.roles.length ? [] : SETTINGS.filter(({ key }) => key !== "illuminationThreshold");
     const switches = task.roles.includes("smartMotionSensor");
     return SETTINGS.filter(({ role, more }) => (more ? switches : task.roles.includes(role)));
   }
@@ -398,7 +400,7 @@ export class LinkEditView {
 
   /** The outputs that motion is to switch on, but that are not known to be in the mode for it. */
   _notOnTimer(outputs) {
-    if (this._sender.buttons || !this._task.roles.includes("smartMotionSensor")) return [];
+    if (this._byRocker() || !this._task.roles.includes("smartMotionSensor")) return [];
     const chosen = this._fields.get("operationMode").value;
     return outputs.filter((output) => (chosen || output.settings?.operationMode) !== "timer");
   }
@@ -421,7 +423,7 @@ export class LinkEditView {
       return el("label", { className: "field tight" }, el("span", {}, t(label)), this._fields.get(key), this._hints.get(key));
     }));
     // A wall switch works without any of them, so they are folded away there.
-    const buttons = this._sender.buttons;
+    const buttons = this._byRocker();
     const [first, more] = [settings.filter((setting) => !buttons && !setting.more), settings.filter((setting) => buttons || setting.more)];
     const has = (key) => settings.some((setting) => setting.key === key);
     const text = (words) => el("p", { className: "muted" }, t(words));
@@ -472,11 +474,16 @@ export class LinkEditView {
 
   // -- what is linked ----------------------------------------------------------
 
+  /** Whether the chosen sender is used with its rockers. A motion detector can send both ways. */
+  _byRocker(task = this._task) {
+    return this._sender.buttons && !MOTION_TASKS.includes(task);
+  }
+
   /** The link from the chosen button to an output, as it is now. */
-  _linkOf(output, rocker = this._rocker) {
+  _linkOf(output, rocker = this._byRocker() ? this._rocker : null) {
     return this._choice.links.find((link) => link.source === this._sender.key && link.target === output.key
       && (output.channel === null || (link.channel ?? 1) === output.channel)
-      && (!this._sender.buttons || link.rocker === rocker));
+      && (!this._sender.buttons || (link.rocker ?? null) === rocker));
   }
 
   /** Whether a function is one for this kind of device. */
@@ -492,7 +499,7 @@ export class LinkEditView {
   _accepts(output) {
     const sender = this._sender;
     if (output.key === sender.key) return false;
-    const eeps = sender.buttons ? sender.eeps.filter((eep) => WALL_SWITCHES.includes(eep)) : sender.eeps;
+    const eeps = sender.buttons ? sender.eeps.filter((eep) => WALL_SWITCHES.includes(eep) === this._byRocker()) : sender.eeps;
     return !output.eeps || eeps.some((eep) => output.eeps.includes(eep));
   }
 
@@ -512,7 +519,7 @@ export class LinkEditView {
   /** Add what the links have that no function of the list stands for. */
   _withMixed(tasks) {
     for (const output of this._choice.outputs) {
-      const link = this._linkOf(output);
+      const link = this._linkOf(output, this._rocker);
       if (link && !tasks.some((task) => this._suits(task, output) && same(link.roles, task.roles))) tasks.push(this._mixed(link, output));
     }
     return tasks;
@@ -550,11 +557,13 @@ export class LinkEditView {
 
   /** The functions the chosen sender can have with the devices there are. */
   _tasks() {
-    const { buttons } = this._sender;
+    const { buttons, eeps } = this._sender;
     const { outputs } = this._choice;
     if (buttons) {
       const tasks = BUTTON_TASKS.filter((task) => outputs.some((output) => this._suits(task, output)));
-      return this._withMixed(tasks);
+      this._withMixed(tasks);
+      // The one of OPUS also sends like a wall switch.
+      return eeps.some((eep) => MOTION.test(eep)) ? [...tasks, ...MOTION_TASKS] : tasks;
     }
     if (this._alarm) return this._withMixed(ALARM_TASKS.filter((task) => outputs.some((output) => this._suits(task, output) && this._accepts(output))));
     if (this._contact) return this._withMixed([...LOCK_TASKS]);
@@ -564,7 +573,7 @@ export class LinkEditView {
   /** The devices the chosen button controls with this function now. */
   _linkedWith(task) {
     return this._choice.outputs.filter((output) => {
-      const link = this._linkOf(output);
+      const link = this._linkOf(output, this._byRocker(task) ? this._rocker : null);
       return link && this._suits(task, output) && same(link.roles, task.roles);
     });
   }
@@ -576,7 +585,7 @@ export class LinkEditView {
 
   _outputName(output) {
     const { t } = this._kit;
-    const channel = output.channel === null ? "" : output.output || t("channel {channel}", { channel: output.channel });
+    const channel = output.channel === null ? "" : output.output || t("channel {channel}", { channel: output.channel - 1 });
     return [this._name(output), channel].filter(Boolean).join(" · ");
   }
 
@@ -878,7 +887,7 @@ export class LinkEditView {
   }
 
   _chosenName() {
-    return [this._name(this._sender), this._rocker && this._task && this._rockerName(this._rocker)].filter(Boolean).join(", ");
+    return [this._name(this._sender), this._rocker && this._task && this._byRocker() && this._rockerName(this._rocker)].filter(Boolean).join(", ");
   }
 
   _short(outputs) {
@@ -955,7 +964,7 @@ export class LinkEditView {
       texts[index].textContent = [output.area,
         !output.writable ? t("cannot be changed") : checked && !linked ? t("will be linked") : linked && !checked && t("will be removed"),
         link && !linked && t(checked ? "replaces: {function}" : "does now: {function}", { function: this._functionName(link, output) }),
-        this._sender.buttons && this._rocker !== "all" && this._linkOf(output, "all") && t("reacts to all rockers"),
+        this._byRocker() && this._rocker !== "all" && this._linkOf(output, "all") && t("reacts to all rockers"),
         output.excluded && t("left out when selecting all")].filter(Boolean).join(" · ");
     };
     const marks = outputs.map((output, index) => el("input", { type: "checkbox", checked: on(output),
@@ -1025,7 +1034,7 @@ export class LinkEditView {
           : page._note("info", t("No device here can be linked to it with this function.")),
         this._task.old && outputs.length > 0
           && page._note("info", t("Nothing says what the device does with this link, so it can only be removed here.")),
-        !this._sender.buttons && this._motion && !this._task.old
+        !this._byRocker() && this._motion && !this._task.old
           && el("p", { className: "muted" }, t("Only switches and sockets are listed. Dimmers and blinds do not accept a motion detector.")),
         outputs.length > SEARCH_FROM && this._search,
         el("div", { className: "list" }, ...listed)),
@@ -1047,10 +1056,10 @@ export class LinkEditView {
     const rockers = this._rockerChanges(tuned);
     const tune = Object.keys(settings).length ? [...new Set(tuned.map(({ key }) => key))] : [];
     const target = (output) => ({ device: output.key, channel: output.channel === null ? null : output.channel - 1 });
-    const { key, address, buttons } = this._sender;
+    const { key, address } = this._sender;
     return this._withKey(() => this._page._ws("link_check", {
       entry_id: this._entry, ...(key === null ? { address } : { sender: key }),
-      rocker: buttons ? ROCKERS.find(([name]) => name === this._rocker)[1] : null,
+      rocker: this._byRocker() ? ROCKERS.find(([name]) => name === this._rocker)[1] : null,
       roles: this._task.roles, add: add.map(target), remove: remove.map(target),
       ...(tune.length && { settings, tune }),
       ...(rockers.length && { [own]: rockers.map(target) }),

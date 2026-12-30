@@ -873,7 +873,7 @@ def test_the_window_of_home_assistant_never_opens_for_what_the_page_protects() -
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     assert 'const NO_MORE = ["lock", "alarm_control_panel", "siren"];' in script
     allowed = script.split("    _mayShowMore(state) {", 1)[1].split("\n    }", 1)[0]
-    assert "this._sirens.has(state.entity_id)" in allowed
+    assert "this._protected(state.entity_id)" in allowed
     assert "isGas(state)" in allowed
     assert "NO_MORE.includes(domain)" in allowed
     assert "GUARDED.includes(state.attributes.device_class)" in allowed
@@ -1665,3 +1665,36 @@ async def test_a_file_is_one_moment_of_the_plans(
     assert saved["picture"] == image
     now = (await ask(f"{PLAN}/export", **target))["floors"]
     assert [one["picture"] for one in now] == [None, None]
+
+
+async def test_what_an_automation_leaves_out_is_not_shown(
+    hass: HomeAssistant,
+    admin: User,  # noqa: F811
+) -> None:
+    """Steps that are switched off do nothing, nor does it reach what it excludes."""
+    for name in ("binary_sensor.motion", "light.a", "light.b", "light.c"):
+        hass.states.async_set(name, "off")
+    trigger_of = {"trigger": "state", "entity_id": "binary_sensor.motion"}
+
+    def turn_on(name: str, **fields: Any) -> dict[str, Any]:
+        target = {"entity_id": name}
+        return {"action": "light.turn_on", "target": target, **fields}
+
+    yaml = {
+        "id": "steps",
+        "alias": "Steps",
+        "triggers": [trigger_of],
+        "actions": [
+            turn_on("light.a"),
+            turn_on("light.b", enabled=False),
+            turn_on("light.c", enabled="{{ false }}"),
+        ],
+    }
+    await condition.async_setup(hass)
+    await trigger.async_setup(hass)
+    assert await async_setup_component(hass, "automation", {"automation": [yaml]})
+    await hass.async_block_till_done()
+    (found,) = async_automations(hass, admin)
+    # Whether a template is true is only known when it runs.
+    assert found["to"] == [["light.a", "light.c"], []]
+    assert found["partly"] is True

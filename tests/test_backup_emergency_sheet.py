@@ -409,7 +409,7 @@ def test_the_table_for_the_family_says_where_to_press(
         ["Bad", "Licht 10", "Nicht sicher oder gar nicht"],
         ["Bad", "Markise", "Nicht sicher oder gar nicht"],
         ["Bad", "Rollo", "Taste am Gerät (Wippe B); war am Tag des Drucks blockiert"],
-        ["Ohne Raum", "Tor, Kanal 2", "Wandtaster „Flur“ (Alles ausschalten)"],
+        ["Ohne Raum", "Tor, Kanal 1", "Wandtaster „Flur“ (Alles ausschalten)"],
     ]
     assert emergency_sheet(_backup(), {}, [])["by_hand"]["rows"] == []
 

@@ -394,6 +394,9 @@ def _choose_eep(sender: Sender, rocker: str | None, rules: Rules) -> str:
         fitting = [eep for eep in fitting if eep in WALL_SWITCHES]
         if rocker in MORE_ROCKERS and "F6-03-01" in fitting:
             return "F6-03-01"
+    else:
+        # A motion detector that also sends like a wall switch is meant as detector.
+        fitting = [eep for eep in fitting if eep not in WALL_SWITCHES] or fitting
     if not fitting:
         raise JobError(
             tr("This device cannot be linked to this wall switch or sensor.")
