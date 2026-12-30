@@ -47,6 +47,7 @@ const TEXTS = {
     only_ha: "The gateway is missing", only_gateway: "Home Assistant is missing",
     waiting: "This waits for you",
     tasks: "What would you like to do?",
+    motion: "Animations", motion_hint: "Soft movement on this page.",
     go_on: "Go on", look: "Look", open: "Open",
     accept: "Fine for me", accept_label: "{name}: fine for me", not_saved: "This could not be saved. Please try again.",
     accepted_one: "1 device ticked off as fine", accepted: "{number} devices ticked off as fine", show: "Show",
@@ -64,7 +65,7 @@ const TEXTS = {
       empty: ["{name} sent an empty device list", "If it was just restarted, check again in a few minutes."],
       setup: ["A new device is not set up completely", "Some steps were skipped and can be done now."],
       copy: ["Settings have not reached every device", "Some devices did not answer when the settings were copied."],
-      restore: ["Something is still open in a backup", "Not every value could be read or has reached its device."],
+      restore: ["Not everything from a backup was confirmed", "A device did not answer or did not take a value. The page shows you what is missing."],
       changed_one: ["“{name}” was changed unexpectedly", "Confirm the change if you wanted it."],
       changed: ["{number} devices were changed unexpectedly", "Confirm the changes if you wanted them."],
       problem: ["“{name}” has a problem", "{room}"],
@@ -87,6 +88,8 @@ const TEXTS = {
       rooms: ["Assign the devices to rooms", "{number} without a room. The gateway can suggest them: Configure > Gateway rooms as areas."],
     },
     task: {
+      more: "More tasks ({number})", group_devices: "Devices and radio", group_switches: "Wall switches",
+      group_help: "Emergency and help",
       setup: ["Set up a new device", "Step by step, with learning in"],
       replace: ["Replace a broken device", "The new one takes over everything from the old one"],
       copy: ["Copy settings", "From one device to others of the same type"],
@@ -121,6 +124,7 @@ const TEXTS = {
     only_ha: "Das Gateway fehlt noch", only_gateway: "Home Assistant fehlt noch",
     waiting: "Das wartet auf dich",
     tasks: "Was möchtest du tun?",
+    motion: "Animationen", motion_hint: "Sanfte Bewegung auf dieser Seite.",
     go_on: "Weitermachen", look: "Ansehen", open: "Öffnen",
     accept: "Für mich ok", accept_label: "{name}: für mich ok", not_saved: "Das ließ sich nicht speichern. Bitte versuche es noch einmal.",
     accepted_one: "1 Gerät als ok abgehakt", accepted: "{number} Geräte als ok abgehakt", show: "Anzeigen",
@@ -138,7 +142,7 @@ const TEXTS = {
       empty: ["{name} hat eine leere Geräteliste geschickt", "Wurde es gerade neu gestartet, prüfe in ein paar Minuten noch einmal."],
       setup: ["Ein neues Gerät ist noch nicht fertig eingerichtet", "Einige Schritte wurden übersprungen und lassen sich jetzt nachholen."],
       copy: ["Einstellungen sind noch nicht bei jedem Gerät angekommen", "Beim Übertragen haben einige Geräte nicht geantwortet."],
-      restore: ["In einer Sicherung ist noch etwas offen", "Nicht jeder Wert ließ sich lesen oder ist beim Gerät angekommen."],
+      restore: ["Aus einer Sicherung wurde nicht alles bestätigt", "Ein Gerät hat nicht geantwortet oder einen Wert nicht übernommen. Die Seite zeigt dir, was fehlt."],
       changed_one: ["„{name}“ wurde unerwartet geändert", "Bestätige die Änderung, wenn du sie wolltest."],
       changed: ["{number} Geräte wurden unerwartet geändert", "Bestätige die Änderungen, wenn du sie wolltest."],
       problem: ["„{name}“ hat ein Problem", "{room}"],
@@ -161,6 +165,8 @@ const TEXTS = {
       rooms: ["Geräte Räumen zuordnen", "{number} ohne Raum. Das Gateway kann sie vorschlagen: Konfigurieren > Gateway-Räume als Bereiche."],
     },
     task: {
+      more: "Weitere Aufgaben ({number})", group_devices: "Geräte und Funk", group_switches: "Taster",
+      group_help: "Notfall und Hilfe",
       setup: ["Neues Gerät einrichten", "Schritt für Schritt, mit Anlernen"],
       replace: ["Defektes Gerät austauschen", "Der Ersatz übernimmt alles vom alten"],
       copy: ["Einstellungen übertragen", "Von einem Gerät auf andere vom gleichen Typ"],
@@ -191,7 +197,7 @@ const STYLE = `
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, p { margin: 0; }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
     color: var(--secondary-text-color); margin: 8px 4px -8px; }
   p { line-height: 1.5; overflow-wrap: anywhere; }
@@ -199,7 +205,7 @@ const STYLE = `
   .tight { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .head { display: flex; gap: 16px; align-items: center; min-width: 0; }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
-    border-radius: 20px; padding: 18px 20px; min-width: 0; }
+    border-radius: var(--opus-card-radius, 20px); padding: 18px 20px; min-width: 0; }
   .badge { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px;
     background: var(--tint); color: var(--primary-color); --mdc-icon-size: 26px; }
   .badge.good { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
@@ -213,11 +219,59 @@ const STYLE = `
   a:focus-visible, button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .name { font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
   .task .name { font-size: 17px; }
-  .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); }
+  .tasks { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .task.small { padding: 12px 16px; border-radius: 16px; }
+  .task.small .name { font-size: 16px; }
+  .more > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px 0 10px;
+    border-radius: 22px; box-shadow: inset 0 0 0 1px var(--divider-color); font-weight: 500; cursor: pointer;
+    list-style: none; user-select: none; }
+  .more > summary::-webkit-details-marker { display: none; }
+  .more > summary ha-icon { transition: transform .15s; }
+  .more[open] > summary ha-icon { transform: rotate(180deg); }
+  .more h3 { margin: 18px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
+  .task > ha-icon:last-child { flex: none; color: var(--secondary-text-color); transition: transform .2s; }
+  a.card { transition: transform .14s, box-shadow .2s, border-color .2s; }
+  a.card:hover { box-shadow: 0 4px 18px rgba(0, 0, 0, .08); }
+  a.card:hover > ha-icon:last-child { transform: translateX(4px); color: var(--primary-color); }
+  a.card:active { transform: scale(.98); box-shadow: none; }
+  a.card .badge { transition: transform .2s; }
+  a.card:hover .badge { transform: scale(1.06); }
+  .btn { transition: transform .12s; }
+  .btn:active { transform: scale(.96); }
+  .more.opening[open] > :not(summary) { animation: come .26s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .more.opening[open] > :nth-child(n+4) { animation-delay: .04s; }
+  .more.opening[open] > :nth-child(n+7) { animation-delay: .08s; }
+  /* Once, when the page is opened. */
+  main.first > * { animation: come .32s cubic-bezier(.2, .8, .2, 1) backwards; }
+  main.first > :nth-child(2) { animation-delay: .04s; }
+  main.first > :nth-child(3) { animation-delay: .08s; }
+  main.first > :nth-child(n+4) { animation-delay: .12s; }
+  main.first .head .badge { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) .1s backwards; }
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  .setting { display: flex; align-items: center; gap: 16px; margin-top: 8px; padding: 12px 4px; border-top: 1px solid var(--divider-color); cursor: pointer; }
+  .setting .name { font-size: 15px; }
+  .setting input { flex: none; appearance: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; cursor: pointer;
+    background: color-mix(in srgb, var(--primary-text-color) 25%, transparent); position: relative; transition: background-color .2s; }
+  .setting input::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.4, 0, .2, 1); }
+  .setting input:checked { background: var(--primary-color); }
+  .setting input:checked::after { transform: translateX(20px); }
+  .setting input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  @keyframes come { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.6); } }
+  @media (prefers-reduced-motion: reduce) {
+    a.card, a.card .badge, .btn, .task > ha-icon:last-child { transition: none; }
+    a.card:active, .btn:active, a.card:hover .badge, a.card:hover > ha-icon:last-child { transform: none; }
+    .more.opening[open] > :not(summary), main.first > *, main.first .head .badge { animation: none; }
+  }
   .settling { pointer-events: none; }
   .list { padding: 6px 20px; }
   .hint { margin: -8px 4px 0; }
   .hint a { display: inline-block; padding: 8px 4px; color: var(--primary-color); }
+  /* Still being checked: the sign breathes until there is an answer. */
+  .badge.waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .badge.waiting { animation: none; } }
   .btn ha-icon { margin-right: 6px; --mdc-icon-size: 20px; }
   .item { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; padding: 12px 0;
     border-top: 1px solid var(--divider-color); }
@@ -251,9 +305,33 @@ function el(tag, props = {}, ...children) {
 /** What still stands out at a device, without what the user called fine. */
 const openFindings = ({ findings }) => findings.filter((finding) => !finding.accepted && finding.status !== "ok");
 
+// The tab is built anew with every visit, so the browser tab keeps this.
+const MORE_KEY = "opus_greennet_more_tasks";
+
+/** Read from the storage of the browser tab; it can be switched off. */
+// Kept in the browser: "off" if the user wants a page that stands still. The frame reads it too.
+const MOTION_KEY = "opus_greennet_motion";
+
+/** What this browser remembers: for this visit, or with `lasting` for good. */
+function remembered(key, lasting = false) {
+  try {
+    return (lasting ? window.localStorage : window.sessionStorage).getItem(key);
+  } catch (err) {
+    return null;
+  }
+}
+
+function remember(key, value, lasting = false) {
+  try {
+    (lasting ? window.localStorage : window.sessionStorage).setItem(key, value);
+  } catch (err) {
+    // Then it starts as it always does.
+  }
+}
+
 const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
 const badge = (name, tone = "", small = false) =>
-  el("div", { className: `badge ${tone}${small ? " small" : ""}` }, icon(name));
+  el("div", { className: `badge ${tone}${small ? " small" : ""}${name === "mdi:progress-clock" ? " waiting" : ""}` }, icon(name));
 
 class OpusStartPanel extends HTMLElement {
   constructor() {
@@ -270,6 +348,8 @@ class OpusStartPanel extends HTMLElement {
     this._notSaved = null;
     // Unknown until it was read; then nothing is shown too early.
     this._stepsOver = true;
+    // Whether the fold with the less common tasks is open; coming back from a task finds it as it was.
+    this._moreOpen = remembered(MORE_KEY) === "open";
     // The latest reading; the answer to an older one has no say any more.
     this._latest = 0;
   }
@@ -649,25 +729,58 @@ class OpusStartPanel extends HTMLElement {
     return el("div", { className: "three" }, ...tiles);
   }
 
+  /**
+   * What most people come for stays in sight; the rest waits in a fold, in groups.
+   * Every new task belongs to a group here, so the page does not grow with each one.
+   */
   _tasks() {
     const texts = this._texts.task;
+    // The fold says so a moment after a tap. What is on the page counts until then.
+    const fold = this._main?.querySelector("details.more");
+    if (fold) this._moreOpen = fold.open;
     // The page is only there while a gateway is set up.
     const hasGateway = !this._gateways || this._gateways.length > 0;
-    const tasks = [
-      hasGateway && ["mdi:plus-circle-outline", texts.setup, this._url("backup", "/setup")],
-      hasGateway && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
-      hasGateway && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
-      ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
+    const backup = (rest) => hasGateway && this._url("backup", rest);
+    // A task whose part of the page is missing has neither an address nor, perhaps, a text.
+    const shown = (tasks) => tasks.filter(([, text, href]) => text && href);
+    const main = shown([
+      ["mdi:plus-circle-outline", texts.setup, backup("/setup")],
+      ["mdi:swap-horizontal", texts.replace, backup("/replace")],
+      ["mdi:lightbulb-on-outline", texts.find, hasGateway && INTEGRATION_URL],
       ["mdi:signal", texts.reception, this._url("devices", "/reception")],
-      hasGateway && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
-      ["mdi:gesture-tap-button", texts.links, this._url("links")],
       ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
-      hasGateway && ["mdi:printer", texts.sheet, this._url("backup", "/sheet")],
-    ].filter((task) => task && task[2]);
-    return el("div", { className: "two tasks" }, ...tasks.map(([name, [title, text], href]) =>
-      this._link(href, { className: "card task", "data-key": `task ${href}` }, badge(name),
+    ]);
+    const groups = [
+      [texts.group_devices, shown([
+        ["mdi:content-copy", texts.copy, backup("/copy")],
+        ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
+      ])],
+      [texts.group_switches, shown([
+        ["mdi:gesture-tap-button", texts.links, this._url("links")],
+      ])],
+      [texts.group_help, shown([
+        ["mdi:printer", texts.sheet, backup("/sheet")],
+      ])],
+    ].filter(([, tasks]) => tasks.length);
+    const tile = (small) => ([name, [title, text], href]) =>
+      this._link(href, { className: `card task${small ? " small" : ""}`, "data-key": `task ${href}` }, badge(name, "", small),
         el("div", { className: "tight" }, el("span", { className: "name" }, title), el("span", { className: "muted" }, text)),
-        icon("mdi:chevron-right"))));
+        icon("mdi:chevron-right"));
+    const parts = [el("div", { className: "two" }, ...main.map(tile(false)))];
+    if (groups.length) {
+      const summary = el("summary", { "data-key": "more tasks" }, icon("mdi:chevron-down"),
+        this._fill(texts.more, { number: groups.reduce((sum, [, tasks]) => sum + tasks.length, 0) }));
+      const more = el("details", { className: "more", open: this._moreOpen }, summary,
+        ...groups.flatMap(([title, tasks]) => [el("h3", {}, title), el("div", { className: "two" }, ...tasks.map(tile(true)))]));
+      // Only a tap opens it softly, not a page that is drawn again.
+      summary.addEventListener("click", () => more.classList.toggle("opening", !more.open));
+      more.addEventListener("toggle", () => {
+        this._moreOpen = more.open;
+        remember(MORE_KEY, more.open ? "open" : "");
+      });
+      parts.push(more);
+    }
+    return el("div", { className: "tasks" }, ...parts);
   }
 
   /** The first line: [tone, icon, title, text]. Green only if everything was read. */
@@ -695,6 +808,18 @@ class OpusStartPanel extends HTMLElement {
     return ["good", "mdi:check-circle-outline", texts.all_good, texts.nothing_waits];
   }
 
+  /** A switch for whoever wants a page that stands still; it is kept in this browser. */
+  _motion() {
+    const box = el("input", { type: "checkbox", role: "switch", "data-key": "motion", checked: remembered(MOTION_KEY, true) !== "off" });
+    box.addEventListener("change", () => {
+      remember(MOTION_KEY, box.checked ? "" : "off", true);
+      window.dispatchEvent(new CustomEvent("opus-motion"));
+    });
+    return el("label", { className: "setting" },
+      el("span", { className: "tight" }, el("span", { className: "name" }, this._texts.motion),
+        el("span", { className: "muted" }, this._texts.motion_hint)), box);
+  }
+
   _render() {
     if (!this._main) return;
     const texts = this._texts;
@@ -710,6 +835,8 @@ class OpusStartPanel extends HTMLElement {
       el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
     const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button",
       onclick: () => this._load() }, texts.again)), this._status()].filter(Boolean);
+    // The tasks stand above what comes and goes, so they never move under a finger.
+    parts.push(el("h2", {}, texts.tasks), this._tasks());
     if (waiting.length) {
       parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
         el("div", { className: "item" }, badge(item.name, item.tone, true),
@@ -730,8 +857,14 @@ class OpusStartPanel extends HTMLElement {
         this._link(list, {}, texts.show)));
     }
     if (steps) parts.push(...this._stepsCard(steps));
-    parts.push(el("h2", {}, texts.tasks), this._tasks());
+    parts.push(this._motion());
     this._main.replaceChildren(...parts);
+    if (!this._cameIn) {
+      // The page comes in once, with its first drawing; what is drawn again later just stands there.
+      this._cameIn = true;
+      this._main.classList.add("first");
+      setTimeout(() => this._main.classList.remove("first"), 700);
+    }
     if (focused) {
       [...this._main.querySelectorAll("[data-key]")].find((link) => link.dataset.key === focused)
         ?.focus({ preventScroll: true });
