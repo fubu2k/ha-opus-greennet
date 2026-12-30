@@ -9,12 +9,16 @@
 const COMMAND = "opus_greennet/blind_times";
 const TITLE = "Opus GreenNet Bridge";
 const RETRY_MS = 3000;
+// A tap that comes just after the motor's own report must not press what stands there now.
+const LATE_TAP_MS = 1200;
+// About how long a Becker motor needs, for the picture only.
+const BECKER_RUN_SECONDS = 20;
 const TRAVEL = "verticalMovementTime";
 const HOLDING = "maxHoldingTime";
 
 const TEXTS = {
   en: {
-    intro: "You start each run and tap as soon as the blind has arrived. Stay where you can see it.",
+    intro: "You start each run and tap as soon as the blind has arrived, unless its motor reports that itself. Stay where you can see it.",
     heading: "Calibrate a blind",
     stepper: ["Prepare", "Close", "Open", "Save"],
     changes: "Changed for the measuring",
@@ -25,7 +29,7 @@ const TEXTS = {
     starting: "Home Assistant is still connecting to the gateway …",
     none: "The gateway has no blinds.",
     no_time: "No travel time yet",
-    in_ha: "This motor does not store a travel time. The result is kept in Home Assistant only.",
+    in_ha: "Home Assistant cannot read a travel time from this motor. The result is kept in Home Assistant only, nothing is written to the motor.",
     measure: "Measure",
     problems: {
       not_writable: "Home Assistant cannot change the travel time of this type of blind.",
@@ -64,6 +68,8 @@ const TEXTS = {
     run_down: "Close and measure", run_up: "Open and measure",
     running: { up: "The blind opens …", down: "The blind closes …" },
     running_text: "Tap in the moment it stops at the end.",
+    ready_reports: "Press the button and watch the blind. This motor reports by itself when it has arrived.",
+    running_reports: "This goes on by itself as soon as the motor reports its arrival. If nothing happens although it stands still, tap here.",
     sending: "Sending the command …",
     arrived: { up: "Now it is fully open", down: "Now it is fully closed" },
     stop: "Stop",
@@ -79,6 +85,7 @@ const TEXTS = {
       run_failed: "The blind did not confirm the command and was stopped to be safe.",
       stop_failed: "The blind did not confirm the stop. Use its wall switch if it is still moving.",
       sent_late: "The command was sent late, so this run was not counted. Measure this direction again.",
+      not_full: "The blind did not start at its end, so this run was not counted. This direction is measured again.",
       save_failed: "The new value was not saved. Try again, or cancel to put the earlier values back.",
       changed: "Somebody changed a time of the blind in the meantime. That value stays.",
     },
@@ -115,7 +122,7 @@ const TEXTS = {
     seconds: "{value} s",
   },
   de: {
-    intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist. Bleib so stehen, dass du sie siehst.",
+    intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist, außer der Motor meldet das selbst. Bleib so stehen, dass du sie siehst.",
     heading: "Jalousie einmessen",
     stepper: ["Vorbereiten", "Runterfahren", "Hochfahren", "Speichern"],
     changes: "Das wird für die Messung geändert",
@@ -126,7 +133,7 @@ const TEXTS = {
     starting: "Home Assistant verbindet sich noch mit dem Gateway …",
     none: "Das Gateway hat keine Jalousien.",
     no_time: "Noch keine Fahrzeit",
-    in_ha: "Dieser Motor speichert keine Fahrzeit. Das Ergebnis bleibt nur in Home Assistant.",
+    in_ha: "Von diesem Motor kann Home Assistant keine Fahrzeit lesen. Das Ergebnis bleibt nur in Home Assistant, am Motor wird nichts geändert.",
     measure: "Einmessen",
     problems: {
       not_writable: "Bei diesem Jalousie-Typ kann Home Assistant die Fahrzeit nicht ändern.",
@@ -165,6 +172,8 @@ const TEXTS = {
     run_down: "Runterfahren und messen", run_up: "Hochfahren und messen",
     running: { up: "Die Jalousie fährt hoch …", down: "Die Jalousie fährt runter …" },
     running_text: "Tippe in dem Moment, in dem sie am Ende stehen bleibt.",
+    ready_reports: "Drücke den Knopf und schau hin. Dieser Motor meldet selbst, wenn er angekommen ist.",
+    running_reports: "Sobald der Motor seine Ankunft meldet, geht es von selbst weiter. Passiert nichts, obwohl sie steht, tippe hier.",
     sending: "Der Befehl wird gesendet …",
     arrived: { up: "Jetzt ganz oben", down: "Jetzt ganz unten" },
     stop: "Stopp",
@@ -180,6 +189,7 @@ const TEXTS = {
       run_failed: "Die Jalousie hat den Befehl nicht bestätigt und wurde zur Sicherheit gestoppt.",
       stop_failed: "Die Jalousie hat den Stopp nicht bestätigt. Nimm den Taster an der Wand, falls sie noch fährt.",
       sent_late: "Der Befehl ging verspätet raus, deshalb zählt diese Fahrt nicht. Miss diese Richtung noch einmal.",
+      not_full: "Die Jalousie stand vor der Fahrt nicht ganz am Ende, deshalb zählt diese Fahrt nicht. Diese Richtung wird noch einmal gemessen.",
       save_failed: "Der neue Wert wurde nicht gespeichert. Versuch es noch einmal, oder brich ab, dann kommen die früheren Werte zurück.",
       changed: "Jemand hat zwischendurch eine Zeit der Jalousie geändert. Dieser Wert bleibt.",
     },
@@ -468,11 +478,15 @@ class OpusBlindTimesPanel extends HTMLElement {
     this._received = performance.now();
     if (state.session) this._chosen = null;
     if (before?.phase !== state.session?.phase) this._error = null;
+    if (before?.phase === "running" && state.session?.phase === "ready" && !this._sending) {
+      this._lateTapUntil = performance.now() + LATE_TAP_MS;
+    }
     this._render();
   }
 
   async _send(command, fields) {
     if (this._sending && fields.step !== "stop") return;
+    if (performance.now() < this._lateTapUntil && (command === "run" || fields.step === "save")) return;
     // The pressed button is disabled or gone in a moment: keep the place.
     this._focusKey = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
     this._sending = true;
@@ -482,7 +496,9 @@ class OpusBlindTimesPanel extends HTMLElement {
       await this._hass.connection.sendMessagePromise({ type: `${COMMAND}/${command}`, ...fields });
     } catch (err) {
       const texts = this._texts;
-      this._error = texts.errors[err?.code] || texts.problems[err?.code] || texts.errors.other;
+      // The motor's report was faster than the tap: nothing went wrong.
+      const reported = fields.step === "arrived" && err?.code === "not_now" && this._state?.session?.phase === "ready";
+      this._error = reported ? null : texts.errors[err?.code] || texts.problems[err?.code] || texts.errors.other;
     }
     this._sending = false;
     this._render();
@@ -723,7 +739,7 @@ class OpusBlindTimesPanel extends HTMLElement {
     }
     const running = session.phase === "running";
     const picture = this._picture(session.position, running ? session.run : null,
-      session.old[TRAVEL] || session.limit);
+      session.old[TRAVEL] || (session.reports_arrival ? BECKER_RUN_SECONDS : session.limit));
     parts.push(el("div", { className: "card stack" },
       this._stepper(this._stepOf(session)),
       el("div", { className: "stage" }, picture, el("div", { className: "stack" },
@@ -753,7 +769,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       const arrived = this._button(texts.arrived[direction], () => this._step("arrived"), "primary big", "arrived");
       arrived.disabled = !sent;
       return [el("h2", { role: "status" }, texts.running[direction]), this._clock,
-        el("p", {}, sent ? texts.running_text : texts.sending), arrived];
+        el("p", {}, sent ? (session.reports_arrival ? texts.running_reports : texts.running_text) : texts.sending), arrived];
     }
     if (session.phase !== "ready") {
       const [title, text] = texts.phase[session.phase];
@@ -762,10 +778,10 @@ class OpusBlindTimesPanel extends HTMLElement {
     }
     if (session.new) return this._result(session);
     if (session.position === "top") {
-      return [el("h2", {}, texts.ready_top[0]), el("p", {}, texts.ready_top[1]), run(texts.run_down, "down")];
+      return [el("h2", {}, texts.ready_top[0]), el("p", {}, session.reports_arrival ? texts.ready_reports : texts.ready_top[1]), run(texts.run_down, "down")];
     }
     if (session.position === "bottom") {
-      return [el("h2", {}, texts.ready_bottom[0]), el("p", {}, texts.ready_bottom[1]), run(texts.run_up, "up")];
+      return [el("h2", {}, texts.ready_bottom[0]), el("p", {}, session.reports_arrival ? texts.ready_reports : texts.ready_bottom[1]), run(texts.run_up, "up")];
     }
     return [el("h2", {}, texts.ready_unknown[0]), el("p", {}, texts.ready_unknown[1]), run(texts.open_fully, "up"),
       this._button(texts.at_top, () => this._send("at", { session: session.number, position: "top" }), "", "at-top")];
