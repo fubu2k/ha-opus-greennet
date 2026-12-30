@@ -78,7 +78,7 @@ CATEGORY_SCOPES = ("automation", "script", "scene", "helpers")
 TEMPLATES = "setting_templates"
 BLUEPRINT_DOMAINS = ("automation", "script", "template")
 # Entity option domains that an integration owns; they are rebuilt, not copied.
-OWNED_OPTION_DOMAINS = frozenset({"switch_as_x"})
+OWNED_OPTION_DOMAINS = frozenset({"switch_as_x", DEFAULT_INTEGRATION})
 OWNED_OPTION_SUFFIX = ".private"
 # Gateway options that switch on something the integration asks the user to
 # confirm after a warning. A restore never switches them on by itself.
@@ -1660,10 +1660,12 @@ async def build_backup(
     blueprints: list[dict[str, Any]] = []
     for kind in BLUEPRINT_DOMAINS:
         used = {
-            cfg["config"]["use_blueprint"]["path"]
+            path
             for cfg in included_configs.values()
             if cfg["kind"] == kind
-            and isinstance(cfg["config"].get("use_blueprint"), dict)
+            and isinstance(use := cfg["config"].get("use_blueprint"), dict)
+            # One that is written wrong must not keep all others from the backup.
+            and isinstance(path := use.get("path"), str)
         }
         kept = {p for domain, p in keep.get("blueprints", ()) if domain == kind}
         try:

@@ -52,6 +52,7 @@ from .api import (
 )
 from .bridge_page import async_setup_bridge_page
 from .config_backup import async_setup_backup_page
+from .config_backup.replace_home import replaced_store
 from .config_flow import entry_title, former_entry_title
 from .const import (
     CONF_CERTIFICATE_FINGERPRINT,
@@ -617,6 +618,7 @@ async def async_remove_entry(
 ) -> None:
     """Remove repair issues and the saved bookkeeping of the removed entry."""
     async_delete_config_entry_issues(hass, entry.entry_id)
+    await replaced_store(hass, entry.entry_id).async_remove()
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()
 
