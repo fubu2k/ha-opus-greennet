@@ -10,6 +10,8 @@ const COMMAND = "opus_greennet/blind_times";
 const RETRY_MS = 3000;
 // A tap that comes just after the motor's own report must not press what stands there now.
 const LATE_TAP_MS = 1200;
+// About how long a Becker motor needs, for the picture only.
+const BECKER_RUN_SECONDS = 20;
 const TRAVEL = "verticalMovementTime";
 const HOLDING = "maxHoldingTime";
 
@@ -764,7 +766,7 @@ class OpusBlindTimesPanel extends HTMLElement {
     }
     const running = session.phase === "running";
     const picture = this._picture(session.position, running ? session.run : null,
-      session.old[TRAVEL] || session.limit);
+      session.old[TRAVEL] || (session.reports_arrival ? BECKER_RUN_SECONDS : session.limit));
     parts.push(el("div", { className: "card stack" },
       this._stepper(this._stepOf(session)),
       el("div", { className: "stage" }, picture, el("div", { className: "stack" },
