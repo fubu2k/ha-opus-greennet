@@ -863,7 +863,7 @@ class OpusBackupPanel extends HTMLElement {
     this._unsubscribe = null;
     this._connection = null;
     // After a reconnect, for example a restart of Home Assistant.
-    this._onReady = () => { this._subscribe(); this._refresh(); };
+    this._onReady = () => { this._subscribe(); this._refresh(); this._setup?.refresh(); };
   }
 
   set hass(hass) {

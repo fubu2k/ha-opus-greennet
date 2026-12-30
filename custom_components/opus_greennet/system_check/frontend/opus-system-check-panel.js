@@ -412,6 +412,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._logs = new Map();
     // Notes that are being written, by gateway and device.
     this._drafts = new Map();
+    // Notes that were saved, with the time: an answer that was asked for earlier does not know them.
+    this._savedNotes = new Map();
     this._queriesHidden = true;
   }
 
@@ -477,6 +479,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._running = false;
     this._logs.clear();
     this._drafts.clear();
+    this._savedNotes.clear();
     this._latest += 1;
     clearTimeout(this._retry);
   }
@@ -575,9 +578,10 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._error = false;
     this._render();
     try {
+      const asked = performance.now();
       const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND });
       if (check !== this._latest) return;
-      this._gateways = gateways;
+      this._gateways = this._withSavedNotes(gateways, asked);
     } catch (err) {
       if (check !== this._latest) return;
       // While Home Assistant starts, the command does not exist yet.
@@ -593,6 +597,17 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._follow(check, 0);
   }
 
+  /** Keep the notes that were saved while this answer was on its way. */
+  _withSavedNotes(gateways, asked) {
+    for (const gateway of gateways) {
+      for (const device of gateway.devices || []) {
+        const saved = this._savedNotes.get(`${gateway.entry_id}|${device.device_id}`);
+        if (saved && saved.at > asked) device.note = saved.note;
+      }
+    }
+    return gateways;
+  }
+
   /** After a restart the gateways follow later than the page. Only they are asked again. */
   _follow(check, attempt) {
     const starting = (this._gateways || [])
@@ -601,8 +616,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._retry = setTimeout(async () => {
       let fresh = new Map();
       try {
+        const asked = performance.now();
         const { gateways } = await this._hass.connection.sendMessagePromise({ type: COMMAND, entry_ids: starting });
-        fresh = new Map(gateways.map((gateway) => [gateway.entry_id, gateway]));
+        fresh = new Map(this._withSavedNotes(gateways, asked).map((gateway) => [gateway.entry_id, gateway]));
       } catch (err) {
         // The next attempt may work.
       }
@@ -725,16 +741,16 @@ class OpusSystemCheckPanel extends HTMLElement {
   }
 
   /** Where the user can go on with this device. */
-  _actions(device) {
+  _actions(gateway, device) {
     const texts = this._texts.actions;
     const listed = !device.findings.some(({ code }) => code === "not_listed" || code === "not_added");
     const links = this._url("links");
     const actions = [
-      device.actuator && listed && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
+      device.findable && listed && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
       device.kind === "cover" && listed && ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
       device.actuator && listed && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
       device.actuator && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
-      links && listed && ["mdi:gesture-tap-button", texts.links, `${links}?search=${encodeURIComponent(device.name)}`],
+      links && listed && ["mdi:gesture-tap-button", texts.links, `${links}?search=${encodeURIComponent(device.name)}&gateway=${encodeURIComponent(gateway.entry_id)}`],
       device.registry_id && ["mdi:open-in-new", this._texts.open, `/config/devices/device/${encodeURIComponent(device.registry_id)}`],
     ].filter((action) => action && action[2]);
     if (!actions.length) return null;
@@ -754,7 +770,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     } else {
       body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
     }
-    const actions = this._actions(device);
+    const actions = this._actions(gateway, device);
     if (actions) body.append(actions);
     // A device that was not taken over yet cannot have a note.
     if (device.actuator || device.note) body.append(this._note(gateway, device));
@@ -862,6 +878,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     try {
       const { note } = await this._hass.connection.sendMessagePromise(
         { type: COMMAND_NOTE, entry_id: gateway.entry_id, device_id: device.device_id, note: draft.text });
+      this._savedNotes.set(`${gateway.entry_id}|${device.device_id}`, { note, at: performance.now() });
       // The list may have been read again in the meantime, before this was saved.
       for (const { entry_id: entryId, devices } of this._gateways || []) {
         const shown = entryId === gateway.entry_id && devices?.find((item) => item.device_id === device.device_id);
