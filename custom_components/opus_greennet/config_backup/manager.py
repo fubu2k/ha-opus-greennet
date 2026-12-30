@@ -647,9 +647,12 @@ class BackupManager:
         times = self.hass.data.get(blind_times.DATA_BLIND_TIMES)
         return {} if times is None else times.not_put_back(entry_id)
 
-    def _raised_times(self, entry_id: str) -> str | None:
-        """Say which times in a backup are too long; None if there are none."""
-        if not (blinds := self._raised_blinds(entry_id)):
+    def _raised_times(self, entry_id: str, before: Mapping[str, str]) -> str | None:
+        """Say which times in a backup are too long; None if there are none.
+
+        ``before`` are the blinds whose times were too long when reading began.
+        """
+        if not (blinds := {**before, **self._raised_blinds(entry_id)}):
             return None
         return tr(
             "The travel time of these blinds may still be too long from measuring, "
@@ -1230,6 +1233,8 @@ class BackupManager:
 
         async def work(say: Say) -> JobResult:
             places = async_places(self.hass, entry_id)
+            # They can be put back while this reads.
+            raised = self._raised_blinds(entry_id)
             backup = await gateway_engine.read_gateway(
                 reader,
                 radio=radio,
@@ -1240,7 +1245,7 @@ class BackupManager:
             # Also known when the gateway did not deliver its own information.
             backup["eurid"] = coordinator.eag_id
             result = await self._async_store_gateway(
-                say, entry_id, backup, places, password
+                say, entry_id, backup, places, password, raised=raised
             )
             if isinstance(password, SealingKey) and not result["partial"]:
                 await self.automatic.async_made_by_hand(
@@ -1263,6 +1268,7 @@ class BackupManager:
         places: gateway_engine.Places,
         password: str | SealingKey,
         mark: str = "",
+        raised: Mapping[str, str] | None = None,
     ) -> JobResult:
         """Encrypt and store what was read, and say what it holds."""
         partial = backup["interrupted"] is not None
@@ -1286,8 +1292,8 @@ class BackupManager:
         for line in summary:
             # Indented is what one device lacks.
             say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
-        if raised := self._raised_times(entry_id):
-            say(f"{WARN}{raised}")
+        if too_long := self._raised_times(entry_id, raised or {}):
+            say(f"{WARN}{too_long}")
             if outcome == "successful":
                 outcome = "note"
         _say_checked(say, encrypted=True)

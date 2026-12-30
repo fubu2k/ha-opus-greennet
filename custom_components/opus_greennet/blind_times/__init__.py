@@ -246,7 +246,7 @@ async def _handle_step(
             case "stop":
                 await times.async_stop(msg["session"])
             case "again":
-                times.async_again(msg["session"])
+                await times.async_again(msg["session"])
             case "save":
                 await times.async_save(msg["session"])
             case _:
