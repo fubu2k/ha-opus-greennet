@@ -498,7 +498,7 @@ class OpusBlindTimesPanel extends HTMLElement {
 
   async _send(command, fields) {
     if (this._sending && fields.step !== "stop") return;
-    if (performance.now() < this._lateTapUntil && (command === "run" || fields.step === "save")) return;
+    if (performance.now() < this._lateTapUntil && fields.step !== "stop") return;
     // The pressed button is disabled or gone in a moment: keep the place.
     this._focusKey = this.shadowRoot.activeElement?.dataset?.key || this._focusKey;
     this._sending = true;
@@ -793,12 +793,12 @@ class OpusBlindTimesPanel extends HTMLElement {
     const run = (text, direction, primary = true) => this._button(text,
       () => this._send("run", { session: session.number, direction }), primary ? "primary big" : "", `run-${direction}`);
     if (session.phase === "running") {
-      const { direction, sent } = session.run;
+      const { direction, sent, full } = session.run;
       this._clock = el("div", { className: "clock" });
       const arrived = this._button(texts.arrived[direction], () => this._step("arrived"), "primary big", "arrived");
       arrived.disabled = !sent;
       return [el("h2", { role: "status" }, texts.running[direction]), this._clock,
-        el("p", {}, sent ? (session.reports_arrival ? texts.running_reports : texts.running_text) : texts.sending), arrived];
+        el("p", {}, sent ? (session.reports_arrival && full ? texts.running_reports : texts.running_text) : texts.sending), arrived];
     }
     if (session.phase !== "ready") {
       const [title, text] = texts.phase[session.phase];
