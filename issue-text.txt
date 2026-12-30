@@ -545,7 +545,7 @@ Lights glow in their rooms, and a motion detector shows that someone is walking 
 
 All your plans in one file: rooms and their shapes, windows and doors, pictures and the places of your devices. Load it again after a mishap, or take it with you to another Home Assistant. The output an alarm hangs on is in the file too. New: devices of other brands are not part of OPUS, so their places are only saved if you tick that, here and on the page "Backup". And a device that does not exist any more is named and can be taken off the plans with one button.
 
-*Tested:* in my own Home Assistant with my own plan: rooms, 26 devices, 13 windows and doors, the picture and an alarm. I saved it, loaded it with "Replace", and everything came back. A wrong file or "Cancel" changes nothing. Devices of other brands in the file or in a backup, devices that are gone, loading a plan as an additional one and loading it in another Home Assistant: only in a test Home Assistant so far.
+*Tested:* in my own Home Assistant with my own plan: rooms, 26 devices, 13 windows and doors, the picture and an alarm. I saved it, loaded it with "Replace", and everything came back. A wrong file or "Cancel" changes nothing. Devices of other brands were saved and brought back there too, in the file with and without the tick and in a backup with it. Devices that are gone, loading a plan as an additional one and loading it in another Home Assistant: only in a test Home Assistant so far.
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/2222759d46bb7a57fbf4963d162a0059f8029172/gui/72-save-plans.jpg" alt="Save or load all plans" width="640">
 
