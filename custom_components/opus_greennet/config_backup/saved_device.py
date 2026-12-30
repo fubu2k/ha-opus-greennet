@@ -318,8 +318,8 @@ def _link_setting(key: str, value: Any) -> str:
     if key == "rocker":
         return rocker_text(value)
     if key == KEY_CHANNEL and isinstance(value, int):
-        # Counted from 1, like the entities.
-        return tr("channel {channel}", channel=value + 1)
+        # Counted from 0, like the entities.
+        return tr("channel {channel}", channel=value)
     names = {
         "centralOn": tr("all on"),
         "centralOff": tr("all off"),

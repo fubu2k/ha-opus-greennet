@@ -35,6 +35,8 @@ from .automations import Automations
 from .presses import async_last_presses
 
 KINDS = frozenset({"light", "switch", "cover"})
+# Window contacts and handles, as in the link tables of a blind.
+LOCKING_EEPS = frozenset({"D5-00-01", "F6-10-00"})
 OWN_ROCKERS = {"A": KEY_FUNCTION_ROCKER_A, "B": KEY_FUNCTION_ROCKER_B}
 # Channels a button or input of the actuator can be set to, counted from 0.
 FUNCTION_CHANNELS: dict[object, tuple[int, ...]] = {
@@ -145,9 +147,12 @@ def _linked(
     presses: Presses,
     receivers: frozenset[str],
 ) -> Way | None:
-    """Return what a link table entry contributes, None for a gateway."""
+    """Return what a link table entry contributes, None if it switches nothing."""
     if source["state"] == "base":
         # A gateway or a radio stick, so no button to press.
+        return None
+    if str(link["eep"]).upper() in LOCKING_EEPS:
+        # An open window keeps a blind up; it moves nothing.
         return None
     effects = _effects(link, sensor=source["kind"] in ("sensor", "motion"))
     # A motion detector can send like a wall switch; its role tells.

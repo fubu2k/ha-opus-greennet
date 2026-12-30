@@ -334,7 +334,8 @@ def by_hand(outputs: Collection[Mapping[str, Any]]) -> dict[str, Any]:
     for output in outputs:
         name = str(output["name"])
         if output["channel"] is not None:
-            channel = tr("channel {channel}", channel=output["channel"])
+            # Named like the entities, which count from 0.
+            channel = tr("channel {channel}", channel=output["channel"] - 1)
             name = f"{name}, {channel}"
         rows.append([output["area"] or tr("Without room"), name, _by_hand(output)])
     rows.sort(key=lambda row: (natural_key(row[0]), natural_key(row[1])))

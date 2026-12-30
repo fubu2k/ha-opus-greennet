@@ -142,6 +142,8 @@ const GROUPS = {
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([group, [, kinds]]) => kinds.map((kind) => [kind, group])));
 const GUARDED = ["garage", "gate", "door"];
 const HOUSE_DOOR = /haust|eingangst|front ?door|entrance/i;
+/** What a contact is called that tells whether an appliance runs. */
+const RUNS = /running|laeuft|in_betrieb|in_use/;
 const RUNNING = /^(run|running|in_use|cleaning|on|active|program_running|läuft)$/i;
 
 const TEXTS = {
@@ -838,13 +840,19 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!state) {
         // An appliance: it runs while it draws power or says so.
         const power = watts();
-        const said = states.find(({ entity_id: entity, state: value }) => /^(binary_)?sensor\./.test(entity) && RUNNING.test(value));
+        // A contact that is on, for example for a door or a water tank, does not tell that it runs.
+        const said = states.find(({ entity_id: entity, attributes, state: value }) => (entity.startsWith("sensor.") ? RUNNING.test(value)
+          : entity.startsWith("binary_sensor.") && value === "on" && (["running", "power"].includes(attributes.device_class) || RUNS.test(entity))));
         const output = of("switch");
         const runs = power ? power.watts > 5 : Boolean(said);
         if (runs) return { tone: "on runs", level: 1, text: this._say.runs, icon: null, on: true };
         return output ? plain(output, output.state === "on" ? "on" : "") : power ? { tone: "", level: 1, text: told(power.power), icon: null } : null;
       }
       const value = state.state;
+      // Other entities of the device may still answer; this one tells nothing.
+      const silent = { lock: "mdi:lock-question", garage: "mdi:garage-variant" }[kind] || null;
+      if (value === "unavailable") return { tone: "away", level: 1, text: this._say.away, icon: silent };
+      if (value === "unknown" && silent) return { ...plain(state, ""), icon: silent };
       if (["tv", "speaker"].includes(kind)) return plain(state, value === "playing" ? "on plays" : ["off", "standby", "idle", "unknown"].includes(value) ? "" : "on");
       if (["vacuum", "mower"].includes(kind)) return plain(state, ["cleaning", "returning", "mowing"].includes(value) ? "on drives" : "");
       if (["fan", "ventilation"].includes(kind)) return plain(state, value === "on" ? "on spins" : "");
@@ -853,10 +861,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         if (value === "jammed") return { ...plain(state, "on red"), icon: "mdi:lock-alert" };
         if (["locking", "unlocking"].includes(value)) return { ...plain(state, "unlocked keys"), icon: "mdi:lock-clock" };
         if (["open", "opening"].includes(value)) return { ...plain(state, "unlocked"), icon: "mdi:door-open" };
-        return { ...plain(state, value === "locked" || value === "unknown" ? "" : "unlocked"), icon: value === "locked" ? "mdi:lock" : "mdi:lock-open-variant" };
+        return { ...plain(state, value === "locked" ? "" : "unlocked"), icon: value === "locked" ? "mdi:lock" : "mdi:lock-open-variant" };
       }
       if (kind === "garage" && ["opening", "closing"].includes(value)) return { ...plain(state, "unlocked lifts"), icon: "mdi:garage-open" };
-      if (kind === "garage") return { ...plain(state, value === "closed" || value === "unknown" ? "" : "unlocked"), icon: value === "closed" ? "mdi:garage" : "mdi:garage-open" };
+      if (kind === "garage") return { ...plain(state, value === "closed" ? "" : "unlocked"), icon: value === "closed" ? "mdi:garage" : "mdi:garage-open" };
       if (kind === "aircon") {
         const { current_temperature: now, temperature } = state.attributes;
         const degrees = [now, temperature].filter(Number.isFinite).map((number) => `${this._number(number)}°`).join(" → ");
@@ -873,10 +881,18 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     // -- switching ------------------------------------------------------------------
 
+    /** Whether an alarm system hangs on it, also as a member of a group or of a group in a group. */
+    _protected(entity, seen = new Set()) {
+      if (this._sirens.has(entity)) return true;
+      seen.add(entity);
+      const members = this._hass.states[entity]?.attributes.entity_id;
+      return Array.isArray(members) && members.some((member) => !seen.has(member) && this._protected(member, seen));
+    }
+
     /** What of a device can be switched here. Never what an alarm system hangs on. */
     _switchable(id) {
       if (this._kind(id) === "siren" && !this._own.has(id)) return [];
-      return this._statesOf(id).filter((state) => state.entity_id.split(".")[0] in ACTIONS && !this._sirens.has(state.entity_id) && !isGas(state));
+      return this._statesOf(id).filter((state) => state.entity_id.split(".")[0] in ACTIONS && !this._protected(state.entity_id) && !isGas(state));
     }
 
     async _act(state, action, data = {}) {
@@ -884,7 +900,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const { entity_id: entity } = state;
       const [domain] = entity.split(".");
       const known = this._switchable(this._selected || "").some((one) => one.entity_id === entity);
-      if (!known || !ACTIONS[domain]?.includes(action) || this._sirens.has(entity)) return;
+      if (!known || !ACTIONS[domain]?.includes(action) || this._protected(entity)) return;
       this._sure = null;
       this._refused = false;
       // The tap was taken. Whether the device did it, its symbol tells.
@@ -993,7 +1009,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     /** Whether the window of Home Assistant may be opened for this: not where it would switch what this page protects. */
     _mayShowMore(state) {
-      if (!state || state.state === "unavailable" || this._sirens.has(state.entity_id) || isGas(state)) return false;
+      if (!state || state.state === "unavailable" || this._protected(state.entity_id) || isGas(state)) return false;
       const [domain] = state.entity_id.split(".");
       return !NO_MORE.includes(domain) && !(domain === "cover" && GUARDED.includes(state.attributes.device_class));
     }
@@ -2335,8 +2351,10 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     async _takeOver(found) {
       this._batch = new Map();
       for (const [{ key }] of found) this._know(key);
+      // Their entities count from now on, not only after the next reading.
+      this._outputsOf = null;
       for (const floor of this._gateway.floors) {
-        const here = found.filter(([, room]) => room.floor === floor).map(([device, { name }]) => ({ ...device, room: name }));
+        const here = found.filter(([, room]) => room.floor.id === floor.id).map(([device, { name }]) => ({ ...device, room: name }));
         if (here.length) this._fillRooms(floor, here, []);
       }
       const batch = this._batch;

@@ -711,7 +711,7 @@ async def test_the_check_names_links_in_plain_words(
     assert changes == [
         "Neu: Taster Bad, Wippe A, ein und aus",
         "Neu: Taster Bad, Wippe A, hoch und runter",
-        "Neu: Taster Bad, Wippe A, Alles ausschalten, Kanal 2",
+        "Neu: Taster Bad, Wippe A, Alles ausschalten, Kanal 1",
         "Neu: Bewegung Flur, Nur wenn es dunkel ist, Bei Bewegung einschalten",
         f"Neu: Taster/Sensor {NEW}, Wippe A, ein und aus",
     ]
@@ -898,3 +898,22 @@ async def test_the_commands_are_only_for_administrators(
         ):
             answer = await call(name, **fields)
             assert answer["error"]["code"] == "unauthorized"
+
+
+async def test_a_link_that_does_not_fit_leaves_the_own_rocker_alone(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Else the light would have no switch at all."""
+    _with_settings(gateway, LAMP)
+    gateway.responses[_rules_path(LAMP)] = _rules(CENTRAL, SWITCHES, size=1)
+    lamp = Output(LAMP, None)
+    _, check = await _check(setup, add=[lamp], uncouple=[lamp])
+    assert not check["devices"][0]["changes"]
+
+
+async def test_a_motion_sensor_that_minds_the_light_gets_both_channels(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    both = [Output(DOUBLE, 0), Output(DOUBLE, 1)]
+    _, check = await _check(setup, MOTION, rocker=None, roles=SENSOR, add=both)
+    assert check["devices"][0]["changes"]
