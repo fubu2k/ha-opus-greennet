@@ -77,6 +77,7 @@ GERMAN: dict[str, str] = {
     "The backup is damaged (categories).": "Die Sicherung ist beschädigt (categories).",
     "The backup is damaged (configs).": "Die Sicherung ist beschädigt (configs).",
     "The backup is damaged (blueprints).": "Die Sicherung ist beschädigt (blueprints).",
+    "Damaged templates that are left out: {count}": "Beschädigte Vorlagen, die wegbleiben: {count}",
     "The backup is damaged (storage_helpers).": "Die Sicherung ist beschädigt (storage_helpers).",
     "The content is not a gateway backup.": "Der Inhalt ist keine Gateway-Sicherung.",
     "The gateway backup is damaged.": "Die Gateway-Sicherung ist beschädigt.",

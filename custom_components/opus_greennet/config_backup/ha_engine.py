@@ -76,6 +76,8 @@ PLACE_LISTS = {"areas_display": "area_id", "floors_display": "floor_id"}
 CATEGORY_SCOPES = ("automation", "script", "scene", "helpers")
 # The templates for settings of actuators, in a backup.
 TEMPLATES = "setting_templates"
+# Not in the file: how many of them could not be used.
+TEMPLATES_LEFT_OUT = "setting_templates_left_out"
 BLUEPRINT_DOMAINS = ("automation", "script", "template")
 # Entity option domains that an integration owns; they are rebuilt, not copied.
 OWNED_OPTION_DOMAINS = frozenset({"switch_as_x", DEFAULT_INTEGRATION})
@@ -4783,9 +4785,14 @@ class Restorer:
     async def restore_templates(self) -> None:
         """Put back templates that are missing; nothing goes to a device."""
         saved = self.backup.get(TEMPLATES, [])
-        if not saved:
+        left_out = self.backup.get(TEMPLATES_LEFT_OUT)
+        if not saved and not left_out:
             return
         self.report.step(tr("Templates for settings"))
+        if left_out:
+            self.report.error(
+                tr("Damaged templates that are left out: {count}", count=left_out)
+            )
         try:
             present = {t["id"]: t for t in await self.client.setting_templates()}
         except HAError as err:

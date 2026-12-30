@@ -1829,7 +1829,7 @@ class BackupManager:
                 present, found = await self._async_copy_devices(
                     coordinator, gateway["entry_id"]
                 )
-            except gateway_engine.GatewayError:
+            except gateway_engine.GatewayError, JobError:
                 continue
             for key, device in found.items():
                 if device.type != device_type:
