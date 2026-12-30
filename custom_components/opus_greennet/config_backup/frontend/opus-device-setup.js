@@ -229,8 +229,14 @@ export class DeviceSetupView {
     clearTimeout(this._timer);
     if (!this._page._info) return;
     const loaded = this._page._loaded;
+    if (!loaded.length) {
+      // Home Assistant is starting: go on here once the gateway is back.
+      if (this._shown) this._timer = setTimeout(() => this._load(), POLL_MS);
+      return;
+    }
     if (!loaded.some((gateway) => gateway.entry_id === this._entry)) {
-      this._entry = loaded[0]?.entry_id ?? null;
+      this._entry = loaded[0].entry_id;
+      this._state = null;
       this._leave();
     }
     const entry = this._entry;

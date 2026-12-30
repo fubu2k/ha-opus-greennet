@@ -385,9 +385,12 @@ class DeviceSetup:
                 self._came[entry_id] = self._found(entry_id, present)
                 # What is listed later and not here is new.
                 self._known[entry_id] = set(present)
+            started = active
             try:
                 await coordinator.async_set_learn_mode(active, clean_up=ours)
             except HomeAssistantError as err:
+                # One that somebody else starts later is not ours to end.
+                started = active and not certainly_refused(err)
                 raise JobError(
                     await async_error_text(self.hass, coordinator, err)
                 ) from err
@@ -398,7 +401,7 @@ class DeviceSetup:
                         cancel()
                     await self._async_note_found(entry_id, coordinator)
             finally:
-                if active:
+                if started:
                     # Also if the answer is lost: the gateway may have started it.
                     self._watch_learn_end(entry_id)
 
@@ -948,7 +951,12 @@ class DeviceSetup:
             await coordinator.async_query_device_status(raw_id)
             async with asyncio.timeout(ANSWER_SECONDS):
                 await heard.wait()
-        except HomeAssistantError, TimeoutError:
+        except (HomeAssistantError, TimeoutError) as err:
+            if isinstance(err, HomeAssistantError) and certainly_refused(err):
+                # The device was never asked, so this says nothing about it.
+                raise JobError(
+                    await async_error_text(self.hass, coordinator, err)
+                ) from err
             if not heard.is_set():
                 return False, None
         finally:

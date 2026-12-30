@@ -158,6 +158,8 @@ class SettingTemplates:
             hass, 1, f"{DOMAIN}.setting_templates"
         )
         self._data: dict[str, SettingTemplate] | None = None
+        # What this version cannot use stays in the file as it is.
+        self._left_out: dict[str, Any] = {}
 
     async def async_all(self) -> dict[str, SettingTemplate]:
         """Return all templates by ID.
@@ -184,10 +186,15 @@ class SettingTemplates:
                     for key, record in loaded.items()
                     if valid_template(record) and record["id"] == key
                 }
-                if len(self._data) < len(loaded):
+                self._left_out = {
+                    key: record
+                    for key, record in loaded.items()
+                    if key not in self._data
+                }
+                if self._left_out:
                     _LOGGER.warning(
                         "%s of %s templates for settings are damaged and left out",
-                        len(loaded) - len(self._data),
+                        len(self._left_out),
                         len(loaded),
                     )
         return dict(self._data)
@@ -240,7 +247,7 @@ class SettingTemplates:
     async def _async_store(self, data: dict[str, SettingTemplate]) -> None:
         # Before it waits, so that a second change builds on this one.
         self._data = data
-        await self._store.async_save(data)
+        await self._store.async_save({**self._left_out, **data})
 
 
 def new_template(
