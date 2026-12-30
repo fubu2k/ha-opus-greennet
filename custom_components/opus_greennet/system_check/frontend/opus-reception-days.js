@@ -115,6 +115,8 @@ const WANTS_REPEATER = ["weak", "repeater_weak"];
 const SHOWN_FIRST = [...WANTS_REPEATER, "varies", "repeater_helps"];
 
 const STYLE = `
+  /* Animations can be switched off on the start page. */
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   :host { display: block; --direct: #257de0; --repeater: #f47230;
     --surface: var(--card-background-color, #fff); --quiet: var(--secondary-text-color);
     --soft: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
@@ -129,7 +131,7 @@ const STYLE = `
   summary:focus-visible, button:focus-visible, .plot:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .muted { color: var(--quiet); font-size: 14px; }
   .box { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); container-type: inline-size; }
-  .card { background: var(--surface); border: 1px solid var(--divider-color); border-radius: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--divider-color); border-radius: var(--opus-card-radius, 20px); }
   .fold > summary { display: flex; align-items: center; gap: 14px; padding: 14px 16px; list-style: none; border-radius: 16px; }
   .fold > summary::-webkit-details-marker { display: none; }
   .fold > summary > span { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
@@ -143,7 +145,7 @@ const STYLE = `
   .weak, .repeater_weak { color: var(--warning-color, #ffa600); }
   .varies, .too_little { color: var(--quiet); }
   .repeater_helps, .good { color: var(--success-color, #43a047); }
-  button { font: inherit; color: inherit; cursor: pointer; min-height: 40px; padding: 0 16px; border-radius: 20px;
+  button { font: inherit; color: inherit; cursor: pointer; min-height: var(--opus-control-height, 44px); padding: 0 16px; border-radius: 20px;
     border: 1px solid var(--divider-color); background: transparent; justify-self: start; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
   .legend span { display: inline-flex; align-items: center; gap: 8px; }
@@ -172,6 +174,8 @@ const STYLE = `
   th, td { text-align: left; font-weight: 400; padding: 6px 8px 6px 0; border-top: 1px solid var(--divider-color); vertical-align: top; }
   thead th { color: var(--quiet); border-top: 0; }
   @container (max-width: 520px) { .old { display: none !important; } }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { button { min-height: 44px; border-radius: 22px; } }
 `;
 
 /** Create an element; children are nodes or plain text. */

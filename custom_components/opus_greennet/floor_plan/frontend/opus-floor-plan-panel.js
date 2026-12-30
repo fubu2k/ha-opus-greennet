@@ -143,8 +143,16 @@ const TEXTS = {
       warning: "The file holds your pictures. Pass it on only if that is fine with you.",
       same_one: "A plan with this name exists already.", same: "{number} plans with these names exist already.",
       replace: "Replace", add: "Add as well", loaded_one: "1 plan was loaded.", loaded: "{number} plans were loaded.",
-      left_out_one: "1 device does not exist here and is missing on the plans.", left_out: "{number} devices do not exist here and are missing on the plans.",
-      first: "Load plans from a file", working: "Working on the plans …" },
+      others: "Also save the devices of other brands", others_text: "They are not part of OPUS and are only in the file if you want that.",
+      gone: "These OPUS devices do not exist here, they are missing on the plans: {names}", gone_others: "These devices of other brands do not exist here, they are missing on the plans: {names}",
+      others_failed: "The places of the devices of other brands could not be saved.",
+      not_saved: "These OPUS devices do not exist any more and are not in it: {names}", not_saved_others: "These devices of other brands do not exist any more and are not in it: {names}",
+      first: "Load plans from a file", working: "Working on the plans …",
+      file_saved: "The file is saved.",
+      kept_back_one: "1 wall switch or sensor that only link tables name is not in it. When you replace a plan it stays.",
+      kept_back: "{number} wall switches or sensors that only link tables name are not in it. When you replace a plan they stay." },
+    gone: { title: "Not there any more", text: "These devices still have a place on your plans, but they do not exist any more.", opus: "OPUS", others: "Other brands", take_off: "Take off the plans",
+      opus_text: "If you teach in the same device again, it is back in its place. Once taken off, you have to place it again.", mark: "not there any more" },
     floors: "Floors", add_floor: "Add a plan", house: "Whole house", house_label: "All floors of the house with the devices", house_back: "Close the list", units: "Apartments", main_unit: "House",
     add: { title: "Another floor, a garage, the garden or an apartment", which: "What is it?", own: "Another name", unit: "It belongs to",
       new_unit: "Add an apartment", unit_name: "Name of the apartment, for example granny flat", several: "You can choose several pictures at once. Each becomes a plan of its own." },
@@ -231,7 +239,7 @@ const TEXTS = {
       yes: "Yes, a room", yes_more: "Yes, these are {number} rooms", no: "No, no room", other: "Show another suggestion", neither: "Neither", later: "Leave out all the others", spot: "Question {at}: {what}" },
     homes: { title: "Where do these belong?", text: "Tap the room. The device is put there, and you can drag it afterwards.", area: "Area in Home Assistant: {room}", later: "Not now", more_one: "Then 1 more comes.", more: "Then {number} more come." },
     walls: { start: "Arrange the devices anew", text: "Blinds and handles go into the windows, switches and sockets to the walls, detectors to the middle. This also moves devices that you placed yourself.", back: "Back to where they were", done: "The devices are arranged anew. You can still drag each one freely, for example a switch under a table." },
-    live: { siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", part: "{on} of {all} on", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
+    live: { disabled: "Disabled in Home Assistant", siren: "Alarm!", quiet: "No alarm", partly: "No alarm, {on} of {all} on", on: "On", off: "Off", level: "On, {percent} %", part: "{on} of {all} on", open: "Open", closed: "Closed", position: "{percent} % open", opening: "Opening", smoke: "Smoke detected!", leak: "Water detected!", motion: "Movement detected", still: "No movement", tilted: "Tilted", draws: "{power} now", saving: "The gateway is being backed up", writing: "Settings are being written back", checking: "The gateway is being checked", learning: "Ready to learn new devices", offline: "The gateway cannot be reached", listening: "Listening to your devices", closing: "Closing", lamps: "{number} on" },
     heat: { link: "Link heating", locked: "Still locked.", warm: "Heating now", calm: "Not heating now", valve: "Valve {valve} % open", now: "{temperature} °C", target: "set to {target} °C",
       firmware: "This needs gateway firmware 2.1. The gateway will then control the radiators itself, even without Home Assistant.",
       later: "The firmware of your gateway can do it. This page will learn it with a later update.",
@@ -307,8 +315,16 @@ const TEXTS = {
       warning: "Die Datei enthält deine Bilder. Gib sie nur weiter, wenn das für dich in Ordnung ist.",
       same_one: "Einen Plan mit diesem Namen gibt es schon.", same: "{number} Pläne mit diesen Namen gibt es schon.",
       replace: "Ersetzen", add: "Zusätzlich anlegen", loaded_one: "1 Plan wurde geladen.", loaded: "{number} Pläne wurden geladen.",
-      left_out_one: "1 Gerät gibt es hier nicht, es fehlt auf den Plänen.", left_out: "{number} Geräte gibt es hier nicht, sie fehlen auf den Plänen.",
-      first: "Pläne aus einer Datei laden", working: "Die Pläne werden verarbeitet …" },
+      others: "Geräte anderer Hersteller mitspeichern", others_text: "Sie gehören nicht zu OPUS und stehen nur in der Datei, wenn du das möchtest.",
+      gone: "Diese OPUS-Geräte gibt es hier nicht, sie fehlen auf den Plänen: {names}", gone_others: "Diese Geräte anderer Hersteller gibt es hier nicht, sie fehlen auf den Plänen: {names}",
+      others_failed: "Die Plätze der Geräte anderer Hersteller ließen sich nicht speichern.",
+      not_saved: "Diese OPUS-Geräte gibt es nicht mehr, sie stehen nicht darin: {names}", not_saved_others: "Diese Geräte anderer Hersteller gibt es nicht mehr, sie stehen nicht darin: {names}",
+      first: "Pläne aus einer Datei laden", working: "Die Pläne werden verarbeitet …",
+      file_saved: "Die Datei ist gespeichert.",
+      kept_back_one: "1 Taster oder Sensor, den nur Verknüpfungen nennen, steht nicht darin. Beim Ersetzen eines Plans bleibt er.",
+      kept_back: "{number} Taster oder Sensoren, die nur Verknüpfungen nennen, stehen nicht darin. Beim Ersetzen eines Plans bleiben sie." },
+    gone: { title: "Nicht mehr vorhanden", text: "Diese Geräte haben noch einen Platz auf deinen Plänen, es gibt sie aber nicht mehr.", opus: "OPUS", others: "Andere Hersteller", take_off: "Von den Plänen nehmen",
+      opus_text: "Lernst du dasselbe Gerät wieder an, steht es wieder an seinem Platz. Nimmst du es von den Plänen, musst du es danach neu setzen.", mark: "nicht mehr vorhanden" },
     floors: "Stockwerke", add_floor: "Plan hinzufügen", house: "Ganzes Haus", house_label: "Alle Stockwerke des Hauses mit den Geräten", house_back: "Liste schließen", units: "Wohnungen", main_unit: "Haus",
     add: { title: "Noch ein Stockwerk, eine Garage, der Garten oder eine Wohnung", which: "Was ist es?", own: "Anderer Name", unit: "Gehört zu",
       new_unit: "Wohnung hinzufügen", unit_name: "Name der Wohnung, z. B. Einliegerwohnung", several: "Du kannst mehrere Bilder auf einmal wählen. Jedes wird ein eigener Plan." },
@@ -395,7 +411,7 @@ const TEXTS = {
       yes: "Ja, ein Raum", yes_more: "Ja, das sind {number} Räume", no: "Nein, kein Raum", other: "Anderen Vorschlag zeigen", neither: "Keins von beiden", later: "Alle übrigen weglassen", spot: "Frage {at}: {what}" },
     homes: { title: "Wohin gehören diese Geräte?", text: "Tippe den Raum an. Das Gerät kommt dorthin, danach kannst du es noch ziehen.", area: "Bereich in Home Assistant: {room}", later: "Jetzt nicht", more_one: "Danach kommt noch 1 Gerät.", more: "Danach kommen noch {number} Geräte." },
     walls: { start: "Geräte neu anordnen", text: "Jalousien und Griffe kommen in die Fenster, Taster und Steckdosen an die Wände, Melder in die Mitte. Das verschiebt auch Geräte, die du selbst gesetzt hast.", back: "Zurück, wie es war", done: "Die Geräte sind neu angeordnet. Du kannst trotzdem jedes frei ziehen, zum Beispiel einen Taster unter den Tisch." },
-    live: { siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", part: "{on} von {all} an", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
+    live: { disabled: "In Home Assistant deaktiviert", siren: "Alarm!", quiet: "Kein Alarm", partly: "Kein Alarm, {on} von {all} an", on: "An", off: "Aus", level: "An, {percent} %", part: "{on} von {all} an", open: "Offen", closed: "Geschlossen", position: "{percent} % offen", opening: "Fährt hoch", smoke: "Rauch erkannt!", leak: "Wasser erkannt!", motion: "Bewegung erkannt", still: "Keine Bewegung", tilted: "Gekippt", draws: "{power} gerade", saving: "Das Gateway wird gesichert", writing: "Einstellungen werden zurückgeschrieben", checking: "Das Gateway wird geprüft", learning: "Bereit zum Anlernen neuer Geräte", offline: "Das Gateway ist nicht erreichbar", listening: "Hört auf deine Geräte", closing: "Fährt runter", lamps: "{number} an" },
     heat: { link: "Heizung verknüpfen", locked: "Noch gesperrt.", warm: "Heizt gerade", calm: "Heizt gerade nicht", valve: "Ventil {valve} % offen", now: "{temperature} °C", target: "eingestellt {target} °C",
       firmware: "Dafür braucht dein Gateway die Firmware 2.1. Danach regelt es die Heizkörper selbst, auch ohne Home Assistant.",
       later: "Die Firmware deines Gateways kann das schon. Diese Seite lernt es mit einem späteren Update.",
@@ -466,9 +482,15 @@ const KIND_ICONS = {
 };
 // They only tell something from time to time: values, or that they are there.
 const TELLING = new Set(["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"]);
-/** Whether movements are switched off in the system. */
+/** Whether movements are switched off, on the page “Start” or in the system. */
 function isCalm() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let off = false;
+  try {
+    off = window.localStorage.getItem("opus_greennet_motion") === "off";
+  } catch (_) {
+    // A browser that keeps nothing moves as usual.
+  }
+  return off || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 /** Devices that belong to a heating; the gateway links them through a zone of its own. */
 const HEATING = ["valve", "heating", "panel", "temperature"];
@@ -650,6 +672,7 @@ const STYLE = `
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
   .sheet .label.wide { width: auto !important; padding-left: 0; padding-right: 0; transform: translateX(-50%); overflow: visible; }
   .sheet .label.middle { padding: 0; transform: translate(-50%, -50%); }
+  .sheet .label.under { padding-top: calc(clamp(32px, 6cqw, 50px) * .72 + 3px); }
   .sheet .label.far, .sheet.open.tight .label { display: none; }
   /* More of the room is a swipe away: that side fades out. */
   .frame.more-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
@@ -699,10 +722,10 @@ const STYLE = `
   .weak { --tint: var(--bad); } .none { --tint: var(--secondary-text-color); }
   .frame.whole-house { max-height: none; }
   .mark { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 1; }
-  .mark { --size: clamp(26px, 6cqw, 50px); }
-  .mark.home { --size: clamp(32px, 7.4cqw, 60px); }
+  /* All as big as each other, in the wall as in the room, and big enough for a number. On a phone a room whose devices are too close is one circle. */
+  .mark { --size: clamp(32px, 6cqw, 50px); }
+  .mark.home { --size: clamp(38px, 7.4cqw, 60px); }
   /* A blind stands in the wall: a window with its switch in the middle. */
-  .mark.inwall { --size: clamp(24px, 4.4cqw, 34px); }
   .window .glass { fill: #cfeaf8; stroke: #fff; } .window .sill { stroke: rgb(255 255 255 / 75%); fill: none; }
   .window .leaf { fill: none; stroke: #546e7a; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1), stroke .4s; } .window.sashes .leaf { stroke: #fff; }
   .window.open .leaf { stroke: #fb8c00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
@@ -720,16 +743,18 @@ const STYLE = `
     display: grid; place-items: center; border-radius: 50%; background: var(--card-background-color); color: var(--primary-text-color);
     border: calc(var(--size) / 10) solid var(--tint); --mdc-icon-size: calc(var(--size) * .54); box-shadow: 0 2px 6px rgb(0 0 0 / 35%); }
   .mark.relayed .dot { border-style: dashed; }
+  .mark.lost .dot { border: 2px dashed var(--bad); background: var(--card-background-color); color: var(--secondary-text-color); }
   .mark.home .dot { border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .mark .repeat { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.72); width: 20px; height: 20px; display: grid; place-items: center;
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
-  /* What is on: a lamp glows and lights its room, a socket is filled with the colour of its LED. The ring stays the reception. */
+  /* What is on: a lamp glows and lights its room, a socket is filled with blue. Red is left to alarms. The ring stays the reception. */
   .mark .dot { transition: background-color .4s, color .4s; }
   .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(12% + 70% * var(--level, 1)), #fff8e1); color: #7a4b00;
     box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(3px + 20px * var(--level, 1)) rgb(255 193 7 / calc(35% + 45% * var(--level, 1))); }
-  .mark.lit .measured { color: #5d3a00; } .mark.on.red .measured { color: #fff; } .mark.on.green .measured { color: #212121; }
   .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
-  .mark.on.red .dot { background: #e53935; color: #fff; } .mark.on.green .dot { background: #43a047; color: #fff; }
+  /* Disabled in Home Assistant: grey, a dashed edge and a stroke through whatever symbol it has. Not the same as off. */
+  .mark.disabled .dot { background: color-mix(in srgb, var(--primary-text-color) 9%, var(--card-background-color)); color: var(--secondary-text-color); border: 2px dashed var(--secondary-text-color); box-shadow: none; }
+  .mark.disabled .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; animation: none; box-shadow: none; background: linear-gradient(to bottom right, transparent calc(50% - 2px), var(--card-background-color) calc(50% - 2px) calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px), var(--card-background-color) calc(50% + 1px) calc(50% + 2px), transparent calc(50% + 2px)); }
   .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
   .mark.moving .dot { color: var(--primary-color); box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 55%, transparent); }
   .drawn .pane { fill: none; stroke: currentColor; stroke-width: 1.6; } .drawn .travel { fill: currentColor; animation: travels .9s linear infinite; } .mark.upward .drawn .travel { animation-direction: reverse; }
@@ -788,24 +813,23 @@ const STYLE = `
   @keyframes swing { from { transform: rotateY(-28deg); } to { transform: rotateY(-58deg); } }
   @keyframes tilt { from { transform: rotateX(-14deg); } to { transform: rotateX(-34deg); } }
   @keyframes turned { 40% { transform: scale(1.16); } }
-  @media (prefers-reduced-motion: reduce) { .mark .dot, .lamplight { transition: none; } .drawn .travel, .drawn .wing, .mark.turned .dot, .mark.turned .drawn.tick, .mark.ajar.ajar.ajar .dot, .mark.draws .dot ha-icon, .mark.measures.draws .measured, .mark.busy .dot ha-icon, .mark.busy .dot::before { animation: none; } .ping { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .mark .dot, .lamplight { transition: none; } .drawn .travel, .drawn .wing, .mark.turned .dot, .mark.turned .drawn.tick, .mark.ajar.ajar.ajar .dot, .mark.draws .dot ha-icon, .mark.busy .dot ha-icon, .mark.busy .dot::before { animation: none; } .ping { display: none; } }
   :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; }
   :host([calm]) .links .run { display: none; }
-  /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
-  .mark .degrees { font-size: calc(var(--size) * .34); font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-  .mark .measured { color: var(--primary-text-color); display: grid; place-items: center; font-size: calc(var(--size) * .24); line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .mark .measured b { font-size: 1.35em; }
-  .mark.measures .dot ha-icon { display: none; } .mark.measures.draws .measured { animation: draws 1.6s ease-in-out infinite; }
-  /* A blind: how far it is open as a number, and its slats as far down as they are. */
-  .mark.blind .measured { font-size: calc(var(--size) * .27); line-height: .95; } .mark.blind.inwall { --size: clamp(32px, 6cqw, 42px); }
-  /* Too small for a number in the whole house; there the slats tell it. */
-  .house .mark.blind.inwall { --size: calc(var(--dot) * .8); } .house .mark.blind .measured { display: none; } .house .mark.blind .dot ha-icon { display: flex; }
+  /* The symbol tells what it is, so a number never takes its place: it sits small on the lower edge. */
+  .mark .degrees, .mark .measured { position: absolute; left: 50%; bottom: calc(var(--size) * -.2); transform: translateX(-50%); padding: 0 calc(var(--size) * .1); border-radius: 99px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 30%, transparent);
+    background: var(--card-background-color); color: var(--primary-text-color); font-size: max(10px, calc(var(--size) * .27)); font-weight: 700; line-height: 1.35; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .mark:not(.disabled) .dot:has(> .measured, > .degrees) > ha-icon { margin-bottom: calc(var(--size) * .16); }
+  .mark.disabled .measured, .mark.disabled .degrees { display: none; }
+  /* A blind has its slats as far down as they are. In the whole house it is too small for the number as well. */
+  .house .mark.blind .measured { display: none; }
   .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
-  .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
+  .mark.alarm .degrees, .mark.alarm .dot:has(> .warns) > ha-icon { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
+  /* The heating: warm air rises above a radiator, and the thermostat of its room glows with it. */
   .mark.calm .dot { color: var(--secondary-text-color); }
   /* Darker than the warmth around it, to stay readable. Only what heats itself is filled; a thermostat of the room just glows. */
   .mark.warm .dot { color: color-mix(in srgb, var(--warm) 60%, var(--primary-text-color)); }
   .mark.warm.heats .dot { background: color-mix(in srgb, var(--warm) calc(6% + 22% * var(--heat, 1)), var(--card-background-color)); }
-  .mark .degrees.valve { font-size: calc(var(--size) * .27); }
   .mark .rising { position: absolute; left: calc(var(--size) * -.4); bottom: calc(var(--size) * .52); width: calc(var(--size) * .8); height: calc(var(--size) * .62); overflow: visible; pointer-events: none; }
   .mark .rising path { fill: none; stroke: var(--warm); stroke-width: 2.6; stroke-linecap: round; opacity: .9; animation: rising 2.4s ease-in-out infinite; animation-delay: calc(var(--since, 0ms) + var(--late, 0ms)); }
   .mark.warm .dot::after { content: ""; position: absolute; inset: calc(var(--size) / -10); border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) calc(var(--size) * .12) color-mix(in srgb, var(--warm) calc(20% + 50% * var(--heat, 1)), transparent); animation: warmth 2.4s ease-in-out infinite; animation-delay: var(--since, 0ms); pointer-events: none; }
@@ -819,6 +843,7 @@ const STYLE = `
   .mark .tag { position: absolute; top: calc(var(--size) / 2 + 2px); left: 0; width: max-content; transform: translateX(-50%); display: grid; justify-items: center;
     padding: 1px 7px; border-radius: 9px; background: rgb(33 33 33 / 86%); color: #fff; font-size: 12px; line-height: 1.35;
     white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mark:has(.measured, .degrees) .tag { top: calc(var(--size) * .7 + 2px); }
   .mark.above .tag { top: auto; bottom: calc(var(--size) / 2 + 2px); }
   .mark .tag .name { max-width: var(--space, 120px); overflow: hidden; text-overflow: ellipsis; }
   .mark:hover, .mark:focus-visible { z-index: 3; }
@@ -907,7 +932,6 @@ const STYLE = `
   .house .mark, .house .crowd { --size: var(--dot); z-index: 3; }
   .house .crowd { --size: calc(var(--dot) * 1.25); } .house .crowd small { display: none; } .house .crowd .count { font-size: calc(var(--size) * .4); }
   .house .mark::before { width: 34px; height: 34px; left: -17px; top: -17px; }
-  .house .mark.inwall { --size: calc(var(--dot) * .8); }
   .house .mark .tag { font-size: 11px; }
   .storey-name { position: absolute; z-index: 3; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--primary-text-color);
     font-size: 15px; font-weight: 600; cursor: pointer; --mdc-icon-size: 18px; }
@@ -1521,7 +1545,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._started = true;
     // How much room there is decides which rooms are too full.
     this._resized ??= new ResizeObserver(() => {
-      if (this._drawnFor && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
+      // Drawn while the page was hidden, it had no width yet; a hidden page is not drawn for its size.
+      if (this._drawnFor !== undefined && this._content.clientWidth && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
         // While editing only when the cards move beside the plan or below it, as on a tablet that is turned.
         && (!this._editing || this._small || this._wide !== this._content.classList.contains("wide"))) this._render();
     });
@@ -1584,6 +1609,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._trial = Boolean(plans.repeater_trial);
       this._dashboard = plans.house;
       this._dashboardAutomations = plans.house_automations;
+      this._hasOthers = plans.house_others === true;
       this._gateways = plans.gateways.map((gateway) => {
         const known = devices.gateways.find((item) => item.entry_id === gateway.entry_id);
         return { ...gateway, title: known?.title || "", loaded: Boolean(known?.loaded), limits: known?.signal_limits,
@@ -1649,7 +1675,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   }
 
   _nameOf(id) {
-    return id === GATEWAY ? this._texts.gateway : this._device(id)?.name || id;
+    return id === GATEWAY ? this._texts.gateway : this._device(id)?.name || this._gateway.gone?.opus[id] || id;
   }
 
   /** Devices without a place on any floor, by room and name. */
@@ -2876,11 +2902,11 @@ class OpusFloorPlanPanel extends HTMLElement {
       return drawing;
     }
     const grow = (box, by) => [box[0] - by, box[1] - by, box[2] + by, box[3] + by];
-    // The walls towards the outside are thicker.
     if (outside) {
       drawing.append(this._garden(floor, line, thick, width, height), glow);
       return drawing;
     }
+    // The walls towards the outside are thicker.
     const home = svg("g", { class: "home-walls" }, svg("g", { class: "walls", "stroke-width": thick * 3.2 }, ...floor.rooms.map((room) => line(room))));
     const names = [...new Set(floor.rooms.map((room) => room.name || room))];
     const parts = names.map((name) => floor.rooms.filter((room) => room === name || room.name === name));
@@ -3000,6 +3026,9 @@ class OpusFloorPlanPanel extends HTMLElement {
         const line = box[1] + 0.035;
         const reach = [box[2], (box[2] + room.box[2]) / 2, room.box[2] - 0.02].filter((right) => right >= box[2] && inside(room, [right, line])).pop();
         label.style.width = `${(reach - box[0]) * 100}%`;
+        // Below a handle or a blind in the wall above it, which would cover it. A letter is about an eightieth of the sheet wide.
+        const above = [...this._windows(floor).values()].some(({ at: [x, y] }) => Math.abs(y - box[1]) < 0.04 && x > box[0] - 0.03 && x < box[0] + 0.05 + name.length / 80);
+        label.classList.toggle("under", above);
         // A pond or a winding path has no upper left corner: its name goes where it is widest.
         // In the chosen room the corners are full of handles.
         const chosen = this._editing && this._mode === "rooms" && floor.rooms[this._room] === room;
@@ -3008,6 +3037,7 @@ class OpusFloorPlanPanel extends HTMLElement {
           label.style.left = `${(from + to) / 2 * 100}%`;
           label.style.top = `${y * 100}%`;
           label.style.width = "";
+          label.classList.remove("under");
           label.classList.add("middle");
         }
         return label;
@@ -3577,7 +3607,13 @@ class OpusFloorPlanPanel extends HTMLElement {
     // What the page is not sure of is not drawn but asked, one after the other.
     const all = [...rooms];
     const asks = found.filter(({ sure }) => sure < SURE).map(({ boxes, sure, options }) => ({ sure, options: [[boxes], ...options].map((option) => drawn(option, all)), pick: 0, openings: [] }));
-    const openings = await this._openingsIn(picture, floor, [...rooms, ...asks.flatMap(({ options }) => options[0])], covers);
+    let openings = [];
+    try {
+      openings = await this._openingsIn(picture, floor, [...rooms, ...asks.flatMap(({ options }) => options[0])], covers);
+    } catch (err) {
+      // The rooms are made out already; windows and doors can be looked for again.
+      tell(err);
+    }
     const beside = (walls, at) => Boolean(this._inWall({ ...floor, rooms: walls }, at, 0.05, "door", 0.04));
     const own = [];
     const unsure = asks.length > 0;
@@ -4385,6 +4421,12 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._render();
   }
 
+  /** What the house has beside its card. */
+  get _houseWidth() {
+    const card = this._selected !== null || this._listed || this._link;
+    return (this._drawnFor || 800) - (card ? this._besideWidth : 0) - 2;
+  }
+
   /** All plans of the home seen from the side: the floors above each other, what is outside next to them. */
   _houseDrawing() {
     const plans = this._gateway.floors.filter(({ unit }) => unit === this._floor.unit);
@@ -4392,9 +4434,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     // From the attic down to the cellar; what has another name keeps its place in the order of the plans.
     const height = ({ name }) => [1, 2, 3, 0].find((_, at) => NAME_HINTS[at].test(name)) ?? 1.5;
     const floors = plans.filter((floor) => !beside.includes(floor)).map((floor, at) => [floor, height(floor) + at / 100]).sort((a, b) => b[1] - a[1]).map(([floor]) => floor);
-    const card = this._selected !== null || this._listed || this._link;
     this._drawnFor = this._content.clientWidth;
-    const wide = Math.max(280, (this._drawnFor || 800) - (card ? this._besideWidth : 0) - 2);
+    const wide = Math.max(280, this._houseWidth);
     const two = wide >= 640 && floors.length > 0 && beside.length > 0;
     const pad = wide >= 640 ? 22 : 12;
     let columns = two ? [[floors, pad, wide * 0.56 - pad], [beside, wide * 0.56 + pad, wide * 0.44 - 2 * pad]] : [[[...floors, ...beside], pad, wide - 2 * pad]];
@@ -4665,6 +4706,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const repeats = this._gateway.repeaters.some((other) => other.toUpperCase() === id);
     const name = this._nameOf(id);
     const value = dbm === null ? "–" : `${dbm} dBm`;
+    const lost = Boolean(this._gateway.gone?.opus[id]);
     const heat = this._heatOf(id);
     const source = heat && ["valve", "heating"].includes(this._kind(id));
     const warm = Boolean(heat) && this._isWarm(id);
@@ -4672,10 +4714,10 @@ class OpusFloorPlanPanel extends HTMLElement {
     // A radiator that heats shows how far its valve is open, as a dimmer shows its brightness.
     const open = source && warm && typeof heat.valve === "number" && heat.valve > 0 ? Math.min(100, Math.max(1, Math.round(heat.valve))) : null;
     const degrees = open !== null ? `${open}%` : heat && !source && typeof heat.temperature === "number" ? `${Math.round(heat.temperature)}°` : null;
-    const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(open === null ? texts.heat.now : texts.heat.valve, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater].filter(Boolean).join(", ");
+    const label = home ? name : [name, warm && texts.heat.warm, degrees && this._degrees(open === null ? texts.heat.now : texts.heat.valve, heat), dbm === null ? null : value, texts.levels[level], repeats && texts.repeater, lost && texts.gone.mark].filter(Boolean).join(", ");
     const mark = el("button", { type: "button", className: home ? "mark home" : `mark ${level}`, title: label,
       "aria-label": label, "aria-pressed": String(this._selected === id) },
-      el("span", { className: "dot" }, degrees === null ? icon(home ? "mdi:router-wireless" : this._iconOf(id)) : el("span", { className: open === null ? "degrees" : "degrees valve" }, degrees)),
+      el("span", { className: "dot" }, icon(home ? "mdi:router-wireless" : this._iconOf(id)), degrees !== null && el("span", { className: open === null ? "degrees" : "degrees valve" }, degrees)),
       warm && source && this._rising(), repeats && el("span", { className: "repeat" }, icon("mdi:repeat")),
       (this._names || this._open !== null) && el("span", { className: "tag" }, el("span", { className: "name" }, this._shortName(name, this._open ?? this._roomAt(this._homeOf(id), at))),
         this._names && !home && this._strengths && el("span", {}, value)));
@@ -4685,6 +4727,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     // At the side of the sheet the name goes into the room.
     if (pane && !this._house && Math.abs(pane.out[0]) > 0.5) mark.classList.add(pane.out[0] > 0 ? "at-right" : "at-left");
     mark.classList.toggle("warm", warm);
+    mark.classList.toggle("lost", lost);
     // The further the valve is open, the warmer the radiator looks.
     mark.classList.toggle("heats", warm && Boolean(source));
     mark.style.setProperty("--heat", String(open !== null ? Math.max(0.25, open / 100) : source ? 1 : 0.8));
@@ -4728,7 +4771,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return entity.platform === "opus_greennet";
   }
 
-  /** What Home Assistant has for each device: its outputs and the entity with the colour of its LED. */
+  /** What Home Assistant has for each device: its outputs and what can raise an alarm. */
   _outputs() {
     const entities = this._hass.entities || {};
     if (this._outputsOf !== entities) {
@@ -4743,17 +4786,15 @@ class OpusFloorPlanPanel extends HTMLElement {
         const own = this._isOwn(entity);
         // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
         const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain)) || (domain === "light" && entity.platform === "switch_as_x"));
-        const led = own && domain === "select" && entity.translation_key === "led_color";
         const alarm = own && domain === "binary_sensor" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"));
         if (own) {
           if (!this._ownOf.has(device)) this._ownOf.set(device, []);
           this._ownOf.get(device).push(entity);
         }
-        if (!output && !led && !alarm) continue;
-        if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [], led: null });
+        if (!output && !alarm) continue;
+        if (!this._byDevice.has(device)) this._byDevice.set(device, { outputs: [], alarms: [] });
         const found = this._byDevice.get(device);
-        if (led) found.led = entity.entity_id;
-        else (alarm ? found.alarms : found.outputs).push(entity.entity_id);
+        (alarm ? found.alarms : found.outputs).push(entity.entity_id);
       }
     }
     return this._byDevice;
@@ -4830,9 +4871,22 @@ class OpusFloorPlanPanel extends HTMLElement {
     return [new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: digits }).format(shown), name];
   }
 
+  /** Whether the device, or every output of an actuator, is disabled in Home Assistant. Such an entity is not in the list at all. */
+  _isDisabled(id) {
+    const key = this._gateway?.live?.[id]?.id;
+    if (!key) return false;
+    if (this._hass?.devices?.[key]?.disabled_by) return true;
+    return ["light", "switch", "cover", "siren"].includes(this._kind(id)) && this._outputs().size > 0 && !this._outputs().get(key)?.outputs.length;
+  }
+
+  _disabledLive() {
+    return { tone: "disabled", level: 1, text: this._texts.live.disabled, icon: null, disabled: true };
+  }
+
   /** What a device is doing right now, or null: the classes of its mark, how bright it is, a word and another icon. */
   _liveOf(id) {
     if (id === GATEWAY) return this._gatewayLive();
+    if (this._isDisabled(id)) return this._disabledLive();
     const live = this._gateway?.live?.[id];
     const all = live && this._hass.states && this._outputs();
     const texts = this._texts.live;
@@ -4891,7 +4945,8 @@ class OpusFloorPlanPanel extends HTMLElement {
       const shut = covers.every(({ state, attributes }) => state === "closed" || attributes.current_position === 0);
       // Two blinds at one actuator have one number only while they are equally far open.
       const at = covers.every(({ attributes }) => attributes.current_position === cover.attributes.current_position) ? cover.attributes.current_position : undefined;
-      return { tone: "", level: 1, shut: shut ? 1 : Number.isFinite(at) ? 1 - at / 100 : 0, icon: shut ? "mdi:window-shutter" : "mdi:window-shutter-open",
+      // The number tells how far it is open, so the symbol stays the one of a blind.
+      return { tone: "", level: 1, shut: shut ? 1 : Number.isFinite(at) ? 1 - at / 100 : 0, icon: shut || Number.isFinite(at) ? "mdi:window-shutter" : "mdi:window-shutter-open",
         value: Number.isFinite(at) ? [String(Math.round(at)), "%"] : null, blind: Number.isFinite(at),
         text: shut ? texts.closed : Number.isFinite(at) && at < 100 ? this._fill(texts.position, { percent: Math.round(at) }) : texts.open };
     }
@@ -4900,19 +4955,19 @@ class OpusFloorPlanPanel extends HTMLElement {
     const outputs = lights.length ? lights : of("switch");
     if (!outputs.length) return null;
     const on = outputs.filter(({ state }) => state === "on");
-    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: null };
+    // A lamp at a switching actuator is shown as one, also while it is off.
+    const bulb = lights.length && this._kind(id) === "switch" ? KIND_ICONS.light : null;
+    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: bulb };
     const bright = Math.max(...on.map(({ attributes }) => attributes.brightness ?? 255)) / 255;
-    const set = this._hass.states[found.led];
-    const led = known(set) ? set.state : live.led;
     const lamp = lights.length > 0;
     // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
     // Several lamps at one device have one number only while they are equally bright.
     const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
     // Two outputs with only one on: the symbol says so instead of looking fully on.
     const part = !dimmed && on.length < outputs.length;
-    // A lamp that is on is yellow, whatever colour the LED of its switch has: a red one would look like an alarm.
+    // A lamp that is on is yellow, anything else that is on blue. Red is left to alarms.
     const lit = lamp || this._kind(id) === "light";
-    return { tone: lit ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
+    return { tone: lit ? "lit" : "on", level: Math.max(0.25, bright), icon: bulb, lamp, on: true,
       value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : part ? [`${on.length}/${outputs.length}`, ""] : null,
       text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
@@ -4956,7 +5011,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
+      mark.classList.remove("lit", "on", "disabled", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.
@@ -4971,7 +5026,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       mark.classList.toggle("measures", Boolean(now?.value));
       mark.classList.toggle("blind", Boolean(now?.blind));
       if (now?.blind) mark.style.setProperty("--shut", `${Math.round(now.shut * 100)}%`);
-      if (now?.value) mark.querySelector(".dot").append(el("span", { className: "measured" }, el("b", {}, now.value[0]), now.value[1]));
+      if (now?.value) mark.querySelector(".dot").append(el("span", { className: "measured" }, now.value.join(/^[a-z]/i.test(now.value[1]) ? "\u202f" : "")));
       const sign = mark.querySelector(".dot ha-icon");
       if (sign && now?.icon) sign.setAttribute("icon", now.icon);
       mark._label ??= mark.getAttribute("aria-label");
@@ -6139,7 +6194,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   _side() {
     const texts = this._texts;
     if (this._mode === "rooms") return el("div", { className: "side" }, (this._room === null || this._wide) && this._roomCard());
-    if (this._mode === "plan") return el("div", { className: "side" }, this._floorCard(), this._dashboardCard(), this._filesCard());
+    if (this._mode === "plan") return el("div", { className: "side" }, this._goneCard(), this._floorCard(), this._dashboardCard(), this._filesCard());
     const home = this._gateway.loaded ? this._atHome().length : 0;
     const search = el("input", { type: "text", placeholder: texts.search, "aria-label": texts.search, value: this._query || "",
       oninput: () => { this._query = search.value; this._list.replaceChildren(...this._waitingButtons()); } });
@@ -6147,7 +6202,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._list = el("div", { className: "waiting" }, ...this._waitingButtons());
     const sign = this._signCard();
     if (sign) return el("div", { className: "side" }, this._wide && sign);
-    return el("div", { className: "side" }, this._gateway.loaded && !home && this._askCard(),
+    return el("div", { className: "side" }, this._goneCard(), this._gateway.loaded && !home && this._askCard(),
       this._gateway.loaded && !this._waiting.length && el("div", { className: "card" }, el("p", {}, texts.all_placed)),
       this._gateway.loaded && this._waiting.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.list),
         home > 0 && this._button("run", "mdi:auto-fix", this._fill(home === 1 ? this._roomTexts.fill_one : this._roomTexts.fill, { number: home }), () => {
@@ -6157,6 +6212,19 @@ class OpusFloorPlanPanel extends HTMLElement {
           if (side) side.scrollTop = 0;
         }),
         home > 0 && el("p", { className: "muted" }, this._roomTexts.fill_text), search, this._list), this._gateway.loaded && this._wallsCard(), this._signsCard());
+  }
+
+  /** Devices that still have a place but do not exist any more; OPUS and other brands apart. */
+  _goneCard() {
+    const texts = this._texts.gone;
+    const parts = ["opus", "others"].flatMap((brand) => {
+      const gone = Object.entries(this._gateway.gone?.[brand] || {});
+      if (!gone.length) return [];
+      const take = this._button("btn", "mdi:map-marker-off-outline", texts.take_off, () => this._change({ type: `${COMMAND}/take_gone`, entry_id: this._gateway.entry_id, devices: gone.map(([id]) => id) }), { disabled: Boolean(this._busy), "aria-label": `${texts[brand]}: ${texts.take_off}` });
+      take.dataset.focus = `gone ${brand}`;
+      return [el("h3", {}, texts[brand]), el("p", {}, gone.map(([, name]) => name).join(", ")), brand === "opus" && el("p", { className: "muted" }, texts.opus_text), take];
+    });
+    return parts.length > 0 && el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text), ...parts);
   }
 
   _waitingButtons() {
@@ -6281,6 +6349,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     const texts = this._texts.files;
     const disabled = Boolean(this._busy);
     const incoming = this._incoming;
+    const others = this._hasOthers && !incoming && el("input", { type: "checkbox", checked: Boolean(this._withOthers), disabled, onchange: () => { this._withOthers = others.checked; } });
+    if (others) others.dataset.focus = "with others";
     return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
       incoming ? el("div", { className: "row" },
         el("p", { role: "alert" }, incoming.same === 1 ? texts.same_one : this._fill(texts.same, { number: incoming.same })),
@@ -6290,19 +6360,29 @@ class OpusFloorPlanPanel extends HTMLElement {
         : el("div", { className: "row" },
           this._button("btn", "mdi:tray-arrow-down", texts.save, () => this._save(), { disabled }),
           this._button("btn", "mdi:tray-arrow-up", texts.load, () => this._planFiles.click(), { disabled })),
+      others && el("label", { className: "switch" }, others, texts.others), others && el("p", { className: "muted" }, texts.others_text),
       el("p", { className: "muted" }, texts.warning));
   }
 
   /** Hand all plans of this gateway to the browser as a file. */
   async _save() {
-    const answer = await this._change({ type: `${COMMAND}/export`, entry_id: this._gateway.entry_id }, "file");
+    const answer = await this._change({ type: `${COMMAND}/export`, entry_id: this._gateway.entry_id, others: Boolean(this._hasOthers && this._withOthers) }, "file");
     if (!answer) return;
-    const day = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
     const content = JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, floors: answer.floors });
     const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
     el("a", { href: url, download: `opus-grundriss-${day}.json` }).click();
     // The browser needs the address until the download has begun.
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+    const texts = this._texts.files;
+    const note = [answer.left_out > 0 && (answer.left_out === 1 ? texts.kept_back_one : this._fill(texts.kept_back, { number: answer.left_out })),
+      answer.gone.length > 0 && this._fill(texts.not_saved, { names: answer.gone.join(", ") }),
+      answer.gone_others.length > 0 && this._fill(texts.not_saved_others, { names: answer.gone_others.join(", ") })].filter(Boolean);
+    if (note.length) {
+      this._note = [texts.file_saved, ...note];
+      this._render();
+    }
   }
 
   /** Read a file with plans; ask first if it would meet plans of the same name. */
@@ -6376,6 +6456,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     const openings = (Array.isArray(floor.openings) ? floor.openings : []).filter((one) => Object.hasOwn(OPENING_ICONS, one?.kind) && pointed(one.at) && one.at.length === 2
       && typeof one.wide === "number" && one.wide > 0 && one.wide <= 1);
     if (openings.length) checked.openings = openings.slice(0, MOST_OPENINGS).map(({ kind, at, wide }) => ({ kind, at, wide }));
+    // Devices of other brands on the house dashboard and what hangs on an output: Home Assistant looks which it knows.
+    if (floor.others && typeof floor.others === "object") {
+      checked.others = Object.fromEntries(Object.entries(floor.others).filter(([, at]) => pointed(at) && at.length === 2));
+    }
+    if (floor.names && typeof floor.names === "object") {
+      checked.names = Object.fromEntries(Object.entries(floor.names).filter(([id, value]) => named(value) && (Object.hasOwn(places, id) || Object.hasOwn(checked.others || {}, id))));
+    }
+    if (Array.isArray(floor.alarms)) checked.alarms = floor.alarms.filter((output) => typeof output === "string");
     if (JSON.stringify(checked).length > MESSAGE_BYTES) throw bad;
     return checked;
   }
@@ -6389,7 +6477,9 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._render();
     let first = null;
     let done = 0;
-    let leftOut = 0;
+    const gone = new Set();
+    const goneOthers = new Set();
+    let failed = false;
     const key = (floor) => `${String(floor.unit ?? "").toLowerCase()}\n${String(floor.name ?? "").toLowerCase()}`;
     const taken = new Set();
     try {
@@ -6407,7 +6497,9 @@ class OpusFloorPlanPanel extends HTMLElement {
         taken.add(key(floor));
         first ||= answer.floor_id;
         done += 1;
-        leftOut += answer.left_out;
+        for (const name of answer.gone) gone.add(name);
+        for (const name of answer.gone_others) goneOthers.add(name);
+        failed ||= !answer.others_stored;
       }
     } catch (err) {
       window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
@@ -6416,7 +6508,8 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._busy = false;
     if (done) {
       this._note = [done === 1 ? texts.loaded_one : this._fill(texts.loaded, { number: done }),
-        leftOut > 0 && (leftOut === 1 ? texts.left_out_one : this._fill(texts.left_out, { number: leftOut }))].filter(Boolean);
+        gone.size > 0 && this._fill(texts.gone, { names: [...gone].join(", ") }),
+        goneOthers.size > 0 && this._fill(texts.gone_others, { names: [...goneOthers].join(", ") }), failed && texts.others_failed].filter(Boolean);
       this._floorId = first;
       this._editing = this._adding = false;
       this._selected = this._room = null;
@@ -6752,4 +6845,4 @@ if (!customElements.get("opus-floor-plan-panel")) {
 }
 
 // The house dashboard draws the same plan.
-export { KIND_ICONS, OpusFloorPlanPanel, STYLE, area, el, icon, inside, isCalm, isOutside, share, sizeOf, svg, wordsOf };
+export { KIND_ICONS, OpusFloorPlanPanel, STYLE, area, el, icon, inside, isCalm, isOutside, outline, share, sizeOf, svg, wordsOf };

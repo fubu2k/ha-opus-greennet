@@ -7,7 +7,6 @@
  */
 
 const COMMAND = "opus_greennet/blind_times";
-const TITLE = "Opus GreenNet Bridge";
 const RETRY_MS = 3000;
 // A tap that comes just after the motor's own report must not press what stands there now.
 const LATE_TAP_MS = 1200;
@@ -20,6 +19,7 @@ const TEXTS = {
   en: {
     intro: "You start each run and tap as soon as the blind has arrived, unless its motor reports that itself. Stay where you can see it.",
     heading: "Calibrate a blind",
+    back: "Back",
     stepper: ["Prepare", "Close", "Open", "Save"],
     changes: "Changed for the measuring",
     limit_summary: "Longest time for one run: {limit}",
@@ -31,6 +31,7 @@ const TEXTS = {
     no_time: "No travel time yet",
     in_ha: "Home Assistant cannot read a travel time from this motor. The result is kept in Home Assistant only, nothing is written to the motor.",
     measure: "Measure",
+    to_settings: "Open the settings",
     problems: {
       not_writable: "Home Assistant cannot change the travel time of this type of blind.",
       not_read: "The travel time is not known yet. Press Read settings on the page of the device first.",
@@ -124,6 +125,7 @@ const TEXTS = {
   de: {
     intro: "Du startest jede Fahrt und tippst, sobald die Jalousie angekommen ist, außer der Motor meldet das selbst. Bleib so stehen, dass du sie siehst.",
     heading: "Jalousie einmessen",
+    back: "Zurück",
     stepper: ["Vorbereiten", "Runterfahren", "Hochfahren", "Speichern"],
     changes: "Das wird für die Messung geändert",
     limit_summary: "Höchstdauer einer Fahrt: {limit}",
@@ -135,6 +137,7 @@ const TEXTS = {
     no_time: "Noch keine Fahrzeit",
     in_ha: "Von diesem Motor kann Home Assistant keine Fahrzeit lesen. Das Ergebnis bleibt nur in Home Assistant, am Motor wird nichts geändert.",
     measure: "Einmessen",
+    to_settings: "Zu den Einstellungen",
     problems: {
       not_writable: "Bei diesem Jalousie-Typ kann Home Assistant die Fahrzeit nicht ändern.",
       not_read: "Die Fahrzeit ist noch nicht bekannt. Drücke zuerst auf der Seite des Geräts auf Einstellungen lesen.",
@@ -232,6 +235,8 @@ const ICONS = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-cir
   stop: "mdi:stop", done: "mdi:check", up: "mdi:arrow-up-bold", down: "mdi:arrow-down-bold" };
 
 const STYLE = `
+  /* Animations can be switched off on the start page. */
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   :host { display: block; min-height: 100vh; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
     --good: var(--success-color, #43a047); --warn: var(--warning-color, #ffa600);
@@ -243,25 +248,27 @@ const STYLE = `
     height: var(--header-height, 56px); padding: 0 12px; font-size: 20px;
     background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); }
+  .bar .back { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer; }
   .bar .title { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; }
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px;
     grid-template-columns: minmax(0, 1fr); }
   h1, h2, h3, p, ul, ol { margin: 0; padding: 0; list-style: none; }
-  h1 { font-size: 24px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 22px; font-weight: 500; line-height: 1.3; }
   h3 { font-size: 15px; font-weight: 500; color: var(--secondary-text-color); }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
   .muted { color: var(--secondary-text-color); font-size: 14px; }
   .card { background: var(--card-background-color); border: 1px solid var(--divider-color);
-    border-radius: 16px; padding: 20px; }
+    border-radius: var(--opus-card-radius, 20px); padding: 20px; }
   .stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   .tight { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .name { font-size: 17px; font-weight: 500; overflow-wrap: anywhere; }
   .value { font-weight: 600; color: var(--primary-color); }
   button, input { font: inherit; color: inherit; }
-  button { cursor: pointer; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500;
+  button { cursor: pointer; min-height: var(--opus-control-height, 44px); padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500;
     background: var(--tint); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--primary-color);
@@ -372,6 +379,12 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** The arrow in the header that leads back to where the page was opened. */
+function backButton(text, leave) {
+  return el("button", { className: "back", type: "button", title: text, "aria-label": text, onclick: leave },
+    el("ha-icon", { icon: "mdi:arrow-left", "aria-hidden": "true" }));
+}
+
 const icon = (name) => {
   const node = el("ha-icon", { icon: ICONS[name] });
   node.setAttribute("aria-hidden", "true");
@@ -401,7 +414,6 @@ class OpusBlindTimesPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (this._menu) this._menu.hass = hass;
     const language = hass.locale?.language || hass.language || "";
     if (this._language !== language) {
       this._language = language;
@@ -413,7 +425,6 @@ class OpusBlindTimesPanel extends HTMLElement {
 
   set narrow(narrow) {
     this._narrow = narrow;
-    if (this._menu) this._menu.narrow = narrow;
   }
 
   connectedCallback() {
@@ -520,16 +531,24 @@ class OpusBlindTimesPanel extends HTMLElement {
     return this._fill(this._texts.seconds, { value: number });
   }
 
+  /** Back to where the page was opened; from a chosen blind first back to the list. */
+  _leave() {
+    if (this._chosen) {
+      this._chosen = null;
+      this._error = null;
+      this._render();
+      return;
+    }
+    window.history.pushState(null, "", this.pages?.from || this.pages?.url || "/");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
   _build() {
-    this._menu = el("ha-menu-button");
-    this._menu.hass = this._hass;
-    this._menu.narrow = this._narrow;
     this._main = el("main");
     this.shadowRoot.replaceChildren(
       el("style", { textContent: STYLE }),
-      el("div", { className: "bar" }, this._menu, el("div", { className: "title" }, TITLE)),
-      // The frame of the page puts its tabs here.
-      el("slot", { name: "tabs" }),
+      el("div", { className: "bar" }, backButton(this._texts.back, () => this._leave()),
+        el("div", { className: "title", role: "heading", "aria-level": "1" }, this._texts.heading)),
       this._main,
     );
     this._render();
@@ -554,7 +573,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       if (!active) parts.push(...pending.map((item) => this._pending(item)));
       if (session) parts.push(...(active ? this._session(session) : [this._done(session)]));
       else if (this._chosen) parts.push(this._prepare());
-      else parts.push(el("div", { className: "tight" }, el("h1", {}, texts.heading), el("p", { className: "muted" }, texts.intro)), ...this._blinds());
+      else parts.push(el("p", { className: "muted" }, texts.intro), ...this._blinds());
     } else if (!this._lost) {
       parts.push(el("p", { className: "muted" }, texts.starting));
     }
@@ -592,7 +611,9 @@ class OpusBlindTimesPanel extends HTMLElement {
     const texts = this._texts;
     const { blinds, starting } = this._state;
     if (!blinds.length) return [el("div", { className: "card" }, starting ? texts.starting : texts.none)];
-    return blinds.map((blind) => {
+    // What stops all of them is said once, with the way to change it.
+    const shared = blinds.length > 1 && blinds.every((blind) => blind.problem === "write_access");
+    const cards = blinds.map((blind) => {
       const title = blind.channels > 1 ? `${blind.name} (${blind.channel})` : blind.name;
       const measure = this._button(texts.measure, () => {
         this._chosen = { ...blind, title };
@@ -610,9 +631,15 @@ class OpusBlindTimesPanel extends HTMLElement {
           el("div", { className: "name" }, title),
           blind.room ? el("div", { className: "muted" }, blind.room) : null,
           this._stored(blind),
-          blind.problem ? el("div", { className: "muted" }, texts.problems[blind.problem]) : null),
-        measure);
+          blind.problem && !shared ? el("div", { className: "muted" }, texts.problems[blind.problem]) : null),
+        shared ? null : measure);
     });
+    if (!shared) return cards;
+    return [note("warn", el("p", {}, texts.problems.write_access),
+      el("div", {}, this._button(texts.to_settings, () => {
+        window.history.pushState(null, "", "/config/integrations/integration/opus_greennet");
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      }, "primary", "to-settings"))), ...cards];
   }
 
   _stored(blind) {
