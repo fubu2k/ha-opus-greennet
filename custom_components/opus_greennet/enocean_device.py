@@ -455,7 +455,13 @@ class EnOceanDevice:
         if listed.reported_settings is not None:
             self.update_reported_settings(listed.reported_settings)
         # A list without a table says nothing; it never clears a known one.
-        if listed.link_tables is not None:
+        # Nor does an older one replace tables that were read since.
+        if listed.link_tables is not None and not (
+            self.link_tables is not None
+            and self.link_tables.read_at is not None
+            and listed.link_tables.read_at is not None
+            and listed.link_tables.read_at < self.link_tables.read_at
+        ):
             self.link_tables = listed.link_tables
         # Nor does a list without transmit modes.
         if listed.transmit_modes is not None:

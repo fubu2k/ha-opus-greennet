@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import mask_gateway_identifiers
-from . import gateway_engine, ha_engine
+from . import gateway_engine, ha_engine, undo, undo_home
 from .gateway_engine import source_eurid
 from .gateway_history import (
     Change,
@@ -162,7 +162,13 @@ async def _async_gateway(
 
     def compare() -> dict[str, Any]:
         def parse(data: bytes, choice: Choice) -> dict[str, Any]:
-            return parse_gateway_backup(data, choice.password or "")
+            backup = parse_gateway_backup(data, choice.password or "")
+            if undo.is_undo(backup):
+                # Everything else would pass for removed.
+                raise BackupFileError(
+                    tr("This backup holds only the devices that were written to.")
+                )
+            return backup
 
         backups = [_opened(manager, choice, parse) for choice in choices]
         (older, old), (newer, new) = _in_order(
@@ -203,10 +209,13 @@ async def _async_home_assistant(
         return time if time and time.tzinfo else None
 
     def compare() -> dict[str, Any]:
-        backups = [
-            _opened(manager, choice, lambda data, _: parse_ha_backup(data))
-            for choice in choices
-        ]
+        def parse(data: bytes, _: Choice) -> dict[str, Any]:
+            backup = parse_ha_backup(data)
+            if undo_home.KEY in backup:
+                raise BackupFileError(tr("This backup holds only what was changed."))
+            return backup
+
+        backups = [_opened(manager, choice, parse) for choice in choices]
         (older, old), (newer, new) = _in_order(choices, backups, map(created, backups))
         ids = hidden | ha_engine.gateway_ids(old) | ha_engine.gateway_ids(new)
 
