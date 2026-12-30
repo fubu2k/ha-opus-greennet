@@ -1608,7 +1608,6 @@ class OpusFloorPlanPanel extends HTMLElement {
       const [plans, devices] = await Promise.all([this._send({ type: `${COMMAND}/get` }), this._send({ type: COMMAND_DEVICES })]);
       if (mine !== this._reading) return;
       this._linkModule = plans.link_module;
-      this._trial = Boolean(plans.repeater_trial);
       this._dashboard = plans.house;
       this._dashboardAutomations = plans.house_automations;
       this._hasOthers = plans.house_others === true;
@@ -5465,7 +5464,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const note = relay?.note && el("p", { className: relay.good ? "good" : "warn", role: "status" }, icon(relay.good ? "mdi:check-circle" : "mdi:alert"), el("span", {}, relay.note));
     if (relay?.step === "busy") return [el("p", { className: "muted", role: "status" }, texts.busy)];
     if (!this._gateway.writes) return [el("p", { className: "muted" }, texts.writes)];
-    if (this._trial) return [el("p", { className: "muted" }, texts.trial)];
+    if (this._gateway.repeater_trial) return [el("p", { className: "muted" }, texts.trial)];
     if (relay?.step === "ask") {
       return [el("p", {}, on ? texts.ask_on : texts.ask_off), el("div", { className: "row" },
         this._button("run", on ? "mdi:repeat" : "mdi:repeat-off", on ? texts.yes_on : texts.yes_off, () => this._setRelay(id, on)),

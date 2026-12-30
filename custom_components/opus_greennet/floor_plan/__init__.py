@@ -265,6 +265,8 @@ async def _handle_get(
             "repeaters": _repeaters(hass, entry),
             # The devices whose repeater the page may switch, and how it is set.
             "repeater_modes": _repeater_modes(hass, entry),
+            # A trial switches one repeater in turns; another change ends it.
+            "repeater_trial": _trial_active(hass, entry),
             "writes": setting_writes_allowed(entry),
             # What each device is, for its icon.
             "symbols": _symbols(hass, entry),
@@ -294,8 +296,6 @@ async def _handle_get(
         sendable(
             {
                 "gateways": gateways,
-                # A trial switches one repeater in turns; another change ends it.
-                "repeater_trial": _trial_active(hass),
                 # Whether the house dashboard is shown; None without it.
                 "house": _house_shown(hass),
                 # Whether every user sees the automations there.
@@ -498,11 +498,17 @@ def _house_automations(hass: HomeAssistant) -> bool:
     return house is not None and house.automations
 
 
-def _trial_active(hass: HomeAssistant) -> bool:
+def _trial_active(hass: HomeAssistant, entry: ConfigEntry[Any]) -> bool:
+    """Return whether a repeater of this gateway is being tried out."""
     from ..repeater_trial import DATA_REPEATER_TRIAL
 
     trial = hass.data.get(DATA_REPEATER_TRIAL)
-    return trial is not None and trial.active
+    return (
+        trial is not None
+        and trial.active
+        and trial.trial is not None
+        and trial.trial["entry_id"] == entry.entry_id
+    )
 
 
 async def _set_repeater(
@@ -521,7 +527,7 @@ async def _set_repeater(
         raise FloorPlanError("not_found")
     if not setting_writes_allowed(entry):
         raise FloorPlanError("write_access")
-    if _trial_active(hass):
+    if _trial_active(hass, entry):
         raise FloorPlanError("repeater_trial")
     now = repeater_of(device)
     # A level that is already on stays as it is.
