@@ -595,7 +595,7 @@ class OpusStartPanel extends HTMLElement {
         badge(ready ? "mdi:check" : name, ready ? "good" : "", true),
         el("div", { className: "tight" }, el("span", { className: "name" }, title),
           el("span", { className: "muted" }, ready ? texts.done : this._fill(text, values))),
-        !ready && this._link(href, { className: "btn" }, this._texts.open))),
+        !ready && this._link(href, { className: "btn", "data-key": `step ${name}` }, this._texts.open))),
       el("div", { className: "item" }, el("p", { className: "muted tight" }, this._fill(texts.progress, { done, all: steps.length })),
         el("button", { className: "btn plain", type: "button", onclick: () => this._endSteps() }, texts.hide)))];
   }
@@ -841,7 +841,7 @@ class OpusStartPanel extends HTMLElement {
     const [tone, name, title, text] = this._headline(waiting, steps);
     const head = el("div", { className: "head", role: this._failed ? "alert" : "status" }, badge(name, tone),
       el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
-    const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button",
+    const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button", "data-key": "again",
       onclick: () => this._load() }, texts.again)), this._status()].filter(Boolean);
     // The tasks stand above what comes and goes, so they never move under a finger.
     parts.push(el("h2", {}, texts.tasks), this._tasks());
