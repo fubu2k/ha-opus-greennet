@@ -560,7 +560,8 @@ function rockerText(link, source) {
 /** The channel, unless the actuator only has one. */
 function ownChannel(link, device) {
   return link.channel !== null && (device.channels > 1 || link.channel !== 1)
-    ? t("Channel {channel}", { channel: link.channel }) : null;
+    // Named like the entities, which count from 0.
+    ? t("Channel {channel}", { channel: typeof link.channel === "number" ? link.channel - 1 : link.channel }) : null;
 }
 
 /** The channel that is controlled; a report has none at its receiver. */
@@ -639,9 +640,11 @@ class OpusLinkPlan extends HTMLElement {
   /** A link from another tab can name what to search for. */
   set route(route) {
     if (this._only) return;
-    const wanted = new URLSearchParams(window.location.search).get("search");
-    if (wanted === null || wanted === this._asked) return;
-    this._asked = wanted;
+    const asked = new URLSearchParams(window.location.search);
+    const wanted = asked.get("search");
+    if (wanted === null || window.location.search === this._asked) return;
+    this._asked = window.location.search;
+    this._entry = asked.get("gateway") || this._entry;
     this._query = wanted;
     this._selected = null;
     if (this._search) {

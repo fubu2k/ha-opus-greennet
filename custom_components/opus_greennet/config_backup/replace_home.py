@@ -30,11 +30,20 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.storage import Store
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import ISSUE_DEVICE_DELETED
 from ..entity import OUTPUT_DOMAINS
+from .gateway_engine import as_object
 from .texts import tr
+
+type _Kept = dict[str, Any]
+
+
+def replaced_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, _Kept]]:
+    """Return what the replacements of a gateway had before, for an undo."""
+    return Store(hass, 1, f"{DOMAIN}.replaced.{entry_id}")
 
 
 @dataclass(frozen=True)
@@ -334,6 +343,64 @@ def _renamed(value: Any, old: str, new: str) -> Any:
     return value
 
 
+def _parts(options: Mapping[str, Any], device_id: str) -> dict[str, Any]:
+    """Return what the options of a gateway say about one device."""
+    token = re.compile(rf"{re.escape(device_id)}(?![0-9A-Za-z])", re.IGNORECASE)
+    found: dict[str, Any] = {}
+    for name, value in options.items():
+        part: Any = None
+        if isinstance(value, Mapping):
+            part = {key: v for key, v in value.items() if token.match(key)}
+        elif isinstance(value, (list, tuple)):
+            part = [v for v in value if isinstance(v, str) and token.match(v)]
+        if part:
+            found[name] = part
+    return found
+
+
+def _own_again(
+    options: dict[str, Any], kept: _Kept, old: str, new: str
+) -> dict[str, Any]:
+    """Give ``old``, a former replacement, the options back that were its own.
+
+    ``options`` are already those of ``new``. What came along from the replacement
+    and is still the same goes; what somebody changed since stays.
+    """
+    mine, theirs = as_object(kept.get("options")), as_object(kept.get("theirs"))
+    for name, part in mine.items():
+        moved, had, now = _renamed(part, old, new), theirs.get(name), options.get(name)
+        if isinstance(part, dict) and isinstance(now, Mapping | None):
+            left = {
+                key: value
+                for key, value in (now or {}).items()
+                if key in (had or ()) or key not in moved or moved[key] != value
+            }
+            options[name] = left | part
+        elif isinstance(part, list) and isinstance(now, list | tuple | None):
+            left_items = [v for v in now or () if v in (had or ()) or v not in moved]
+            options[name] = [*left_items, *part]
+    return options
+
+
+async def _async_keep_own(
+    hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan
+) -> _Kept:
+    """Note what the device that takes over has; return what the other one had."""
+    store = replaced_store(hass, entry.entry_id)
+    try:
+        loaded = await store.async_load()
+    except HomeAssistantError:
+        loaded = None
+    known = loaded if isinstance(loaded, dict) else {}
+    options = dict(entry.options)
+    known[plan.new.upper()] = {
+        "options": _parts(options, plan.new),
+        "theirs": _parts(options, plan.old),
+    }
+    await store.async_save(known)
+    return as_object(known.get(plan.old.upper())) if plan.undo else {}
+
+
 @callback
 def _place_again(
     hass: HomeAssistant, entry: ConfigEntry, device_id: str, theirs: _Entries
@@ -395,7 +462,7 @@ def _check(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
 
 
 @callback
-def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
+def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan, kept: _Kept) -> None:
     """Give the entries of the old device to the new one, all in one go."""
     entities, devices = er.async_get(hass), dr.async_get(hass)
     source = _device(hass, entry, plan.old)
@@ -444,6 +511,7 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan) -> None:
     if plan.undo:
         _place_again(hass, entry, plan.old, theirs)
     options = _renamed(dict(entry.options), plan.old, plan.new)
+    options = _own_again(options, kept, plan.old, plan.new)
     if options != dict(entry.options):
         hass.config_entries.async_update_entry(entry, options=options)
     # The notice that the old device is missing has no device any more.
@@ -455,6 +523,7 @@ async def async_take_over(
 ) -> tuple[bool, str | None]:
     """Carry out a plan; return whether anything was changed and what went wrong."""
     failed = tr("The gateway could not be unloaded in Home Assistant.")
+    kept = await _async_keep_own(hass, entry, plan)
     try:
         if not await hass.config_entries.async_unload(entry.entry_id):
             return False, failed
@@ -467,7 +536,7 @@ async def async_take_over(
         _check(hass, entry, plan)
         # From here on an undo is needed, also if it stops halfway.
         done = True
-        _move(hass, entry, plan)
+        _move(hass, entry, plan, kept)
     except (HomeAssistantError, ValueError) as err:
         error = str(err)
     finally:

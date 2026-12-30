@@ -624,7 +624,7 @@ async def test_the_old_device_is_gone_while_unloading(setup: Setup) -> None:
     """Then there is nothing to move, and nothing breaks."""
     before = dict(setup.registry.entities.data)
     plan = replace_home.HomePlan("0511A0FF", NEW)
-    replace_home._move(setup.hass, setup.entry, plan)
+    replace_home._move(setup.hass, setup.entry, plan, {})
     assert dict(setup.registry.entities.data) == before
 
 
@@ -792,13 +792,13 @@ async def test_an_output_of_an_earlier_version_is_taken_over(
     new = _output(setup, NEW, now, "fresh")
     plan = replace_home.async_plan(setup.hass, setup.entry, OLD, NEW)
     assert old.entity_id in plan.kept and new.entity_id in plan.dropped
-    replace_home._move(setup.hass, setup.entry, plan)
+    replace_home._move(setup.hass, setup.entry, plan, {})
     moved = setup.registry.entities[old.entity_id]
     assert moved.unique_id == f"{setup.gateway.eurid}_{NEW}{now}"
     assert new.entity_id not in setup.registry.entities
     # An undo gives it the ID it had.
     back = replace_home.async_plan(setup.hass, setup.entry, NEW, OLD, undo=True)
-    replace_home._move(setup.hass, setup.entry, back)
+    replace_home._move(setup.hass, setup.entry, back, {})
     assert setup.registry.entities[old.entity_id].unique_id == old.unique_id
 
 
@@ -1044,3 +1044,20 @@ async def test_an_uploaded_undo_moves_no_entities(setup: Setup) -> None:
         await wait_until(lambda: setup.manager.job["state"] != "running")
     assert setup.manager.job["state"] == "done", setup.manager.job["error"]
     assert setup.manager.job["result"]["home"] is None
+
+
+async def test_a_replacement_that_does_not_answer_is_not_put_in_place(
+    setup: Setup,
+) -> None:
+    """Else the old device would lose its entities for one that has nothing."""
+    for part in ("configuration", "linkTables"):
+        setup.gateway.status[f"/devices/{NEW}/{part}"] = 504
+    await setup.check()
+    done = await setup.write()
+    assert not done["home"]["moved"]
+
+
+async def test_a_link_of_a_partner_that_is_gone_is_named(setup: Setup) -> None:
+    setup.device(OTHER)["linkTables"]["inbound"] = [NEW_LINK]
+    job = await setup.check()
+    assert any("Rollo Nord" in str(device) for device in job["result"]["devices"])
