@@ -305,6 +305,8 @@ class KeyStore:
         if not self._loaded:
             try:
                 data = await self._store.async_load() or {}
+                if not data and await self._hass.async_add_executor_job(self._was_here):
+                    data = {"damaged": True}
             except HomeAssistantError as err:
                 # Not remembered: the next try may read it.
                 _LOGGER.warning("The key for gateway backups cannot be read: %s", err)
@@ -328,6 +330,15 @@ class KeyStore:
         if self._damaged:
             raise KeyUnreadableError
         return self._key
+
+    def _was_here(self) -> bool:
+        """Return whether a file is or was there although nothing could be read.
+
+        Home Assistant puts a file that is cut off aside under another name and then
+        acts as if there had never been one.
+        """
+        path = Path(self._store.path)
+        return path.exists() or any(path.parent.glob(f"{path.name}.corrupt.*"))
 
     async def async_set(self, sealing: SealingKey) -> None:
         """Store a key in place of the one before, and make sure it arrived.
