@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Any
 
 import aiohttp
@@ -169,7 +171,6 @@ def test_a_tab_without_an_entry_names_the_one_to_mark() -> None:
 def test_the_start_page_says_everything_in_both_languages() -> None:
     """Both tables of texts have the same keys and the same placeholders."""
     import json
-    import re
 
     page = START_FILE.read_text(encoding="utf-8")
     start = page.index("const TEXTS = ")
@@ -194,3 +195,41 @@ def test_the_start_page_says_everything_in_both_languages() -> None:
         assert sorted(re.findall(r"\{\w+\}", text)) == sorted(
             re.findall(r"\{\w+\}", german[key])
         ), key
+
+
+def test_the_start_page_keeps_few_tasks_in_sight() -> None:
+    """A new task goes into a group of the fold, not next to the five."""
+    page = START_FILE.read_text(encoding="utf-8")
+    tasks = page[page.index("  _tasks() {") :]
+    tasks = tasks[: tasks.index("\n  }\n")]
+    main, groups = tasks.split("const groups = [", 1)
+    assert len(re.findall(r'^\s+\["mdi:', main, re.MULTILINE)) == 5
+    # Each task is offered once, and each one has its texts in the table.
+    used = re.findall(r'\["mdi:[\w-]+", texts\.(\w+),', tasks)
+    assert len(used) == len(set(used))
+    table = page[page.index("const TEXTS = ") : page.index("const STYLE")]
+    known = set(re.findall(r"^      (\w+): \[", table, re.MULTILINE))
+    # What another part of the page adds later may still be missing here.
+    later = {"link", "without", "repeater", "plan"}
+    assert set(used) - later <= known
+    assert len(re.findall(r"\[texts\.group_\w+, shown\(", groups)) == 2
+
+
+@pytest.mark.parametrize(
+    ("language", "fold", "tasks"),
+    [
+        ("en", "More tasks", ("Calibrate a blind",)),
+        ("de", "Weitere Aufgaben", ("Jalousie einmessen",)),
+    ],
+)
+def test_a_repair_names_the_fold_its_task_is_in(
+    language: str, fold: str, tasks: tuple[str, ...]
+) -> None:
+    """Whoever follows a repair to a folded task has to find it."""
+    path = PANEL_FILE.parents[2] / "translations" / f"{language}.json"
+    issues = json.loads(path.read_text(encoding="utf-8"))["issues"]
+    texts = [str(issue) for issue in issues.values()]
+    for task in tasks:
+        naming = [text for text in texts if f"**{task}**" in text]
+        assert naming
+        assert all(f"**{fold}**" in text for text in naming)
