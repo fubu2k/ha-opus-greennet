@@ -24,7 +24,11 @@ def clean_note(text: str) -> str:
     lines = re.sub(r"\r\n?", "\n", text).replace("\t", " ").split("\n")
     shown = (
         # The joiners hold some letters and emojis together.
-        "".join(c for c in line if c.isprintable() or c in _JOINERS).rstrip()
+        "".join(
+            c if c.isprintable() or c in _JOINERS else " "
+            for c in line
+            if c.isprintable() or c in _JOINERS or c.isspace()
+        ).rstrip()
         for line in lines
     )
     return "\n".join(shown).strip()

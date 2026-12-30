@@ -21,6 +21,10 @@ from .wire import WireMapping, as_object
 # several; more than this many or older than this say little about today.
 KEPT_READINGS: Final = 20
 KEPT_FOR: Final = timedelta(days=7)
+# So many telegrams in a row that are all this much stronger or weaker than every
+# one before: the gateway or the device stands somewhere else now.
+MOVED_AFTER: Final = 5
+MOVED_BY: Final = 10
 # Weaker or stronger than this is no signal strength (a sent telegram has 0).
 DBM_RANGE: Final = range(-150, 0)
 # A repeater that passed nothing on for this long while the device was heard
@@ -68,6 +72,16 @@ class PathReadings:
         """Return the newest telegram."""
         return self.readings[-1] if self.readings else None
 
+    def forget_former_place(self) -> None:
+        """Drop what was heard before the reception changed for good."""
+        values = [reading.dbm for reading in self.readings]
+        before, now = values[:-MOVED_AFTER], values[-MOVED_AFTER:]
+        if before and (
+            min(now) - max(before) >= MOVED_BY or min(before) - max(now) >= MOVED_BY
+        ):
+            for _ in before:
+                self.readings.popleft()
+
     @property
     def median(self) -> int | None:
         """Return the typical signal strength."""
@@ -106,6 +120,7 @@ class Reception:
         self.last_path = "repeater" if level else "direct"
         side = self.repeated if level else self.direct
         side.readings.append(Reading(dbm, at))
+        side.forget_former_place()
         for readings in (self.direct.readings, self.repeated.readings):
             while readings and at - readings[0].at > KEPT_FOR:
                 readings.popleft()
