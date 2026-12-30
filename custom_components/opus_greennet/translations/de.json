@@ -936,7 +936,7 @@
       "message": "Das OPUS-Gateway hat die konfigurierten Zugangsdaten abgelehnt."
     },
     "link_table_capacity_not_supported": {
-      "message": "Die Kapazität der Linktabellen lässt sich erst ab Gateway-Firmware 2.1.002 lesen."
+      "message": "Die Kapazität der Linktabellen lässt sich erst ab Gateway-Firmware 1.21.30 lesen."
     },
     "no_loaded_config_entry": {
       "message": "Es ist kein Opus-GreenNet-Gateway geladen."

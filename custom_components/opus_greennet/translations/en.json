@@ -936,7 +936,7 @@
       "message": "The OPUS gateway rejected the configured credentials."
     },
     "link_table_capacity_not_supported": {
-      "message": "The capacity of the link tables can only be read from gateway firmware 2.1.002 on."
+      "message": "The capacity of the link tables can only be read from gateway firmware 1.21.30 on."
     },
     "no_loaded_config_entry": {
       "message": "No Opus GreenNet gateway is loaded."
