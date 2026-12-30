@@ -11,8 +11,10 @@ import pytest
 from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.opus_greennet.config_backup import gateway_restore
 from custom_components.opus_greennet.config_backup.link_edit import (
     ROLES,
     Output,
@@ -25,6 +27,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     JobError,
 )
 from custom_components.opus_greennet.const import CONF_FIND_EXCLUDED
+from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_backup_api import Login, login, manager
@@ -573,6 +576,39 @@ async def test_a_switch_can_go_off_by_itself_and_let_go_of_its_rocker(
     await _result(jobs)
     await _write(jobs, undo_check)
     assert _stored(gateway, LAMP) == before
+
+
+@pytest.mark.parametrize("fails", ["write", "read"])
+async def test_the_own_rocker_stays_until_the_link_is_there(
+    gateway: FakeGateway, setup: Setup, monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    """Otherwise the lamp could not be switched at the wall any more."""
+    jobs, _ = setup
+    _with_settings(gateway, LAMP)
+    before = _stored(gateway, LAMP)
+    lamp = Output(LAMP, None)
+    check_id, check = await _check(setup, add=[lamp], uncouple=[lamp])
+    assert len(check["devices"][0]["changes"]) == 2
+
+    async def refused(*_: Any, **__: Any) -> None:
+        raise HomeAssistantError("busy")
+
+    if fails == "write":
+        monkeypatch.setattr(
+            OpusGreenNetCoordinator, "async_set_device_link_tables", refused
+        )
+    else:
+        monkeypatch.setattr(gateway_restore, "_links_readable", _unreadable)
+    (device,) = (await _write(jobs, check_id))["devices"]
+    assert _stored(gateway, LAMP) == before
+    assert any(
+        "Einstellungen wurden nicht gesendet" in line for line in device["errors"]
+    )
+    assert not device["changes"]
+
+
+async def _unreadable(*_: Any) -> bool:
+    return False
 
 
 async def test_a_blind_keeps_its_rocker(gateway: FakeGateway, setup: Setup) -> None:
