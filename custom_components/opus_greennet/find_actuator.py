@@ -250,10 +250,15 @@ class ActuatorFinder:
             for output in self.outputs().values()
             if is_alarm(self._entry, output.device_id, output.channel)
         }
+        return self.chosen_exclusions | alarms
+
+    @property
+    def chosen_exclusions(self) -> frozenset[str]:
+        """Return what the user excluded, without the marked alarm outputs."""
         stored = self._entry.options.get(CONF_FIND_EXCLUDED)
         if not isinstance(stored, list | tuple):
-            return frozenset(alarms)
-        return frozenset(key for key in stored if isinstance(key, str)) | alarms
+            return frozenset()
+        return frozenset(key for key in stored if isinstance(key, str))
 
     def outputs(self) -> dict[str, Output]:
         """Return every output that could be searched, by its key."""

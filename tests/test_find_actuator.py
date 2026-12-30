@@ -25,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.opus_greennet import find_actuator
+from custom_components.opus_greennet.alarm_outputs import async_store_alarms
 from custom_components.opus_greennet.api import OpusConnectionError
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
@@ -1787,6 +1788,20 @@ async def test_an_excluded_actuator_listed_again_meanwhile_stays_excluded(
     devices[SWITCH] = device
     await _next(hass, flow, {"excluded": []})
     assert entry.options == {CONF_FIND_EXCLUDED: [f"{SWITCH}_0"]}
+
+
+async def test_an_alarm_output_is_left_out_only_while_it_is_marked(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> None:
+    """Saving the list must not exclude it for good."""
+    async_store_alarms(hass, entry, [f"{SWITCH}_0"])
+    assert f"{SWITCH}_0" in _finder(entry).excluded
+    flow = await _next(hass, await _open(hass, entry), {"next_step_id": "exclude"})
+    shown = flow["data_schema"]({})["excluded"]
+    await _next(hass, flow, {"excluded": [*shown, f"{DIMMER}_0"]})
+    assert entry.options[CONF_FIND_EXCLUDED] == [f"{DIMMER}_0"]
+    async_store_alarms(hass, entry, [])
+    assert f"{SWITCH}_0" not in _finder(entry).excluded
 
 
 async def test_an_actuator_excluded_while_choosing(
