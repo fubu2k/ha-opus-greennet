@@ -18,6 +18,7 @@ GERMAN: dict[str, str] = {
     "Unknown network storage.": "Unbekannter Netzwerkspeicher.",
     "The network storage is not connected.": "Der Netzwerkspeicher ist nicht verbunden.",
     "The network storage cannot be used: {reason}": "Der Netzwerkspeicher lässt sich nicht nutzen: {reason}",
+    "The network storage refuses access to {file}: {reason}": "Der Netzwerkspeicher verweigert den Zugriff auf {file}: {reason}",
     "The network storage does not answer.": "Der Netzwerkspeicher antwortet nicht.",
     "On the network storage there is another file with the name {file}. It was left alone.": "Auf dem Netzwerkspeicher liegt eine andere Datei mit dem Namen {file}. Sie wurde nicht angefasst.",
     "The backup is no longer on the network storage.": "Die Sicherung liegt nicht mehr auf dem Netzwerkspeicher.",
@@ -27,7 +28,7 @@ GERMAN: dict[str, str] = {
     "No network storage is chosen.": "Es ist kein Netzwerkspeicher ausgewählt.",
     "{file} is not encrypted and is not copied.": "{file} ist nicht verschlüsselt und wird nicht kopiert.",
     "OPUS backups not copied": "OPUS-Sicherungen nicht kopiert",
-    "The copy on the network storage {name} is not complete: {error}\n\nNothing was changed in your backups in Home Assistant. The copy is made up for on its own once the storage works again.": "Die Kopie auf dem Netzwerkspeicher {name} ist nicht vollständig: {error}\n\nAn deinen Sicherungen in Home Assistant wurde nichts geändert. Die Kopie wird von selbst nachgeholt, sobald der Speicher wieder geht.",
+    "The copy on the network storage {name} is not complete. The backup page tells why.\n\nNothing was changed in your backups in Home Assistant. The copy is made up for on its own once the storage works again.": "Die Kopie auf dem Netzwerkspeicher {name} ist nicht vollständig. Auf der Seite „Sicherung“ steht, woran es liegt.\n\nAn deinen Sicherungen in Home Assistant wurde nichts geändert. Die Kopie wird von selbst nachgeholt, sobald der Speicher wieder geht.",
     "Between 4 and 5 o'clock the gateway restarts and reads its actuators. Choose another time, best after 5 o'clock.": "Zwischen 4 und 5 Uhr startet das Gateway neu und liest seine Aktoren ein. Nimm eine andere Zeit, am besten nach 5 Uhr.",
     "new on the gateway": "neu am Gateway",
     "not on the gateway any more": "nicht mehr am Gateway",
@@ -64,6 +65,7 @@ GERMAN: dict[str, str] = {
         "Der Schlüssel für Gateway-Sicherungen ist nicht lesbar. Lege ein neues "
         "Passwort fest. Frühere Sicherungen behalten das alte."
     ),
+    "This backup holds only what was changed.": "Diese Sicherung enthält nur, was geändert wurde.",
     "This backup holds only the devices that were written to.": "Diese Sicherung enthält nur die Geräte, an die geschrieben wurde.",
     "Please check again first.": "Bitte prüf zuerst noch einmal.",
     "The password could not be stored completely. Nothing is lost: try again with the same passwords.": "Das Passwort ließ sich nicht vollständig speichern. Verloren ist nichts: Versuch es mit denselben Passwörtern noch einmal.",

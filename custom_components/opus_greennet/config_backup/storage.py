@@ -35,6 +35,8 @@ NAME_RE = re.compile(r"\w{1,64}", re.ASCII)
 NETWORK_TYPES = ("cifs", "nfs")
 # The storage works, but there is no room for this file.
 FULL = (errno.ENOSPC, errno.EDQUOT, errno.EFBIG)
+# The storage works, but this file cannot be read.
+UNREADABLE = (errno.EACCES, errno.EPERM, errno.EIO)
 
 
 class StorageError(Exception):
@@ -152,6 +154,8 @@ def _read(folder: int, file: str) -> bytes | None:
     except FileNotFoundError:
         return None
     except OSError as err:
+        if err.errno in UNREADABLE:
+            raise _refused(file, err) from err
         if err.errno != errno.ELOOP:
             raise
         raise _other_file(file) from err
@@ -166,7 +170,12 @@ def _read(folder: int, file: str) -> bytes | None:
         os.close(handle)
         raise _other_file(file)
     with os.fdopen(handle, "rb") as source:
-        data = source.read(MAX_FILE_BYTES + 1)
+        try:
+            data = source.read(MAX_FILE_BYTES + 1)
+        except OSError as err:
+            if err.errno not in UNREADABLE:
+                raise
+            raise _refused(file, err) from err
     if len(data) > MAX_FILE_BYTES:
         raise _other_file(file)
     return data
@@ -182,14 +191,29 @@ def _other_file(file: str) -> StorageConflictError:
     )
 
 
+def _refused(file: str, err: OSError) -> StorageFileError:
+    return StorageFileError(
+        tr(
+            "The network storage refuses access to {file}: {reason}",
+            file=file,
+            reason=reason(err),
+        )
+    )
+
+
 def _remove(folder: int, file: str) -> None:
     try:
         os.unlink(file, dir_fd=folder)
     except FileNotFoundError:
         pass
     except (IsADirectoryError, PermissionError) as err:
-        # A folder of that name: not ours.
-        raise _other_file(file) from err
+        with suppress(OSError):
+            found = os.stat(file, dir_fd=folder, follow_symlinks=False)
+            if stat.S_ISDIR(found.st_mode):
+                # A folder of that name: not ours.
+                raise _other_file(file) from err
+        # It may go another time.
+        raise _refused(file, err) from err
 
 
 def digest_of(data: bytes) -> str:

@@ -513,7 +513,7 @@ class BackupManager:
             for device_id in devices
         }
         return {
-            device_id: mask(name)
+            device_id: sendable(mask(name))
             for device_id in sorted(ids)
             if (name := places.get(device_id.upper(), (None, None))[0])
         }
@@ -1261,10 +1261,15 @@ class BackupManager:
                 self._gateway_check = None
             return result
 
+        before = self.job
         self._start("gateway_create", work)
         job, task = self.job, self._task
         assert job is not None and task is not None
         await asyncio.wait({task})
+        if before is not None and self.job is job:
+            # Nobody asked for this one: what the last one left to do stays.
+            self.job = before
+            self._notify_soon()
         if job["state"] != "done":
             raise JobError(job["error"])
         return str(job["result"]["backup_id"])
@@ -1505,7 +1510,11 @@ class BackupManager:
             if undone and not missing:
                 left_over = any(d["errors"] or d["open"] for d in results)
                 if not left_over:
-                    await self.open_parts.async_taken_back(undone, entry_id)
+                    await self.open_parts.async_taken_back(
+                        undone,
+                        entry_id,
+                        [plan.device_id.upper() for _, plan in planned],
+                    )
             return {
                 **_shown(replacement, mask),
                 "home": _masked(shown_home, mask),
