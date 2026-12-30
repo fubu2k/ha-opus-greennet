@@ -8,7 +8,15 @@
  * entry of its ``parent`` is marked while it is open. Each tab also gets
  * ``pages``: the address of the page and all tabs, to link to the others, and ``from``:
  * the address of the tab that led here, until the user goes on inside the open one.
+ * A browser keeps a script until the page is loaded again. After an update of the
+ * integration the addresses of the scripts change, and a line offers to reload.
  */
+
+// The address of each script when this page was loaded.
+const FIRST = new Map();
+
+// Kept in the browser: "off" if the user wants a page that stands still.
+const MOTION_KEY = "opus_greennet_motion";
 
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
@@ -18,18 +26,39 @@ const STYLE = `
     color: var(--app-header-text-color, #fff); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
   a { flex: none; display: grid; place-items: center; min-height: 48px; padding: 0 16px; font-size: 15px;
     font-weight: 500; color: inherit; text-decoration: none; opacity: .75; border-bottom: 3px solid transparent; }
+  @media (max-width: 400px) { nav { padding: 0 4px; } a { padding: 0 11px; } }
   a:hover { opacity: 1; }
   a[aria-current] { opacity: 1; border-bottom-color: currentColor; }
+  a { transition: opacity .2s; }
+  /* The line under the open tab moves to the next one. */
+  nav.slide a[aria-current] { border-bottom-color: transparent; }
+  nav.slide::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--line-width, 0);
+    transform: translateX(var(--line-left, 0)); background: currentColor; border-radius: 3px 3px 0 0; }
+  nav.slide.moving::after { transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1); }
+  @media (prefers-reduced-motion: reduce) { nav.slide.moving::after, a { transition: none; } }
+  nav.calm.slide.moving::after, nav.calm a { transition: none; }
   a:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+  /* One set of measures for every page of the frame; custom properties reach into their shadow roots. */
+  :host { --opus-title-size: 22px; --opus-control-height: 44px; --opus-card-radius: 20px; }
   .bar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px;
     background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); font-size: 20px; }
+  .old { position: fixed; z-index: 9; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 18px;
+    border-radius: 28px; background: #212121; color: #fff; font-family: var(--ha-font-family-body, Roboto, sans-serif); font-size: 15px;
+    line-height: 1.35; box-shadow: 0 4px 18px rgb(0 0 0 / 40%); }
+  .old[hidden] { display: none; }
+  .old button { flex: none; min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--primary-color); color: var(--text-primary-color, #fff);
+    font: inherit; font-weight: 500; cursor: pointer; }
+  .old button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .failed { padding: 24px 16px; line-height: 1.5; }
 `;
 
 const TEXTS = {
-  en: { tabs: "Parts of this page", failed: "This tab could not be loaded. Reload the page to try again." },
-  de: { tabs: "Bereiche dieser Seite", failed: "Dieser Reiter ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen." },
+  en: { tabs: "Parts of this page", failed: "This tab could not be loaded. Reload the page to try again.",
+    old: "This page was updated. You still see the old version.", reload: "Reload" },
+  de: { tabs: "Bereiche dieser Seite", failed: "Dieser Reiter ließ sich nicht laden. Lade die Seite neu, um es noch einmal zu versuchen.",
+    old: "Diese Seite wurde aktualisiert. Du siehst noch die alte Fassung.", reload: "Neu laden" },
 };
 
 class OpusBridgePanel extends HTMLElement {
@@ -40,9 +69,26 @@ class OpusBridgePanel extends HTMLElement {
     style.textContent = STYLE;
     this._nav = document.createElement("nav");
     this._nav.slot = "tabs";
-    this.shadowRoot.append(style);
+    this._old = document.createElement("div");
+    this._old.className = "old";
+    this._old.hidden = true;
+    this._old.setAttribute("role", "status");
+    const reload = document.createElement("button");
+    reload.type = "button";
+    reload.addEventListener("click", () => window.location.reload());
+    this._old.append(document.createElement("span"), reload);
+    this.shadowRoot.append(style, this._old);
     this._tab = null;
     this._content = null;
+  }
+
+  connectedCallback() {
+    this._onMotion = () => this._calm();
+    window.addEventListener("opus-motion", this._onMotion);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("opus-motion", this._onMotion);
   }
 
   set hass(hass) {
@@ -90,6 +136,7 @@ class OpusBridgePanel extends HTMLElement {
     if (!this._hass || !this._route || !this._panel) return;
     const [tab, route] = this._find();
     this._label();
+    this._checkAge();
     // Home Assistant can hand over a new list with the same tabs at any time.
     const path = this._route.path || "";
     const left = this._at;
@@ -105,6 +152,23 @@ class OpusBridgePanel extends HTMLElement {
     this._from = left === undefined ? null : `/${this._panel.url_path}${left}`;
     this._tab = tab.path;
     this._open(tab);
+  }
+
+  /** Say so when a script in use is not the one that Home Assistant has now. */
+  _checkAge() {
+    // The list of pages is fetched again after a restart, and this element may keep its old one.
+    const now = this._hass.panels?.[this._panel.url_path]?.config?.tabs || this._panel.config.tabs;
+    if (now === this._checked) return;
+    this._checked = now;
+    for (const { path, module_url: url } of now) {
+      if (!FIRST.has(path)) FIRST.set(path, url);
+      else if (FIRST.get(path) !== url) this._outdated = true;
+    }
+    if (!this._outdated) return;
+    const [text, reload] = this._old.children;
+    text.textContent = this._texts.old;
+    reload.textContent = this._texts.reload;
+    this._old.hidden = false;
   }
 
   /** The names of the tabs, in the user's language. */
@@ -125,6 +189,10 @@ class OpusBridgePanel extends HTMLElement {
       }));
       this._mark();
       if (focused) this._nav.querySelector("[aria-current]")?.focus();
+      // Other names or another width move the tabs, and the line with them.
+      this._sizes?.disconnect();
+      this._sizes = new ResizeObserver(() => this._slide(true));
+      for (const link of this._nav.children) this._sizes.observe(link);
     }
     if (this._nav.ariaLabel !== this._texts.tabs) this._nav.ariaLabel = this._texts.tabs;
     tabs.forEach((tab, index) => {
@@ -141,6 +209,39 @@ class OpusBridgePanel extends HTMLElement {
       if (item.path === marked) this._nav.children[index].setAttribute("aria-current", "page");
       else this._nav.children[index].removeAttribute("aria-current");
     });
+    requestAnimationFrame(() => this._slide());
+  }
+
+  /** Whoever switched the animations off on the start page sees none, on any tab. */
+  _calm() {
+    let off = false;
+    try {
+      off = window.localStorage.getItem(MOTION_KEY) === "off";
+    } catch {
+      // Without a store the animations stay on.
+    }
+    this._nav.classList.toggle("calm", off);
+    this._content?.toggleAttribute("calm", off);
+  }
+
+  /** Put the line under the open tab; from the second time on it moves there. */
+  _slide(still = false) {
+    const nav = this._nav;
+    const open = nav.querySelector("[aria-current]");
+    if (!open || !open.offsetWidth) {
+      nav.classList.remove("slide", "moving");
+      delete nav.dataset.line;
+      return;
+    }
+    const at = `${open.offsetLeft} ${open.offsetWidth}`;
+    if (nav.dataset.line === at) return;
+    nav.dataset.line = at;
+    const placed = nav.classList.contains("slide");
+    nav.classList.add("slide");
+    // The first place is taken without a move, and so is one after other names or another width.
+    nav.classList.toggle("moving", placed && !still);
+    nav.style.setProperty("--line-left", `${open.offsetLeft}px`);
+    nav.style.setProperty("--line-width", `${open.offsetWidth}px`);
   }
 
   async _open(tab) {
@@ -160,6 +261,7 @@ class OpusBridgePanel extends HTMLElement {
     content.hass = this._hass;
     content.narrow = this._narrow;
     content.pages = this._pages;
+    this._calm();
     [, content.route] = this._find();
     this._shown = tab.path;
     this._mark();
