@@ -706,7 +706,7 @@ class OpusStartPanel extends HTMLElement {
           el("div", { className: "tight" }, el("span", { className: "name" }, item.title),
             item.text && el("span", { className: "muted" }, item.text),
             item.key && item.key === this._notSaved && el("span", { role: "alert" }, texts.not_saved)),
-          item.accept && el("button", { className: "btn plain", type: "button", disabled: this._saving.has(item.key),
+          item.accept && el("button", { className: "btn plain", type: "button", "data-key": `accept ${item.key}`, disabled: this._saving.has(item.key),
             "aria-label": this._fill(texts.accept_label, { name: item.device }), onclick: item.accept }, icon("mdi:check"), texts.accept),
           this._link(item.href, { className: "btn" }, item.button)))));
       if (waiting.some((item) => item.accept)) parts.push(el("p", { className: "muted hint" }, texts.accept_hint));
@@ -717,7 +717,7 @@ class OpusStartPanel extends HTMLElement {
     if (accepted && list) {
       parts.push(el("p", { className: "muted hint" },
         accepted === 1 ? texts.accepted_one : this._fill(texts.accepted, { number: accepted }), " · ",
-        this._link(list, {}, texts.show)));
+        this._link(list, { "data-key": "accepted" }, texts.show)));
     }
     parts.push(this._motion());
     this._main.replaceChildren(...parts);
