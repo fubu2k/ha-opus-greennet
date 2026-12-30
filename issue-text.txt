@@ -122,7 +122,7 @@ Set a password once and forget about it until you need a backup. New backups the
 
 ### A5. Safety copy and undo
 
-Trying things out should not be scary. Before the page writes anything, it saves how things are right now; without that copy it does not write at all. If you do not like the result, press Undo.
+Trying things out should not be scary. Before the page writes anything, it saves how things are right now; without that copy it does not write at all. If you do not like the result, press Undo. After bringing back Home Assistant data, Undo no longer asks for the password a second time.
 
 *Tested:* undo on the real gateway, everything was as before. In my own Home Assistant as well, on my phone: I wrote back the name of one device, the safety copy was made by itself, and undo brought the old name back. Undoing changed automations, helpers or dashboards: simulated gateway.
 
