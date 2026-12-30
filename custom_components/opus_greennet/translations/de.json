@@ -502,6 +502,20 @@
           }
         }
       },
+      "last_changed_by_channel": {
+        "name": "Kanal {channel} zuletzt geschaltet durch",
+        "state": {
+          "device_button": "Taste am Gerät",
+          "home_assistant": "Home Assistant",
+          "other_controller": "Andere Steuerung über das Gateway",
+          "wireless_or_timer": "Funktaster oder Zeitschaltung"
+        },
+        "state_attributes": {
+          "changed_at": {
+            "name": "Geschaltet am"
+          }
+        }
+      },
       "last_run_time": {
         "name": "Letzte Fahrzeit"
       },

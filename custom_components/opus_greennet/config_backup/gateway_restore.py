@@ -74,7 +74,7 @@ LINK_PARAMETER_NOTES = frozenset({"description", "meaning", "unit"})
 ROCKER_EEPS = ("F6-02-", "F6-03-")
 # A text that begins with an address: nothing says yet what it belongs to.
 UNNAMED_RE = re.compile(r"([0-9A-F]{8}|…[0-9A-F]{4})\b", re.IGNORECASE)
-# Only one link of an actuator can have this function.
+# Only one sensor can have this function at an actuator, for one channel or both.
 ONLY_ONCE = "illuminationThreshold"
 
 
@@ -391,7 +391,12 @@ def _refused(links: list[Any], edit: LinkEdit) -> str | None:
             "first.",
             number=edit.size,
         )
-    if sum(ONLY_ONCE in dict(_functions(m)) for m in links if _link_identity(m)) > 1:
+    deciding = {
+        identity[0]
+        for link in links
+        if (identity := _link_identity(link)) and ONLY_ONCE in dict(_functions(link))
+    }
+    if len(deciding) > 1:
         return tr(
             "Another sensor already decides whether it is dark enough. Only one can."
         )
@@ -691,6 +696,14 @@ async def async_plan(
             await _plan_parameters(coordinator, saved, plan, written)
         if "links" not in plan.open:
             await _plan_links(coordinator, saved, plan)
+        if (
+            saved.edit is not None
+            and saved.edit.add
+            and ("links" in plan.open or "inbound refused" in plan.manual)
+        ):
+            # They belong to the link: without it the own rocker must go on working.
+            plan.parameters = {}
+            plan.changes = plan.without(["settings"]).changes
         if plan.open.keys() - (skip or {}).keys():
             await _note_wrong_code(coordinator, plan)
     elif saved.parameters:
