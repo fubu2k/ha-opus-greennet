@@ -173,6 +173,12 @@ async def test_a_wall_switch_that_only_links_name_gets_a_place(
     assert (await ask("export"))["floors"][0]["places"] == {}
     (saved,) = await store.async_export(hass, entry.entry_id)
     assert saved["places"] == {f"radio:{switch}": [0.2, 0.3]}
+    # The page says that it is not in there, and it stays when the plan comes back.
+    file = await ask("export")
+    assert file["left_out"] == 1
+    again = await ask("import_floor", floor=file["floors"][0], replace=True)
+    assert again == {"floor_id": floor, **NOBODY}
+    assert (await _floors(ask))[0]["places"] == {key.upper(): [0.2, 0.3]}
 
     # The gateway lists it by now: the place is the device's.
     known[switch] = known[DEVICE]
@@ -692,17 +698,12 @@ async def test_an_alarm_system_hangs_on_an_output(
 async def test_the_page_finds_what_a_device_is_doing(
     hass: HomeAssistant, entry: Any, ask: Any
 ) -> None:
-    devices = entry.runtime_data.coordinator.devices
-    devices[DEVICE].get_or_create_channel(0).led_color = "green"
-    devices[OTHER].get_or_create_channel(0).led_color = "blue"
     live = (await ask("get"))["gateways"][0]["live"]
     registry = dr.async_get(hass)
-    for device_id, led in ((DEVICE, "green"), (OTHER, None)):
+    for device_id in (DEVICE, OTHER):
         registered = registry.async_get(live[device_id]["id"])
         assert registered is not None
         assert (DOMAIN, f"{EURID}_{device_id}") in registered.identifiers
-        # Only red and green are shown on the page.
-        assert live[device_id]["led"] == led
     shown = (await ask("get"))["gateways"][0]["live_gateway"]
     assert shown == entry.runtime_data.gateway_device_id
     await hass.config_entries.async_unload(entry.entry_id)
@@ -735,12 +736,17 @@ def test_the_page_sends_all_that_a_file_holds() -> None:
     text = PANEL_FILE.read_text(encoding="utf-8")
     start = text.index("  async _checked(floor) {")
     body = text[start : text.index("  async _import(floors", start)]
-    for key in store.SavedFloor.__annotations__:
+    for key in store.FileFloor.__annotations__:
         assert re.search(rf"\b{key}\b", body), key
 
 
 def test_the_plan_keeps_still_if_movements_are_off() -> None:
     text = PANEL_FILE.read_text(encoding="utf-8")
+    # The switch on the page “Start” reaches the styles and the script.
+    assert ":host([calm]) *, " in text
+    start = PANEL_FILE.parents[2] / "start_page/frontend/opus-start-panel.js"
+    (key,) = re.findall(r'MOTION_KEY = "(\w+)"', start.read_text(encoding="utf-8"))
+    assert f'getItem("{key}") === "off"' in text
     assert text.count('prefers-reduced-motion: reduce)").matches') == 1
 
 
@@ -840,6 +846,10 @@ def test_a_file_can_hold_anything() -> None:
         assert store.valid_floors(value) == []
 
 
+# What the page is told if a file holds nothing that does not exist here.
+NOBODY: Any = {"gone": [], "gone_others": [], "others_stored": True}
+
+
 async def _drawn_floor(ask: Any, name: str = "Attic") -> dict[str, Any]:
     floor = (await ask("save_floor", name=name, unit="Flat"))["floor_id"]
     await ask("set_image", floor_id=floor, image=PICTURE)
@@ -863,6 +873,7 @@ async def test_plans_leave_as_a_file_and_come_back(
         "rooms": [{"name": "Bath", "box": [0.1, 0.1, 0.5, 0.6]}],
         "places": {DEVICE: [0.2, 0.3], store.GATEWAY: [0.0, 1.0]},
         "picture": PICTURE,
+        "names": {DEVICE: "Dose"},
     }
     (first,) = await _floors(ask)
     await ask("remove_floor", floor_id=first["id"])
@@ -871,13 +882,13 @@ async def test_plans_leave_as_a_file_and_come_back(
     foreign = {**saved, "places": {**saved["places"], "0581AB99": [0.5, 0.5]}}
     foreign["places"][EURID] = [0.5, 0.5]
     answer = await ask("import_floor", floor=foreign, replace=False)
-    assert answer["left_out"] == 2
+    assert answer["gone"] == ["0581AB99", EURID]
     assert (await ask("export"))["floors"] == [saved]
     files = len(_files(hass))
     # The same name in the same apartment: in its place, or as one more.
     other = {**saved, "name": "attic", "picture": None, "rooms": [], "places": {}}
     again = await ask("import_floor", floor=other, replace=True)
-    assert again == {"floor_id": answer["floor_id"], "left_out": 0}
+    assert again == {"floor_id": answer["floor_id"], **NOBODY}
     (floor,) = await _floors(ask)
     # Without rooms there would be nothing to see behind a hidden picture.
     assert (floor["name"], floor["image"], floor["image_hidden"]) == ("attic", None, 0)
@@ -950,6 +961,7 @@ async def test_a_backup_reads_the_plans_and_puts_them_back(
 ) -> None:
     saved = await _drawn_floor(ask)
     client = InternalClient(hass, admin)
+    del saved["names"]
     assert await client.floor_plans(entry.entry_id) == [saved]
     changed: Any = store.valid_saved({**saved, "rooms": [], "places": {OTHER: [1, 1]}})
     assert await client.set_floor_plan(entry.entry_id, changed, move=True)
@@ -1487,7 +1499,7 @@ def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:
     script = PANEL_FILE.read_text(encoding="utf-8")
     assert 'typeof heat.valve === "number" && heat.valve > 0' in script
     assert 'mark.style.setProperty("--heat"' in script
-    assert ".mark .degrees.valve {" in script
+    assert 'open === null ? "degrees" : "degrees valve"' in script
     # A thermostat in a warm room stays readable too.
     assert ".mark.warm .dot { color: color-mix(" in script
     # Only what heats itself is filled, so no thermostat looks hotter than its radiator.
@@ -1511,3 +1523,127 @@ def test_a_motion_detector_tells_the_light_it_measures() -> None:
     script = PANEL_FILE.read_text(encoding="utf-8")
     assert "alarm ? texts.motion : texts.still, this._lux(live.id)" in script
     assert 'one.attributes.device_class === "illuminance"' in script
+
+
+def test_a_device_in_the_wall_is_as_big_as_one_in_the_room() -> None:
+    """Handles and blinds were drawn smaller than lamps, which looked wrong."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    style = script.split("const STYLE = `", 1)[1].split("`;", 1)[0]
+    rules = [line for line in style.splitlines() if "--size:" in line]
+    assert any(line.startswith("  .mark { --size: ") for line in rules)
+    assert not [line for line in rules if "inwall" in line]
+
+
+def test_the_name_of_a_room_is_not_covered_by_a_window_above_it() -> None:
+    """A handle or a blind in the upper wall is in the way of the name."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    labels = script.split("  _labels(floor, over) {", 1)[1].split("\n  }\n", 1)[0]
+    assert "this._windows(floor)" in labels
+    assert 'classList.toggle("under", above)' in labels
+    assert ".sheet .label.under { padding-top: " in script
+
+
+def test_a_number_never_takes_the_place_of_the_symbol() -> None:
+    """A blind, a dimmer and a radiator can still be told apart."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert ".mark.measures .dot ha-icon" not in script
+    assert "degrees === null ? icon(" not in script
+    assert "shut || Number.isFinite(at) ? " in script
+
+
+def test_a_disabled_device_has_a_look_of_its_own() -> None:
+    """Whatever its kind, and also when only all its outputs are disabled."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    assert "this._hass?.devices?.[key]?.disabled_by" in script
+    assert "!this._outputs().get(key)?.outputs.length" in script
+    assert ".mark.disabled .dot::after {" in script
+    assert 'mark.classList.remove("lit", "on", "disabled",' in script
+
+
+def test_a_plan_drawn_while_hidden_is_drawn_again() -> None:
+    """Without a width the whole house was drawn for 800 pixels and stayed so."""
+    source = PANEL_FILE.read_text(encoding="utf-8")
+    watching = source.split("new ResizeObserver(() => {", 1)[1].split(
+        "this._render();", 1
+    )[0]
+    assert "this._drawnFor !== undefined && this._content.clientWidth &&" in watching
+
+
+def test_the_rooms_stay_when_the_search_for_windows_fails() -> None:
+    """The search can take too long on a slow phone; the rooms were lost with it."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    start = text.index("  async _drawFound(picture, floorId) {")
+    body = text[start : text.index("\n  }\n", start) + 4]
+    script = f"""
+        const SURE = 0.5, MOST_ROOMS = 60, told = [], saved = [];
+        const tell = (err) => told.push(err.message), circled = (one) => one;
+        const roomsOf = async () => [{{ boxes: [[0.1, 0.1, 0.5, 0.5]], sure: 1 }}];
+        const page = {{ {body},
+          _gateway: {{ floors: [{{ id: "a" }}] }}, isConnected: true,
+          _readSigns: async () => ({{ rooms: [], signs: [] }}), _writtenRooms: () => [],
+          _freeSigns: () => [], _freshName: () => "Room 1", _ratio: () => 1,
+          _oneShape: (rooms) => rooms, _namedByPlan: (rooms) => rooms,
+          _openingsIn: async () => {{ throw new Error("too slow"); }},
+          _saveRooms: (floor, rooms) => saved.push(rooms.length),
+          _saveOpenings: (floor, found) => saved.push(found.length), _doubt() {{}} }};
+        await page._drawFound({{}}, "a");
+        console.log(JSON.stringify([told, saved]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "--eval", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert json.loads(done.stdout) == [["too slow"], [1, 0]]
+
+
+def test_walls_of_two_lines_are_filled() -> None:
+    """Only outlines count as walls then; solid walls, rooms and tiles stay."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    reader = (PANEL_FILE.parent / "opus-plan-reader.js").as_uri()
+    script = f"""
+        globalThis.document = {{}};
+        const {{ outlinedWalls }} = await import({json.dumps(reader)});
+        const side = 400;
+        const plan = (solid, tiled) => {{
+          const data = new Uint8ClampedArray(side * side * 4).fill(255);
+          const box = (left, top, right, bottom, shade) => {{
+            for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1)
+              data.fill(shade, (y * side + x) * 4, (y * side + x) * 4 + 3);
+          }};
+          // Outer walls, two rooms and the wall between them.
+          box(40, 40, 360, 360, 0);
+          if (!solid) box(42, 42, 358, 358, 255);
+          for (const [left, right] of [[56, 192], [208, 344]]) {{
+            box(left - 2, 54, right + 2, 346, 0);
+            box(left, 56, right, 344, 255);
+          }}
+          if (tiled) for (let at = 60; at < 190; at += 10) {{
+            box(at, 56, at + 1, 344, 0);
+            box(56, at, 192, at + 1, 0);
+          }}
+          return {{ data, width: side, height: side }};
+        }};
+        const look = (seen) => seen && [[48, 200], [200, 200], [125, 125], [280, 200]]
+          .map(([x, y]) => seen.data[(y * side + x) * 4]);
+        console.log(JSON.stringify([look(outlinedWalls(plan(false, false))),
+          look(outlinedWalls(plan(false, true))), outlinedWalls(plan(true, false))]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "--eval", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    hollow, tiled, solid = json.loads(done.stdout)
+    assert hollow == [0, 0, 255, 255]
+    assert tiled == [0, 0, 255, 255]
+    assert solid is None

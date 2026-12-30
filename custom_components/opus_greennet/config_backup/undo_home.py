@@ -19,8 +19,10 @@ from ..alarm_outputs import valid_outputs
 from ..floor_plan.store import same_floor
 from .gateway_engine import as_object
 from .ha_engine import (
+    BRANDS_BEFORE,
     FLOOR_PLANS,
     NOTES_BEFORE,
+    OTHER_BRANDS,
     OVERVIEW,
     PLACE_FIELDS,
     PLACE_LISTS,
@@ -230,7 +232,7 @@ def leave_out(
     gateways = saved.get("gateways") or []
     if FLOOR_PLANS in failed and any(g.get(FLOOR_PLANS) for g in gateways):
         kept["gateways"] = [
-            {field: value for field, value in g.items() if field != FLOOR_PLANS}
+            {k: value for k, value in g.items() if k not in (FLOOR_PLANS, OTHER_BRANDS)}
             for g in gateways
         ]
         names.append(tr("Floor plans"))
@@ -267,6 +269,18 @@ def _changed_notes(then: Item, now: Item | None) -> dict[str, Any]:
         device: before.get(device)
         for device in sorted(before.keys() | after.keys())
         if before.get(device) != after.get(device)
+    }
+
+
+def _changed_brands(then: Item, now: Item | None) -> dict[str, Any]:
+    """Return the devices of other brands that got another place, None for none."""
+    if now is None or OTHER_BRANDS not in then or OTHER_BRANDS not in now:
+        return {}
+    before, after = as_object(then[OTHER_BRANDS]), as_object(now[OTHER_BRANDS])
+    return {
+        key: before.get(key)
+        for key in sorted(before.keys() | after.keys())
+        if before.get(key) != after.get(key)
     }
 
 
@@ -337,11 +351,12 @@ def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
         {
             field: value
             for field, value in item.items()
-            if field not in ("travel_times", "device_notes", FLOOR_PLANS)
+            if field not in ("travel_times", "device_notes", FLOOR_PLANS, OTHER_BRANDS)
         }
         | {
             TIMES_BEFORE: _changed_times(item, now.get(key)),
             NOTES_BEFORE: _changed_notes(item, now.get(key)),
+            BRANDS_BEFORE: _changed_brands(item, now.get(key)),
             FLOOR_PLANS: _changed_plans(item, now.get(key)),
         }
         for key, item in _by_key(before, "gateways").items()

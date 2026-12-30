@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import probatio as vol
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -21,7 +22,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -30,7 +31,7 @@ from homeassistant.util.hass_dict import HassKey
 from ..alarm_outputs import alarm_outputs
 from ..bridge_page import async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
-from ..coordinator import OpusGreenNetCoordinator
+from ..coordinator import SIGNAL_COMMAND_ANSWER, OpusGreenNetCoordinator
 from ..floor_plan import DATA_PLAN_MODULE
 from ..floor_plan.alarm import async_alarm_choice, shown_symbol
 from ..floor_plan.heating import heating_state
@@ -51,6 +52,7 @@ from .store import (
     HouseError,
     HouseStore,
     Known,
+    async_is_other,
     valid_key,
     valid_scenes,
 )
@@ -79,6 +81,7 @@ async def async_setup_house(hass: HomeAssistant) -> None:
         _get,
         _image,
         _automations,
+        _answers,
         _show,
         _share_automations,
         _scenes,
@@ -90,6 +93,15 @@ async def async_setup_house(hass: HomeAssistant) -> None:
     def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
         if entry.domain == DOMAIN:
             _update_panel(hass)
+
+    async def _entity_changed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        # A device without an entry in the device registry is known by its entity ID.
+        if event.data["action"] == "update" and "old_entity_id" in event.data:
+            await store.async_renamed(
+                event.data["old_entity_id"], event.data["entity_id"]
+            )
+
+    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed)
 
     hass.data[DATA_MODULES] = {
         "module_url": await async_serve_module(hass, PANEL_FILE),
@@ -193,13 +205,12 @@ def _registered(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
 @callback
 def _told(
     hass: HomeAssistant, entry: ConfigEntry[Any], ids: dict[str, str]
-) -> tuple[dict[str, Known], dict[str, Any], dict[str, str]]:
-    """Return what a loaded gateway knows: kinds, heating and colours of LEDs."""
+) -> tuple[dict[str, Known], dict[str, Any]]:
+    """Return what a loaded gateway knows: kinds and heating."""
     known: dict[str, Known] = {}
     heating: dict[str, Any] = {}
-    leds: dict[str, str] = {}
     if entry.state is not ConfigEntryState.LOADED:
-        return known, heating, leds
+        return known, heating
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     for device_id, device in coordinator.devices.items():
         if (key := ids.get(device_id.upper())) is None:
@@ -214,10 +225,7 @@ def _told(
         }
         if (state := heating_state(device)) is not None:
             heating[key] = state
-        channel = device.channels.get(0)
-        if channel is not None and channel.led_color in ("green", "red"):
-            leds[key] = channel.led_color
-    return known, heating, leds
+    return known, heating
 
 
 @callback
@@ -264,6 +272,46 @@ def _config_of(
 
 
 @callback
+def _shown_as(
+    hass: HomeAssistant, entity: er.RegistryEntry, own: list[er.RegistryEntry]
+) -> set[str]:
+    """Return an entity and those Home Assistant shows the same output as."""
+    return {entity.entity_id} | {
+        other.entity_id
+        for other in own
+        if other.platform == "switch_as_x"
+        and (config := _config_of(hass, other)) is not None
+        and config.options.get("entity_id") in (entity.entity_id, entity.id)
+    }
+
+
+@callback
+def _output_entities(
+    hass: HomeAssistant, eag_id: str, device_id: str, channel_id: int
+) -> set[str]:
+    """Return the lamps, sockets and blinds that are one output of a gateway device."""
+    entities = er.async_get(hass)
+    found: set[str] = set()
+    for domain in ("light", "switch", "cover"):
+        for unique_id in (
+            f"{eag_id}_{device_id}_ch{channel_id}",
+            f"{eag_id}_{device_id}",
+        ):
+            if (
+                entity_id := entities.async_get_entity_id(domain, DOMAIN, unique_id)
+            ) is None or (entity := entities.async_get(entity_id)) is None:
+                continue
+            own = (
+                er.async_entries_for_device(entities, entity.device_id)
+                if entity.device_id
+                else []
+            )
+            found |= _shown_as(hass, entity, own)
+            break
+    return found
+
+
+@callback
 def _sirens(
     hass: HomeAssistant, entry: ConfigEntry[Any], ids: dict[str, str]
 ) -> tuple[set[str], set[str]]:
@@ -290,15 +338,7 @@ def _sirens(
         for entity in named:
             if several and not entity.unique_id.endswith(f"_ch{channel}"):
                 continue
-            switches.add(entity.entity_id)
-            # The same output, shown by Home Assistant as another kind of device.
-            switches.update(
-                other.entity_id
-                for other in own
-                if other.platform == "switch_as_x"
-                and (config := _config_of(hass, other)) is not None
-                and config.options.get("entity_id") in (entity.entity_id, entity.id)
-            )
+            switches |= _shown_as(hass, entity, own)
     return devices, switches
 
 
@@ -329,7 +369,6 @@ async def _get(
     floors: list[dict[str, Any]] = []
     known: dict[str, Known] = {}
     heating: dict[str, Any] = {}
-    leds: dict[str, str] = {}
     locked: set[str] = set()
     own: set[str] = set()
     waiting = False
@@ -337,14 +376,13 @@ async def _get(
     for entry in _entries(hass):
         ids = by_entry[entry.entry_id] = _registered(hass, entry)
         own.update(ids.values())
-        told, warm, colours = _told(hass, entry, ids)
+        told, warm = _told(hass, entry, ids)
         waiting = waiting or entry.state is not ConfigEntryState.LOADED
         for key in ids.values():
             # What it told before counts while it cannot be asked.
             if (one := told.get(key) or store.known.get(key)) is not None:
                 known[key] = one
         heating |= warm
-        leds |= colours
         devices, switches = _sirens(hass, entry, ids)
         locked |= switches
         for key in devices:
@@ -377,7 +415,6 @@ async def _get(
                 },
                 "locked": sorted(locked),
                 "heating": heating,
-                "leds": leds,
                 "links": _links(hass, by_entry),
                 "waiting": waiting,
                 # Whether this user may add devices of other integrations.
@@ -432,6 +469,40 @@ async def _automations(
     connection.send_result(
         msg["id"], {"automations": async_automations(hass, connection.user)}
     )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/answers"})
+@callback
+def _answers(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Tell whether devices report after a command. Nothing is asked for that."""
+    try:
+        _shown_store(hass)
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+
+    @callback
+    def _answer(eag_id: str, device_id: str, channel_id: int, answered: bool) -> None:
+        may = connection.user.permissions.check_entity
+        if entities := sorted(
+            entity
+            for entity in _output_entities(hass, eag_id, device_id, channel_id)
+            if may(entity, POLICY_READ)
+        ):
+            connection.send_message(
+                websocket_api.event_message(
+                    msg["id"], {"entities": entities, "answered": answered}
+                )
+            )
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_COMMAND_ANSWER, _answer
+    )
+    connection.send_result(msg["id"])
 
 
 @websocket_api.require_admin
@@ -528,7 +599,7 @@ async def _place(
         if msg["floor_id"] not in floors:
             raise HouseError("not_found")
         changes = _changes(hass, msg["places"])
-        await store.async_place(msg["floor_id"], changes, floors)
+        await store.async_place(msg["floor_id"], changes)
     except (HouseError, FloorPlanError) as err:
         _fail(connection, msg, err)
         return
@@ -540,7 +611,6 @@ def _changes(hass: HomeAssistant, wanted: object) -> dict[str, Place | None]:
     """Return the places if all of them are for devices of other integrations."""
     if not isinstance(wanted, dict):
         raise HouseError("bad_place")
-    devices = dr.async_get(hass)
     changes: dict[str, Place | None] = {}
     for name, at in wanted.items():
         if (key := valid_key(name)) is None:
@@ -549,13 +619,7 @@ def _changes(hass: HomeAssistant, wanted: object) -> dict[str, Place | None]:
         if at is not None:
             if (place := valid_place(at)) is None:
                 raise HouseError("bad_place")
-            device = devices.async_get(key)
-            known = hass.states.get(key) if "." in key else device
-            # The devices of a gateway have their places in the floor plan.
-            if known is None or (
-                device is not None
-                and any(identifier[0] == DOMAIN for identifier in device.identifiers)
-            ):
+            if not async_is_other(hass, key):
                 raise HouseError("not_found")
         changes[key] = place
     return changes
