@@ -51,6 +51,26 @@ const JOBS = {
   setup_copy_restore: ["Writing the settings", "The settings are written", "Writing failed"],
 };
 
+/** Where the data travels while a job runs: from and to, each as icon and name. Checks move nothing. */
+const AT_HOME = ["mdi:home-assistant", "Home Assistant"];
+const AT_GATEWAY = ["mdi:router-wireless", "Gateway"];
+const AT_DEVICES = ["mdi:lightbulb-group-outline", "Devices"];
+const AT_BACKUP = ["mdi:archive-lock-outline", "Backup"];
+const FLOWS = {
+  create_all: [["mdi:home-automation", "Home Assistant and gateway"], AT_BACKUP],
+  create: [AT_HOME, AT_BACKUP],
+  restore: [AT_BACKUP, AT_HOME],
+  gateway_create: [AT_GATEWAY, AT_BACKUP],
+  gateway_restore: [AT_BACKUP, AT_GATEWAY],
+  copy_read: [AT_DEVICES, AT_GATEWAY],
+  copy_restore: [AT_GATEWAY, AT_DEVICES],
+  link_restore: [AT_GATEWAY, AT_DEVICES],
+};
+/** Commands of a user that start such a job. */
+const STARTS = new Set(["create", "create_all", "restore", "gateway_create", "gateway_restore", "copy_read"]);
+const FLOW_MS = 1800;
+const POP_MS = 500;
+
 /** Parts of a Home Assistant backup that can be left out. */
 const PARTS = {
   helpers: "Helpers",
@@ -67,6 +87,12 @@ const CHECKS = {
 
 /** German texts; the English ones are in the code. */
 const GERMAN = {
+  "Backup": "Sicherung",
+  "Devices": "Geräte",
+  "Home Assistant and gateway": "Home Assistant und Gateway",
+  "{done} of {all}": "{done} von {all}",
+  "Gateway": "Gateway",
+  "Home Assistant": "Home Assistant",
   "The content is undamaged. Whether your password opens it only shows when you open it.": "Der Inhalt ist unbeschädigt. Ob dein Passwort sie öffnet, zeigt sich erst beim Öffnen.",
   "The file can be read and its structure is right. It is not signed, so a changed value would not be noticed.": "Die Datei ist lesbar und richtig aufgebaut. Sie hat keine Unterschrift, ein veränderter Wert würde also nicht auffallen.",
   "Whether this file is undamaged only shows when you open it: it has a password of its own and no signature.": "Ob diese Datei unbeschädigt ist, zeigt sich erst beim Öffnen: Sie hat ein eigenes Passwort und keine Unterschrift.",
@@ -159,8 +185,8 @@ const GERMAN = {
   "The gateway is loaded again in Home Assistant for this. Its entities are unavailable for a moment.":
     "Dafür wird das Gateway in Home Assistant neu geladen. Seine Entitäten sind kurz nicht verfügbar.",
   "The entities were already taken over.": "Die Entitäten wurden schon übernommen.",
-  "What is open is not written. Replace the same devices again later: only what is missing is written then.":
-    "Was offen ist, wurde nicht geschrieben. Ersetze später noch einmal dieselben Geräte, dann wird nur geschrieben, was noch fehlt.",
+  "What could not be read is not written. Replace the same devices again later: only what is missing is written then.":
+    "Was sich nicht lesen ließ, wurde nicht geschrieben. Ersetze später noch einmal dieselben Geräte, dann wird nur geschrieben, was noch fehlt.",
   "Make a new gateway backup now: this one still holds the old device.": "Sichere das Gateway jetzt neu: Diese Sicherung enthält noch das alte Gerät.",
   "In Home Assistant the old device gets its entities back.": "In Home Assistant bekommt das alte Gerät seine Entitäten zurück.",
   "Reading the settings": "Einstellungen werden gelesen",
@@ -268,22 +294,32 @@ const GERMAN = {
   "automations and scripts": "Automationen und Skripte",
   "error": "Fehler",
   "errors": "Fehler",
-  "Still open": "Noch offen",
-  "still open": "noch offen",
-  "Still open, because it could not be read:": "Noch offen, weil es sich nicht lesen ließ:",
+  "Not confirmed yet": "Noch nicht bestätigt",
+  "Not confirmed yet: {what}": "Noch nicht bestätigt: {what}",
+  "This was to go from the backup to the device. The device has not confirmed it, for example because it was out of reach.":
+    "Das sollte aus der Sicherung zurück zum Gerät. Das Gerät hat es nicht bestätigt, zum Beispiel weil es per Funk nicht erreichbar war.",
+  "This was to be undone. The device has not confirmed it, for example because it was out of reach.":
+    "Das sollte rückgängig gemacht werden. Das Gerät hat es nicht bestätigt, zum Beispiel weil es per Funk nicht erreichbar war.",
+  "The page can look what is really still missing. Nothing is written for that.":
+    "Die Seite kann nachsehen, was wirklich noch fehlt. Dabei wird nichts geschrieben.",
+  "Do not remind me": "Nicht mehr erinnern",
+  "Stop reminding you?": "Nicht mehr daran erinnern?",
+  "Nothing changes on the device. The page only forgets that something was not confirmed. The backup stays.":
+    "Am Gerät ändert sich nichts. Die Seite vergisst nur, dass etwas nicht bestätigt wurde. Die Sicherung bleibt.",
+  "Not taken over yet:": "Noch nicht übernommen:",
+  "Not written, because it could not be read:": "Nicht geschrieben, weil es sich nicht lesen ließ:",
   "Not everything can be written.": "Nicht alles lässt sich schreiben.",
   "Not everything can be written back.": "Nicht alles lässt sich zurückspielen.",
-  "Something is still open.": "Es ist noch etwas offen.",
-  "What is open is not written. If the device was only out of radio reach, that can change within hours. The page remembers it: check again later.":
-    "Was offen ist, wird nicht geschrieben. War das Gerät nur per Funk nicht erreichbar, kann sich das in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
-  "What is open is not written. The gateway lists a wrong secure code for {name}, so waiting will probably not help.":
-    "Was offen ist, wird nicht geschrieben. Das Gateway meldet für {name} einen falschen Sicherheitscode, Warten hilft dann wahrscheinlich nicht.",
-  "Check what is open": "Offenes prüfen",
-  "This has not been confirmed yet. The check first shows what is still different.":
-    "Das ist noch nicht bestätigt. Die Prüfung zeigt zuerst, was noch abweicht.",
+  "Not everything is confirmed yet.": "Noch ist nicht alles bestätigt.",
+  "Not everything could be read.": "Nicht alles ließ sich lesen.",
+  "What could not be read is not written. If the device was only out of radio reach, that can change within hours. The page remembers it: check again later.":
+    "Was sich nicht lesen ließ, wird nicht geschrieben. War das Gerät nur per Funk nicht erreichbar, kann sich das in Stunden ändern. Die Seite merkt es sich: Prüfe später noch einmal.",
+  "What could not be read is not written. The gateway lists a wrong secure code for {name}, so waiting will probably not help.":
+    "Was sich nicht lesen ließ, wird nicht geschrieben. Das Gateway meldet für {name} einen falschen Sicherheitscode, Warten hilft dann wahrscheinlich nicht.",
+  "See what is missing": "Nachsehen, was fehlt",
   "Do not remind me again: {name}": "Nicht mehr daran erinnern: {name}",
-  "What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.":
-    "Was nicht angekommen ist, steht bei dieser Sicherung unter „Noch offen“, auch nach einem Neustart. Dort kannst du es noch einmal prüfen und schreiben.",
+  "What has not arrived is remembered with this backup under “Not confirmed yet”, also after a restart. You can check and write it again there.":
+    "Was nicht angekommen ist, steht bei dieser Sicherung unter „Noch nicht bestätigt“, auch nach einem Neustart. Dort kannst du es noch einmal prüfen und schreiben.",
   "links": "Verknüpfungen",
   "in Home Assistant: {name}": "in Home Assistant: {name}",
   "Saved values": "Gesicherte Werte",
@@ -517,6 +553,8 @@ const GERMAN = {
 };
 
 const STYLE = `
+  /* Animations can be switched off on the start page. */
+  :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   :host { display: block; min-height: 100%; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
     --tint: color-mix(in srgb, var(--primary-color) 12%, transparent);
@@ -532,12 +570,12 @@ const STYLE = `
     white-space: nowrap; }
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr); }
-  .card { background: var(--card-background-color); border-radius: 20px; padding: 24px; min-width: 0;
+  .card { background: var(--card-background-color); border-radius: var(--opus-card-radius, 20px); padding: 24px; min-width: 0;
     border: 1px solid var(--divider-color); }
   .cards { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
   .cards > .card { display: flex; flex-direction: column; gap: 16px; }
   h1, h2, h3, p, ul, ol { margin: 0; }
-  h1 { font-size: 22px; font-weight: 500; line-height: 1.3; }
+  h1 { font-size: var(--opus-title-size, 22px); font-weight: 500; line-height: 1.3; }
   h2 { font-size: 18px; font-weight: 500; line-height: 1.3; }
   h3 { font-size: 15px; font-weight: 500; }
   p, li { line-height: 1.5; overflow-wrap: anywhere; }
@@ -635,6 +673,33 @@ const STYLE = `
     background: var(--primary-color); animation: slide 1.4s ease-in-out infinite; }
   @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
   @media (prefers-reduced-motion: reduce) { .progress::after { animation: none; width: 100%; opacity: .5; } }
+  :host([calm]) .progress::after { width: 100%; opacity: .5; }
+  .progress.known::after, :host([calm]) .progress.known::after { width: var(--share); opacity: 1; animation: none; }
+  /* A running job shows where the data goes: dots travel from one end to the other. */
+  .flow { display: flex; align-items: center; gap: 12px; }
+  .flow .end { flex: none; display: grid; justify-items: center; gap: 4px; width: 88px; font-size: 12px;
+    line-height: 1.25; text-align: center; color: var(--secondary-text-color); }
+  .flow .way { flex: 1; position: relative; height: 4px; margin-bottom: 20px; border-radius: 2px; background: var(--tint); }
+  .flow .way span { position: absolute; top: -3px; left: calc(12% + var(--n) * 30%); width: 10px; height: 10px;
+    border-radius: 50%; background: var(--primary-color); animation: travel 1.8s linear infinite;
+    animation-delay: calc(var(--phase) - var(--n) * .6s); }
+  .flow .end:last-child .badge { animation: take 1.8s ease-in-out infinite; animation-delay: var(--phase); }
+  @keyframes travel { from { left: 0; opacity: 0; } 15%, 85% { opacity: 1; } to { left: calc(100% - 10px); opacity: 0; } }
+  @keyframes take { 0%, 78%, 100% { transform: scale(1); } 90% { transform: scale(1.1); } }
+  .count { margin: 0; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .waiting { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  /* The gateway listens: waves come in to its sign. */
+  .listens { position: relative; flex: none; display: grid; place-items: center; width: 72px; height: 72px; }
+  .listens span:not(.badge) { position: absolute; inset: 4px; border: 2px solid var(--primary-color); border-radius: 50%; opacity: 0;
+    animation: listens 2.4s ease-in infinite; animation-delay: var(--late); }
+  @keyframes listens { from { transform: scale(1.25); opacity: 0; } 50% { opacity: .7; } to { transform: scale(.6); opacity: 0; } }
+  .steps li::before { transition: background-color .4s; }
+  @media (prefers-reduced-motion: reduce) { .waiting, .listens span:not(.badge) { animation: none; } }
+  /* A job that ends while the user looks: its sign comes in once. */
+  .badge.pop { animation: pop .5s ease-out; }
+  @keyframes pop { from { transform: scale(.6); opacity: .3; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .flow .way span, .flow .end:last-child .badge, .badge.pop { animation: none; } }
   .lines { list-style: none; padding: 0; display: grid; gap: 6px; }
   .lines li { display: flex; gap: 10px; font-size: 14px; }
   .lines li > :last-child { min-width: 0; }
@@ -687,6 +752,8 @@ const STYLE = `
     main { padding: 16px 12px 40px; gap: 14px; } .cards { gap: 14px; } .card { padding: 18px; border-radius: 18px; }
     .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
   }
+  /* A finger needs 44 px; a mouse keeps the denser controls. */
+  @media (pointer: coarse) { .chip { min-height: 44px; border-radius: 22px; } summary { min-height: 44px; padding-block: 0; } }
 `;
 
 const ICONS = { good: "mdi:check-circle", warn: "mdi:alert", bad: "mdi:alert-circle", info: "mdi:information" };
@@ -971,6 +1038,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _ws(command, data = {}) {
+    if (STARTS.has(command)) this._askedAt = Date.now();
     return this._hass.connection.sendMessagePromise(
       { type: `${PREFIX}/${command}`, language: locale.language, ...data });
   }
@@ -1042,6 +1110,10 @@ class OpusBackupPanel extends HTMLElement {
     this._job = job;
     const news = !before || before.id !== job.id || before.state !== job.state;
     if (news && job.state === "failed") this._unfolded.add(`log-${job.id}`);
+    if (news && before?.id === job.id && job.state === "done") {
+      this._ended = { id: job.id, at: Date.now() };
+      setTimeout(() => { if (this._ended?.id === job.id) this._ended = null; }, POP_MS);
+    }
     if (news && job.state !== "running") {
       this._refresh();
       this._setup?.refresh();
@@ -1049,6 +1121,12 @@ class OpusBackupPanel extends HTMLElement {
     // An opened backup shows only its own jobs. Rendering would close its list of gateways.
     if (news || !this._selected || job.backup_id === this._selected || this._selected === COPY
       || (this._selected === SETUP && job.setup)) this._render();
+    if (news && job.state === "running" && Date.now() - (this._askedAt || 0) < 10000) {
+      this._askedAt = 0;
+      // The button may be far below what now happens. A dialog closes first and gives the focus back.
+      setTimeout(() => this.shadowRoot.querySelector(".flow")?.scrollIntoView({ block: "center",
+        behavior: this.hasAttribute("calm") || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 300);
+    }
   }
 
   /** With ``connection`` the message goes as soon as Home Assistant answers again. */
@@ -1645,16 +1723,16 @@ class OpusBackupPanel extends HTMLElement {
     if (this._info) {
       if (!this._selected) parts.push(...this._home());
       else if (this._selected === HISTORY) {
-        parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._history?.render(this._info.backups) || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === COPY) {
         parts.push(...(this._copy?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
       }
       else if (this._selected === PROJECT) {
-        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._project?.render(this._info) || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === SETUP) {
-        parts.push(...(this._setup?.render() || [el("p", { className: "muted" }, t("Loading …"))]));
+        parts.push(...(this._setup?.render() || [el("p", { className: "muted waiting" }, t("Loading …"))]));
       }
       else if (this._selected === REPLACE) parts.push(...this._replaceStart());
       else if (this._selected === SHEET) parts.push(...this._sheetStart());
@@ -2067,18 +2145,55 @@ class OpusBackupPanel extends HTMLElement {
             el("span", { className: "muted" }, this._summary(backup))),
           backup.automatic && el("span", { className: "tag" }, t("automatic"))));
     }
-    return el("div", { className: "item", "data-key": backup.id },
+    const row = el("div", { className: "item", "data-key": backup.id },
       el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: open },
         badge(backup.safety ? "mdi:undo" : backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
           el("span", { className: "muted" }, this._summary(backup), CHECKS[backup.check?.result]?.[0] && ` · ${t("Checked")}`)),
         backup.safety && el("span", { className: "tag" }, t("before writing")),
         backup.automatic && el("span", { className: "tag" }, t("automatic")),
-        this._info.open?.[backup.id] && el("span", { className: "tag" }, t("still open")),
         backup.partial && el("span", { className: "tag" }, t("incomplete"))),
       backup.safety && !backup.error && this._button(t("Undo"), () => this._go(backup.id), { plain: true }),
       this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
       this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
+    const missing = this._unconfirmed(backup);
+    return missing ? el("div", {}, row, missing) : row;
+  }
+
+  /** Why something of a backup was to reach a device and is not known to have. */
+  _openText(undo) {
+    return undo ? "This was to be undone. The device has not confirmed it, for example because it was out of reach."
+      : "This was to go from the backup to the device. The device has not confirmed it, for example because it was out of reach.";
+  }
+
+  /** Below a backup in the list: what is not confirmed, without opening the backup. */
+  _unconfirmed(backup) {
+    const parts = {};
+    for (const devices of Object.values(this._info.open?.[backup.id] || {})) {
+      for (const [id, list] of Object.entries(devices)) parts[id] = [...new Set([...(parts[id] || []), ...list])];
+    }
+    const ids = Object.keys(parts);
+    if (!ids.length) return null;
+    const names = { name: "Name", settings: t("Settings"), links: t("links") };
+    const what = ids.map((id) => `${this._info.open_names?.[id] || id} (${parts[id].map((part) => names[part] || part).join(", ")})`).join(", ");
+    const box = this._note("warn", el("strong", {}, t("Not confirmed yet: {what}", { what })),
+      el("p", {}, t(this._openText(backup.safety)), " ", t("The page can look what is really still missing. Nothing is written for that.")),
+      el("div", { className: "row", style: "margin-top: 8px" },
+        this._button(t("See what is missing"), () => this._go(backup.id), { name: "mdi:magnify" }),
+        this._button(t("Do not remind me"), () => this._forgetOpen(backup.id, ids, what), { plain: true, disabled: this._busy })));
+    box.dataset.key = `open-${backup.id}`;
+    box.style.margin = "4px 0 12px";
+    return box;
+  }
+
+  /** Only the reminder goes: nothing is written to a device. */
+  _forgetOpen(id, devices, what) {
+    this._confirm(t("Stop reminding you?"), [what,
+      t("Nothing changes on the device. The page only forgets that something was not confirmed. The backup stays.")],
+    t("Do not remind me"), () => this._run(async () => {
+      await this._ws("open_forget", { backup_id: id, devices });
+      await this._refresh();
+    }));
   }
 
   // -- jobs -----------------------------------------------------------------
@@ -2140,15 +2255,55 @@ class OpusBackupPanel extends HTMLElement {
   _jobHead(job, tone, name, text, ...actions) {
     const [running, done, failed] = (job.setup && JOBS[`setup_${job.kind}`]) || JOBS[job.kind] || [job.kind, job.kind, job.kind];
     const title = job.result?.outcome === "incomplete" ? t("Backup incomplete") : t({ running, done, failed }[job.state]);
-    return el("div", { className: "head" }, badge(name, tone, true),
+    const sign = badge(name, tone, true);
+    if (this._ended?.id === job.id) {
+      sign.classList.add("pop");
+      // Drawn anew meanwhile: the sign goes on where it was.
+      sign.style.animationDelay = `-${Date.now() - this._ended.at}ms`;
+    }
+    return el("div", { className: "head" }, sign,
       el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
+  }
+
+  /** A sign that the gateway waits for a device to be heard. */
+  _listens(name) {
+    return el("div", { className: "listens", "aria-hidden": "true" },
+      ...[0, -800, -1600].map((ms) => {
+        const wave = el("span");
+        // Drawn anew meanwhile: the waves go on where they were.
+        wave.style.setProperty("--late", `${ms - (Date.now() % 2400)}ms`);
+        return wave;
+      }), badge(name, "", true));
+  }
+
+  /** What moves while a job runs: where the data goes, and how far it is where the log counts. */
+  _flow(job) {
+    const [, inset, done, all] = this._lines.map((line) => line.match(/^(\s*).*?\[(\d+)\/(\d+)\]/)).findLast(Boolean) || [];
+    // A title comes before the work on a device, an indented line after it.
+    const share = inset ? Number(done) / Number(all) : (Number(done) - .5) / Number(all);
+    // With all of them done, the rest of the job is not counted.
+    const known = Number(all) > 0 && share < 1;
+    const bar = el("div", { className: "progress" });
+    if (known) {
+      bar.classList.add("known");
+      bar.style.setProperty("--share", `${Math.round(share * 100)}%`);
+    }
+    const ends = FLOWS[job.kind];
+    if (!ends) return [bar];
+    const end = ([name, text]) => el("div", { className: "end" }, badge(name, "", true), t(text));
+    const way = el("div", { className: "way", "aria-hidden": "true" },
+      ...[0, 1, 2].map((n) => el("span", { style: `--n: ${n}` })));
+    const flow = el("div", { className: "flow" }, end(ends[0]), way, end(ends[1]));
+    // Drawn anew with every line of the log: the dots go on where they were.
+    flow.style.setProperty("--phase", `-${Date.now() % FLOW_MS}ms`);
+    return [flow, bar, known && el("p", { className: "count" }, t("{done} of {all}", { done, all }))];
   }
 
   /** Progress and failure look the same for every job. */
   _jobState(job, ...actions) {
     if (job.state === "running") {
       const last = this._lines.findLast((line) => line.trim());
-      return [this._jobHead(job, "", "mdi:progress-clock", splitMark(last || "")[1].replace(/^== /, "")), el("div", { className: "progress" }), this._log(job)];
+      return [this._jobHead(job, "", "mdi:progress-clock", splitMark(last || "")[1].replace(/^== /, "")), ...this._flow(job), this._log(job)];
     }
     if (job.state === "failed") return [this._jobHead(job, "bad", "mdi:alert-circle", job.error, ...actions), this._log(job)];
     return null;
@@ -2191,7 +2346,7 @@ class OpusBackupPanel extends HTMLElement {
     if (!parts && ["gateway_check", "copy_check"].includes(job.kind)) {
       const wrong = this._wrong(job);
       if (wrong || job.result.devices.some((device) => device.open?.length)) {
-        parts = [this._jobHead(job, "warn", "mdi:alert", t(wrong ? (copy ? "Not everything can be written." : "Not everything can be written back.") : "Something is still open."), view, close)];
+        parts = [this._jobHead(job, "warn", "mdi:alert", t(wrong ? (copy ? "Not everything can be written." : "Not everything can be written back.") : "Not everything could be read."), view, close)];
       }
     }
     if (!parts && ["gateway_restore", "copy_restore"].includes(job.kind)) {
@@ -2222,7 +2377,7 @@ class OpusBackupPanel extends HTMLElement {
     const wrong = this._wrong(job);
     const open = job.result.devices.some((device) => device.open?.length);
     return this._jobHead(job, wrong || open ? "warn" : "good", wrong || open ? "mdi:alert" : "mdi:check",
-      t(wrong ? "Not everything worked." : open ? "Something is still open." : "Everything has arrived and was read back."), ...actions);
+      t(wrong ? "Not everything worked." : open ? "Not everything is confirmed yet." : "Everything has arrived and was read back."), ...actions);
   }
 
   // -- one backup -----------------------------------------------------------
@@ -2519,8 +2674,8 @@ class OpusBackupPanel extends HTMLElement {
     const here = devices.filter((entry) => entry.here).map(({ device }) => device.id);
     return devices.length > 0 && el("section", { className: "card stack" },
       el("div", { className: "head" }, badge("mdi:progress-wrench", "warn"),
-        el("div", { className: "tight" }, el("h2", {}, t("Still open")),
-          el("p", { className: "muted" }, t("This has not been confirmed yet. The check first shows what is still different.")))),
+        el("div", { className: "tight" }, el("h2", {}, t("Not confirmed yet")),
+          el("p", { className: "muted" }, t(this._openText(this._opened.undo)), " ", t("The page can look what is really still missing. Nothing is written for that.")))),
       el("div", { className: "list" }, ...devices.map(({ device, parts }) => el("div", { className: "head" },
         el("div", { className: "tight" }, el("span", {}, placed(device)),
           el("span", { className: "muted" }, parts.map((part) => names[part]).join(", "))),
@@ -2528,7 +2683,7 @@ class OpusBackupPanel extends HTMLElement {
           await this._ws("open_forget", { backup_id: this._selected, devices: [device.id] });
           await this._refresh();
         }), this._busy)))),
-      here.length > 0 && el("div", {}, this._button(t("Check what is open"), () => this._checkDevices(here),
+      here.length > 0 && el("div", {}, this._button(t("See what is missing"), () => this._checkDevices(here),
         { disabled: this._busy, name: "mdi:magnify" })));
   }
 
@@ -2576,7 +2731,7 @@ class OpusBackupPanel extends HTMLElement {
   }
 
   _gatewayResult(job, undo = false, same = t("Already matches the backup."),
-    openHint = t("What is open is not written. If the device was only out of radio reach, that can change within hours. The page remembers it: check again later.")) {
+    openHint = t("What could not be read is not written. If the device was only out of radio reach, that can change within hours. The page remembers it: check again later.")) {
     const { devices, missing, replace, home } = job.result;
     const check = job.kind.endsWith("_check");
     const list = (title, lines) => lines.length > 0 && el("div", { className: "tight" },
@@ -2590,11 +2745,11 @@ class OpusBackupPanel extends HTMLElement {
       ...devices.map((device) => this._deviceResult(device, check, undo ? t("There is nothing to undo.") : same)),
       home && this._homeResult(home, list, undo),
       !check && !replace && job.kind === "gateway_restore" && this._info.open?.[job.backup_id] && devices.some((device) => device.errors.length) && this._note("info",
-        t("What has not arrived is remembered with this backup under “Still open”, also after a restart. You can check and write it again there.")),
-      open.some((device) => !device.wrong_code) && this._note("info", replace ? t("What is open is not written. Replace the same devices again later: only what is missing is written then.")
+        t("What has not arrived is remembered with this backup under “Not confirmed yet”, also after a restart. You can check and write it again there.")),
+      open.some((device) => !device.wrong_code) && this._note("info", replace ? t("What could not be read is not written. Replace the same devices again later: only what is missing is written then.")
         : openHint),
       ...open.filter((device) => device.wrong_code).map((device) =>
-        this._note("warn", t("What is open is not written. The gateway lists a wrong secure code for {name}, so waiting will probably not help.", { name: device.title || device.name }))),
+        this._note("warn", t("What could not be read is not written. The gateway lists a wrong secure code for {name}, so waiting will probably not help.", { name: device.title || device.name }))),
       replace && !check && (devices.some((device) => device.changes.length) || home?.moved) &&
         this._note("info", t("Make a new gateway backup now: this one still holds the old device.")),
     ].filter(Boolean);
@@ -2614,7 +2769,7 @@ class OpusBackupPanel extends HTMLElement {
       !failed && fold("home-kept", "{count} entity IDs stay as they are, with name, area, history and automations", kept),
       !failed && fold("home-dropped", "{count} entities made for the other device in the meantime go", dropped),
       !failed && list(t("You do this yourself:"), manual),
-      list(t("Still open"), blocked),
+      list(t("Not taken over yet:"), blocked),
       error && this._note("bad", error),
       done && this._note("good", t("The entities were already taken over.")));
   }
@@ -2623,7 +2778,7 @@ class OpusBackupPanel extends HTMLElement {
   _deviceResult(device, check, same) {
     const { changes, manual, errors, open = [], values = [] } = device;
     const [tone, state] = errors.length ? ["bad", check ? "Not possible" : "Not everything worked"]
-      : open.length ? ["warn", "Still open"]
+      : open.length ? ["warn", "Not confirmed yet"]
       : changes.length ? (check ? ["", "Ready"] : ["good", "Confirmed"])
       : manual.length ? ["warn", "By hand"] : ["good", "Matches"];
     const row = (line) => {
@@ -2641,7 +2796,7 @@ class OpusBackupPanel extends HTMLElement {
           device.place && el("p", { className: "muted" }, device.place)),
         el("span", { className: `tag ${tone || "info"}` }, t(state))),
       list(check ? t("This would be written:") : t("Written and read back:"), changes),
-      list(t("Still open, because it could not be read:"), open),
+      list(t("Not written, because it could not be read:"), open),
       list(t("You do this yourself:"), manual),
       errors.length > 0 && this._note("bad", ...errors.map((line) => el("p", {}, line))),
       !errors.length && !changes.length && !manual.length && !open.length &&
