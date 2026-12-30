@@ -16,7 +16,7 @@ import logging
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
@@ -40,6 +40,8 @@ NOTIFICATION = f"{DOMAIN}_deviations"
 PAGE = "/opus-backup/backup"
 # How many devices the notification names. The page shows all of them.
 MAX_NAMED = 20
+# By how much the clock of a gateway may be ahead.
+CLOCK_AHEAD = timedelta(minutes=10)
 
 type Device = dict[str, Any]
 
@@ -81,7 +83,8 @@ def _arrived(pending: dict[str, Any], part: str, key: str, now: Device) -> bool:
         return False
     arrived: bool = now["parts"][part].get(key) == sent["value"]
     time = now["times"].get(part)
-    if arrived or not time or _time(time) > _time(sent["time"]):
+    # The clock of the gateway can be ahead a little.
+    if arrived or not time or _time(time) - _time(sent["time"]) > CLOCK_AHEAD:
         del waiting[key]
     return arrived
 
@@ -396,6 +399,9 @@ class DeviationWarning:
             return
         now = self._without_ids(now)
         if (known := data["gateways"].get(entry_id)) is None:
+            if not now["devices"]:
+                # Else every device would be new the next time.
+                return
             merge(None, now)
             data["gateways"][entry_id] = self._known(now)
         else:

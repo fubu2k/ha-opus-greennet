@@ -698,15 +698,15 @@ class OpusSystemCheckPanel extends HTMLElement {
   }
 
   /** Where the user can go on with this device. */
-  _actions(device) {
+  _actions(gateway, device) {
     const texts = this._texts.actions;
     const listed = !device.findings.some(({ code }) => code === "not_listed" || code === "not_added");
     const links = this._url("links");
     const actions = [
-      device.actuator && listed && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
+      device.findable && listed && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
       device.kind === "cover" && listed && ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
       device.actuator && listed && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
-      links && listed && ["mdi:gesture-tap-button", texts.links, `${links}?search=${encodeURIComponent(device.name)}`],
+      links && listed && ["mdi:gesture-tap-button", texts.links, `${links}?search=${encodeURIComponent(device.name)}&gateway=${encodeURIComponent(gateway.entry_id)}`],
       device.registry_id && ["mdi:open-in-new", this._texts.open, `/config/devices/device/${encodeURIComponent(device.registry_id)}`],
     ].filter((action) => action && action[2]);
     if (!actions.length) return null;
@@ -726,7 +726,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     } else {
       body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
     }
-    const actions = this._actions(device);
+    const actions = this._actions(gateway, device);
     if (actions) body.append(actions);
     body.append(this._details(gateway, device));
     // The gateway keeps nothing on a device it does not list.
