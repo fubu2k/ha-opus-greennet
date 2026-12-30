@@ -689,17 +689,12 @@ async def test_an_alarm_system_hangs_on_an_output(
 async def test_the_page_finds_what_a_device_is_doing(
     hass: HomeAssistant, entry: Any, ask: Any
 ) -> None:
-    devices = entry.runtime_data.coordinator.devices
-    devices[DEVICE].get_or_create_channel(0).led_color = "green"
-    devices[OTHER].get_or_create_channel(0).led_color = "blue"
     live = (await ask("get"))["gateways"][0]["live"]
     registry = dr.async_get(hass)
-    for device_id, led in ((DEVICE, "green"), (OTHER, None)):
+    for device_id in (DEVICE, OTHER):
         registered = registry.async_get(live[device_id]["id"])
         assert registered is not None
         assert (DOMAIN, f"{EURID}_{device_id}") in registered.identifiers
-        # Only red and green are shown on the page.
-        assert live[device_id]["led"] == led
     shown = (await ask("get"))["gateways"][0]["live_gateway"]
     assert shown == entry.runtime_data.gateway_device_id
     await hass.config_entries.async_unload(entry.entry_id)
@@ -726,6 +721,11 @@ def test_the_page_sends_all_that_a_file_holds() -> None:
 
 def test_the_plan_keeps_still_if_movements_are_off() -> None:
     text = PANEL_FILE.read_text(encoding="utf-8")
+    # The switch on the page “Start” reaches the styles and the script.
+    assert ":host([calm]) *, " in text
+    start = PANEL_FILE.parents[2] / "start_page/frontend/opus-start-panel.js"
+    (key,) = re.findall(r'MOTION_KEY = "(\w+)"', start.read_text(encoding="utf-8"))
+    assert f'getItem("{key}") === "off"' in text
     assert text.count('prefers-reduced-motion: reduce)").matches') == 1
 
 
@@ -1434,3 +1434,21 @@ def test_a_motion_detector_tells_the_light_it_measures() -> None:
     script = PANEL_FILE.read_text(encoding="utf-8")
     assert "alarm ? texts.motion : texts.still, this._lux(live.id)" in script
     assert 'one.attributes.device_class === "illuminance"' in script
+
+
+def test_a_device_in_the_wall_is_as_big_as_one_in_the_room() -> None:
+    """Handles and blinds were drawn smaller than lamps, which looked wrong."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    style = script.split("const STYLE = `", 1)[1].split("`;", 1)[0]
+    rules = [line for line in style.splitlines() if "--size:" in line]
+    assert any(line.startswith("  .mark { --size: ") for line in rules)
+    assert not [line for line in rules if "inwall" in line]
+
+
+def test_the_name_of_a_room_is_not_covered_by_a_window_above_it() -> None:
+    """A handle or a blind in the upper wall is in the way of the name."""
+    script = PANEL_FILE.read_text(encoding="utf-8")
+    labels = script.split("  _labels(floor, over) {", 1)[1].split("\n  }\n", 1)[0]
+    assert "this._windows(floor)" in labels
+    assert 'classList.toggle("under", above)' in labels
+    assert ".sheet .label.under { padding-top: " in script

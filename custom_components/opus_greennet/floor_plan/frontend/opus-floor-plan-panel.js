@@ -462,9 +462,15 @@ const KIND_ICONS = {
 };
 // They only tell something from time to time: values, or that they are there.
 const TELLING = new Set(["temperature", "multisensor", "panel", "wind", "timer", "control", "sensor", "unknown"]);
-/** Whether movements are switched off in the system. */
+/** Whether movements are switched off, on the page “Start” or in the system. */
 function isCalm() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let off = false;
+  try {
+    off = window.localStorage.getItem("opus_greennet_motion") === "off";
+  } catch (_) {
+    // A browser that keeps nothing moves as usual.
+  }
+  return off || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 /** Devices that belong to a heating; the gateway links them through a zone of its own. */
 const HEATING = ["valve", "heating", "panel", "temperature"];
@@ -645,6 +651,7 @@ const STYLE = `
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
   .sheet .label.wide { width: auto !important; padding-left: 0; padding-right: 0; transform: translateX(-50%); overflow: visible; }
   .sheet .label.middle { padding: 0; transform: translate(-50%, -50%); }
+  .sheet .label.under { padding-top: calc(clamp(32px, 6cqw, 50px) / 2 + 3px); }
   .sheet .label.far, .sheet.open.tight .label { display: none; }
   /* More of the room is a swipe away: that side fades out. */
   .frame.more-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
@@ -694,10 +701,10 @@ const STYLE = `
   .weak { --tint: var(--bad); } .none { --tint: var(--secondary-text-color); }
   .frame.whole-house { max-height: none; }
   .mark { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 1; }
-  .mark { --size: clamp(26px, 6cqw, 50px); }
-  .mark.home { --size: clamp(32px, 7.4cqw, 60px); }
+  /* All as big as each other, in the wall as in the room, and big enough for a number. On a phone a room whose devices are too close is one circle. */
+  .mark { --size: clamp(32px, 6cqw, 50px); }
+  .mark.home { --size: clamp(38px, 7.4cqw, 60px); }
   /* A blind stands in the wall: a window with its switch in the middle. */
-  .mark.inwall { --size: clamp(24px, 4.4cqw, 34px); }
   .window .glass { fill: #cfeaf8; stroke: #fff; } .window .sill { stroke: rgb(255 255 255 / 75%); fill: none; }
   .window .leaf { fill: none; stroke: #546e7a; transition: transform .7s cubic-bezier(.3, 1.3, .5, 1), stroke .4s; } .window.sashes .leaf { stroke: #fff; }
   .window.open .leaf { stroke: #fb8c00; transform: rotate(38deg); } .window.open .leaf.right { transform: rotate(-38deg); }
@@ -718,13 +725,12 @@ const STYLE = `
   .mark.home .dot { border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .mark .repeat { position: absolute; left: calc(var(--size) * .2); top: calc(var(--size) * -.72); width: 20px; height: 20px; display: grid; place-items: center;
     border-radius: 50%; background: #212121; color: #fff; --mdc-icon-size: 14px; }
-  /* What is on: a lamp glows and lights its room, a socket is filled with the colour of its LED. The ring stays the reception. */
+  /* What is on: a lamp glows and lights its room, a socket is filled with blue. Red is left to alarms. The ring stays the reception. */
   .mark .dot { transition: background-color .4s, color .4s; }
   .mark.lit .dot { background: color-mix(in srgb, #ffc107 calc(12% + 70% * var(--level, 1)), #fff8e1); color: #7a4b00;
     box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 calc(3px + 20px * var(--level, 1)) rgb(255 193 7 / calc(35% + 45% * var(--level, 1))); }
-  .mark.lit .measured { color: #5d3a00; } .mark.on.red .measured { color: #fff; } .mark.on.green .measured { color: #212121; }
+  .mark.lit .measured { color: #5d3a00; }
   .mark.on .dot { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: inset 0 0 0 2px var(--card-background-color), 0 2px 6px rgb(0 0 0 / 35%); }
-  .mark.on.red .dot { background: #e53935; color: #fff; } .mark.on.green .dot { background: #43a047; color: #fff; }
   .mark .drawn { position: absolute; left: 14%; top: 14%; width: 72%; height: 72%; } .mark.moving .dot ha-icon, .mark.ajar .dot ha-icon { visibility: hidden; }
   .mark.moving .dot { color: var(--primary-color); box-shadow: 0 0 14px color-mix(in srgb, var(--primary-color) 55%, transparent); }
   .drawn .pane { fill: none; stroke: currentColor; stroke-width: 1.6; } .drawn .travel { fill: currentColor; animation: travels .9s linear infinite; } .mark.upward .drawn .travel { animation-direction: reverse; }
@@ -791,9 +797,9 @@ const STYLE = `
   .mark .measured { color: var(--primary-text-color); display: grid; place-items: center; font-size: calc(var(--size) * .24); line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .mark .measured b { font-size: 1.35em; }
   .mark.measures .dot ha-icon { display: none; } .mark.measures.draws .measured { animation: draws 1.6s ease-in-out infinite; }
   /* A blind: how far it is open as a number, and its slats as far down as they are. */
-  .mark.blind .measured { font-size: calc(var(--size) * .27); line-height: .95; } .mark.blind.inwall { --size: clamp(32px, 6cqw, 42px); }
+  .mark.blind .measured { font-size: calc(var(--size) * .27); line-height: .95; }
   /* Too small for a number in the whole house; there the slats tell it. */
-  .house .mark.blind.inwall { --size: calc(var(--dot) * .8); } .house .mark.blind .measured { display: none; } .house .mark.blind .dot ha-icon { display: flex; }
+  .house .mark.blind .measured { display: none; } .house .mark.blind .dot ha-icon { display: flex; }
   .mark.blind .dot { background-image: repeating-linear-gradient(color-mix(in srgb, var(--primary-color) 38%, transparent) 0 2px, color-mix(in srgb, var(--primary-color) 16%, transparent) 2px 4px); background-size: 100% var(--shut); background-repeat: no-repeat; }
   .mark.alarm .degrees { visibility: hidden; } .drawn.warns { display: grid; place-items: center; }
   .mark.calm .dot { color: var(--secondary-text-color); }
@@ -902,7 +908,6 @@ const STYLE = `
   .house .mark, .house .crowd { --size: var(--dot); z-index: 3; }
   .house .crowd { --size: calc(var(--dot) * 1.25); } .house .crowd small { display: none; } .house .crowd .count { font-size: calc(var(--size) * .4); }
   .house .mark::before { width: 34px; height: 34px; left: -17px; top: -17px; }
-  .house .mark.inwall { --size: calc(var(--dot) * .8); }
   .house .mark .tag { font-size: 11px; }
   .storey-name { position: absolute; z-index: 3; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--primary-text-color);
     font-size: 15px; font-weight: 600; cursor: pointer; --mdc-icon-size: 18px; }
@@ -2989,6 +2994,9 @@ class OpusFloorPlanPanel extends HTMLElement {
         const line = box[1] + 0.035;
         const reach = [box[2], (box[2] + room.box[2]) / 2, room.box[2] - 0.02].filter((right) => right >= box[2] && inside(room, [right, line])).pop();
         label.style.width = `${(reach - box[0]) * 100}%`;
+        // Below a handle or a blind in the wall above it, which would cover it. A letter is about an eightieth of the sheet wide.
+        const above = [...this._windows(floor).values()].some(({ at: [x, y] }) => Math.abs(y - box[1]) < 0.04 && x > box[0] - 0.03 && x < box[0] + 0.05 + name.length / 80);
+        label.classList.toggle("under", above);
         // A pond or a winding path has no upper left corner: its name goes where it is widest.
         // In the chosen room the corners are full of handles.
         const chosen = this._editing && this._mode === "rooms" && floor.rooms[this._room] === room;
@@ -2997,6 +3005,7 @@ class OpusFloorPlanPanel extends HTMLElement {
           label.style.left = `${(from + to) / 2 * 100}%`;
           label.style.top = `${y * 100}%`;
           label.style.width = "";
+          label.classList.remove("under");
           label.classList.add("middle");
         }
         return label;
@@ -4705,7 +4714,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     return mark;
   }
 
-  /** What Home Assistant has for each device: its outputs and the entity with the colour of its LED. */
+  /** What Home Assistant has for each device: its outputs and what can raise an alarm. */
   _outputs() {
     const entities = this._hass.entities || {};
     if (this._outputsOf !== entities) {
@@ -4719,17 +4728,15 @@ class OpusFloorPlanPanel extends HTMLElement {
         const own = entity.platform === "opus_greennet";
         // Its own outputs, and a switch that Home Assistant shows as a light. Settings are no outputs.
         const output = !entity.entity_category && ((own && ["light", "switch", "cover"].includes(domain)) || (domain === "light" && entity.platform === "switch_as_x"));
-        const led = own && domain === "select" && entity.translation_key === "led_color";
         const alarm = own && domain === "binary_sensor" && (!entity.entity_category || entity.translation_key?.startsWith("handle_"));
         if (own) {
           if (!this._ownOf.has(entity.device_id)) this._ownOf.set(entity.device_id, []);
           this._ownOf.get(entity.device_id).push(entity);
         }
-        if (!output && !led && !alarm) continue;
-        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], alarms: [], led: null });
+        if (!output && !alarm) continue;
+        if (!this._byDevice.has(entity.device_id)) this._byDevice.set(entity.device_id, { outputs: [], alarms: [] });
         const found = this._byDevice.get(entity.device_id);
-        if (led) found.led = entity.entity_id;
-        else (alarm ? found.alarms : found.outputs).push(entity.entity_id);
+        (alarm ? found.alarms : found.outputs).push(entity.entity_id);
       }
     }
     return this._byDevice;
@@ -4876,19 +4883,19 @@ class OpusFloorPlanPanel extends HTMLElement {
     const outputs = lights.length ? lights : of("switch");
     if (!outputs.length) return null;
     const on = outputs.filter(({ state }) => state === "on");
-    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: null };
+    // A lamp at a switching actuator is shown as one, also while it is off.
+    const bulb = lights.length && this._kind(id) === "switch" ? KIND_ICONS.light : null;
+    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: bulb };
     const bright = Math.max(...on.map(({ attributes }) => attributes.brightness ?? 255)) / 255;
-    const set = this._hass.states[found.led];
-    const led = known(set) ? set.state : live.led;
     const lamp = lights.length > 0;
     // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
     // Several lamps at one device have one number only while they are equally bright.
     const dimmed = lamp && Number.isFinite(on[0].attributes.brightness) && on.every(({ attributes }) => attributes.brightness === on[0].attributes.brightness);
     // Two outputs with only one on: the symbol says so instead of looking fully on.
     const part = !dimmed && on.length < outputs.length;
-    // A lamp that is on is yellow, whatever colour the LED of its switch has: a red one would look like an alarm.
+    // A lamp that is on is yellow, anything else that is on blue. Red is left to alarms.
     const lit = lamp || this._kind(id) === "light";
-    return { tone: lit ? "lit" : ["red", "green"].includes(led) ? `on ${led}` : "on", level: Math.max(0.25, bright), icon: null, lamp, on: true,
+    return { tone: lit ? "lit" : "on", level: Math.max(0.25, bright), icon: bulb, lamp, on: true,
       value: dimmed ? [String(Math.max(1, Math.round(bright * 100))), "%"] : part ? [`${on.length}/${outputs.length}`, ""] : null,
       text: part ? this._fill(texts.part, { on: on.length, all: outputs.length }) : dimmed && bright < 0.995 ? this._fill(texts.level, { percent: Math.max(1, Math.round(bright * 100)) }) : texts.on };
   }
@@ -4932,7 +4939,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "red", "green", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
+      mark.classList.remove("lit", "on", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS));
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
         // Water is not told by a temperature.

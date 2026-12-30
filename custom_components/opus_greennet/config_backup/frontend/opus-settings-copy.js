@@ -76,10 +76,10 @@ export const GERMAN = {
   "The present state of all these devices is saved first, so you can undo this.":
     "Zuerst wird der jetzige Stand all dieser Geräte gesichert, damit du es rückgängig machen kannst.",
   "Has these values already.": "Hat diese Werte schon.",
-  "What is open could not be reached by radio. If you go on, the page remembers it and you can try again later.":
-    "Was offen ist, war per Funk nicht erreichbar. Wenn du weitermachst, merkt sich die Seite das, und du kannst es später nachholen.",
-  "What is open is not written. The page remembers it: check again later.":
-    "Was offen ist, ist nicht geschrieben. Die Seite merkt es sich: Prüfe später noch einmal.",
+  "Some values could not be read by radio. If you go on, the page remembers it and you can try again later.":
+    "Einige Werte ließen sich per Funk nicht lesen. Wenn du weitermachst, merkt sich die Seite das, und du kannst es später nachholen.",
+  "What could not be read is not written. The page remembers it: check again later.":
+    "Was sich nicht lesen ließ, ist nicht geschrieben. Die Seite merkt es sich: Prüfe später noch einmal.",
   "These devices have not confirmed all copied settings yet. The check first shows what is still different.":
     "Diese Geräte haben noch nicht alle übertragenen Einstellungen bestätigt. Prüfen zeigt dir zuerst, was noch abweicht.",
   "Do not try again: {name}": "Nicht mehr nachholen: {name}",
@@ -577,8 +577,8 @@ export class SettingsCopyView {
     const page = this._page;
     const step = { copy_read: 0, copy_check: 2, copy_restore: 3 }[job.kind];
     const parts = page._jobState(job) || [job.kind === "copy_restore" && page._writtenHead(job), ...page._gatewayResult(job, false, t("Has these values already."), t(job.kind === "copy_check"
-        ? "What is open could not be reached by radio. If you go on, the page remembers it and you can try again later."
-        : "What is open is not written. The page remembers it: check again later.")), page._undoHint(job), page._log(job)];
+        ? "Some values could not be read by radio. If you go on, the page remembers it and you can try again later."
+        : "What could not be read is not written. The page remembers it: check again later.")), page._undoHint(job), page._log(job)];
     if (job.state !== "running") {
       const done = job.kind === "copy_check" && job.state === "done";
       const changes = done && job.result.devices.some((device) => device.changes.length);
@@ -622,7 +622,7 @@ export class SettingsCopyView {
     const open = page._info.copies?.[this._entry] || [];
     return open.length > 0 && el("section", { className: "card stack" },
       el("div", { className: "head" }, badge("mdi:progress-wrench", "warn"),
-        el("div", { className: "tight" }, el("h2", {}, t("Still open")),
+        el("div", { className: "tight" }, el("h2", {}, t("Not confirmed yet")),
           el("p", { className: "muted" }, t("These devices have not confirmed all copied settings yet. The check first shows what is still different.")))),
       el("div", { className: "list" }, ...open.map((device) => el("div", { className: "head" },
         el("div", { className: "tight" }, el("span", {}, device.name), el("span", { className: "muted" }, device.settings.join(" · "))),
@@ -630,7 +630,7 @@ export class SettingsCopyView {
           await page._ws("copy_forget", { entry_id: this._entry, devices: [device.id] });
           await page._refresh();
         }), page._busy)))),
-      el("div", {}, page._button(t("Check what is open"), () => {
+      el("div", {}, page._button(t("See what is missing"), () => {
         this._startOver();
         this._withKey(() => page._ws("copy_check_open", { entry_id: this._entry, devices: open.map((device) => device.id) }));
       }, { disabled: page._busy, name: "mdi:magnify" })));
