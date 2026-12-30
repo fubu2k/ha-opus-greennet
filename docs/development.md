@@ -31,7 +31,7 @@ custom_components/opus_greennet/
 ├── page_log.py           # Debug log of the page: put @logged or @logged_async right above every new command;
 │                         # a field is only logged with its value if it is in PLAIN_FIELDS or DEVICE_FIELDS.
 │                         # Scripts send what they catch as the window event opus-page-error
-├── start_page/           # Start tab: state, what waits, tasks; reads what the other tabs read
+├── start_page/           # Start tab: state, what waits, tasks (six in sight, the rest in groups of _tasks())
 ├── config_backup/        # Backup tab (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/;
 │                         # link_edit.py links wall switches and sensors to actuators
@@ -47,6 +47,7 @@ custom_components/opus_greennet/
 │                         # report.py joins both and masks the IDs of the gateways in the last step
 ├── repeater_trial/       # Test of a repeater (see docs/repeater-trial.md)
 │                         # trial.py switches and asks, evaluation.py compares the days, the texts are at the top of the page's JS file
+├── alarm_outputs.py      # Outputs that an alarm system hangs on, kept in the options of the entry
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
