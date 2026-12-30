@@ -139,7 +139,7 @@ opening the page. A [blueprint](examples.md#blueprints) sends their news to a ph
 
 | Sensor | Shows |
 |--------|-------|
-| System state | *All right*, *Worth a look*, *Problem* or *No connection to the gateway*. The attributes name the devices (`devices`, `problems`) and unexpected changes (`unexpected_changes`), and since when there is something new (`since`, `problem_since`) |
+| System state | *All right*, *Worth a look*, *Problem* or *No connection to the gateway*. The attributes name the devices (`devices`, `problems`) and unexpected changes (`unexpected_changes`), and since when there is something new (`since`, `problem_since`). `devices_since`, `problems_since` and `changes_since` have the time of each |
 | Backup state | *All right*, *Last backup damaged*, *Automatic backup failed*, *Last backup incomplete*, *No backup yet* or *Not copied to the network storage*. The attribute `problems` has all that apply, and since when |
 | Last backup | When the last complete backup of the gateway was made. The attribute `home_assistant` has the same for Home Assistant |
 

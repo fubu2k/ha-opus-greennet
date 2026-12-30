@@ -599,7 +599,7 @@ class BackupManager:
             for device_id in devices
         }
         return {
-            device_id: mask(name)
+            device_id: sendable(mask(name))
             for device_id in sorted(ids)
             if (name := places.get(device_id.upper(), (None, None))[0])
         }
@@ -628,11 +628,26 @@ class BackupManager:
             "automatic": await self.automatic.async_info(),
             "deviations": await self.deviations.async_info(),
             "storage_copies": await self.copies.async_info(),
+            # The blinds whose travel time a measurement could not put back.
+            "raised_times": [
+                sendable(pending["name"]) for pending in self._blinds_to_put_back()
+            ],
             "troubles": await async_backup_troubles(
                 self, [gateway["entry_id"] for gateway in self.gateways()]
             ),
             "ha_version": __version__,
         }
+
+    def _blinds_to_put_back(self) -> list[blind_times.measuring.Pending]:
+        """Return what still has to go back, apart from the blind being measured."""
+        times = blind_times.async_blind_times(self.hass)
+        return [
+            pending
+            for pending in times.pending.values()
+            if (session := times.session) is None
+            or session.entry_id != pending["entry_id"]
+            or session.device_id != pending["device_id"]
+        ]
 
     # -- jobs ----------------------------------------------------------------
 
@@ -688,9 +703,12 @@ class BackupManager:
         times = self.hass.data.get(blind_times.DATA_BLIND_TIMES)
         return {} if times is None else times.not_put_back(entry_id)
 
-    def _raised_times(self, entry_id: str) -> str | None:
-        """Say which times in a backup are too long; None if there are none."""
-        if not (blinds := self._raised_blinds(entry_id)):
+    def _raised_times(self, entry_id: str, before: Mapping[str, str]) -> str | None:
+        """Say which times in a backup are too long; None if there are none.
+
+        ``before`` are the blinds whose times were too long when reading began.
+        """
+        if not (blinds := {**before, **self._raised_blinds(entry_id)}):
             return None
         return tr(
             "The travel time of these blinds may still be too long from measuring, "
@@ -1409,6 +1427,8 @@ class BackupManager:
                     )
                 )
             places = async_places(self.hass, entry_id)
+            # They can be put back while this reads.
+            raised = self._raised_blinds(entry_id)
             backup = await gateway_engine.read_gateway(
                 reader,
                 radio=radio,
@@ -1419,7 +1439,7 @@ class BackupManager:
             # Also known when the gateway did not deliver its own information.
             backup["eurid"] = coordinator.eag_id
             result = await self._async_store_gateway(
-                say, entry_id, backup, places, password
+                say, entry_id, backup, places, password, raised=raised
             )
             if not result["partial"] and lacks_common_parts(backup):
                 await self.automatic.async_note(LACKING, result["backup_id"])
@@ -1444,6 +1464,7 @@ class BackupManager:
         places: gateway_engine.Places,
         password: str | SealingKey,
         mark: str = "",
+        raised: Mapping[str, str] | None = None,
     ) -> JobResult:
         """Encrypt and store what was read, and say what it holds."""
         partial = backup["interrupted"] is not None
@@ -1467,8 +1488,8 @@ class BackupManager:
         for line in summary:
             # Indented is what one device lacks.
             say(f"  {WARN}{line.strip()}" if line.startswith(" ") else line)
-        if raised := self._raised_times(entry_id):
-            say(f"{WARN}{raised}")
+        if too_long := self._raised_times(entry_id, raised or {}):
+            say(f"{WARN}{too_long}")
             if outcome == "successful":
                 outcome = "note"
         _say_checked(say, encrypted=True)
@@ -1554,10 +1575,15 @@ class BackupManager:
                 self._gateway_check = None
             return result
 
+        before = self.job
         self._start("gateway_create", work)
         job, task = self.job, self._task
         assert job is not None and task is not None
         await asyncio.wait({task})
+        if before is not None and self.job is job:
+            # Nobody asked for this one: what the last one left to do stays.
+            self.job = before
+            self._notify_soon()
         if job["state"] != "done":
             raise JobError(job["error"])
         return str(job["result"]["backup_id"])
@@ -1762,6 +1788,9 @@ class BackupManager:
                     )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
+                        if index == 0 and replacement and not replacement.undo:
+                            # Silent itself, it must not get what others have.
+                            stopped = bool(plan.open or plan.errors)
                         # Nothing to write, but open steps stay on the screen.
                         if plan.manual or plan.errors or plan.open:
                             results.append(_masked(plan.as_dict(), mask))
@@ -1792,7 +1821,10 @@ class BackupManager:
                             backup_id, entry_id, device.device_id, left, unsure
                         )
                     elif index == 0:
-                        stopped = bool(result["errors"]) and not plan.sent
+                        # The name alone is only stored at the gateway.
+                        stopped = bool(
+                            result["errors"] or result["open"]
+                        ) and plan.sent <= {"name"}
                     results.append(_masked(result, mask))
                 if home is not None and moving:
                     # Stopped right then, the entities are moved all the same.
@@ -1813,7 +1845,11 @@ class BackupManager:
             if undone and not missing:
                 left_over = any(d["errors"] or d["open"] for d in results)
                 if not left_over:
-                    await self.open_parts.async_taken_back(undone, entry_id)
+                    await self.open_parts.async_taken_back(
+                        undone,
+                        entry_id,
+                        [plan.device_id.upper() for _, plan in planned],
+                    )
             return {
                 **_shown(replacement, mask),
                 "home": _masked(shown_home, mask),
@@ -2232,7 +2268,7 @@ class BackupManager:
                 present, found = await self._async_copy_devices(
                     coordinator, gateway["entry_id"]
                 )
-            except gateway_engine.GatewayError:
+            except gateway_engine.GatewayError, JobError:
                 continue
             for key, device in found.items():
                 if device.type != device_type:

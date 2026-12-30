@@ -26,6 +26,7 @@ from ..alarm_outputs import alarm_outputs, async_store_alarms, valid_outputs
 from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
 from ..coordinator import OpusGreenNetCoordinator
+from ..enocean_device import EnOceanDevice
 from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
 from ..page_log import logged_async
 from ..protocol import supports_heating_zones, supports_repeater_state
@@ -261,16 +262,18 @@ async def _handle_get(
             "entry_id": entry.entry_id,
             # None when they cannot be read.
             "floors": None,
-            "repeaters": _repeaters(entry),
+            "repeaters": _repeaters(hass, entry),
             # The devices whose repeater the page may switch, and how it is set.
             "repeater_modes": _repeater_modes(hass, entry),
+            # A trial switches one repeater in turns; another change ends it.
+            "repeater_trial": _trial_active(hass, entry),
             "writes": setting_writes_allowed(entry),
             # The devices whose settings the page can offer to change.
             "settable": _settable(hass, entry),
             # What each device is, for its icon.
-            "symbols": _symbols(entry),
+            "symbols": _symbols(hass, entry),
             # Temperatures and valves, for the devices of the heating.
-            "heating": _heating(entry),
+            "heating": _heating(hass, entry),
             # Where the page finds in Home Assistant whether a device is on.
             "live": _live(hass, entry),
             # What can be an alarm system, output by output.
@@ -298,8 +301,6 @@ async def _handle_get(
             {
                 "gateways": gateways,
                 "link_module": links,
-                # A trial switches one repeater in turns; another change ends it.
-                "repeater_trial": _trial_active(hass),
                 # Whether the house dashboard is shown; None without it.
                 "house": _house_shown(hass),
                 # Whether every user sees the automations there.
@@ -381,13 +382,12 @@ def _shown_places(
     return shown
 
 
-def _symbols(entry: ConfigEntry[Any]) -> dict[str, str]:
+def _symbols(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
     if entry.state is not ConfigEntryState.LOADED:
         return {}
-    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     return {
         device_id.upper(): shown_symbol(entry, device)
-        for device_id, device in coordinator.devices.items()
+        for device_id, device in _listed(hass, entry).items()
     }
 
 
@@ -399,7 +399,7 @@ def _alarms(
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     return {
         device_id.upper(): outputs
-        for device_id, device in coordinator.devices.items()
+        for device_id, device in _listed(hass, entry).items()
         if (outputs := async_alarm_choice(hass, entry, coordinator.eag_id, device))
     }
 
@@ -411,7 +411,7 @@ def _live(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, dict[str, A
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     registry = dr.async_get(hass)
     found: dict[str, dict[str, Any]] = {}
-    for device_id in coordinator.devices:
+    for device_id in _listed(hass, entry):
         registered = registry.async_get_device_by_identifier(
             (DOMAIN, f"{coordinator.eag_id}_{device_id}"), entry.entry_id
         )
@@ -421,13 +421,26 @@ def _live(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, dict[str, A
     return found
 
 
-def _heating(entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:
+@callback
+def _listed(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, EnOceanDevice]:
+    """Return the devices of a loaded gateway, without any gateway among them."""
+    from ..system_check import gateway_ids
+
+    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+    gateways = gateway_ids(hass) | {coordinator.eag_id.upper()}
+    return {
+        device_id: device
+        for device_id, device in coordinator.devices.items()
+        if device_id.upper() not in gateways
+    }
+
+
+def _heating(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, dict[str, Any]]:
     if entry.state is not ConfigEntryState.LOADED:
         return {}
-    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     return {
         device_id.upper(): state
-        for device_id, device in coordinator.devices.items()
+        for device_id, device in _listed(hass, entry).items()
         if (state := heating_state(device)) is not None
     }
 
@@ -439,14 +452,13 @@ def _heating_zones(entry: ConfigEntry[Any]) -> bool:
     return supports_heating_zones(coordinator.gateway_info.get("version"))
 
 
-def _repeaters(entry: ConfigEntry[Any]) -> list[str]:
+def _repeaters(hass: HomeAssistant, entry: ConfigEntry[Any]) -> list[str]:
     """Return the devices whose repeater is known to be switched on."""
     if entry.state is not ConfigEntryState.LOADED:
         return []
-    coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
     return [
         device_id
-        for device_id, device in coordinator.devices.items()
+        for device_id, device in _listed(hass, entry).items()
         if supports_repeater_state(device)
         and (channel := device.channels.get(0)) is not None
         and channel.repeater in REPEATER_ACTIVE
@@ -461,16 +473,11 @@ def _switchable(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]:
     """
     if entry.state is not ConfigEntryState.LOADED:
         return {}
-    from ..system_check import gateway_ids
-
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
-    gateways = gateway_ids(hass) | {coordinator.eag_id.upper()}
     return {
         device_id.upper(): device
-        for device_id, device in coordinator.devices.items()
-        if device_id.upper() not in gateways
-        and device_id not in coordinator.deleted_device_ids
-        and can_repeat(device)
+        for device_id, device in _listed(hass, entry).items()
+        if device_id not in coordinator.deleted_device_ids and can_repeat(device)
     }
 
 
@@ -514,11 +521,17 @@ def _house_automations(hass: HomeAssistant) -> bool:
     return house is not None and house.automations
 
 
-def _trial_active(hass: HomeAssistant) -> bool:
+def _trial_active(hass: HomeAssistant, entry: ConfigEntry[Any]) -> bool:
+    """Return whether a repeater of this gateway is being tried out."""
     from ..repeater_trial import DATA_REPEATER_TRIAL
 
     trial = hass.data.get(DATA_REPEATER_TRIAL)
-    return trial is not None and trial.active
+    return (
+        trial is not None
+        and trial.active
+        and trial.trial is not None
+        and trial.trial["entry_id"] == entry.entry_id
+    )
 
 
 async def _set_repeater(
@@ -537,7 +550,7 @@ async def _set_repeater(
         raise FloorPlanError("not_found")
     if not setting_writes_allowed(entry):
         raise FloorPlanError("write_access")
-    if _trial_active(hass):
+    if _trial_active(hass, entry):
         raise FloorPlanError("repeater_trial")
     now = repeater_of(device)
     # A level that is already on stays as it is.

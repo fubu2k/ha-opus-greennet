@@ -27,6 +27,7 @@ from .gateway_engine import (
     as_objects,
     device_id,
     firmware,
+    source_eurid,
 )
 from .gateway_history import DeviceState, created_at, device_states, link_identity
 from .saved_device import READ_ONLY_PARAMETERS, SIDES, link_parameters
@@ -191,6 +192,7 @@ def fingerprint(
         "devices": {
             key: _device(state, places, created, key in found)
             for key, state in device_states(backup).items()
+            if key != source_eurid(backup)
         },
     }
 
