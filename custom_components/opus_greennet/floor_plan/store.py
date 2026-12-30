@@ -161,6 +161,17 @@ class SavedFloor(TypedDict):
     picture: Picture | None
 
 
+class FileFloor(SavedFloor):
+    """A floor in a file: also what is kept elsewhere for the devices on it."""
+
+    # Devices of other brands on the house dashboard, by their ID in Home Assistant.
+    others: NotRequired[dict[str, Place]]
+    # What the devices are called, to name those that do not exist any more.
+    names: NotRequired[dict[str, str]]
+    # Outputs that an alarm system hangs on, as device ID and channel.
+    alarms: NotRequired[list[str]]
+
+
 class FloorPlanError(Exception):
     """A change that was not made; the page has a text for each code."""
 
@@ -671,7 +682,23 @@ async def _async_drop_image(
 
 async def async_export(hass: HomeAssistant, entry_id: str) -> list[SavedFloor]:
     """Return all floors of a gateway with their pictures, for a file or a backup."""
-    saved: list[SavedFloor] = []
+    return [saved for _, saved in await async_export_by_id(hass, entry_id)]
+
+
+async def async_export_by_id(
+    hass: HomeAssistant, entry_id: str
+) -> list[tuple[str, SavedFloor]]:
+    """Return all floors with their pictures, each with its ID.
+
+    No change comes in between: a picture that is replaced right then would be
+    gone before it is read.
+    """
+    async with hass.data.setdefault(DATA_LOCK, asyncio.Lock()):
+        return await _exported(hass, entry_id)
+
+
+async def _exported(hass: HomeAssistant, entry_id: str) -> list[tuple[str, SavedFloor]]:
+    saved: list[tuple[str, SavedFloor]] = []
     for floor in await async_floors(hass, entry_id):
         picture: Picture | None = None
         if (image := floor["image"]) is not None and (
@@ -691,7 +718,7 @@ async def async_export(hass: HomeAssistant, entry_id: str) -> list[SavedFloor]:
             kept["signs"] = signs
         if openings := floor.get("openings"):
             kept["openings"] = openings
-        saved.append(kept)
+        saved.append((floor["id"], kept))
     return saved
 
 
@@ -756,18 +783,21 @@ async def async_import(
     replace: bool,
     known: Callable[[str], bool],
     move: bool = True,
+    keep_senders: bool = False,
 ) -> tuple[str, int]:
     """Add a floor from a file or a backup; return its ID and the devices left out.
 
     With ``replace`` it takes the place of the floor with the same name in the same
     apartment. A device that is not ``known`` here gets no place. Without ``move``
-    one that is on another floor stays there.
+    one that is on another floor stays there. With ``keep_senders`` those that only
+    link tables name stay on a floor that is replaced: a file does not hold them.
     """
     places = {
         device: at
         for device, at in saved["places"].items()
         if device == GATEWAY or known(device)
     }
+    senders: dict[str, Place] = {}
     image: Image | None = None
     if (picture := saved["picture"]) is not None:
         image = {
@@ -794,6 +824,12 @@ async def async_import(
                     raise FloorPlanError("save_failed") from err
                 if await async_image(hass, entry_id, image["id"]) != picture["data"]:
                     raise FloorPlanError("save_failed")
+            if keep_senders and present is not None:
+                senders = {
+                    key: at
+                    for key, at in present["places"].items()
+                    if key.startswith(RADIO) and key.removeprefix(RADIO) not in places
+                }
             for other in floors:
                 # A device is on one floor only.
                 if move or other is present:
@@ -814,7 +850,7 @@ async def async_import(
                 # Without rooms there would be nothing to see.
                 "image_hidden": saved["image_hidden"] and bool(saved["rooms"]),
                 "rooms": saved["rooms"],
-                "places": places,
+                "places": {**places, **senders},
             }
             if signs := saved.get("signs"):
                 floor["signs"] = signs
@@ -830,6 +866,21 @@ async def async_import(
         raise
     await _async_drop_image(hass, entry_id, old)
     return floor["id"], len(saved["places"]) - len(places)
+
+
+async def async_floor_ids(hass: HomeAssistant) -> set[str] | None:
+    """Return the IDs of all floors, None if those of a gateway cannot be read.
+
+    Also of a gateway that is disabled: it can come back.
+    """
+    try:
+        return {
+            floor["id"]
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            for floor in await async_floors(hass, entry.entry_id)
+        }
+    except FloorPlanError:
+        return None
 
 
 async def async_remove_plans(hass: HomeAssistant, entry_id: str) -> None:
