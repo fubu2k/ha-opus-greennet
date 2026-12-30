@@ -150,3 +150,22 @@ async def test_sensors_keep_both_ways_apart(
     (node,) = plan["devices"]
     assert node["signal"] == "relayed"
     assert (node["dbm"], node["repeater_dbm"]) == (-86, -64)
+
+
+def test_the_former_place_of_a_gateway_no_longer_counts() -> None:
+    """After it was moved, the reception of the last days would hide the new one."""
+    reception = Reception()
+    for _ in range(12):
+        reception.add({"dbm": -85, "status": "0"}, NOW)
+    for _ in range(4):
+        reception.add({"dbm": -60, "status": "0"}, NOW)
+    assert len(reception.direct.readings) == 16
+    reception.add({"dbm": -61, "status": "0"}, NOW)
+    assert [r.dbm for r in reception.direct.readings] == [-60] * 4 + [-61]
+
+
+def test_single_strong_telegrams_change_nothing() -> None:
+    reception = Reception()
+    for dbm in [-85] * 8 + [-60, -85] * 5:
+        reception.add({"dbm": dbm, "status": "0"}, NOW)
+    assert len(reception.direct.readings) == 18
