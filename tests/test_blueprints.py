@@ -635,6 +635,15 @@ def _system(hass: HomeAssistant, state: str, since: float = 0, **names: Any) -> 
     shown = _ago(since) if state != "ok" else None
     attributes["since"] = shown
     attributes["problem_since"] = shown if attributes["problems"] else None
+    for kind, called in (
+        ("devices", "devices"),
+        ("problems", "problems"),
+        ("changes", "unexpected_changes"),
+    ):
+        attributes.setdefault(
+            f"{kind}_since",
+            [{"name": name, "since": shown} for name in attributes[called] if shown],
+        )
     hass.states.async_set(SYSTEM, state, attributes)
 
 
@@ -867,3 +876,16 @@ async def test_only_problems_if_that_is_chosen(
         "These devices stand out: Lampe 0, Lampe 1, Lampe 2, Lampe 3, Lampe 4 "
         "and 2 more"
     )
+
+
+async def test_a_new_finding_does_not_hold_up_an_older_one(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    """With a device that comes and goes, no message would ever be sent."""
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone()
+    since = [{"name": "Dose", "since": _ago(16)}, {"name": "Lampe", "since": _ago(1)}]
+    _system(hass, "attention", 1, devices=["Dose", "Lampe"], devices_since=since)
+    await _look(hass)
+    assert [m["message"] for m in messages] == ["These devices stand out: Dose"]

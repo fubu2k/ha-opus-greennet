@@ -147,6 +147,10 @@ def test_a_problem_comes_first_and_has_a_time_of_its_own() -> None:
     assert checked.status is Status.PROBLEM
     assert checked.since() == START + SETTLE * 3
     assert checked.since(Status.PROBLEM) == START + SETTLE
+    first = {"name": "Lampe", "since": (START + SETTLE).isoformat()}
+    second = {"name": "Dose", "since": (START + SETTLE * 3).isoformat()}
+    assert checked.each() == [first, second]
+    assert checked.each(Status.PROBLEM) == [first]
 
 
 def test_it_is_the_same_after_a_restart() -> None:
