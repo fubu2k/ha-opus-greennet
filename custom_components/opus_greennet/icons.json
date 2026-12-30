@@ -118,6 +118,15 @@
           "wireless_or_timer": "mdi:light-switch"
         }
       },
+      "last_changed_by_channel": {
+        "default": "mdi:help-circle-outline",
+        "state": {
+          "device_button": "mdi:gesture-tap-button",
+          "home_assistant": "mdi:home-assistant",
+          "other_controller": "mdi:router-wireless",
+          "wireless_or_timer": "mdi:light-switch"
+        }
+      },
       "signal_quality": {
         "default": "mdi:wifi-strength-off-outline",
         "state": {
