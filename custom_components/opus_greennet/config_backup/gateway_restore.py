@@ -109,6 +109,9 @@ class DevicePlan:
     links_now: dict[str, list[Any]] | None = None
     # The parts whose request has left; without an answer that is not certain.
     sent: set[str] = field(default_factory=set)
+    # The settings only fit once the links are there: without the link, a device
+    # that lets go of its own rocker could not be switched at the wall any more.
+    links_first: bool = False
     # All else the device has, by the keys of ``changes``: its name and value.
     present: dict[str, tuple[str, Any]] = field(default_factory=dict)
     # The step the device rounds a setting to.
@@ -696,6 +699,7 @@ async def async_plan(
             await _plan_parameters(coordinator, saved, plan, written)
         if "links" not in plan.open:
             await _plan_links(coordinator, saved, plan)
+        plan.links_first = saved.edit is not None and bool(saved.edit.add)
         if (
             saved.edit is not None
             and saved.edit.add
@@ -1045,7 +1049,8 @@ async def async_apply(
     if plan.name is not None:
         rename = coordinator.async_rename_gateway_device(device, plan.name)
         await write("name", "Name", rename)
-    if plan.parameters:
+
+    async def write_settings() -> None:
         parameters: list[Any] = [
             {"key": key, "value": value} for key, value in plan.parameters.items()
         ]
@@ -1056,9 +1061,23 @@ async def async_apply(
                 device, {"configuration": {"parameters": parameters}}
             ),
         )
+
+    links_first = plan.links_first and plan.tables is not None
+    if plan.parameters and not links_first:
+        await write_settings()
+    linked = False
     if plan.tables is not None and await _links_readable(coordinator, plan, errors):
+        before = len(errors)
         links = _write_links(coordinator, plan, plan.tables)
         await write("links", tr("Links"), links)
+        linked = len(errors) == before
+    if plan.parameters and links_first:
+        if linked:
+            await write_settings()
+        else:
+            errors.append(
+                tr("The settings were not sent, because the links are not written.")
+            )
     return errors
 
 
