@@ -1466,6 +1466,9 @@ class BackupManager:
                     )
                 for index, (device, plan) in enumerate(planned):
                     if not plan.changes:
+                        if index == 0 and replacement and not replacement.undo:
+                            # Silent itself, it must not get what others have.
+                            stopped = bool(plan.open or plan.errors)
                         # Nothing to write, but open steps stay on the screen.
                         if plan.manual or plan.errors or plan.open:
                             results.append(_masked(plan.as_dict(), mask))
@@ -1489,7 +1492,10 @@ class BackupManager:
                             backup_id, entry_id, device.device_id, left, unsure
                         )
                     elif index == 0:
-                        stopped = bool(result["errors"]) and not plan.sent
+                        # The name alone is only stored at the gateway.
+                        stopped = bool(
+                            result["errors"] or result["open"]
+                        ) and plan.sent <= {"name"}
                     results.append(_masked(result, mask))
                 if home is not None and moving:
                     # Stopped right then, the entities are moved all the same.

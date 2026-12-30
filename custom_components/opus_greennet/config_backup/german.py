@@ -550,6 +550,11 @@ GERMAN: dict[str, str] = {
     "channel {channel}": "Kanal {channel}",
     "rocker {value}": "Wippe {value}",
     "{deviceid} has unknown details, please link it by hand.": "{deviceid} enthält unbekannte Angaben, bitte von Hand verknüpfen.",
+    "{describe_link} was in the backup and is gone. Please link the replacement by "
+    "hand if you still need it.": (
+        "{describe_link} stand in der Sicherung und ist nicht mehr da. Bitte verknüpfe "
+        "das Ersatzgerät von Hand, wenn du sie noch brauchst."
+    ),
     "{describe_link} is already linked with other values, please check by hand.": (
         "{describe_link} ist schon mit anderen Werten verknüpft, bitte von Hand prüfen."
     ),
