@@ -192,6 +192,15 @@ class OpusGreenNetSystemStateSensor(_HealthSensor, RestoreEntity):
             # The same for problems alone.
             "problems": self._devices.names(Status.PROBLEM),
             "problem_since": problem_since.isoformat() if problem_since else None,
+            # The time of each, so that a new one does not hold up the others.
+            "devices_since": self._devices.each(),
+            "problems_since": self._devices.each(Status.PROBLEM),
+            "changes_since": [
+                {"name": name, "since": time.isoformat()}
+                for name, time in sorted(
+                    self._changes.values(), key=lambda change: (change[1], change[0])
+                )
+            ],
         }
 
     @property

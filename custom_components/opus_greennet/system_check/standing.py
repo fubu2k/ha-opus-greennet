@@ -133,6 +133,15 @@ class Standing:
             (item.since for item in self._shown(only) if item.since), default=None
         )
 
+    def each(self, only: Status | None = None) -> list[dict[str, str]]:
+        """Return the time of everything that is reported, the newest last."""
+        shown = [item for item in self._shown(only) if item.since]
+        return [
+            {"name": item.name, "since": item.since.isoformat()}
+            for item in sorted(shown, key=lambda item: (item.since, item.name))
+            if item.since
+        ]
+
     def as_dict(self) -> dict[str, Any]:
         """Return everything for the time after a restart."""
         return {
