@@ -204,6 +204,11 @@ def mark(
     return {**before, KEY: safety}
 
 
+def _called(plan: Any) -> str:
+    named = isinstance(plan, Mapping) and {"unit", "name"} <= plan.keys()
+    return plan_name(plan) if named else ""
+
+
 def leave_out(
     saved: dict[str, Any], failed: Iterable[str]
 ) -> tuple[dict[str, Any], list[str]]:
@@ -234,6 +239,25 @@ def leave_out(
             for g in gateways
         ]
         names.append(tr("Floor plans"))
+    elif unsaved := {
+        name.removeprefix(f"{FLOOR_PLANS}/")
+        for name in failed
+        if name.startswith(f"{FLOOR_PLANS}/")
+    }:
+        # A plan whose picture did not fit into the backup made right before.
+        kept["gateways"] = [
+            g
+            if not isinstance(g.get(FLOOR_PLANS), list)
+            else {
+                **g,
+                FLOOR_PLANS: [p for p in g[FLOOR_PLANS] if _called(p) not in unsaved],
+            }
+            for g in gateways
+        ]
+        there = {_called(p) for g in gateways for p in g.get(FLOOR_PLANS) or []}
+        names += [
+            tr("floor plan '{name}'", name=name) for name in sorted(unsaved & there)
+        ]
     return kept, names
 
 

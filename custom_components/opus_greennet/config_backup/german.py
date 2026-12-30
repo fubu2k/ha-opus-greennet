@@ -462,6 +462,7 @@ GERMAN: dict[str, str] = {
     "Your note": "Deine Notiz",
     "Notes about devices": "Notizen zu Geräten",
     "Floor plans": "Grundrisse",
+    "{label}: the backup has several floor plans called '{name}'. Only the first can be put back.": "{label}: Die Sicherung enthält mehrere Grundrisse mit dem Namen „{name}“. Nur der erste lässt sich zurückspielen.",
     "Where the devices are": "Wo die Geräte sind",
     "The numbers are explained below each plan. A device that is on no plan is only in the lists.": "Die Nummern stehen unter jedem Plan. Ein Gerät, das auf keinem Plan liegt, steht nur in den Listen.",
     "No.": "Nr.",

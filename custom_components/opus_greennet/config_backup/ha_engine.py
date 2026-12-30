@@ -1381,7 +1381,8 @@ async def build_backup(
             failed.add(FLOOR_PLANS)
             warnings.append(str(err))
     if left_out := limit_pictures(gateway_records):
-        failed.add(FLOOR_PLANS)
+        # Only these cannot be put back later; the others are complete.
+        failed.update(f"{FLOOR_PLANS}/{name}" for name in left_out)
         warnings.append(
             tr(
                 "The pictures of the floor plans are too large for one backup. "
@@ -2986,7 +2987,22 @@ class Restorer:
         for item in wanted:
             plan = saved_plan(item, present)
             # Of two with the same name only one can be told apart again.
-            if plan is None or any(same_floor(plan, other) for other in seen):
+            if plan is None:
+                continue
+            if any(same_floor(plan, other) for other in seen):
+                if not any(
+                    same_plan(there, plan, known)
+                    for p in present
+                    if (there := valid_saved(p)) is not None
+                ):
+                    self.report.todo(
+                        tr(
+                            "{label}: the backup has several floor plans called "
+                            "'{name}'. Only the first can be put back.",
+                            label=label,
+                            name=plan_name(plan),
+                        )
+                    )
                 continue
             seen.append(plan)
             name = plan_name(plan)
