@@ -832,6 +832,8 @@ class OpusGreenNetCoordinator:
         self._product_names: dict[str, str] | None = None
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
+        # When a channel was last asked for its status, by whomever.
+        self._cover_queried_at: dict[tuple[str, int], float] = {}
         self.last_changes = ChangeTracker()
         self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
@@ -1981,6 +1983,9 @@ class OpusGreenNetCoordinator:
         for key in list(self.last_cover_runs):
             if key[0] == device_id:
                 del self.last_cover_runs[key]
+        for key in list(self._cover_queried_at):
+            if key[0] == device_id:
+                del self._cover_queried_at[key]
         self._telegram_metadata_at.pop(device_id, None)
         self.last_vertical_movement_times.pop(device_id, None)
         if self._setting_guards.pop(device_id, None):
@@ -2153,7 +2158,7 @@ class OpusGreenNetCoordinator:
                 # Whoever asked: the answer is no arrival time.
                 queried = protocol.channel_from_functions(functions)
                 if queried is not None:
-                    self._mark_cover_runs_queried(device_id, queried)
+                    self._mark_cover_runs_queried(device_id, queried, received_at)
                     self.last_changes.queried(device_id, queried, received_at)
             functions = protocol.outbound_state_functions(functions)
             if not protocol.has_target_state(functions):
@@ -2241,6 +2246,7 @@ class OpusGreenNetCoordinator:
             any(function.get("key") == KEY_QUERY for function in received)
             and (channel := protocol.channel_from_functions(received)) is not None
         ):
+            self._mark_cover_runs_queried(device_id, channel, now)
             self.last_changes.queried(device_id, channel, now)
         functions = protocol.outbound_state_functions(received)
         if protocol.has_target_state(functions) and not self._is_own_echo(
@@ -2638,10 +2644,15 @@ class OpusGreenNetCoordinator:
                     target,
                     repositioning,
                     started_at,
+                    # Asked while the command waited for its acknowledgement.
+                    queried=self._cover_queried_at.get(key, -math.inf) >= started_at,
                 )
 
-    def _mark_cover_runs_queried(self, device_id: str, channel_id: int) -> None:
+    def _mark_cover_runs_queried(
+        self, device_id: str, channel_id: int, asked_at: float
+    ) -> None:
         """Mark a timed run as queried: the answer is no arrival time."""
+        self._cover_queried_at[device_id, channel_id] = asked_at
         if (run := self._cover_runs.get((device_id, channel_id))) is not None:
             run.queried = True
 
@@ -3236,7 +3247,7 @@ class OpusGreenNetCoordinator:
             if is_query:
                 default = protocol.channel_from_functions(functions)
                 if default is not None:
-                    self._mark_cover_runs_queried(device_id, default)
+                    self._mark_cover_runs_queried(device_id, default, sent_at[0])
                     self.last_changes.queried(device_id, default, sent_at[0])
             else:
                 self._last_sent[device_id] = (functions, math.inf)
