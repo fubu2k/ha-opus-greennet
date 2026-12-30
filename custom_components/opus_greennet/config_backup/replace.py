@@ -48,12 +48,15 @@ from .saved_device import (
     SavedDevice,
     async_places,
     async_present_devices,
+    describe_link,
     device_labels,
+    links_of,
     name_text,
     parameter_name,
     restore_label,
     saved_devices,
     setting_text,
+    unknown_receivers,
 )
 from .store import BackupFileError, Seal, parse_gateway_backup, sealer
 from .texts import LANGUAGE, tr
@@ -300,6 +303,42 @@ def _name_note(
     )
 
 
+def _note_lost(
+    plan: DevicePlan,
+    saved: SavedDevice | None,
+    old: str,
+    new: str,
+    not_with: frozenset[str],
+) -> None:
+    """Name links to the old device that another one had in the backup only.
+
+    Somebody may have removed them on purpose, so they are not added unasked.
+    """
+    if saved is None or plan.links is None:
+        return
+    for side in SIDES:
+        there = {
+            identity[1:]
+            for link in plan.links.get(side, [])
+            if (identity := gateway_restore._link_identity(link)) is not None
+            and identity[0].upper() in (old, new.upper())
+        }
+        for link in saved.links[side]:
+            identity = gateway_restore._link_identity(link)
+            if (
+                identity is None
+                or not _leads_to(link, old)
+                or str(link.get("eep")).upper() in not_with
+                or identity[1:] in there
+            ):
+                continue
+            plan.manual[f"lost {side} {gateway_restore.link_key(link)}"] = tr(
+                "{describe_link} was in the backup and is gone. Please link the "
+                "replacement by hand if you still need it.",
+                describe_link=describe_link(link, plan.labels, side),
+            )
+
+
 def _leads_to(link: Mapping[str, Any], device: str) -> bool:
     return str(link.get("deviceId")).upper() == device
 
@@ -356,6 +395,11 @@ def async_replace_check(
         labels[new] = place_text(
             name_text(device.get("friendlyId")), name_text(device.get("location"))
         ) or labels.get(new, "")
+        tables = [
+            *(links_of(d) for d in present.values()),
+            *(item.links for item in saved.values()),
+        ]
+        mask = manager._mask(coordinator, source, *unknown_receivers(tables, labels))
         old_label = f"{restore_label(saved[old], places)}, {old}"
         new_label = _label(device, places)
 
@@ -428,6 +472,7 @@ def async_replace_check(
                 plan = await gateway_restore.async_plan(
                     coordinator, other, present[key], label=label, labels=labels
                 )
+                _note_lost(plan, saved.get(key), old, new, lost)
                 _say_plan(lambda line: say(mask(line)), plan)
                 if plan.changes or plan.manual or plan.open or plan.errors:
                     planned.append((_with_links(other, plan), plan))

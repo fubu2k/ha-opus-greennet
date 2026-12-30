@@ -14,7 +14,7 @@ from typing import Any
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import mask_gateway_identifiers
-from . import gateway_engine, ha_engine
+from . import gateway_engine, ha_engine, undo, undo_home
 from .errors import JobError, sendable
 from .gateway_engine import source_eurid
 from .gateway_history import (
@@ -167,7 +167,13 @@ async def _async_gateway(
 
     def compare() -> dict[str, Any]:
         def parse(data: bytes, choice: Choice) -> dict[str, Any]:
-            return parse_gateway_backup(data, choice.password or "")
+            backup = parse_gateway_backup(data, choice.password or "")
+            if undo.is_undo(backup):
+                # Everything else would pass for removed.
+                raise BackupFileError(
+                    tr("This backup holds only the devices that were written to.")
+                )
+            return backup
 
         backups = [_opened(manager, choice, parse) for choice in choices]
         (older, old), (newer, new) = _in_order(
@@ -201,10 +207,13 @@ async def _async_home_assistant(
     hidden = {str(entry.data.get(CONF_EAG_ID) or "") for entry in entries}
 
     def compare() -> dict[str, Any]:
-        backups = [
-            _opened(manager, choice, lambda data, c: parse_ha_backup(data, c.password))
-            for choice in choices
-        ]
+        def parse(data: bytes, choice: Choice) -> dict[str, Any]:
+            backup = parse_ha_backup(data, choice.password)
+            if undo_home.KEY in backup:
+                raise BackupFileError(tr("This backup holds only what was changed."))
+            return backup
+
+        backups = [_opened(manager, choice, parse) for choice in choices]
         (older, old), (newer, new) = _in_order(
             choices, backups, map(created_time, backups)
         )
