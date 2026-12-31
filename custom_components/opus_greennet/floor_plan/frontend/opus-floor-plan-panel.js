@@ -260,7 +260,7 @@ const TEXTS = {
       fresh: "new", remove: "will be removed", replaces: "replaces: {name}", drop: "Leave it as it is", when: "When should it happen?", outputs: "Which output?",
       check: "Check", discard: "Discard", checking: "Checking. Nothing is written yet …", writing: "Writing and reading back. This can take a minute …",
       checked: "Nothing is written yet. This would change:", unchanged: "There is nothing to change.", back: "Back",
-      access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.",
+      access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.", to_access: "Open settings",
       password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.", to_password: "Set a password",
       test: "Now test it: use the button or sensor once and see whether every device does what it should.",
       written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
@@ -432,7 +432,7 @@ const TEXTS = {
       fresh: "neu", remove: "wird entfernt", replaces: "ersetzt: {name}", drop: "So lassen, wie es ist", when: "Wann soll es passieren?", outputs: "Welcher Ausgang?",
       check: "Prüfen", discard: "Verwerfen", checking: "Wird geprüft. Noch wird nichts geschrieben …", writing: "Wird geschrieben und zurückgelesen. Das kann eine Minute dauern …",
       checked: "Noch ist nichts geschrieben. Das würde sich ändern:", unchanged: "Es gibt nichts zu ändern.", back: "Zurück",
-      access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
+      access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.", to_access: "Einstellungen öffnen",
       password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.", to_password: "Passwort festlegen",
       test: "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
       written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
@@ -5598,7 +5598,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const changes = devices.some((device) => device.changes.length);
     const failed = missing.length || devices.some((device) => device.errors.length || device.open?.length);
     return [el("p", { className: "muted" }, changes ? texts.checked : failed ? texts.partly : texts.unchanged), ...this._results(tune.job, this._texts.tune.same),
-      changes && el("p", { className: "muted" }, this._texts.tune.saved), changes && !tune.allowed && this._warn(texts.access),
+      changes && el("p", { className: "muted" }, this._texts.tune.saved), changes && !tune.allowed && this._noAccess(),
       el("div", { className: "row" }, changes && this._button("run", "mdi:upload-network", this._words?.("Write") || "Write", () => this._writeSettings(), { disabled: !tune.allowed }),
         this._button("btn", null, texts.back, () => { Object.assign(tune, { step: "pick", job: null }); this._render(); }))];
   }
@@ -6063,6 +6063,13 @@ class OpusFloorPlanPanel extends HTMLElement {
       device.errors.length > 0 && this._warn(...device.errors)])].filter(Boolean);
   }
 
+  /** What is missing for writing, with the way there. */
+  _noAccess() {
+    const { access, to_access: open } = this._texts.links;
+    return el("div", { className: "stack" }, this._warn(access),
+      el("div", {}, this._anchor("/config/integrations/integration/opus_greennet", { className: "btn" }, open)));
+  }
+
   _checkedParts() {
     const texts = this._texts.links;
     const { job, allowed } = this._link;
@@ -6070,7 +6077,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const failed = job.result.missing.length || job.result.devices.some((device) => device.errors.length || device.open?.length);
     return [el("p", { className: "muted" }, changes ? texts.checked : failed ? texts.partly : texts.unchanged), ...this._results(job),
       changes && el("p", { className: "muted" }, this._words("The present links of all these devices are saved first, so you can undo this.")),
-      changes && !allowed && this._warn(texts.access),
+      changes && !allowed && this._noAccess(),
       el("div", { className: "row" }, changes && this._button("run", "mdi:upload-network", this._words("Write"), () => this._write(), { disabled: !allowed }),
         this._button("btn", null, texts.back, () => { this._link.step = "pick"; this._link.job = null; this._render(); }))];
   }
