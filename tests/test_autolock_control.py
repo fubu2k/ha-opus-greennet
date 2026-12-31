@@ -176,7 +176,9 @@ async def test_coordinator_sends_the_unlock_answer(coordinator) -> None:
     coordinator.devices["HANDLE"] = _handle()
     await coordinator.async_set_handle_unlock("HANDLE", allowed=True)
     await coordinator.async_set_handle_unlock("HANDLE", allowed=False)
-    assert [call.args for call in coordinator.async_send_command.await_args_list] == [
+    assert [
+        call.args for call in coordinator._commands.async_send_command.await_args_list
+    ] == [
         ("HANDLE", [{"key": "unlock", "value": "allowed"}]),
         ("HANDLE", [{"key": "unlock", "value": "notAllowed"}]),
     ]

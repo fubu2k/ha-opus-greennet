@@ -311,14 +311,14 @@ async def test_a_busy_radio_prevents_switching(
 def _before_switching(entry: ConfigEntry, action: Callable[[], Any]) -> Any:
     """Run an action after the query and before the command is sent."""
     coordinator = entry.runtime_data.coordinator
-    send = coordinator.async_send_command
+    send = coordinator._commands.async_send_command
 
     async def hooked(device_id: str, functions: Any, **kwargs: Any) -> Any:
         if functions[-1]["key"] != "query":
             await action()
         return await send(device_id, functions, **kwargs)
 
-    return patch.object(coordinator, "async_send_command", hooked)
+    return patch.object(coordinator._commands, "async_send_command", hooked)
 
 
 async def test_a_state_changed_meanwhile_prevents_switching(

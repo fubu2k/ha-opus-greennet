@@ -461,7 +461,7 @@ async def test_sent_commands_prune_expired_entries_on_append(
     coord.devices["DEV1"] = EnOceanDevice("DEV1", "Switch", [{"eep": "D2-01-01"}])
     now = 100.0
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.monotonic", lambda: now
+        "custom_components.opus_greennet.gateway.commands.monotonic", lambda: now
     )
 
     for _ in range(5):

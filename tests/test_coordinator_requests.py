@@ -11,9 +11,9 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import (
-    SUPERSEDED,
     OpusGreenNetCoordinator,
 )
+from custom_components.opus_greennet.gateway.errors import SUPERSEDED
 from tests.fake_gateway import FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
 

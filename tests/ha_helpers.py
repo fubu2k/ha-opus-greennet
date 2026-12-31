@@ -15,9 +15,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import restore_state
 from homeassistant.helpers.device_registry import DeviceInfo
 
-from custom_components.opus_greennet import coordinator
 from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES, DOMAIN
-from custom_components.opus_greennet.gateway import cover_runs, feedback, telegrams
+from custom_components.opus_greennet.gateway import (
+    commands,
+    cover_runs,
+    feedback,
+    telegrams,
+)
 from tests.fake_gateway import FakeGateway
 
 
@@ -113,5 +117,5 @@ def seed_restored_states(
 
 def replace_clock(monkeypatch: pytest.MonkeyPatch, clock: Callable[[], float]) -> None:
     """Replace the monotonic clock wherever commands and reports are timed."""
-    for module in (coordinator, cover_runs, feedback, telegrams):
+    for module in (commands, cover_runs, feedback, telegrams):
         monkeypatch.setattr(module, "monotonic", clock)

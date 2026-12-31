@@ -26,13 +26,13 @@ from custom_components.opus_greennet.coordinator import (
     SIGNAL_AVAILABILITY_UPDATE,
     SIGNAL_COVER_GOALS,
     SIGNAL_DEVICE_REMOVED,
-    SUPERSEDED,
     CoverMovement,
     GatewayMismatchError,
     OpusGreenNetCoordinator,
     request_error,
 )
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
+from custom_components.opus_greennet.gateway.errors import SUPERSEDED
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 
