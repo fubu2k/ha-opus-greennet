@@ -637,6 +637,8 @@ def certainly_refused(err: HomeAssistantError) -> bool:
     The gateway refused it, or it never got there.
     """
     cause = err.__cause__
+    if err.translation_key in ("command_expired", "gateway_busy"):
+        return True
     if isinstance(cause, OpusApiError) and cause.not_sent:
         return True
     return isinstance(
