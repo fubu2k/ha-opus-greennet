@@ -1101,11 +1101,14 @@ async def test_a_replacement_takes_the_place_of_the_old_device(
     assert (await _floors(ask))[0]["places"] == {DEVICE: [0.2, 0.3]}
     # A replacement that was placed already stays where it is.
     await ask("place", floor_id=floor, device_id=OTHER, at=[0.5, 0.5])
+    both = {DEVICE: [0.2, 0.3], OTHER: [0.5, 0.5]}
     await store.async_rename_device(hass, entry.entry_id, DEVICE, OTHER)
-    assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}
+    assert (await _floors(ask))[0]["places"] == both
+    await store.async_rename_device(hass, entry.entry_id, OTHER, DEVICE)
+    assert (await _floors(ask))[0]["places"] == both
     # Nothing to move: the file is not touched.
-    await store.async_rename_device(hass, entry.entry_id, DEVICE, new)
-    assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}
+    await store.async_rename_device(hass, entry.entry_id, new, OTHER)
+    assert (await _floors(ask))[0]["places"] == both
 
 
 async def test_the_repeater_is_switched_from_the_plan(
