@@ -523,6 +523,7 @@ def _answers(
 
 @websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/goals"})
 @callback
+@logged
 def _goals(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
