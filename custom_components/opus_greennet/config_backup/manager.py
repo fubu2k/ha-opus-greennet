@@ -2633,6 +2633,8 @@ class BackupManager:
                 for part in sorted(unread)
             )
         result["errors"] = errors
+        if not result["changes"]:
+            result["notes"] = []
         for line in errors:
             say(f"  {BAD}{line}")
         for line in _open_lines(now):
