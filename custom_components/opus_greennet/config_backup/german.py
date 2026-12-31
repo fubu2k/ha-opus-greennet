@@ -470,7 +470,7 @@ GERMAN: dict[str, str] = {
     "Backup of": "Sicherung vom",
     "Gateway firmware": "Gateway-Firmware",
     "Gateway ID": "Gateway-ID",
-    "Actuators": "Aktoren",
+    "Devices that switch": "Geräte, die schalten",
     "After a total failure, in this order": "Nach einem Totalausfall, in dieser Reihenfolge",
     "The backup file is here:": "Die Sicherungsdatei liegt hier:",
     "The password of the backup is kept here (do not write it down here):": "Das Passwort der Sicherung liegt hier (nicht das Passwort selbst eintragen):",
