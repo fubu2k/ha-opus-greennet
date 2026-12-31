@@ -507,12 +507,5 @@ def emergency_sheet(
         "others_title": tr("Buttons, sensors and other devices"),
         "others_columns": [tr("Name"), tr("Room"), tr("Type"), tr("Device ID")],
         "others": others,
-        "handover_title": tr("Handover"),
-        # Filled in by hand on the paper, stored nowhere.
-        "handover": [
-            tr("Handed over on (date):"),
-            tr("Handed over by (name and signature):"),
-            tr("Taken over by (name and signature):"),
-        ],
         "footer": tr("This sheet holds no keys and no passwords."),
     }
