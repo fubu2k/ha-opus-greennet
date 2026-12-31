@@ -36,6 +36,7 @@ from custom_components.opus_greennet.config_backup.gateway_restore import (
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
+    _masked,
 )
 from custom_components.opus_greennet.config_backup.open_parts import OpenParts
 from custom_components.opus_greennet.config_backup.saved_device import (
@@ -830,3 +831,18 @@ async def test_of_a_damaged_list_only_the_usable_part_is_taken(
         assert await parts.async_all(["b"]) == left
     await parts.async_set("b", "e", "D", ())
     assert ("is damaged" in caplog.text) is said
+
+
+def test_each_text_is_masked_once_and_everywhere() -> None:
+    asked = []
+
+    def mask(text: str) -> str:
+        asked.append(text)
+        return text.replace("A1B2C3D4", "…")
+
+    value = {"A1B2C3D4": ["x A1B2C3D4", {"name": "x A1B2C3D4"}], "name": ("", 1, None)}
+    assert _masked(value, mask) == {
+        "…": ["x …", {"name": "x …"}],
+        "name": ["", 1, None],
+    }
+    assert sorted(asked) == ["", "A1B2C3D4", "name", "x A1B2C3D4"]
