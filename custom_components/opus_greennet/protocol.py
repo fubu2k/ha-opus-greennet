@@ -130,8 +130,7 @@ def device_name(data: WireMapping) -> str:
 
     Some characters nobody can see turn the direction of the text after them.
     """
-    name = metadata_text(data.get("friendlyId"))
-    return " ".join("".join(c if c.isprintable() else " " for c in name).split())
+    return clean_text(metadata_text(data.get("friendlyId")))
 
 
 def metadata_text(value: object) -> str:
