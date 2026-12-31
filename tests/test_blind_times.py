@@ -1146,6 +1146,26 @@ async def test_a_device_is_not_deleted_while_a_blind_moves(
     assert len(gateway.requests_to("DELETE", path)) == 1
 
 
+async def test_giving_up_waits_for_an_attempt_that_is_running(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    session: Session,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+) -> None:
+    """Otherwise it says that the raised values stay, and they do not."""
+    gateway.status[CONFIGURATION] = 502
+    await times.async_cancel(session.number)
+    gateway.status.clear()
+    gateway.delays[CONFIGURATION] = 0.1
+    restoring = hass.async_create_task(times.async_restore(entry.entry_id, BLIND))
+    await wait_until(times._restoring.locked)
+    await times.async_forget(entry.entry_id, BLIND)
+    assert restoring.done()
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert times.pending == {}
+
+
 async def test_a_file_that_cannot_be_looked_at_leaves_no_notice(
     hass: HomeAssistant,
     times: BlindTimes,
