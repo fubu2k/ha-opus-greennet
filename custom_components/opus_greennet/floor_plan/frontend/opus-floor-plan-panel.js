@@ -603,7 +603,7 @@ const STYLE = `
   main.editing .views.main, main.editing .intro, main.editing .units { display: none; }
   main.editing .floors-row { flex-wrap: nowrap; overflow-x: auto; padding: 3px; scrollbar-width: none; } main.editing .floors-row .chip { flex: none; }
   .stage { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), 100vh - var(--away, 350px)) + 4px); border-radius: 16px; border: 1px solid var(--divider-color);
+  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), 100vh - var(--away, 350px)) + 14px); padding-bottom: 10px; border-radius: 16px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); }
   .sheet { position: relative; margin: 0 auto; overflow: hidden; touch-action: manipulation; container-type: inline-size; }
   .paper { position: absolute; }
