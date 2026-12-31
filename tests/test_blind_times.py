@@ -1128,6 +1128,24 @@ async def test_a_second_setup_changes_nothing(
     assert session.outcome == "interrupted"
 
 
+async def test_a_device_is_not_deleted_while_a_blind_moves(
+    hass: HomeAssistant, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    """A stop would have to wait for it."""
+    coordinator = entry.runtime_data.coordinator
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_ALLOW_SETTING_WRITES: True}
+    )
+    path = f"/devices/{MOTOR}"
+    coordinator.async_commands_only(True)
+    task = hass.async_create_task(coordinator.async_delete_gateway_device(MOTOR))
+    await asyncio.sleep(0.05)
+    assert gateway.requests_to("DELETE", path) == []
+    coordinator.async_commands_only(False)
+    await task
+    assert len(gateway.requests_to("DELETE", path)) == 1
+
+
 async def test_a_file_that_cannot_be_looked_at_leaves_no_notice(
     hass: HomeAssistant,
     times: BlindTimes,
