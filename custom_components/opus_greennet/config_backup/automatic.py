@@ -160,7 +160,10 @@ class AutomaticBackup:
         if self._data is None:
             loaded = None
             try:
-                loaded = await self._store.async_load()
+                stored: Any = await self._store.async_load()
+                if stored is not None and not isinstance(stored, dict):
+                    raise HomeAssistantError("the file does not hold settings")
+                loaded = stored
             except HomeAssistantError as err:
                 _LOGGER.warning(
                     "The settings of the automatic backup cannot be read, so it is "
