@@ -137,6 +137,7 @@ const TEXTS = {
       text: "Take a photo of your floor plan or choose a picture of it. The page suggests the rooms and puts the devices into them. You only correct what is wrong.",
       pdf: "A PDF works too, also an electrical plan: its signs for lamps, switches, sockets and detectors show where your devices belong.",
       privacy: "The picture stays in your Home Assistant. Only administrators see it.",
+      everybody: "The picture stays in your Home Assistant. All users of it see it in the dashboard for the house.",
       picture: "Choose a picture or PDF", blank: "Start without a picture" },
     floor_names: ["Ground floor", "Upper floor", "Attic", "Basement", "Garage", "Garden"], next_name: "Floor {number}",
     files: { title: "All plans", text: "Keep them as a file, or take them to another Home Assistant.", save: "Save as a file", load: "Load from a file",
@@ -309,6 +310,7 @@ const TEXTS = {
       text: "Fotografiere deinen Grundriss oder wähle ein Bild davon. Die Seite schlägt die Räume vor und setzt die Geräte hinein. Du rückst nur noch zurecht, was nicht passt.",
       pdf: "Ein PDF geht auch, ebenso ein Elektroplan: Seine Zeichen für Lampen, Schalter, Steckdosen und Melder zeigen, wo deine Geräte hingehören.",
       privacy: "Das Bild bleibt in deinem Home Assistant. Nur Administratoren sehen es.",
+      everybody: "Das Bild bleibt in deinem Home Assistant. Alle Benutzer sehen es im Haus-Dashboard.",
       picture: "Bild oder PDF wählen", blank: "Ohne Bild beginnen" },
     floor_names: ["Erdgeschoss", "Obergeschoss", "Dachgeschoss", "Keller", "Garage", "Garten"], next_name: "Stockwerk {number}",
     files: { title: "Alle Pläne", text: "Heb sie als Datei auf oder nimm sie in ein anderes Home Assistant mit.", save: "Als Datei speichern", load: "Aus Datei laden",
@@ -1980,7 +1982,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._button("btn", null, empty.blank, () => this._addFloor(), { disabled }),
         this._adding && this._button("btn", null, this._texts.cancel, () => { this._adding = false; this._forgetNew(); this._render(); })),
       !this._adding && el("div", {}, this._button("btn", "mdi:tray-arrow-up", this._texts.files.first, () => this._planFiles.click(), { disabled })),
-      el("p", { className: "muted" }, add.several), el("p", { className: "muted" }, empty.pdf), el("p", { className: "muted" }, empty.privacy));
+      el("p", { className: "muted" }, add.several), el("p", { className: "muted" }, empty.pdf), el("p", { className: "muted" }, this._dashboard ? empty.everybody : empty.privacy));
   }
 
   _floors() {
