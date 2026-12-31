@@ -771,7 +771,7 @@ async def test_a_name_that_was_cut_off_does_not_stop_the_check(
     await setup_bridge(hass, gateway)
     async with page() as call:
         [result] = (await call())["result"]["gateways"]
-    assert result["devices"][0]["gateway_name"] == "Lampe ?"
+    assert result["devices"][0]["gateway_name"] == "Lampe"
 
 
 @pytest.mark.parametrize("listed", [True, False])
