@@ -37,6 +37,7 @@ custom_components/opus_greennet/
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
 ├── find_actuator.py      # Finding an actuator: switch it over briefly and restore its state
 ├── enocean_device.py     # Device and channel data model
+├── listeners.py          # Listeners that end with the last gateway
 ├── entity.py             # Shared entity and device-registry behaviour
 ├── diagnostics.py        # Redacted diagnostics
 ├── link_plan/            # Link plan tab (see docs/link-plan.md)
