@@ -441,7 +441,7 @@ async def test_the_ids_of_other_gateways_are_hidden(
             await other.stop()
     link = {**NEW_LINK, "deviceId": eurid}
     gateway.devices[0]["linkTables"]["inbound"].append(link)
-    module = "custom_components.opus_greennet.config_backup.manager"
+    module = "custom_components.opus_greennet.config_backup.manager_parts.common"
     with patch(f"{module}.source_eurid", return_value=source):
         check_id = await _check(manager)
 
@@ -627,7 +627,7 @@ async def test_old_restore_preview_is_rejected_without_writing(
     manager, _, check_id = checked
     with (
         patch(
-            "custom_components.opus_greennet.config_backup.manager.monotonic",
+            "custom_components.opus_greennet.config_backup.manager_parts.common.monotonic",
             return_value=monotonic() + 901,
         ),
         pytest.raises(JobError, match="Please check first"),

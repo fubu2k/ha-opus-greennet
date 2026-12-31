@@ -14,7 +14,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from custom_components.opus_greennet.config_backup import manager as manager_module
 from custom_components.opus_greennet.config_backup import settings_templates
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
 from custom_components.opus_greennet.config_backup.history import (
@@ -25,6 +24,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
 )
+from custom_components.opus_greennet.config_backup.manager_parts import common
 from custom_components.opus_greennet.config_backup.settings_templates import (
     DATA_TEMPLATES,
     SettingTemplates,
@@ -310,7 +310,7 @@ async def test_what_a_type_accepts_is_asked_once(
     with pytest.raises(JobError, match="do not accept"):
         await jobs.async_template_change(key, "Lang", {"timer": 5})
     assert len(_asked(gateway)) == 2
-    with patch.object(manager_module, "CHECK_SECONDS", -1):
+    with patch.object(common, "CHECK_SECONDS", -1):
         assert not (await jobs.async_template_open(key))["known"]
     assert len(_asked(gateway)) == 4
 

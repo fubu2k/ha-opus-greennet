@@ -24,6 +24,17 @@ _LOGGER = logging.getLogger(__name__)
 DATA_MANAGER: HassKey[BackupManager] = HassKey(f"{DOMAIN}_config_backup")
 PANEL_ELEMENT = "opus-backup-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
+# The page is written in several files. It fetches them itself.
+PAGE_FILES = tuple(
+    PANEL_FILE.with_name(name)
+    for name in (
+        "opus-backup-tools.js",
+        "opus-backup-style.js",
+        "opus-backup-actions.js",
+        "opus-backup-view.js",
+        "opus-backup-jobs.js",
+    )
+)
 # Loaded by the page itself when it is needed, from the same address.
 HISTORY_FILE = PANEL_FILE.with_name("opus-backup-history.js")
 PROJECT_FILE = PANEL_FILE.with_name("opus-project-file.js")
@@ -61,6 +72,7 @@ async def async_setup_backup_page(hass: HomeAssistant) -> None:
     await manager.copies.async_start()
     files = (
         PANEL_FILE,
+        *PAGE_FILES,
         HISTORY_FILE,
         PROJECT_FILE,
         SHEET_FILE,

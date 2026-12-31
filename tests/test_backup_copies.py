@@ -29,15 +29,13 @@ from custom_components.opus_greennet.config_backup import (
     storage,
     store,
 )
-from custom_components.opus_greennet.config_backup import (
-    manager as manager_module,
-)
 from custom_components.opus_greennet.config_backup.errors import JobError
 from custom_components.opus_greennet.config_backup.history import (
     Choice,
     async_history,
 )
 from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.config_backup.manager_parts import common
 from custom_components.opus_greennet.config_backup.store import (
     FOLDER,
     SAFETY,
@@ -858,11 +856,11 @@ async def test_an_opened_backup_is_not_kept_after_its_check(
 
     await check()
     assert ready._checked is not None
-    monkeypatch.setattr(manager_module, "CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(common, "CHECK_SECONDS", 0.05)
     await check()
     await asyncio.sleep(0.2)
     assert ready._checked is None
-    monkeypatch.setattr(manager_module, "CHECK_SECONDS", 900)
+    monkeypatch.setattr(common, "CHECK_SECONDS", 900)
     await check()
     await ready.async_delete(backup_id)
     assert ready._checked is None

@@ -772,7 +772,12 @@ def test_the_gateway_shows_only_jobs_there_are() -> None:
     text = page_text()
     jobs = re.search(r"const GATEWAY_JOBS = \{(.*?)\};", text, re.DOTALL)
     assert jobs is not None
-    manager = (PANEL_FILE.parents[2] / "config_backup/manager.py").read_text("utf-8")
+    manager = "".join(
+        file.read_text("utf-8")
+        for file in sorted(
+            (PANEL_FILE.parents[2] / "config_backup/manager_parts").glob("*.py")
+        )
+    )
     for kind, doing in re.findall(r"(\w+): \"(\w+)\"", jobs[1]):
         assert f'"{kind}"' in manager, kind
         # A word in both languages.

@@ -15,12 +15,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 from custom_components.opus_greennet.blind_times import async_blind_times
-from custom_components.opus_greennet.config_backup import manager as manager_module
 from custom_components.opus_greennet.config_backup import settings_copy
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
 )
+from custom_components.opus_greennet.config_backup.manager_parts import common
 from custom_components.opus_greennet.config_backup.settings_copy import copyable
 from custom_components.opus_greennet.config_backup.store import (
     SAFETY,
@@ -482,7 +482,7 @@ async def test_what_a_check_refuses(gateway: FakeGateway, setup: Setup) -> None:
     with pytest.raises(JobError, match="read the settings again"):
         jobs.async_copy_check("other", ["timer"], [FIRST])
     with (
-        patch.object(manager_module, "CHECK_SECONDS", -1),
+        patch.object(common, "CHECK_SECONDS", -1),
         pytest.raises(JobError, match="read the settings again"),
     ):
         jobs.async_copy_check(read_id, ["timer"], [FIRST])

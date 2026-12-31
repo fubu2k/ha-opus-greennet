@@ -18,6 +18,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
+from custom_components.opus_greennet.config_backup import PAGE_FILES
 from custom_components.opus_greennet.config_backup.api import (
     PREFIX,
     async_register_api,
@@ -64,6 +65,9 @@ PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP, LINKS = (
         "opus-link-edit.js",
     )
 )
+# The page is written in several files.
+PAGE_TEXT = "".join(file.read_text(encoding="utf-8") for file in PAGE_FILES)
+PANEL = PAGE_TEXT + PANEL
 GERMAN_LETTERS = re.compile("[äöüßÄÖÜ„]")
 
 

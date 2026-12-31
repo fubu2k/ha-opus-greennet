@@ -61,6 +61,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
 )
+from custom_components.opus_greennet.config_backup.manager_parts import common
 from custom_components.opus_greennet.config_backup.saved_device import (
     SavedDevice,
     saved_devices,
@@ -276,7 +277,7 @@ async def test_the_output_of_a_job_is_limited(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Endless output does not fill the memory."""
-    monkeypatch.setattr(manager, "MAX_LINES", 2)
+    monkeypatch.setattr(common, "MAX_LINES", 2)
     jobs = BackupManager(hass)
 
     async def work(say: Say) -> dict[str, Any]:

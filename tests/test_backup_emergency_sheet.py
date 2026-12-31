@@ -618,7 +618,7 @@ async def test_a_damaged_backup_is_refused(hass: HomeAssistant) -> None:
     assert sheet["facts"][0][1] == "unknown"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(
-            "custom_components.opus_greennet.config_backup.manager.emergency_sheet",
+            "custom_components.opus_greennet.config_backup.manager_parts.common.emergency_sheet",
             lambda *_: {}["devices"],
         )
         with pytest.raises(BackupFileError, match="damaged"):
