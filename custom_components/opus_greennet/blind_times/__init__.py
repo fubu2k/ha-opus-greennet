@@ -77,9 +77,11 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
 
     Without the frontend there is no page, but values are still put back.
     """
-    if DATA_BLIND_TIMES in hass.data:
-        return
     times = async_blind_times(hass)
+    # A page can have asked before, so that it is there does not tell anything.
+    if times.set_up:
+        return
+    times.set_up = True
     await times.async_load()
 
     # Runs before Home Assistant tells everybody that it stops: at that moment
