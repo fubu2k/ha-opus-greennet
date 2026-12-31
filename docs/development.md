@@ -27,6 +27,7 @@ custom_components/opus_greennet/
 │                         # A tab with nav=False has an address but no entry in the row of tabs
 ├── config_backup/        # Backup tab (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/
+│                         # ha/ holds the parts of ha_engine.py
 ├── system_check/         # System check tab (see docs/system-check.md)
 │                         # checks.py rates the devices, the texts are at the top of the page's JS file
 ├── blind_times/          # Travel times tab (see docs/blind-times.md)
