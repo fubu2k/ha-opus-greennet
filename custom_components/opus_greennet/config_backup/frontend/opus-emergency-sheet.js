@@ -26,6 +26,8 @@ const STYLE = `
     border: 1.25pt solid #000; border-radius: 50%; font-weight: 700; line-height: 5.6mm; text-align: center; }
   .blanks { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 5mm; }
   .blanks p { min-height: 20mm; border: .75pt solid #000; border-radius: 1.5mm; padding: 1.8mm 2.5mm; font-size: 8.5pt; break-inside: avoid; }
+  .handover { break-inside: avoid; }
+  .handover .blanks { grid-template-columns: 1fr 2fr 2fr; margin-top: 0; }
   .overview { columns: 3; column-gap: 6mm; }
   .overview p { display: flex; justify-content: space-between; gap: 3mm; padding: .8mm 0; border-bottom: .5pt solid #999; break-inside: avoid; }
   .overview b { flex: none; }
@@ -54,6 +56,7 @@ const STYLE = `
   @media screen { body { padding: 6mm; } }
   @media screen and (max-width: 600px) {
     .facts, .values { grid-template-columns: 1fr 1fr; }
+    .handover .blanks { grid-template-columns: 1fr; }
     .blanks { grid-template-columns: 1fr; }
     .overview { columns: 1; }
   }
@@ -112,7 +115,11 @@ function fill(doc, sheet) {
         ...(entry.settings ? [el("p", "line", entry.settings)] : [])), el("td", "", entry.room),
         el("td", "", entry.type), el("td", "id", entry.id))))));
   }
-  doc.body.append(el("footer", "", sheet.footer));
+  doc.body.append(
+    el("div", "handover", el("h2", "", sheet.handover_title),
+      el("div", "blanks", ...sheet.handover.map((text) => el("p", "", text)))),
+    el("footer", "", sheet.footer),
+  );
 }
 
 /** Return a frame that shows the sheet as soon as it is on the page. */
