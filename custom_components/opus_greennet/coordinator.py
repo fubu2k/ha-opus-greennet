@@ -172,7 +172,8 @@ COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
 # A command given by hand that had to wait longer than this for something the
 # integration read or wrote is not sent any more: nobody expects it that late.
 COMMAND_MAX_QUEUE_SECONDS = 8.0
-# More waiting commands than this come from something that runs wild.
+# More waiting commands given by hand than this come from something that runs wild,
+# a program with a login of its own for example. Automations are not counted.
 MAX_WAITING_COMMANDS = 500
 # Learn mode of the gateway (REST API 4.1, firmware 1.21 or newer): it ends
 # by itself after 180 seconds, and every start restarts the 180 seconds.
@@ -334,6 +335,17 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
 # Requests that occupy the radio for a moment only. The others talk to the
 # device itself (ReCom) or change the gateway's device list.
 SHORT_REQUEST_KINDS: Final = frozenset({"command", "status_query"})
+# Requests that change what the gateway has stored about its devices.
+CHANGING_REQUEST_KINDS: Final = frozenset(
+    {
+        "configuration_write",
+        "device_adoption",
+        "device_delete",
+        "device_rename",
+        "link_tables_write",
+        "repeater_state_write",
+    }
+)
 
 # A request the gateway rejected: the general message and the messages of the
 # documented error codes. Every one of them is handled as a rejection.
@@ -781,6 +793,9 @@ class OpusGreenNetCoordinator:
         self._other_radio_seconds = 0.0
         self._other_radio_since: float | None = None
         self._waiting_commands = 0
+        # Counts up when a request that changes something stored is sent and again
+        # when it is over: an odd number tells that one is on its way.
+        self.stored_changes = 0
         # What was sent over the radio and how the gateway answered, for the
         # diagnostics download only. Never read to decide anything.
         self._radio_journal: deque[dict[str, object]] = deque(maxlen=RADIO_JOURNAL_SIZE)
@@ -3223,6 +3238,7 @@ class OpusGreenNetCoordinator:
                 before_send()
             if kind != "command":
                 self._other_radio_since = monotonic()
+            self.stored_changes += kind in CHANGING_REQUEST_KINDS
             started = monotonic()
             try:
                 result = await request()
@@ -3267,7 +3283,8 @@ class OpusGreenNetCoordinator:
                 raise request_error("request_cancelled", device_id)
             return result
         finally:
-            # Only whoever holds the slot sets it.
+            # Only whoever holds the slot sets these.
+            self.stored_changes += self.stored_changes % 2
             self._other_radio_seconds = self._seconds_of_others()
             self._other_radio_since = None
             self._radio_queue.release()
