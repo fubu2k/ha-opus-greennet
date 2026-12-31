@@ -690,7 +690,7 @@ async def test_what_waits_for_the_profiles(
     coordinator._stream_lost()
     assert coordinator._uncounted == []
     coordinator._uncounted = [*waiting, ("other", [], True, False)]
-    coordinator._mark_device_deleted({"deviceId": DEVICE})
+    coordinator._inventory.mark_deleted({"deviceId": DEVICE})
     assert [item[0] for item in coordinator._uncounted] == ["other"]
 
 

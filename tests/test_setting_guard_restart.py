@@ -120,7 +120,7 @@ async def _confirmed_write(coord, radio, store: FakeStore) -> None:
 
 
 def _first_list(coord, **values: object) -> EnOceanDevice:
-    coord._apply_device_list(_list(**values), authoritative=True)
+    coord._inventory.apply_list(_list(**values), authoritative=True)
     return coord.devices["DEV1"]
 
 
@@ -160,7 +160,7 @@ async def test_after_a_restart_the_list_ends_the_protection_as_before(
     await restarted.async_restore_setting_guards(store)  # type: ignore[arg-type]
     device = _first_list(restarted, maxHoldingTime=12.0)
 
-    restarted._apply_device_list(_list(maxHoldingTime=29.0), authoritative=False)
+    restarted._inventory.apply_list(_list(maxHoldingTime=29.0), authoritative=False)
 
     assert device.setting_reading(KEY) == 29.0
     assert restarted._setting_guards._guards == {}
@@ -368,7 +368,7 @@ async def test_a_list_that_changes_nothing_saves_nothing(
     await _confirmed_write(connected_coordinator, radio, store)
     store.flush()
 
-    connected_coordinator._apply_device_list(
+    connected_coordinator._inventory.apply_list(
         _list(maxHoldingTime=12.0), authoritative=False
     )
 

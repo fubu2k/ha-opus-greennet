@@ -179,7 +179,7 @@ async def test_unload_with_queued_check_leaves_no_waiters(radio, coord, timers):
     assert not coord._radio._queue.queue_depth
     assert not coord._reconciling
     assert not coord._reconcile_needed
-    assert not {*coord._tasks, *coord._connection._tasks}
+    assert not {*coord._tasks, *coord._inventory._tasks, *coord._connection._tasks}
 
 
 # ── B. Queue ──────────────────────────────────────────────────────────────

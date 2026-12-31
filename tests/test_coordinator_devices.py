@@ -46,7 +46,7 @@ def call_later() -> Iterator[MagicMock]:
 
 
 def _apply(coord, data: dict, *, authoritative: bool = True) -> EnOceanDevice:
-    coord._apply_device_object(
+    coord._inventory.apply_device(
         {"deviceId": "DEV1", **data}, authoritative=authoritative
     )
     return coord.devices["DEV1"]
@@ -60,7 +60,7 @@ def _signals(dispatch: MagicMock) -> list[str]:
 
 
 def test_device_list_creates_devices_and_dispatches_discovery(coord, dispatch) -> None:
-    coord._apply_device_list(
+    coord._inventory.apply_list(
         {
             "devices": [
                 device_object(
@@ -98,7 +98,7 @@ def test_device_list_creates_devices_and_dispatches_discovery(coord, dispatch) -
 
 @pytest.mark.parametrize("devices", [None, "junk", {"deviceId": "DEV1"}])
 def test_malformed_device_list_is_ignored(coord, dispatch, devices) -> None:
-    coord._apply_device_list({"devices": devices}, authoritative=True)
+    coord._inventory.apply_list({"devices": devices}, authoritative=True)
     assert coord.devices == {}
     dispatch.assert_not_called()
 
@@ -113,8 +113,8 @@ def test_discovery_log_line_cannot_be_split_by_gateway_text(
 ) -> None:
     """Gateway ids and names are logged without line breaks or controls."""
     forged = "DEV\n2026-01-01 ERROR (MainThread) [homeassistant] forged"
-    with caplog.at_level("INFO", logger=MODULE):
-        coord._apply_device_object(
+    with caplog.at_level("INFO", logger="custom_components.opus_greennet"):
+        coord._inventory.apply_device(
             {
                 "deviceId": forged,
                 "friendlyId": "Lamp\r\u2028\x1b[31m",
@@ -571,7 +571,7 @@ def test_late_configuration_toggles_tilt_without_movement_effects(
 
     with patch(f"{MODULE}.async_dispatcher_send", side_effect=deliver) as dispatch:
         for rotation in (0.0, 1.5):
-            coord._apply_device_list(
+            coord._inventory.apply_list(
                 {
                     "devices": [
                         {
@@ -637,7 +637,7 @@ def test_refresh_updates_existing_cover_preserving_live_position(
             updated
         ),
     ) as dispatch:
-        coord._apply_device_object(
+        coord._inventory.apply_device(
             {"deviceId": "DEV1", "eeps": [{"eep": "D2-05-00"}], **state_data},
             authoritative=False,
         )

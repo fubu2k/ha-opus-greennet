@@ -116,7 +116,7 @@ def _list(**fields: object) -> dict:
 def test_a_device_list_carries_the_cache_time_to_the_device(
     connected_coordinator, blind
 ) -> None:
-    connected_coordinator._apply_device_list(
+    connected_coordinator._inventory.apply_list(
         _list(lastUpdateTime=CACHE_TIME), authoritative=False
     )
     assert blind.settings_read_at == CACHE_TIME_UTC
@@ -137,7 +137,7 @@ async def test_a_read_sets_the_time_of_the_read(
     assert blind.settings_read_at >= before
     # The next device list carries the older cache time and does not move it back.
     read_at = blind.settings_read_at
-    connected_coordinator._apply_device_list(
+    connected_coordinator._inventory.apply_list(
         _list(lastUpdateTime=CACHE_TIME), authoritative=False
     )
     assert blind.settings_read_at == read_at

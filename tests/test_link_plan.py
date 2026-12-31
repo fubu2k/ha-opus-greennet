@@ -389,7 +389,7 @@ async def test_deleted_devices_are_marked(
     )
     (entry,) = hass.config_entries.async_entries(DOMAIN)
     coordinator = entry.runtime_data.coordinator
-    coordinator._mark_device_deleted({"deviceId": SWITCH})
+    coordinator._inventory.mark_deleted({"deviceId": SWITCH})
     (plan,) = async_build_plan(hass)
     assert {d["key"]: d["state"] for d in plan["devices"]} == {
         SWITCH: "deleted",

@@ -375,23 +375,23 @@ def _list(**fields: object) -> dict:
 
 def test_list_stores_replaces_and_keeps_link_tables(listing_coord) -> None:
     coord, _ = listing_coord
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables=_document()["linkTables"]), authoritative=True
     )
     device = coord.devices[DEV]
     assert device.link_tables == RECORDED
 
     # A list without the block, or with an empty one, says nothing: keep it.
-    coord._apply_device_list(_list(), authoritative=False)  # noqa: SLF001
+    coord._inventory.apply_list(_list(), authoritative=False)  # noqa: SLF001
     assert coord.devices[DEV] is device
     assert device.link_tables == RECORDED
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables={}), authoritative=False
     )
     assert device.link_tables == RECORDED
 
     # A table that lists only the outbound side: the inbound links are gone.
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables={"outbound": [{"deviceId": "OTHER", "eep": "D2-01-01"}]}),
         authoritative=False,
     )
@@ -402,11 +402,11 @@ def test_list_stores_replaces_and_keeps_link_tables(listing_coord) -> None:
 
 def test_a_changed_table_is_dispatched_to_the_entities(listing_coord) -> None:
     coord, send = listing_coord
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables=_document()["linkTables"]), authoritative=True
     )
     send.reset_mock()
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables={"outbound": []}), authoritative=False
     )
     signals = [call.args[1] for call in send.call_args_list]

@@ -250,11 +250,11 @@ async def test_device_list_refresh_failures_are_ignored(
     coordinator = _coordinator(entry)
     gateway.status["/devices"] = 500
     with caplog.at_level(logging.DEBUG):
-        await coordinator._async_refresh_device_list()  # noqa: SLF001
+        await coordinator._inventory.async_refresh()  # noqa: SLF001
     assert "Could not refresh the OPUS device list" in caplog.text
     coordinator._connection._set_available(False)  # noqa: SLF001
     requests = len(gateway.requests)
-    await coordinator._async_refresh_device_list()  # noqa: SLF001
+    await coordinator._inventory.async_refresh()  # noqa: SLF001
     assert len(gateway.requests) == requests
 
 
@@ -279,7 +279,8 @@ async def test_unknown_device_is_looked_up_once(
         device_object("LATE0001", "D2-01-01", states=[{"key": "switch", "value": "on"}])
     ]
     with patch(
-        "custom_components.opus_greennet.coordinator.UNKNOWN_DEVICE_RETRY_SECONDS", 0
+        "custom_components.opus_greennet.gateway.inventory.UNKNOWN_DEVICE_RETRY_SECONDS",
+        0,
     ):
         await gateway.push(report)
         await hass.async_block_till_done()
@@ -340,7 +341,11 @@ async def test_unload_stops_stream_and_timers(
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert not coordinator.available
-    assert not {*coordinator._tasks, *coordinator._connection._tasks}  # noqa: SLF001
+    assert not {
+        *coordinator._tasks,
+        *coordinator._inventory._tasks,
+        *coordinator._connection._tasks,
+    }  # noqa: SLF001
     # The server notices the closed connection when it writes next.
     await gateway.push(telegram(SWITCH, [{"key": "switch", "value": "on"}]))
     await wait_until(lambda: gateway.stream_count == 0)
@@ -406,7 +411,7 @@ async def test_reload_leaves_exactly_one_stream_reader(
     await hass.async_block_till_done()
     new = _coordinator(entry)
     assert new is not old
-    assert not {*old._tasks, *old._connection._tasks}  # noqa: SLF001
+    assert not {*old._tasks, *old._inventory._tasks, *old._connection._tasks}  # noqa: SLF001
     # The server notices the closed connection of the old reader when it
     # writes next.
     await wait_until(lambda: gateway.stream_count >= 1)

@@ -158,7 +158,7 @@ def test_forget_cancels_only_child_work(coordinator, make_device):
     assert list(coordinator._feedback_revisions) == [("NEW", 0, "switch")]
     assert list(coordinator._sent_commands) == ["NEW"]
     # Requests already queued for the forgotten child are dropped.
-    assert coordinator._device_generations == {"OLD": 1}
+    assert coordinator._inventory._generations == {"OLD": 1}
 
 
 @pytest.mark.parametrize("gateway_deletion", [False, True])
@@ -185,7 +185,7 @@ async def test_removal_cancels_active_and_queued_requests_only_for_child(
     for _ in range(10):
         await asyncio.sleep(0)
     if gateway_deletion:
-        coordinator._mark_device_deleted({"deviceId": "OLD"})
+        coordinator._inventory.mark_deleted({"deviceId": "OLD"})
     else:
         coordinator.async_forget_device("OLD")
     release.set()

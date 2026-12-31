@@ -145,7 +145,7 @@ async def test_recreated_switch_never_replays_previous_state(
     states = [] if expected == "unknown" else [{"key": "switch", "value": "off"}]
     restored = {**switch, "states": states}
     if from_refresh:
-        entry.runtime_data.coordinator._apply_device_list(
+        entry.runtime_data.coordinator._inventory.apply_list(
             {"devices": [restored]}, authoritative=False
         )
     else:

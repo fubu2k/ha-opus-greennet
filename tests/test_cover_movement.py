@@ -906,7 +906,7 @@ async def test_cleanup_ends_the_position_estimate(motion, timers, operation):
     elif operation == "remove":
         coord.async_forget_device("DEV1")
     elif operation == "deleted":
-        coord._mark_device_deleted({"deviceId": "DEV1"})
+        coord._inventory.mark_deleted({"deviceId": "DEV1"})
         assert not coord._cover_runs
     else:
         await coord.async_unload()

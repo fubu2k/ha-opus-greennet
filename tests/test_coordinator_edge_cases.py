@@ -476,7 +476,7 @@ def test_forgetting_a_device_drops_its_feedback_movement_and_checks(coord) -> No
     other_check.assert_not_called()
     other_movement.assert_not_called()
     assert list(coord._cover_movements) == [("OTHER", 0)]
-    assert coord._device_generations["DEV1"] == 1
+    assert coord._inventory._generations["DEV1"] == 1
     assert dispatch.call_args_list == [
         call(coord.hass, SIGNAL_COVER_GOALS, "AABB0011"),
         call(coord.hass, f"{SIGNAL_DEVICE_REMOVED}_AABB0011", "DEV1"),

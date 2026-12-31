@@ -69,7 +69,7 @@ def detector(connected_coordinator):
 
 
 def test_the_cached_list_shows_the_three_settings(connected_coordinator) -> None:
-    connected_coordinator._apply_device_list(_list(**CACHED), authoritative=False)
+    connected_coordinator._inventory.apply_list(_list(**CACHED), authoritative=False)
 
     channel = connected_coordinator.devices["DEV1"].channels[0]
     assert channel.alive_cycle == 1.0
@@ -79,9 +79,9 @@ def test_the_cached_list_shows_the_three_settings(connected_coordinator) -> None
 
 def test_a_missing_setting_keeps_its_value(connected_coordinator, detector) -> None:
     coord = connected_coordinator
-    coord._apply_device_list(_list(**CACHED), authoritative=False)
+    coord._inventory.apply_list(_list(**CACHED), authoritative=False)
 
-    coord._apply_device_list(_list(pirOffTime=30.0), authoritative=False)
+    coord._inventory.apply_list(_list(pirOffTime=30.0), authoritative=False)
 
     channel = detector.channels[0]
     assert channel.pir_off_time == 30.0
@@ -104,9 +104,9 @@ def test_a_value_outside_the_catalog_keeps_the_known_one(
     connected_coordinator, detector, key, attribute, bad
 ) -> None:
     coord = connected_coordinator
-    coord._apply_device_list(_list(**CACHED), authoritative=False)
+    coord._inventory.apply_list(_list(**CACHED), authoritative=False)
 
-    coord._apply_device_list(_list(**{key: bad}), authoritative=False)
+    coord._inventory.apply_list(_list(**{key: bad}), authoritative=False)
 
     assert getattr(detector.channels[0], attribute) == CACHED[key]
 
@@ -114,10 +114,10 @@ def test_a_value_outside_the_catalog_keeps_the_known_one(
 def test_the_settings_are_no_state(connected_coordinator, detector) -> None:
     """Reading a setting is no state update: it must not look like feedback."""
     coord = connected_coordinator
-    coord._apply_device_list(_list(**CACHED), authoritative=False)
+    coord._inventory.apply_list(_list(**CACHED), authoritative=False)
     revision = detector.channels[0].state_revision
 
-    coord._apply_device_list(_list(pirOffTime=120.0), authoritative=False)
+    coord._inventory.apply_list(_list(pirOffTime=120.0), authoritative=False)
 
     assert detector.channels[0].pir_off_time == 120.0
     assert detector.channels[0].state_revision == revision
@@ -226,7 +226,7 @@ async def test_one_read_shows_what_the_detector_reports(
     radio, connected_coordinator, detector
 ) -> None:
     coord = connected_coordinator
-    coord._apply_device_list(_list(**CACHED), authoritative=False)
+    coord._inventory.apply_list(_list(**CACHED), authoritative=False)
     radio.response = _document(pirOffTime=120.0, recomReadyTime=3600.0)
 
     await coord.async_reread_device_settings("DEV1")

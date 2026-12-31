@@ -60,7 +60,7 @@ async def test_presence_reported_payloads_reach_entities(
     gateway.devices = [
         device_object("SMS", eep, states=_states(states), batteryLevel=" 82.5 % ")
     ]
-    await coordinator._async_refresh_device_list()
+    await coordinator._inventory.async_refresh()
     await hass.async_block_till_done()
     assert float(hass.states.get(battery).state) == 82.5
     # ... without replaying the listed (older) motion state.
@@ -88,7 +88,7 @@ async def test_presence_reported_payloads_reach_entities(
         )
     )
     gateway.devices = [device_object("SMS", eep, batteryLevel="notAvailable")]
-    await coordinator._async_refresh_device_list()
+    await coordinator._inventory.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(motion).state == "off"
     assert hass.states.get(illumination).state == "unknown"
@@ -261,7 +261,7 @@ def test_bad_battery_percentage_does_not_replace_valid_state(
     )
     assert device.channels[0].battery_level == 75
     with patch("custom_components.opus_greennet.coordinator.async_dispatcher_send"):
-        coordinator._apply_device_object(
+        coordinator._inventory.apply_device(
             {
                 "deviceId": device.device_id,
                 "eeps": [{"eep": "A5-07-03"}],

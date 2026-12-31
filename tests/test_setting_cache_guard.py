@@ -41,7 +41,7 @@ def _document(**values: object) -> dict:
 
 
 def _refresh(coord, eep: str = BLIND, **values: object) -> None:
-    coord._apply_device_list(_list(eep, **values), authoritative=False)
+    coord._inventory.apply_list(_list(eep, **values), authoritative=False)
 
 
 @pytest.fixture
@@ -233,7 +233,7 @@ async def test_an_authoritative_list_is_protected_as_well(
     coord = connected_coordinator
     await _write_holding_time(coord, radio)
 
-    coord._apply_device_list(_list(maxHoldingTime=12.0), authoritative=True)
+    coord._inventory.apply_list(_list(maxHoldingTime=12.0), authoritative=True)
 
     assert blind.channels[0].max_holding_time == 29.0
 
@@ -246,7 +246,7 @@ async def test_the_protection_is_per_device(
     other.get_or_create_channel().max_holding_time = 12.0
     await _write_holding_time(coord, radio)
 
-    coord._apply_device_list(
+    coord._inventory.apply_list(
         {
             "devices": [
                 device_object(

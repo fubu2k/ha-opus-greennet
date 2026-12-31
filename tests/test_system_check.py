@@ -623,7 +623,7 @@ async def test_a_device_deleted_during_the_check_is_not_rated_as_fine(
 
     async def delete(method: str, path: str, body: Any) -> None:
         if path == "/devices":
-            coordinator._deleted_devices["0511A001"] = monotonic()
+            coordinator._inventory._deleted["0511A001"] = monotonic()
 
     gateway.on_request = delete
     async with page() as call:
@@ -767,7 +767,7 @@ async def test_the_only_device_was_deleted_at_the_gateway(
 ) -> None:
     gateway.devices = [device_object("0511A001", SWITCH)]
     coordinator = (await setup_bridge(hass, gateway)).runtime_data.coordinator
-    coordinator._deleted_devices["0511A001"] = monotonic()
+    coordinator._inventory._deleted["0511A001"] = monotonic()
     gateway.devices = []
     async with page() as call:
         [result] = (await call())["result"]["gateways"]

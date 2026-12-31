@@ -26,6 +26,7 @@ from tests.fake_gateway import FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 
 MODULE = "custom_components.opus_greennet.coordinator"
+INVENTORY = "custom_components.opus_greennet.gateway.inventory"
 STATE_SIGNAL = f"{SIGNAL_DEVICE_STATE_UPDATE}_AABB0011_DEV1"
 TIMESTAMP = "2026-10-19T18:06:03.990+0200"
 
@@ -43,6 +44,7 @@ def coord() -> OpusGreenNetCoordinator:
         return MagicMock()
 
     coordinator._create_task = create_task
+    coordinator._inventory._create_task = create_task
     return coordinator
 
 
@@ -318,11 +320,11 @@ def test_unknown_device_is_looked_up_without_placeholder(coord, dispatch) -> Non
 
 def test_unknown_device_lookup_is_retried_after_interval(coord, dispatch) -> None:
     report = _telegram([{"key": "switch", "value": "on"}], device_id="N")
-    with patch(f"{MODULE}.monotonic", return_value=1000.0):
+    with patch(f"{INVENTORY}.monotonic", return_value=1000.0):
         coord._handle_telegram(report)
-    with patch(f"{MODULE}.monotonic", return_value=1000.0 + 3599):
+    with patch(f"{INVENTORY}.monotonic", return_value=1000.0 + 3599):
         coord._handle_telegram(report)
-    with patch(f"{MODULE}.monotonic", return_value=1000.0 + 3600):
+    with patch(f"{INVENTORY}.monotonic", return_value=1000.0 + 3600):
         coord._handle_telegram(report)
     assert coord.tasks == ["device lookup", "device lookup"]
 
@@ -337,14 +339,14 @@ async def test_unknown_device_lookup_applies_the_gateway_object(dispatch) -> Non
             ),
         }
     )
-    await coord._async_lookup_device("NEW1")
+    await coord._inventory._async_lookup("NEW1")
     coord.client.async_get.assert_awaited_once_with("/devices/NEW1")
     assert coord.devices["NEW1"].channels[0].is_on is True
     assert dispatch.call_args.args[1] == "opus_greennet_device_discovered_AABB0011"
 
     # An answer without a device object changes nothing.
     coord.client.async_get = AsyncMock(return_value={"header": {"httpStatus": 200}})
-    await coord._async_lookup_device("NEW2")
+    await coord._inventory._async_lookup("NEW2")
     assert "NEW2" not in coord.devices
 
 
@@ -354,18 +356,18 @@ async def test_unknown_senders_are_bounded(coord, dispatch) -> None:
         coord._handle_telegram(
             _telegram([{"key": "switch", "value": "on"}], device_id=f"X{index}")
         )
-    assert len(coord._unknown_devices) == UNKNOWN_DEVICE_LIMIT
+    assert len(coord._inventory._unknown) == UNKNOWN_DEVICE_LIMIT
     # The oldest senders made room; the most recent ones are kept.
-    assert "X0" not in coord._unknown_devices
-    assert f"X{UNKNOWN_DEVICE_LIMIT + 4}" in coord._unknown_devices
+    assert "X0" not in coord._inventory._unknown
+    assert f"X{UNKNOWN_DEVICE_LIMIT + 4}" in coord._inventory._unknown
 
 
 async def test_device_discovered_later_resets_lookup_backoff(coord, dispatch) -> None:
     report = _telegram([{"key": "switch", "value": "on"}], device_id="N")
     coord._handle_telegram(report)
-    assert "N" in coord._unknown_devices
-    coord._apply_device_object(device_object("N", "D2-01-01"), authoritative=True)
-    assert "N" not in coord._unknown_devices
+    assert "N" in coord._inventory._unknown
+    coord._inventory.apply_device(device_object("N", "D2-01-01"), authoritative=True)
+    assert "N" not in coord._inventory._unknown
     coord._handle_telegram(report)
     assert coord.devices["N"].channels[0].is_on is True
 
@@ -894,7 +896,7 @@ def test_outbound_status_query_for_an_unknown_device_starts_no_lookup(
         )
     )
     assert coord.tasks == []
-    assert "NEW" not in coord._unknown_devices
+    assert "NEW" not in coord._inventory._unknown
 
 
 def test_a_state_in_the_same_outbound_telegram_is_still_applied(

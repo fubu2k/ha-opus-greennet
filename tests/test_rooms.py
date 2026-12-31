@@ -690,7 +690,7 @@ async def test_a_device_deleted_on_the_gateway_is_not_shown(
 ) -> None:
     entry = await _setup(hass, gateway, {"01000001": "Flur", "01000002": "Flur"})
     gateway.devices.pop()
-    entry.runtime_data.coordinator._mark_device_deleted({"deviceId": "01000002"})
+    entry.runtime_data.coordinator._inventory.mark_deleted({"deviceId": "01000002"})
 
     flow = await _open_rooms(hass, entry)
 
@@ -706,7 +706,7 @@ async def test_only_the_dialog_takes_a_missing_room_as_none(
     del gateway.devices[0]["location"]
 
     # The event stream's list may leave fields out.
-    await coordinator._async_refresh_device_list()
+    await coordinator._inventory.async_refresh()
     assert device.location == "Flur 1"
     flow = await _open_rooms(hass, entry)
 
