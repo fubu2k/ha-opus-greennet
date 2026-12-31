@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from datetime import datetime, tzinfo
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,7 +18,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import frame
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet.config_backup.automatic import BUSY_HOUR
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
 from tests.fake_gateway import FakeGateway
@@ -37,6 +40,22 @@ def _no_dns_in_diagnostics() -> Iterator[None]:
         "custom_components.opus_greennet.diagnostics.async_gateway_address",
         AsyncMock(return_value=(None, None, None)),
     ):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _not_the_busy_hour() -> Iterator[None]:
+    """Make it noon if the tests run in the hour in which nothing is backed up."""
+    real = dt_util.now
+    if real().hour != BUSY_HOUR:
+        yield
+        return
+
+    def now(time_zone: tzinfo | None = None) -> datetime:
+        at = real(time_zone)
+        return at.replace(hour=12) if at.hour == BUSY_HOUR else at
+
+    with patch.object(dt_util, "now", now):
         yield
 
 
