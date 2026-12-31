@@ -222,7 +222,7 @@ async def test_a_query_with_an_unreadable_channel_marks_no_run(
     coord = connected_coordinator
     coord.devices["DEV1"] = _blind()
 
-    with patch.object(coord, "_mark_cover_runs_queried") as mark:
+    with patch.object(coord._cover_runs, "mark_queried") as mark:
         await coord.async_send_command(
             "DEV1",
             [{"key": "query", "value": "status"}, {"key": "channel", "value": "x"}],

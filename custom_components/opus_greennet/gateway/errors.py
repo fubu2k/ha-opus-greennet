@@ -13,6 +13,8 @@ from ..const import DOMAIN, GATEWAY_ERROR_KEYS
 REQUEST_REJECTED_KEYS: Final = frozenset(
     {"request_rejected", *GATEWAY_ERROR_KEYS.values()}
 )
+# Internal reason for a background status check dropped before sending.
+SUPERSEDED = "superseded"
 
 
 def request_error(key: str, device_id: str, reason: str = "") -> HomeAssistantError:

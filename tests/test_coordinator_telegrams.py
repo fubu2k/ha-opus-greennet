@@ -45,6 +45,7 @@ def coord() -> OpusGreenNetCoordinator:
 
     coordinator._create_task = create_task
     coordinator._inventory._create_task = create_task
+    coordinator._feedback._create_task = create_task
     return coordinator
 
 
@@ -57,7 +58,8 @@ def dispatch() -> Iterator[MagicMock]:
 @pytest.fixture
 def call_later() -> Iterator[MagicMock]:
     with patch(
-        f"{MODULE}.async_call_later", side_effect=lambda *args: MagicMock()
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        side_effect=lambda *args: MagicMock(),
     ) as mock:
         yield mock
 
@@ -84,7 +86,7 @@ def _telegram(functions, direction: str = "from", device_id: str = "DEV1", **fie
 
 def test_from_telegram_updates_state_and_metadata(coord, dispatch) -> None:
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [{"key": "switch", "value": "on"}],
             telegramInfo={"rorg": "D2", "dbm": -61},
@@ -106,14 +108,14 @@ def test_missing_signal_keeps_previous_metadata(coord, dispatch, info) -> None:
     message = _telegram([{"key": "switch", "value": "on"}], telegramInfo=info)
     del message["timestamp"]
     device.last_seen = "earlier"
-    coord._handle_telegram(message)
+    coord._telegrams.handle(message)
     assert device.dbm == -70
     assert device.last_seen == "earlier"
 
 
 def test_from_telegram_applies_liquid_detection(coord, dispatch) -> None:
     device = _device(coord, "F6-05-01", "LEAK1")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram([{"key": "liquidDetected", "value": True}], device_id="LEAK1")
     )
     assert device.channels[0].liquid_detected is True
@@ -123,7 +125,7 @@ def test_from_telegram_applies_liquid_detection(coord, dispatch) -> None:
 @pytest.mark.parametrize("direction", ["from", "to"])
 def test_dimmer_telegram_updates_state(coord, dispatch, call_later, direction):
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(_telegram([{"key": "dimValue", "value": "50"}], direction))
+    coord._telegrams.handle(_telegram([{"key": "dimValue", "value": "50"}], direction))
     assert device.channels[0].brightness == 50
     assert device.channels[0].is_on is True
     assert device.last_update_source == f"telegram/{direction}"
@@ -132,7 +134,7 @@ def test_dimmer_telegram_updates_state(coord, dispatch, call_later, direction):
 def test_functions_single_object_form(coord, dispatch) -> None:
     """``functions`` may be one object instead of a list."""
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(_telegram({"key": "dimValue", "value": "75"}))
+    coord._telegrams.handle(_telegram({"key": "dimValue", "value": "75"}))
     assert device.channels[0].brightness == 75
     dispatch.assert_called_once()
 
@@ -143,35 +145,35 @@ def test_interim_invalid_dim_value_keeps_state_and_error(coord, dispatch) -> Non
     device.update_from_telegram({"functions": [{"key": "dimValue", "value": 30}]})
     device.last_command_error = "status 500: busy"
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
-    coord._pending_reconciliation_fields[("DEV1", 0)] = {"dimValue"}
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_fields[("DEV1", 0)] = {"dimValue"}
 
-    coord._handle_telegram(_telegram([{"key": "dimValue", "value": "invalid"}]))
+    coord._telegrams.handle(_telegram([{"key": "dimValue", "value": "invalid"}]))
     assert device.channels[0].brightness == 30
     assert device.last_command_error == "status 500: busy"
     cancel.assert_not_called()
 
-    coord._handle_telegram(_telegram([{"key": "dimValue", "value": 80.0}]))
+    coord._telegrams.handle(_telegram([{"key": "dimValue", "value": 80.0}]))
     assert device.channels[0].brightness == 80
     assert device.last_command_error is None
     cancel.assert_called_once()
-    assert ("DEV1", 0) not in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_queries
 
 
 def test_confirmed_from_cancels_pending_reconciliation(coord, dispatch) -> None:
     device = _device(coord, "D2-01-02")
     device.update_from_telegram({"functions": [{"key": "switch", "value": "on"}]})
     early, late = MagicMock(), MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [early, late]
-    coord._reconcile_needed.add(("DEV1", 0))
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [early, late]
+    coord._feedback._reconcile_needed.add(("DEV1", 0))
 
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "off"}]))
+    coord._telegrams.handle(_telegram([{"key": "switch", "value": "off"}]))
 
     assert device.channels[0].is_on is False
     early.assert_called_once()
     late.assert_called_once()
-    assert ("DEV1", 0) not in coord._pending_reconciliation_queries
-    assert ("DEV1", 0) not in coord._reconcile_needed
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_queries
+    assert ("DEV1", 0) not in coord._feedback._reconcile_needed
 
 
 def test_partial_feedback_keeps_reconciliation_for_missing_fields(
@@ -179,12 +181,12 @@ def test_partial_feedback_keeps_reconciliation_for_missing_fields(
 ) -> None:
     _device(coord, "D2-05-00")
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
-    coord._pending_reconciliation_fields[("DEV1", 0)] = {"position", "angle"}
-    coord._handle_telegram(_telegram([{"key": "position", "value": 40}]))
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_fields[("DEV1", 0)] = {"position", "angle"}
+    coord._telegrams.handle(_telegram([{"key": "position", "value": 40}]))
     cancel.assert_not_called()
-    assert coord._pending_reconciliation_fields[("DEV1", 0)] == {"angle"}
-    coord._handle_telegram(_telegram([{"key": "angle", "value": 10}]))
+    assert coord._feedback._pending_reconciliation_fields[("DEV1", 0)] == {"angle"}
+    coord._telegrams.handle(_telegram([{"key": "angle", "value": 10}]))
     cancel.assert_called_once()
 
 
@@ -193,8 +195,11 @@ def test_embedded_channel_report_cancels_only_matching_reconciliation(
 ) -> None:
     device = _device(coord, "D2-01-11")
     zero, one = MagicMock(), MagicMock()
-    coord._pending_reconciliation_queries = {("DEV1", 0): [zero], ("DEV1", 1): [one]}
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "on", "channel": 1}]))
+    coord._feedback._pending_reconciliation_queries = {
+        ("DEV1", 0): [zero],
+        ("DEV1", 1): [one],
+    }
+    coord._telegrams.handle(_telegram([{"key": "switch", "value": "on", "channel": 1}]))
     assert device.channels[1].is_on is True
     assert 0 not in device.channels
     one.assert_called_once()
@@ -206,7 +211,7 @@ def test_consecutive_channel_telegrams_do_not_overwrite_each_other(
 ) -> None:
     device = _device(coord, "D2-01-11")
     for channel in ("0", "1"):
-        coord._handle_telegram(
+        coord._telegrams.handle(
             _telegram(
                 [{"key": "channel", "value": channel}, {"key": "switch", "value": "on"}]
             )
@@ -223,7 +228,7 @@ def test_fast_press_release_keeps_both_events(coord, dispatch) -> None:
         (dev.channels[0].last_button, dev.channels[0].last_button_action)
     )
     for action in ("pressed", "released"):
-        coord._handle_telegram(_telegram([{"key": "buttonA0", "value": action}]))
+        coord._telegrams.handle(_telegram([{"key": "buttonA0", "value": action}]))
     assert events == [("buttonA0", "pressed"), ("buttonA0", "released")]
     # The occurrence is consumed by the dispatch and never replayed.
     assert device.channels[0].last_button is None
@@ -232,7 +237,7 @@ def test_fast_press_release_keeps_both_events(coord, dispatch) -> None:
 
 def test_ignores_incomplete_functions(coord, dispatch) -> None:
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram([{"key": "switch"}, {"value": "on"}, {"key": 5, "value": "on"}])
     )
     assert device.channels == {}
@@ -241,7 +246,7 @@ def test_ignores_incomplete_functions(coord, dispatch) -> None:
 
 def test_applies_only_complete_functions(coord, dispatch) -> None:
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [
                 {"key": "localControl"},
@@ -270,7 +275,7 @@ def test_telegram_without_device_or_direction_is_ignored(
     coord, dispatch, message
 ) -> None:
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(message)
+    coord._telegrams.handle(message)
     assert device.channels == {}
     dispatch.assert_not_called()
     assert coord.tasks == []
@@ -304,15 +309,19 @@ def test_telegram_document_is_applied(coord, dispatch) -> None:
 
 
 def test_unknown_device_is_looked_up_without_placeholder(coord, dispatch) -> None:
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "on"}], device_id="N"))
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "on"}], device_id="N"))
+    coord._telegrams.handle(
+        _telegram([{"key": "switch", "value": "on"}], device_id="N")
+    )
+    coord._telegrams.handle(
+        _telegram([{"key": "switch", "value": "on"}], device_id="N")
+    )
     assert coord.devices == {}
     assert coord.tasks == ["device lookup"]
     dispatch.assert_not_called()
 
     # Telegrams without usable state never trigger a lookup.
-    coord._handle_telegram(_telegram([{"key": "switch"}], device_id="M"))
-    coord._handle_telegram(
+    coord._telegrams.handle(_telegram([{"key": "switch"}], device_id="M"))
+    coord._telegrams.handle(
         _telegram([{"key": "query", "value": "status"}], "to", device_id="M")
     )
     assert coord.tasks == ["device lookup"]
@@ -321,11 +330,11 @@ def test_unknown_device_is_looked_up_without_placeholder(coord, dispatch) -> Non
 def test_unknown_device_lookup_is_retried_after_interval(coord, dispatch) -> None:
     report = _telegram([{"key": "switch", "value": "on"}], device_id="N")
     with patch(f"{INVENTORY}.monotonic", return_value=1000.0):
-        coord._handle_telegram(report)
+        coord._telegrams.handle(report)
     with patch(f"{INVENTORY}.monotonic", return_value=1000.0 + 3599):
-        coord._handle_telegram(report)
+        coord._telegrams.handle(report)
     with patch(f"{INVENTORY}.monotonic", return_value=1000.0 + 3600):
-        coord._handle_telegram(report)
+        coord._telegrams.handle(report)
     assert coord.tasks == ["device lookup", "device lookup"]
 
 
@@ -353,7 +362,7 @@ async def test_unknown_device_lookup_applies_the_gateway_object(dispatch) -> Non
 async def test_unknown_senders_are_bounded(coord, dispatch) -> None:
     """Senders the gateway does not know cannot grow the table without end."""
     for index in range(UNKNOWN_DEVICE_LIMIT + 5):
-        coord._handle_telegram(
+        coord._telegrams.handle(
             _telegram([{"key": "switch", "value": "on"}], device_id=f"X{index}")
         )
     assert len(coord._inventory._unknown) == UNKNOWN_DEVICE_LIMIT
@@ -364,11 +373,11 @@ async def test_unknown_senders_are_bounded(coord, dispatch) -> None:
 
 async def test_device_discovered_later_resets_lookup_backoff(coord, dispatch) -> None:
     report = _telegram([{"key": "switch", "value": "on"}], device_id="N")
-    coord._handle_telegram(report)
+    coord._telegrams.handle(report)
     assert "N" in coord._inventory._unknown
     coord._inventory.apply_device(device_object("N", "D2-01-01"), authoritative=True)
     assert "N" not in coord._inventory._unknown
-    coord._handle_telegram(report)
+    coord._telegrams.handle(report)
     assert coord.devices["N"].channels[0].is_on is True
 
 
@@ -379,9 +388,10 @@ def test_outbound_command_is_applied_and_reconciled(coord, dispatch) -> None:
     device = _device(coord, "D2-01-02")
     early, late, expiry = MagicMock(), MagicMock(), MagicMock()
     with patch(
-        f"{MODULE}.async_call_later", side_effect=[early, late, expiry]
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        side_effect=[early, late, expiry],
     ) as call_later:
-        coord._handle_telegram(
+        coord._telegrams.handle(
             _telegram([{"key": "switch", "value": "on"}], direction="to")
         )
     assert device.channels[0].is_on is True
@@ -390,13 +400,13 @@ def test_outbound_command_is_applied_and_reconciled(coord, dispatch) -> None:
         *OUTBOUND_STATE_RECONCILIATION_DELAYS,
         30,
     ]
-    assert coord._pending_reconciliation_queries[("DEV1", 0)] == [early, late]
-    assert coord._pending_reconciliation_fields[("DEV1", 0)] == {"switch"}
+    assert coord._feedback._pending_reconciliation_queries[("DEV1", 0)] == [early, late]
+    assert coord._feedback._pending_reconciliation_fields[("DEV1", 0)] == {"switch"}
 
 
 def test_outbound_command_updates_selected_channel(coord, dispatch, call_later):
     device = _device(coord, "D2-01-11")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [{"key": "channel", "value": "1"}, {"key": "switch", "value": "on"}],
             direction="to",
@@ -404,14 +414,14 @@ def test_outbound_command_updates_selected_channel(coord, dispatch, call_later):
     )
     assert 0 not in device.channels
     assert device.channels[1].is_on is True
-    assert ("DEV1", 1) in coord._pending_reconciliation_queries
-    assert ("DEV1", 0) not in coord._pending_reconciliation_queries
+    assert ("DEV1", 1) in coord._feedback._pending_reconciliation_queries
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_queries
 
 
 def test_outbound_query_does_not_change_state(coord, dispatch, call_later) -> None:
     """The real gateway streams its HomeKit status sweeps as ``to`` queries."""
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [{"key": "query", "value": "status", "meaning": "Query status"}],
             direction="to",
@@ -432,7 +442,7 @@ def test_outbound_command_keeps_only_target_state(coord, dispatch, call_later):
         applied.append(data["functions"]),
         original(data, **kwargs),
     )
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [
                 {"key": "dimValue", "value": "20"},
@@ -455,16 +465,16 @@ def test_outbound_command_keeps_only_target_state(coord, dispatch, call_later):
 def test_outbound_command_does_not_clear_command_error(coord, dispatch, call_later):
     device = _device(coord, "D2-01-01")
     device.last_command_error = "status 400: rejected"
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "on"}], "to"))
+    coord._telegrams.handle(_telegram([{"key": "switch", "value": "on"}], "to"))
     assert device.last_command_error == "status 400: rejected"
 
 
 def test_from_feedback_clears_command_error(coord, dispatch) -> None:
     device = _device(coord, "D2-01-01")
     device.last_command_error = "status 400: rejected"
-    coord._handle_telegram(_telegram([{"key": "localControl", "value": "on"}]))
+    coord._telegrams.handle(_telegram([{"key": "localControl", "value": "on"}]))
     assert device.last_command_error == "status 400: rejected"
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "off"}]))
+    coord._telegrams.handle(_telegram([{"key": "switch", "value": "off"}]))
     assert device.last_command_error is None
 
 
@@ -473,16 +483,16 @@ def test_own_unacknowledged_echo_is_ignored_but_reports_apply(
 ) -> None:
     device = _device(coord, "D2-01-11")
     device.get_or_create_channel().is_on = False
-    coord._command_waiters["DEV1"] = 1
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "on"}], "to"))
+    coord._sent_commands.request_started("DEV1")
+    coord._telegrams.handle(_telegram([{"key": "switch", "value": "on"}], "to"))
     assert device.channels[0].is_on is False
     call_later.assert_not_called()
     # Device reports are never suppressed.
-    coord._handle_telegram(_telegram([{"key": "switch", "value": "on"}]))
+    coord._telegrams.handle(_telegram([{"key": "switch", "value": "on"}]))
     assert device.channels[0].is_on is True
     # Other devices' outbound telegrams are still applied.
     other = _device(coord, "D2-01-01", "DEV2")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram([{"key": "switch", "value": "on"}], "to", device_id="DEV2")
     )
     assert other.channels[0].is_on is True
@@ -493,7 +503,7 @@ def test_outbound_telegram_keeps_received_signal_strength(
 ) -> None:
     device = _device(coord, "D2-01-01")
     device.dbm = -79
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [{"key": "switch", "value": "on"}],
             direction="to",
@@ -516,7 +526,7 @@ def cover(coord) -> tuple[EnOceanDevice, MagicMock]:
     )
     device.last_command_error = "previous movement failed"
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     return device, cancel
 
 
@@ -527,12 +537,12 @@ def test_rotation_telegram_does_not_confirm_or_retry_movement(
 ) -> None:
     device, cancel = cover
     device.channels[0].rotation_time = 0
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram([{"key": "rotationTime", "value": rotation_value}], direction)
     )
     assert device.channels[0].rotation_time == 0
     assert device.last_command_error == "previous movement failed"
-    assert coord._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
+    assert coord._feedback._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
     cancel.assert_not_called()
     call_later.assert_not_called()
 
@@ -542,8 +552,11 @@ def test_mixed_rotation_and_position_telegram_still_reconciles_movement(
     coord, cover, dispatch, direction
 ) -> None:
     device, cancel = cover
-    with patch(f"{MODULE}.async_call_later", return_value=MagicMock()) as call_later:
-        coord._handle_telegram(
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        return_value=MagicMock(),
+    ) as call_later:
+        coord._telegrams.handle(
             _telegram(
                 [
                     {"key": "rotationTime", "value": 0},
@@ -564,7 +577,7 @@ def test_mixed_rotation_and_position_telegram_still_reconciles_movement(
         assert device.last_command_error == "previous movement failed"
     else:
         call_later.assert_not_called()
-        assert ("DEV1", 0) not in coord._pending_reconciliation_queries
+        assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_queries
         assert device.last_command_error is None
 
 
@@ -579,14 +592,15 @@ def test_outbound_cover_position_starts_travel_estimate(coord, dispatch) -> None
         }
     )
     with patch(
-        f"{MODULE}.async_call_later", side_effect=lambda *args: MagicMock()
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        side_effect=lambda *args: MagicMock(),
     ) as call_later:
-        coord._handle_telegram(_telegram([{"key": "position", "value": "50"}], "to"))
+        coord._telegrams.handle(_telegram([{"key": "position", "value": "50"}], "to"))
     channel = device.channels[0]
     # The position follows the estimate, not the command target.
     assert channel.position == 0
     assert channel.movement == "closing"
-    assert ("DEV1", 0) in coord._cover_movements
+    assert ("DEV1", 0) in coord._feedback._cover_movements
     delays = [call.args[1] for call in call_later.call_args_list]
     # Travel (half of 40 s) + grace, then status checks and the expiry of an
     # unconfirmed position after the estimate.
@@ -594,10 +608,10 @@ def test_outbound_cover_position_starts_travel_estimate(coord, dispatch) -> None
     assert delays[1:] == pytest.approx([35.0, 45.0, 55.0], abs=0.5)
 
     # Position feedback ends the estimate.
-    coord._handle_telegram(_telegram([{"key": "position", "value": 50}]))
+    coord._telegrams.handle(_telegram([{"key": "position", "value": 50}]))
     assert channel.position == 50
     assert channel.movement is None
-    assert ("DEV1", 0) not in coord._cover_movements
+    assert ("DEV1", 0) not in coord._feedback._cover_movements
 
 
 def test_outbound_reference_run_is_estimated_via_the_end_position(
@@ -613,8 +627,11 @@ def test_outbound_reference_run_is_estimated_via_the_end_position(
             ]
         }
     )
-    with patch(f"{MODULE}.async_call_later", side_effect=lambda *args: MagicMock()):
-        coord._handle_telegram(
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        side_effect=lambda *args: MagicMock(),
+    ):
+        coord._telegrams.handle(
             _telegram(
                 [
                     {"key": "position", "value": 100},
@@ -624,8 +641,8 @@ def test_outbound_reference_run_is_estimated_via_the_end_position(
             )
         )
     assert device.channels[0].movement == "opening"
-    assert coord._cover_movements["DEV1", 0].travel == pytest.approx(80.0)
-    assert coord._cover_runs["DEV1", 0].direction == "reference_up"
+    assert coord._feedback._cover_movements["DEV1", 0].travel == pytest.approx(80.0)
+    assert coord._cover_runs._running["DEV1", 0].direction == "reference_up"
 
 
 @pytest.mark.parametrize(
@@ -647,8 +664,8 @@ def test_outbound_cover_command_without_usable_target(
             ]
         }
     )
-    coord._handle_telegram(_telegram([function], "to"))
-    assert coord._cover_movements == {}
+    coord._telegrams.handle(_telegram([function], "to"))
+    assert coord._feedback._cover_movements == {}
     assert device.channels[0].position == 10
     assert device.channels[0].movement is None
     call_later.assert_not_called()
@@ -659,13 +676,16 @@ def test_outbound_stop_ends_travel_estimate(coord, dispatch, call_later) -> None
     device.update_from_telegram(
         {"functions": [{"key": "verticalMovementTime", "value": 40.0}]}
     )
-    coord._handle_telegram(_telegram([{"key": "position", "value": 100}], "to"))
+    coord._telegrams.handle(_telegram([{"key": "position", "value": 100}], "to"))
     assert device.channels[0].movement == "closing"
-    coord._handle_telegram(_telegram([{"key": "stop", "value": "true"}], "to"))
+    coord._telegrams.handle(_telegram([{"key": "stop", "value": "true"}], "to"))
     assert device.channels[0].movement is None
-    assert ("DEV1", 0) not in coord._cover_movements
+    assert ("DEV1", 0) not in coord._feedback._cover_movements
     # Stop expects final position and tilt readings.
-    assert coord._pending_reconciliation_fields[("DEV1", 0)] == {"position", "angle"}
+    assert coord._feedback._pending_reconciliation_fields[("DEV1", 0)] == {
+        "position",
+        "angle",
+    }
 
 
 # ── Debug logging ───────────────────────────────────────────────────────────
@@ -681,8 +701,8 @@ def test_dispatch_debug_log_reports_latency(
     _device(coord, "D2-01-01")
     message = _telegram([{"key": "switch", "value": "on"}])
     message["timestamp"] = timestamp
-    with caplog.at_level(logging.DEBUG, logger=MODULE):
-        coord._handle_telegram(message)
+    with caplog.at_level(logging.DEBUG, logger="custom_components.opus_greennet"):
+        coord._telegrams.handle(message)
     assert "OPUS telegram/from Device DEV1 (DEV1)" in caplog.text
     assert latency in caplog.text
 
@@ -838,7 +858,7 @@ async def test_homekit_command_is_applied_then_verified(
     entity_id = await wait_for_entity(hass, "switch", "AABB0011_050BF714")
     timers = []
     with patch(
-        f"{MODULE}.async_call_later",
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
         side_effect=lambda hass, delay, action: (
             timers.append((delay, action)) or MagicMock()
         ),
@@ -864,7 +884,7 @@ async def test_homekit_command_is_applied_then_verified(
     timers[-1][1](None)
     await wait_until(lambda: hass.states.get(entity_id).state == "off")
     coordinator = entry.runtime_data.coordinator
-    assert ("050BF714", 0) not in coordinator._pending_reconciliation_queries
+    assert ("050BF714", 0) not in coordinator._feedback._pending_reconciliation_queries
 
 
 # ── Outbound status queries (hardware: D5, 25 Oct 2026) ─────────────────────
@@ -876,21 +896,21 @@ async def test_homekit_command_is_applied_then_verified(
 def test_outbound_status_query_changes_nothing(coord, dispatch, call_later) -> None:
     device = _device(coord, "D2-01-02")
     before = copy.deepcopy(device.channels)
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram([{"key": "query", "value": "status"}], direction="to")
     )
     assert device.channels == before
     assert device.last_update_source != "telegram/to"
     dispatch.assert_not_called()
     call_later.assert_not_called()
-    assert coord._pending_reconciliation_queries == {}
+    assert coord._feedback._pending_reconciliation_queries == {}
     assert coord.tasks == []
 
 
 def test_outbound_status_query_for_an_unknown_device_starts_no_lookup(
     coord, dispatch
 ) -> None:
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [{"key": "query", "value": "status"}], direction="to", device_id="NEW"
         )
@@ -903,7 +923,7 @@ def test_a_state_in_the_same_outbound_telegram_is_still_applied(
     coord, dispatch, call_later
 ) -> None:
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _telegram(
             [{"key": "query", "value": "status"}, {"key": "switch", "value": "on"}],
             direction="to",

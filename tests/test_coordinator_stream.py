@@ -322,7 +322,7 @@ async def test_unexpected_error_reconnects_the_stream(
     coordinator = _coordinator(entry)
     streams = len(gateway.requests_to("GET", "/devices/stream"))
     with patch.object(
-        coordinator, "_handle_telegram", side_effect=RuntimeError("boom")
+        coordinator._telegrams, "handle", side_effect=RuntimeError("boom")
     ):
         await gateway.push(telegram(SWITCH, [{"key": "switch", "value": "on"}]))
         await wait_until(
@@ -344,6 +344,7 @@ async def test_unload_stops_stream_and_timers(
     assert not {
         *coordinator._tasks,
         *coordinator._inventory._tasks,
+        *coordinator._feedback._tasks,
         *coordinator._connection._tasks,
     }  # noqa: SLF001
     # The server notices the closed connection when it writes next.
@@ -411,7 +412,12 @@ async def test_reload_leaves_exactly_one_stream_reader(
     await hass.async_block_till_done()
     new = _coordinator(entry)
     assert new is not old
-    assert not {*old._tasks, *old._inventory._tasks, *old._connection._tasks}  # noqa: SLF001
+    assert not {
+        *old._tasks,
+        *old._inventory._tasks,
+        *old._feedback._tasks,
+        *old._connection._tasks,
+    }  # noqa: SLF001
     # The server notices the closed connection of the old reader when it
     # writes next.
     await wait_until(lambda: gateway.stream_count >= 1)

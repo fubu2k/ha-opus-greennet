@@ -334,11 +334,11 @@ async def test_feedback_is_recorded_only_for_what_a_command_waits_for(
     coord = connected_coordinator
     functions = [{"key": "switch", "value": "on"}]
 
-    coord._record_confirmed_feedback("DEV1", functions)
+    coord._feedback.confirm("DEV1", functions)
     assert coord.radio_journal() == []
 
-    coord._pending_reconciliation_fields[("DEV1", 0)] = {"switch", "dimmer"}
-    coord._record_confirmed_feedback("DEV1", functions)
+    coord._feedback._pending_reconciliation_fields[("DEV1", 0)] = {"switch", "dimmer"}
+    coord._feedback.confirm("DEV1", functions)
 
     (entry,) = coord.radio_journal()
     assert entry["request"] == "feedback"

@@ -76,6 +76,7 @@ async def test_setup_creates_and_unloads_entry(
     assert not {
         *coordinator._tasks,
         *coordinator._inventory._tasks,
+        *coordinator._feedback._tasks,
         *coordinator._connection._tasks,
     }  # noqa: SLF001
     # The gateway notices the closed stream at its next write.

@@ -29,7 +29,6 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.opus_greennet import coordinator as coordinator_module
 from custom_components.opus_greennet.api import RadioHold
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import (
@@ -37,22 +36,23 @@ from custom_components.opus_greennet.coordinator import (
     OpusGreenNetCoordinator,
 )
 from custom_components.opus_greennet.gateway import connection as connection_module
+from custom_components.opus_greennet.gateway import feedback as feedback_module
 from custom_components.opus_greennet.gateway import radio as radio_module
 from tests.fake_gateway import FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 
 USED_IN: dict[str, ModuleType] = {
     "COMMAND_MAX_QUEUE_SECONDS": radio_module,
-    "COVER_END_STOP_GRACE_SECONDS": coordinator_module,
-    "COVER_ESTIMATE_TIMEOUT": coordinator_module,
-    "COVER_RECONCILIATION_DELAYS": coordinator_module,
-    "DIM_ESTIMATE_TIMEOUT": coordinator_module,
-    "OUTBOUND_STATE_RECONCILIATION_DELAYS": coordinator_module,
+    "COVER_END_STOP_GRACE_SECONDS": feedback_module,
+    "COVER_ESTIMATE_TIMEOUT": feedback_module,
+    "COVER_RECONCILIATION_DELAYS": feedback_module,
+    "DIM_ESTIMATE_TIMEOUT": feedback_module,
+    "OUTBOUND_STATE_RECONCILIATION_DELAYS": feedback_module,
     "STREAM_BACKOFF_INITIAL": connection_module,
     "STREAM_BACKOFF_MAX": connection_module,
-    "SWITCH_ESTIMATE_TIMEOUT": coordinator_module,
+    "SWITCH_ESTIMATE_TIMEOUT": feedback_module,
     # The clock of the travel estimates.
-    "monotonic": coordinator_module,
+    "monotonic": feedback_module,
 }
 
 SWITCH = "DEV1"
@@ -827,7 +827,7 @@ async def test_a_rejected_command_estimates_nothing(
 
 
 class Clock:
-    """The clock of the coordinator: it stands still until a test sets it ahead."""
+    """The clock of the estimates: it stands still until a test sets it ahead."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._now = USED_IN["monotonic"].monotonic()

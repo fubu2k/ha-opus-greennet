@@ -257,7 +257,8 @@ async def test_unload_leaves_no_task(
     assert not {
         *coordinator._tasks,
         *coordinator._inventory._tasks,
+        *coordinator._feedback._tasks,
         *coordinator._connection._tasks,
     }
     assert coordinator._radio._queue.queue_depth == 0
-    assert not coordinator._pending_reconciliation_queries
+    assert not coordinator._feedback._pending_reconciliation_queries

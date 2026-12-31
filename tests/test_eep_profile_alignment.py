@@ -640,7 +640,7 @@ async def test_rejected_credentials_while_reading_profiles_fail_setup() -> None:
 
 
 def _outbound(coord, *functions: dict) -> None:
-    coord._handle_telegram(  # noqa: SLF001
+    coord._telegrams.handle(  # noqa: SLF001
         telegram("DEV1", list(functions), direction="to")["telegram"]
     )
 
@@ -649,7 +649,7 @@ def test_foreign_set_parameters_command_keeps_configured_times() -> None:
     coord = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
     with (
         patch(f"{MODULE}.async_dispatcher_send"),
-        patch(f"{MODULE}.async_call_later"),
+        patch("custom_components.opus_greennet.gateway.feedback.async_call_later"),
     ):
         coord._inventory.apply_device(  # noqa: SLF001
             _listed("DEV1", "D2-05-00"), authoritative=True
@@ -683,7 +683,9 @@ def test_reference_run_travel_estimate(current, repositioning, travel, movement)
     coord = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
     with (
         patch(f"{MODULE}.async_dispatcher_send"),
-        patch(f"{MODULE}.async_call_later") as call_later,
+        patch(
+            "custom_components.opus_greennet.gateway.feedback.async_call_later"
+        ) as call_later,
     ):
         coord._inventory.apply_device(  # noqa: SLF001
             _listed("DEV1", "D2-05-02"), authoritative=True
@@ -691,7 +693,7 @@ def test_reference_run_travel_estimate(current, repositioning, travel, movement)
         device = coord.devices["DEV1"]
         channel = device.get_or_create_channel(0)
         channel.position, channel.vertical_movement_time = current, 40.0
-        started = coord._start_cover_commands(  # noqa: SLF001
+        started = coord._feedback.start_movements(  # noqa: SLF001
             device,
             [
                 {"key": "position", "value": "50"},
@@ -1154,13 +1156,13 @@ def _report_position(coord, value, channel: int | None = None) -> None:
     function: dict = {"key": "position", "value": value}
     if channel is not None:
         function["channel"] = channel
-    coord._record_confirmed_feedback("DEV1", [function])  # noqa: SLF001
+    coord._feedback.confirm("DEV1", [function])  # noqa: SLF001
 
 
 def test_run_time_from_command_to_end_report() -> None:
     coord = _cover_coordinator(position=0)
     device = coord.devices["DEV1"]
-    coord._start_cover_runs(  # noqa: SLF001
+    coord._cover_runs.start(  # noqa: SLF001
         device, [{"key": "position", "value": "100"}], monotonic_now() - 25.4
     )
     _report_position(coord, 50)  # intermediate report: keeps timing
@@ -1171,7 +1173,7 @@ def test_run_time_from_command_to_end_report() -> None:
     assert run.seconds == pytest.approx(25.4, abs=0.5)
     assert (run.direction, run.full_travel) == ("down", True)
     assert run.finished_at is not None
-    assert coord._cover_runs == {}  # noqa: SLF001
+    assert coord._cover_runs._running == {}  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -1189,10 +1191,10 @@ def test_run_direction_and_full_travel(start, target, repositioning, direction, 
     functions = [{"key": "position", "value": str(target)}]
     if repositioning:
         functions.append({"key": "repositioning", "value": repositioning})
-    coord._start_cover_runs(  # noqa: SLF001
+    coord._cover_runs.start(  # noqa: SLF001
         coord.devices["DEV1"], functions, monotonic_now()
     )
-    run = coord._cover_runs[("DEV1", 0)]  # noqa: SLF001
+    run = coord._cover_runs._running[("DEV1", 0)]  # noqa: SLF001
     assert (run.direction, run.full_travel) == (direction, full)
 
 
@@ -1200,15 +1202,15 @@ def test_runs_without_a_usable_end_record_nothing() -> None:
     coord = _cover_coordinator()
     device = coord.devices["DEV1"]
     key = ("DEV1", 0)
-    start = coord._start_cover_runs  # noqa: SLF001
+    start = coord._cover_runs.start  # noqa: SLF001
     # Stop ends the timing.
     start(device, [{"key": "position", "value": "100"}], monotonic_now())
     start(device, [{"key": "stop", "value": "true"}], monotonic_now())
-    assert key not in coord._cover_runs  # noqa: SLF001
+    assert key not in coord._cover_runs._running  # noqa: SLF001
     # A status query in between makes the time meaningless.
     start(device, [{"key": "position", "value": "100"}], monotonic_now())
-    coord._mark_cover_runs_queried("DEV1", 0, monotonic_now())  # noqa: SLF001
-    coord._mark_cover_runs_queried("DEV1", 3, monotonic_now())  # noqa: SLF001
+    coord._cover_runs.mark_queried("DEV1", 0, monotonic_now())  # noqa: SLF001
+    coord._cover_runs.mark_queried("DEV1", 3, monotonic_now())  # noqa: SLF001
     _report_position(coord, 100)
     # Too old runs are dropped.
     start(device, [{"key": "position", "value": "100"}], monotonic_now() - 400)
@@ -1218,35 +1220,35 @@ def test_runs_without_a_usable_end_record_nothing() -> None:
     _report_position(coord, 100, channel=1)
     _report_position(coord, "x")
     _report_position(coord, 100, channel=-1)
-    coord._record_confirmed_feedback(  # noqa: SLF001
+    coord._feedback.confirm(  # noqa: SLF001
         "DEV1", [{"key": "angle", "value": 10}]
     )
     assert coord.last_cover_runs == {}
-    assert key in coord._cover_runs  # noqa: SLF001
+    assert key in coord._cover_runs._running  # noqa: SLF001
     # Malformed targets, selectors and other devices start nothing.
-    coord._cover_runs.clear()  # noqa: SLF001
+    coord._cover_runs._running.clear()  # noqa: SLF001
     start(device, [{"key": "position", "value": "x"}], monotonic_now())
     start(device, [{"key": "position", "value": "1", "channel": -1}], 0.0)
     start(_device("D2-01-01"), [{"key": "position", "value": "1"}], 0.0)
     start(None, [{"key": "position", "value": "1"}], 0.0)
-    assert coord._cover_runs == {}  # noqa: SLF001
+    assert coord._cover_runs._running == {}  # noqa: SLF001
     # Forgetting the device drops its runs.
     start(device, [{"key": "position", "value": "100"}], monotonic_now())
-    coord.last_cover_runs[key] = coord._cover_runs[key]  # noqa: SLF001
+    coord.last_cover_runs[key] = coord._cover_runs._running[key]  # noqa: SLF001
     with patch(f"{MODULE}.async_dispatcher_send"):
         coord.async_forget_device("DEV1")
-    assert coord._cover_runs == {} and coord.last_cover_runs == {}  # noqa: SLF001
+    assert coord._cover_runs._running == {} and coord.last_cover_runs == {}  # noqa: SLF001
 
 
 def test_foreign_command_is_timed_too() -> None:
     coord = _cover_coordinator(position=100)
     with (
         patch(f"{MODULE}.async_dispatcher_send"),
-        patch(f"{MODULE}.async_call_later"),
+        patch("custom_components.opus_greennet.gateway.feedback.async_call_later"),
     ):
         _outbound(coord, {"key": "position", "value": 0})
-        coord._cover_runs[("DEV1", 0)].started_at -= 26  # noqa: SLF001
-        coord._handle_telegram(  # noqa: SLF001
+        coord._cover_runs._running[("DEV1", 0)].started_at -= 26  # noqa: SLF001
+        coord._telegrams.handle(  # noqa: SLF001
             telegram("DEV1", [{"key": "position", "value": 0}])["telegram"]
         )
     run = coord.last_cover_runs[("DEV1", 0)]
@@ -1275,7 +1277,7 @@ async def test_run_time_sensor_end_to_end(
         "cover", "close_cover", {"entity_id": cover}, blocking=True
     )
     coordinator = entry.runtime_data.coordinator
-    coordinator._cover_runs[("BLIND", 0)].started_at -= 25  # noqa: SLF001
+    coordinator._cover_runs._running[("BLIND", 0)].started_at -= 25  # noqa: SLF001
     await gateway.push(telegram("BLIND", [{"key": "position", "value": 100}]))
     await wait_until(lambda: hass.states.get(sensor).state != "unknown")
     state = hass.states.get(sensor)

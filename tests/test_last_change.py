@@ -627,10 +627,10 @@ async def test_sensor_follows_the_stream(
 
     # A status query of ours that is still waiting does not hide it.
     coordinator = entry.runtime_data.coordinator
-    coordinator._sent_commands.clear()  # noqa: SLF001
-    coordinator._command_waiters[DEVICE] = 1  # noqa: SLF001
+    coordinator._sent_commands._echoes.clear()  # noqa: SLF001
+    coordinator._sent_commands.request_started(DEVICE)  # noqa: SLF001
     await gateway.push(telegram(DEVICE, _state("on"), direction="to"))
-    del coordinator._command_waiters[DEVICE]  # noqa: SLF001
+    coordinator._sent_commands.request_ended(DEVICE)  # noqa: SLF001
     coordinator.last_changes.changes.clear()
     await gateway.push(telegram(DEVICE, _state("on")))
     await wait_until(lambda: hass.states.get(sensor).state == "other_controller")
@@ -747,7 +747,7 @@ async def test_a_telegram_while_a_command_is_not_answered(
             "switch", "turn_on", {"entity_id": switch}, blocking=True
         )
     )
-    await wait_until(lambda: DEVICE in coordinator._last_sent)  # noqa: SLF001
+    await wait_until(lambda: DEVICE in coordinator._sent_commands._last)  # noqa: SLF001
     if state == "off":
         await gateway.push(telegram(DEVICE, _state("on")))
         await wait_until(lambda: hass.states.get(sensor).state == "home_assistant")

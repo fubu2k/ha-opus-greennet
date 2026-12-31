@@ -52,7 +52,7 @@ async def test_outage_discards_commands_queued_for_any_device(
         assert len(radio.sent) == 1
         assert not coord._radio._queue.locked()
         assert coord._radio._queue.queue_depth == 0
-        assert not coord._command_waiters
+        assert not coord._sent_commands._waiting
     finally:
         for task in tasks:
             task.cancel()
@@ -96,19 +96,19 @@ async def test_gateway_outage_cancels_cover_estimate_and_status_checks(hass, gat
         "cover", "open_cover", {"entity_id": entity}, blocking=True
     )
     assert hass.states.get(entity).state == "opening"
-    assert coordinator._cover_movements
-    assert coordinator._pending_reconciliation_queries
+    assert coordinator._feedback._cover_movements
+    assert coordinator._feedback._pending_reconciliation_queries
 
     await gateway.stop()
     await wait_until(lambda: hass.states.get(entity).state == "unavailable")
-    assert not coordinator._cover_movements
-    assert not coordinator._pending_reconciliation_queries
+    assert not coordinator._feedback._cover_movements
+    assert not coordinator._feedback._pending_reconciliation_queries
     assert coordinator.devices["COVER"].channels[0].movement is None
 
     await gateway.start()
     await wait_until(lambda: hass.states.get(entity).state == "closed")
     # No status check was left behind to fire after the outage.
-    assert not coordinator._pending_reconciliation_queries
+    assert not coordinator._feedback._pending_reconciliation_queries
     assert len(gateway.requests_to("PUT", "/devices/COVER/state")) == 1
 
 

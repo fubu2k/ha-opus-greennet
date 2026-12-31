@@ -448,11 +448,11 @@ async def test_the_last_press_is_named_and_survives_a_restart(
 
     assert pressed() == [False, False]
     coordinator = entry.runtime_data.coordinator
-    coordinator._report_telegram(_press(ONE, "buttonA0"))
+    coordinator._telegrams._report_telegram(_press(ONE, "buttonA0"))
     assert pressed() == [True, False]
     # Two buttons at once name no rocker, a stranger no device.
-    coordinator._report_telegram(_press(ONE, "multipleButtons"))
-    coordinator._report_telegram(_press("019D5999", "buttonB0"))
+    coordinator._telegrams._report_telegram(_press(ONE, "multipleButtons"))
+    coordinator._telegrams._report_telegram(_press("019D5999", "buttonB0"))
     assert pressed() == [True, False]
 
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -467,7 +467,7 @@ async def test_the_last_press_is_named_and_survives_a_restart(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert pressed() == [False, False]
-    entry.runtime_data.coordinator._report_telegram(_press(ONE, "buttonA0"))
+    entry.runtime_data.coordinator._telegrams._report_telegram(_press(ONE, "buttonA0"))
     assert pressed() == [True, False]
     async_forget_presses(hass, entry.entry_id, ONE)
     assert async_presses(hass, entry.entry_id).of(ONE) == {}

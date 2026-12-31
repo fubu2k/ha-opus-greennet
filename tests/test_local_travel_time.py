@@ -94,7 +94,9 @@ async def test_the_entered_time_is_used_and_survives_a_reload(
     coordinator = entry.runtime_data.coordinator
     assert hass.states.get(cover).state == "opening"
     assert hass.states.get(cover).attributes["current_position"] == 0
-    assert coordinator._cover_movements["BLIND1", 0].travel == pytest.approx(22.5)
+    assert coordinator._feedback._cover_movements["BLIND1", 0].travel == pytest.approx(
+        22.5
+    )
 
     await gateway.push(telegram("BLIND1", [{"key": "position", "value": 0}]))
     await wait_until(lambda: hass.states.get(cover).state == "open")
@@ -116,7 +118,7 @@ async def test_a_run_with_an_entered_time_keeps_moving_until_the_end_report(
     device = coordinator.devices["BLIND1"]
 
     with patch(
-        "custom_components.opus_greennet.coordinator.async_call_later",
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
         side_effect=lambda *_args: MagicMock(),
     ) as call_later:
         await hass.services.async_call(

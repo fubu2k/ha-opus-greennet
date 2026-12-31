@@ -22,7 +22,7 @@ custom_components/opus_greennet/
 ├── radio_path.py         # Signal strength directly and through a repeater
 ├── reception_days.py     # Counts the received telegrams per device and day
 ├── usage.py              # Counts how long each output was on and how often it switched
-├── coordinator.py        # Event stream, health check, device state and commands
+├── coordinator.py        # What entities, actions and pages talk to; sends the commands
 ├── gateway/              # The parts of the coordinator, see below
 │                         # learn_mode.py starts and ends the learn mode
 │                         # radio.py sends one radio request at a time, commands first,
@@ -32,6 +32,9 @@ custom_components/opus_greennet/
 │                         # connection.py keeps the event stream open and checks that the gateway answers
 │                         # inventory.py owns the devices, catalog.py their profiles and product names,
 │                         # pairing.py adds, takes over and deletes devices, device_notices.py shows Repairs
+│                         # telegrams.py applies what the stream tells of devices, feedback.py owns the estimates
+│                         # of commands and the checks after them, cover_runs.py times the runs of blinds,
+│                         # sent_commands.py knows the echo of own commands, usage_feed.py hands reports to usage.py
 │                         # errors.py creates the translated errors
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)

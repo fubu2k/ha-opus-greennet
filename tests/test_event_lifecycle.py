@@ -18,7 +18,7 @@ def _rocker(coordinator):
 
 def _press(coordinator, device, seen):
     with patch(DISPATCH, side_effect=lambda *args: seen.append(_snapshot(args[-1]))):
-        coordinator._handle_telegram(
+        coordinator._telegrams.handle(
             {
                 "deviceId": device.device_id,
                 "direction": "from",

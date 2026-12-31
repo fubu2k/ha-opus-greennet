@@ -296,6 +296,7 @@ async def test_failed_platform_setup_unloads_the_coordinator(
     assert not {
         *coordinator._tasks,
         *coordinator._inventory._tasks,
+        *coordinator._feedback._tasks,
         *coordinator._connection._tasks,
     }  # noqa: SLF001
     assert not coordinator._timers  # noqa: SLF001
@@ -311,7 +312,12 @@ async def test_unload_and_reload_with_the_real_gateway(
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.coordinator is not first
     assert not first.available
-    assert not {*first._tasks, *first._inventory._tasks, *first._connection._tasks}  # noqa: SLF001
+    assert not {
+        *first._tasks,
+        *first._inventory._tasks,
+        *first._feedback._tasks,
+        *first._connection._tasks,
+    }  # noqa: SLF001
     assert entry.runtime_data.coordinator.available
 
     assert await hass.config_entries.async_unload(entry.entry_id)

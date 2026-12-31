@@ -43,7 +43,7 @@ from tests.fake_gateway import FakeGateway
 @pytest.fixture
 def coord(monkeypatch: pytest.MonkeyPatch) -> OpusGreenNetCoordinator:
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.async_call_later", MagicMock()
+        "custom_components.opus_greennet.gateway.feedback.async_call_later", MagicMock()
     )
     monkeypatch.setattr(
         "custom_components.opus_greennet.coordinator.async_dispatcher_send",
@@ -492,7 +492,7 @@ def test_device_object_without_valid_id_is_ignored(coord, device_id):
 )
 def test_complete_telegram_representations(coord, functions):
     coord.devices["DEV"] = EnOceanDevice("DEV", "Light", [{"eep": "D2-01-02"}])
-    coord._handle_telegram(from_device(functions, future=1))  # noqa: SLF001
+    coord._telegrams.handle(from_device(functions, future=1))  # noqa: SLF001
     assert coord.devices["DEV"].channels[0].brightness == 50
 
 
@@ -527,7 +527,7 @@ def test_stream_document_carries_the_telegram_object(coord):
 )
 def test_malformed_telegram_is_ignored(coord, telegram):
     coord.devices["DEV"] = EnOceanDevice("DEV", "Light", [{"eep": "D2-01-02"}])
-    coord._handle_telegram(telegram)  # noqa: SLF001
+    coord._telegrams.handle(telegram)  # noqa: SLF001
     assert coord.devices["DEV"].channels == {}
     assert coord.devices["DEV"].last_update_source == ""
 

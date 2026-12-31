@@ -31,6 +31,7 @@ from custom_components.opus_greennet.enocean_device import (
 from custom_components.opus_greennet.light import OpusGreenNetLight
 from custom_components.opus_greennet.switch import OpusGreenNetSwitch
 from tests.fake_gateway import telegram
+from tests.ha_helpers import replace_clock
 from tests.test_coordinator_commands import (
     connected_coordinator as connected_coordinator,
 )
@@ -746,12 +747,12 @@ async def test_switch_expiry_keeps_a_status_check_that_waits_for_the_radio(
     radio.auto_respond = True
     radio.respond()
     await blocker
-    await asyncio.gather(*coord._tasks)
+    await asyncio.gather(*coord._feedback._tasks)
 
     assert published_functions(radio)[2:] == [[{"key": "query", "value": "status"}]]
     feedback(coord, [{"key": "switch", "value": "on"}])
     assert entity.is_on is True
-    assert ("DEV1", 0) not in coord._pending_reconciliation_fields
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_fields
 
 
 async def test_gateway_outage_clears_the_switch_estimate(coord, timers, dispatched):
@@ -859,12 +860,12 @@ async def test_dimmer_expiry_keeps_a_status_check_that_waits_for_the_radio(
     radio.auto_respond = True
     radio.respond()
     await blocker
-    await asyncio.gather(*coord._tasks)
+    await asyncio.gather(*coord._feedback._tasks)
 
     feedback(coord, [{"key": "dimValue", "value": 100}])
     assert device.channels[0].brightness == 100
     assert entity.is_on is True
-    assert ("DEV1", 0) not in coord._pending_reconciliation_fields
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_fields
 
 
 async def test_gateway_outage_and_device_removal_clear_dimmer_estimate(
@@ -889,7 +890,7 @@ async def test_foreign_dimmer_command_estimate_expires(coord, timers, dispatched
     device = add_device(coord, "D2-01-03", {0: {"brightness": 0, "is_on": False}})
     add_entity(coord, dispatched, OpusGreenNetLight)
 
-    coord._handle_telegram(
+    coord._telegrams.handle(
         telegram("DEV1", [{"key": "dimValue", "value": 75}], direction="to")["telegram"]
     )
     assert device.channels[0].brightness == 75
@@ -917,9 +918,7 @@ def test_expire_dim_estimate_handles_missing_and_replaced_channel():
 async def test_cover_travel_estimate_suppresses_target_assignment(
     coord, radio, timers, dispatched, monkeypatch
 ):
-    monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.monotonic", lambda: 100.0
-    )
+    replace_clock(monkeypatch, lambda: 100.0)
     device = add_device(
         coord, "D2-05-00", {0: {"position": 100, "vertical_movement_time": 20}}
     )
@@ -1091,11 +1090,11 @@ async def test_failed_queued_check_after_expiry_leaves_nothing_pending(
     radio.auto_respond = True
     radio.respond()
     await blocker
-    await asyncio.gather(*coord._tasks)
+    await asyncio.gather(*coord._feedback._tasks)
 
     assert published_functions(radio)[2:] == [[{"key": "query", "value": "status"}]]
-    assert ("DEV1", 0) not in coord._pending_reconciliation_fields
-    assert ("DEV1", 0) not in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_fields
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_queries
 
 
 async def test_timer_during_a_check_in_flight_sends_its_own_check(
@@ -1112,15 +1111,15 @@ async def test_timer_during_a_check_in_flight_sends_its_own_check(
     second[1](None)
     radio.auto_respond = True
     radio.respond()
-    while coord._tasks:
-        await asyncio.gather(*coord._tasks)
+    while coord._feedback._tasks:
+        await asyncio.gather(*coord._feedback._tasks)
 
     assert published_functions(radio) == [
         [{"key": "switch", "value": "on"}],
         [{"key": "query", "value": "status"}],
         [{"key": "query", "value": "status"}],
     ]
-    assert ("DEV1", 0) not in coord._reconcile_needed
+    assert ("DEV1", 0) not in coord._feedback._reconcile_needed
 
 
 async def test_switch_report_survives_dim_expiry(coord, timers, dispatched):
@@ -1147,7 +1146,7 @@ async def test_latest_command_owns_on_off_expiry(coord, timers, dispatched, dim_
         commands.reverse()
     expiries = []
     for command in commands:
-        coord._handle_telegram(telegram("DEV1", [command], direction="to")["telegram"])
+        coord._telegrams.handle(telegram("DEV1", [command], direction="to")["telegram"])
         expiries.append(timers[-1])
 
     await fire_timer(coord, expiries[0])
@@ -1222,7 +1221,7 @@ async def test_foreign_command_is_restored_only_after_its_report(
     feedback(coord, [{"key": "dimValue", "value": 40}])
     foreign = telegram("DEV1", [{"key": "dimValue", "value": 75}], direction="to")
 
-    coord._handle_telegram(foreign["telegram"])
+    coord._telegrams.handle(foreign["telegram"])
     await entity.async_turn_off()
     await entity.async_turn_on()
     assert sent_dim_values(radio) == ["0", "40"]

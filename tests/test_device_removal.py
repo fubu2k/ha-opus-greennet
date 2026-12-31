@@ -143,20 +143,20 @@ def test_forget_cancels_only_child_work(coordinator, make_device):
     for device_id in ("OLD", "NEW"):
         cancel = MagicMock()
         cancellations[device_id] = cancel
-        coordinator._pending_reconciliation_queries[device_id, 0] = [cancel]
-        coordinator._pending_reconciliation_fields[device_id, 0] = {"switch"}
-        coordinator._reconcile_needed.add((device_id, 0))
-        coordinator._feedback_revisions[device_id, 0, "switch"] = 3
-        coordinator._sent_commands[device_id] = [(1.0, frozenset())]
+        coordinator._feedback._pending_reconciliation_queries[device_id, 0] = [cancel]
+        coordinator._feedback._pending_reconciliation_fields[device_id, 0] = {"switch"}
+        coordinator._feedback._reconcile_needed.add((device_id, 0))
+        coordinator._feedback._feedback_revisions[device_id, 0, "switch"] = 3
+        coordinator._sent_commands._echoes[device_id] = [(1.0, frozenset())]
     coordinator.async_forget_device("OLD")
     cancellations["OLD"].assert_called_once()
     cancellations["NEW"].assert_not_called()
     assert "OLD" not in coordinator.devices
-    assert list(coordinator._pending_reconciliation_queries) == [("NEW", 0)]
-    assert list(coordinator._pending_reconciliation_fields) == [("NEW", 0)]
-    assert coordinator._reconcile_needed == {("NEW", 0)}
-    assert list(coordinator._feedback_revisions) == [("NEW", 0, "switch")]
-    assert list(coordinator._sent_commands) == ["NEW"]
+    assert list(coordinator._feedback._pending_reconciliation_queries) == [("NEW", 0)]
+    assert list(coordinator._feedback._pending_reconciliation_fields) == [("NEW", 0)]
+    assert coordinator._feedback._reconcile_needed == {("NEW", 0)}
+    assert list(coordinator._feedback._feedback_revisions) == [("NEW", 0, "switch")]
+    assert list(coordinator._sent_commands._echoes) == ["NEW"]
     # Requests already queued for the forgotten child are dropped.
     assert coordinator._inventory._generations == {"OLD": 1}
 

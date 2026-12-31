@@ -349,7 +349,12 @@ async def test_setup_times_out_without_a_list(coord) -> None:
         await coord.async_setup()
     assert coord.first_device_list_seconds is None
     await coord.async_unload()
-    assert not {*coord._tasks, *coord._inventory._tasks, *coord._connection._tasks}  # noqa: SLF001
+    assert not {
+        *coord._tasks,
+        *coord._inventory._tasks,
+        *coord._feedback._tasks,
+        *coord._connection._tasks,
+    }  # noqa: SLF001
 
 
 async def test_failures_after_setup_keep_the_normal_reconnect(coord) -> None:
@@ -404,7 +409,7 @@ async def test_telegram_during_the_refresh_keeps_its_metadata() -> None:
 
     async def answer(_path: str, **_: object) -> dict:
         # The telegram arrives after the request started, before the answer.
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
         return stale
 
     coord.client.async_get = AsyncMock(side_effect=answer)
@@ -417,7 +422,7 @@ async def test_telegram_during_the_refresh_keeps_its_metadata() -> None:
 async def test_refresh_after_the_telegram_updates_metadata() -> None:
     coord = _metadata_coord()
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
         coord.client.async_get = AsyncMock(
             return_value={"devices": [_switch(lastSeen="2026-10-20T13:00:00", dbm=-60)]}
         )
@@ -441,7 +446,7 @@ async def test_snapshot_metadata_is_not_limited_by_telegrams() -> None:
     """Stream snapshots are ordered with the telegrams; they always apply."""
     coord = _metadata_coord()
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
         coord._inventory.apply_list(  # noqa: SLF001
             {"devices": [_switch(lastSeen="2026-10-20T14:00:00", dbm=-70)]},
             authoritative=True,
@@ -453,6 +458,6 @@ async def test_snapshot_metadata_is_not_limited_by_telegrams() -> None:
 async def test_forgotten_device_drops_its_telegram_time() -> None:
     coord = _metadata_coord()
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
         coord.async_forget_device(SWITCH)
     assert SWITCH not in coord._inventory._heard_at  # noqa: SLF001

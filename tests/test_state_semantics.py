@@ -67,7 +67,7 @@ def test_unusable_position_keeps_the_reading_but_counts_as_an_update(
     channel.position = 40
     revision = channel.state_revision
 
-    coord._handle_telegram(_report([{"key": "position", "value": value}]))
+    coord._telegrams.handle(_report([{"key": "position", "value": value}]))
 
     assert channel.position == 40
     assert channel.state_revision == revision + 1
@@ -87,7 +87,7 @@ def test_missing_or_null_value_is_not_a_report(coord, dispatch, function) -> Non
     channel.position = 40
     revision = channel.state_revision
 
-    coord._handle_telegram(_report([function]))
+    coord._telegrams.handle(_report([function]))
 
     assert channel.position == 40
     assert channel.state_revision == revision
@@ -102,7 +102,7 @@ def test_additive_unknown_function_neither_blocks_nor_changes_known_state(
     channel = device.get_or_create_channel(0)
     channel.position = 40
 
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _report(
             [
                 {"key": "futureFeature", "value": "x"},
@@ -114,7 +114,7 @@ def test_additive_unknown_function_neither_blocks_nor_changes_known_state(
     assert channel.position == 60
     dispatch.assert_called_once()
 
-    coord._handle_telegram(_report([{"key": "futureFeature", "value": "y"}]))
+    coord._telegrams.handle(_report([{"key": "futureFeature", "value": "y"}]))
 
     assert channel.position == 60
     assert dispatch.call_count == 2
@@ -126,7 +126,7 @@ def test_additive_unknown_function_neither_blocks_nor_changes_known_state(
 def test_identical_reports_stay_separate_updates(coord, dispatch) -> None:
     """Equal values do not make a report redundant: time and signal advance."""
     device = _device(coord, "D2-01-02")
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _report(
             [{"key": "dimValue", "value": "50"}],
             FIRST,
@@ -136,7 +136,7 @@ def test_identical_reports_stay_separate_updates(coord, dispatch) -> None:
     channel = device.channels[0]
     revision = channel.state_revision
 
-    coord._handle_telegram(
+    coord._telegrams.handle(
         _report(
             [{"key": "dimValue", "value": "50"}],
             SECOND,
@@ -161,7 +161,7 @@ def test_any_report_on_a_channel_supersedes_a_pending_estimate(coord, dispatch) 
     device.update_from_telegram({"functions": [{"key": "switch", "value": "off"}]})
     snapshot = device.snapshot_channel_state(0)
 
-    coord._handle_telegram(_report([{"key": "power", "value": 12.5}]))
+    coord._telegrams.handle(_report([{"key": "power", "value": 12.5}]))
 
     assert not device.apply_switch_estimate(snapshot, True)
     assert device.channels[0].is_on is False
