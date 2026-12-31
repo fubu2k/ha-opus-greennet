@@ -760,7 +760,7 @@ export class LinkEditView {
     // Wall switches first, then sensors, then the buttons of the actuators.
     const outputs = new Set(this._choice.outputs.map((output) => output.key));
     const place = (sender) => (outputs.has(sender.key) ? 2 : sender.buttons ? 0 : 1);
-    const senders = [...this._choice.senders].sort((a, b) => place(a) - place(b) || this._name(a).localeCompare(this._name(b)));
+    const senders = [...this._choice.senders].sort((a, b) => place(a) - place(b) || this._name(a).localeCompare(this._name(b), this._page._hass.locale?.language, { numeric: true }));
     this._rows = senders.map((sender) => {
       const targets = linked.get(sender.key)?.size;
       const kind = place(sender) === 2 ? "Buttons on the device itself" : this._kindOf(sender)[0];
@@ -954,7 +954,7 @@ export class LinkEditView {
       return { link, linked: Boolean(link && same(link.roles, this._task.roles)) };
     };
     const outputs = this._choice.outputs.filter((output) => this._fits(output) || (this._suits(this._task, output) && state(output).linked))
-      .sort((a, b) => state(b).linked - state(a).linked || this._outputName(a).localeCompare(this._outputName(b)));
+      .sort((a, b) => state(b).linked - state(a).linked || this._outputName(a).localeCompare(this._outputName(b), this._page._hass.locale?.language, { numeric: true }));
     const id = (output) => `${output.key} ${output.channel}`;
     const on = (output) => this._changed.get(id(output)) ?? state(output).linked;
     const set = (output, value) => {
