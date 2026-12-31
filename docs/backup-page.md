@@ -758,10 +758,6 @@ button or sensor, only the last four characters are printed. The same goes for a
 unknown device that actuators report to, even where it is linked like a button.
 Heating calendars are not on it.
 
-The last lines are for a **handover**: empty fields for the date and for the name and
-signature of who hands over and who takes over. They are filled in on the paper and
-stored nowhere.
-
 **Device list (CSV)** next to it downloads all devices as a table: name, room, type,
 article number, product status, device ID, last message and signal strength at the time
 of the backup, settings, links and your note. The same rules apply to what is left out. The file is made for Excel: a German
