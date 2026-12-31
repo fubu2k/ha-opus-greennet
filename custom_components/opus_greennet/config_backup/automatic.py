@@ -26,7 +26,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
-from .errors import JobError, sendable
+from .errors import ChangedMeanwhileError, JobError, sendable
 from .fingerprint import Changes, Fingerprint, fingerprint, merge
 from .gateway_engine import (
     GatewayError,
@@ -592,6 +592,10 @@ class AutomaticBackup:
                     merge(before, now)
                     states[entry_id] = now
                     continue
+            except ChangedMeanwhileError as err:
+                raise JobError(
+                    tr("Something else was changed meanwhile. Please look again.")
+                ) from err
             except (GatewayError, GatewayOfflineError, JobError) as err:
                 _LOGGER.debug(
                     "The gateway was not read: %s", self._manager.masked(str(err))
