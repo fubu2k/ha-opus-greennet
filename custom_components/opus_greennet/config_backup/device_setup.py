@@ -761,8 +761,8 @@ class DeviceSetup:
             raise JobError(
                 tr(
                     "The travel time of this blind may still be too long from "
-                    "measuring. Put the earlier values back under Calibrate "
-                    "blinds first."
+                    "measuring. Put the earlier values back under Calibrate a "
+                    "blind first."
                 )
             )
 
