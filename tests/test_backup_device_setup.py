@@ -16,7 +16,6 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
-from custom_components.opus_greennet import coordinator as coordinator_module
 from custom_components.opus_greennet.config_backup import device_setup
 from custom_components.opus_greennet.config_backup.device_setup import (
     DeviceSetup,
@@ -27,6 +26,7 @@ from custom_components.opus_greennet.config_backup.manager import (
     JobError,
 )
 from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES
+from custom_components.opus_greennet.gateway import learn_mode
 from tests.fake_gateway import FakeGateway, telegram
 from tests.ha_helpers import wait_until
 from tests.test_backup_api import Login, login, manager
@@ -168,7 +168,7 @@ async def test_learn_mode_ends_without_the_page(
     ends_itself: bool,
 ) -> None:
     """If the gateway does not end it after three minutes, this does."""
-    for module in (coordinator_module, device_setup):
+    for module in (learn_mode, device_setup):
         monkeypatch.setattr(module, "LEARN_MODE_DURATION", timedelta(seconds=0.1))
     monkeypatch.setattr(device_setup, "LEARN_GRACE_SECONDS", 0.1)
     helper, entry_id = wizard
@@ -239,7 +239,7 @@ async def test_a_refused_learn_mode_finds_nothing_later(
 
 
 def _wait_short(monkeypatch: pytest.MonkeyPatch) -> None:
-    for module in (coordinator_module, device_setup):
+    for module in (learn_mode, device_setup):
         monkeypatch.setattr(module, "LEARN_MODE_DURATION", timedelta(seconds=0.1))
     monkeypatch.setattr(device_setup, "LEARN_GRACE_SECONDS", 0.1)
 
@@ -317,7 +317,7 @@ async def test_learn_mode_started_elsewhere_is_looked_after_later(
     coordinator = setup[1].runtime_data.coordinator
     _wait_short(monkeypatch)
     await helper.async_learn(entry_id, active=True)
-    monkeypatch.setattr(coordinator_module, "LEARN_MODE_DURATION", timedelta(seconds=1))
+    monkeypatch.setattr(learn_mode, "LEARN_MODE_DURATION", timedelta(seconds=1))
     started = False
 
     async def press(method: str, path: str, body: Any) -> None:
@@ -599,7 +599,7 @@ async def test_a_device_from_after_learn_mode_is_no_find(
 ) -> None:
     """One the gateway took over in learn mode stays marked, a later one is not."""
     if not by_hand:
-        for module in (coordinator_module, device_setup):
+        for module in (learn_mode, device_setup):
             monkeypatch.setattr(module, "LEARN_MODE_DURATION", timedelta(seconds=0.1))
         monkeypatch.setattr(device_setup, "LEARN_GRACE_SECONDS", 0.1)
     helper, entry_id = wizard

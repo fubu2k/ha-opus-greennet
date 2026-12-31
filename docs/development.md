@@ -23,6 +23,8 @@ custom_components/opus_greennet/
 ├── reception_days.py     # Counts the received telegrams per device and day
 ├── usage.py              # Counts how long each output was on and how often it switched
 ├── coordinator.py        # Event stream, health check, device state and commands
+├── gateway/              # The parts of the coordinator, see below
+│                         # learn_mode.py starts and ends the learn mode
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers
@@ -88,6 +90,7 @@ tests/
 ├── diagnostics_doubles.py # Plain coordinator double for diagnostics tests
 ├── fake_gateway.py       # In-process OPUS gateway serving the REST API over HTTP
 ├── ha_helpers.py         # Config flow and waiting helpers
+├── source_files.py       # The Python files that checks of the source text look at
 ├── fixtures/             # Anonymized parameter catalogs and configurations read from a gateway (one device per actuator type; D2-01-03 once per gateway firmware)
 │                         # and the reported functions of the read-only device profiles (checked against readings.py)
 ├── test_coordinator_behaviour.py # The coordinator from outside: only requests, states and public names
@@ -100,6 +103,18 @@ blueprints/
 docs/
 └── quality/              # Quality scale evidence and gateway protocol contract
 ```
+
+### Parts of the coordinator
+
+`OpusGreenNetCoordinator` is what entities, actions and pages talk to. Its work moves step by step into the parts in `gateway/`:
+
+- **One class, one state.** Each part is a class of its own and the only owner of its state. The coordinator keeps its public names and passes them on, constants included.
+- **Built in `__init__` of the coordinator.** A part gets only what it needs. What may change later, such as the firmware, comes in as a function. A part never imports `coordinator.py` or uses a name with an underscore of another part.
+- **Started in `async_setup`**, if it has something to start. The learn mode has nothing.
+- **Ended in `async_unload`.** A part without tasks of its own has `close()`. A part with tasks or a stream has `async_close()`, which cancels them and waits until they are over. After that the part leaves no timer, task or stream behind, shows nothing new and sends nothing new. One exception: ending the learn mode is still sent, nobody else would do it.
+- **Every function passed in has a test through the coordinator.** A part tested on its own does not notice when the coordinator passes the wrong one.
+
+In tests, replace a constant or a function in the module that uses it, not in `coordinator.py`.
 
 ## Running the checks
 

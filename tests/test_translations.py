@@ -38,6 +38,7 @@ from custom_components.opus_greennet.find_actuator import (
     ISSUE_NOT_RESTORED,
     FindResult,
 )
+from tests.source_files import core_modules
 
 INTEGRATION = Path(__file__).resolve().parents[1] / "custom_components/opus_greennet"
 STRINGS = json.loads((INTEGRATION / "strings.json").read_text(encoding="utf-8"))
@@ -72,7 +73,7 @@ def _key_paths(value: object, prefix: tuple[str, ...] = ()) -> set[tuple[str, ..
 def _string_arguments(function_names: set[str], keyword: str) -> set[str]:
     """Collect literal keys passed positionally or as ``keyword=`` in the code."""
     keys: set[str] = set()
-    for module in INTEGRATION.glob("*.py"):
+    for module in core_modules():
         tree = ast.parse(module.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -144,7 +145,7 @@ def test_raised_exceptions_supply_every_message_placeholder() -> None:
     }
     helper_supplies = {"device_id", "reason"}  # coordinator.request_error()
     checked: set[str] = set()
-    for module in INTEGRATION.glob("*.py"):
+    for module in core_modules():
         for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
                 continue

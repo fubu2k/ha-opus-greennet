@@ -7,12 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from script.check_coverage import check, main
+from script.check_coverage import check, gated_modules, main
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = sorted(
-    path.name for path in (ROOT / "custom_components/opus_greennet").glob("*.py")
-)
+MODULES = gated_modules(ROOT)
 
 
 def _report(tmp_path: Path, values: dict[str, float]) -> Path:
@@ -77,6 +75,19 @@ def test_gate_covers_the_rest_transport_modules() -> None:
     """The REST client and protocol helpers are gated; the MQTT module is gone."""
     assert {"api.py", "protocol.py", "coordinator.py", "wire.py"} <= set(MODULES)
     assert "mqtt_transport.py" not in MODULES
+
+
+def test_gate_covers_the_parts_of_the_coordinator(tmp_path: Path) -> None:
+    """Code that moves out of ``coordinator.py`` stays under the gate."""
+    assert {"gateway/__init__.py", "gateway/learn_mode.py"} <= set(MODULES)
+    values = _passing()
+    values["gateway/learn_mode.py"] = 90.0
+    # Files of the same name do not stand in for each other.
+    del values["gateway/__init__.py"]
+    assert check(_report(tmp_path, values), ROOT) == [
+        "gateway/__init__.py: missing from the coverage report",
+        "gateway/learn_mode.py: 90.00 % is not above 95 %",
+    ]
 
 
 def test_report_entries_of_removed_modules_are_ignored(tmp_path: Path) -> None:

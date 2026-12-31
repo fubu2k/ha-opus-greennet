@@ -30,6 +30,7 @@ from custom_components.opus_greennet.api import (
     OpusTimeoutError,
 )
 from tests.fake_gateway import FakeGateway, device_object
+from tests.source_files import core_modules
 
 INTEGRATION = Path(__file__).parents[1] / "custom_components" / "opus_greennet"
 STATE = "/devices/DEV1/state"
@@ -358,7 +359,7 @@ def test_domain_modules_import_no_home_assistant(
 def test_integration_never_creates_its_own_client_session() -> None:
     """Every HTTP request uses Home Assistant's shared session (inject-websession)."""
     offenders = []
-    for module in sorted(INTEGRATION.glob("*.py")):
+    for module in core_modules():
         for node in ast.walk(ast.parse(module.read_text())):
             if not isinstance(node, ast.Call):
                 continue

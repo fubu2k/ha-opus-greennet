@@ -41,6 +41,7 @@ from custom_components.opus_greennet import (
     switch,
 )
 from custom_components.opus_greennet.entity import OpusGreenNetBaseEntity
+from tests.source_files import core_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 INTEGRATION = ROOT / "custom_components/opus_greennet"
@@ -285,7 +286,7 @@ def test_test_before_setup_validator() -> None:
     valid = {"ConfigEntryNotReady", "ConfigEntryAuthFailed", "ConfigEntryError"}
     raised = {
         getattr(getattr(node.exc, "func", node.exc), "id", None)
-        for path in INTEGRATION.glob("*.py")
+        for path in core_modules()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.Raise) and node.exc is not None
     }
@@ -369,7 +370,7 @@ def test_no_requirements_and_injected_websession() -> None:
     assert MANIFEST["requirements"] == []
     assert "dependencies" not in MANIFEST
     forbidden = {"httpx", "requests", "urllib3", "paho"}
-    for path in INTEGRATION.glob("*.py"):
+    for path in core_modules():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -385,7 +386,7 @@ def test_no_requirements_and_injected_websession() -> None:
         assert not _calls(tree, "ClientSession"), path.name
     clients = [
         path
-        for path in INTEGRATION.glob("*.py")
+        for path in core_modules()
         if "OpusGatewayClient(" in path.read_text(encoding="utf-8")
         and path.name != "api.py"
     ]
@@ -437,7 +438,7 @@ def test_every_entity_class_has_entity_name_and_no_polling() -> None:
             assert issubclass(cls, OpusGreenNetBaseEntity), cls
     # HA turns _attr_* class values into properties, so check the source.
     assignments: dict[str, list[object]] = {}
-    for path in INTEGRATION.glob("*.py"):
+    for path in core_modules():
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if (
                 isinstance(node, ast.Assign)
