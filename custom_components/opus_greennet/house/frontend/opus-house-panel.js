@@ -169,7 +169,7 @@ const TEXTS = {
     just_now: "just now", today: "Today", yesterday: "Yesterday",
     deeds: { on: "On", off: "Off", open: "Opened", closed: "Closed", tilted: "Tilted", locked: "Locked", unlocked: "Unlocked", jammed: "Jammed", alarm: "Alarm", calm: "Alarm over", rang: "Rang" },
     none_active: "none active", done: "Done", close: "Close", turn_on: "Switch on", turn_off: "Switch off", up: "Open", stop: "Stop", down: "Close",
-    open_percent: "{percent} % open", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
+    open_percent: "{percent} % open", heads_for: "Moving to {percent} %", warmer: "Warmer", cooler: "Cooler", target: "Set to {value}", play: "Play or pause", volume: "Volume",
     start: "Start", pause: "Pause", home: "Back to the station", lock: "Lock", unlock: "Unlock", unlatch: "Open the door", gas: "Gas!", co: "Carbon monoxide!", fresh: "Air is good", stale: "Air the room", bad: "Bad air", coded: "This lock asks for a code. Open it in Home Assistant.", sure: "Really do this?", yes: "Yes", no: "No",
     siren: "An alarm system hangs here. This page only shows it and never switches it.", nothing: "This device only reports, there is nothing to switch.", away: "Not reachable at the moment.", disabled_hint: "Enable it again in Home Assistant to use it here.", disabled_open: "Open the device",
     refused: "That did not work. Perhaps the device is not reachable, or this user may not switch it.", silent: "The device has not confirmed the command. Please check whether it switched.",
@@ -207,7 +207,7 @@ const TEXTS = {
     just_now: "gerade eben", today: "Heute", yesterday: "Gestern",
     deeds: { on: "An", off: "Aus", open: "Geöffnet", closed: "Geschlossen", tilted: "Gekippt", locked: "Abgeschlossen", unlocked: "Aufgeschlossen", jammed: "Klemmt", alarm: "Alarm", calm: "Alarm vorbei", rang: "Hat geklingelt" },
     none_active: "nichts aktiv", done: "Fertig", close: "Schließen", turn_on: "Einschalten", turn_off: "Ausschalten", up: "Hoch", stop: "Stopp", down: "Runter",
-    open_percent: "{percent} % offen", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
+    open_percent: "{percent} % offen", heads_for: "Fährt auf {percent} %", warmer: "Wärmer", cooler: "Kühler", target: "Eingestellt {value}", play: "Wiedergabe oder Pause", volume: "Lautstärke",
     start: "Starten", pause: "Pause", home: "Zur Station", lock: "Abschließen", unlock: "Aufschließen", unlatch: "Tür öffnen", gas: "Gas!", co: "Kohlenmonoxid!", fresh: "Luft ist gut", stale: "Lüften", bad: "Schlechte Luft", coded: "Dieses Schloss verlangt einen Code. Öffne es in Home Assistant.", sure: "Wirklich ausführen?", yes: "Ja", no: "Nein",
     siren: "Hier hängt eine Alarmanlage. Diese Seite zeigt sie nur an und schaltet sie nie.", nothing: "Dieses Gerät meldet nur, hier gibt es nichts zu schalten.", away: "Gerade nicht erreichbar.", disabled_hint: "Aktiviere es in Home Assistant wieder, dann geht es auch hier.", disabled_open: "Gerät öffnen",
     refused: "Das hat nicht geklappt. Vielleicht ist das Gerät nicht erreichbar, oder dieser Benutzer darf es nicht schalten.", silent: "Das Gerät hat den Befehl nicht bestätigt. Bitte sieh nach, ob es geschaltet hat.",
@@ -449,6 +449,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       // Commands of this page whose device has not reported yet, and what is just being shown about them.
       this._waits = new Map();
       this._replies = new Map();
+      // For what position the moving blinds of the gateway head, by entity.
+      this._goals = {};
     }
 
     connectedCallback() {
@@ -478,6 +480,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._replies.clear();
       this._answers?.then((stop) => stop()).catch(() => { /* It never started, or the connection is gone. */ });
       this._answers = null;
+      this._goalsHeard?.then((stop) => stop()).catch(() => { /* The same. */ });
+      this._goalsHeard = null;
+      this._goals = {};
       for (const type of ["pointerdown", "keydown"]) window.removeEventListener(type, this._wake, true);
       document.removeEventListener("visibilitychange", this._seenAgain);
       // The other pages get their menu back; the setting stays for the next visit.
@@ -523,6 +528,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         if (mine !== this._reading) return;
         this._adopt(answer);
         this._lost = this._off = false;
+        this._hearGoals();
         if (answer.waiting) wait = RETRY_MS * 5;
       } catch (err) {
         if (mine !== this._reading) return;
@@ -771,7 +777,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const danger = !this._own.has(id) && DANGERS.some(([one]) => one === kind) && DANGERS.find(([, classes]) => classes.some(flag))?.[0];
       if (danger) return { tone: `alarm${danger === "smoke" ? " smoke" : ""}`, level: 1, text: danger === "smoke" ? this._texts.live.smoke : this._say[danger], icon: null, alarm: true, danger };
       if (!(kind in MORE_ICONS)) {
-        const now = super._liveOf(id);
+        const said = super._liveOf(id);
+        const goal = said?.slats && this._headsFor(id);
+        const now = goal ? { ...said, text: goal } : said;
         // An awning is a blind to Home Assistant, but not a shutter to the eye.
         if (!now || !this._isAwning(id)) return now;
         // It does not go up and down either: on its way it slides out and back.
@@ -969,6 +977,26 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         // Without it the page works as before; the next command tries again.
         if (this._answers === answers) this._answers = null;
       });
+    }
+
+    /** Hear for what position a blind heads. It also changes when somebody else sends it on. */
+    _hearGoals() {
+      if (this._goalsHeard) return;
+      const aims = this._goalsHeard = this._hass.connection.subscribeMessage(({ goals }) => {
+        this._goals = goals;
+        this._showLive();
+      }, { type: `${COMMAND}/goals` });
+      aims.catch(() => {
+        // Without it the page only says up or down; the next reading tries again.
+        if (this._goalsHeard === aims) this._goalsHeard = null;
+      });
+    }
+
+    /** "Moving to 39 %" for blinds that are on their way to one position, else null. */
+    _headsFor(id) {
+      const goals = new Set(this._statesOf(id, "cover").filter(({ state }) => ["opening", "closing"].includes(state)).map(({ entity_id: entity }) => this._goals[entity]));
+      const [percent] = goals;
+      return goals.size === 1 && percent !== undefined ? this._fill(this._say.heads_for, { percent }) : null;
     }
 
     /** Before its device reported, a state is only what Home Assistant expects. */
