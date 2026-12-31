@@ -1205,6 +1205,9 @@ async def test_a_backup_names_the_blinds_with_raised_times(
         assert jobs.job["result"]["outcome"] != "successful"
         return str(jobs.job["lines"])
 
+    # The measuring is over, so the page has to name the blind.
+    assert not times.measuring
+    assert (await jobs.async_info())["raised_times"] == ["Küche"]
     assert times.not_put_back("another entry") == {}
     text = await log()
     assert "may still be too long" in text
