@@ -124,6 +124,8 @@ class Reception:
     def add(self, telegram_info: object, at: datetime) -> None:
         """Take the signal strength of a received telegram."""
         if (reading := heard(telegram_info)) is None:
+            # The last one came now, and which way is not known.
+            self.last_path = None
             return
         level, dbm = reading
         if level is None:
