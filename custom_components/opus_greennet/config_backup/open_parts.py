@@ -27,6 +27,7 @@ type OpenDevices = dict[str, dict[str, list[str]]]
 
 def _usable(data: Any) -> dict[str, OpenDevices]:
     """Return what can be used of the file, which may be damaged."""
+    damaged = False
 
     def entries(value: Any) -> dict[str, Any]:
         """Return the entries of an object, none if it is something else."""
@@ -43,7 +44,6 @@ def _usable(data: Any) -> dict[str, OpenDevices]:
             return []
         return value
 
-    damaged = False
     usable: dict[str, OpenDevices] = {}
     for backup_id, gateways in entries({} if data is None else data).items():
         for entry_id, devices in entries(gateways).items():
