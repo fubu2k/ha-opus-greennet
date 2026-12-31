@@ -187,6 +187,8 @@ export const GERMAN = {
   "Change selection": "Auswahl ändern",
   "Link more": "Weitere verknüpfen",
   "Write": "Schreiben",
+  "By hand: {names}. Something is left for you to do there, the check says what.":
+    "Von Hand: {names}. Dort bleibt etwas für dich zu tun. Was es ist, steht im Ergebnis der Prüfung.",
   "Write these links now?": "Diese Verknüpfungen jetzt schreiben?",
   "The present links of all these devices are saved first, so you can undo this.":
     "Vorher werden die jetzigen Verknüpfungen aller dieser Geräte gesichert, du kannst es also rückgängig machen.",
@@ -1007,12 +1009,14 @@ export class LinkEditView {
 
   _write(job, gateway) {
     const { t } = this._kit;
+    const left = job.result.devices.filter((device) => device.manual.length).map((device) => device.name);
     this._page._confirm(t("Write these links now?"), [
       t("To: {gateway}", { gateway: gateway.title }),
       job.result.devices.filter((device) => device.changes.length).map((device) => device.name).join(", "),
+      left.length > 0 && t("By hand: {names}. Something is left for you to do there, the check says what.", { names: left.join(", ") }),
       t("The present links of all these devices are saved first, so you can undo this."),
       t("From then on the buttons work directly, also without Home Assistant."),
-    ], t("Write"), () => this._run(() => this._page._ws("gateway_restore", { check_id: job.id })));
+    ].filter(Boolean), t("Write"), () => this._run(() => this._page._ws("gateway_restore", { check_id: job.id })));
   }
 
   /** Apply the search and the number of chosen devices without rendering. */
