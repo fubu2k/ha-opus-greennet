@@ -181,7 +181,7 @@ def coordinator():
     """Create a coordinator with mocked hass and patched async_send_command."""
     hass = MagicMock()
     c = OpusGreenNetCoordinator(hass, MagicMock(), "AABB0011")
-    c.async_send_command = AsyncMock()
+    c._commands.async_send_command = AsyncMock()
     return c
 
 

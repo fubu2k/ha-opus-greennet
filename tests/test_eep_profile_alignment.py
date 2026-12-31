@@ -714,7 +714,8 @@ async def test_cover_commands_with_repositioning_and_locking(coordinator) -> Non
     await coordinator.async_set_cover_position("DEV1", 30)
     await coordinator.async_set_cover_locking_mode("DEV1", "block")
     assert [
-        call.args[1] for call in coordinator.async_send_command.await_args_list
+        call.args[1]
+        for call in coordinator._commands.async_send_command.await_args_list
     ] == [
         [
             {"key": "position", "value": "30"},

@@ -713,7 +713,7 @@ def test_dispatch_debug_log_reports_latency(
 @pytest.fixture
 def commands() -> OpusGreenNetCoordinator:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator.async_send_command = AsyncMock()
+    coordinator._commands.async_send_command = AsyncMock()
     return coordinator
 
 
@@ -747,12 +747,12 @@ def commands() -> OpusGreenNetCoordinator:
 )
 async def test_command_payloads(commands, call, functions) -> None:
     await call(commands)
-    commands.async_send_command.assert_awaited_once_with("DEV1", functions)
+    commands._commands.async_send_command.assert_awaited_once_with("DEV1", functions)
 
 
 async def test_status_query_payload(commands) -> None:
     await commands.async_query_device_status("DEV1")
-    commands.async_send_command.assert_awaited_once_with(
+    commands._commands.async_send_command.assert_awaited_once_with(
         "DEV1",
         [{"key": "query", "value": "status"}],
         background=False,

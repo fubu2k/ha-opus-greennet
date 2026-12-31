@@ -25,15 +25,11 @@ Lifecycle:
 from __future__ import annotations
 
 import asyncio
-import itertools
 import logging
 import re
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
-from contextvars import ContextVar
 from datetime import datetime, timedelta
-from enum import StrEnum
 from time import monotonic
-from typing import Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -44,49 +40,32 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import protocol
 from .api import (
-    PRIORITY_BACKGROUND,
-    PRIORITY_COMMAND,
     PRIORITY_QUERY,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
     OpusGatewayClient,
-    OpusPermissionError,
     OpusResponseError,
     OpusTimeoutError,
-    OpusTokenExpiredError,
     RadioHold,
-    response_status,
 )
 from .const import (
     DOMAIN,
     GATEWAY_ERROR_KEYS,
     GATEWAY_SETPOINT_LIMITS,
-    KEY_ANGLE,
-    KEY_CHANNEL,
-    KEY_DIMMER,
-    KEY_LOCKING_MODE,
-    KEY_QUERY,
-    KEY_RAMPING_MODE,
-    KEY_REPOSITIONING,
-    KEY_STOP,
-    KEY_SWITCH,
-    KEY_UNLOCK,
-    RAMPING_MODE_FADE,
-    RAMPING_MODE_SWITCH,
-    SOFT_SMART_ACK_STATUS,
-    TARGET_STATE_STATUS,
-    UNLOCK_ALLOWED,
-    UNLOCK_NOT_ALLOWED,
     log_eurid,
-    log_text,
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice
 from .gateway.catalog import PRODUCT_NAMES_TIMEOUT as PRODUCT_NAMES_TIMEOUT
 from .gateway.catalog import DeviceCatalog
+from .gateway.commands import COMMANDED_BY_HAND as COMMANDED_BY_HAND
+from .gateway.commands import RADIO_FAILURE_CODES as RADIO_FAILURE_CODES
+from .gateway.commands import CommandDelivery as CommandDelivery
+from .gateway.commands import DeviceCommands
+from .gateway.commands import certainly_refused as certainly_refused
+from .gateway.commands import output_value as output_value
 from .gateway.connection import FIRST_DEVICE_LIST_TIMEOUT as FIRST_DEVICE_LIST_TIMEOUT
 from .gateway.connection import GATEWAY_HEALTH_INTERVAL as GATEWAY_HEALTH_INTERVAL
 from .gateway.connection import (
@@ -113,7 +92,6 @@ from .gateway.device_notices import ISSUE_DEVICE_DELETED as ISSUE_DEVICE_DELETED
 from .gateway.device_notices import ISSUE_DEVICE_MISSING as ISSUE_DEVICE_MISSING
 from .gateway.device_notices import DeviceNotices
 from .gateway.errors import REQUEST_REJECTED_KEYS as REQUEST_REJECTED_KEYS
-from .gateway.errors import SUPERSEDED
 from .gateway.errors import request_error as request_error
 from .gateway.feedback import COVER_ESTIMATE_TIMEOUT as COVER_ESTIMATE_TIMEOUT
 from .gateway.feedback import (
@@ -147,7 +125,7 @@ from .gateway.radio_journal import JOURNAL_TEXT_LENGTH as JOURNAL_TEXT_LENGTH
 from .gateway.radio_journal import JOURNAL_VALUE_COUNT as JOURNAL_VALUE_COUNT
 from .gateway.radio_journal import JOURNAL_VALUE_LENGTH as JOURNAL_VALUE_LENGTH
 from .gateway.radio_journal import RADIO_JOURNAL_SIZE as RADIO_JOURNAL_SIZE
-from .gateway.radio_journal import RadioJournal, journal_values
+from .gateway.radio_journal import RadioJournal
 from .gateway.sent_commands import OWN_COMMAND_ECHO_SECONDS as OWN_COMMAND_ECHO_SECONDS
 from .gateway.sent_commands import SentCommands
 from .gateway.setting_guards import SettingGuard as SettingGuard
@@ -157,7 +135,7 @@ from .gateway.settings import DeviceSettings
 from .gateway.settings import snap_to_step as snap_to_step
 from .gateway.telegrams import TelegramReader
 from .gateway.usage_feed import UsageFeed
-from .last_change import ChangeSource, ChangeTracker
+from .last_change import ChangeTracker
 from .reception_days import ReceptionDays, StoredDays
 from .usage import StoredUsage, UsageCounter
 from .wire import (
@@ -174,16 +152,6 @@ SIGNAL_DEVICE_REMOVED = f"{DOMAIN}_device_removed"
 SIGNAL_DEVICE_DISCOVERED = f"{DOMAIN}_device_discovered"
 
 
-class CommandDelivery(StrEnum):
-    """How the gateway handled an accepted state command."""
-
-    SENT = "sent"  # 200: the telegram went out over the radio.
-    # 201 (SoftSmartAck): queued until the sleeping device wakes up and asks
-    # for it; 202: stored as the device's target state for its next request.
-    # The device has not received anything yet.
-    DEFERRED = "deferred"
-
-
 SIGNAL_DEVICE_STATE_UPDATE = f"{DOMAIN}_device_state_update"
 SIGNAL_GATEWAY_INFO_UPDATE = f"{DOMAIN}_gateway_info_update"
 # Whether a device reported after a command, or did not until the estimate was
@@ -192,11 +160,6 @@ SIGNAL_COMMAND_ANSWER = f"{DOMAIN}_command_answer"
 # A blind starts for another position, or its movement is over: gateway ID.
 SIGNAL_COVER_GOALS = f"{DOMAIN}_cover_goals"
 
-# Whether the command being sent was given by somebody at Home Assistant, not by
-# an automation. The entities set it for each action.
-COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
-    "opus_greennet_commanded_by_hand", default=False
-)
 # The stream reports live changes; the periodic device list additionally
 # refreshes slowly changing metadata (battery level, signal, movement times)
 # and picks up newly paired devices.
@@ -223,43 +186,6 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
 
 class GatewayMismatchError(OpusApiError):
     """The configured address answers with a different gateway identity."""
-
-
-# Gateway codes for a device that answered wrongly, not at all or too weakly.
-RADIO_FAILURE_CODES: Final = frozenset({4000, 4001, 4002})
-
-
-def certainly_refused(err: HomeAssistantError) -> bool:
-    """Return whether the request certainly did not reach the device.
-
-    The gateway refused it, or it never got there.
-    """
-    cause = err.__cause__
-    if err.translation_key in ("command_expired", "gateway_busy"):
-        return True
-    if isinstance(cause, OpusApiError) and cause.not_sent:
-        return True
-    return isinstance(
-        cause, OpusAuthError | OpusTokenExpiredError | OpusPermissionError
-    ) or (
-        isinstance(cause, OpusResponseError)
-        and cause.status is not None
-        and 400 <= cause.status < 500
-        # The telegram went out; only the device's answer is missing or wrong.
-        and cause.gateway_code not in RADIO_FAILURE_CODES
-    )
-
-
-def output_value(functions: Sequence[WireFunction]) -> str | None:
-    """Return the on/off state or percentage a command sets, if any."""
-    return next(
-        (
-            str(function["value"])
-            for function in functions
-            if function.get("key") in (KEY_SWITCH, KEY_DIMMER)
-        ),
-        None,
-    )
 
 
 class OpusGreenNetCoordinator:
@@ -336,10 +262,6 @@ class OpusGreenNetCoordinator:
         self.gateway_info_read_at: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._timers: list[Callable[[], None]] = []
-        # Number and value of the last command sent, by device and channel.
-        self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
-        # Never reused, also not after a refused command.
-        self._command_numbers = itertools.count(1)
         # What was sent over the radio and how the gateway answered, for the
         # diagnostics download only. Never read to decide anything.
         self._radio_journal = RadioJournal(self.mask_gateway_identifiers)
@@ -422,6 +344,17 @@ class OpusGreenNetCoordinator:
             usage=self.usage,
             usage_feed=self._usage_feed,
             reception_days=self.reception_days,
+            show=self._dispatch_state,
+        )
+        self._commands = DeviceCommands(
+            client,
+            self._radio,
+            self._feedback,
+            self._cover_runs,
+            self._sent_commands,
+            changes=self.last_changes,
+            usage=self.usage,
+            get_device=self.get_device,
             show=self._dispatch_state,
         )
         self._pairing = DevicePairing(
@@ -990,213 +923,20 @@ class OpusGreenNetCoordinator:
         urgent: bool = False,
         still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
-        """Send state functions to a device and wait for the acknowledgement.
-
-        ``background`` marks delayed reconciliation queries, which are only
-        sent when no user command or interactive query is waiting. ``urgent``
-        gives a query the priority of a command.
-        ``still_needed`` is checked right before sending; a superseded request
-        is dropped without being sent.
-        A command given by hand that waited too long behind a long request is
-        dropped. One of an automation and a stop are sent late rather than never.
-
-        A deferred command (status 201) gets no estimate and no status
-        queries: until the device fetches the telegram, a query would be
-        deferred as well, and the stream delivers the device's report later.
-        """
-        device = self.get_device(device_id)
-        fields_by_channel = protocol.command_fields_by_channel(functions, device)
-        revisions: dict[tuple[int, str], int] = {}
-        started_movements: dict[int, CoverMovement] = {}
-        sent_at: list[float] = []
-        in_flight = False
-        previous_commands: dict[int, tuple[int, str | None]] = {}
-        body = {"state": {"functions": list(functions)}}
-        _LOGGER.debug("Sending command to OPUS device %s: %s", device_id, body)
-
-        is_query = any(function.get("key") == KEY_QUERY for function in functions)
-
-        @callback
-        def snapshot_feedback() -> None:
-            # Runs while owning the request slot, immediately before sending.
-            # Feedback for an earlier queued command cannot confirm this one.
-            nonlocal in_flight
-            if still_needed is not None and not still_needed():
-                raise request_error("request_cancelled", device_id, SUPERSEDED)
-            in_flight = True
-            self._sent_commands.request_started(device_id)
-            sent_at.append(monotonic())
-            if not is_query:
-                # Recorded before the answer: a command without one may have
-                # reached the device.
-                for channel_id in fields_by_channel:
-                    previous_commands[channel_id] = self.last_command(
-                        device_id, channel_id
-                    )
-                    self._last_commands[device_id, channel_id] = (
-                        next(self._command_numbers),
-                        output_value(functions),
-                    )
-            if is_query:
-                default = protocol.channel_from_functions(functions)
-                if default is not None:
-                    self._cover_runs.mark_queried(device_id, default, sent_at[0])
-                    self.last_changes.queried(device_id, default, sent_at[0])
-                    self.usage.queried(device_id, default)
-            else:
-                self._sent_commands.sending(device_id, functions)
-                self.last_changes.commanded(
-                    device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
-                )
-            started_movements.update(
-                self._feedback.start_movements(device, functions, only_new=True)
-            )
-            for movement in started_movements.values():
-                movement.accepted = False
-            revisions.update(
-                {
-                    (channel_id, field): self._feedback.revision(
-                        device_id, channel_id, field
-                    )
-                    for channel_id, fields in fields_by_channel.items()
-                    for field in fields
-                }
-            )
-
-        if background:
-            priority = PRIORITY_BACKGROUND
-        elif is_query and not urgent:
-            priority = PRIORITY_QUERY
-        else:
-            priority = PRIORITY_COMMAND
-
-        try:
-            try:
-                response = await self._radio.async_request(
-                    device_id,
-                    lambda: self.client.async_put(
-                        OpusGatewayClient.device_path(device_id, "state"), body
-                    ),
-                    priority=priority,
-                    kind="status_query" if is_query else "command",
-                    values=journal_values(functions),
-                    before_send=snapshot_feedback,
-                    expires=COMMANDED_BY_HAND.get()
-                    and not any(
-                        function.get("key") in (KEY_QUERY, KEY_STOP)
-                        for function in functions
-                    ),
-                )
-            except HomeAssistantError as err:
-                if sent_at and certainly_refused(err):
-                    # The device never got it. The radio slot was held since
-                    # the entry was made, so no newer one can be lost.
-                    self.last_changes.refused(device_id, functions, sent_at[0])
-                    for channel_id, previous in previous_commands.items():
-                        self._last_commands[device_id, channel_id] = previous
-                if err.translation_key in REQUEST_REJECTED_KEYS and device is not None:
-                    device.last_command_error = (
-                        err.translation_placeholders or {}
-                    ).get("reason") or "rejected"
-                    # A rejected cover command can repeat an accepted move.
-                    # The exception handler below cleans up only moves this
-                    # request started. Keep checks for earlier moves intact.
-                    if device.entity_type != "cover" or is_query:
-                        self._feedback.cancel_checks(device_id)
-                    self._dispatch_state(device)
-                elif err.translation_key == "request_timeout":
-                    # A missing acknowledgement only fails this entity action.
-                    _LOGGER.warning(
-                        "OPUS device %s did not acknowledge a %s within the timeout",
-                        log_text(device_id),
-                        "status query" if is_query else "command",
-                    )
-                raise
-            delivery = (
-                CommandDelivery.DEFERRED
-                if response_status(response)
-                in (SOFT_SMART_ACK_STATUS, TARGET_STATE_STATUS)
-                else CommandDelivery.SENT
-            )
-            if delivery is CommandDelivery.DEFERRED:
-                _LOGGER.debug(
-                    "OPUS gateway queued the command for %s until the device "
-                    "wakes up (SoftSmartAck)",
-                    device_id,
-                )
-                for channel_id, movement in started_movements.items():
-                    self._feedback.withdraw_movement(device_id, channel_id, movement)
-                started_movements.clear()
-                fields_by_channel = {}
-            if device is not None:
-                if delivery is CommandDelivery.SENT and sent_at:
-                    self._cover_runs.start(device, functions, sent_at[0])
-                if device.last_command_error is not None:
-                    device.last_command_error = None
-                    self._dispatch_state(device)
-                for channel_id, fields in fields_by_channel.items():
-                    unconfirmed = {
-                        field
-                        for field in fields
-                        if self._feedback.revision(device_id, channel_id, field)
-                        == revisions[channel_id, field]
-                    }
-                    if unconfirmed:
-                        self._feedback.expect(device_id, channel_id, fields=unconfirmed)
-                for channel_id, movement in started_movements.items():
-                    self._feedback.accept_movement(device_id, channel_id, movement)
-        except BaseException:
-            for channel_id, movement in started_movements.items():
-                if self._feedback.withdraw_movement(device_id, channel_id, movement):
-                    self._feedback.cancel_checks(device_id, channel_id)
-            raise
-        else:
-            return delivery
-        finally:
-            if sent_at:
-                self._sent_commands.was_sent(
-                    device_id, functions, monotonic(), is_query=is_query
-                )
-            if in_flight:
-                self._sent_commands.request_ended(device_id)
-
-    def _with_channel_if_needed(
-        self,
-        device_id: str,
-        functions: Sequence[WireFunction],
-        channel: int,
-    ) -> list[WireFunction]:
-        """Prepend the mandatory selector for multi-channel actuator commands."""
-        device = self.get_device(device_id)
-        if channel > 0 or (device is not None and device.channel_count > 1):
-            return [{"key": KEY_CHANNEL, "value": str(channel)}, *functions]
-        return list(functions)
-
-    def _dim_functions(
-        self, device_id: str, dim_value: int, *, transition: bool
-    ) -> list[WireFunction]:
-        """Return a dim command, with the ramping mode where the device has one."""
-        functions: list[WireFunction] = [{"key": KEY_DIMMER, "value": str(dim_value)}]
-        device = self.get_device(device_id)
-        if device is not None and device.supports_ramping_mode:
-            functions.append(
-                {
-                    "key": KEY_RAMPING_MODE,
-                    "value": RAMPING_MODE_FADE if transition else RAMPING_MODE_SWITCH,
-                }
-            )
-        return functions
+        """Send state functions to a device and wait for the acknowledgement."""
+        return await self._commands.async_send_command(
+            device_id,
+            functions,
+            background=background,
+            urgent=urgent,
+            still_needed=still_needed,
+        )
 
     def output_command(
         self, device_id: str, channel: int, level: bool | int
     ) -> list[WireFunction]:
         """Return the command for one output: on/off, or a dimmer's percentage."""
-        functions: list[WireFunction]
-        if isinstance(level, bool):
-            functions = [{"key": KEY_SWITCH, "value": "on" if level else "off"}]
-        else:
-            functions = self._dim_functions(device_id, level, transition=False)
-        return self._with_channel_if_needed(device_id, functions, channel)
+        return self._commands.output_command(device_id, channel, level)
 
     def set_radio_hold(self, hold: RadioHold) -> None:
         """Hold back requests that would delay a command that must follow soon."""
@@ -1208,7 +948,7 @@ class OpusGreenNetCoordinator:
 
     def last_command(self, device_id: str, channel: int) -> tuple[int, str | None]:
         """Return the rising number and the output value of the last command sent."""
-        return self._last_commands.get((device_id, channel), (0, None))
+        return self._commands.last_command(device_id, channel)
 
     async def async_turn_on(
         self,
@@ -1219,22 +959,9 @@ class OpusGreenNetCoordinator:
         *,
         transition: bool = False,
     ) -> CommandDelivery:
-        """Turn on a switch or light.
-
-        Dimmers use dimValue, not switch (OPUS reference section 5.3).
-        ``transition`` keeps the dimmer's own fade instead of switching at once.
-        """
-        functions: list[WireFunction]
-        if brightness is not None or is_dimmable:
-            functions = self._dim_functions(
-                device_id,
-                100 if brightness is None else brightness,
-                transition=transition,
-            )
-        else:
-            functions = [{"key": "switch", "value": "on"}]
-        return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+        """Turn on a switch or light."""
+        return await self._commands.async_turn_on(
+            device_id, channel, brightness, is_dimmable, transition=transition
         )
 
     async def async_turn_off(
@@ -1246,13 +973,8 @@ class OpusGreenNetCoordinator:
         transition: bool = False,
     ) -> CommandDelivery:
         """Turn off a switch or light (dimmers: dimValue 0)."""
-        functions: list[WireFunction]
-        if is_dimmable:
-            functions = self._dim_functions(device_id, 0, transition=transition)
-        else:
-            functions = [{"key": "switch", "value": "off"}]
-        return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+        return await self._commands.async_turn_off(
+            device_id, channel, is_dimmable, transition=transition
         )
 
     async def async_set_cover_position(
@@ -1263,39 +985,16 @@ class OpusGreenNetCoordinator:
         repositioning: str | None = None,
         angle: int | None = None,
     ) -> CommandDelivery:
-        """Set OPUS position (0 = open, 100 = closed).
-
-        ``repositioning`` (D2-05 "Go to Position and Angle") makes the blind
-        drive to an end position first (``firstUp``/``firstDown``) and so
-        recalibrates its position tracking; ``direct`` is the default.
-        ``angle`` (0-100) is sent in the same command, so the blind receives
-        position and slat angle in one telegram.
-        """
-        functions: list[WireFunction] = [{"key": "position", "value": str(position)}]
-        if angle is not None:
-            functions.append({"key": KEY_ANGLE, "value": str(angle)})
-        if repositioning is not None:
-            functions.append({"key": KEY_REPOSITIONING, "value": repositioning})
-        return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+        """Set OPUS position (0 = open, 100 = closed)."""
+        return await self._commands.async_set_cover_position(
+            device_id, position, channel, repositioning, angle
         )
 
     async def async_set_handle_unlock(
         self, device_id: str, *, allowed: bool
     ) -> CommandDelivery:
-        """Unlock (``allowed``) or lock (``notAllowed``) a HOPPE AutoLock handle.
-
-        The handle sleeps between uses; the gateway then queues the answer
-        (201, SoftSmartAck) until the handle wakes up, e.g. when its button
-        is pressed.
-        """
-        functions: list[WireFunction] = [
-            {
-                "key": KEY_UNLOCK,
-                "value": UNLOCK_ALLOWED if allowed else UNLOCK_NOT_ALLOWED,
-            }
-        ]
-        return await self.async_send_command(device_id, functions)
+        """Unlock (``allowed``) or lock (``notAllowed``) a HOPPE AutoLock handle."""
+        return await self._commands.async_set_handle_unlock(device_id, allowed=allowed)
 
     async def async_set_cover_locking_mode(
         self,
@@ -1303,15 +1002,9 @@ class OpusGreenNetCoordinator:
         locking_mode: str,
         channel: int = 0,
     ) -> CommandDelivery:
-        """Set the blockage of a blind (``block`` or ``unblock``).
-
-        Position and angle keep their profile default ``noChange``.
-        """
-        functions: list[WireFunction] = [
-            {"key": KEY_LOCKING_MODE, "value": locking_mode}
-        ]
-        return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+        """Set the blockage of a blind (``block`` or ``unblock``)."""
+        return await self._commands.async_set_cover_locking_mode(
+            device_id, locking_mode, channel
         )
 
     async def async_set_cover_tilt(
@@ -1321,21 +1014,13 @@ class OpusGreenNetCoordinator:
         channel: int = 0,
     ) -> CommandDelivery:
         """Set cover tilt angle."""
-        functions: list[WireFunction] = [{"key": "angle", "value": str(tilt)}]
-        return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
-        )
+        return await self._commands.async_set_cover_tilt(device_id, tilt, channel)
 
     async def async_stop_cover(
         self, device_id: str, channel: int = 0
     ) -> CommandDelivery:
         """Stop cover movement."""
-        self._feedback.stop_movement(device_id, channel)
-        self._feedback.cancel_checks(device_id, channel)
-        functions: list[WireFunction] = [{"key": KEY_STOP, "value": "true"}]
-        return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
-        )
+        return await self._commands.async_stop_cover(device_id, channel)
 
     async def async_query_device_status(
         self,
@@ -1347,10 +1032,9 @@ class OpusGreenNetCoordinator:
         still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
         """Query the current device status."""
-        functions: list[WireFunction] = [{"key": KEY_QUERY, "value": "status"}]
-        return await self.async_send_command(
+        return await self._commands.async_query_device_status(
             device_id,
-            self._with_channel_if_needed(device_id, functions, channel),
+            channel,
             background=background,
             urgent=urgent,
             still_needed=still_needed,
@@ -1362,9 +1046,7 @@ class OpusGreenNetCoordinator:
         temperature: float,
     ) -> CommandDelivery:
         """Set the temperature setpoint for a climate device."""
-        return await self.async_send_command(
-            device_id, [{"key": "temperatureSetpoint", "value": str(temperature)}]
-        )
+        return await self._commands.async_set_climate_setpoint(device_id, temperature)
 
     async def async_set_climate_mode(
         self,
@@ -1372,9 +1054,7 @@ class OpusGreenNetCoordinator:
         mode: str,
     ) -> CommandDelivery:
         """Set the heater mode for a climate device."""
-        return await self.async_send_command(
-            device_id, [{"key": "heaterMode", "value": mode}]
-        )
+        return await self._commands.async_set_climate_mode(device_id, mode)
 
     # ──────────────────────────────────────────────────────────────────────
     # ReCom service requests

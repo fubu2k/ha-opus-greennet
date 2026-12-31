@@ -19,10 +19,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from custom_components.opus_greennet import coordinator
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
-from custom_components.opus_greennet.gateway import radio
+from custom_components.opus_greennet.gateway import commands, radio
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -147,7 +146,7 @@ async def test_a_command_expires_behind_a_long_read(
 ) -> None:
     """Switching long after somebody asked would only surprise."""
     read = await _behind_a_read(gateway, bridge, monkeypatch)
-    monkeypatch.setattr(coordinator, "COMMANDED_BY_HAND", ContextVar("t", default=True))
+    monkeypatch.setattr(commands, "COMMANDED_BY_HAND", ContextVar("t", default=True))
     with pytest.raises(HomeAssistantError) as raised:
         await bridge.async_turn_on("DEV1")
     assert raised.value.translation_key == "command_expired"
@@ -200,7 +199,7 @@ async def test_a_late_stop_is_still_sent(
 ) -> None:
     """A stop that comes late is better than none."""
     read = await _behind_a_read(gateway, bridge, monkeypatch)
-    monkeypatch.setattr(coordinator, "COMMANDED_BY_HAND", ContextVar("t", default=True))
+    monkeypatch.setattr(commands, "COMMANDED_BY_HAND", ContextVar("t", default=True))
     await bridge.async_stop_cover("DEV1")
     await asyncio.gather(read, return_exceptions=True)
     assert len(gateway.requests_to("PUT", STATE)) == 1
@@ -212,7 +211,7 @@ async def test_commands_wait_for_each_other_without_expiring(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Many lamps at once take their time, and all of them are switched."""
-    monkeypatch.setattr(coordinator, "COMMANDED_BY_HAND", ContextVar("t", default=True))
+    monkeypatch.setattr(commands, "COMMANDED_BY_HAND", ContextVar("t", default=True))
     monkeypatch.setattr(radio, "COMMAND_MAX_QUEUE_SECONDS", 0.05)
     gateway.delays[STATE] = 0.1
     await asyncio.gather(*(bridge.async_turn_on("DEV1") for _ in range(3)))
@@ -225,7 +224,7 @@ async def test_a_flood_of_commands_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Somebody who presses without end cannot fill the queue without end."""
-    monkeypatch.setattr(coordinator, "COMMANDED_BY_HAND", ContextVar("t", default=True))
+    monkeypatch.setattr(commands, "COMMANDED_BY_HAND", ContextVar("t", default=True))
     monkeypatch.setattr(radio, "MAX_WAITING_COMMANDS", 2)
     gateway.delays[STATE] = 0.1
     results = await asyncio.gather(

@@ -148,6 +148,19 @@ async def test_a_report_in_a_device_document_is_counted(
     ]
 
 
+@pytest.mark.parametrize("option", ["background", "urgent"])
+async def test_a_request_keeps_its_place_in_the_queue(
+    hass: HomeAssistant, gateway: FakeGateway, option: str
+) -> None:
+    """Whoever sends functions of their own says how much the request may wait."""
+    coordinator = await _coordinator(hass, gateway)
+    query = [{"key": "query", "value": "status"}]
+    with patch.object(coordinator._commands, "async_send_command") as send:
+        await coordinator.async_send_command(DEVICE, query, **{option: True})
+    expected = {"background": False, "urgent": False, "still_needed": None}
+    send.assert_awaited_once_with(DEVICE, query, **expected | {option: True})
+
+
 async def test_the_gateway_is_asked_again_and_again(
     hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
