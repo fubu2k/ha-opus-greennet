@@ -1086,9 +1086,21 @@ class BlindTimes:
         if any(p["entry_id"] == entry.entry_id for p in self.pending.values()):
             entry.async_create_background_task(
                 self.hass,
-                self._async_restore_all(entry.entry_id, (0.0, *RESTORE_DELAYS)),
+                self._async_restore_loaded(entry),
                 f"{DOMAIN} blind times",
             )
+
+    async def _async_restore_loaded(self, entry: OpusGreenNetConfigEntry) -> None:
+        """Wait for the end of the setup; before it nothing can be sent."""
+        changed = asyncio.Event()
+        end = entry.async_on_state_change(changed.set)
+        try:
+            while entry.state is ConfigEntryState.SETUP_IN_PROGRESS:
+                await changed.wait()
+                changed.clear()
+        finally:
+            end()
+        await self._async_restore_all(entry.entry_id, (0.0, *RESTORE_DELAYS))
 
     async def async_end_session(self, entry_id: str | None = None) -> None:
         """End a session because its gateway or Home Assistant goes down.
