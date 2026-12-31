@@ -174,6 +174,24 @@ async def test_a_wall_switch_that_only_links_name_gets_a_place(
     # The gateway lists it by now: the place is the device's.
     known[switch] = known[DEVICE]
     assert (await _floors(ask))[0]["places"] == {switch: [0.2, 0.3]}
+    (saved,) = await store.async_export(hass, entry.entry_id)
+    assert saved["places"] == {switch: [0.2, 0.3]}
+    # Neither way of loading a plan gives it a second place.
+    second: Any = {**saved, "name": "B"}
+    for move, places in (
+        (False, [{switch: [0.2, 0.3]}, {}]),
+        (True, [{}, {switch: [0.2, 0.3]}]),
+    ):
+        await store.async_import(
+            hass,
+            entry.entry_id,
+            second,
+            replace=True,
+            known=lambda device: device == switch,
+            move=move,
+        )
+        assert [f["places"] for f in await _floors(ask)] == places
+    await ask("remove_floor", floor_id=(await _floors(ask))[1]["id"])
     await ask("place", device_id=switch, floor_id=floor, at=[0.5, 0.5])
     (saved,) = await store.async_export(hass, entry.entry_id)
     assert saved["places"] == {switch: [0.5, 0.5]}
