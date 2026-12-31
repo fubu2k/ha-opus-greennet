@@ -34,6 +34,15 @@ def tr(text: str, /, **values: object) -> str:
     return text.format(**values) if values else text
 
 
+def day_text(value: object) -> str:
+    """Return a saved time as it is written in the language of the request."""
+    text = when_text(value)
+    if LANGUAGE.get() != "de" or text == tr("unknown"):
+        return text
+    day, clock = text.split(" ")
+    return f"{'.'.join(reversed(day.split('-')))}, {clock}"
+
+
 def when_text(value: object) -> str:
     """Return a saved time as the clock shows it here, like the list of backups."""
     try:
