@@ -38,6 +38,7 @@ from ..coordinator import (
     OpusGreenNetCoordinator,
     certainly_refused,
 )
+from ..listeners import async_listen_while_set_up
 from ..protocol import learn_mode_supported
 from ..write_access import setting_writes_allowed
 from .errors import JobError, async_error_text, sendable
@@ -166,7 +167,12 @@ class DeviceSetup:
         # The last job whose result was taken over.
         self._settled: str | None = None
         self._stop_listening: CALLBACK_TYPE | None = None
-        hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._device_added)
+        async_listen_while_set_up(
+            hass,
+            lambda: hass.bus.async_listen(
+                dr.EVENT_DEVICE_REGISTRY_UPDATED, self._device_added
+            ),
+        )
 
     # -- the file --------------------------------------------------------------
 

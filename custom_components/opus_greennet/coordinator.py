@@ -33,6 +33,7 @@ import re
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextlib import aclosing
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -159,6 +160,16 @@ SIGNAL_GATEWAY_INFO_UPDATE = f"{DOMAIN}_gateway_info_update"
 SIGNAL_LEARN_MODE_UPDATE = f"{DOMAIN}_learn_mode_update"
 
 GATEWAY_HEALTH_INTERVAL = timedelta(seconds=60)
+# Whether the command being sent was given by somebody at Home Assistant, not by
+# an automation. The entities set it for each action.
+COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
+    "opus_greennet_commanded_by_hand", default=False
+)
+# A command given by hand that had to wait longer than this for something the
+# integration read or wrote is not sent any more: nobody expects it that late.
+COMMAND_MAX_QUEUE_SECONDS = 8.0
+# More waiting commands than this come from something that runs wild.
+MAX_WAITING_COMMANDS = 500
 # Learn mode of the gateway (REST API 4.1, firmware 1.21 or newer): it ends
 # by itself after 180 seconds, and every start restarts the 180 seconds.
 RECEIVE_MODE_PATH = "/system/receiveMode"
@@ -632,6 +643,8 @@ def certainly_refused(err: HomeAssistantError) -> bool:
     The gateway refused it, or it never got there.
     """
     cause = err.__cause__
+    if err.translation_key in ("command_expired", "gateway_busy"):
+        return True
     if isinstance(cause, OpusApiError) and cause.not_sent:
         return True
     return isinstance(
@@ -696,6 +709,7 @@ class OpusGreenNetCoordinator:
         self.gateway_info: JsonObject = {}
         self.gateway_uptime: str | None = None
         self._probe_system_info = False
+        self._missed_probe = False
         # ``(hostname, ipv4, ipv6)`` of the configured gateway host, as far as
         # it resolves (shown by the gateway's diagnostic sensors).
         self.gateway_address: tuple[str | None, str | None, str | None] = (
@@ -741,10 +755,7 @@ class OpusGreenNetCoordinator:
         # while it is not known to be on. Shown only, never sent anywhere.
         self.learn_mode_ends_at: datetime | None = None
         self._learn_mode_timer: Callable[[], None] | None = None
-        # Incremented before every learn mode request: start and stop may run
-        # in parallel, and only the answer to the newest request changes what
-        # is shown (an older answer arriving later is dropped).
-        self._learn_mode_generation = 0
+        self._learn_mode_lock = asyncio.Lock()
         self._refresh_task: asyncio.Task[None] | None = None
         # When ``gateway_info`` was last read from the gateway (ISO, UTC).
         self.gateway_info_read_at: str | None = None
@@ -759,6 +770,11 @@ class OpusGreenNetCoordinator:
         # Cleared while only commands may be sent, see ``async_commands_only``.
         self._slow_requests_allowed = asyncio.Event()
         self._slow_requests_allowed.set()
+        # How long requests other than commands have held it, and since when one
+        # does. A command compares both to tell what it waited for.
+        self._other_radio_seconds = 0.0
+        self._other_radio_since: float | None = None
+        self._waiting_commands = 0
         # What was sent over the radio and how the gateway answered, for the
         # diagnostics download only. Never read to decide anything.
         self._radio_journal: deque[dict[str, object]] = deque(maxlen=RADIO_JOURNAL_SIZE)
@@ -1253,7 +1269,11 @@ class OpusGreenNetCoordinator:
             self._probe_task = self._create_task(self._async_probe(), "health probe")
 
     async def _async_probe(self) -> None:
-        """Check that the gateway answers and detect gateway restarts."""
+        """Check that the gateway answers and detect gateway restarts.
+
+        One lost answer is no outage while the stream is connected: the devices
+        become unavailable with the second one in a row.
+        """
         uptime = None
         try:
             if self._probe_system_info:
@@ -1273,13 +1293,18 @@ class OpusGreenNetCoordinator:
             _LOGGER.debug(
                 "OPUS gateway %s health probe failed: %s", log_eurid(self.eag_id), err
             )
-            if self._gateway_available:
+            missed_before = self._missed_probe
+            self._missed_probe = True
+            if self._gateway_available and (
+                missed_before or not self._stream_connected
+            ):
                 self._set_gateway_available(False)
                 # The open stream may be half open towards a rebooting gateway.
                 self._restart_stream()
             await self._async_check_generation()
             return
         self._probe_failures = 0
+        self._missed_probe = False
         previous = self.gateway_uptime
         self.gateway_uptime = uptime
         async_dispatcher_send(
@@ -3124,18 +3149,28 @@ class OpusGreenNetCoordinator:
         kind: str,
         values: Mapping[str, object] | None = None,
         before_send: Callable[[], None] | None = None,
+        expires: bool = False,
     ) -> JsonObject:
         """Run one radio request while owning the single in-flight slot.
 
-        ``kind`` and ``values`` (what is sent, key and value) are only recorded
-        in the diagnostics journal and the debug log.
+        ``kind`` and ``values`` (what is sent, key and value) are recorded in the
+        diagnostics journal and the debug log; ``kind`` also tells a command from
+        everything else. ``expires`` drops a command that waited too long behind
+        something else than other commands.
         """
         generation = self._request_generation(device_id)
         self._check_request_valid(device_id, generation)
+        if expires and self._waiting_commands >= MAX_WAITING_COMMANDS:
+            raise request_error("gateway_busy", device_id)
+        others = self._seconds_of_others()
         queued_at = monotonic()
-        await self._async_take_radio_slot(
-            priority, long=kind not in SHORT_REQUEST_KINDS
-        )
+        self._waiting_commands += expires
+        try:
+            await self._async_take_radio_slot(
+                priority, long=kind not in SHORT_REQUEST_KINDS
+            )
+        finally:
+            self._waiting_commands -= expires
         try:
             waited = monotonic() - queued_at
             if waited > 1.0:
@@ -3148,8 +3183,15 @@ class OpusGreenNetCoordinator:
                     self._radio_queue.queue_depth,
                 )
             self._check_request_valid(device_id, generation)
+            if (
+                expires
+                and self._seconds_of_others() - others > COMMAND_MAX_QUEUE_SECONDS
+            ):
+                raise request_error("command_expired", device_id)
             if before_send is not None:
                 before_send()
+            if kind != "command":
+                self._other_radio_since = monotonic()
             started = monotonic()
             try:
                 result = await request()
@@ -3194,7 +3236,16 @@ class OpusGreenNetCoordinator:
                 raise request_error("request_cancelled", device_id)
             return result
         finally:
+            # Only whoever holds the slot sets it.
+            self._other_radio_seconds = self._seconds_of_others()
+            self._other_radio_since = None
             self._radio_queue.release()
+
+    def _seconds_of_others(self) -> float:
+        """Return how long the slot was held by anything but commands so far."""
+        if self._other_radio_since is None:
+            return self._other_radio_seconds
+        return self._other_radio_seconds + monotonic() - self._other_radio_since
 
     async def async_send_command(
         self,
@@ -3212,6 +3263,8 @@ class OpusGreenNetCoordinator:
         gives a query the priority of a command.
         ``still_needed`` is checked right before sending; a superseded request
         is dropped without being sent.
+        A command given by hand that waited too long behind a long request is
+        dropped. One of an automation and a stop are sent late rather than never.
 
         A deferred command (status 201) gets no estimate and no status
         queries: until the device fetches the telegram, a query would be
@@ -3293,6 +3346,11 @@ class OpusGreenNetCoordinator:
                     kind="status_query" if is_query else "command",
                     values=_journal_values(functions),
                     before_send=snapshot_feedback,
+                    expires=COMMANDED_BY_HAND.get()
+                    and not any(
+                        function.get("key") in (KEY_QUERY, KEY_STOP)
+                        for function in functions
+                    ),
                 )
             except HomeAssistantError as err:
                 if sent_at and certainly_refused(err):
@@ -3742,8 +3800,10 @@ class OpusGreenNetCoordinator:
         answer changes what is shown: ``learnMode`` shows the end 180 seconds
         from now, ``normalMode`` clears it. Without such an answer the shown
         state stays and the outcome is reported as unclear; learn mode ends by
-        itself anyway. The answer to an older request (a newer press was sent
-        meanwhile) and any answer after unloading change nothing shown.
+        itself anyway. An answer after unloading changes nothing shown.
+
+        One request after the other: the gateway could otherwise take start and
+        stop in another order than they were asked for.
 
         ``clean_up`` ends what the assistant for new devices has started, also
         if write access was turned off meanwhile: learn mode must not stay on.
@@ -3761,9 +3821,13 @@ class OpusGreenNetCoordinator:
                 translation_domain=DOMAIN,
                 translation_key="learn_mode_write_access_disabled",
             )
+        async with self._learn_mode_lock:
+            if not active or not self._unloaded:
+                await self._async_request_learn_mode(active)
+
+    async def _async_request_learn_mode(self, active: bool) -> None:
+        """Send one request for the learn mode and show what the gateway reports."""
         wanted = "learnMode" if active else "normalMode"
-        self._learn_mode_generation += 1
-        generation = self._learn_mode_generation
         try:
             document = await self.client.async_post(
                 RECEIVE_MODE_PATH, {"receiveMode": wanted}
@@ -3784,7 +3848,7 @@ class OpusGreenNetCoordinator:
                     "reason": self.mask_gateway_identifiers(reason)
                 },
             ) from err
-        if self._unloaded or generation != self._learn_mode_generation:
+        if self._unloaded:
             return
         reported = document.get("receiveMode")
         if reported == "learnMode":
