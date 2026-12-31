@@ -31,7 +31,7 @@ const TEXTS = {
     no_time: "No travel time yet",
     in_ha: "Home Assistant cannot read a travel time from this motor. The result is kept in Home Assistant only, nothing is written to the motor.",
     measure: "Measure",
-    to_settings: "Open the settings",
+    to_settings: "Open settings",
     problems: {
       not_writable: "Home Assistant cannot change the travel time of this type of blind.",
       not_read: "The travel time is not known yet. Press Read settings on the page of the device first.",
@@ -137,7 +137,7 @@ const TEXTS = {
     no_time: "Noch keine Fahrzeit",
     in_ha: "Von diesem Motor kann Home Assistant keine Fahrzeit lesen. Das Ergebnis bleibt nur in Home Assistant, am Motor wird nichts geändert.",
     measure: "Einmessen",
-    to_settings: "Zu den Einstellungen",
+    to_settings: "Einstellungen öffnen",
     problems: {
       not_writable: "Bei diesem Jalousie-Typ kann Home Assistant die Fahrzeit nicht ändern.",
       not_read: "Die Fahrzeit ist noch nicht bekannt. Drücke zuerst auf der Seite des Geräts auf Einstellungen lesen.",
@@ -637,7 +637,7 @@ class OpusBlindTimesPanel extends HTMLElement {
       el("div", {}, this._button(texts.to_settings, () => {
         window.history.pushState(null, "", "/config/integrations/integration/opus_greennet");
         window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-      }, "primary", "to-settings"))), ...cards];
+      }, "", "to-settings"))), ...cards];
   }
 
   _stored(blind) {
