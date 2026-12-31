@@ -411,7 +411,7 @@ async def test_accepted_command_sends_wire_values_and_estimates_once(
     # Existing reconciliation schedule, no additional query.
     assert query_delays(timers) == [5, 20]
     assert len(radio.sent) == 1
-    assert not coord._radio_queue.locked()
+    assert not coord._radio._queue.locked()
 
 
 @pytest.mark.parametrize("channel_id", [0, 1])
@@ -504,7 +504,7 @@ async def test_failed_command_leaves_state_untouched(
     assert entity.async_write_ha_state.call_count == len(dispatched.signals)
     assert query_delays(timers) == []
     assert coord.available is True  # a failed command never changes availability
-    assert not coord._radio_queue.locked()
+    assert not coord._radio._queue.locked()
 
 
 async def test_unavailable_gateway_rejects_without_sending(
@@ -606,7 +606,7 @@ async def test_feedback_during_ack_wait_wins_over_estimate(
     assert dispatched.signals == [STATE_SIGNAL]
     # Confirmed by feedback: no delayed status query was scheduled.
     assert query_delays(timers) == []
-    assert not coord._radio_queue.locked()
+    assert not coord._radio._queue.locked()
 
 
 @pytest.mark.parametrize(

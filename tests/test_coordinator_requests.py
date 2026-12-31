@@ -225,7 +225,7 @@ async def test_queue_wait_is_logged(
 ) -> None:
     clock = iter([0.0, 5.0])
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.monotonic",
+        "custom_components.opus_greennet.gateway.radio.monotonic",
         lambda: next(clock, 10.0),
     )
     with caplog.at_level(logging.DEBUG):

@@ -490,7 +490,7 @@ async def test_failed_request_clears_estimate(motion, radio, timers, failure):
     assert not coord._cover_movements
     assert not coord._pending_reconciliation_queries
     assert timers[0][2].called
-    assert not coord._radio_queue.locked()
+    assert not coord._radio._queue.locked()
     assert not coord._command_waiters
 
 

@@ -154,7 +154,7 @@ async def test_queue_depth_counts_waiting_radio_requests() -> None:
     coord = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
     coord.client.stream_framing = "line"
     queue = PriorityLock()
-    coord._radio_queue = queue  # noqa: SLF001
+    coord._radio._queue = queue  # noqa: SLF001
     await queue.acquire()
     waiter = asyncio.create_task(queue.acquire())
     await asyncio.sleep(0)

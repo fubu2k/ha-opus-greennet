@@ -672,3 +672,9 @@ KNOWN_STATE_KEYS: Final = frozenset(
         *BUTTON_KEYS,
     }
 )
+
+# Gateway answer to a state command.
+SOFT_SMART_ACK_STATUS = 201
+# The gateway stored the command as the device's target state; it answers the
+# device's next request with it (HOPPE SecureConnect unlock permission).
+TARGET_STATE_STATUS = 202

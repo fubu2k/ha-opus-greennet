@@ -149,7 +149,7 @@ async def test_not_switched_on_while_a_setting_is_written(
     await ready.automatic.async_set(True, **KEEP)
     coordinator = ready._coordinator(ready.gateways()[0]["entry_id"])
     with (
-        patch.object(coordinator, "stored_changes", 1),
+        patch.object(coordinator._radio, "_stored_changes", 1),
         pytest.raises(JobError, match="Something else was changed"),
     ):
         await ready.deviations.async_set(True)

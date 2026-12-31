@@ -637,13 +637,13 @@ async def test_calendars_wait_for_their_turn_on_the_radio(
     path = f"/devices/{DEVICE}/calendar"
     gateway.responses[path] = {"header": {"httpStatus": 200}, "calendar": {"x": 1}}
     kinds = []
-    queued = coordinator._async_radio_request
+    queued = coordinator._radio.async_request
 
     async def note(*args: Any, **kwargs: Any) -> Any:
         kinds.append(kwargs["kind"])
         return await queued(*args, **kwargs)
 
-    coordinator._async_radio_request = note
+    coordinator._radio.async_request = note
     answer = await manager._GatewayReader(hass, coordinator).get(path)
     assert answer["calendar"] == {"x": 1} and kinds == ["calendar_read"]
 
