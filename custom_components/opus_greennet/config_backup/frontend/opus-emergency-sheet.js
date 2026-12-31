@@ -26,8 +26,6 @@ const STYLE = `
     border: 1.25pt solid #000; border-radius: 50%; font-weight: 700; line-height: 5.6mm; text-align: center; }
   .blanks { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 5mm; }
   .blanks p { min-height: 20mm; border: .75pt solid #000; border-radius: 1.5mm; padding: 1.8mm 2.5mm; font-size: 8.5pt; break-inside: avoid; }
-  .handover { break-inside: avoid; }
-  .handover .blanks { grid-template-columns: 1fr 2fr 2fr; margin-top: 0; }
   .overview { columns: 3; column-gap: 6mm; }
   .overview p { display: flex; justify-content: space-between; gap: 3mm; padding: .8mm 0; border-bottom: .5pt solid #999; break-inside: avoid; }
   .overview b { flex: none; }
@@ -70,7 +68,6 @@ const STYLE = `
   @media screen { body { padding: 6mm; } }
   @media screen and (max-width: 600px) {
     .facts, .values { grid-template-columns: 1fr 1fr; }
-    .handover .blanks { grid-template-columns: 1fr; }
     .blanks { grid-template-columns: 1fr; }
     .overview, .legend { columns: 1; }
   }
@@ -116,7 +113,7 @@ function fill(doc, sheet) {
         : shape("rect", "wall", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] }))),
       // A room of several parts is named once, in its first part.
       ...entry.rooms.filter((room, index, all) => all.findIndex((other) => other.name === room.name) === index)
-        .map(({ name, label }) => shape("text", "name", { x: label[0], y: label[1] }, name)),
+        .map(({ name, label, box }) => shape("text", "name", { x: label[0], y: label[1], "data-width": box[2] - label[0] - 8 }, name)),
       ...entry.marks.flatMap(({ number, at }) => [shape("circle", "dot", { cx: at[0], cy: at[1], r: 17 }),
         shape("text", "number", { x: at[0], y: at[1] }, number)]));
     return svg;
@@ -161,11 +158,15 @@ function fill(doc, sheet) {
         ...(entry.settings ? [el("p", "line", entry.settings)] : [])), el("td", "", entry.room),
         el("td", "", entry.type), el("td", "id", entry.id))))));
   }
-  doc.body.append(
-    el("div", "handover", el("h2", "", sheet.handover_title),
-      el("div", "blanks", ...sheet.handover.map((text) => el("p", "", text)))),
-    el("footer", "", sheet.footer),
-  );
+  doc.body.append(el("footer", "", sheet.footer));
+}
+
+/** Make the name of a room smaller where it would run into the next room. */
+function fitNames(doc) {
+  doc.querySelectorAll(".plan .name").forEach((name) => {
+    const [room, width] = [Number(name.dataset.width), name.getComputedTextLength()];
+    if (width > room && room > 0) name.style.fontSize = `${Math.max(12, Math.floor((22 * room) / width))}px`;
+  });
 }
 
 /** Return a frame that shows the sheet as soon as it is on the page. */
@@ -174,7 +175,10 @@ export function sheetFrame(sheet) {
   frame.title = sheet.title;
   frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.style.cssText = "width: 100%; height: 60vh; border: 1px solid #888; border-radius: 8px; background: #fff";
-  frame.addEventListener("load", () => fill(frame.contentDocument, sheet), { once: true });
+  frame.addEventListener("load", () => {
+    fill(frame.contentDocument, sheet);
+    fitNames(frame.contentDocument);
+  }, { once: true });
   frame.srcdoc = "<!DOCTYPE html><title></title>";
   return frame;
 }

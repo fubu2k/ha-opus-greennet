@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import re
+from itertools import combinations
 from typing import Any
 
 import aiohttp
@@ -223,7 +225,7 @@ def test_only_known_settings_are_printed() -> None:
     assert entry["values"] == [
         ["Timer", "300 s"],
         ["rampingTimeRocker1", "4 s"],
-        ["Repeater", "off"],
+        ["Repeater", "Off"],
     ]
     assert entry["more"] == "1 more only in the backup"
     assert DEVICE_KEY not in json.dumps(sheet)
@@ -309,39 +311,42 @@ def test_a_setting_is_printed_in_the_words_of_the_page() -> None:
     assert ["Green"] == [value for _, value in entry["values"]]
 
 
-@pytest.mark.parametrize(
-    ("language", "title", "fields"),
-    [
-        (
-            "en",
-            "Handover",
-            [
-                "Handed over on (date):",
-                "Handed over by (name and signature):",
-                "Taken over by (name and signature):",
-            ],
-        ),
-        (
-            "de",
-            "Übergabe",
-            [
-                "Übergeben am (Datum):",
-                "Übergeben von (Name und Unterschrift):",
-                "Übernommen von (Name und Unterschrift):",
-            ],
-        ),
-    ],
-)
-def test_a_handover_has_fields_to_fill_in(
-    language: str, title: str, fields: list[str]
-) -> None:
-    set_language(language)
-    try:
-        sheet = emergency_sheet(_backup(), {}, [])
-    finally:
-        set_language("en")
-    assert sheet["handover_title"] == title
-    assert sheet["handover"] == fields
+def test_no_raw_value_of_the_gateway_is_printed(german_backup_texts: None) -> None:
+    """Only a number that nobody can read keeps its number."""
+    parameters = [
+        {"key": "functionRockerA", "value": 0},
+        {"key": "functionRockerB", "value": 7},
+        {"key": "functionExternalInput", "value": "channel1"},
+        {"key": "ledChannel", "value": 0},
+        {"key": "routingTime", "value": "off"},
+        {"key": "timer", "value": 0, "unit": "s"},
+    ]
+
+    def values(mode: str) -> list[str]:
+        device = _switch(
+            "05000001",
+            "Licht",
+            "Bad",
+            configuration={"parameters": parameters},
+            repeaterState=mode,
+        )
+        ((entry,),) = [
+            room["devices"]
+            for room in emergency_sheet(_backup(device), {}, [])["rooms"]
+        ]
+        return [value for _, value in entry["values"]]
+
+    assert values("off") == [
+        "vermutlich inaktiv (0)",
+        "unbekannt (7)",
+        "Kanal 1",
+        "unbekannt (0)",
+        "Aus",
+        "0 s",
+        "Aus",
+    ]
+    assert values("level_1")[-1] == "Stufe 1"
+    assert values("odd")[-1] == "odd"
 
 
 def test_the_sheet_says_what_was_not_read() -> None:
@@ -499,6 +504,25 @@ def test_floor_plans_are_drawn_with_numbered_devices(
     # A device on the edge is not cut off.
     assert plan["view"] == [-30.0, 70.0, 560.0, 360.0]
     assert emergency_sheet(_backup(), {}, [])["plans"] == []
+
+
+def test_numbers_on_a_plan_do_not_cover_each_other() -> None:
+    """Devices in one place are told apart, the others stay where they are."""
+    keys = [f"0500000{number}" for number in range(1, 7)]
+    places = [[0.5, 0.5]] * 3 + [[0.5, 0.51], [0.51, 0.5], [0.1, 0.1]]
+    floor = {
+        "name": "A",
+        "ratio": 1.0,
+        "rooms": [{"name": "Bad", "box": [0.0, 0.0, 1.0, 1.0]}],
+        "places": dict(zip(keys, places, strict=True)),
+    }
+    backup = _backup(*(_switch(key, key, "Bad") for key in keys))
+    (plan,) = emergency_sheet(backup, {}, [], floors=[floor])["plans"]
+    at = [mark["at"] for mark in plan["marks"]]
+    assert at[0] == [100.0, 100.0]
+    assert all(math.dist(one, other) > 34 for one, other in combinations(at, 2))
+    # They stay close to their place.
+    assert all(math.dist(one, [500.0, 500.0]) < 80 for one in at[1:])
 
 
 def test_rooms_of_any_shape_are_drawn_on_the_sheet() -> None:
