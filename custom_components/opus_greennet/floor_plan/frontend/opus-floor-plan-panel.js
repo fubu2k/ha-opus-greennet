@@ -626,8 +626,11 @@ const STYLE = `
   main.editing .views.main, main.editing .intro, main.editing .units { display: none; }
   main.editing .floors-row { flex-wrap: nowrap; overflow-x: auto; padding: 3px; scrollbar-width: none; } main.editing .floors-row .chip { flex: none; }
   .stage { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), 100vh - var(--away, 350px)) + 14px); padding-bottom: 10px; border-radius: 16px; border: 1px solid var(--divider-color);
+  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), 100vh - var(--away, 350px)) + 14px); border-radius: 16px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); }
+  /* The value of a device at the lower wall reaches below the plan. */
+  .tray { padding-bottom: 10px; overflow: visible clip; }
+  .sheet:not(.open) { overflow: clip visible; }
   .sheet { position: relative; margin: 0 auto; overflow: hidden; touch-action: manipulation; container-type: inline-size; }
   .paper { position: absolute; }
   .sheet.blank .paper { background-color: var(--card-background-color);
@@ -2845,7 +2848,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       }));
     if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
-    const frame = el("div", { className: "frame" }, sheet);
+    const frame = el("div", { className: "frame" }, el("div", { className: "tray" }, sheet));
     const edges = () => {
       frame.classList.toggle("more-left", frame.scrollLeft > 4);
       frame.classList.toggle("more-right", frame.scrollWidth - frame.clientWidth - frame.scrollLeft > 4);
