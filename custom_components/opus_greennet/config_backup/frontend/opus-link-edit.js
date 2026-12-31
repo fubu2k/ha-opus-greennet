@@ -826,7 +826,7 @@ export class LinkEditView {
     const { el, t } = this._kit;
     const page = this._page;
     const receiver = this._receiver;
-    const devices = [...receiver.devices].sort((a, b) => this._name(a).localeCompare(this._name(b)));
+    const devices = [...receiver.devices].sort((a, b) => this._name(a).localeCompare(this._name(b), this._page._hass.locale?.language, { numeric: true }));
     const writable = devices.filter((device) => device.writable);
     const text = el("span", {});
     const chosen = () => writable.filter(({ key }) => this._changed.get(key));
