@@ -299,7 +299,8 @@ def _check_address(hass: HomeAssistant, address: str) -> None:
         )
     own = {
         known
-        for entry in hass.config_entries.async_entries(DOMAIN)
+        # An ignored gateway has no data.
+        for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
         for known in gateway_addresses(entry.data[CONF_EAG_ID], None)
     }
     if is_base_address(address) or address in own:

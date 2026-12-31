@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
 from homeassistant.auth.models import User
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -869,6 +870,27 @@ async def test_an_address_may_be_typed_as_on_the_label(
     """A sender that is linked already is recognised by its address."""
     _, check = await _check(setup, address="fe:f0:00:01", add=[Output(LAMP, None)])
     assert not check["devices"][0]["changes"]
+
+
+async def test_an_ignored_gateway_does_not_stop_the_check(
+    hass: HomeAssistant, gateway: FakeGateway, setup: Setup
+) -> None:
+    """Its entry has no data."""
+    ignored = ConfigEntry(
+        version=1,
+        minor_version=1,
+        domain="opus_greennet",
+        title="Ignored",
+        data={},
+        source=SOURCE_IGNORE,
+        unique_id="CCDD0022",
+        options={},
+        discovery_keys=MappingProxyType({}),
+        subentries_data=None,
+    )
+    hass.config_entries._entries[ignored.entry_id] = ignored
+    _, check = await _check(setup, address=NEW, add=[Output(LAMP, None)])
+    assert check["devices"][0]["changes"]
 
 
 async def test_no_gateway_id_reaches_the_page(
