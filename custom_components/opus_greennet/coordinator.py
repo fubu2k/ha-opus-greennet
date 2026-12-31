@@ -163,6 +163,8 @@ SIGNAL_LEARN_MODE_UPDATE = f"{DOMAIN}_learn_mode_update"
 # Whether a device reported after a command, or did not until the estimate was
 # withdrawn: gateway ID, device ID, channel, answered.
 SIGNAL_COMMAND_ANSWER = f"{DOMAIN}_command_answer"
+# A blind starts for another position, or its movement is over: gateway ID.
+SIGNAL_COVER_GOALS = f"{DOMAIN}_cover_goals"
 
 GATEWAY_HEALTH_INTERVAL = timedelta(seconds=60)
 # Whether the command being sent was given by somebody at Home Assistant, not by
@@ -2496,12 +2498,21 @@ class OpusGreenNetCoordinator:
     # Cover travel estimates
     # ──────────────────────────────────────────────────────────────────────
 
+    @property
+    def cover_goals(self) -> dict[tuple[str, int], int]:
+        """Return how far open (100 = fully) each moving blind is to be, by channel."""
+        return {
+            key: 100 - movement.target
+            for key, movement in self._cover_movements.items()
+        }
+
     def _clear_cover_movement(
         self, device_id: str, channel_id: int, *, notify: bool = True
     ) -> None:
         movement = self._cover_movements.pop((device_id, channel_id), None)
         if movement is None:
             return
+        async_dispatcher_send(self.hass, SIGNAL_COVER_GOALS, self.eag_id)
         if movement.cancel is not None:
             movement.cancel()
         if (device := self.get_device(device_id)) is not None:
@@ -2591,6 +2602,7 @@ class OpusGreenNetCoordinator:
         channel.state_revision += 1
         movement = CoverMovement(current, target, now, travel, via=via)
         self._cover_movements[key] = movement
+        async_dispatcher_send(self.hass, SIGNAL_COVER_GOALS, self.eag_id)
 
         @callback
         def finished(_now: datetime) -> None:
