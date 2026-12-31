@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import threading
 from argparse import Namespace
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import suppress
@@ -23,6 +24,7 @@ import probatio as vol
 import yaml  # type: ignore[import-untyped]
 from homeassistant.auth.models import User
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
+from homeassistant.components.websocket_api.connection import current_connection
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP, __version__
 from homeassistant.core import Event, HomeAssistant, callback
@@ -514,6 +516,8 @@ class BackupManager:
         self._notify_handle: asyncio.TimerHandle | None = None
         self._checked: RestoreCheck | None = None
         self._forget_checked: asyncio.TimerHandle | None = None
+        # Ends a backup or restore of Home Assistant between two steps.
+        self._stopping = threading.Event()
         # The last gateway check: (job ID, entry ID, time, devices with plan).
         self._gateway_check: GatewayCheck | None = None
         self._forget_check: asyncio.TimerHandle | None = None
@@ -665,6 +669,14 @@ class BackupManager:
             "error": None,
         }
         self.job = job
+        # Which administrator it was stands only in the log: the page is shared.
+        asked = current_connection.get()
+        _LOGGER.info(
+            "OPUS backup job %s %s started by %s",
+            kind,
+            job["id"][:8],
+            f"user {asked.user.id}" if asked else "the integration itself",
+        )
         # Owned by Home Assistant, not by the browser: closing the page or
         # losing the connection does not stop a restore halfway.
         self._task = self.hass.async_create_background_task(
@@ -842,6 +854,7 @@ class BackupManager:
 
     @callback
     def _async_stop(self, _: Event) -> None:
+        self._stopping.set()
         self._async_hold()
         self._async_hold_restore()
         self.copies.async_shutdown()
@@ -1081,7 +1094,7 @@ class BackupManager:
         other_brands: bool,
     ) -> Callable[[Say], Awaitable[JobResult]]:
         """Return the work that backs up the side of Home Assistant."""
-        client: Any = InternalClient(self.hass, user)
+        client: Any = InternalClient(self.hass, user, self._stopping)
 
         async def work(say: Say) -> JobResult:
             mask = self._ha_mask()
@@ -1123,7 +1136,7 @@ class BackupManager:
         self, user: User, backup_id: str, password: str | None = None
     ) -> str:
         """Compare a backup with the current state; changes nothing."""
-        client: Any = InternalClient(self.hass, user)
+        client: Any = InternalClient(self.hass, user, self._stopping)
 
         async def work(say: Say) -> JobResult:
             saved, _ = await self._async_load(backup_id, password)
@@ -1157,7 +1170,7 @@ class BackupManager:
         before, and restoring that backup with ``overwrite`` undoes the restore.
         Only the check needs the password of an encrypted backup.
         """
-        client: Any = InternalClient(self.hass, user)
+        client: Any = InternalClient(self.hass, user, self._stopping)
         checked = self._checked
         if apply and (
             checked is None
@@ -1174,6 +1187,14 @@ class BackupManager:
             if apply and checked is not None:
                 # The plans are compared as text: keep the language of the check.
                 LANGUAGE.set(checked.language)
+            if missing := client.missing(ha_engine.NEEDED_COMMANDS):
+                raise JobError(
+                    tr(
+                        "This version of Home Assistant does not fit: {commands} is "
+                        "missing. Nothing was written. Update the integration.",
+                        commands=", ".join(missing),
+                    )
+                )
             if apply and checked is not None:
                 # As the check has read it. The file must still be the same, see below.
                 saved = deepcopy(checked.saved)
