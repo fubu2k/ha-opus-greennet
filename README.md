@@ -359,7 +359,7 @@ diagnostics** on the integration entry). More in
 - The gateway API before WebUI 2026 is plain HTTP with basic authentication (no
   TLS). Keep the gateway in a trusted network; new or changed addresses must be
   local, for both generations.
-- Manual pairing by EURID and EEP and the rocker A and B settings are not available (see [Roadmap](#roadmap)).
+- Manual pairing by EURID and EEP is not available.
 
 All limitations: [docs/how-it-works.md](docs/how-it-works.md#known-limitations).
 
@@ -368,7 +368,7 @@ All limitations: [docs/how-it-works.md](docs/how-it-works.md#known-limitations).
 | Status | Topic |
 |--------|-------|
 | ✅ Released | 1.0 with the REST API instead of MQTT |
-| 🚧 In progress | Device settings as Home Assistant entities. Available: blind times, dimmer times and switch timers as numbers, switch operation mode, LED, external input, routing (off/on; switches and blinds) and repeater mode (switches, dimmers, blinds) as selects, link tables read-only. The universal dimmer 563.076 (recognised by its product ID) gets four ramp times, dimming limits and the dimming principle instead of the three times (writing not yet verified on hardware). Setting entities are created only for keys the device reports, and writing an unreported key is refused. Still open: function of rocker A and B and gateway diagnostics (see below) |
+| 🚧 In progress | Device settings as Home Assistant entities. Available: blind times, dimmer times and switch timers as numbers, switch operation mode, LED, external input, routing (off/on; switches and blinds), repeater mode (switches, dimmers, blinds) and the function of rocker A and B (switches, blinds, universal dimmer) as selects, link tables read-only. The universal dimmer 563.076 (recognised by its product ID) gets four ramp times, dimming limits and the dimming principle instead of the three times (writing not yet verified on hardware). Setting entities are created only for keys the device reports, and writing an unreported key is refused. Still open: gateway diagnostics (see below) |
 | ✅ Hardware tested | WebUI 2026 migration, certificate confirmation, event stream, switching and reconnect with v1.2.0 |
 | 🚧 Untested | Taking over a device the gateway has found (Repairs), following the REST API documentation for firmware 2.1.002 or newer; never tried on a real gateway |
 | ✅ Released | Learn mode and QR onboarding with write access in 1.3.0 |
@@ -384,13 +384,14 @@ of blinds, the ramping, short-press and long-press time of D2-01-03 dimmers and
 the timer durations, switch-off warning, its signal duration and the
 illumination threshold of D2-01-01/-11 switches are already offered as number
 entities, and the operation mode, LED colour, LED channel and external input
-function of these switches as select entities (all disabled by default). What
-is still open is offered the same way once it is safe to write:
+function of these switches and the function of rocker A and B as select
+entities (all disabled by default). What is still open is offered the same way
+once it is safe to write:
 
 | Device | Settings |
 |--------|----------|
-| Switch actuators (D2-01-00/-01, 2-channel D2-01-11) | Function of rocker A and B (channel assignment). Available: timer durations, switch-off warning, its signal duration and illumination threshold are available as numbers; operation mode, LED colour, LED channel, external input function, routing off/on and repeater mode as selects |
-| Blinds (D2-05-02) | Function of rocker A and B (vertical movement time, rotation time and maximum holding time are available as numbers; ViNET routing off/on and repeater mode as selects) |
+| Switch actuators (D2-01-00/-01, 2-channel D2-01-11) | Available: timer durations, switch-off warning, its signal duration and illumination threshold as numbers; operation mode, LED colour, LED channel, external input function, function of rocker A and B (D2-01-01 and D2-01-11), routing off/on and repeater mode as selects |
+| Blinds (D2-05-02) | Available: vertical movement time, rotation time and maximum holding time as numbers; function of rocker A and B, ViNET routing off/on and repeater mode as selects |
 | All actuators | Link tables (linked wall switches and their role, e.g. central on/off or up/down) can already be read with the `get_device_link_tables` action, and a diagnostic *Wall switch links* sensor and the diagnostics download show them without a radio request. Links of wall switches and sensors can be changed on the backup page; on a real gateway (firmware 1.21.30) this was tried with one socket and one rocker, everything else with a simulated gateway |
 | Gateway | Services such as HomeKit, Alexa, MQTT, InfluxDB, scheduler and heating zones. Available as diagnostic sensors: firmware, app and API version, received telegrams and average signal strength, plus (disabled by default) the number of activated gateway processes that do not run |
 
