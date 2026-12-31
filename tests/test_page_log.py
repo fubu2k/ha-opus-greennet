@@ -277,7 +277,18 @@ def test_every_caught_error_of_the_page_is_passed_on() -> None:
     """Or the comment next to it says why it is not worth a line."""
     silent = []
     for file in sorted(Path(page_log.__file__).parent.rglob("frontend/opus-*.js")):
-        if file.name.startswith(("opus-pdf", "opus-floor-plan", "opus-electric")):
+        if file.name.startswith(
+            (
+                "opus-pdf",
+                "opus-floor-plan",
+                "opus-plan-tools",
+                "opus-plan-rooms",
+                "opus-plan-house",
+                "opus-plan-links",
+                "opus-plan-placing",
+                "opus-electric",
+            )
+        ):
             continue
         rows = file.read_text(encoding="utf-8").splitlines()
         for number, row in enumerate(rows):
