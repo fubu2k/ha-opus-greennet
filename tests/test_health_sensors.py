@@ -258,11 +258,11 @@ async def test_the_system_state_follows_check_ticks_and_outages(
     assert _state(hass, "system_state").attributes["since"] is None
     assert gateway.requests == []
 
-    coordinator._set_gateway_available(False)
+    coordinator._connection._set_available(False)
     await hass.async_block_till_done()
     assert _state(hass, "system_state").state == "offline"
     assert (await _look(hass)).state == "offline"
-    coordinator._set_gateway_available(True)
+    coordinator._connection._set_available(True)
     await hass.async_block_till_done()
     assert _state(hass, "system_state").state == "ok"
 
@@ -335,10 +335,10 @@ async def test_the_system_state_is_unknown_after_three_failed_checks(
         gateway.status["/devices"] = 500
     assert [await fail() for _ in range(2)] == ["ok", "ok"]
     # A lost connection is shown as such, and its time does not count.
-    coordinator._set_gateway_available(False)
+    coordinator._connection._set_available(False)
     clock.next_check()
     assert (await _look(hass)).state == "offline"
-    coordinator._set_gateway_available(True)
+    coordinator._connection._set_available(True)
     assert [await fail() for _ in range(4)] == ["ok", "ok", "unknown", "unknown"]
     assert sensor.extra_restore_state_data.as_dict()["known"] is False
     # What the page tells in between is no check.

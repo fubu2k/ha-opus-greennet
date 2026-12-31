@@ -891,7 +891,7 @@ async def test_a_blind_that_cannot_be_measured(
             entry, options={CONF_ALLOW_SETTING_WRITES: False}
         )
     elif change == "offline":
-        coordinator._set_gateway_available(False)
+        coordinator._connection._set_available(False)
     elif change == "blocked":
         channel.locking_mode = "block"
     elif change == "not_read":
@@ -1079,7 +1079,7 @@ async def test_the_tab_is_only_there_with_a_blind(
     await hass.async_block_till_done()
     assert "blind-times" in tabs()
     # Asked of what Home Assistant has stored, so it stays without the gateway.
-    entry.runtime_data.coordinator._set_gateway_available(False)
+    entry.runtime_data.coordinator._connection._set_available(False)
     async_tabs_changed(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -1114,7 +1114,7 @@ async def test_the_list_follows_the_gateway(
         await call("step", **nothing)
         (told,) = events
         assert {b["name"]: b["travel"] for b in told["blinds"]}["Becker"] == 17.5
-        coordinator._set_gateway_available(False)
+        coordinator._connection._set_available(False)
         await call("step", **nothing)
         assert all(blind["problem"] for blind in events[-1]["blinds"])
 

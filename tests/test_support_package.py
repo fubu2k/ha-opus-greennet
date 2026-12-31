@@ -340,7 +340,7 @@ async def test_a_gateway_that_does_not_answer_still_gets_a_report(
 ) -> None:
     """That is when it is needed most. Nothing is asked in vain."""
     entry = await setup_bridge(hass, installation)
-    entry.runtime_data.coordinator._gateway_available = False
+    entry.runtime_data.coordinator._connection._available = False
     requests = len(installation.requests)
     report = await _report(page, entry.entry_id, device_ids=[SWITCH])
     assert ["Connection", "The gateway does not answer"] in _section(report, "Gateway")[

@@ -24,7 +24,7 @@ COVER = "0507C89C"
 @pytest.fixture(autouse=True)
 def fast_retries():
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield
@@ -40,9 +40,9 @@ def _coordinator(entry: ConfigEntry) -> OpusGreenNetCoordinator:
 
 async def _probe(coordinator: OpusGreenNetCoordinator) -> None:
     """Run one health probe as the minute timer does."""
-    coordinator._async_health_tick(dt_util.utcnow())  # noqa: SLF001
-    assert coordinator._probe_task is not None  # noqa: SLF001
-    await coordinator._probe_task  # noqa: SLF001
+    coordinator._connection._async_health_tick(dt_util.utcnow())  # noqa: SLF001
+    assert coordinator._connection._probe_task is not None  # noqa: SLF001
+    await coordinator._connection._probe_task  # noqa: SLF001
 
 
 async def test_setup_reads_identity_uptime_and_devices(
@@ -171,7 +171,7 @@ async def test_health_probe_restores_availability(
     gateway.devices = [_switch()]
     entry = await setup_bridge(hass, gateway)
     coordinator = _coordinator(entry)
-    coordinator._set_gateway_available(False)  # noqa: SLF001
+    coordinator._connection._set_available(False)  # noqa: SLF001
     await _probe(coordinator)
     assert coordinator.available
 
@@ -252,7 +252,7 @@ async def test_device_list_refresh_failures_are_ignored(
     with caplog.at_level(logging.DEBUG):
         await coordinator._async_refresh_device_list()  # noqa: SLF001
     assert "Could not refresh the OPUS device list" in caplog.text
-    coordinator._set_gateway_available(False)  # noqa: SLF001
+    coordinator._connection._set_available(False)  # noqa: SLF001
     requests = len(gateway.requests)
     await coordinator._async_refresh_device_list()  # noqa: SLF001
     assert len(gateway.requests) == requests
@@ -340,7 +340,7 @@ async def test_unload_stops_stream_and_timers(
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert not coordinator.available
-    assert not coordinator._tasks  # noqa: SLF001
+    assert not {*coordinator._tasks, *coordinator._connection._tasks}  # noqa: SLF001
     # The server notices the closed connection when it writes next.
     await gateway.push(telegram(SWITCH, [{"key": "switch", "value": "on"}]))
     await wait_until(lambda: gateway.stream_count == 0)
@@ -371,9 +371,17 @@ async def test_gateway_closing_every_stream_after_snapshot_is_no_tight_loop(
     coordinator = _coordinator(entry)
     entity_id = await wait_for_entity(hass, "switch", f"AABB0011_{SWITCH}")
     with (
-        patch(f"{MODULE}.STREAM_BACKOFF_INITIAL", 0.05),
-        patch(f"{MODULE}.STREAM_BACKOFF_MAX", 0.2),
-        patch(f"{MODULE}.STREAM_BACKOFF_JITTER", 0.0),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_INITIAL",
+            0.05,
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX", 0.2
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_JITTER",
+            0.0,
+        ),
     ):
         gateway.close_after_snapshot = True
         await gateway.close_streams()
@@ -398,7 +406,7 @@ async def test_reload_leaves_exactly_one_stream_reader(
     await hass.async_block_till_done()
     new = _coordinator(entry)
     assert new is not old
-    assert not old._tasks  # noqa: SLF001
+    assert not {*old._tasks, *old._connection._tasks}  # noqa: SLF001
     # The server notices the closed connection of the old reader when it
     # writes next.
     await wait_until(lambda: gateway.stream_count >= 1)
@@ -422,12 +430,12 @@ async def test_stream_replacement_leaves_exactly_one_stream_reader(
     await wait_until(
         lambda: len(gateway.requests_to("GET", "/devices/stream")) > streams
     )
-    await wait_until(lambda: coordinator._stream_connected)  # noqa: SLF001
+    await wait_until(lambda: coordinator._connection._stream_connected)  # noqa: SLF001
     await gateway.push(telegram(SWITCH, [{"key": "switch", "value": "on"}]))
     await wait_until(lambda: gateway.stream_count == 1)
     stream_tasks = [
         task
-        for task in coordinator._tasks  # noqa: SLF001
+        for task in coordinator._connection._tasks  # noqa: SLF001
         if task.get_name().endswith(" stream")
     ]
     assert len(stream_tasks) == 1
@@ -472,7 +480,7 @@ async def test_nightly_restart_sequence_ends_with_one_reader_and_the_new_state(
     await wait_until(
         lambda: len(gateway.requests_to("GET", "/devices/stream")) > streams
     )
-    await wait_until(lambda: coordinator._stream_connected)  # noqa: SLF001
+    await wait_until(lambda: coordinator._connection._stream_connected)  # noqa: SLF001
     await wait_until(lambda: hass.states.get(entity_id).state == "on")
     assert coordinator.gateway_uptime == "20"
     assert coordinator.available
@@ -483,7 +491,7 @@ async def test_nightly_restart_sequence_ends_with_one_reader_and_the_new_state(
     await wait_until(lambda: hass.states.get(entity_id).state == "off")
     stream_tasks = [
         task
-        for task in coordinator._tasks  # noqa: SLF001
+        for task in coordinator._connection._tasks  # noqa: SLF001
         if task.get_name().endswith(" stream")
     ]
     assert len(stream_tasks) == 1

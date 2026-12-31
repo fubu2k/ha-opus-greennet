@@ -46,19 +46,22 @@ def _coordinator(
     coordinator.client.async_get = AsyncMock(
         side_effect=OpusConnectionError("unreachable")
     )
-    coordinator._restart_stream = MagicMock()
+    coordinator._connection._restart_stream = MagicMock()
     return coordinator
 
 
 @pytest.fixture
 def clock() -> Iterator[MagicMock]:
-    with patch(f"{MODULE}.monotonic", return_value=1000.0) as monotonic:
+    with patch(
+        "custom_components.opus_greennet.gateway.connection.monotonic",
+        return_value=1000.0,
+    ) as monotonic:
         yield monotonic
 
 
 async def _probe(coordinator: OpusGreenNetCoordinator, times: int) -> None:
     for _ in range(times):
-        await coordinator._async_probe()
+        await coordinator._connection._async_probe()
 
 
 async def test_an_updated_gateway_asks_for_a_login_once(clock) -> None:
@@ -112,7 +115,9 @@ async def test_no_check_is_made_for_a_gateway_of_the_new_generation(clock) -> No
 
     await _probe(coordinator, GENERATION_CHECK_AFTER_FAILURES + 2)
 
-    assert coordinator._probe_failures == GENERATION_CHECK_AFTER_FAILURES + 2
+    assert (
+        coordinator._connection._probe_failures == GENERATION_CHECK_AFTER_FAILURES + 2
+    )
 
 
 # ── what the setup hands to the coordinator ────────────────────────────────

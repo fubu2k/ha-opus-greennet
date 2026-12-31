@@ -48,7 +48,9 @@ async def _setup_with_signal_strength(
     assert registry.async_get(entity_id).disabled_by is not None
     registry.async_update_entity(entity_id, disabled_by=None)
     assert await hass.config_entries.async_reload(entry.entry_id)
-    await wait_until(lambda: entry.runtime_data.coordinator._stream_connected)  # noqa: SLF001
+    await wait_until(
+        lambda: entry.runtime_data.coordinator._connection._stream_connected
+    )  # noqa: SLF001
     await hass.async_block_till_done()
     await wait_until(lambda: hass.states.get(entity_id) is not None)
     return entry, entity_id

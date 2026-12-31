@@ -512,7 +512,7 @@ async def test_unavailable_gateway_rejects_without_sending(
 ):
     device = add_device(coord, "D2-01-01", {0: {"is_on": False}})
     entity = add_entity(coord, dispatched, OpusGreenNetSwitch)
-    coord._gateway_available = False
+    coord._connection._available = False
 
     with pytest.raises(HomeAssistantError) as raised:
         await entity.async_turn_on()
@@ -759,7 +759,7 @@ async def test_gateway_outage_clears_the_switch_estimate(coord, timers, dispatch
     entity = add_entity(coord, dispatched, OpusGreenNetSwitch)
     await entity.async_turn_on()
 
-    coord._set_gateway_available(False)
+    coord._connection._set_available(False)
 
     assert entity.is_on is False
     assert all(cancel.called for _, _, cancel in timers)
@@ -874,11 +874,11 @@ async def test_gateway_outage_and_device_removal_clear_dimmer_estimate(
     entity = add_entity(coord, dispatched, OpusGreenNetLight)
     await entity.async_turn_on(brightness=255)
 
-    coord._set_gateway_available(False)
+    coord._connection._set_available(False)
     assert device.channels[0].brightness == 25
     assert all(cancel.called for _, _, cancel in timers)
 
-    coord._set_gateway_available(True)
+    coord._connection._set_available(True)
     timers.clear()
     await entity.async_turn_on(brightness=255)
     coord.async_forget_device("DEV1")

@@ -21,7 +21,7 @@ from tests.test_coordinator_commands import settle, short_timeout, state_path
 @pytest.fixture(autouse=True)
 def fast_retries():
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield
@@ -41,7 +41,7 @@ async def test_outage_discards_commands_queued_for_any_device(
         await settle()
         assert len(radio.sent) == 1
         # The event stream failed; the in-flight request then fails as well.
-        coord._set_gateway_available(False)
+        coord._connection._set_available(False)
         radio.respond(OpusConnectionError("connection reset"))
         results = await asyncio.wait_for(
             asyncio.gather(*tasks, return_exceptions=True), 1

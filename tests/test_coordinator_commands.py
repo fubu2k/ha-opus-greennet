@@ -142,7 +142,7 @@ async def connected_coordinator(radio: FakeRadio):
         lambda target, name, eager_start=True: asyncio.create_task(target)
     )
     coord = OpusGreenNetCoordinator(hass, radio, EAG_ID)  # type: ignore[arg-type]
-    coord._gateway_available = True
+    coord._connection._available = True
     try:
         yield coord
     finally:
@@ -253,7 +253,7 @@ async def test_offline_commands_are_never_sent(
     radio, connected_coordinator, condition, translation_key
 ):
     if condition == "unavailable":
-        connected_coordinator._set_gateway_available(False)
+        connected_coordinator._connection._set_available(False)
     else:
         await connected_coordinator.async_unload()
     for request in (

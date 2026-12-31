@@ -179,7 +179,7 @@ async def test_unload_with_queued_check_leaves_no_waiters(radio, coord, timers):
     assert not coord._radio._queue.queue_depth
     assert not coord._reconciling
     assert not coord._reconcile_needed
-    assert not coord._tasks
+    assert not {*coord._tasks, *coord._connection._tasks}
 
 
 # ── B. Queue ──────────────────────────────────────────────────────────────
@@ -202,7 +202,7 @@ async def test_per_device_request_bookkeeping_does_not_accumulate(
 @pytest.fixture(autouse=True)
 def fast_retries():
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield

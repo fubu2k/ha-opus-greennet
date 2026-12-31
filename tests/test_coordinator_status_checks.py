@@ -41,9 +41,9 @@ async def bridge(hass: HomeAssistant, gateway: FakeGateway) -> OpusGreenNetCoord
 
 async def _probe(coordinator: OpusGreenNetCoordinator) -> None:
     """Run one health probe as the minute timer does."""
-    coordinator._async_health_tick(dt_util.utcnow())  # noqa: SLF001
-    assert coordinator._probe_task is not None  # noqa: SLF001
-    await coordinator._probe_task  # noqa: SLF001
+    coordinator._connection._async_health_tick(dt_util.utcnow())  # noqa: SLF001
+    assert coordinator._connection._probe_task is not None  # noqa: SLF001
+    await coordinator._connection._probe_task  # noqa: SLF001
 
 
 async def test_http_error_with_json_success_fails_the_command(

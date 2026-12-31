@@ -254,6 +254,6 @@ async def test_unload_leaves_no_task(
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert not coordinator._tasks
+    assert not {*coordinator._tasks, *coordinator._connection._tasks}
     assert coordinator._radio._queue.queue_depth == 0
     assert not coordinator._pending_reconciliation_queries

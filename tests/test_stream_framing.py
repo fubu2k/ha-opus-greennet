@@ -463,7 +463,7 @@ async def test_gateway_restart_offers_line_framing_again(
 
     gateway.uptime = 5
     coordinator = entry.runtime_data.coordinator
-    coordinator._async_health_tick(dt_util.utcnow())  # noqa: SLF001
-    await coordinator._probe_task  # noqa: SLF001
+    coordinator._connection._async_health_tick(dt_util.utcnow())  # noqa: SLF001
+    await coordinator._connection._probe_task  # noqa: SLF001
     await wait_until(lambda: len(gateway.stream_queries) >= 4)
     assert gateway.stream_queries[2:4] == [QUERY, ""]

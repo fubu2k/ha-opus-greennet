@@ -114,7 +114,7 @@ async def test_rejected_stop_has_no_position_change_or_reconciliation(
 
 async def test_offline_stop_is_not_sent(radio, stop_coordinator, reconciliation_timers):
     """An unavailable gateway never receives a physical stop."""
-    stop_coordinator._gateway_available = False
+    stop_coordinator._connection._available = False
     with pytest.raises(HomeAssistantError) as raised:
         await stop_coordinator.async_stop_cover(DEVICE_ID, 1)
     assert raised.value.translation_key == "gateway_unavailable"

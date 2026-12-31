@@ -37,7 +37,7 @@ SWITCH_UID = f"AABB0011_{SWITCH}"
 @pytest.fixture(autouse=True)
 def fast_retries() -> Iterator[None]:
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield
@@ -73,7 +73,7 @@ async def test_setup_creates_and_unloads_entry(
     assert entry.state is config_entries.ConfigEntryState.NOT_LOADED
     assert hass.states.get(entity_id).state == "unavailable"
     assert not coordinator.available
-    assert not coordinator._tasks  # noqa: SLF001
+    assert not {*coordinator._tasks, *coordinator._connection._tasks}  # noqa: SLF001
     # The gateway notices the closed stream at its next write.
     await gateway.push({"header": {"content": "keepalive"}})
     await wait_until(lambda: gateway.stream_count == 0)
@@ -325,9 +325,9 @@ async def test_reconnect_resync_updates_existing_entity_state(
             # A falling uptime reveals a gateway restart; the stream reopens.
             gateway.uptime = 5
             coordinator = _coordinator(entry)
-            coordinator._async_health_tick(dt_util.utcnow())  # noqa: SLF001
-            assert coordinator._probe_task is not None  # noqa: SLF001
-            await coordinator._probe_task  # noqa: SLF001
+            coordinator._connection._async_health_tick(dt_util.utcnow())  # noqa: SLF001
+            assert coordinator._connection._probe_task is not None  # noqa: SLF001
+            await coordinator._connection._probe_task  # noqa: SLF001
         await wait_until(lambda: hass.states.get(entity_id).state == "on")
     finally:
         unsubscribe()

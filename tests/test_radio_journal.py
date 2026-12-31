@@ -302,7 +302,7 @@ async def test_a_rejected_command_keeps_the_gateway_text(
 async def test_a_request_that_is_never_sent_leaves_no_entry(
     radio, connected_coordinator
 ) -> None:
-    connected_coordinator._set_gateway_available(False)
+    connected_coordinator._connection._set_available(False)
 
     with pytest.raises(HomeAssistantError):
         await connected_coordinator.async_turn_on("DEV1")

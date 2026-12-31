@@ -371,7 +371,7 @@ async def test_who_and_what_is_refused(
 
     assert await code(user, entry.entry_id) == "unauthorized"
     assert await code(admin, "missing") == "not_connected"
-    entry.runtime_data.coordinator._stream_connected = False
+    entry.runtime_data.coordinator._connection._stream_connected = False
     assert await code(admin, entry.entry_id) == "not_connected"
     assert _listeners(entry) == 0
     await hass.config_entries.async_unload(entry.entry_id)

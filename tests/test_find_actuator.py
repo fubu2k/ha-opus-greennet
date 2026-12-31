@@ -371,7 +371,7 @@ async def test_a_gateway_lost_after_the_query_prevents_switching(
     coordinator = entry.runtime_data.coordinator
 
     async def outage() -> None:
-        coordinator._set_gateway_available(False)
+        coordinator._connection._set_available(False)
 
     with _before_switching(entry, outage):
         result = await _finder(entry).async_find(Output(SWITCH, 0))
@@ -389,7 +389,7 @@ async def test_a_gateway_lost_during_the_query_prevents_switching(
     gateway.status[f"/devices/{SWITCH}/state"] = 500
 
     async def outage(*_: Any) -> None:
-        coordinator._set_gateway_available(False)
+        coordinator._connection._set_available(False)
 
     gateway.on_request = outage
     assert await _finder(entry).async_find(Output(SWITCH, 0)) is (
@@ -689,8 +689,8 @@ async def test_a_gateway_lost_while_switched_over_is_retried(
 
     async def outage(number: int) -> None:
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.09, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
+            hass.loop.call_later(0.09, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 0.1)):
@@ -707,8 +707,8 @@ async def test_the_way_back_follows_as_soon_as_the_gateway_returns(
 
     async def outage(number: int) -> None:
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.2, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
+            hass.loop.call_later(0.2, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 60.0)):
@@ -853,8 +853,8 @@ async def test_a_long_outage_uses_up_no_attempts(
 
     async def outage(number: int) -> None:
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.5, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
+            hass.loop.call_later(0.5, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
@@ -913,8 +913,8 @@ async def test_an_outage_holds_up_no_other_request(
         if number == 0:
             tasks.append(asyncio.create_task(read()))
             back_at = loop.time() + 0.6
-            loop.call_later(0.02, coordinator._set_gateway_available, False)
-            loop.call_at(back_at, coordinator._set_gateway_available, True)
+            loop.call_later(0.02, coordinator._connection._set_available, False)
+            loop.call_at(back_at, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
@@ -935,9 +935,9 @@ async def test_a_dimmer_set_by_hand_during_an_outage_is_left_alone(
 
     async def outage(number: int) -> None:
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
             hass.loop.call_later(0.2, by_hand)
-            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.4, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     # The answer to the question after the outage decides: it gets enough time.
@@ -961,9 +961,9 @@ async def test_a_dimmer_set_by_hand_in_a_short_outage_is_left_alone(
 
     async def outage(number: int) -> None:
         if number == 1:
-            hass.loop.call_later(1.5, coordinator._set_gateway_available, False)
+            hass.loop.call_later(1.5, coordinator._connection._set_available, False)
             hass.loop.call_later(1.55, by_hand)
-            hass.loop.call_later(1.6, coordinator._set_gateway_available, True)
+            hass.loop.call_later(1.6, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.multiple(find_actuator, RESTORE_DELAYS=(0.0, 5.0), REPORT_SECONDS=0.7):
@@ -986,9 +986,9 @@ async def test_a_dimmer_that_still_fades_is_not_taken_for_a_change(
 
     async def outage(number: int) -> None:
         if number == 1:
-            hass.loop.call_later(0.3, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.3, coordinator._connection._set_available, False)
             hass.loop.call_later(0.35, fade)
-            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.4, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 5.0)):
@@ -1078,8 +1078,8 @@ async def test_a_dimmer_still_off_after_an_outage_is_restored(
 
     async def outage(number: int) -> None:
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.4, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
+            hass.loop.call_later(0.4, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "OUTAGE_SECONDS", 5.0):
@@ -1095,7 +1095,7 @@ async def test_an_outage_without_end_is_reported(
 
     async def outage(number: int) -> None:
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "OUTAGE_SECONDS", 0.2):
@@ -1134,8 +1134,8 @@ async def test_an_outage_noticed_late_still_shortens_the_pause(
 
     async def outage(number: int) -> None:
         if number == 1:
-            hass.loop.call_later(0.05, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.6, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.05, coordinator._connection._set_available, False)
+            hass.loop.call_later(0.6, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 60.0)):
@@ -1194,8 +1194,8 @@ async def test_the_pauses_stay_after_a_short_outage(
     async def outage(number: int) -> None:
         times.append(hass.loop.time())
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
-            hass.loop.call_later(0.2, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
+            hass.loop.call_later(0.2, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 60.0, 1.0)):
@@ -1216,12 +1216,12 @@ async def test_closing_during_a_short_outage_waits_for_the_gateway(
 
     async def outage(number: int) -> None:
         if number == 0:
-            hass.loop.call_later(0.02, coordinator._set_gateway_available, False)
+            hass.loop.call_later(0.02, coordinator._connection._set_available, False)
             hass.loop.call_later(
                 0.03,
                 lambda: closing.append(asyncio.create_task(finder.async_shutdown())),
             )
-            hass.loop.call_later(0.3, coordinator._set_gateway_available, True)
+            hass.loop.call_later(0.3, coordinator._connection._set_available, True)
 
     actuators.on_command = outage
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 3.0, 3.0)):

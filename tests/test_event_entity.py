@@ -121,7 +121,7 @@ async def test_availability_changes_do_not_replay_last_rocker_event(
     assert original.attributes["event_type"] == "buttonA0_pressed"
 
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         await gateway.stop()

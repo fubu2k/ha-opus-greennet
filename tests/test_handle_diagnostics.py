@@ -242,7 +242,7 @@ async def test_activating_diagnostics_sends_no_device_request(hass, gateway):
     assert await hass.config_entries.async_reload(entry.entry_id)
     coordinator = entry.runtime_data.coordinator
     async with asyncio.timeout(5):
-        while not coordinator._stream_connected:  # noqa: SLF001
+        while not coordinator._connection._stream_connected:  # noqa: SLF001
             await asyncio.sleep(0.01)
 
     unlock, fault = entity_ids

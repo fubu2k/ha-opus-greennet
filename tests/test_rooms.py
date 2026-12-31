@@ -636,7 +636,7 @@ async def test_known_rooms_are_not_offered_when_the_gateway_does_not_answer(
     assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
     gateway.status["/devices"] = 500
     assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
-    entry.runtime_data.coordinator._set_gateway_available(False)
+    entry.runtime_data.coordinator._connection._set_available(False)
     assert (await _open_rooms(hass, entry))["reason"] == "rooms_unavailable"
 
 

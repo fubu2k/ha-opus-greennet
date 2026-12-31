@@ -367,7 +367,7 @@ async def test_cleanup_cancels_motion_and_queries(motion, timers, operation):
     coord, channel, _ = motion
     await coord.async_set_cover_position("DEV1", 0)
     if operation == "disconnect":
-        coord._set_gateway_available(False)
+        coord._connection._set_available(False)
     elif operation == "remove":
         coord.async_forget_device("DEV1")
     else:
@@ -901,7 +901,7 @@ async def test_cleanup_ends_the_position_estimate(motion, timers, operation):
     channel.vertical_movement_time = None
     await entity_for(coord).async_open_cover()
     if operation == "disconnect":
-        coord._set_gateway_available(False)
+        coord._connection._set_available(False)
         assert channel.position == 100
     elif operation == "remove":
         coord.async_forget_device("DEV1")

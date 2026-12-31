@@ -604,7 +604,7 @@ async def test_a_gateway_that_cannot_be_asked_rates_no_device(
     elif how == "error":
         gateway.status["/devices"] = 500
     elif how == "offline":
-        entry.runtime_data.coordinator._set_gateway_available(False)
+        entry.runtime_data.coordinator._connection._set_available(False)
     else:
         await hass.config_entries.async_unload(entry.entry_id)
     async with page() as call:
@@ -755,7 +755,7 @@ async def test_the_reason_a_gateway_gives_no_result(
         [result] = (await call())["result"]["gateways"]
         assert result["reason"] == "setup_failed"
         entry._async_set_state(hass, ConfigEntryState.LOADED, None)
-        entry.runtime_data.coordinator._set_gateway_available(False)
+        entry.runtime_data.coordinator._connection._set_available(False)
         entry.async_start_reauth(hass)
         await hass.async_block_till_done()
         [result] = (await call())["result"]["gateways"]

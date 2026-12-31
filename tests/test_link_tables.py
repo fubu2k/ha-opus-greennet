@@ -132,7 +132,7 @@ def test_masking_without_a_gateway_identifier_changes_nothing() -> None:
 @pytest.fixture
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), GATEWAY_ID)
-    coordinator._gateway_available = True
+    coordinator._connection._available = True
     coordinator.client.async_get = AsyncMock(return_value=_document())
     coordinator.client.async_put = AsyncMock()
     with patch(f"{MODULE}.async_call_later", side_effect=lambda *a: MagicMock()):
@@ -176,7 +176,7 @@ def test_a_channel_next_to_the_device_is_read_as_well() -> None:
 
 
 async def test_link_table_request_fails_fast_while_gateway_unavailable(coord) -> None:
-    coord._gateway_available = False
+    coord._connection._available = False
     with pytest.raises(HomeAssistantError) as error:
         await coord.async_get_device_link_tables("DEV1")
     assert error.value.translation_key == "gateway_unavailable"
@@ -361,7 +361,7 @@ MODULE_COORD = "custom_components.opus_greennet.coordinator"
 @pytest.fixture
 def listing_coord() -> Iterator[tuple[OpusGreenNetCoordinator, MagicMock]]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), GATEWAY_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     with patch(f"{MODULE_COORD}.async_dispatcher_send") as send:
         yield coordinator, send
 

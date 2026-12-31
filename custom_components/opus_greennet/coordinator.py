@@ -28,10 +28,8 @@ import asyncio
 import itertools
 import logging
 import math
-import random
 import re
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
-from contextlib import aclosing
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -53,7 +51,6 @@ from homeassistant.util import dt as dt_util
 
 from . import protocol
 from .api import (
-    GENERATION_WEBUI_2026,
     PRIORITY_BACKGROUND,
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
@@ -64,11 +61,9 @@ from .api import (
     OpusGatewayClient,
     OpusPermissionError,
     OpusResponseError,
-    OpusStreamLimitError,
     OpusTimeoutError,
     OpusTokenExpiredError,
     RadioHold,
-    gateway_uptime_value,
     response_status,
 )
 from .const import (
@@ -110,6 +105,23 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .gateway.connection import FIRST_DEVICE_LIST_TIMEOUT as FIRST_DEVICE_LIST_TIMEOUT
+from .gateway.connection import GATEWAY_HEALTH_INTERVAL as GATEWAY_HEALTH_INTERVAL
+from .gateway.connection import (
+    GENERATION_CHECK_AFTER_FAILURES as GENERATION_CHECK_AFTER_FAILURES,
+)
+from .gateway.connection import GENERATION_CHECK_INTERVAL as GENERATION_CHECK_INTERVAL
+from .gateway.connection import SIGNAL_AVAILABILITY_UPDATE as SIGNAL_AVAILABILITY_UPDATE
+from .gateway.connection import (
+    SIGNAL_GATEWAY_UPTIME_UPDATE as SIGNAL_GATEWAY_UPTIME_UPDATE,
+)
+from .gateway.connection import STREAM_BACKOFF_INITIAL as STREAM_BACKOFF_INITIAL
+from .gateway.connection import STREAM_BACKOFF_JITTER as STREAM_BACKOFF_JITTER
+from .gateway.connection import STREAM_BACKOFF_MAX as STREAM_BACKOFF_MAX
+from .gateway.connection import STREAM_LIMIT_FAILURES as STREAM_LIMIT_FAILURES
+from .gateway.connection import STREAM_MIN_HEALTHY_SECONDS as STREAM_MIN_HEALTHY_SECONDS
+from .gateway.connection import GatewayConnection
+from .gateway.connection import stream_retry_delay as stream_retry_delay
 from .gateway.errors import REQUEST_REJECTED_KEYS as REQUEST_REJECTED_KEYS
 from .gateway.errors import request_error as request_error
 from .gateway.learn_mode import LEARN_MODE_DURATION as LEARN_MODE_DURATION
@@ -162,8 +174,6 @@ class CommandDelivery(StrEnum):
 
 
 SIGNAL_DEVICE_STATE_UPDATE = f"{DOMAIN}_device_state_update"
-SIGNAL_AVAILABILITY_UPDATE = f"{DOMAIN}_availability_update"
-SIGNAL_GATEWAY_UPTIME_UPDATE = f"{DOMAIN}_gateway_uptime_update"
 SIGNAL_GATEWAY_INFO_UPDATE = f"{DOMAIN}_gateway_info_update"
 # Whether a device reported after a command, or did not until the estimate was
 # withdrawn: gateway ID, device ID, channel, answered.
@@ -171,48 +181,15 @@ SIGNAL_COMMAND_ANSWER = f"{DOMAIN}_command_answer"
 # A blind starts for another position, or its movement is over: gateway ID.
 SIGNAL_COVER_GOALS = f"{DOMAIN}_cover_goals"
 
-GATEWAY_HEALTH_INTERVAL = timedelta(seconds=60)
 # Whether the command being sent was given by somebody at Home Assistant, not by
 # an automation. The entities set it for each action.
 COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
     "opus_greennet_commanded_by_hand", default=False
 )
-# A gateway of the earlier generation that fails this many health probes in a
-# row is asked whether a WebUI 2026 gateway answers at its address now (it was
-# updated). The question is repeated at most this often; it sends no
-# credentials and no radio request.
-GENERATION_CHECK_AFTER_FAILURES = 3
-GENERATION_CHECK_INTERVAL = 600.0
 # The stream reports live changes; the periodic device list additionally
 # refreshes slowly changing metadata (battery level, signal, movement times)
 # and picks up newly paired devices.
 DEVICE_LIST_REFRESH_INTERVAL = timedelta(minutes=30)
-# Reconnecting the event stream (phase R4, finding B-2). Every new stream
-# starts with the complete device list, so each attempt is a full download
-# from the gateway (no radio telegram). The pause before the next attempt
-# grows exponentially from STREAM_BACKOFF_INITIAL to STREAM_BACKOFF_MAX
-# seconds and is lengthened by a random share of up to STREAM_BACKOFF_JITTER,
-# so it is never shorter than the nominal value. A pause is taken after every
-# stream, also after one that connected: a stream that ended within
-# STREAM_MIN_HEALTHY_SECONDS of its first document counts as a failure, so a
-# gateway that closes every connection right after the device list cannot
-# cause a tight reconnect loop. Only a stream that stayed open longer resets
-# the backoff.
-STREAM_BACKOFF_INITIAL = 1.0
-STREAM_BACKOFF_MAX = 60.0
-STREAM_BACKOFF_JITTER = 0.25
-STREAM_MIN_HEALTHY_SECONDS = 10.0
-# A stream refused because too many are open (409/8700) waits as long as the
-# backoff allows at once: the other streams rarely close within seconds, and
-# every early attempt is one more stream request.
-STREAM_LIMIT_FAILURES = 6
-# Setup opens the event stream and waits for its first device list instead of
-# reading GET /devices first (phase R5, plan section 7.2, findings B-8/E7).
-# The list is the first document the gateway writes; it is as large as the
-# answer of GET /devices, which has a 10 s request timeout. 30 s leaves room
-# for large installations on a slow gateway; without the list by then, setup
-# fails and Home Assistant retries it with its own backoff.
-FIRST_DEVICE_LIST_TIMEOUT = 30.0
 # A telegram from a device missing in the device list triggers one lookup of
 # that device; failed lookups are retried after this many seconds.
 UNKNOWN_DEVICE_RETRY_SECONDS = 3600.0
@@ -243,25 +220,6 @@ OWN_COMMAND_ECHO_SECONDS = 2.0
 PRODUCT_NAMES_TIMEOUT = 3.0
 # Internal reason for a background status check dropped before sending.
 SUPERSEDED = "superseded"
-
-
-def stream_retry_delay(failures: int, random_share: float | None = None) -> float:
-    """Return the pause in seconds before the next event stream attempt.
-
-    ``failures`` counts the stream attempts since the last healthy stream.
-    The nominal pause doubles with every failure up to ``STREAM_BACKOFF_MAX``;
-    a random share (0 to 1, drawn when ``random_share`` is None) adds up to
-    ``STREAM_BACKOFF_JITTER`` of it, so several Home Assistant instances that
-    lost the same gateway do not reconnect in lockstep.
-    """
-    nominal = min(
-        STREAM_BACKOFF_MAX,
-        STREAM_BACKOFF_INITIAL * 2.0 ** min(max(failures, 0), 32),
-    )
-    # Jitter against synchronised reconnects, not a security decision.
-    share = random.random() if random_share is None else random_share  # noqa: S311
-    share = min(max(share, 0.0), 1.0)
-    return nominal * (1.0 + STREAM_BACKOFF_JITTER * share)
 
 
 def _is_timed_parameter(function: WireFunction) -> bool:
@@ -474,9 +432,6 @@ class OpusGreenNetCoordinator:
         self._usage_store = usage_store
         self.devices: dict[str, EnOceanDevice] = {}
         self.gateway_info: JsonObject = {}
-        self.gateway_uptime: str | None = None
-        self._probe_system_info = False
-        self._missed_probe = False
         # ``(hostname, ipv4, ipv6)`` of the configured gateway host, as far as
         # it resolves (shown by the gateway's diagnostic sensors).
         self.gateway_address: tuple[str | None, str | None, str | None] = (
@@ -484,45 +439,32 @@ class OpusGreenNetCoordinator:
             None,
             None,
         )
-        self._on_auth_failed = on_auth_failed
-        self._generation_check = generation_check
         self._write_access_allowed = write_access_allowed
-        self._probe_failures = 0
-        self._generation_checked_at: float | None = None
-        self._auth_failed = False
         self._unloaded = False
-        self._gateway_available = False
-        self._stream_connected = False
-        self._stream_task: asyncio.Task[None] | None = None
-        # Incremented for every new stream reader. A replaced reader may still
-        # hold documents it parsed before its cancellation takes effect; it
-        # drops them instead of applying stale state (phase R4).
-        self._stream_generation = 0
-        # Opened stream requests and streams that delivered a document since
-        # this coordinator was created (diagnostics only; a reload resets them).
-        self.stream_attempts = 0
-        self.stream_limit_rejections = 0
-        self._stream_limited = False
-        self.stream_connects = 0
-        # Resolved by the stream with its first device list during setup, or
-        # failed with the error of the first stream attempt (phase R5).
-        self._first_device_list: asyncio.Future[None] | None = None
-        # Seconds from opening the stream to its first device list at setup
-        # (diagnostics; measurement asked for by REST plan R5).
-        self.first_device_list_seconds: float | None = None
         # Monotonic time of the last received telegram per device; a device
         # list requested before it never replaces its signal strength and
         # last-seen time (finding B-5).
         self._telegram_metadata_at: dict[str, float] = {}
         self._add_device_lock = asyncio.Lock()
-        self._probe_task: asyncio.Task[None] | None = None
+        self._connection = GatewayConnection(
+            hass,
+            client,
+            eag_id,
+            on_document=self._handle_document,
+            on_connected=self._stream_opened,
+            on_lost=self._stream_lost,
+            on_unavailable=self._cancel_background_work,
+            on_auth_failed=on_auth_failed,
+            verified_info=self._verified_system_info,
+            generation_check=generation_check,
+        )
         self._learn_mode = LearnMode(
             hass,
             client,
             eag_id,
             firmware=lambda: self.gateway_info.get("version"),
             write_access_allowed=write_access_allowed,
-            on_auth_refused=self._handle_auth_failure,
+            on_auth_refused=self._connection.auth_refused,
             mask=self.mask_gateway_identifiers,
         )
         self._refresh_task: asyncio.Task[None] | None = None
@@ -562,9 +504,6 @@ class OpusGreenNetCoordinator:
             show=self._dispatch_state,
         )
         self._device_generations: dict[str, int] = {}
-        # Incremented whenever the gateway becomes unavailable: requests queued
-        # before an outage are never sent after the gateway returns.
-        self._outage_generation = 0
         self._unknown_devices: dict[str, float] = {}
         # Names given to wall switches the gateway does not know, by address in
         # upper case. None until they are loaded (see ``link_plan.names``).
@@ -636,12 +575,37 @@ class OpusGreenNetCoordinator:
     @property
     def available(self) -> bool:
         """Return whether the gateway answers and its event stream is open."""
-        return not self._unloaded and self._gateway_available
+        return not self._unloaded and self._connection.available
 
     @property
     def outages(self) -> int:
         """Return how often the gateway has become unavailable."""
-        return self._outage_generation
+        return self._connection.outages
+
+    @property
+    def gateway_uptime(self) -> str | None:
+        """Return the uptime the gateway reported last."""
+        return self._connection.uptime
+
+    @property
+    def stream_attempts(self) -> int:
+        """Return how many streams were asked for (diagnostics)."""
+        return self._connection.stream_attempts
+
+    @property
+    def stream_connects(self) -> int:
+        """Return how many streams delivered a document."""
+        return self._connection.stream_connects
+
+    @property
+    def stream_limit_rejections(self) -> int:
+        """Return how often the gateway had too many open streams."""
+        return self._connection.stream_limit_rejections
+
+    @property
+    def first_device_list_seconds(self) -> float | None:
+        """Return how long the first device list took at setup (diagnostics)."""
+        return self._connection.first_device_list_seconds
 
     @property
     def unloaded(self) -> bool:
@@ -651,7 +615,7 @@ class OpusGreenNetCoordinator:
     @property
     def listening(self) -> bool:
         """Return whether telegrams arrive: the event stream is open."""
-        return self.available and self._stream_connected
+        return not self._unloaded and self._connection.listening
 
     async def async_setup(self) -> None:
         """Read identity and uptime, then take the devices from the stream.
@@ -670,37 +634,7 @@ class OpusGreenNetCoordinator:
             await self.usage.async_restore(self._usage_store)
         info = await self.client.async_get("/system/info")
         self._apply_system_info(info)
-        try:
-            self.gateway_uptime = gateway_uptime_value(
-                await self.client.async_get("/system/uptime")
-            )
-        except OpusResponseError as err:
-            if self.client.generation != GENERATION_WEBUI_2026 or err.status not in (
-                404,
-                405,
-                501,
-            ):
-                raise
-            # The WebUI 2026 app uses system information as its health check.
-            # Use that endpoint if this gateway does not expose uptime.
-            self._probe_system_info = True
-        first = self.hass.loop.create_future()
-        self._first_device_list = first
-        opened_at = monotonic()
-        self._start_stream()
-        try:
-            async with asyncio.timeout(FIRST_DEVICE_LIST_TIMEOUT):
-                await asyncio.shield(first)
-        except TimeoutError as err:
-            raise OpusTimeoutError(
-                "The event stream sent no device list within "
-                f"{FIRST_DEVICE_LIST_TIMEOUT:.0f} s"
-            ) from err
-        finally:
-            self._first_device_list = None
-            if not first.done():
-                first.cancel()
-        self.first_device_list_seconds = round(monotonic() - opened_at, 3)
+        await self._connection.async_open()
         # Entities are created after setup returns, so their type and channel
         # count can follow the gateway profiles read here.
         await self._async_load_profiles()
@@ -712,11 +646,7 @@ class OpusGreenNetCoordinator:
             log_eurid(self.eag_id),
             self.first_device_list_seconds,
         )
-        self._timers.append(
-            async_track_time_interval(
-                self.hass, self._async_health_tick, GATEWAY_HEALTH_INTERVAL
-            )
-        )
+        self._connection.start_health_checks()
         self._timers.append(
             async_track_time_interval(
                 self.hass, self._async_refresh_tick, DEVICE_LIST_REFRESH_INTERVAL
@@ -740,7 +670,7 @@ class OpusGreenNetCoordinator:
         )
         self._unloaded = True
         self._radio.close()
-        self._set_gateway_available(False)
+        self._connection.close()
         for device_id in list(self._deleted_devices):
             self._clear_device_deleted(device_id)
         self._learn_mode.close()
@@ -753,6 +683,7 @@ class OpusGreenNetCoordinator:
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
             self._tasks.clear()
+        await self._connection.async_close()
         await self._setting_guards.async_close()
         await self.reception_days.async_close(dt_util.now().date())
         await self.usage.async_close()
@@ -800,23 +731,6 @@ class OpusGreenNetCoordinator:
         return task
 
     @callback
-    def _set_gateway_available(self, available: bool) -> None:
-        """Notify every entity when gateway health changes."""
-        if self._gateway_available == available:
-            return
-        self._gateway_available = available
-        if not available:
-            self._outage_generation += 1
-            self._cancel_background_work()
-        if not self._unloaded:
-            _LOGGER.info(
-                "OPUS gateway %s is %s",
-                log_eurid(self.eag_id),
-                "available" if available else "unavailable",
-            )
-        async_dispatcher_send(self.hass, f"{SIGNAL_AVAILABILITY_UPDATE}_{self.eag_id}")
-
-    @callback
     def _cancel_background_work(self) -> None:
         """Drop estimates and delayed checks that assume a working gateway."""
         for device_id, channel_id in list(self._cover_movements):
@@ -831,44 +745,20 @@ class OpusGreenNetCoordinator:
             self._clear_cover_estimate(key, notify=False)
         self._reconcile_needed.clear()
 
-    @callback
-    def _handle_auth_failure(self) -> None:
-        """Stop using rejected credentials and ask the user for new ones once."""
-        self._set_gateway_available(False)
-        if self._auth_failed:
-            return
-        self._auth_failed = True
-        _LOGGER.warning(
-            "OPUS gateway %s rejected the credentials", log_eurid(self.eag_id)
-        )
-        if self._on_auth_failed is not None:
-            self._on_auth_failed()
-
     # ──────────────────────────────────────────────────────────────────────
     # Event stream
     # ──────────────────────────────────────────────────────────────────────
 
     @callback
-    def _start_stream(self) -> None:
-        if self._unloaded or self._auth_failed:
-            return
-        self._stream_generation += 1
-        self._stream_task = self._create_task(
-            self._async_run_stream(self._stream_generation), "stream"
-        )
-
-    @callback
-    def _restart_stream(self) -> None:
-        """Replace the stream connection, e.g. after a gateway restart."""
-        if self._stream_task is not None and not self._stream_task.done():
-            self._stream_task.cancel()
-        self._stream_lost()
-        self._start_stream()
+    def _stream_opened(self, connected_at: float) -> None:
+        """Note that telegrams arrive again; some may have been missed."""
+        for run in self._cover_runs.values():
+            run.queried = True
+        self.last_changes.connected(connected_at)
 
     @callback
     def _stream_lost(self) -> None:
         """Note that no telegrams arrive until the stream is open again."""
-        self._stream_connected = False
         self.usage.interrupted()
         if self._uncounted is not None:
             # The next device list tells the state anew.
@@ -882,141 +772,9 @@ class OpusGreenNetCoordinator:
         document; attempts that failed before any document are in ``attempts``.
         """
         return {
-            "connected": self._stream_connected,
-            "framing_requested": self.client.stream_framing,
-            "attempts": self.stream_attempts,
-            "connects": self.stream_connects,
-            "reconnects": max(self.stream_connects - 1, 0),
-            "limit_rejections": self.stream_limit_rejections,
+            **self._connection.diagnostics(),
             "radio_queue_depth": self._radio.queue_depth,
         }
-
-    def _is_current_stream(self, generation: int) -> bool:
-        """Return whether ``generation`` is the reader that may apply state."""
-        return not self._unloaded and generation == self._stream_generation
-
-    async def _async_run_stream(self, generation: int) -> None:
-        """Keep the event stream open until unload or replacement.
-
-        Only the reader of the current ``generation`` applies documents and
-        changes availability. A pause from ``stream_retry_delay`` follows every
-        stream; ``failures`` is reset only by a stream that stayed open for at
-        least ``STREAM_MIN_HEALTHY_SECONDS``. Rejected credentials end the
-        reader without another attempt, and so does a role that may not read
-        the stream (403 on WebUI 2026); that asks for no new login.
-        """
-        failures = 0
-        while self._is_current_stream(generation):
-            connected_at: float | None = None
-            self.stream_attempts += 1
-            try:
-                # ``aclosing`` releases the HTTP response as soon as a replaced
-                # reader leaves the loop, not only when the generator is
-                # garbage collected.
-                async with aclosing(self.client.async_stream()) as stream:
-                    async for document in stream:
-                        if not self._is_current_stream(generation):
-                            return
-                        if connected_at is None:
-                            connected_at = monotonic()
-                            self._stream_connected = True
-                            # Queries and reports may have been missed.
-                            for run in self._cover_runs.values():
-                                run.queried = True
-                            self._stream_limited = False
-                            self.stream_connects += 1
-                            self.last_changes.connected(connected_at)
-                            _LOGGER.debug(
-                                "OPUS event stream connected for %s",
-                                log_eurid(self.eag_id),
-                            )
-                        self._handle_document(document)
-                        if not self._gateway_available:
-                            self._set_gateway_available(True)
-                        if _is_device_list(document):
-                            self._resolve_first_device_list(None)
-                _LOGGER.debug("OPUS event stream for %s ended", log_eurid(self.eag_id))
-                self._resolve_first_device_list(
-                    OpusConnectionError("The event stream ended before its device list")
-                )
-            except OpusAuthError as err:
-                if self._is_current_stream(generation):
-                    self._stream_lost()
-                    if not self._resolve_first_device_list(err):
-                        self._handle_auth_failure()
-                return
-            except OpusPermissionError as err:
-                if self._is_current_stream(generation):
-                    self._stream_lost()
-                    if not self._resolve_first_device_list(err):
-                        self._set_gateway_available(False)
-                        _LOGGER.warning(
-                            "OPUS gateway %s refused the event stream for the "
-                            "user's role (%s); reload the entry after changing it",
-                            log_eurid(self.eag_id),
-                            err.role or "-",
-                        )
-                return
-            except OpusStreamLimitError as err:
-                self.stream_limit_rejections += 1
-                if not self._stream_limited:
-                    self._stream_limited = True
-                    _LOGGER.warning(
-                        "OPUS gateway %s refused the event stream because too "
-                        "many streams are open (code 8700); retrying in at "
-                        "least %s s. Other clients of the gateway may hold "
-                        "its streams",
-                        log_eurid(self.eag_id),
-                        STREAM_BACKOFF_MAX,
-                    )
-                failures = max(failures, STREAM_LIMIT_FAILURES)
-                self._resolve_first_device_list(err)
-            except OpusApiError as err:
-                _LOGGER.debug(
-                    "OPUS event stream for %s failed: %s", log_eurid(self.eag_id), err
-                )
-                self._resolve_first_device_list(err)
-            except Exception as err:
-                _LOGGER.exception("Unexpected error in the OPUS event stream")
-                self._resolve_first_device_list(
-                    OpusResponseError(f"Unexpected error in the event stream: {err}")
-                )
-            if not self._is_current_stream(generation):
-                return
-            self._stream_lost()
-            if connected_at is None:
-                # No document arrived: the gateway cannot be used right now.
-                self._set_gateway_available(False)
-            elif monotonic() - connected_at >= STREAM_MIN_HEALTHY_SECONDS:
-                failures = 0
-            else:
-                # The gateway answers but closed the stream right away. The
-                # entities stay available (the device list just arrived); the
-                # attempt still counts towards the backoff (finding B-2).
-                _LOGGER.debug(
-                    "OPUS event stream for %s closed after less than %s s",
-                    log_eurid(self.eag_id),
-                    STREAM_MIN_HEALTHY_SECONDS,
-                )
-            delay = stream_retry_delay(failures)
-            failures += 1
-            await asyncio.sleep(delay)
-
-    @callback
-    def _resolve_first_device_list(self, error: OpusApiError | None) -> bool:
-        """Finish a waiting setup; return whether one was waiting.
-
-        Only the setup's first stream attempt reports here. Later attempts,
-        after setup finished, keep the normal reconnect behaviour.
-        """
-        first = self._first_device_list
-        if first is None or first.done():
-            return False
-        if error is None:
-            first.set_result(None)
-        else:
-            first.set_exception(error)
-        return True
 
     @callback
     def _handle_document(self, document: JsonObject) -> None:
@@ -1049,101 +807,8 @@ class OpusGreenNetCoordinator:
             _LOGGER.debug("Ignoring OPUS stream document of type %r", content)
 
     # ──────────────────────────────────────────────────────────────────────
-    # Health probe and device list refresh
+    # Device list refresh
     # ──────────────────────────────────────────────────────────────────────
-
-    @callback
-    def _async_health_tick(self, _now: datetime) -> None:
-        if self._probe_task is None or self._probe_task.done():
-            self._probe_task = self._create_task(self._async_probe(), "health probe")
-
-    async def _async_probe(self) -> None:
-        """Check that the gateway answers and detect gateway restarts.
-
-        One lost answer is no outage while the stream is connected: the devices
-        become unavailable with the second one in a row.
-        """
-        uptime = None
-        try:
-            if self._probe_system_info:
-                info = await self.client.async_get("/system/info")
-                if not self._verified_system_info(info):
-                    raise OpusResponseError(
-                        "The gateway returned no system information"
-                    )
-            else:
-                uptime = gateway_uptime_value(
-                    await self.client.async_get("/system/uptime")
-                )
-        except OpusAuthError:
-            self._handle_auth_failure()
-            return
-        except OpusApiError as err:
-            _LOGGER.debug(
-                "OPUS gateway %s health probe failed: %s", log_eurid(self.eag_id), err
-            )
-            missed_before = self._missed_probe
-            self._missed_probe = True
-            if self._gateway_available and (
-                missed_before or not self._stream_connected
-            ):
-                self._set_gateway_available(False)
-                # The open stream may be half open towards a rebooting gateway.
-                self._restart_stream()
-            await self._async_check_generation()
-            return
-        self._probe_failures = 0
-        self._missed_probe = False
-        previous = self.gateway_uptime
-        self.gateway_uptime = uptime
-        async_dispatcher_send(
-            self.hass, f"{SIGNAL_GATEWAY_UPTIME_UPDATE}_{self.eag_id}"
-        )
-        if (
-            uptime is not None
-            and previous is not None
-            and float(uptime) < float(previous)
-        ):
-            _LOGGER.info(
-                "OPUS gateway %s restarted; reopening its stream",
-                log_eurid(self.eag_id),
-            )
-            # A firmware update may have happened: offer line framing again.
-            self.client.reset_stream_framing()
-            self._restart_stream()
-        elif self._stream_connected and not self._gateway_available:
-            self._set_gateway_available(True)
-
-    async def _async_check_generation(self) -> None:
-        """Ask whether the unreachable gateway was updated to WebUI 2026.
-
-        Only after several failed probes in a row and not more often than
-        ``GENERATION_CHECK_INTERVAL``, so a gateway that is merely restarting
-        is left alone. The answer needs a user login, which the
-        reauthentication asks for; nothing is changed before that.
-        """
-        self._probe_failures += 1
-        if (
-            self._generation_check is None
-            or self._auth_failed
-            or self._probe_failures < GENERATION_CHECK_AFTER_FAILURES
-        ):
-            return
-        now = monotonic()
-        if (
-            self._generation_checked_at is not None
-            and now - self._generation_checked_at < GENERATION_CHECK_INTERVAL
-        ):
-            return
-        self._generation_checked_at = now
-        if not await self._generation_check():
-            return
-        _LOGGER.warning(
-            "OPUS gateway %s no longer answers as before, but a gateway with "
-            "WebUI 2026 does; a user login is needed",
-            log_eurid(self.eag_id),
-        )
-        self._handle_auth_failure()
 
     @callback
     def _async_refresh_tick(self, _now: datetime) -> None:
@@ -1186,7 +851,7 @@ class OpusGreenNetCoordinator:
         try:
             document = await self.client.async_get("/system/info")
         except OpusAuthError:
-            self._handle_auth_failure()
+            self._connection.auth_refused()
             return
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS gateway information: %s", err)
@@ -1307,7 +972,7 @@ class OpusGreenNetCoordinator:
         except OpusApiError as err:
             _LOGGER.debug("Could not read the OPUS rooms: %s", err)
             if isinstance(err, OpusAuthError) and not self._unloaded:
-                self._handle_auth_failure()
+                self._connection.auth_refused()
             return None
         # Awaited by the options dialog, outside the tracked tasks: after a reload
         # the entities belong to a new coordinator.
@@ -2828,7 +2493,7 @@ class OpusGreenNetCoordinator:
     def _request_error(self, err: OpusApiError, device_id: str) -> HomeAssistantError:
         """Translate a transport failure for one request."""
         if isinstance(err, OpusAuthError):
-            self._handle_auth_failure()
+            self._connection.auth_refused()
             return request_error(
                 "request_rejected", device_id, self.mask_gateway_identifiers(str(err))
             )
@@ -2849,7 +2514,7 @@ class OpusGreenNetCoordinator:
 
     def _request_validity(self, device_id: str) -> RequestValidity:
         """Tie a request to the device and the connection it is queued for."""
-        outage = self._outage_generation
+        outage = self._connection.outages
         generation = self._device_generations.get(device_id, 0)
 
         def after_answer() -> None:
@@ -2863,7 +2528,7 @@ class OpusGreenNetCoordinator:
 
         def before_sending() -> None:
             after_answer()
-            if not self.available or outage != self._outage_generation:
+            if not self.available or outage != self._connection.outages:
                 raise request_error("gateway_unavailable", device_id)
 
         return RequestValidity(before_sending, after_answer)
@@ -3391,7 +3056,7 @@ class OpusGreenNetCoordinator:
                 body = {"device": {"iotLabel": iot_label, "friendlyId": friendly_id}}
                 await self.client.async_post("/devices", body)
             except OpusAuthError:
-                self._handle_auth_failure()
+                self._connection.auth_refused()
                 raise
             return True
 
@@ -3511,9 +3176,3 @@ class OpusGreenNetCoordinator:
     async def async_get_device_link_table_capacity(self, device_id: str) -> JsonObject:
         """Read how many entries the link tables of a device hold (read only)."""
         return await self._links.async_get_device_link_table_capacity(device_id)
-
-
-def _is_device_list(document: JsonObject) -> bool:
-    """Return whether a stream document is the complete device list."""
-    header = as_object(document.get("header")) or {}
-    return header.get("content") == "devices"
