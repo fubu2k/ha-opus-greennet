@@ -253,6 +253,14 @@ def test_linked_devices() -> None:
     assert check.status is Status.ATTENTION
 
 
+def test_a_free_place_in_a_link_table_is_no_device() -> None:
+    free = {"deviceId": "00000000"}
+    check = _check(
+        _raw(linkTables={"inbound": [free], "outbound": [GATEWAY_ENTRY, free]})
+    )
+    assert _codes(check) == []
+
+
 def test_links_of_a_heating_zone_are_checked_too() -> None:
     check = _check(_raw("D1-4B-04", linkTables={"inbound": [{"deviceId": "12345678"}]}))
     assert _codes(check) == ["link_unknown"]
