@@ -505,7 +505,7 @@ async def test_a_name_the_gateway_cut_off_does_not_block_the_plan(
     await setup_bridge(hass, gateway)
     await hass.http.start()
     (plan,) = (await _ask(hass, admin))["result"]["gateways"]
-    assert [device["name"] for device in plan["devices"]] == ["Lampe ?"]
+    assert [device["name"] for device in plan["devices"]] == ["Lampe"]
 
 
 async def test_a_second_setup_adds_nothing(
