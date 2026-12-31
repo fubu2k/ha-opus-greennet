@@ -654,6 +654,12 @@ def test_a_plan_without_a_safe_copy_is_found_in_other_letters() -> None:
     kept, names = undo_home.leave_out(saved, ["floor_plans/eg"])
     assert kept["gateways"] == [{"title": "GW", "floor_plans": [roof]}]
     assert names == ["floor plan 'EG'"]
+    # A backup that names no apartment means a plan without one.
+    bare = {"name": "EG", "places": {}}
+    saved = {"gateways": [{"title": "GW", "floor_plans": [bare, roof, {}]}]}
+    kept, names = undo_home.leave_out(saved, ["floor_plans/eg"])
+    assert kept["gateways"] == [{"title": "GW", "floor_plans": [roof, {}]}]
+    assert names == ["floor plan 'EG'"]
 
 
 def test_a_gateway_that_went_away_meanwhile_has_no_changed_travel_times() -> None:

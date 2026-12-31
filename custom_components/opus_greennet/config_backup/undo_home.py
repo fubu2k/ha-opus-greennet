@@ -205,9 +205,10 @@ def mark(
 
 
 def _called(plan: Any) -> str:
-    """Return the name of a plan as it is compared: like in ``same_floor``."""
-    named = isinstance(plan, Mapping) and {"unit", "name"} <= plan.keys()
-    return plan_name(plan).casefold() if named else ""
+    """Return what a plan is called, without an apartment only its name."""
+    if not isinstance(plan, Mapping) or "name" not in plan:
+        return ""
+    return plan_name({"unit": "", **plan})
 
 
 def leave_out(
@@ -251,15 +252,17 @@ def leave_out(
             if not isinstance(g.get(FLOOR_PLANS), list)
             else {
                 **g,
-                FLOOR_PLANS: [p for p in g[FLOOR_PLANS] if _called(p) not in unsaved],
+                FLOOR_PLANS: [
+                    p for p in g[FLOOR_PLANS] if _called(p).casefold() not in unsaved
+                ],
             }
             for g in gateways
         ]
         there = {
-            plan_name(p)
+            _called(p)
             for g in gateways
             for p in g.get(FLOOR_PLANS) or []
-            if _called(p) in unsaved
+            if _called(p).casefold() in unsaved
         }
         names += [tr("floor plan '{name}'", name=name) for name in sorted(there)]
     return kept, names
