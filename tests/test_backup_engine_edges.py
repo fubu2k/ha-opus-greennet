@@ -73,6 +73,7 @@ class _Home:
         self.alarms: list[str] = []
         self.plans: Any = []
         self.brands: Any = {}
+        self.elsewhere: set[str] = set()
         self.templates: Any = []
         self.template_answer: Any = None
 
@@ -138,6 +139,10 @@ class _Home:
     async def known_others(self, keys: Any) -> set[str]:
         """Return the devices of other brands that exist."""
         return {*keys} & {"light.lamp", "light.desk", "light.new"}
+
+    async def others_elsewhere(self, entry_id: str, keys: Any) -> set[str]:
+        """Return the devices of other brands on the plans of other gateways."""
+        return {*keys} & self.elsewhere
 
     async def set_other_brands(self, entry_id: str, changes: Any) -> bool:
         """Store the places, None takes one away."""
@@ -2875,6 +2880,13 @@ async def test_devices_of_other_brands_come_back_only_with_a_backup_of_them() ->
     assert home.brands["light.lamp"] == _brand(0.7)
     assert _placed(await _set_times(home, saved, overwrite=True)) == 1
     assert home.brands == {"light.new": _brand(0.9), **both}
+
+    # One on a plan of another gateway is not taken from there, but named.
+    home.brands, home.elsewhere = {}, {"light.lamp"}
+    restorer = await _set_times(home, saved, overwrite=True)
+    assert home.brands == {"light.desk": _brand(0.2)}
+    assert restorer.report.manual[-1].endswith("stay there: Lamp")
+    home.elsewhere = set()
 
     home.brands, home.times_kept = {}, False
     restorer = await _set_times(home, saved)
