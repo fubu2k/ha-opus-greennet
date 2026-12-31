@@ -180,7 +180,10 @@ def test_a_damaged_copy_does_not_come_back(
     files: BackupStore, sealing: keys.SealingKey
 ) -> None:
     """Neither from the network storage nor by an upload."""
-    data = keys.seal(b"{}", sealing)[:-1] + b"?"
+    # Flipped, not replaced: the last byte is random and could be the new one already.
+    damaged = bytearray(keys.seal(b"{}", sealing))
+    damaged[-1] ^= 1
+    data = bytes(damaged)
     with pytest.raises(BackupFileError, match="damaged or was changed"):
         files.adopt("gateway-20261225-053000-abcd", data)
     with pytest.raises(BackupFileError, match="damaged or was changed"):
