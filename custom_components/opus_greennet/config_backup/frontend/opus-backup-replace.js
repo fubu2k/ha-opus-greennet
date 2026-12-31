@@ -31,7 +31,7 @@ export function replaceDialog(page, { el, t, placed }) {
   const access = { entry_id: page._target, backup_id: page._selected, password: page._password };
   const missing = new Set(page._missing().map((device) => device.id));
   const devices = page._opened.devices.filter((device) => device.actuator)
-    .sort((a, b) => missing.has(b.id) - missing.has(a.id) || placed(a).localeCompare(placed(b)));
+    .sort((a, b) => missing.has(b.id) - missing.has(a.id) || placed(a).localeCompare(placed(b), page._hass.locale?.language, { numeric: true }));
   const option = (value, text, note) => el("option", { value }, note ? `${text} – ${note}` : text);
   const first = () => el("option", { value: "", selected: true, disabled: true }, t("Choose …"));
   const old = el("select", {}, first(),
