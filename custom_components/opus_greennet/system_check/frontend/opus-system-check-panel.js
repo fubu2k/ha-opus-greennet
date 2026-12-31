@@ -273,7 +273,7 @@ const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
 const RECEPTION = "reception";
 
 const STYLE = `
-  :host { display: block; min-height: 100vh; background: var(--primary-background-color);
+  :host { display: block; min-height: 100vh; min-height: 100dvh; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
     --problem: var(--error-color, #db4437); --attention: var(--warning-color, #ffa600);
     --unknown: var(--secondary-text-color); --ok: var(--success-color, #43a047);
