@@ -35,6 +35,10 @@ class JobError(Exception):
     """A job cannot start or finish; the text is meant for the user."""
 
 
+class ChangedMeanwhileError(JobError):
+    """Something was written while the gateway was read: the state may be mixed."""
+
+
 def sendable[T](value: T) -> T:
     """Replace half of an emoji, which a cut-off name can end with.
 
