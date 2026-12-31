@@ -1,5 +1,5 @@
 /**
- * Travel times tab of the page of the Opus GreenNet integration.
+ * The page "Calibrate a blind" of the Opus GreenNet integration.
  *
  * Plain custom element without build step or external code. Everything that
  * comes from the gateway is set as text, never as HTML. What happens is
