@@ -15,7 +15,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.opus_greennet.config_backup import gateway_restore
+from custom_components.opus_greennet.config_backup import (
+    PAGE_FILES,
+    PANEL_FILE,
+    gateway_restore,
+)
 from custom_components.opus_greennet.config_backup.link_edit import (
     ROLES,
     Output,
@@ -57,7 +61,9 @@ type Setup = tuple[BackupManager, ConfigEntry]
 def test_page_has_what_linking_calls() -> None:
     """The view only calls methods of the page that exist."""
     view = (FRONTEND / "opus-link-edit.js").read_text(encoding="utf-8")
-    page = (FRONTEND / "opus-backup-panel.js").read_text(encoding="utf-8")
+    page = "".join(
+        file.read_text(encoding="utf-8") for file in (*PAGE_FILES, PANEL_FILE)
+    )
     methods = set(re.findall(r"^  (?:async )?(_\w+)\(", page, re.MULTILINE))
     called = set(re.findall(r"\bpage\.(_\w+)\(", view))
     assert called
@@ -1159,3 +1165,20 @@ def test_the_hint_goes_with_the_links_it_is_about() -> None:
     plan.changes["add 1"], plan.notes = "a link", ["the first link"]
     gateway_restore._drop_links(plan)
     assert not plan.notes
+
+
+def test_every_part_of_the_page_fetches_the_helpers_it_calls() -> None:
+    """A helper named like something of the browser (closed, when) would fail unseen."""
+    tools, _style, *parts = PAGE_FILES
+    given = re.findall(r"^export \{\n(.*?)\n\};", tools.read_text("utf-8"), re.S | re.M)
+    assert len(given) == 1
+    for file in (*parts, PANEL_FILE):
+        text = file.read_text("utf-8")
+        lists = re.findall(r"^const \{\n(.*?)\n\} = await import", text, re.S | re.M)
+        taken = set(re.findall(r"\w+", "".join(lists)))
+        called = {
+            name
+            for name in re.findall(r"\w+", given[0])
+            if re.search(rf"(?<![\w$.]){name}\(", text)
+        }
+        assert called <= taken, (file.name, called - taken)

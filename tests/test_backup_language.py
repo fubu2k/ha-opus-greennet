@@ -18,6 +18,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
+from custom_components.opus_greennet.config_backup import PAGE_FILES
 from custom_components.opus_greennet.config_backup.api import (
     PREFIX,
     async_register_api,
@@ -64,6 +65,9 @@ PANEL, HISTORY, REPLACE, COPY, PROJECT, SETUP, LINKS = (
         "opus-link-edit.js",
     )
 )
+# The page is written in several files.
+PAGE_TEXT = "".join(file.read_text(encoding="utf-8") for file in PAGE_FILES)
+PANEL = PAGE_TEXT + PANEL
 GERMAN_LETTERS = re.compile("[äöüßÄÖÜ„]")
 
 
@@ -74,7 +78,7 @@ def _fields(text: str) -> set[str]:
 def _python_texts() -> set[str]:
     """Return every literal passed to ``tr``."""
     found = set()
-    for path in FOLDER.glob("*.py"):
+    for path in FOLDER.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if (
                 isinstance(node, ast.Call)
@@ -129,7 +133,7 @@ def test_every_message_has_both_languages() -> None:
     for english, german in GERMAN.items():
         assert _fields(english) == _fields(german), english
         assert not GERMAN_LETTERS.search(english)
-    for path in FOLDER.glob("*.py"):
+    for path in FOLDER.rglob("*.py"):
         if path.name != "german.py":
             assert not GERMAN_LETTERS.search(path.read_text(encoding="utf-8")), path
 

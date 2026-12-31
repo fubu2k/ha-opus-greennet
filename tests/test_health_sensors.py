@@ -540,7 +540,10 @@ async def test_an_incomplete_backup_counts_until_there_is_a_complete_one(
     hass: HomeAssistant, backups: BackupManager
 ) -> None:
     # Also one made by hand while the automatic backup is off.
-    made = "custom_components.opus_greennet.config_backup.manager.lacks_common_parts"
+    made = (
+        "custom_components.opus_greennet.config_backup"
+        ".manager_parts.common.lacks_common_parts"
+    )
     (gateway,) = backups.gateways()
     with patch(made, return_value=True):
         backups.async_gateway_create(gateway["entry_id"], PASSWORD, radio=False)
