@@ -801,3 +801,32 @@ async def test_a_name_that_ends_with_half_an_emoji_can_be_sent(
     await hass.async_block_till_done()
     await manager.open_parts.async_add(backup_id, entry_id, {DEVICE: ["links"]})
     assert b"Lamp" in json_bytes(await manager.async_info())
+
+
+@pytest.mark.parametrize(
+    ("stored", "left", "said"),
+    [
+        (None, {}, False),
+        ({"b": {"e": {"D": ["links"]}}}, {"b": {"e": {"D": ["links"]}}}, False),
+        (["b"], {}, True),
+        ({"b": ["e"]}, {}, True),
+        ({"b": {"e": "D"}}, {}, True),
+        (
+            {"b": {"e": {"C": "links", "B": [1], "D": ["name"]}}},
+            {"b": {"e": {"D": ["name"]}}},
+            True,
+        ),
+    ],
+)
+async def test_of_a_damaged_list_only_the_usable_part_is_taken(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    stored: Any,
+    left: dict[str, Any],
+    said: bool,
+) -> None:
+    with patch.object(Store, "async_load", return_value=stored):
+        parts = OpenParts(hass)
+        assert await parts.async_all(["b"]) == left
+    await parts.async_set("b", "e", "D", ())
+    assert ("is damaged" in caplog.text) is said
