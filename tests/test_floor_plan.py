@@ -692,7 +692,7 @@ async def test_an_alarm_system_hangs_on_an_output(
     for wrong in ({"channel": 9}, {"channel": -1}, {"device_id": "FFFFFF00"}):
         fields = {"device_id": DEVICE, "channel": 0, "on": True} | wrong
         assert await ask("set_alarm", **fields) == "not_found"
-    answer = await ask("set_alarm", device_id=DEVICE, channel=0, on=False)
+    answer = await ask("set_alarm", device_id=DEVICE.lower(), channel=0, on=False)
     assert answer["symbol"] == before
     assert "alarm_outputs" not in entry.options
     assert finder.excluded == frozenset()
@@ -711,6 +711,8 @@ async def test_an_alarm_system_hangs_on_an_output(
     assert (await ask("get"))["gateways"][0]["alarms"] == {}
     gone = await ask("set_alarm", device_id=DEVICE, channel=0, on=True)
     assert gone == "not_found"
+    unknown = {"device_id": "unknown-0123456789abcdef", "at": [0.1, 0.1]}
+    assert await ask("place", floor_id="x", **unknown) == "not_found"
 
 
 async def test_the_page_finds_what_a_device_is_doing(

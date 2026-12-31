@@ -622,7 +622,10 @@ async def _set_alarm(
     if entry.state is not ConfigEntryState.LOADED:
         raise FloorPlanError("not_found")
     coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
-    device = coordinator.get_device(msg["device_id"])
+    wanted = msg["device_id"].upper()
+    device = next(
+        (d for d in coordinator.devices.values() if d.device_id.upper() == wanted), None
+    )
     if (
         device is None
         or not can_be_alarm(device)
@@ -652,6 +655,8 @@ async def _place(
     device = valid_device(msg["device_id"])
     key = msg["device_id"].lower()
     if key.startswith(UNKNOWN_PREFIX):
+        if entry.state is not ConfigEntryState.LOADED:
+            raise FloorPlanError("not_found")
         address = async_unknown_switch(hass, entry, key, ("button", "sensor"))
         device = None if address is None else f"{RADIO}{address}"
     elif device is not None and device.startswith(RADIO):
