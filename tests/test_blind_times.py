@@ -22,6 +22,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet import blind_times, coordinator
@@ -53,6 +54,7 @@ from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
     DOMAIN,
 )
+from custom_components.opus_greennet.coordinator import SIGNAL_DEVICE_STATE_UPDATE
 from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -1184,6 +1186,23 @@ async def test_a_page_that_asks_first_does_not_stop_the_loading(
         await async_setup_blind_times(hass)
         await async_setup_blind_times(hass)
     load.assert_awaited_once()
+
+
+async def test_a_time_kept_here_is_told_to_the_entities(
+    hass: HomeAssistant, times: BlindTimes, entry: ConfigEntry
+) -> None:
+    """The number of the device showed the old one until the next telegram."""
+    told: list[Any] = []
+    signal = f"{SIGNAL_DEVICE_STATE_UPDATE}_{EURID}_{MOTOR}"
+    async_dispatcher_connect(hass, signal, callback(lambda device: told.append(device)))
+    await times.async_start(entry.entry_id, MOTOR, 0, 46)
+    session = times.session
+    assert session is not None
+    session.phase = Phase.READY
+    session.measured = {"down": 20.0, "up": 21.0}
+    await times.async_save(session.number)
+    assert session.outcome == "saved"
+    assert [device.device_id for device in told] == [MOTOR]
 
 
 async def test_a_file_that_cannot_be_looked_at_leaves_no_notice(
