@@ -914,7 +914,12 @@ class BlindTimes:
         # A failed save is only logged by Home Assistant, so look. Else a restart
         # would put the earlier values back.
         disk: Store[dict[str, Pending]] = Store(self.hass, 1, STORE_KEY)
-        if key in (await disk.async_load() or {}) and key not in self.pending:
+        try:
+            kept = key in (await disk.async_load() or {})
+        except HomeAssistantError, OSError:
+            # Nothing is wrong with the blind; storing it once more does no harm.
+            kept = True
+        if kept and key not in self.pending:
             self._store.async_delay_save(lambda: self.pending, SAVE_AGAIN_SECONDS)
 
     async def async_forget(self, entry_id: str, device_id: str) -> None:
