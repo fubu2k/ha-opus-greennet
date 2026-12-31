@@ -113,6 +113,8 @@ class Reception:
             return
         dbm = info.get("dbm")
         if isinstance(dbm, bool) or not isinstance(dbm, int) or dbm not in DBM_RANGE:
+            # The last one came now, and which way is not known.
+            self.last_path = None
             return
         if (level := repeater_level(info)) is None:
             self.last_path = None
