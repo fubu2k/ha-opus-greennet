@@ -1,4 +1,4 @@
-"""Travel times tab of the page in the sidebar (administrators only).
+"""The page "Calibrate a blind" in the sidebar (administrators only).
 
 It measures how long a blind really travels and stores the result. The blind
 only moves, and a value is only written, when the user presses a button.
@@ -105,7 +105,7 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
             path="blind-times",
             element=PANEL_ELEMENT,
             module_url=await async_serve_module(hass, PANEL_FILE),
-            english="Calibrate blinds",
+            english="Calibrate a blind",
             german="Jalousie einmessen",
             wanted=async_tab_wanted,
             # Reached from the start page and from each blind in the devices.
