@@ -52,7 +52,7 @@ from custom_components.opus_greennet.config_backup.store import (
 )
 from custom_components.opus_greennet.config_backup.texts import set_language
 from tests.fake_gateway import FakeGateway
-from tests.ha_helpers import setup_bridge
+from tests.ha_helpers import setup_bridge, wait_until
 from tests.test_backup_api import Login, login, manager
 from tests.test_config_backup import MINIMAL, _finish, admin
 
@@ -1025,6 +1025,37 @@ async def test_an_automatic_backup_copied_too_early_is_noted_later(
 
 
 # -- back from the storage -----------------------------------------------------------
+
+
+async def test_no_new_password_while_a_backup_comes_back(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    manager: BackupManager,  # noqa: F811
+) -> None:
+    """The backup would keep the old one without being counted."""
+    await setup_bridge(hass, gateway)
+    await manager.async_key_set(PASSWORD)
+    backup_id = await _gateway_backup(manager)
+    data = manager.store.read(backup_id)
+    manager.store.delete(backup_id)
+    started, go_on = threading.Event(), threading.Event()
+    adopt = manager.store.adopt
+
+    def slow(*args: Any) -> Any:
+        started.set()
+        go_on.wait(5)
+        return adopt(*args)
+
+    with patch.object(manager.store, "adopt", slow):
+        coming = hass.async_create_task(manager.async_adopt(backup_id, data))
+        await wait_until(started.is_set)
+        try:
+            with pytest.raises(JobError, match="already running"):
+                await manager.async_key_change(PASSWORD, f"{PASSWORD} new")
+        finally:
+            go_on.set()
+            await coming
+    await manager.async_key_change(PASSWORD, f"{PASSWORD} new")
 
 
 async def test_a_backup_comes_back_under_its_own_name(
