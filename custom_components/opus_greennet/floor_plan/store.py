@@ -508,7 +508,8 @@ async def async_rename_device(
 ) -> None:
     """Give the place of a device to the one that took over from it.
 
-    A replacement that has a place of its own keeps that one.
+    A replacement that has a place of its own keeps that one, and the old device
+    keeps its place too: an undo then finds everything as it was.
     """
     old, new = old.upper(), new.upper()
     try:
@@ -517,10 +518,10 @@ async def async_rename_device(
         ):
             return
         async with _changing(hass, entry_id) as floors:
-            placed = any(new in floor["places"] for floor in floors)
+            if any(new in floor["places"] for floor in floors):
+                return
             for floor in floors:
-                at = floor["places"].pop(old, None)
-                if at is not None and not placed:
+                if (at := floor["places"].pop(old, None)) is not None:
                     floor["places"][new] = at
     except FloorPlanError as err:
         # The devices are exchanged anyway; the place can be set again by hand.
