@@ -646,6 +646,16 @@ def test_only_changed_floor_plans_are_kept_for_an_undo() -> None:
     assert names == ["Floor plans"]
 
 
+def test_a_plan_without_a_safe_copy_is_found_in_other_letters() -> None:
+    """The restore takes "EG" and "eg" for the same floor, so this has to as well."""
+    one = {"name": "EG", "unit": "", "places": {}}
+    roof = {**one, "name": "Roof"}
+    saved = {"gateways": [{"title": "GW", "floor_plans": [one, roof]}]}
+    kept, names = undo_home.leave_out(saved, ["floor_plans/eg"])
+    assert kept["gateways"] == [{"title": "GW", "floor_plans": [roof]}]
+    assert names == ["floor plan 'EG'"]
+
+
 def test_a_gateway_that_went_away_meanwhile_has_no_changed_travel_times() -> None:
     """Whoever deleted it: the restore has not changed them."""
     assert undo_home._changed_times({"travel_times": {DEVICE: {"0": 5}}}, None) == {}
