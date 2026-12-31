@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.auth.models import Group, User
@@ -41,6 +41,7 @@ from custom_components.opus_greennet.house import (
     PANEL_FILE,
     PANEL_URL_PATH,
     TITLES,
+    _goals,
 )
 from custom_components.opus_greennet.house.automations import async_automations
 from custom_components.opus_greennet.house.store import (
@@ -366,6 +367,112 @@ async def test_an_answer_is_only_told_to_who_may_see_the_device(
     assert await ask(f"{COMMAND}/answers") == "not_shown"
 
 
+BLIND = "0581AB03"
+
+
+@pytest.fixture
+async def blind(hass: HomeAssistant, gateway: FakeGateway, admin: User) -> str:  # noqa: F811
+    """Return a blind that is 80 % open and needs a minute, on the shown page."""
+    gateway.devices = [
+        device_object(
+            BLIND,
+            "D2-05-02",
+            friendly_id="Blind",
+            configuration={
+                "parameters": [{"key": "verticalMovementTime", "value": 60}]
+            },
+            states=[{"key": "position", "value": 20.0}],
+        )
+    ]
+    await setup_bridge(hass, gateway)
+    await hass.data[DATA_HOUSE].async_show(True)
+    return next(
+        one.entity_id
+        for one in er.async_get(hass).entities.values()
+        if one.domain == "cover"
+    )
+
+
+async def test_a_blind_on_its_way_tells_its_goal_until_it_changes(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    blind: str,
+    admin: User,  # noqa: F811
+) -> None:
+    """A new goal in the same direction changes no state in Home Assistant."""
+    target = {"entity_id": blind}
+
+    async def act(action: str, **data: Any) -> None:
+        await hass.services.async_call("cover", action, target | data, blocking=True)
+
+    told: list[dict[str, int]] = []
+    connection = MagicMock(user=admin, subscriptions={})
+    connection.send_message = lambda message: told.append(message["event"]["goals"])
+    _goals(hass, connection, {"id": 1})
+    assert told[-1] == {}
+    await act("set_cover_position", position=39)
+    assert hass.states.get(blind).state == "closing"
+    assert told[-1] == {blind: 39}
+    # Somebody else sends it on, for example at the wall: still closing.
+    function = {"key": "position", "channel": 0, "value": "90"}
+    await gateway.push(telegram(BLIND, [function], direction="to"))
+    await hass.async_block_till_done()
+    assert hass.states.get(blind).state == "closing"
+    assert told[-1] == {blind: 10}
+    await act("stop_cover")
+    assert told[-1] == {}
+    # All the way is what the direction says already.
+    await act("set_cover_position", position=30)
+    assert told[-1] == {blind: 30}
+    await act("close_cover")
+    assert hass.states.get(blind).state == "closing"
+    assert told[-1] == {}
+
+
+async def test_a_goal_is_only_told_to_who_may_see_the_blind(
+    hass: HomeAssistant,
+    blind: str,
+    page: Any,  # noqa: F811
+) -> None:
+    user = await hass.auth.async_create_user("Guest", group_ids=["system-users"])
+    user.groups = [Group(name="Guests", policy={"entities": {"entity_ids": {}}})]
+    user.invalidate_cache()
+    async with page(user) as call:
+        data = {"entity_id": blind, "position": 39}
+        await hass.services.async_call(
+            "cover", "set_cover_position", data, blocking=True
+        )
+        assert (await call(type=f"{COMMAND}/goals"))["success"]
+        assert (await call(type="ping"))["event"] == {"goals": {}}
+    await hass.data[DATA_HOUSE].async_show(False)
+    async with page() as call:
+        assert (await call(type=f"{COMMAND}/goals"))["error"]["code"] == "not_shown"
+
+
+def test_the_page_names_a_goal_only_while_the_blind_moves() -> None:
+    script = """
+const fill = (text, values) => text.replace("{percent}", values.percent);
+const says = (states, goals) => (function (id) { BODY }).call({
+  _statesOf: () => states, _goals: goals, _fill: fill,
+  _say: { heads_for: "Moving to {percent} %" },
+}, "a");
+const at = (entity_id, state) => ({ entity_id, state });
+const both = [at("cover.a", "closing"), at("cover.b", "closing")];
+console.log(JSON.stringify([
+  says([at("cover.a", "closing")], { "cover.a": 39 }),
+  says([at("cover.a", "open")], { "cover.a": 39 }),
+  says([at("cover.a", "closing")], {}),
+  says(both, { "cover.a": 39 }),
+  says(both, { "cover.a": 39, "cover.b": 39 }),
+]));
+""".replace("BODY", _method("_headsFor(id)"))
+    if (node := shutil.which("node")) is None:
+        pytest.skip("Node.js is not installed")
+    told = subprocess.run([node, "-e", script], capture_output=True, check=True)  # noqa: S603
+    want = "Moving to 39 %"
+    assert json.loads(told.stdout) == [want, None, None, None, want]
+
+
 def test_only_a_report_that_fits_counts_as_done() -> None:
     """What Home Assistant expects is no answer, and nothing is sent twice."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
@@ -538,6 +645,7 @@ def test_the_page_only_uses_its_own_commands() -> None:
         "image",
         "automations",
         "answers",
+        "goals",
         "place",
         "scenes",
     }
