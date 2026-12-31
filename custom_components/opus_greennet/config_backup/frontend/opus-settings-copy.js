@@ -223,7 +223,7 @@ export class SettingsCopyView {
     this._page._run(async () => {
       try {
         const devices = await this._page._ws("copy_devices", { entry_id: entry });
-        if (this._entry === entry) this._devices = devices.sort((a, b) => a.name.localeCompare(b.name));
+        if (this._entry === entry) this._devices = devices.sort((a, b) => a.name.localeCompare(b.name, this._page._hass.locale?.language, { numeric: true }));
       } catch (err) {
         if (this._entry === entry) {
           this._failed = true;
