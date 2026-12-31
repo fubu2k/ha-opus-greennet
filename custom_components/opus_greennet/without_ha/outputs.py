@@ -148,12 +148,14 @@ def _linked(
     source: dict[str, Any],
     presses: Presses,
     receivers: frozenset[str],
+    *,
+    blind: bool,
 ) -> Way | None:
     """Return what a link table entry contributes, None if it switches nothing."""
     if source["state"] == "base":
         # A gateway or a radio stick, so no button to press.
         return None
-    if str(link["eep"]).upper() in LOCKING_EEPS:
+    if blind and str(link["eep"]).upper() in LOCKING_EEPS:
         # An open window keeps a blind up; it moves nothing.
         return None
     effects = _effects(link, sensor=source["kind"] in ("sensor", "motion"))
@@ -200,7 +202,13 @@ def _links_of(
     """Return the wall switches and sensors linked to one output."""
     ways: list[Way] = []
     for link in links:
-        way = _linked(link, nodes[link["source"]], presses, receivers)
+        way = _linked(
+            link,
+            nodes[link["source"]],
+            presses,
+            receivers,
+            blind=node["kind"] == "cover",
+        )
         if way is None:
             continue
         if node["channels"] > 1 and link["channel"] != channel + 1:
