@@ -571,6 +571,23 @@ async def test_a_blueprint_without_a_path_does_not_stop_the_backup(used: Any) ->
     assert backup["configs"][0]["config"]["use_blueprint"] == use
 
 
+@pytest.mark.parametrize("path", ["", " ", "\t"])
+async def test_an_empty_blueprint_path_is_no_blueprint(path: str) -> None:
+    """Nothing is missing, so there is no warning; the backup can be opened."""
+    home: Any = _built_home()
+    use = {"path": path, "input": {"light": "light.lamp"}}
+    view = (200, {"use_blueprint": use})
+    home.views["GET", "/api/config/automation/config/a"] = view
+    args = argparse.Namespace(
+        integration="opus_greennet", everything=False, config_dir=None
+    )
+    backup = await build_backup(home, args)
+    assert backup is not None and backup["blueprints"] == []
+    assert not any("Blueprint" in line for line in backup["warnings"])
+    opened = parse_ha_backup(json.dumps(backup).encode())
+    assert opened["configs"][0]["config"]["use_blueprint"] == use
+
+
 async def test_after_a_swap_all_gateways_are_compared() -> None:
     """If the saved gateway is not there, no present one is left out."""
     home: Any = _built_home()
