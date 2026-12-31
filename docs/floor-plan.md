@@ -238,7 +238,8 @@ its own, and while the output is on the plan shows a red alarm with a turning li
 switched off the red colour stays.
 
 This only changes what is shown. Such an output is never switched by **Find an actuator** and never
-chosen together with all others. Home Assistant backups contain the choice.
+chosen together with all others. Home Assistant backups contain the choice. It is kept when the
+device is only removed in Home Assistant, and forgotten once the gateway has deleted it.
 
 ## Switch a repeater on the plan
 
