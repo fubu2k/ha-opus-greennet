@@ -29,7 +29,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
@@ -879,6 +882,13 @@ class BlindTimes:
                 )
                 device.local_travel_times = times
                 async_store_travel_times(self.hass, entry, session.device_id, times)
+                # The number of the device shows it as well.
+                async_dispatcher_send(
+                    self.hass,
+                    f"{SIGNAL_DEVICE_STATE_UPDATE}_{coordinator.eag_id}"
+                    f"_{device.device_id}",
+                    device,
+                )
         except Exception as err:
             if not isinstance(err, HomeAssistantError | OSError):
                 _LOGGER.exception("Unexpected error while saving a travel time")
