@@ -23,7 +23,9 @@ from ..const import (
 from .gateway_engine import Places, as_object, firmware, source_eurid, stored_notes
 from .saved_device import (
     PARAMETER_NAMES,
+    ROCKER_VALUES,
     SENDER_EEPS,
+    VALUE_NAMES,
     Link,
     SavedDevice,
     device_labels,
@@ -144,6 +146,26 @@ def article_text(device: SavedDevice) -> str:
     return f"{number} ({status})" if status not in ("", tr("current")) else number
 
 
+def _setting(key: str, value: Any, unit: str) -> str:
+    """Return a value as it can be read without knowing what the gateway writes."""
+    if value == "off":
+        return tr("Off")
+    base = key.partition("#")[0]
+    if VALUE_NAMES.get(base) is ROCKER_VALUES and not isinstance(value, str):
+        # A bare number is in no list of the gateway. All 1-channel switches say 0
+        # for rocker A, which is most likely not assigned (docs/devices.md).
+        if base == "functionRockerA" and value == 0:
+            return tr("probably inactive ({value})", value=value_text(value))
+        return f"{tr('unknown')} ({value_text(value)})"
+    return f"{setting_text(key, value)}{unit}"
+
+
+def _repeater(mode: str) -> str:
+    """Return the repeater mode in words."""
+    names = {"off": tr("Off"), "level_1": tr("level 1"), "level_2": tr("level 2")}
+    return names.get(mode, mode)
+
+
 def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
     """Return names and values of the settings, and how many are not on the sheet."""
     shown, left = [], 0
@@ -153,11 +175,11 @@ def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
             if isinstance(value, float) and value.is_integer():
                 value = int(value)
             unit = f" {device.units[key]}" if key in device.units else ""
-            shown.append([parameter_name(key), f"{setting_text(key, value)}{unit}"])
+            shown.append([parameter_name(key), _setting(key, value, unit)])
         elif base != "lastVerticalMovementTime":
             left += 1
     if device.repeater:
-        shown.append([tr("Repeater"), str(device.repeater)])
+        shown.append([tr("Repeater"), _repeater(device.repeater)])
     return shown, tr("{count} more only in the backup", count=left) if left else ""
 
 
