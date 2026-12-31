@@ -458,7 +458,7 @@ async def test_the_backup_sensors_follow_the_backups(
     await wait_until(lambda: _state(hass, "last_backup").state != "unknown")
     state = _state(hass, "last_backup")
     made = dt_util.parse_datetime(state.state)
-    assert made and abs(dt_util.utcnow() - made) < timedelta(minutes=1)
+    assert made and abs(dt_util.now() - made) < timedelta(minutes=1)
     assert state.attributes["home_assistant"] is None
 
     (backup,) = (await backups.async_info())["backups"]
