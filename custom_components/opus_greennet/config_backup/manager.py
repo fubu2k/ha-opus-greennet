@@ -52,6 +52,7 @@ from .emergency_sheet import (
     masked_texts,
 )
 from .errors import (
+    ChangedMeanwhileError,
     JobError,
     async_error_text,
     left_unanswered,
@@ -1178,14 +1179,24 @@ class BackupManager:
     ) -> tuple[dict[str, Any], gateway_engine.Places, str | None]:
         """Read what the gateway has stored, without any radio request.
 
-        The last value is what the gateway takes for the present time.
+        The last value is what the gateway takes for the present time. Settings can
+        also be written without a job, by an action or a slider: what was read
+        meanwhile may be half before and half after.
         """
         coordinator = self._coordinator(entry_id)
+        changes = coordinator.stored_changes
         reader: Any = _GatewayReader(self.hass, coordinator)
         places = async_places(self.hass, entry_id)
         backup = await gateway_engine.read_gateway(
             reader, radio=False, progress=lambda _: None, places=places
         )
+        if changes % 2 or coordinator.stored_changes != changes:
+            raise ChangedMeanwhileError(
+                tr(
+                    "Something else ran while the gateway was read, "
+                    "so nothing was saved."
+                )
+            )
         backup["eurid"] = coordinator.eag_id
         return backup, places, reader.gateway_time
 
