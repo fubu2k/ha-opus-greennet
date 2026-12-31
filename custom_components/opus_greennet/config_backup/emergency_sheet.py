@@ -33,7 +33,7 @@ from .saved_device import (
     unknown_receivers,
     value_text,
 )
-from .texts import LANGUAGE, tr, when_text
+from .texts import LANGUAGE, day_text, tr, when_text
 
 # Beside PARAMETER_NAMES; a dimmer has one ramp for each rocker.
 RAMP = "rampingTime"
@@ -339,7 +339,7 @@ def emergency_sheet(
     others.sort(
         key=lambda entry: (natural_key(entry["room"]), natural_key(entry["name"]))
     )
-    created = when_text(backup.get("created"))
+    created = day_text(backup.get("created"))
     warnings = []
     if backup.get("interrupted"):
         warnings.append(
@@ -360,7 +360,7 @@ def emergency_sheet(
             [tr("Backup of"), created],
             [tr("Gateway firmware"), firmware(backup) or tr("unknown")],
             [tr("Gateway ID"), id_ending(source_eurid(backup))],
-            [tr("Actuators"), str(sum(map(len, rooms.values())))],
+            [tr("Devices that switch"), str(sum(map(len, rooms.values())))],
         ],
         "warnings": warnings,
         "steps_title": tr("After a total failure, in this order"),
