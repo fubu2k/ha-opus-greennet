@@ -194,6 +194,7 @@ GERMAN: dict[str, str] = {
     "no": "nein",
     "green": "grün",
     "inactive": "inaktiv",
+    "probably inactive ({value})": "vermutlich inaktiv ({value})",
     "level 1": "Stufe 1",
     "level 2": "Stufe 2",
     "off": "aus",
