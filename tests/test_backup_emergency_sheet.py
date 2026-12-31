@@ -485,6 +485,9 @@ def test_the_date_is_written_as_usual(
     language: str, created: str | None, shown: str
 ) -> None:
     set_language(language)
-    sheet = emergency_sheet(_backup(created=created), {}, [])
+    try:
+        sheet = emergency_sheet(_backup(created=created), {}, [])
+    finally:
+        set_language("en")
     assert sheet["facts"][0][1].startswith(shown)
     assert sheet["facts"][0][1] in sheet["page_line"]
