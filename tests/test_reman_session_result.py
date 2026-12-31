@@ -37,7 +37,7 @@ EARLIER = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
     coordinator._connection._available = True  # noqa: SLF001
-    coordinator._apply_device_list(  # noqa: SLF001
+    coordinator._inventory.apply_list(  # noqa: SLF001
         {
             "header": {"content": "devices"},
             "devices": [

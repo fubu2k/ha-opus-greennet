@@ -64,7 +64,7 @@ def coord() -> Iterator[OpusGreenNetCoordinator]:
 def _apply(
     coord: OpusGreenNetCoordinator, *, authoritative: bool = True, **fields: object
 ) -> None:
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         {
             "header": {"content": "devices"},
             "devices": [device_object(DEVICE_ID, "D2-01-01", **fields)],

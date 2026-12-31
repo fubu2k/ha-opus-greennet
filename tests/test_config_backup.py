@@ -1350,7 +1350,9 @@ async def test_home_assistant_shows_what_a_restore_wrote(
     (result,) = (await _finish(manager))["result"]["devices"]
     assert not result["errors"] and len(result["changes"]) == 3
     assert device.setting_reading("verticalMovementTime") == 25.5
-    coordinator._apply_device_object(_learned_again(gateway.eurid), authoritative=False)
+    coordinator._inventory.apply_device(
+        _learned_again(gateway.eurid), authoritative=False
+    )
     device = coordinator.get_device(DEVICE)
     assert device.setting_reading("verticalMovementTime") == 25.5
 

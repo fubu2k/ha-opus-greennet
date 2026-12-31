@@ -49,7 +49,7 @@ def test_rssi_update_after_press_does_not_replay_button(coordinator):
     with patch(DISPATCH, side_effect=lambda *args: seen.append(_snapshot(args[-1]))):
         # Signal metadata from the periodic refresh and from a new stream.
         for authoritative in (False, True):
-            coordinator._apply_device_list(
+            coordinator._inventory.apply_list(
                 {"devices": [device_object("ROCKER1", "F6-02-01", dbm=-61)]},
                 authoritative=authoritative,
             )

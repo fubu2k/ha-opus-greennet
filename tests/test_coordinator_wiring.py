@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
@@ -11,6 +12,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
+from custom_components.opus_greennet.api import OpusAuthError, OpusConnectionError
 from custom_components.opus_greennet.coordinator import (
     SIGNAL_DEVICE_STATE_UPDATE,
     CoverRun,
@@ -18,7 +20,7 @@ from custom_components.opus_greennet.coordinator import (
 )
 from custom_components.opus_greennet.gateway import connection
 from custom_components.opus_greennet.last_change import ChangeTracker
-from tests.fake_gateway import EURID, FakeGateway, device_object
+from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
 
 DEVICE = "DEV1"
@@ -130,3 +132,72 @@ async def test_another_gateway_at_the_address_is_an_outage(
     await coordinator._connection._async_probe()
     await coordinator._connection._async_probe()
     assert not coordinator.available
+
+
+async def test_the_gateway_is_not_named_when_its_products_cannot_be_read(
+    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    caplog.set_level(logging.DEBUG, "custom_components.opus_greennet")
+    caplog.clear()
+    refused = OpusConnectionError(f"no route to {EURID}")
+    with patch.object(coordinator.client, "async_get", side_effect=refused):
+        assert not await coordinator._catalog.async_load_product_names()
+    assert "product names" in caplog.text
+    assert EURID not in caplog.text
+
+
+async def test_a_device_that_is_back_did_nothing_before(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    await coordinator.async_turn_on(DEVICE)
+    states = [{"key": "switch", "value": "on"}]
+    await gateway.push(telegram(DEVICE, states))
+    await wait_until(lambda: bool(coordinator.last_changes.changes))
+    assert (DEVICE, 0) in coordinator.last_changes.changes
+
+    coordinator._inventory.mark_deleted({"deviceId": DEVICE})
+    await coordinator._inventory.async_read()
+    assert not coordinator.device_deleted_on_gateway(DEVICE)
+    assert (DEVICE, 0) not in coordinator.last_changes.changes
+
+
+async def test_a_device_is_not_deleted_while_its_settings_are_written(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    path = f"/devices/{DEVICE}"
+    async with coordinator.setting_lock(DEVICE):
+        deleting = asyncio.ensure_future(
+            coordinator.async_delete_gateway_device(DEVICE)
+        )
+        await asyncio.sleep(0.05)
+        assert not gateway.requests_to("DELETE", path)
+    await asyncio.gather(deleting, return_exceptions=True)
+    assert len(gateway.requests_to("DELETE", path)) == 1
+
+
+async def test_a_device_the_stream_told_of_is_not_created(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    # The answer to the check is older than what the stream told.
+    gateway.devices = []
+    assert not await coordinator.async_add_device("label", "Lamp", DEVICE)
+    assert not gateway.requests_to("POST", "/devices")
+
+
+async def test_a_login_refused_while_adding_is_asked_for_again(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    refused = OpusAuthError("401")
+    with (
+        patch.object(coordinator.client, "async_get", side_effect=refused),
+        pytest.raises(OpusAuthError),
+    ):
+        await coordinator.async_add_device("label", "Lamp", "FEFCA41C")
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress()
+    assert [flow["context"]["source"] for flow in flows] == ["reauth"]

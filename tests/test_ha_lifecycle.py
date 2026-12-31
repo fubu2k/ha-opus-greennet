@@ -73,7 +73,11 @@ async def test_setup_creates_and_unloads_entry(
     assert entry.state is config_entries.ConfigEntryState.NOT_LOADED
     assert hass.states.get(entity_id).state == "unavailable"
     assert not coordinator.available
-    assert not {*coordinator._tasks, *coordinator._connection._tasks}  # noqa: SLF001
+    assert not {
+        *coordinator._tasks,
+        *coordinator._inventory._tasks,
+        *coordinator._connection._tasks,
+    }  # noqa: SLF001
     # The gateway notices the closed stream at its next write.
     await gateway.push({"header": {"content": "keepalive"}})
     await wait_until(lambda: gateway.stream_count == 0)

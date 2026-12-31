@@ -433,7 +433,7 @@ def test_from_device_object_tolerates_wrapper_and_wrong_field_types():
 
 
 def test_device_object_keeps_string_and_numeric_representations(coord):
-    coord._apply_device_object(  # noqa: SLF001
+    coord._inventory.apply_device(  # noqa: SLF001
         {
             "deviceId": "DEV",
             "eeps": [{"eep": "D2-05-00"}, "junk"],
@@ -460,7 +460,7 @@ def test_device_object_keeps_string_and_numeric_representations(coord):
 
 @pytest.mark.parametrize("name", [None, True, [], {"a": 1}, ""], ids=repr)
 def test_device_object_without_usable_name_falls_back_to_the_id(coord, name):
-    coord._apply_device_object(  # noqa: SLF001
+    coord._inventory.apply_device(  # noqa: SLF001
         {"deviceId": "DEV", "friendlyId": name, "manufacturer": 5, "eeps": "x"},
         authoritative=True,
     )
@@ -472,7 +472,7 @@ def test_device_object_without_usable_name_falls_back_to_the_id(coord, name):
 
 @pytest.mark.parametrize("device_id", [None, 5, "", ["DEV"]], ids=repr)
 def test_device_object_without_valid_id_is_ignored(coord, device_id):
-    coord._apply_device_object(  # noqa: SLF001
+    coord._inventory.apply_device(  # noqa: SLF001
         {"deviceId": device_id, "eeps": [{"eep": "D2-01-00"}]}, authoritative=True
     )
     assert coord.devices == {}
@@ -573,7 +573,7 @@ def test_malformed_stream_document_is_ignored(coord, document):
     ids=repr,
 )
 def test_device_list_validates_containers(coord, document, expected):
-    coord._apply_device_list(document, authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(document, authoritative=True)  # noqa: SLF001
     assert set(coord.devices) == expected
 
 
@@ -635,7 +635,7 @@ async def test_put_response_status_contract(
 def test_device_list_dbm_boundary(coord, value, expected, authoritative):
     """Device lists only replace the signal with a valid reading."""
     coord.devices["DEV"] = EnOceanDevice("DEV", "Light", [{"eep": "D2-01-02"}], dbm=-70)
-    coord._apply_device_object(  # noqa: SLF001
+    coord._inventory.apply_device(  # noqa: SLF001
         {"deviceId": "DEV", "eeps": [{"eep": "D2-01-02"}], "dbm": value},
         authoritative=authoritative,
     )

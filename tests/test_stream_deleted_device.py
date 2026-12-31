@@ -153,7 +153,7 @@ async def test_older_device_list_does_not_revive_a_deleted_device(
     await wait_until(lambda: hass.states.get(entity_id).state == "unavailable")
 
     # A periodic refresh requested before the deletion arrives afterwards.
-    coordinator._apply_device_list(  # noqa: SLF001
+    coordinator._inventory.apply_list(  # noqa: SLF001
         {"devices": [_switch("on")]},
         authoritative=False,
         requested_at=requested_before,
@@ -163,7 +163,7 @@ async def test_older_device_list_does_not_revive_a_deleted_device(
     assert coordinator.device_deleted_on_gateway(SWITCH)
 
     # A list requested after the deletion is current again.
-    coordinator._apply_device_list(  # noqa: SLF001
+    coordinator._inventory.apply_list(  # noqa: SLF001
         {"devices": [_switch("off")]},
         authoritative=False,
         requested_at=monotonic(),
@@ -212,7 +212,7 @@ async def test_delayed_unknown_lookup_does_not_revive_deleted_or_forgotten_devic
             return await original_get(path)
 
         monkeypatch.setattr(coordinator.client, "async_get", held_get)
-        lookup_task = asyncio.create_task(coordinator._async_lookup_device(new_id))  # noqa: SLF001
+        lookup_task = asyncio.create_task(coordinator._inventory._async_lookup(new_id))  # noqa: SLF001
         await lookup_started.wait()
 
         # Stream discovers the device while the lookup is still in flight.
@@ -256,7 +256,7 @@ async def test_delayed_unknown_lookup_does_not_overwrite_newer_stream_state(
         return await original_get(path)
 
     monkeypatch.setattr(coordinator.client, "async_get", held_get)
-    lookup_task = asyncio.create_task(coordinator._async_lookup_device(new_id))  # noqa: SLF001
+    lookup_task = asyncio.create_task(coordinator._inventory._async_lookup(new_id))  # noqa: SLF001
     await lookup_started.wait()
 
     await gateway.push(_document(_switch("on", new_id)))

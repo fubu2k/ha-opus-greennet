@@ -156,7 +156,7 @@ async def test_writes_to_one_device_do_not_interleave(
 
 
 def _list_timer(coord, value: float) -> None:
-    coord._apply_device_object(  # noqa: SLF001
+    coord._inventory.apply_device(  # noqa: SLF001
         {
             "deviceId": "DEV1",
             "eeps": [{"eep": "D2-01-01"}],

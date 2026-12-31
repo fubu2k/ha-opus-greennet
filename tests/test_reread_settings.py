@@ -125,7 +125,7 @@ async def test_a_read_ends_the_protection_of_the_settings_it_reports(
     # Only the setting the device reported is released.
     assert set(coord._setting_guards._guards["DEV1"]) == {"verticalMovementTime"}
     # Without the protection a list shows what it carries.
-    coord._apply_device_list(_list(maxHoldingTime=40.0), authoritative=False)
+    coord._inventory.apply_list(_list(maxHoldingTime=40.0), authoritative=False)
     assert blind.channels[0].max_holding_time == 40.0
 
 

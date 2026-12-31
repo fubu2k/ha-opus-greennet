@@ -596,14 +596,14 @@ async def test_profiles_are_read_once_per_eep_combination() -> None:
             ("BROKEN", ("D2-01-12",)),
             ("EMPTY", ()),
         ):
-            coord._apply_device_object(  # noqa: SLF001
+            coord._inventory.apply_device(  # noqa: SLF001
                 _listed(device_id, *eeps), authoritative=True
             )
-        await coord._async_load_profiles()  # noqa: SLF001
+        await coord._catalog.async_load_profiles()  # noqa: SLF001
         # Already known combinations are not read again.
-        await coord._async_load_profiles()  # noqa: SLF001
+        await coord._catalog.async_load_profiles()  # noqa: SLF001
         # A device paired later takes the profile of the same EEPs.
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             _listed("C", "D2-01-11", "F6-03-01"), authoritative=True
         )
     assert coord.client.async_get.await_count == 2
@@ -619,10 +619,10 @@ async def test_profile_assigned_when_a_device_gains_known_eeps() -> None:
     profile = _profile(TWO_CHANNEL_SWITCH_PROFILE)
     coord.profiles[("D2-01-11",)] = profile
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             {"deviceId": "LATE", "eeps": []}, authoritative=True
         )
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             _listed("LATE", "D2-01-11"), authoritative=True
         )
     assert coord.devices["LATE"].profile is profile
@@ -632,11 +632,11 @@ async def test_rejected_credentials_while_reading_profiles_fail_setup() -> None:
     coord = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
     coord.client.async_get = AsyncMock(side_effect=OpusAuthError("status 401"))
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             _listed("A", "D2-01-11"), authoritative=True
         )
     with pytest.raises(OpusAuthError):
-        await coord._async_load_profiles()  # noqa: SLF001
+        await coord._catalog.async_load_profiles()  # noqa: SLF001
 
 
 def _outbound(coord, *functions: dict) -> None:
@@ -651,7 +651,7 @@ def test_foreign_set_parameters_command_keeps_configured_times() -> None:
         patch(f"{MODULE}.async_dispatcher_send"),
         patch(f"{MODULE}.async_call_later"),
     ):
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             _listed("DEV1", "D2-05-00"), authoritative=True
         )
         channel = coord.devices["DEV1"].get_or_create_channel(0)
@@ -685,7 +685,7 @@ def test_reference_run_travel_estimate(current, repositioning, travel, movement)
         patch(f"{MODULE}.async_dispatcher_send"),
         patch(f"{MODULE}.async_call_later") as call_later,
     ):
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             _listed("DEV1", "D2-05-02"), authoritative=True
         )
         device = coord.devices["DEV1"]
@@ -1143,7 +1143,7 @@ async def test_f6_10_00_tilted_handle_reaches_the_entities(
 def _cover_coordinator(position: int | None = 0) -> OpusGreenNetCoordinator:
     coord = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             _listed("DEV1", "D2-05-02"), authoritative=True
         )
     coord.devices["DEV1"].get_or_create_channel(0).position = position

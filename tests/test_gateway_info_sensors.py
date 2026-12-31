@@ -195,7 +195,7 @@ async def test_the_periodic_refresh_reads_information_address_and_devices() -> N
     with (
         patch.object(coordinator, "_async_refresh_system_info", step("info")),
         patch.object(coordinator, "_async_refresh_gateway_address", step("address")),
-        patch.object(coordinator, "_async_refresh_device_list", step("devices")),
+        patch.object(coordinator._inventory, "async_refresh", step("devices")),
     ):
         await coordinator._async_periodic_refresh()  # noqa: SLF001
     assert calls == ["info", "address", "devices"]

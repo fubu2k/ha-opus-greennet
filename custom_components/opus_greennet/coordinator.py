@@ -39,8 +39,6 @@ from typing import Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -54,7 +52,6 @@ from .api import (
     PRIORITY_BACKGROUND,
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
-    REQUEST_TIMEOUT,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
@@ -73,9 +70,6 @@ from .const import (
     DOMAIN,
     GATEWAY_ERROR_KEYS,
     GATEWAY_SETPOINT_LIMITS,
-    ISSUE_DATA_CONFIG_ENTRY_ID,
-    ISSUE_DATA_DEVICE_ID,
-    ISSUE_NEW_DEVICE,
     KEY_ANGLE,
     KEY_CHANNEL,
     KEY_DIMMER,
@@ -101,10 +95,11 @@ from .const import (
     VALUE_UNKNOWN,
     log_eurid,
     log_text,
-    markdown_placeholders,
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .gateway.catalog import PRODUCT_NAMES_TIMEOUT as PRODUCT_NAMES_TIMEOUT
+from .gateway.catalog import DeviceCatalog
 from .gateway.connection import FIRST_DEVICE_LIST_TIMEOUT as FIRST_DEVICE_LIST_TIMEOUT
 from .gateway.connection import GATEWAY_HEALTH_INTERVAL as GATEWAY_HEALTH_INTERVAL
 from .gateway.connection import (
@@ -122,13 +117,23 @@ from .gateway.connection import STREAM_LIMIT_FAILURES as STREAM_LIMIT_FAILURES
 from .gateway.connection import STREAM_MIN_HEALTHY_SECONDS as STREAM_MIN_HEALTHY_SECONDS
 from .gateway.connection import GatewayConnection
 from .gateway.connection import stream_retry_delay as stream_retry_delay
+from .gateway.device_notices import ISSUE_DEVICE_DELETED as ISSUE_DEVICE_DELETED
+from .gateway.device_notices import ISSUE_DEVICE_MISSING as ISSUE_DEVICE_MISSING
+from .gateway.device_notices import DeviceNotices
 from .gateway.errors import REQUEST_REJECTED_KEYS as REQUEST_REJECTED_KEYS
 from .gateway.errors import request_error as request_error
+from .gateway.inventory import UNKNOWN_DEVICE_LIMIT as UNKNOWN_DEVICE_LIMIT
+from .gateway.inventory import (
+    UNKNOWN_DEVICE_RETRY_SECONDS as UNKNOWN_DEVICE_RETRY_SECONDS,
+)
+from .gateway.inventory import DeviceInventory
 from .gateway.learn_mode import LEARN_MODE_DURATION as LEARN_MODE_DURATION
 from .gateway.learn_mode import RECEIVE_MODE_PATH as RECEIVE_MODE_PATH
 from .gateway.learn_mode import SIGNAL_LEARN_MODE_UPDATE as SIGNAL_LEARN_MODE_UPDATE
 from .gateway.learn_mode import LearnMode
 from .gateway.links import DeviceLinks
+from .gateway.pairing import DeviceInventoryError as DeviceInventoryError
+from .gateway.pairing import DevicePairing
 from .gateway.radio import CHANGING_REQUEST_KINDS as CHANGING_REQUEST_KINDS
 from .gateway.radio import COMMAND_MAX_QUEUE_SECONDS as COMMAND_MAX_QUEUE_SECONDS
 from .gateway.radio import MAX_WAITING_COMMANDS as MAX_WAITING_COMMANDS
@@ -145,7 +150,6 @@ from .gateway.setting_guards import StoredSettingGuards as StoredSettingGuards
 from .gateway.settings import DeviceSettings
 from .gateway.settings import snap_to_step as snap_to_step
 from .last_change import ChangeSource, ChangeTracker, same_targets
-from .radio_path import Reception
 from .reception_days import ReceptionDays, StoredDays
 from .usage import StoredUsage, UsageCounter
 from .wire import (
@@ -190,17 +194,6 @@ COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
 # refreshes slowly changing metadata (battery level, signal, movement times)
 # and picks up newly paired devices.
 DEVICE_LIST_REFRESH_INTERVAL = timedelta(minutes=30)
-# A telegram from a device missing in the device list triggers one lookup of
-# that device; failed lookups are retried after this many seconds.
-UNKNOWN_DEVICE_RETRY_SECONDS = 3600.0
-# Unknown senders remembered for that pause; the oldest is dropped beyond it.
-UNKNOWN_DEVICE_LIMIT = 256
-# Repair notice for a device that the gateway reported as deleted
-# (``"deleted": true`` in a stream device document, REST API 5.7).
-ISSUE_DEVICE_DELETED = "device_deleted_on_gateway"
-# Repair notice for a registered device the first device list of a start no
-# longer contains: it was deleted while Home Assistant was not listening.
-ISSUE_DEVICE_MISSING = "device_missing_on_gateway"
 OUTBOUND_STATE_RECONCILIATION_DELAYS = (5.0, 20.0)
 # Give the second radio status check time to return before withdrawing an
 # unconfirmed on/off or dimmer estimate.
@@ -216,8 +209,6 @@ COVER_ESTIMATE_TIMEOUT_UNKNOWN_TRAVEL = 120.0
 # acknowledgement; within this time an echo with the same content is not
 # mistaken for a command from another controller.
 OWN_COMMAND_ECHO_SECONDS = 2.0
-# Setup waits for the product names, which are for display only.
-PRODUCT_NAMES_TIMEOUT = 3.0
 # Internal reason for a background status check dropped before sending.
 SUPERSEDED = "superseded"
 
@@ -252,10 +243,6 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
     longest_first = sorted(known, key=lambda each: (-len(each), each))
     pattern = "|".join(map(re.escape, longest_first))
     return re.sub(pattern, "<gateway-id>", text, flags=re.IGNORECASE)
-
-
-class DeviceInventoryError(OpusApiError):
-    """The gateway inventory could not be checked before creation."""
 
 
 class GatewayMismatchError(OpusApiError):
@@ -426,12 +413,10 @@ class OpusGreenNetCoordinator:
         self.hass = hass
         self.client = client
         self.eag_id = eag_id
-        self._config_entry_id = config_entry_id
-        self._local_travel_times = local_travel_times
         self._reception_days_store = reception_days_store
         self._usage_store = usage_store
-        self.devices: dict[str, EnOceanDevice] = {}
         self.gateway_info: JsonObject = {}
+        self.last_changes = ChangeTracker()
         # ``(hostname, ipv4, ipv6)`` of the configured gateway host, as far as
         # it resolves (shown by the gateway's diagnostic sensors).
         self.gateway_address: tuple[str | None, str | None, str | None] = (
@@ -441,11 +426,6 @@ class OpusGreenNetCoordinator:
         )
         self._write_access_allowed = write_access_allowed
         self._unloaded = False
-        # Monotonic time of the last received telegram per device; a device
-        # list requested before it never replaces its signal strength and
-        # last-seen time (finding B-5).
-        self._telegram_metadata_at: dict[str, float] = {}
-        self._add_device_lock = asyncio.Lock()
         self._connection = GatewayConnection(
             hass,
             client,
@@ -503,8 +483,44 @@ class OpusGreenNetCoordinator:
             require_write_access=self._require_write_access,
             show=self._dispatch_state,
         )
-        self._device_generations: dict[str, int] = {}
-        self._unknown_devices: dict[str, float] = {}
+        notices = DeviceNotices(hass, eag_id, config_entry_id)
+        self._catalog = DeviceCatalog(
+            hass,
+            client,
+            eag_id,
+            config_entry_id=config_entry_id,
+            get_devices=lambda: self.devices.values(),
+            is_available=lambda: self.available,
+            mask=self.mask_gateway_identifiers,
+        )
+        self._inventory = DeviceInventory(
+            hass,
+            client,
+            eag_id,
+            notices,
+            config_entry_id=config_entry_id,
+            get_profile=self._catalog.profiles.get,
+            local_travel_times=local_travel_times,
+            without_stale=self._setting_guards.without_stale,
+            is_available=lambda: self.available,
+            show=self._dispatch_state,
+            on_discovered=self._device_discovered,
+            on_listed=self._device_listed,
+            on_new_start=self.last_changes.forget,
+            on_deleted=self._device_deleted,
+            on_availability_changed=self._availability_changed,
+            on_auth_refused=self._connection.auth_refused,
+        )
+        self._pairing = DevicePairing(
+            client,
+            self._radio,
+            firmware=lambda: self.gateway_info.get("version"),
+            require_write_access=self._require_write_access,
+            setting_lock=self.setting_lock,
+            get_known_ids=lambda: self.devices,
+            show_listed=self.async_show_listed_device,
+            on_auth_refused=self._connection.auth_refused,
+        )
         # Names given to wall switches the gateway does not know, by address in
         # upper case. None until they are loaded (see ``link_plan.names``).
         self.switch_names: dict[str, str] | None = None
@@ -513,19 +529,11 @@ class OpusGreenNetCoordinator:
         self.accepted_findings: dict[str, list[dict[str, object]]] | None = None
         # Whoever wants every received telegram, in the order they came.
         self._telegram_listeners: dict[Callable[[JsonObject], None], None] = {}
-        # Devices the gateway reported as deleted, with the monotonic time of
-        # that report. They stay in ``devices`` and in the registries but are
-        # unavailable until the gateway lists them again.
-        self._deleted_devices: dict[str, float] = {}
         self._command_waiters: dict[str, int] = {}
         # The last command sent to each device and until when it can have an echo.
         self._last_sent: dict[str, tuple[Sequence[WireFunction], float]] = {}
         self._sent_commands: dict[str, list[tuple[float, frozenset[object]]]] = {}
         self._cover_movements: dict[tuple[str, int], CoverMovement] = {}
-        # Last vertical run duration per device and channel from the device
-        # list (diagnostics only, REST phase 02). Never used for estimates,
-        # timers or queries.
-        self.last_vertical_movement_times: dict[str, dict[int, float]] = {}
         # Origin and value of each cover position at the moment the integration
         # set it (diagnostics only). A position that differs from the recorded
         # value was written by an entity estimate.
@@ -547,18 +555,10 @@ class OpusGreenNetCoordinator:
         # background check is sent only while its channel is listed here;
         # feedback or a newer command removes it before the request is sent.
         self._reconcile_needed: set[tuple[str, int]] = set()
-        # Gateway profiles per announced EEP combination, read once at setup
-        # (GET /devices/<id>/profile, no radio telegram). Devices with the
-        # same EEPs share one profile. None marks a profile that could not be
-        # read; such devices use the EEP tables.
-        self.profiles: dict[tuple[str, ...], DeviceProfile | None] = {}
-        # Names of the gateway's product catalog by product ID, None until read.
-        self._product_names: dict[str, str] | None = None
         # Cover runs being timed and the last completed one per channel.
         self._cover_runs: dict[tuple[str, int], CoverRun] = {}
         # When a channel was last asked for its status, by whomever.
         self._cover_queried_at: dict[tuple[str, int], float] = {}
-        self.last_changes = ChangeTracker()
         self.reception_days = ReceptionDays()
         self.usage = UsageCounter()
         # What devices reported whose type only their profile tells, until the
@@ -637,8 +637,9 @@ class OpusGreenNetCoordinator:
         await self._connection.async_open()
         # Entities are created after setup returns, so their type and channel
         # count can follow the gateway profiles read here.
-        await self._async_load_profiles()
-        await self._async_load_product_names(PRODUCT_NAMES_TIMEOUT)
+        await self._catalog.async_load_profiles()
+        self._count_waiting()
+        await self._catalog.async_load_product_names(PRODUCT_NAMES_TIMEOUT)
         # Name resolution can take seconds on a slow network: not part of setup.
         self._create_task(self._async_refresh_gateway_address(), "address lookup")
         _LOGGER.debug(
@@ -661,7 +662,7 @@ class OpusGreenNetCoordinator:
         # with the stream, and newer telegram metadata is kept (B-5). A failure
         # is only logged; the 30 min refresh tries again. No radio telegram is
         # sent.
-        await self._async_refresh_device_list()
+        await self._inventory.async_refresh()
 
     async def async_unload(self) -> None:
         """Stop all background work and mark the gateway unavailable."""
@@ -671,8 +672,8 @@ class OpusGreenNetCoordinator:
         self._unloaded = True
         self._radio.close()
         self._connection.close()
-        for device_id in list(self._deleted_devices):
-            self._clear_device_deleted(device_id)
+        self._inventory.close()
+        self._pairing.close()
         self._learn_mode.close()
         for cancel in self._timers:
             cancel()
@@ -684,6 +685,7 @@ class OpusGreenNetCoordinator:
             await asyncio.gather(*self._tasks, return_exceptions=True)
             self._tasks.clear()
         await self._connection.async_close()
+        await self._inventory.async_close()
         await self._setting_guards.async_close()
         await self.reception_days.async_close(dt_util.now().date())
         await self.usage.async_close()
@@ -782,12 +784,12 @@ class OpusGreenNetCoordinator:
         header = as_object(document.get("header")) or {}
         content = header.get("content")
         if content == "devices":
-            self._apply_device_list(document, authoritative=True)
+            self._inventory.apply_list(document, authoritative=True)
         elif content == "device":
             if (data := as_object(document.get("device"))) is not None:
                 if data.get("deleted") is True:
                     # A deletion carries no current state (REST API 5.7).
-                    self._mark_device_deleted(data)
+                    self._inventory.mark_deleted(data)
                     return
                 # A single changed device is live feedback, unlike a list.
                 if isinstance(device_id := data.get("deviceId"), str):
@@ -797,7 +799,7 @@ class OpusGreenNetCoordinator:
                         device_id, states, monotonic(), dt_util.utcnow(), telegram=False
                     )
                     self._count_usage(device_id, states, telegram=False)
-                self._apply_device_object(
+                self._inventory.apply_device(
                     data, authoritative=True, position_origin="reported"
                 )
         elif content == "telegram":
@@ -823,8 +825,8 @@ class OpusGreenNetCoordinator:
         """Run the 30 min reads: gateway information, then the device list."""
         await self._async_refresh_system_info()
         await self._async_refresh_gateway_address()
-        await self._async_retry_product_names()
-        await self._async_refresh_device_list()
+        await self._catalog.async_retry_product_names()
+        await self._inventory.async_refresh()
 
     async def _async_refresh_gateway_address(self) -> None:
         """Resolve host name and addresses of the gateway for display.
@@ -879,140 +881,17 @@ class OpusGreenNetCoordinator:
             self._log_gateway_versions()
         async_dispatcher_send(self.hass, f"{SIGNAL_GATEWAY_INFO_UPDATE}_{self.eag_id}")
 
-    async def _async_load_profiles(self) -> None:
-        """Read one gateway profile per announced EEP combination.
-
-        The profile is static gateway data (no radio telegram). A failure only
-        means the EEP tables decide for these devices. Devices paired later
-        take a profile read here when their EEPs match, otherwise the tables;
-        a reload reads the profiles again.
-        """
-        samples: dict[tuple[str, ...], str] = {}
-        for device in self.devices.values():
-            signature = device.eep_names
-            if signature and signature not in self.profiles:
-                samples.setdefault(signature, device.device_id)
-        for signature, device_id in samples.items():
-            profile: DeviceProfile | None = None
-            try:
-                profile = protocol.device_profile(
-                    await self.client.async_get(
-                        OpusGatewayClient.device_path(device_id, "profile")
-                    )
-                )
-            except OpusAuthError:
-                raise
-            except OpusApiError as err:
-                _LOGGER.debug(
-                    "Could not read the OPUS profile of %s (%s): %s",
-                    device_id,
-                    ", ".join(signature),
-                    err,
-                )
-            self.profiles[signature] = profile
-        for device in self.devices.values():
-            device.profile = self.profiles.get(device.eep_names)
-        uncounted, self._uncounted = self._uncounted or [], None
-        for device_id, functions, telegram, listed in uncounted:
-            self._count_usage(device_id, functions, telegram=telegram, listed=listed)
-
-    async def _async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
-        """Read the names of the products the gateway knows (no radio telegram).
-
-        Without them the devices show their EEP only, as before, until the next
-        periodic refresh. That includes a gateway that refuses just this list: the
-        login itself was accepted before. Returns whether they were read.
-        """
-        try:
-            document = await self.client.async_get("/productIds", timeout=timeout)
-        except OpusApiError as err:
-            _LOGGER.debug(
-                "Could not read the OPUS product names: %s",
-                self.mask_gateway_identifiers(str(err)),
-            )
-            return False
-        self._product_names = protocol.product_names(document)
-        return True
-
-    async def _async_retry_product_names(self) -> None:
-        """Read the names again if that failed, and show them."""
-        if self._product_names is not None or not self.available:
-            return
-        if not await self._async_load_product_names() or self._config_entry_id is None:
-            return
-        registry = dr.async_get(self.hass)
-        for device in self.devices.values():
-            entry = registry.async_get_device_by_identifier(
-                (DOMAIN, f"{self.eag_id}_{device.device_id}"), self._config_entry_id
-            )
-            if entry is not None and (model := self.device_model(device)):
-                registry.async_update_device(entry.id, model=model)
-
     def device_model(self, device: EnOceanDevice) -> str | None:
         """Return the product name with the EEP, or what is known of both."""
-        name = (self._product_names or {}).get(device.product_id.upper())
-        if name and device.primary_eep:
-            return f"{name} ({device.primary_eep})"
-        return name or device.primary_eep
+        return self._catalog.device_model(device)
 
     async def async_refresh_rooms(self) -> bool | None:
-        """Read the rooms of the known devices from the device list (no radio).
-
-        Nothing else of the list is applied: the periodic refresh would bring
-        back a device that was just deleted in Home Assistant. The list is
-        complete, so a device it names no room for has none.
-
-        Returns whether the gateway stores a room for any listed device, None
-        when no list could be read.
-        """
-        if not self.available:
-            return None
-        try:
-            document = await self.client.async_get("/devices")
-        except OpusApiError as err:
-            _LOGGER.debug("Could not read the OPUS rooms: %s", err)
-            if isinstance(err, OpusAuthError) and not self._unloaded:
-                self._connection.auth_refused()
-            return None
-        # Awaited by the options dialog, outside the tracked tasks: after a reload
-        # the entities belong to a new coordinator.
-        if self._unloaded or not isinstance(document.get("devices"), list):
-            return None
-        rooms: dict[str, str] = {}
-        for entry in object_items(document.get("devices")):
-            data = as_object(entry.get("device", entry))
-            if data and isinstance(device_id := data.get("deviceId"), str):
-                rooms[device_id] = protocol.device_room(data) or ""
-        for device in self.devices.values():
-            device.location = rooms.get(device.device_id, "")
-        return any(rooms.values())
-
-    async def _async_refresh_device_list(self) -> None:
-        """Refresh metadata and discover newly paired devices."""
-        if not self.available:
-            return
-        try:
-            await self.async_read_device_list()
-        except OpusApiError as err:
-            _LOGGER.debug("Could not refresh the OPUS device list: %s", err)
+        """Read the rooms of the known devices from the device list (no radio)."""
+        return await self._inventory.async_refresh_rooms()
 
     async def async_read_device_list(self, *, discover: bool = True) -> JsonObject:
-        """Read the gateway's device list, apply its metadata and return it.
-
-        The gateway answers from its own memory, without radio traffic. Without
-        ``discover`` only devices that are already known are updated, and those
-        that were missing until now come back.
-        """
-        requested_at = monotonic()
-        document = await self.client.async_get("/devices")
-        if not self._unloaded:
-            self._apply_device_list(
-                document,
-                authoritative=False,
-                requested_at=requested_at,
-                discover=discover,
-            )
-        return document
+        """Read the gateway's device list, apply its metadata and return it."""
+        return await self._inventory.async_read(discover=discover)
 
     async def async_read_telegrams(self, device_id: str) -> JsonObject:
         """Read the telegrams of one device since the gateway's last restart.
@@ -1028,219 +907,60 @@ class OpusGreenNetCoordinator:
     # Devices
     # ──────────────────────────────────────────────────────────────────────
 
-    @callback
-    def _apply_device_list(
-        self,
-        document: WireMapping,
-        *,
-        authoritative: bool,
-        requested_at: float | None = None,
-        discover: bool = True,
-    ) -> None:
-        """Apply a complete device list.
+    @property
+    def devices(self) -> dict[str, EnOceanDevice]:
+        """Return the known devices by ID."""
+        return self._inventory.devices
 
-        ``authoritative`` lists (the start of every stream) carry the current
-        state. A periodic refresh only updates metadata, because the stream
-        may already have delivered newer state; ``requested_at`` is when that
-        refresh was requested (finding B-5). Without ``discover`` devices that are
-        not known yet are left out.
-        """
-        devices = object_items(document.get("devices"))
-        for entry in devices:
-            data = as_object(entry.get("device", entry))
-            if data is None:
-                continue
-            device_id = data.get("deviceId")
-            if discover or (
-                isinstance(device_id, str)
-                and (device_id in self.devices or device_id in self._deleted_devices)
-            ):
-                self._apply_device_object(
-                    data, authoritative=authoritative, requested_at=requested_at
-                )
-        _LOGGER.debug("Applied OPUS device list with %d devices", len(devices))
+    @property
+    def profiles(self) -> dict[tuple[str, ...], DeviceProfile | None]:
+        """Return the gateway profiles by announced EEP combination."""
+        return self._catalog.profiles
 
-    @callback
-    def _apply_device_object(
-        self,
-        data: JsonObject,
-        *,
-        authoritative: bool,
-        requested_at: float | None = None,
-        position_origin: str = "device list",
-    ) -> None:
-        """Create or refresh one device from its gateway object.
-
-        A device list requested at ``requested_at`` keeps the signal strength
-        and last-seen time of a telegram received after that moment: the
-        telegram is newer than the list (finding B-5).
-        """
-        device_id = data.get("deviceId")
-        if not isinstance(device_id, str) or not device_id:
-            return
-        if device_id.upper() == self.eag_id.upper():
-            # Some firmware lists the gateway itself in /devices (often with
-            # operable: false). It is already represented by the bridge device,
-            # so skip it without creating a child device or an adoption notice.
-            _LOGGER.debug(
-                "Skipping OPUS gateway self-entry %s in device list",
-                log_eurid(device_id),
-            )
-            self._withdraw_adoption(device_id)
-            return
-        deleted_at = self._deleted_devices.get(device_id)
-        if (
-            deleted_at is not None
-            and requested_at is not None
-            and requested_at < deleted_at
-        ):
-            # A list requested before the deletion is older than it.
-            return
-        existing = self.devices.get(device_id)
-        if (
-            existing is None
-            and data.get("operable") is False
-            and not self._is_registered_device(device_id)
-        ):
-            # Found by the gateway but not yet taken over in its web interface
-            # (REST API 5.3, 5.4): no new device in Home Assistant. A missing
-            # field keeps today's behaviour; a registered device stays.
-            _LOGGER.debug("Skipping OPUS device %s: not operable yet", device_id)
-            self._offer_adoption(device_id, data)
-            return
-        self._withdraw_adoption(device_id)
-        self._unknown_devices.pop(device_id, None)
-        listed = EnOceanDevice(
-            device_id=device_id,
-            friendly_id=protocol.device_name(data) or device_id,
-            eeps=object_items(data.get("eeps")),
-            manufacturer=protocol.metadata_text(data.get("manufacturer")),
-            physical_device=protocol.metadata_text(data.get("physicalDevice")),
-            product_id=protocol.metadata_text(data.get("productId")),
-            software_revision=protocol.metadata_text(data.get("softwareRevision")),
-            hardware_revision=protocol.metadata_text(data.get("hardwareRevision")),
-            first_seen=protocol.metadata_text(data.get("firstSeen")),
-            last_seen=protocol.metadata_text(data.get("lastSeen")),
-            location=protocol.device_room(data),
-            dbm=EnOceanDevice._parse_integer(data.get("dbm")),
-            read_only=data.get("readOnly") is True,
-            reman_state=protocol.reman_state(data),
-            link_tables=protocol.link_tables(data),
-            transmit_modes=protocol.transmit_modes(data),
-            settings_read_at=protocol.configuration_read_time(data),
-            reported_settings=protocol.configuration_keys(data),
-        )
-        was_known = existing is not None and bool(existing.eeps)
-        if existing is None:
-            device = listed
-            device.profile = self.profiles.get(device.eep_names)
-            if self._local_travel_times is not None:
-                device.local_travel_times = self._local_travel_times(device_id)
-        else:
-            # Update in place (REST phase 02, E6/B-4): channels, the last
-            # command error and update timestamps stay on the same object that
-            # entities and running commands hold.
-            device = existing
-            telegram_at = self._telegram_metadata_at.get(device_id)
-            newer_telegram = (
-                requested_at is not None
-                and telegram_at is not None
-                and telegram_at >= requested_at
-            )
-            if deleted_at is not None and not newer_telegram:
-                # This is the first snapshot of a re-added device, even during
-                # a metadata refresh. Missing readings must start unknown.
-                device.channels.clear()
-                device.reception = Reception()
-                self.last_changes.forget(device_id)
-                authoritative = True
-            device.apply_listed_metadata(listed, keep_signal=newer_telegram)
-            if device.profile is None:
-                device.profile = self.profiles.get(device.eep_names)
-            # A device list refreshes metadata and state, never a previous
-            # rocker occurrence.
-            device.clear_button_occurrence()
-        self._record_last_movement_times(device_id, data)
-        listed_state = False
-        functions = self._setting_guards.without_stale(
-            device_id,
-            protocol.device_state_functions(data)
-            if authoritative or existing is None
-            else protocol.configuration_functions(data),
-        )
-        if functions:
-            device.update_from_telegram({"functions": functions})
-            if authoritative or existing is None:
-                self.last_changes.listed(
-                    device_id, functions, monotonic(), dt_util.utcnow()
-                )
-                listed_state = True
-                # The latency log measures from here, not from the device's
-                # last telegram.
-                device.last_update_source = "device list"
-                device.last_update_received_monotonic = monotonic()
-                device.last_update_dispatched_monotonic = (
-                    device.last_update_received_monotonic
-                )
-                self._note_position_origin(device, functions, position_origin)
-        self.devices[device_id] = device
-        if listed_state:
-            self._count_usage(device_id, functions, telegram=False, listed=True)
-        if deleted_at is not None:
-            # Availability writes state immediately, including to automations.
-            # Publish it only after the new readings have replaced the old ones.
-            self._clear_device_deleted(device_id)
-            _LOGGER.info(
-                "Device %s is listed by the gateway again", log_text(device_id)
-            )
-        if not was_known:
-            _LOGGER.info(
-                "Device discovered: %s (%s) - EEPs: %s - Type: %s",
-                log_text(device.friendly_id),
-                log_text(device_id),
-                [log_text(eep.get("eep")) for eep in device.eeps],
-                device.entity_type,
-            )
-            async_dispatcher_send(
-                self.hass, f"{SIGNAL_DEVICE_DISCOVERED}_{self.eag_id}", device
-            )
-        else:
-            self._dispatch_state(device)
+    @property
+    def last_vertical_movement_times(self) -> dict[str, dict[int, float]]:
+        """Return the last run durations by device and channel (diagnostics)."""
+        return self._inventory.last_movement_times
 
     @property
     def deleted_device_ids(self) -> frozenset[str]:
         """Return the devices the gateway deleted or did not list at the start."""
-        return frozenset(self._deleted_devices)
+        return self._inventory.deleted_ids
 
     def device_deleted_on_gateway(self, device_id: str) -> bool:
         """Return whether the gateway reported this device as deleted."""
-        return device_id in self._deleted_devices
+        return self._inventory.is_deleted(device_id)
+
+    async def async_adopt_device(self, device_id: str, friendly_id: str) -> None:
+        """Take over a device the gateway found (REST API 5.4)."""
+        await self._pairing.async_adopt(device_id, friendly_id)
 
     @callback
-    def _mark_device_deleted(self, data: JsonObject) -> None:
-        """Make a device the gateway deleted unavailable and explain why.
+    def async_flag_missing_device(self, device_id: str, name: str) -> None:
+        """Explain a registered device the gateway did not list at this start."""
+        self._inventory.flag_missing(device_id, name)
 
-        Nothing is removed: registry entries, unique IDs and entity IDs stay
-        until the user deletes the device in Home Assistant. Nothing is sent
-        to the gateway.
-        """
-        device_id = data.get("deviceId")
-        if isinstance(device_id, str):
-            self._withdraw_adoption(device_id)
-        if (
-            not isinstance(device_id, str)
-            or (device := self.devices.get(device_id)) is None
-        ):
-            _LOGGER.debug("Ignoring deletion of unknown OPUS device %r", device_id)
-            return
-        if device_id not in self._deleted_devices:
-            _LOGGER.warning(
-                "Device %s (%s) was deleted at the gateway; its entities stay "
-                "unavailable until the gateway lists it again or it is deleted "
-                "in Home Assistant",
-                log_text(device.friendly_id),
-                log_text(device_id),
-            )
+    @callback
+    def _device_discovered(self, device: EnOceanDevice) -> None:
+        """Let the platforms create the entities of a new device."""
+        async_dispatcher_send(
+            self.hass, f"{SIGNAL_DEVICE_DISCOVERED}_{self.eag_id}", device
+        )
+
+    @callback
+    def _device_listed(
+        self, device: EnOceanDevice, functions: list[WireFunction], origin: str
+    ) -> None:
+        """Take the state the gateway listed for a device."""
+        self.last_changes.listed(
+            device.device_id, functions, monotonic(), dt_util.utcnow()
+        )
+        self._note_position_origin(device, functions, origin)
+        self._count_usage(device.device_id, functions, telegram=False, listed=True)
+
+    @callback
+    def _device_deleted(self, device_id: str) -> None:
+        """End what is under way for a device the gateway deleted."""
         self._cancel_device_commands(device_id)
         # Taught in again it may hang elsewhere. A device that is only missing
         # from a list keeps its days: that is no deletion.
@@ -1249,156 +969,19 @@ class OpusGreenNetCoordinator:
         self.usage.interrupted(device_id)
         if self._uncounted is not None:
             self._uncounted = [i for i in self._uncounted if i[0] != device_id]
-        self._deleted_devices[device_id] = monotonic()
-        ir.async_create_issue(
-            self.hass,
-            DOMAIN,
-            self._deleted_issue_id(device_id),
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key=ISSUE_DEVICE_DELETED,
-            translation_placeholders=markdown_placeholders(
-                device_name=device.friendly_id, device_id=device_id
-            ),
-        )
+
+    @callback
+    def _availability_changed(self) -> None:
         async_dispatcher_send(self.hass, f"{SIGNAL_AVAILABILITY_UPDATE}_{self.eag_id}")
-
-    @callback
-    def async_flag_missing_device(self, device_id: str, name: str) -> None:
-        """Explain a registered device the gateway did not list at this start.
-
-        Like a reported deletion, nothing is removed and nothing is sent: a
-        list without the device is no order to delete it. The notice ends when
-        the gateway lists the device again or the user deletes it in Home
-        Assistant.
-        """
-        if device_id.upper() == self.eag_id.upper():
-            # Added by an earlier version: the gateway is no device of its own.
-            return
-        if device_id in self.devices or device_id in self._deleted_devices:
-            return
-        _LOGGER.warning(
-            "Device %s (%s) is no longer listed by the gateway; it stays in "
-            "Home Assistant until it is deleted there",
-            log_text(name),
-            log_text(device_id),
-        )
-        self._deleted_devices[device_id] = monotonic()
-        ir.async_create_issue(
-            self.hass,
-            DOMAIN,
-            self._deleted_issue_id(device_id),
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key=ISSUE_DEVICE_MISSING,
-            translation_placeholders=markdown_placeholders(
-                device_name=name, device_id=device_id
-            ),
-        )
-
-    @callback
-    def _clear_device_deleted(self, device_id: str) -> None:
-        """Forget a deletion report and its notice."""
-        if self._deleted_devices.pop(device_id, None) is None:
-            return
-        ir.async_delete_issue(self.hass, DOMAIN, self._deleted_issue_id(device_id))
-        async_dispatcher_send(self.hass, f"{SIGNAL_AVAILABILITY_UPDATE}_{self.eag_id}")
-
-    def _deleted_issue_id(self, device_id: str) -> str:
-        return f"{ISSUE_DEVICE_DELETED}_{self.eag_id}_{device_id}"
-
-    def _adoption_issue_id(self, device_id: str) -> str | None:
-        if self._config_entry_id is None:
-            return None
-        return f"{ISSUE_NEW_DEVICE}_{self._config_entry_id}_{device_id}"
-
-    @callback
-    def _offer_adoption(self, device_id: str, data: JsonObject) -> None:
-        """Show a found, not yet adopted device under Repairs.
-
-        The notice is not persistent: every device list decides again. Its fix
-        flow takes the device over after a confirmation; showing it sends
-        nothing to the gateway.
-        """
-        if (issue_id := self._adoption_issue_id(device_id)) is None:
-            return
-        ir.async_create_issue(
-            self.hass,
-            DOMAIN,
-            issue_id,
-            data={
-                ISSUE_DATA_CONFIG_ENTRY_ID: self._config_entry_id,
-                ISSUE_DATA_DEVICE_ID: device_id,
-            },
-            is_fixable=True,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key=ISSUE_NEW_DEVICE,
-            translation_placeholders=markdown_placeholders(
-                device_id=device_id,
-                name=protocol.device_name(data) or device_id,
-            ),
-        )
-
-    @callback
-    def _withdraw_adoption(self, device_id: str) -> None:
-        """Clear the notice once the device is operable or known."""
-        if (issue_id := self._adoption_issue_id(device_id)) is not None:
-            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-
-    async def async_adopt_device(self, device_id: str, friendly_id: str) -> None:
-        """Take over a device the gateway found (REST API 5.4).
-
-        One ``POST /devices/{id}`` with ``operable: true`` and the required
-        ``friendlyId``, nothing else: the gateway answers an unknown field with
-        code 2005. Firmware 1.21 also gets the device ID, see
-        ``device_name_fields``.
-        It is sent once and never repeated, whatever the outcome.
-        The device object in the answer is applied like a device list; without
-        one the next device list adds the device.
-        """
-        self._require_write_access(device_id)
-        path = OpusGatewayClient.device_path(device_id)
-        body: JsonObject = {
-            "device": {
-                "operable": True,
-                **protocol.device_name_fields(
-                    self.gateway_info.get("version"),
-                    device_id,
-                    friendly_id,
-                    if_unknown=False,
-                ),
-            }
-        }
-        answer = await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_post(path, body),
-            priority=PRIORITY_COMMAND,
-            kind="device_adoption",
-            before_send=lambda: self._require_write_access(device_id),
-            values={"friendlyId": friendly_id},
-        )
-        adopted = as_object(answer.get("device"))
-        if adopted is not None and adopted.get("deviceId") == device_id:
-            self._apply_device_object(adopted, authoritative=False)
 
     @callback
     def async_show_listed_device(self, data: JsonObject) -> None:
         """Show a device as the gateway has just listed it, before the next refresh."""
-        self._apply_device_object(data, authoritative=False)
+        self._inventory.apply_device(data, authoritative=False)
 
     def telegram_received_at(self, device_id: str) -> float | None:
         """Return when a device was heard last, on the monotonic clock."""
-        return self._telegram_metadata_at.get(device_id)
-
-    def _is_registered_device(self, device_id: str) -> bool:
-        """Return whether Home Assistant already has this child device."""
-        return (
-            self._config_entry_id is not None
-            and dr.async_get(self.hass).async_get_device_by_identifier(
-                (DOMAIN, f"{self.eag_id}_{device_id}"), self._config_entry_id
-            )
-            is not None
-        )
+        return self._inventory.heard_at(device_id)
 
     @callback
     def _note_position_origin(
@@ -1451,23 +1034,11 @@ class OpusGreenNetCoordinator:
         return recorded[0]
 
     @callback
-    def _record_last_movement_times(self, device_id: str, data: JsonObject) -> None:
-        """Keep the last run durations a device list reports (diagnostics)."""
-        if durations := protocol.last_vertical_movement_times(data):
-            self.last_vertical_movement_times.setdefault(device_id, {}).update(
-                durations
-            )
-
-    @callback
     def async_forget_device(self, device_id: str) -> None:
         """Discard only this child's state and queued work, without gateway writes."""
-        # The entities still exist until Home Assistant removes the device. Unlike
-        # _clear_device_deleted, send no availability update: it would show their
-        # last state again and could trigger automations.
-        if self._deleted_devices.pop(device_id, None) is not None:
-            ir.async_delete_issue(self.hass, DOMAIN, self._deleted_issue_id(device_id))
+        # First, while the device is still known: its run is no longer shown.
         self._cancel_device_commands(device_id)
-        self.devices.pop(device_id, None)
+        self._inventory.forget(device_id)
         self.last_changes.forget(device_id)
         self.reception_days.forget(device_id, dt_util.now().date())
         self.usage.forget(device_id)
@@ -1477,8 +1048,6 @@ class OpusGreenNetCoordinator:
         for key in list(self._cover_queried_at):
             if key[0] == device_id:
                 del self._cover_queried_at[key]
-        self._telegram_metadata_at.pop(device_id, None)
-        self.last_vertical_movement_times.pop(device_id, None)
         self._setting_guards.forget(device_id)
         self._settings.forget(device_id)
         for origin_key in [k for k in self._position_origins if k[0] == device_id]:
@@ -1512,52 +1081,6 @@ class OpusGreenNetCoordinator:
             if key[0] == device_id:
                 self._feedback_revisions.pop(key)
         self._sent_commands.pop(device_id, None)
-        # Requests already queued for this device are dropped before sending.
-        self._device_generations[device_id] = (
-            self._device_generations.get(device_id, 0) + 1
-        )
-
-    @callback
-    def _lookup_unknown_device(self, device_id: str) -> None:
-        """Fetch a device that reported before it appeared in a device list."""
-        now = monotonic()
-        last = self._unknown_devices.get(device_id)
-        if last is not None and now - last < UNKNOWN_DEVICE_RETRY_SECONDS:
-            return
-        if len(self._unknown_devices) >= UNKNOWN_DEVICE_LIMIT:
-            # Senders the gateway does not know (devices of neighbours) never
-            # leave this table on their own: keep the most recent ones.
-            del self._unknown_devices[
-                min(self._unknown_devices, key=self._unknown_devices.__getitem__)
-            ]
-        self._unknown_devices[device_id] = now
-        self._create_task(self._async_lookup_device(device_id), "device lookup")
-
-    async def _async_lookup_device(self, device_id: str) -> None:
-        requested_at = monotonic()
-        generation = self._device_generations.get(device_id, 0)
-        try:
-            document = await self.client.async_get(
-                OpusGatewayClient.device_path(device_id)
-            )
-        except OpusApiError as err:
-            # It can be another gateway, whose address is its factory password.
-            _LOGGER.debug(
-                "OPUS device …%s is not known to the gateway (%s)",
-                device_id[-4:],
-                type(err).__name__,
-            )
-            return
-        if (
-            self._unloaded
-            or device_id in self.devices
-            or generation != self._device_generations.get(device_id, 0)
-        ):
-            return
-        if (data := as_object(document.get("device"))) is not None:
-            self._apply_device_object(
-                data, authoritative=True, requested_at=requested_at
-            )
 
     def get_device(self, device_id: str) -> EnOceanDevice | None:
         """Get a device by ID."""
@@ -1660,7 +1183,7 @@ class OpusGreenNetCoordinator:
 
         device = self.devices.get(device_id)
         if device is None:
-            self._lookup_unknown_device(device_id)
+            self._inventory.lookup_unknown(device_id)
             return
 
         if device.entity_type in LINKABLE_ENTITY_TYPES:
@@ -1700,7 +1223,7 @@ class OpusGreenNetCoordinator:
             # and how strong it was; sent telegrams report dbm 0.
             update["timestamp"] = telegram.get("timestamp")
             update["telegramInfo"] = telegram.get("telegramInfo")
-            self._telegram_metadata_at[device_id] = received_at
+            self._inventory.heard(device_id, received_at)
             device.reception.add(telegram.get("telegramInfo"), dt_util.utcnow())
             self.reception_days.add(
                 device_id, telegram.get("telegramInfo"), dt_util.now().date()
@@ -1728,6 +1251,13 @@ class OpusGreenNetCoordinator:
                 self._schedule_reconciliation_queries(
                     device_id, channel_id, fields=fields
                 )
+
+    @callback
+    def _count_waiting(self) -> None:
+        """Count what waited until the profiles were read."""
+        uncounted, self._uncounted = self._uncounted or [], None
+        for device_id, functions, telegram, listed in uncounted:
+            self._count_usage(device_id, functions, telegram=telegram, listed=listed)
 
     @callback
     def _count_usage(
@@ -2515,15 +2045,13 @@ class OpusGreenNetCoordinator:
     def _request_validity(self, device_id: str) -> RequestValidity:
         """Tie a request to the device and the connection it is queued for."""
         outage = self._connection.outages
-        generation = self._device_generations.get(device_id, 0)
+        generation = self._inventory.generation(device_id)
 
         def after_answer() -> None:
             # The gateway answered: only unload or a removed device make the
             # result meaningless. An outage declared meanwhile does not undo
             # an accepted request.
-            if self._unloaded or generation != self._device_generations.get(
-                device_id, 0
-            ):
+            if self._unloaded or generation != self._inventory.generation(device_id):
                 raise request_error("request_cancelled", device_id)
 
         def before_sending() -> None:
@@ -2986,79 +2514,14 @@ class OpusGreenNetCoordinator:
     async def async_delete_gateway_device(
         self, device_id: str, *, force: bool = False
     ) -> None:
-        """Delete a device on the gateway (REST API 5.4).
-
-        One ``DELETE /devices/{id}`` without a body, sent once and never
-        repeated, whatever the outcome. ``force`` adds ``forceDelete=true``,
-        which the caller only sets after the user confirmed that the host device
-        and its other devices are deleted as well (answer 3808).
-        """
-        self._require_write_access(device_id)
-        path = OpusGatewayClient.device_path(device_id)
-        if force:
-            path = f"{path}?forceDelete=true"
-        # Not while its settings are written, for example by a restore.
-        async with self.setting_lock(device_id):
-            await self._radio.async_request(
-                device_id,
-                lambda: self.client.async_delete(path),
-                priority=PRIORITY_COMMAND,
-                kind="device_delete",
-                before_send=lambda: self._require_write_access(device_id),
-                values={"forceDelete": True} if force else None,
-            )
-
-    async def _async_inventory_contains(self, device_id: str) -> bool:
-        """Check the complete list, including devices awaiting adoption."""
-        try:
-            document = await self.client.async_get("/devices")
-        except OpusAuthError, OpusTokenExpiredError, OpusPermissionError:
-            raise
-        except OpusApiError as err:
-            raise DeviceInventoryError("Could not read the device list") from err
-        devices = document.get("devices")
-        if not isinstance(devices, list):
-            raise DeviceInventoryError("Missing device list")
-        for item in devices:
-            entry = as_object(item) or {}
-            device = as_object(entry.get("device", entry)) or {}
-            identifier = device.get("deviceId")
-            if not isinstance(identifier, str) or not identifier.strip():
-                raise DeviceInventoryError("Incomplete device list")
-            if identifier.strip().upper() == device_id:
-                return True
-        return False
+        """Delete a device on the gateway (REST API 5.4)."""
+        await self._pairing.async_delete(device_id, force=force)
 
     async def async_add_device(
         self, iot_label: str, friendly_id: str, device_id: str
     ) -> bool:
-        """Create a device on the gateway from its IoT label (REST API 5.4).
-
-        The request is sent once and never repeated: after a timeout the gateway
-        may already have created the device. The label carries the device's
-        remote management code, so it is neither logged nor kept. Nothing is
-        added here; the gateway's own device documents decide what appears.
-        """
-        async with self._add_device_lock:
-            if self._unloaded:
-                raise request_error("request_cancelled", device_id)
-            self._require_write_access(device_id)
-            try:
-                # POST updates an existing ID. Serialize read and write, and
-                # recheck stream updates, lifecycle and consent after the read.
-                if await self._async_inventory_contains(device_id) or any(
-                    known.upper() == device_id for known in self.devices
-                ):
-                    return False
-                if self._unloaded:
-                    raise request_error("request_cancelled", device_id)
-                self._require_write_access(device_id)
-                body = {"device": {"iotLabel": iot_label, "friendlyId": friendly_id}}
-                await self.client.async_post("/devices", body)
-            except OpusAuthError:
-                self._connection.auth_refused()
-                raise
-            return True
+        """Create a device on the gateway from its IoT label (REST API 5.4)."""
+        return await self._pairing.async_add(iot_label, friendly_id, device_id)
 
     async def async_set_device_configuration(
         self, device_id: str, config: WireMapping
