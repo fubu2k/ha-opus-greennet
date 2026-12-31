@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -22,6 +23,39 @@ _LOGGER = logging.getLogger(__name__)
 
 # The parts by config entry of the gateway and device ID.
 type OpenDevices = dict[str, dict[str, list[str]]]
+
+
+def _usable(data: Any) -> dict[str, OpenDevices]:
+    """Return what can be used of the file, which may be damaged."""
+
+    def entries(value: Any) -> dict[str, Any]:
+        """Return the entries of an object, none if it is something else."""
+        nonlocal damaged
+        if not isinstance(value, dict):
+            damaged = True
+            return {}
+        return value
+
+    def names(value: Any) -> list[str]:
+        nonlocal damaged
+        if not isinstance(value, list) or not all(isinstance(p, str) for p in value):
+            damaged = True
+            return []
+        return value
+
+    damaged = False
+    usable: dict[str, OpenDevices] = {}
+    for backup_id, gateways in entries({} if data is None else data).items():
+        for entry_id, devices in entries(gateways).items():
+            for device_id, parts in entries(devices).items():
+                if parts := names(parts):
+                    of_backup = usable.setdefault(backup_id, {})
+                    of_backup.setdefault(entry_id, {})[device_id] = parts
+    if damaged:
+        _LOGGER.warning(
+            "The list of open parts is damaged. What cannot be used is left out"
+        )
+    return usable
 
 
 class OpenParts:
@@ -38,7 +72,7 @@ class OpenParts:
     async def _async_load(self) -> dict[str, OpenDevices]:
         if self._data is None:
             try:
-                loaded = await self._store.async_load() or {}
+                loaded = _usable(await self._store.async_load())
             except HomeAssistantError as err:
                 # Only reminders: the backups must stay within reach.
                 _LOGGER.warning("The list of open parts cannot be read: %s", err)
