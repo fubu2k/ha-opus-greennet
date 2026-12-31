@@ -1459,6 +1459,41 @@ def test_a_question_about_a_picture_has_all_its_texts() -> None:
     assert used <= set(english)
 
 
+def test_the_last_question_is_gone_before_the_plan_is_saved() -> None:
+    """Saving draws the page again; a question without a place broke it."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    text = PANEL_FILE.read_text(encoding="utf-8")
+    start = text.index("  _answer(floor, kind) {")
+    body = text[start : text.index("\n  }\n", start) + 4]
+    script = f"""
+        const MOST_ROOMS = 60, MOST_OPENINGS = 200, seen = [];
+        const floor = {{ id: "a", rooms: [], openings: [] }};
+        const look = () => seen.push(page._maybes.get("a")?.asks.length ?? null);
+        const page = {{ {body},
+          _maybes: new Map(), _newest: () => floor, _freshName: () => "Room 1",
+          _saveRooms: look, _saveOpenings: look, _render: look }};
+        const opening = {{ at: [0.5, 0], wide: 0.1 }};
+        const room = {{ options: [[{{}}]], pick: 0, openings: [opening] }};
+        for (const ask of [{{ opening }}, room]) {{
+          page._maybes.set("a", {{ asks: [ask, {{ opening }}], at: 0 }});
+          page._answer(floor, "window");
+          page._answer(floor, "window");
+        }}
+        console.log(JSON.stringify(seen));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "--eval", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    one, none = [1, 1], [None, None]
+    assert json.loads(done.stdout) == [*one, *none, 1, *one, *none]
+
+
 def test_kinds_with_a_first_place_exist() -> None:
     """A kind that is misspelled would just land anywhere in its room."""
     text = PANEL_FILE.read_text(encoding="utf-8")
