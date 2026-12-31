@@ -220,6 +220,24 @@ async def test_learn_mode_that_cannot_be_started(
     assert _writes(gateway) == []
 
 
+async def test_a_refused_learn_mode_finds_nothing_later(
+    gateway: FakeGateway, wizard: Wizard
+) -> None:
+    """What was found before stays, what is listed later is not new."""
+    helper, entry_id = wizard
+    await helper.async_learn(entry_id, active=True)
+    _find(gateway, NEW, operable=True)
+    await helper.async_learn(entry_id, active=False)
+    gateway.status[MODE] = 403
+    with pytest.raises(JobError):
+        await helper.async_learn(entry_id, active=True)
+    assert entry_id not in helper._learn_end
+    gateway.status.clear()
+    _find(gateway, NEIGHBOUR, operable=True)
+    state = await helper.async_state(entry_id)
+    assert [device["id"] for device in state["found"]] == [NEW]
+
+
 def _wait_short(monkeypatch: pytest.MonkeyPatch) -> None:
     for module in (coordinator_module, device_setup):
         monkeypatch.setattr(module, "LEARN_MODE_DURATION", timedelta(seconds=0.1))

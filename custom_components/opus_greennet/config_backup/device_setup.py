@@ -378,6 +378,7 @@ class DeviceSetup:
             ours = not active and entry_id in self._learn_end
             if not ours:
                 self._require_writes(entry_id)
+            before = (self._known.get(entry_id), self._came.get(entry_id))
             if active and (
                 coordinator.learn_mode_ends_at is None or entry_id not in self._known
             ):
@@ -391,6 +392,9 @@ class DeviceSetup:
             except HomeAssistantError as err:
                 # One that somebody else starts later is not ours to end.
                 started = active and not certainly_refused(err)
+                if active and not started:
+                    # What is listed from now on did not come in learn mode.
+                    self._restore_found(entry_id, *before)
                 raise JobError(
                     await async_error_text(self.hass, coordinator, err)
                 ) from err
@@ -404,6 +408,16 @@ class DeviceSetup:
                 if started:
                     # Also if the answer is lost: the gateway may have started it.
                     self._watch_learn_end(entry_id)
+
+    @callback
+    def _restore_found(
+        self, entry_id: str, known: set[str] | None, came: set[str] | None
+    ) -> None:
+        for found, value in ((self._known, known), (self._came, came)):
+            if value is None:
+                found.pop(entry_id, None)
+            else:
+                found[entry_id] = value
 
     async def _async_note_found(
         self, entry_id: str, coordinator: OpusGreenNetCoordinator
