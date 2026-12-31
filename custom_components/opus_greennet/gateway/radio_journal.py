@@ -73,6 +73,10 @@ class RadioJournal:
         self._entries: deque[dict[str, object]] = deque(maxlen=RADIO_JOURNAL_SIZE)
         self._seq = 0
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {"entries": len(self._entries), "recorded": self._seq}
+
     def entries(self) -> list[dict[str, object]]:
         """Return a copy of the entries, oldest first."""
         return [dict(entry) for entry in self._entries]

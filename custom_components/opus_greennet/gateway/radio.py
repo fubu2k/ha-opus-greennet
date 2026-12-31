@@ -87,6 +87,16 @@ class RadioChannel:
         self._stored_changes = 0
         self._closed = False
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "queue_depth": self._queue.queue_depth,
+            "waiting_commands": self._waiting_commands,
+            "commands_only": not self._slow_requests_allowed.is_set(),
+            "stored_changes": self._stored_changes,
+            "closed": self._closed,
+        }
+
     def close(self) -> None:
         """Let go of what is held back, for unloading.
 

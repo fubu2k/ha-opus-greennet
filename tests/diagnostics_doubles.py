@@ -23,6 +23,7 @@ def diagnostics_coordinator(**fields: Any) -> SimpleNamespace:
         "last_vertical_movement_times": {},
         "last_cover_runs": {},
         "stream_diagnostics": dict,
+        "parts_diagnostics": dict,
         "radio_journal": list,
         "position_origin": lambda device_id, channel_id: None,
     }

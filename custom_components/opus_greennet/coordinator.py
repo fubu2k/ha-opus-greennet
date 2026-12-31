@@ -566,6 +566,29 @@ class OpusGreenNetCoordinator:
             "radio_queue_depth": self._radio.queue_depth,
         }
 
+    def parts_diagnostics(self) -> dict[str, dict[str, object]]:
+        """Return what every part holds, as counts (diagnostics).
+
+        Reads memory only: no request, no radio telegram and no identifier.
+        The connection reports in ``stream_diagnostics``.
+        """
+        return {
+            "radio": self._radio.diagnostics(),
+            "radio_journal": self._radio_journal.diagnostics(),
+            "inventory": self._inventory.diagnostics(),
+            "catalog": self._catalog.diagnostics(),
+            "pairing": self._pairing.diagnostics(),
+            "telegrams": self._telegrams.diagnostics(),
+            "feedback": self._feedback.diagnostics(),
+            "cover_runs": self._cover_runs.diagnostics(),
+            "sent_commands": self._sent_commands.diagnostics(),
+            "commands": self._commands.diagnostics(),
+            "usage_feed": self._usage_feed.diagnostics(),
+            "settings": self._settings.diagnostics(),
+            "setting_guards": self._setting_guards.diagnostics(),
+            "learn_mode": self._learn_mode.diagnostics(),
+        }
+
     @callback
     def _handle_document(self, document: JsonObject) -> None:
         """Apply one event stream document."""

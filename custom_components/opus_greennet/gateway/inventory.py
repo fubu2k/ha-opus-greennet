@@ -105,6 +105,16 @@ class DeviceInventory:
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "devices": len(self._devices),
+            "deleted": len(self._deleted),
+            "unknown": len(self._unknown),
+            "heard": len(self._heard_at),
+            "tasks": len(self._tasks),
+        }
+
     @property
     def devices(self) -> dict[str, EnOceanDevice]:
         """Return the known devices by ID."""

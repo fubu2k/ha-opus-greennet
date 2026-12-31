@@ -336,6 +336,10 @@ async def async_get_config_entry_diagnostics(
                 # Cached stream facts: connection state, requested framing,
                 # attempt and reconnect counters, waiting radio requests.
                 "stream": stream,
+                # What each part of the coordinator holds, as counts only: it
+                # tells whether a problem sits in the radio queue, the device
+                # list or the feedback. Read from memory, nothing is sent.
+                "parts": coordinator.parts_diagnostics(),
             },
             "devices": devices,
         },

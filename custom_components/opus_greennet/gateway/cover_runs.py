@@ -83,6 +83,14 @@ class CoverRunTimer:
         # Blinds that have not reported their position since the last stop.
         self._stopped: set[tuple[str, int]] = set()
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "running": len(self._running),
+            "measured": len(self._last),
+            "stopped": len(self._stopped),
+        }
+
     @property
     def last(self) -> dict[tuple[str, int], CoverRun]:
         """Return the last completed run by device and channel."""

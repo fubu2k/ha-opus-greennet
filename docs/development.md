@@ -118,13 +118,15 @@ docs/
 
 ### Parts of the coordinator
 
-`OpusGreenNetCoordinator` is what entities, actions and pages talk to. Its work moves step by step into the parts in `gateway/`:
+`OpusGreenNetCoordinator` is what entities, actions and pages talk to. Its work is done by the parts in `gateway/`. What is left in it are the public methods that pass a call on, the building of the parts, setup and unload, and the gateway information:
 
 - **One class, one state.** Each part is a class of its own and the only owner of its state. The coordinator keeps its public names and passes them on, constants included.
 - **Built in `__init__` of the coordinator.** A part gets only what it needs. What may change later, such as the firmware, comes in as a function. A part never imports `coordinator.py` or uses a name with an underscore of another part.
 - **Started in `async_setup`**, if it has something to start. The learn mode has nothing.
 - **Ended in `async_unload`.** A part without tasks of its own has `close()`. A part with tasks or a stream has `async_close()`, which cancels them and waits until they are over. After that the part leaves no timer, task or stream behind, shows nothing new and sends nothing new. One exception: ending the learn mode is still sent, nobody else would do it.
 - **Every function passed in has a test through the coordinator.** A part tested on its own does not notice when the coordinator passes the wrong one. What nothing else covers is in `tests/test_coordinator_wiring.py`.
+- **`diagnostics()` tells what a part holds.** Counts and yes or no only, never a text: a text could be a name or an address. The coordinator collects them in `parts_diagnostics()`, and the diagnostics download shows them under `gateway.parts`. Reading them sends nothing. The connection reports in `stream_diagnostics()`, and a part without a state of its own reports nothing.
+- **Calls run one way.** `tests/test_gateway_parts.py` holds the table of which part may import which. It fails when a part imports another one against the table, when a part imports anything else of the integration than the few modules below the parts (so never the coordinator, an entity platform or a page), when a class of a part grows over 800 lines, or when the coordinator grows. New work goes into a part; the coordinator only passes it on.
 
 In tests, replace a constant or a function in the module that uses it, not in `coordinator.py`.
 

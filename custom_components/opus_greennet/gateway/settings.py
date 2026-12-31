@@ -120,6 +120,13 @@ class DeviceSettings:
         # Devices whose settings are being read on request right now.
         self._reading: set[str] = set()
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "writes_on_their_way": sum(self._writes.values()),
+            "devices_being_read": len(self._reading),
+        }
+
     def forget(self, device_id: str) -> None:
         """Drop what is known about a removed device."""
         self._writes.pop(device_id, None)
