@@ -252,10 +252,14 @@ def _sendable[T](value: T) -> T:
 
 def _masked[T](value: T, mask: Callable[[str], str]) -> T:
     """Hide the gateways' IDs in every text of what the page shows."""
+    # The same names and keys come up again for each device.
+    known: dict[str, str] = {}
 
     def masked(part: Any) -> Any:
         if isinstance(part, str):
-            return mask(part)
+            if (text := known.get(part)) is None:
+                text = known[part] = mask(part)
+            return text
         if isinstance(part, dict):
             return {masked(key): masked(item) for key, item in part.items()}
         if isinstance(part, (list, tuple)):
