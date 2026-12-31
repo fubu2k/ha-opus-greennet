@@ -42,7 +42,7 @@ ISSUE_ID = f"{ISSUE_DEVICE_DELETED}_AABB0011_{SWITCH}"
 @pytest.fixture(autouse=True)
 def fast_retries():
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield

@@ -28,7 +28,7 @@ SWITCH = "050BF714"
 @pytest.fixture
 def coord() -> OpusGreenNetCoordinator:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True
+    coordinator._connection._available = True
     return coordinator
 
 

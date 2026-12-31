@@ -25,7 +25,7 @@ TIMESTAMP = "2026-10-26T08:00:00.000+0100"
 @pytest.fixture
 def coord() -> OpusGreenNetCoordinator:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True
+    coordinator._connection._available = True
     return coordinator
 
 

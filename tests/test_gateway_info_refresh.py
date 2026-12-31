@@ -87,7 +87,7 @@ async def test_the_health_probe_does_not_read_the_information(
     coordinator = entry.runtime_data.coordinator
     before = _info_requests(gateway)
     uptime_before = len(gateway.requests_to("GET", "/system/uptime"))
-    await coordinator._async_probe()  # noqa: SLF001
+    await coordinator._connection._async_probe()  # noqa: SLF001
     assert len(gateway.requests_to("GET", "/system/uptime")) == uptime_before + 1
     assert _info_requests(gateway) == before
 
@@ -95,7 +95,7 @@ async def test_the_health_probe_does_not_read_the_information(
 @pytest.fixture
 def coord() -> OpusGreenNetCoordinator:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     coordinator.gateway_info = {"eurid": "AABB0011", "version": "FW 1", "x": 1}
     return coordinator
 
@@ -132,7 +132,7 @@ async def test_a_reply_of_another_gateway_is_ignored(coord) -> None:
 
 
 async def test_an_unavailable_gateway_is_not_asked(coord) -> None:
-    coord._gateway_available = False  # noqa: SLF001
+    coord._connection._available = False  # noqa: SLF001
     coord.client.async_get = AsyncMock()
     await coord._async_refresh_system_info()  # noqa: SLF001
     coord.client.async_get.assert_not_called()
@@ -142,7 +142,7 @@ async def test_a_rejected_login_starts_the_auth_failure_handling(coord) -> None:
     from custom_components.opus_greennet.api import OpusAuthError
 
     coord.client.async_get = AsyncMock(side_effect=OpusAuthError("401"))
-    with patch.object(coord, "_handle_auth_failure") as handler:
+    with patch.object(coord._connection, "auth_refused") as handler:
         await coord._async_refresh_system_info()  # noqa: SLF001
     handler.assert_called_once_with()
 

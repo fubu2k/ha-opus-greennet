@@ -103,7 +103,7 @@ async def restarted(radio):
         lambda target, name, eager_start=True: asyncio.create_task(target)
     )
     coord = OpusGreenNetCoordinator(hass, radio, EAG_ID)  # type: ignore[arg-type]
-    coord._gateway_available = True
+    coord._connection._available = True
     try:
         yield coord
     finally:

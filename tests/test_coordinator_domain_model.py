@@ -68,7 +68,7 @@ RUNTIME_FIELDS = {
 @pytest.fixture
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     with patch(f"{MODULE}.async_dispatcher_send"):
         yield coordinator
 

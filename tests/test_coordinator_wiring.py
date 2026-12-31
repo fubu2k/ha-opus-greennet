@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -11,8 +13,11 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from custom_components.opus_greennet.coordinator import (
     SIGNAL_DEVICE_STATE_UPDATE,
+    CoverRun,
     OpusGreenNetCoordinator,
 )
+from custom_components.opus_greennet.gateway import connection
+from custom_components.opus_greennet.last_change import ChangeTracker
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -88,3 +93,40 @@ async def test_a_device_that_comes_back_can_be_read_again(
     release.set()
     await asyncio.gather(first, second, return_exceptions=True)
     assert len(gateway.requests_to("GET", CONFIGURATION)) == 2
+
+
+async def test_a_new_stream_counts_as_a_gap(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A report may have been missed: a run is not timed, no press remembered."""
+    coordinator = await _coordinator(hass, gateway)
+    run = CoverRun(0, 100, None, 0.0)
+    coordinator._cover_runs[(DEVICE, 0)] = run
+    with patch.object(ChangeTracker, "connected") as connected:
+        await gateway.close_streams()
+        await wait_until(lambda: coordinator.stream_connects == 2)
+    assert run.queried
+    assert coordinator.stream_limit_rejections == 0
+    connected.assert_called_once()
+
+
+async def test_the_gateway_is_asked_again_and_again(
+    hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interval = timedelta(seconds=0.05)
+    monkeypatch.setattr(connection, "GATEWAY_HEALTH_INTERVAL", interval)
+    await _coordinator(hass, gateway)
+    # The first one belongs to the setup.
+    await wait_until(lambda: len(gateway.requests_to("GET", "/system/uptime")) > 2)
+
+
+async def test_another_gateway_at_the_address_is_an_outage(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    # As after a setup without an uptime endpoint.
+    coordinator._connection._probe_system_info = True
+    gateway.system_info["eurid"] = "AABB0022"
+    await coordinator._connection._async_probe()
+    await coordinator._connection._async_probe()
+    assert not coordinator.available

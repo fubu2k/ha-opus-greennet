@@ -34,7 +34,7 @@ TIMESTAMP = "2026-10-19T18:06:03.990+0200"
 def coord() -> OpusGreenNetCoordinator:
     """A coordinator with mocked hass whose background tasks are recorded."""
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True
+    coordinator._connection._available = True
     coordinator.tasks = []
 
     def create_task(coroutine, name):

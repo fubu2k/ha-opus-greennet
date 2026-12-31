@@ -197,6 +197,33 @@ async def test_a_setting_is_shown_once_the_device_confirms_it(parts: Parts) -> N
     assert parts.shown == [DEVICE]
 
 
+async def test_a_read_started_during_the_read_back_is_dropped(parts: Parts) -> None:
+    """The button was pressed after the write, but before its outcome was known."""
+    pressed: list[asyncio.Task[None]] = []
+
+    def press_once() -> None:
+        if pressed:
+            # What the later read finds must not replace the confirmed value.
+            parts.client.settings[HOLDING] = 9
+            return
+        pressed.append(
+            asyncio.Task(
+                parts.settings.async_reread_device_settings(DEVICE),
+                loop=asyncio.get_running_loop(),
+                eager_start=True,
+            )
+        )
+
+    parts.client.on_read = press_once
+    await parts.settings.async_set_device_parameter(DEVICE, HOLDING, 5, step=1)
+    await pressed[0]
+
+    # The read was made, but what it found counts for nothing.
+    assert len([sent for sent in parts.client.sent if sent[0] == "GET"]) > 1
+    assert parts.device.setting_reading(HOLDING) == 5
+    assert parts.device.settings_read_at is None
+
+
 @pytest.mark.parametrize("name", ["parameter", "repeater", "blind times", "links"])
 async def test_a_write_without_an_answer_is_not_repeated(
     parts: Parts, name: str

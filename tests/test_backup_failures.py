@@ -841,8 +841,8 @@ async def test_a_backup_ends_when_the_gateway_goes_offline(
             after.clear()
             gateway.drop_connection = {lost} if back else _Everything()
             if back:
-                coordinator._set_gateway_available(False)
-                coordinator._set_gateway_available(True)
+                coordinator._connection._set_available(False)
+                coordinator._connection._set_available(True)
             raise ConnectionResetError
 
     gateway.on_request = go_offline
@@ -1027,7 +1027,7 @@ async def test_only_gateways_in_use_are_listed_with_their_real_state(
     )
     assert len(hass.config_entries.async_entries("opus_greennet")) == 2
     jobs = BackupManager(hass)
-    entry.runtime_data.coordinator._set_gateway_available(False)
+    entry.runtime_data.coordinator._connection._set_available(False)
     (shown,) = jobs.gateways()
     assert (shown["loaded"], shown["available"]) == (True, False)
 

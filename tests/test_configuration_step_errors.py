@@ -147,7 +147,7 @@ async def test_an_offline_gateway_keeps_its_own_message(
 ) -> None:
     coord = connected_coordinator
     coord.devices["DEV1"] = _device(kind)
-    coord._set_gateway_available(False)
+    coord._connection._set_available(False)
 
     with pytest.raises(HomeAssistantError) as error:
         await _write(coord, kind)

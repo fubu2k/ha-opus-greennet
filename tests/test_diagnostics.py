@@ -29,7 +29,7 @@ async def test_diagnostics_are_complete_and_redacted() -> None:
     coordinator = MagicMock()
     coordinator.eag_id = "AABB0011"
     coordinator.gateway_info = {"serial_number": "secret-serial", "model": "EAG"}
-    coordinator.gateway_uptime = "12 days"
+    coordinator._connection._uptime = "12 days"
     coordinator.available = True
     device = EnOceanDevice(
         device_id="DEV1",
@@ -246,7 +246,7 @@ async def test_rest_diagnostics_redact_gateway_errors_and_report_outage(
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(
-            "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
             0.02,
         )
         await gateway.stop()

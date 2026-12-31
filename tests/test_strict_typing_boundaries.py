@@ -65,7 +65,7 @@ async def gateway_coord(
             gateway.username,
             gateway.password,
         )
-        coord._gateway_available = True  # noqa: SLF001
+        coord._connection._available = True  # noqa: SLF001
         yield coord
 
 

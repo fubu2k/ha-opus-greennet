@@ -29,6 +29,7 @@ custom_components/opus_greennet/
 │                         # radio_journal.py remembers the last ones for diagnostics
 │                         # settings.py reads and writes the settings of the devices, links.py their links,
 │                         # setting_guards.py keeps older values of the gateway from coming back
+│                         # connection.py keeps the event stream open and checks that the gateway answers
 │                         # errors.py creates the translated errors
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)

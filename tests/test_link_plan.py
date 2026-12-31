@@ -413,7 +413,7 @@ async def test_a_gateway_that_is_not_loaded_or_not_reachable(
 ) -> None:
     await _plan(hass, gateway, _actuator(_entry(SWITCH)))
     (entry,) = hass.config_entries.async_entries(DOMAIN)
-    entry.runtime_data.coordinator._gateway_available = False
+    entry.runtime_data.coordinator._connection._available = False
     (plan,) = async_build_plan(hass)
     assert (plan["loaded"], plan["available"], len(plan["links"])) == (True, False, 1)
     await hass.config_entries.async_unload(entry.entry_id)

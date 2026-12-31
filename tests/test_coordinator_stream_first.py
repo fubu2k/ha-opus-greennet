@@ -127,7 +127,10 @@ async def test_setup_retries_without_a_device_list_in_time(
 ) -> None:
     gateway.devices = [_switch()]
     gateway.snapshot_delay = 5
-    with patch(f"{MODULE}.FIRST_DEVICE_LIST_TIMEOUT", 0.2):
+    with patch(
+        "custom_components.opus_greennet.gateway.connection.FIRST_DEVICE_LIST_TIMEOUT",
+        0.2,
+    ):
         result = await configure_bridge(hass, gateway)
         await hass.async_block_till_done()
     entry = result["result"]
@@ -221,8 +224,21 @@ async def coord() -> AsyncIterator[OpusGreenNetCoordinator]:
             AsyncMock(return_value=(None, None, None)),
         ),
         patch(f"{MODULE}.async_track_time_interval", return_value=MagicMock()),
-        patch(f"{MODULE}.STREAM_BACKOFF_INITIAL", 0.01),
-        patch(f"{MODULE}.STREAM_BACKOFF_MAX", 0.01),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_track_time_interval",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_dispatcher_send"
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_INITIAL",
+            0.01,
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
+            0.01,
+        ),
     ):
         yield coordinator
 
@@ -276,14 +292,14 @@ async def test_webui_gateway_can_run_without_an_uptime_endpoint(coord) -> None:
         assert coord.gateway_uptime is None
         coord.client.async_get.reset_mock(side_effect=True)
         coord.client.async_get.return_value = {"systemInfo": {"eurid": "AABB0011"}}
-        await coord._async_probe()
+        await coord._connection._async_probe()
         coord.client.async_get.assert_awaited_once_with("/system/info")
         assert coord.available
         assert coord.gateway_uptime is None
 
         coord.client.async_get.return_value = {}
-        await coord._async_probe()
-        await coord._async_probe()
+        await coord._connection._async_probe()
+        await coord._connection._async_probe()
         assert not coord.available
     finally:
         await coord.async_unload()
@@ -313,7 +329,7 @@ async def test_setup_fails_with_the_first_stream_error(coord, error) -> None:
 async def test_auth_error_at_setup_is_left_to_home_assistant(coord) -> None:
     """Setup raises; the runtime reauth callback is not started a second time."""
     on_auth_failed = MagicMock()
-    coord._on_auth_failed = on_auth_failed  # noqa: SLF001
+    coord._connection._on_auth_failed = on_auth_failed  # noqa: SLF001
     coord.client.async_stream = _stream(error=OpusAuthError("status 401"))
     with pytest.raises(OpusAuthError):
         await coord.async_setup()
@@ -324,13 +340,16 @@ async def test_auth_error_at_setup_is_left_to_home_assistant(coord) -> None:
 async def test_setup_times_out_without_a_list(coord) -> None:
     coord.client.async_stream = _stream(hold=True)
     with (
-        patch(f"{MODULE}.FIRST_DEVICE_LIST_TIMEOUT", 0.05),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.FIRST_DEVICE_LIST_TIMEOUT",
+            0.05,
+        ),
         pytest.raises(OpusTimeoutError, match="no device list"),
     ):
         await coord.async_setup()
     assert coord.first_device_list_seconds is None
     await coord.async_unload()
-    assert not coord._tasks  # noqa: SLF001
+    assert not {*coord._tasks, *coord._connection._tasks}  # noqa: SLF001
 
 
 async def test_failures_after_setup_keep_the_normal_reconnect(coord) -> None:
@@ -361,7 +380,7 @@ async def test_failures_after_setup_keep_the_normal_reconnect(coord) -> None:
 
 def _metadata_coord() -> OpusGreenNetCoordinator:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     with patch(f"{MODULE}.async_dispatcher_send"):
         coordinator._apply_device_object(  # noqa: SLF001
             _switch(lastSeen="2026-10-20T10:00:00", dbm=-80), authoritative=True

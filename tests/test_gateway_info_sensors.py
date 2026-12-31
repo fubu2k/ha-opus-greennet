@@ -170,7 +170,7 @@ async def test_a_lookup_that_ends_after_unload_changes_nothing() -> None:
 
 async def test_a_refreshed_gateway_information_is_signalled() -> None:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     coordinator.client.async_get = AsyncMock(
         return_value={"systemInfo": {"eurid": EAG_ID, "version": "FW 3"}}
     )
@@ -348,7 +348,7 @@ async def test_versions_are_in_the_download_and_the_log_even_when_offline(
     assert result["gateway"]["versions"] == expected
 
     # The last known versions stay in the download while the gateway is away.
-    coordinator._set_gateway_available(False)  # noqa: SLF001
+    coordinator._connection._set_available(False)  # noqa: SLF001
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["gateway"]["versions"] == expected
 
@@ -357,7 +357,7 @@ async def test_a_changed_version_is_logged_once_by_the_refresh(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     coordinator.gateway_info = {"eurid": EAG_ID, "version": "FW 1"}
     caplog.set_level(logging.INFO, logger="custom_components.opus_greennet")
     with patch(f"{COORDINATOR}.async_dispatcher_send"):

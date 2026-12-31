@@ -133,7 +133,7 @@ async def test_climate_entity_listens_for_gateway_information(
 @pytest.fixture
 def coord() -> OpusGreenNetCoordinator:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     coordinator.gateway_info = {
         "eurid": "AABB0011",
         "version": "FW 1",
