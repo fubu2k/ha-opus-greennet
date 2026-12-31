@@ -177,7 +177,9 @@ def test_a_tab_without_an_entry_names_the_one_to_mark() -> None:
     assert Tab("start", "y-panel", "/y.js", "Start", "Start").as_config()["nav"]
 
 
-@pytest.mark.parametrize("file", [START_FILE, PLAN_FILE])
+@pytest.mark.parametrize(
+    "file", [START_FILE, PLAN_FILE.with_name("opus-plan-tools.js")]
+)
 def test_a_page_says_everything_in_both_languages(file: Any) -> None:
     """Both tables of texts have the same keys and the same placeholders."""
     import json

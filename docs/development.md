@@ -34,6 +34,7 @@ custom_components/opus_greennet/
 ├── start_page/           # Start tab: state, what waits, tasks (six in sight, the rest in groups of _tasks())
 ├── config_backup/        # Backup tab (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/
+│                         # ha/ holds the parts of ha_engine.py
 ├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── system_check/         # Devices tab with the system check (see docs/system-check.md);
 │                         # accepted.py keeps the findings the user ticked off
@@ -61,6 +62,7 @@ custom_components/opus_greennet/
 │                         # opus-plan-reader.js finds rooms, windows and doors in a picture, in a worker, and knows
 │                         # the shapes of rooms; opus-electric-plan.js reads the signs of electrical plans;
 │                         # opus-pdf*.js and the .wasm files are pdf.js 6.5.438 (Apache 2.0, see opus-pdf-LICENSE), unchanged
+│                         # frontend/opus-plan-*.js hold the parts of the page of the floor plan
 ├── house/                # House dashboard (see docs/house-dashboard.md)
 │                         # store.py keeps the places of other devices, automations.py reads what switches what
 ├── light.py, switch.py, cover.py, climate.py, lock.py

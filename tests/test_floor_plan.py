@@ -41,6 +41,7 @@ from custom_components.opus_greennet.enocean_device import (
 from custom_components.opus_greennet.find_actuator import ActuatorFinder
 from custom_components.opus_greennet.floor_plan import (
     COMMAND,
+    PAGE_FILES,
     PANEL_FILE,
     READER_FILES,
     async_setup_floor_plan,
@@ -58,6 +59,12 @@ DEVICE = "0581AB01"
 OTHER = "0581AB02"
 JPEG = base64.b64encode(store.JPEG_START + b"picture").decode()
 PICTURE = {"data": JPEG, "width": 800, "height": 600}
+
+
+def page_text() -> str:
+    """The page as the browser gets it: its parts first, then the page itself."""
+    files = (*PAGE_FILES, PANEL_FILE)
+    return "".join(file.read_text(encoding="utf-8") for file in files)
 
 
 @pytest.fixture
@@ -762,7 +769,7 @@ async def test_the_page_finds_what_a_device_is_doing(
 
 
 def test_the_gateway_shows_only_jobs_there_are() -> None:
-    text = PANEL_FILE.read_text(encoding="utf-8")
+    text = page_text()
     jobs = re.search(r"const GATEWAY_JOBS = \{(.*?)\};", text, re.DOTALL)
     assert jobs is not None
     manager = (PANEL_FILE.parents[2] / "config_backup/manager.py").read_text("utf-8")
@@ -775,7 +782,7 @@ def test_the_gateway_shows_only_jobs_there_are() -> None:
 
 def test_the_page_knows_when_the_gateway_is_gone() -> None:
     """All other states of the gateway go, the one of the system says so."""
-    text = PANEL_FILE.read_text(encoding="utf-8")
+    text = page_text()
     assert 'translation_key === "system_state"' in text
     assert '?.state === "offline" ? "offline"' in text
     strings = json.loads((PANEL_FILE.parents[2] / "strings.json").read_text("utf-8"))
@@ -784,7 +791,7 @@ def test_the_page_knows_when_the_gateway_is_gone() -> None:
 
 def test_the_page_sends_all_that_a_file_holds() -> None:
     """The page picks what it takes from a file; nothing of a plan may be missing."""
-    text = PANEL_FILE.read_text(encoding="utf-8")
+    text = page_text()
     start = text.index("  async _checked(floor) {")
     body = text[start : text.index("  async _import(floors", start)]
     for key in store.FileFloor.__annotations__:
@@ -792,7 +799,7 @@ def test_the_page_sends_all_that_a_file_holds() -> None:
 
 
 def test_the_plan_keeps_still_if_movements_are_off() -> None:
-    text = PANEL_FILE.read_text(encoding="utf-8")
+    text = page_text()
     # The switch on the page “Start” reaches the styles and the script.
     assert ":host([calm]) *, " in text
     start = PANEL_FILE.parents[2] / "start_page/frontend/opus-start-panel.js"
@@ -1046,7 +1053,7 @@ async def test_a_backup_reads_the_plans_and_puts_them_back(
 async def test_every_supported_device_has_a_symbol(
     hass: HomeAssistant, entry: Any, ask: Any
 ) -> None:
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     icons = re.search(r"const KIND_ICONS = \{(.*?)\};", script, re.S)
     words = re.findall(r"    kinds: \{(.*?)\},\n", script, re.S)
     assert icons and len(words) == 2
@@ -1089,7 +1096,7 @@ async def test_no_commands_without_the_frontend(hass: HomeAssistant) -> None:
 
 
 def test_the_page_and_the_storage_agree() -> None:
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     for name, value in (
         ("IMAGE_BYTES", store.MAX_IMAGE_BYTES),
         ("NAME_LENGTH", store.MAX_NAME_LENGTH),
@@ -1105,7 +1112,7 @@ def test_the_page_and_the_storage_agree() -> None:
 
 
 def test_the_page_knows_a_garden_by_its_name() -> None:
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     hints = script[script.index("const NAME_HINTS = [") :]
     hints = hints[: hints.index("];")]
     words = [
@@ -1211,7 +1218,7 @@ async def test_the_repeater_is_switched_from_the_plan(
 
 
 def test_the_trees_of_a_garden_are_drawn_without_a_name() -> None:
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     names = re.findall(r'^      found: \{.*?tree: "(\w+)"', script, re.M)
     assert names == ["Tree", "Baum"]
     rooms = [
@@ -1225,7 +1232,7 @@ def test_the_trees_of_a_garden_are_drawn_without_a_name() -> None:
 
 def test_the_page_and_the_reader_know_the_same_signs() -> None:
     reader = PANEL_FILE.with_name("opus-electric-plan.js").read_text("utf-8")
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     icons = script.split("const SIGN_ICONS = {", 1)[1].split("};", 1)[0]
     assert set(re.findall(r"(\w+): \"mdi:", icons)) == store.SIGN_KINDS
     assert f"const MOST_SIGNS = {store.MAX_SIGNS};" in script
@@ -1243,7 +1250,7 @@ def test_what_the_page_loads_itself_is_served() -> None:
 
 def test_the_page_gets_from_the_reader_what_it_gives() -> None:
     """A name that is missing on one side leaves the whole script empty."""
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
     pattern = r"^%s \{\n(.*?)\n\}%s"
     (taken,) = re.findall(
@@ -1348,7 +1355,7 @@ def test_the_plan_of_a_garden_planner_is_read() -> None:
 
 def test_a_drawn_pdf_names_the_rooms() -> None:
     """The words of the page are read with it and never trusted as more than a name."""
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     assert "await page.getTextContent()" in script
     assert "this._namedByPlan(rooms, picture.words)" in script
     assert (
@@ -1360,7 +1367,7 @@ def test_a_drawn_pdf_names_the_rooms() -> None:
 
 def test_the_names_on_a_drawn_pdf_help_to_find_the_rooms() -> None:
     """Nothing is loaded to read a scan: only the words a PDF holds are used."""
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     assert "this._writtenRooms(picture.words || [])" in script
     assert "createWorker" not in script
     reader = PANEL_FILE.with_name("opus-plan-reader.js").read_text("utf-8")
@@ -1420,7 +1427,7 @@ def test_a_door_is_drawn_once_and_a_room_gets_its_window() -> None:
 
 
 def test_a_roof_window_lies_over_its_room_and_takes_the_blind() -> None:
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     assert 'const ROOF = new Set(["roof", "roof_blind"]);' in script
     for text in (
         'roof: "Dachfenster einzeichnen"',
@@ -1439,7 +1446,7 @@ def test_a_roof_window_lies_over_its_room_and_takes_the_blind() -> None:
 
 def test_the_blind_and_the_handle_of_a_room_share_their_window() -> None:
     """Without a drawn window each of them had one of its own in the wall."""
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     # Only where it is clear: one blind and one handle of the room in that wall.
     assert "shades.length === 1 && grips.length === 1" in script
     assert '!this._isDoor(id) && (this._kind(id) === "cover") === cover' in script
@@ -1449,7 +1456,7 @@ def test_the_blind_and_the_handle_of_a_room_share_their_window() -> None:
 
 def test_no_window_is_made_up_in_a_room_whose_windows_are_drawn() -> None:
     """A blind far from the drawn window of its room got one of its own."""
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     assert (
         "_openingFor(floor, openings, id, room, at = null, anywhere = false)" in script
     )
@@ -1462,7 +1469,7 @@ def test_no_window_is_made_up_in_a_room_whose_windows_are_drawn() -> None:
 
 def test_one_blind_hangs_in_front_of_windows_side_by_side() -> None:
     """Three patio doors with one blind showed it at one of them only."""
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     # Only next to each other in one wall, and never over a door or a roof window.
     assert "one.half + other.half + 0.02 * one.big" in script
     assert 'one.kind !== "door" && other.kind !== "door"' in script
@@ -1476,7 +1483,7 @@ def test_one_blind_hangs_in_front_of_windows_side_by_side() -> None:
 
 def test_the_dashboard_is_found_below_the_plan() -> None:
     """Its switch was only in the third part of the editor."""
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     assert "!rooming && names, picture, this._dashboardChip());" in script
     # Off: straight to the switch. On: straight to the dashboard.
     assert 'this._setMode("plan");\n      this._render();' in script
@@ -1485,7 +1492,7 @@ def test_the_dashboard_is_found_below_the_plan() -> None:
 
 
 def test_the_page_turns_a_plan_to_both_sides() -> None:
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     # Left is three quarters clockwise for the server.
     assert '[["left", 3], ["right", 1]]' in script
     assert "floor_id: floor.id, image, turned: quarters }" in script
@@ -1499,14 +1506,15 @@ def test_the_page_turns_a_plan_to_both_sides() -> None:
 
 def test_no_method_of_the_page_is_written_twice() -> None:
     """The second one silently replaces the first."""
-    script = PANEL_FILE.read_text("utf-8").split("class OpusFloorPlanPanel", 1)[1]
+    # Parts of the class are in files of their own, and the last one wins there too.
+    script = page_text()
     names = re.findall(r"^  (?:async )?(_?\w+)\([^;\n]*\) \{$", script, re.M)
     assert len(names) > 100
     assert sorted(names) == sorted(set(names))
 
 
 def test_a_question_about_a_picture_has_all_its_texts() -> None:
-    script = PANEL_FILE.read_text("utf-8")
+    script = page_text()
     texts = re.findall(r"^    maybe: \{(.*?)\},$", script, re.S | re.M)
     english, german = (re.findall(r"(\w+): \"", text) for text in texts)
     assert english == german
@@ -1524,7 +1532,7 @@ def test_the_last_question_is_gone_before_the_plan_is_saved() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("needs node")
-    text = PANEL_FILE.read_text(encoding="utf-8")
+    text = page_text()
     start = text.index("  _answer(floor, kind) {")
     body = text[start : text.index("\n  }\n", start) + 4]
     script = f"""
@@ -1556,7 +1564,7 @@ def test_the_last_question_is_gone_before_the_plan_is_saved() -> None:
 
 def test_kinds_with_a_first_place_exist() -> None:
     """A kind that is misspelled would just land anywhere in its room."""
-    text = PANEL_FILE.read_text(encoding="utf-8")
+    text = page_text()
     kinds = text.split("const KIND_ICONS = {", 1)[1].split("};", 1)[0]
     for name in ("STARTS_AT_WALL", "STARTS_IN_MIDDLE", "NAMED_AFTER_OTHERS"):
         (listed,) = re.findall(rf"const {name} = new Set\(\[(.*?)\]\);", text)
@@ -1566,7 +1574,7 @@ def test_kinds_with_a_first_place_exist() -> None:
 
 def test_an_open_window_is_orange_and_a_dimmer_tells_its_brightness() -> None:
     """Blue is what is switched on, so a window that is not closed is not blue."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     tilted = re.search(r"\.mark\.ajar\.tilted \.dot \{([^}]*)\}", script)
     pane = re.search(r"\.window\.tilted \.leaf \{([^}]*)\}", script)
     assert tilted is not None
@@ -1591,7 +1599,7 @@ def test_an_open_window_is_orange_and_a_dimmer_tells_its_brightness() -> None:
 
 def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:
     """As a dimmer shows its brightness; a closed valve keeps its radiator."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     assert 'typeof heat.valve === "number" && heat.valve > 0' in script
     assert 'mark.style.setProperty("--heat"' in script
     assert 'open === null ? "degrees" : "degrees valve"' in script
@@ -1607,7 +1615,7 @@ def test_a_radiator_that_heats_shows_how_far_its_valve_is_open() -> None:
 
 def test_a_tilted_door_in_the_wall_does_not_look_open() -> None:
     """A tilted door is an open one too, so its own rule has to come later."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     opened = script.index(".window.doorway.open .leaf {")
     assert script.index(".window.doorway.tilted .leaf {") > opened
     assert ".window.doorway.open:not(.tilted) .swing {" in script
@@ -1615,14 +1623,14 @@ def test_a_tilted_door_in_the_wall_does_not_look_open() -> None:
 
 def test_a_motion_detector_tells_the_light_it_measures() -> None:
     """Movement stays the symbol; the brightness stands beside it in words."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     assert "alarm ? texts.motion : texts.still, this._lux(live.id)" in script
     assert 'one.attributes.device_class === "illuminance"' in script
 
 
 def test_a_device_in_the_wall_is_as_big_as_one_in_the_room() -> None:
     """Handles and blinds were drawn smaller than lamps, which looked wrong."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     style = script.split("const STYLE = `", 1)[1].split("`;", 1)[0]
     rules = [line for line in style.splitlines() if "--size:" in line]
     assert any(line.startswith("  .mark { --size: ") for line in rules)
@@ -1631,7 +1639,7 @@ def test_a_device_in_the_wall_is_as_big_as_one_in_the_room() -> None:
 
 def test_the_name_of_a_room_is_not_covered_by_a_window_above_it() -> None:
     """A handle or a blind in the upper wall is in the way of the name."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     labels = script.split("  _labels(floor, over) {", 1)[1].split("\n  }\n", 1)[0]
     assert "this._windows(floor)" in labels
     assert 'classList.toggle("under", above)' in labels
@@ -1640,7 +1648,7 @@ def test_the_name_of_a_room_is_not_covered_by_a_window_above_it() -> None:
 
 def test_a_number_never_takes_the_place_of_the_symbol() -> None:
     """A blind, a dimmer and a radiator can still be told apart."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     assert ".mark.measures .dot ha-icon" not in script
     assert "degrees === null ? icon(" not in script
     assert "shut || Number.isFinite(at) ? " in script
@@ -1648,7 +1656,7 @@ def test_a_number_never_takes_the_place_of_the_symbol() -> None:
 
 def test_a_disabled_device_has_a_look_of_its_own() -> None:
     """Whatever its kind, and also when only all its outputs are disabled."""
-    script = PANEL_FILE.read_text(encoding="utf-8")
+    script = page_text()
     assert "this._hass?.devices?.[key]?.disabled_by" in script
     assert "!this._outputs().get(key)?.outputs.length" in script
     assert ".mark.disabled .dot::after {" in script
@@ -1657,7 +1665,7 @@ def test_a_disabled_device_has_a_look_of_its_own() -> None:
 
 def test_a_plan_drawn_while_hidden_is_drawn_again() -> None:
     """Without a width the whole house was drawn for 800 pixels and stayed so."""
-    source = PANEL_FILE.read_text(encoding="utf-8")
+    source = page_text()
     watching = source.split("new ResizeObserver(() => {", 1)[1].split(
         "this._render();", 1
     )[0]
@@ -1669,7 +1677,7 @@ def test_the_rooms_stay_when_the_search_for_windows_fails() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("needs node")
-    text = PANEL_FILE.read_text(encoding="utf-8")
+    text = page_text()
     start = text.index("  async _drawFound(picture, floorId) {")
     body = text[start : text.index("\n  }\n", start) + 4]
     script = f"""
@@ -1743,3 +1751,20 @@ def test_walls_of_two_lines_are_filled() -> None:
     assert hollow == [0, 0, 255, 255]
     assert tiled == [0, 0, 255, 255]
     assert solid is None
+
+
+def test_every_part_of_the_page_fetches_the_helpers_it_calls() -> None:
+    """A helper named like something of the browser (closed, when) would fail unseen."""
+    tools, _style, *parts = PAGE_FILES
+    given = re.findall(r"^export \{\n(.*?)\n\};", tools.read_text("utf-8"), re.S | re.M)
+    assert len(given) == 1
+    for file in (*parts, PANEL_FILE):
+        text = file.read_text("utf-8")
+        lists = re.findall(r"^const \{\n(.*?)\n\} = await import", text, re.S | re.M)
+        taken = set(re.findall(r"\w+", "".join(lists)))
+        called = {
+            name
+            for name in re.findall(r"\w+", given[0])
+            if re.search(rf"(?<![\w$.]){name}\(", text)
+        }
+        assert called <= taken, (file.name, called - taken)
