@@ -1664,6 +1664,7 @@ async def build_backup(
             and isinstance(use := cfg["config"].get("use_blueprint"), dict)
             # One that is written wrong must not keep all others from the backup.
             and isinstance(path := use.get("path"), str)
+            and path.strip()
         }
         kept = {p for domain, p in keep.get("blueprints", ()) if domain == kind}
         try:
