@@ -20,6 +20,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..bridge_page import Tab, async_add_tab, async_serve_module, async_tabs_changed
 from ..const import DOMAIN
+from ..listeners import async_listen_while_set_up
 from ..page_log import logged, logged_async
 from ..wire import sendable
 from .measuring import (
@@ -122,7 +123,12 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
         ):
             async_tabs_changed(hass)
 
-    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed)
+    async_listen_while_set_up(
+        hass,
+        lambda: hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed
+        ),
+    )
     times.async_listen(lambda: async_tabs_changed(hass))
 
 
