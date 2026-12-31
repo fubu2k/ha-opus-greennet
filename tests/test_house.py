@@ -32,6 +32,8 @@ from homeassistant.setup import async_setup_component
 from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.floor_plan import COMMAND as PLAN
+from custom_components.opus_greennet.floor_plan import PAGE_FILES
+from custom_components.opus_greennet.floor_plan import PANEL_FILE as PLAN_FILE
 from custom_components.opus_greennet.floor_plan import store as plan_store
 from custom_components.opus_greennet.floor_plan.store import FloorPlanError
 from custom_components.opus_greennet.house import (
@@ -54,6 +56,12 @@ from tests.test_system_check import admin, page  # noqa: F401
 
 DEVICE = "0581AB01"
 OTHER = "0581AB02"
+
+
+def plan_text() -> str:
+    """The script of the floor plan, with the parts it is written in."""
+    files = (*PAGE_FILES, PLAN_FILE)
+    return "".join(file.read_text(encoding="utf-8") for file in files)
 
 
 @pytest.fixture
@@ -632,10 +640,9 @@ def test_every_tone_of_a_lock_has_a_colour() -> None:
 
 def test_a_page_only_takes_up_what_it_left_itself() -> None:
     """The house dashboard shares the script of the floor plan."""
-    plan = Path(PANEL_FILE).parents[2] / "floor_plan/frontend/opus-floor-plan-panel.js"
-    script = plan.read_text(encoding="utf-8")
-    assert "if (leftFor?.page === this.localName) {" in script
-    assert "leftFor = { page: this.localName, " in script
+    script = plan_text()
+    assert "if (shared.leftFor?.page === this.localName) {" in script
+    assert "shared.leftFor = { page: this.localName, " in script
 
 
 def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
@@ -720,11 +727,11 @@ def test_a_lamp_that_is_on_is_yellow_and_a_socket_blue_whatever_the_led() -> Non
     package = Path(PANEL_FILE).parents[2]
     plan = package / "floor_plan/frontend/opus-floor-plan-panel.js"
     devices = package / "system_check/frontend/opus-system-check-panel.js"
-    for source in (plan, devices, Path(PANEL_FILE)):
+    for source in (*PAGE_FILES, plan, devices, Path(PANEL_FILE)):
         script = source.read_text(encoding="utf-8")
         assert "led_color" not in script
         assert ".on.red" not in script
-    assert 'tone: lit ? "lit" : "on",' in plan.read_text(encoding="utf-8")
+    assert 'tone: lit ? "lit" : "on",' in plan_text()
     assert '|| lights.length ? "lit" : "on";' in devices.read_text(encoding="utf-8")
 
 
@@ -1172,9 +1179,7 @@ def test_a_heating_near_the_edge_goes_less_far_not_faster() -> None:
 def test_no_field_of_the_page_hides_a_method_of_the_plan() -> None:
     """A field with the name of an inherited method breaks what calls the method."""
     house = Path(PANEL_FILE).read_text(encoding="utf-8")
-    plan = (
-        Path(PANEL_FILE).parents[2] / "floor_plan/frontend/opus-floor-plan-panel.js"
-    ).read_text(encoding="utf-8")
+    plan = plan_text()
 
     def methods(script: str) -> set[str]:
         found = r"^ {2,4}(?:static |async |get |set )*(_\w+)\([^\n]*\) \{"
@@ -1720,3 +1725,44 @@ async def test_what_an_automation_leaves_out_is_not_shown(
     # Whether a template is true is only known when it runs.
     assert found["to"] == [["light.a", "light.c"], []]
     assert found["partly"] is True
+
+
+def test_the_page_opens_after_a_part_of_the_script_was_missing(tmp_path: Path) -> None:
+    """The browser keeps a failed script, so another try needs another address."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    plan = tmp_path / "plan.mjs"
+    plan.write_text(
+        'if (!import.meta.url.includes("&try=")) throw new Error("a part is missing");',
+        encoding="utf-8",
+    )
+    script = f"""
+        globalThis.HTMLElement = class {{
+          replaceChildren(view) {{ this.shown = view; }}
+        }};
+        const pages = {{ "opus-house-view": true }};
+        globalThis.customElements = {{
+          get: (name) => pages[name],
+          define: (name, page) => {{ pages[name] = page; }},
+        }};
+        globalThis.document = {{ createElement: () => ({{}}) }};
+        let waits = 0;
+        const wait = globalThis.setTimeout;
+        globalThis.setTimeout = (again) => (waits += 1) < 5 && wait(again, 0);
+        await import({json.dumps(Path(PANEL_FILE).as_uri())});
+        const page = new pages["opus-house-panel"]();
+        page.panel = {{
+          config: {{ plan_module: {json.dumps(plan.as_uri() + "?v=1")} }},
+        }};
+        await new Promise((done) => wait(done, 300));
+        console.log(JSON.stringify([waits, Boolean(page.shown)]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert json.loads(done.stdout) == [1, True]
