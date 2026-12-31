@@ -1155,6 +1155,26 @@ async def test_giving_up_waits_for_an_attempt_that_is_running(
     assert times.pending == {}
 
 
+async def test_nothing_is_put_back_before_the_gateway_is_loaded(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    session: Session,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first attempt came too early and left a notice for a minute."""
+    gateway.status[CONFIGURATION] = 502
+    await times.async_cancel(session.number)
+    gateway.status.clear()
+    raised: list[Any] = []
+    monkeypatch.setattr(times, "_raise_issue", raised.append)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await wait_until(lambda: not times.pending)
+    assert raised == []
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+
+
 async def test_a_file_that_cannot_be_looked_at_leaves_no_notice(
     hass: HomeAssistant,
     times: BlindTimes,
