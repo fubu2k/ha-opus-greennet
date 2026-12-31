@@ -18,7 +18,10 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.opus_greennet.coordinator import SIGNAL_DEVICE_STATE_UPDATE
+from custom_components.opus_greennet.coordinator import (
+    SIGNAL_COVER_GOALS,
+    SIGNAL_DEVICE_STATE_UPDATE,
+)
 from custom_components.opus_greennet.cover import OpusGreenNetCover
 from custom_components.opus_greennet.enocean_device import (
     DeviceProfile,
@@ -931,7 +934,7 @@ async def test_cover_travel_estimate_suppresses_target_assignment(
     assert entity.is_opening is True
     # One write from the coordinator's estimate dispatch, none from the entity.
     entity.async_write_ha_state.assert_called_once()
-    assert dispatched.signals == [STATE_SIGNAL]
+    assert dispatched.signals == [SIGNAL_COVER_GOALS, STATE_SIGNAL]
     assert [delay for delay, _, _ in timers] == [27.0, 37.0, 47.0, 57.0]
 
 

@@ -31,7 +31,11 @@ from homeassistant.util.hass_dict import HassKey
 from ..alarm_outputs import alarm_outputs
 from ..bridge_page import async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
-from ..coordinator import SIGNAL_COMMAND_ANSWER, OpusGreenNetCoordinator
+from ..coordinator import (
+    SIGNAL_COMMAND_ANSWER,
+    SIGNAL_COVER_GOALS,
+    OpusGreenNetCoordinator,
+)
 from ..floor_plan import DATA_PLAN_MODULE
 from ..floor_plan.alarm import async_alarm_choice, shown_symbol
 from ..floor_plan.heating import heating_state
@@ -84,6 +88,7 @@ async def async_setup_house(hass: HomeAssistant) -> None:
         _image,
         _automations,
         _answers,
+        _goals,
         _show,
         _share_automations,
         _scenes,
@@ -514,6 +519,55 @@ def _answers(
         hass, SIGNAL_COMMAND_ANSWER, _answer
     )
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{COMMAND}/goals"})
+@callback
+@logged
+def _goals(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Tell for what position the moving blinds head, whoever sent them there.
+
+    All the way up or down is left out: the direction already says it.
+    """
+    try:
+        _shown_store(hass)
+    except HouseError as err:
+        _fail(connection, msg, err)
+        return
+    told: dict[str, int] | None = None
+
+    @callback
+    def _tell(_: str | None = None) -> None:
+        nonlocal told
+        may = connection.user.permissions.check_entity
+        goals = {
+            entity: percent
+            for entry in _entries(hass)
+            if entry.state is ConfigEntryState.LOADED
+            for (device_id, channel), percent in (
+                entry.runtime_data.coordinator.cover_goals.items()
+            )
+            if 0 < percent < 100
+            for entity in _output_entities(
+                hass, entry.data[CONF_EAG_ID], device_id, channel
+            )
+            if may(entity, POLICY_READ)
+        }
+        if goals != told:
+            told = goals
+            connection.send_message(
+                websocket_api.event_message(msg["id"], {"goals": goals})
+            )
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_COVER_GOALS, _tell
+    )
+    connection.send_result(msg["id"])
+    _tell()
 
 
 @websocket_api.require_admin
