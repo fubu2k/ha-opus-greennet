@@ -1089,6 +1089,56 @@ async def test_no_backup_of_a_state_that_a_job_wrote_into(
     assert (await _night(ready))["outcome"] == "saved"
 
 
+@pytest.mark.parametrize("ends_first", [True, False])
+async def test_no_backup_of_a_state_that_a_setting_was_written_into(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    ready: BackupManager,
+    ends_first: bool,  # noqa: FBT001
+) -> None:
+    """An action or a slider writes without a job: also then it is tried again."""
+    await ready.automatic.async_set(True, **KEEP)
+    coordinator = ready._coordinator(ready.gateways()[0]["entry_id"])
+    device_id = gateway.devices[0]["deviceId"]
+    _set(gateway.devices[0], "timer", 9)
+    sent, go_on = asyncio.Event(), asyncio.Event()
+
+    async def put(*_: Any, **__: Any) -> dict[str, Any]:
+        sent.set()
+        await go_on.wait()
+        return {}
+
+    read_gateway = gateway_engine.read_gateway
+
+    async def read(*args: Any, **kwargs: Any) -> Any:
+        result = await read_gateway(*args, **kwargs)
+        write = hass.async_create_task(
+            coordinator.async_set_device_link_tables(
+                device_id, {"inbound": [{"index": 0}]}
+            )
+        )
+        await sent.wait()
+        if ends_first:
+            go_on.set()
+            await write
+        return result
+
+    with (
+        patch.object(coordinator, "_require_write_access"),
+        patch.object(coordinator.client, "async_put", put),
+    ):
+        with patch.object(gateway_engine, "read_gateway", read):
+            failed = await _night(ready)
+        assert failed["outcome"] == "failed"
+        assert "nothing was saved" in failed["error"]
+        if not ends_first:
+            # Still being written: the next look would not tell either.
+            assert (await _night(ready))["outcome"] == "failed"
+        go_on.set()
+        await hass.async_block_till_done()
+    assert (await _night(ready))["outcome"] == "saved"
+
+
 async def test_a_backup_at_night_leaves_the_last_result_in_view(
     gateway: FakeGateway, ready: BackupManager
 ) -> None:
