@@ -218,7 +218,7 @@ def test_only_known_settings_are_printed() -> None:
     assert entry["values"] == [
         ["Timer", "300 s"],
         ["rampingTimeRocker1", "4 s"],
-        ["Repeater", "off"],
+        ["Repeater", "Off"],
     ]
     assert entry["more"] == "1 more only in the backup"
     assert DEVICE_KEY not in json.dumps(sheet)
@@ -302,6 +302,44 @@ def test_a_setting_is_printed_in_the_words_of_the_page() -> None:
     sheet = emergency_sheet(_backup(device), {}, [])
     ((entry,),) = [room["devices"] for room in sheet["rooms"]]
     assert ["Green"] == [value for _, value in entry["values"]]
+
+
+def test_no_raw_value_of_the_gateway_is_printed(german_backup_texts: None) -> None:
+    """Only a number that nobody can read keeps its number."""
+    parameters = [
+        {"key": "functionRockerA", "value": 0},
+        {"key": "functionRockerB", "value": 7},
+        {"key": "functionExternalInput", "value": "channel1"},
+        {"key": "ledChannel", "value": 0},
+        {"key": "routingTime", "value": "off"},
+        {"key": "timer", "value": 0, "unit": "s"},
+    ]
+
+    def values(mode: str) -> list[str]:
+        device = _switch(
+            "05000001",
+            "Licht",
+            "Bad",
+            configuration={"parameters": parameters},
+            repeaterState=mode,
+        )
+        ((entry,),) = [
+            room["devices"]
+            for room in emergency_sheet(_backup(device), {}, [])["rooms"]
+        ]
+        return [value for _, value in entry["values"]]
+
+    assert values("off") == [
+        "vermutlich inaktiv (0)",
+        "unbekannt (7)",
+        "Kanal 1",
+        "unbekannt (0)",
+        "Aus",
+        "0 s",
+        "Aus",
+    ]
+    assert values("level_1")[-1] == "Stufe 1"
+    assert values("odd")[-1] == "odd"
 
 
 def test_the_sheet_says_what_was_not_read() -> None:
