@@ -15,7 +15,7 @@ import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
 from homeassistant.components.frontend import DATA_PANELS
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -1181,7 +1181,11 @@ async def test_nothing_is_put_back_before_the_gateway_is_loaded(
     gateway.status.clear()
     raised: list[Any] = []
     monkeypatch.setattr(times, "_raise_issue", raised.append)
-    assert await hass.config_entries.async_reload(entry.entry_id)
+    entry._async_set_state(hass, ConfigEntryState.SETUP_IN_PROGRESS, None)
+    times.async_entry_loaded(entry)
+    await asyncio.sleep(0.05)
+    assert raised == [] and times.pending
+    entry._async_set_state(hass, ConfigEntryState.LOADED, None)
     await wait_until(lambda: not times.pending)
     assert raised == []
     assert _stored(gateway) == {**OLD, "rotationTime": 0}
