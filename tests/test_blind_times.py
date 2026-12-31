@@ -1079,6 +1079,30 @@ async def test_the_tab_is_only_there_with_a_blind(
     assert async_tab_wanted(hass)
 
 
+async def test_the_list_follows_the_gateway(
+    hass: HomeAssistant, page: Any, entry: ConfigEntry
+) -> None:
+    """A travel time and an outage show without loading the page again."""
+    coordinator = entry.runtime_data.coordinator
+    motor = coordinator.devices[MOTOR]
+    # An answer comes after everything that was sent before it.
+    nothing = {"session": 99, "step": "again"}
+    async with page() as (call, events):
+        assert (await call("subscribe"))["success"]
+        await call("step", **nothing)
+        events.clear()
+        motor.local_travel_times = {0: 17.5}
+        coordinator._dispatch_state(motor)
+        # The same again is not worth a message.
+        coordinator._dispatch_state(motor)
+        await call("step", **nothing)
+        (told,) = events
+        assert {b["name"]: b["travel"] for b in told["blinds"]}["Becker"] == 17.5
+        coordinator._set_gateway_available(False)
+        await call("step", **nothing)
+        assert all(blind["problem"] for blind in events[-1]["blinds"])
+
+
 async def test_only_administrators(
     hass: HomeAssistant, gateway: FakeGateway, page: Any
 ) -> None:
