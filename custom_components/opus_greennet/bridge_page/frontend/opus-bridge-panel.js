@@ -30,6 +30,11 @@ const STYLE = `
   nav { position: sticky; top: var(--header-height, 56px); z-index: 2; display: flex; overflow-x: auto;
     padding: 0 8px; background: var(--app-header-background-color, var(--primary-color));
     color: var(--app-header-text-color, #fff); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
+  /* More tabs to the right: the row fades out until its end is in sight. */
+  nav::before { content: ""; order: 1; flex: none; position: sticky; right: -8px; width: 40px; margin-left: -40px; z-index: 1;
+    pointer-events: none; opacity: 0; transition: opacity .2s;
+    background: linear-gradient(to right, transparent, var(--app-header-background-color, var(--primary-color)) 85%); }
+  nav.more::before { opacity: 1; }
   a { flex: none; display: grid; place-items: center; min-height: 48px; padding: 0 16px; font-size: 15px;
     font-weight: 500; color: inherit; text-decoration: none; opacity: .75; border-bottom: 3px solid transparent; }
   @media (max-width: 400px) { nav { padding: 0 4px; } a { padding: 0 11px; } }
@@ -75,6 +80,8 @@ class OpusBridgePanel extends HTMLElement {
     style.textContent = STYLE;
     this._nav = document.createElement("nav");
     this._nav.slot = "tabs";
+    this._nav.addEventListener("scroll", () => this._fade(), { passive: true });
+    new ResizeObserver(() => this._fade()).observe(this._nav);
     this._old = document.createElement("div");
     this._old.className = "old";
     this._old.hidden = true;
@@ -250,6 +257,13 @@ class OpusBridgePanel extends HTMLElement {
       const name = german ? tab.german : tab.english;
       if (this._nav.children[index].textContent !== name) this._nav.children[index].textContent = name;
     });
+    this._fade();
+  }
+
+  /** Show that the row of tabs goes on to the right. */
+  _fade() {
+    const { scrollLeft, scrollWidth, clientWidth } = this._nav;
+    this._nav.classList.toggle("more", scrollWidth - clientWidth - scrollLeft > 4);
   }
 
   /** Say which tab is open. */
