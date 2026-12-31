@@ -62,6 +62,16 @@ def test_no_signal_strength_counts_for_no_path(dbm: object) -> None:
     assert reception == Reception()
 
 
+def test_the_way_of_the_last_telegram_is_not_kept() -> None:
+    """A later one without a signal strength came some other way, or not."""
+    reception = Reception()
+    reception.add({"dbm": -60, "status": "0"}, NOW)
+    assert reception.last_path is not None
+    reception.add({}, NOW)
+    assert reception.last_path is None
+    assert reception.direct.readings
+
+
 def test_only_recent_telegrams_count() -> None:
     reception = Reception()
     reception.add({"dbm": -50, "status": "1"}, NOW - timedelta(days=8))
