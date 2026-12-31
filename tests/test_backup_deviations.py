@@ -140,6 +140,22 @@ async def test_every_kind_of_change_is_in_one_notification(
     assert "Light 1" in str(_told(hass))
 
 
+async def test_not_switched_on_while_a_setting_is_written(
+    ready: BackupManager,  # noqa: F811
+) -> None:
+    """What is half before and half after is nothing to compare with later."""
+    await ready.automatic.async_set(True, **KEEP)
+    coordinator = ready._coordinator(ready.gateways()[0]["entry_id"])
+    with (
+        patch.object(coordinator, "stored_changes", 1),
+        pytest.raises(JobError, match="Something else was changed"),
+    ):
+        await ready.deviations.async_set(True)
+    assert (await ready.deviations.async_info())["enabled"] is False
+    await ready.deviations.async_set(True)
+    assert (await ready.deviations.async_info())["enabled"] is True
+
+
 async def test_what_is_confirmed_is_not_reported_again(
     hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
 ) -> None:
