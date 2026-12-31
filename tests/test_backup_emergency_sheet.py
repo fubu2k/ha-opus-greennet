@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import re
+from itertools import combinations
 from typing import Any
 
 import aiohttp
@@ -447,6 +449,25 @@ def test_floor_plans_are_drawn_with_numbered_devices(
     # A device on the edge is not cut off.
     assert plan["view"] == [-30.0, 70.0, 560.0, 360.0]
     assert emergency_sheet(_backup(), {}, [])["plans"] == []
+
+
+def test_numbers_on_a_plan_do_not_cover_each_other() -> None:
+    """Devices in one place are told apart, the others stay where they are."""
+    keys = [f"0500000{number}" for number in range(1, 7)]
+    places = [[0.5, 0.5]] * 3 + [[0.5, 0.51], [0.51, 0.5], [0.1, 0.1]]
+    floor = {
+        "name": "A",
+        "ratio": 1.0,
+        "rooms": [{"name": "Bad", "box": [0.0, 0.0, 1.0, 1.0]}],
+        "places": dict(zip(keys, places, strict=True)),
+    }
+    backup = _backup(*(_switch(key, key, "Bad") for key in keys))
+    (plan,) = emergency_sheet(backup, {}, [], floors=[floor])["plans"]
+    at = [mark["at"] for mark in plan["marks"]]
+    assert at[0] == [100.0, 100.0]
+    assert all(math.dist(one, other) > 34 for one, other in combinations(at, 2))
+    # They stay close to their place.
+    assert all(math.dist(one, [500.0, 500.0]) < 80 for one in at[1:])
 
 
 def test_rooms_of_any_shape_are_drawn_on_the_sheet() -> None:

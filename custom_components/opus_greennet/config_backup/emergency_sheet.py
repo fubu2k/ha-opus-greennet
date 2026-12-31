@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
-from math import acos, hypot, tan
+from itertools import combinations
+from math import acos, atan2, cos, hypot, sin, tan
 from typing import Any
 
 from ..const import (
@@ -45,6 +46,9 @@ ID_LENGTH = 8
 # A short serial number would also be found in the middle of other texts.
 MIN_SECRET = 6
 DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
+# How far apart the numbers on a floor plan are at least; one is 34 wide.
+MARK_DISTANCE = 38
+SPREAD_ROUNDS = 100
 
 
 def gateway_secrets(backup: Mapping[str, Any]) -> list[str]:
@@ -360,6 +364,31 @@ def _label(room: Mapping[str, Any], height: float) -> list[float]:
     return [round(x * PLAN_WIDTH + 10, 1), round(y * height + 28, 1)]
 
 
+def _spread(places: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Move numbers that would cover each other apart, a little at a time.
+
+    Those with enough room stay exactly where the device is.
+    """
+    spread = list(places)
+    for _ in range(SPREAD_ROUNDS):
+        moved = False
+        for one, other in combinations(range(len(spread)), 2):
+            (x, y), (x2, y2) = spread[one], spread[other]
+            distance = hypot(x2 - x, y2 - y)
+            if distance >= MARK_DISTANCE - 0.1:
+                continue
+            moved = True
+            # In the same place there is no direction: each pair takes its own.
+            angle = atan2(y2 - y, x2 - x) if distance else float(one + other)
+            across = (MARK_DISTANCE - distance) / 2 * cos(angle)
+            down = (MARK_DISTANCE - distance) / 2 * sin(angle)
+            spread[one] = (x - across, y - down)
+            spread[other] = (x2 + across, y2 + down)
+        if not moved:
+            break
+    return spread
+
+
 def floor_plans(
     floors: Collection[Mapping[str, Any]], names: Mapping[str, tuple[str, str]]
 ) -> list[dict[str, Any]]:
@@ -392,7 +421,10 @@ def floor_plans(
             ),
         )
         marks, legend = [], []
-        for number, (y, x, key) in enumerate(placed, start=1):
+        spread = _spread([(x, y) for y, x, _ in placed])
+        for number, ((_, _, key), (x, y)) in enumerate(
+            zip(placed, spread, strict=True), start=1
+        ):
             name, kind = (tr("Gateway"), "") if key == PLAN_GATEWAY else names[key]
             marks.append({"number": str(number), "at": [round(x, 1), round(y, 1)]})
             legend.append([str(number), name, kind])
