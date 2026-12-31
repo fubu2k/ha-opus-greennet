@@ -683,6 +683,7 @@ async def async_plan(
         # The gateway itself is in trouble, so nothing is offered.
         plan.name, plan.parameters, plan.tables = None, {}, None
         plan.changes = {}
+        plan.notes.clear()
         plan.errors.append(tr("Nothing is written to this device. Please check again."))
     return plan
 
@@ -983,6 +984,7 @@ def _drop_links(plan: DevicePlan) -> None:
     """Leave the links of a device alone."""
     plan.tables = None
     plan.changes = plan.without(["links"]).changes
+    plan.notes.clear()
 
 
 async def async_apply(
