@@ -335,7 +335,10 @@ def _choose_eep(sender: Sender, rocker: str | None, rules: Rules) -> str:
     fitting = [eep for eep in sender.eeps if not rules.eeps or eep in rules.eeps]
     if rocker is not None:
         fitting = [eep for eep in fitting if eep in WALL_SWITCHES]
-        if rocker in MORE_ROCKERS and "F6-03-01" in fitting:
+        if rocker in MORE_ROCKERS and fitting:
+            # Only this profile has a second pair of rockers.
+            if "F6-03-01" not in fitting:
+                raise JobError(tr("This device only knows rocker A and B."))
             return "F6-03-01"
     else:
         # A motion detector that also sends like a wall switch is meant as detector.
