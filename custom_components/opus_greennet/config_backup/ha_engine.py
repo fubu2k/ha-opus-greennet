@@ -3118,10 +3118,20 @@ class Restorer:
                     names=", ".join(gone),
                 )
             )
+        elsewhere = await self.client.others_elsewhere(target["entry_id"], here)
+        if elsewhere:
+            self.report.todo(
+                tr(
+                    "{label}: these devices of other brands are on a floor plan of "
+                    "another gateway and stay there: {names}",
+                    label=label,
+                    names=", ".join(sorted(wanted[key]["name"] for key in elsewhere)),
+                )
+            )
         changes: dict[str, OtherBrand | None] = {
             key: brand
             for key, brand in wanted.items()
-            if key in here and not same_brand(present.get(key), brand)
+            if key in here - elsewhere and not same_brand(present.get(key), brand)
         }
         safety = self.backup.get(SAFETY)
         if isinstance(safety, dict):
