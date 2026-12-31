@@ -561,6 +561,7 @@ class OpusLinkPlan extends HTMLElement {
 
   disconnectedCallback() {
     clearTimeout(this._waiting);
+    clearTimeout(this._typing);
     clearInterval(this._clock);
     // An answer that is still on its way has no say any more.
     this._request++;
@@ -642,7 +643,11 @@ class OpusLinkPlan extends HTMLElement {
     // Reused, so rendering does not lose what is being typed.
     this._search = el("input", { type: "search", value: this._query,
       placeholder: t("Search"), title: t("Search for a device or room"), "aria-label": t("Search for a device or room"),
-      oninput: () => { this._query = this._search.value; this._selected = null; this._renderContent(); } });
+      oninput: () => {
+        clearTimeout(this._typing);
+        // With many devices drawing takes longer than the next letter.
+        this._typing = setTimeout(() => { this._query = this._search.value; this._selected = null; this._renderContent(); }, 150);
+      } });
     this._main = el("main");
     this._bar.hidden = Boolean(this._only);
     this.shadowRoot.replaceChildren(el("style", { textContent: STYLE }), this._bar,
