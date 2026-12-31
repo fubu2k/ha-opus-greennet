@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from homeassistant.exceptions import HomeAssistantError
 
-from ..const import DOMAIN
+from ..const import DOMAIN, GATEWAY_ERROR_KEYS
+
+# A request the gateway rejected: the general message and the messages of the
+# documented error codes. Every one of them is handled as a rejection.
+REQUEST_REJECTED_KEYS: Final = frozenset(
+    {"request_rejected", *GATEWAY_ERROR_KEYS.values()}
+)
 
 
 def request_error(key: str, device_id: str, reason: str = "") -> HomeAssistantError:

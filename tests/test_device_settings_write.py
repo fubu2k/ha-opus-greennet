@@ -194,7 +194,7 @@ async def test_the_guard_on_a_written_value_expires(
     device.get_or_create_channel().timer = 300.0
     radio.response = _document(timer=600.0)
     await coord.async_set_device_parameter("DEV1", "timer", 600, **STEPS["timer"])
-    guard = coord._setting_guards["DEV1"]["timer"]  # noqa: SLF001
+    guard = coord._setting_guards._guards["DEV1"]["timer"]  # noqa: SLF001
     guard.at -= SETTING_CACHE_GUARD_SECONDS + 1
     _list_timer(coord, 300.0)
     assert device.channels[0].timer == 300.0

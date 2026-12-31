@@ -18,8 +18,9 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.opus_greennet.api import OpusTimeoutError
-from custom_components.opus_greennet.coordinator import _step_reason, request_error
+from custom_components.opus_greennet.coordinator import request_error
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
+from custom_components.opus_greennet.gateway.settings import step_reason
 from tests.test_coordinator_commands import (
     OK,
 )
@@ -178,7 +179,7 @@ async def test_a_confirmed_write_raises_nothing(
 )
 def test_the_reason_names_the_setting(reason: str, expected: str) -> None:
     error = request_error("request_rejected", "DEV1", reason)
-    assert _step_reason("verticalMovementTime", error) == expected
+    assert step_reason("verticalMovementTime", error) == expected
 
 
 @pytest.mark.parametrize("language", ["en", "de"])

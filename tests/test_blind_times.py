@@ -400,7 +400,7 @@ async def test_a_dropped_reading_decides_nothing(
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     coordinator.devices[BLIND].channels[0].vertical_movement_time = 20.0
-    coordinator._settings_reading.add(BLIND)
+    coordinator._settings._reading.add(BLIND)
     await times.async_cancel(session.number)
     assert len(times.pending) == 1
 

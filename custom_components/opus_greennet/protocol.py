@@ -960,3 +960,19 @@ def learn_mode_supported(version: object) -> bool:
     treated as an older or unknown firmware.
     """
     return _firmware_at_least(version, LEARN_MODE_MIN_FIRMWARE)
+
+
+def device_name_fields(
+    firmware: object, device_id: str, friendly_id: str, *, if_unknown: bool = True
+) -> JsonObject:
+    """Return the body fields that give a device its name.
+
+    Firmware 1.21 refuses the request without the device ID in the body
+    ("missing device ID", status 400). From 2.x on it is left out, as in the
+    documented request. ``if_unknown`` says what to do without a version.
+    """
+    device: JsonObject = {"friendlyId": friendly_id}
+    major = firmware_major_version(firmware)
+    if if_unknown if major is None else major < 2:
+        device["deviceId"] = device_id
+    return device

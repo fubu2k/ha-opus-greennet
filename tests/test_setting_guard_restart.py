@@ -163,7 +163,7 @@ async def test_after_a_restart_the_list_ends_the_protection_as_before(
     restarted._apply_device_list(_list(maxHoldingTime=29.0), authoritative=False)
 
     assert device.setting_reading(KEY) == 29.0
-    assert restarted._setting_guards == {}
+    assert restarted._setting_guards._guards == {}
     # The end of the protection is saved too, so a second restart starts clean.
     assert store.flush() == {"guards": {}}
 
@@ -179,7 +179,7 @@ async def test_a_third_value_after_a_restart_is_a_change_made_elsewhere(
     device = _first_list(restarted, maxHoldingTime=40.0)
 
     assert device.setting_reading(KEY) == 40.0
-    assert restarted._setting_guards == {}
+    assert restarted._setting_guards._guards == {}
 
 
 async def test_a_saved_protection_is_counted_from_the_write(restarted) -> None:
@@ -195,7 +195,7 @@ async def test_a_saved_protection_is_counted_from_the_write(restarted) -> None:
     )
     await restarted.async_restore_setting_guards(store)  # type: ignore[arg-type]
 
-    guard = restarted._setting_guards["DEV1"][KEY]
+    guard = restarted._setting_guards._guards["DEV1"][KEY]
     # About ten minutes are left, not a fresh 26 hours.
     assert SETTING_CACHE_GUARD_SECONDS - (monotonic() - guard.at) == pytest.approx(
         600, abs=5
@@ -217,7 +217,7 @@ async def test_a_saved_protection_older_than_the_maximum_age_is_dropped(
     )
     await restarted.async_restore_setting_guards(store)  # type: ignore[arg-type]
 
-    assert restarted._setting_guards == {}
+    assert restarted._setting_guards._guards == {}
     assert _first_list(restarted, maxHoldingTime=12.0).setting_reading(KEY) == 12.0
 
 
@@ -238,7 +238,7 @@ async def test_a_write_time_in_the_future_counts_as_just_written(restarted) -> N
     )
     await restarted.async_restore_setting_guards(store)  # type: ignore[arg-type]
 
-    assert KEY in restarted._setting_guards["DEV1"]
+    assert KEY in restarted._setting_guards._guards["DEV1"]
 
 
 def _saved(**entry: object) -> dict:
@@ -275,7 +275,7 @@ async def test_saved_data_that_is_not_a_protection_is_ignored(
 ) -> None:
     await restarted.async_restore_setting_guards(FakeStore(saved))  # type: ignore[arg-type]
 
-    assert restarted._setting_guards == {}
+    assert restarted._setting_guards._guards == {}
 
 
 async def test_values_of_a_selection_are_saved_and_restored(
@@ -283,12 +283,12 @@ async def test_values_of_a_selection_are_saved_and_restored(
 ) -> None:
     store = FakeStore()
     await connected_coordinator.async_restore_setting_guards(store)  # type: ignore[arg-type]
-    connected_coordinator._guard_confirmed_setting("DEV1", "routingTime", "off", 0.3)
+    connected_coordinator._setting_guards.protect("DEV1", "routingTime", "off", 0.3)
     store.flush()
 
     await restarted.async_restore_setting_guards(store)  # type: ignore[arg-type]
 
-    guard = restarted._setting_guards["DEV1"]["routingTime"]
+    guard = restarted._setting_guards._guards["DEV1"]["routingTime"]
     assert (guard.stale, guard.written) == (("off",), 0.3)
 
 
@@ -300,10 +300,10 @@ async def test_a_store_that_cannot_be_read_does_not_stop_the_setup(
 
     await restarted.async_restore_setting_guards(store)  # type: ignore[arg-type]
 
-    assert restarted._setting_guards == {}
+    assert restarted._setting_guards._guards == {}
     assert "could not be read" in caplog.text
     # A later change is still saved.
-    restarted._guard_confirmed_setting("DEV1", KEY, 12.0, 29.0)
+    restarted._setting_guards.protect("DEV1", KEY, 12.0, 29.0)
     assert store.pending is not None
 
 
@@ -312,13 +312,13 @@ async def test_a_write_back_to_the_old_value_releases_and_saves(
 ) -> None:
     store = FakeStore()
     await connected_coordinator.async_restore_setting_guards(store)  # type: ignore[arg-type]
-    connected_coordinator._setting_guards["DEV1"] = {
+    connected_coordinator._setting_guards._guards["DEV1"] = {
         KEY: SettingGuard((12.0,), 29.0, monotonic())
     }
 
-    connected_coordinator._guard_confirmed_setting("DEV1", KEY, 12.0, 12.0)
+    connected_coordinator._setting_guards.protect("DEV1", KEY, 12.0, 12.0)
 
-    assert connected_coordinator._setting_guards == {}
+    assert connected_coordinator._setting_guards._guards == {}
     assert store.flush() == {"guards": {}}
 
 
@@ -423,8 +423,8 @@ async def test_without_a_store_nothing_is_saved_or_failing(
         "DEV1", KEY, 29, step=1, minimum=0
     )
 
-    assert connected_coordinator._guard_store is None
-    assert KEY in connected_coordinator._setting_guards["DEV1"]
+    assert connected_coordinator._setting_guards._store is None
+    assert KEY in connected_coordinator._setting_guards._guards["DEV1"]
 
 
 async def test_removing_the_entry_removes_the_saved_protection(hass) -> None:
@@ -453,8 +453,8 @@ async def test_the_saved_file_keeps_its_format(
     """Files of earlier releases stay readable: same version, same structure."""
     store = _setting_guard_store(hass, EAG_ID)
     await connected_coordinator.async_restore_setting_guards(store)
-    connected_coordinator._guard_confirmed_setting("DEV1", KEY, 12.0, 29.0)
-    connected_coordinator._guard_confirmed_setting("DEV1", "routingTime", "off", 0.3)
+    connected_coordinator._setting_guards.protect("DEV1", KEY, 12.0, 29.0)
+    connected_coordinator._setting_guards.protect("DEV1", "routingTime", "off", 0.3)
     await connected_coordinator.async_unload()
 
     document = json.loads(Path(store.path).read_text(encoding="utf-8"))
@@ -485,7 +485,7 @@ async def test_the_saved_file_keeps_its_format(
 
     await restarted.async_restore_setting_guards(_setting_guard_store(hass, EAG_ID))
 
-    guards = restarted._setting_guards["DEV1"]
+    guards = restarted._setting_guards._guards["DEV1"]
     assert (guards[KEY].stale, guards[KEY].written) == ((12.0,), 29.0)
     assert (guards["routingTime"].stale, guards["routingTime"].written) == (
         ("off",),

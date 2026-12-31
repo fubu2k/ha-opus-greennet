@@ -93,7 +93,7 @@ async def test_a_list_with_the_written_value_ends_the_protection(
     await _write_holding_time(coord, radio)
 
     _refresh(coord, maxHoldingTime=29.0)
-    assert "DEV1" not in coord._setting_guards
+    assert "DEV1" not in coord._setting_guards._guards
     _refresh(coord, maxHoldingTime=12.0)
 
     assert blind.channels[0].max_holding_time == 12.0
@@ -108,7 +108,7 @@ async def test_a_third_value_is_a_change_made_elsewhere(
     _refresh(coord, maxHoldingTime=40.0)
 
     assert blind.channels[0].max_holding_time == 40.0
-    assert "DEV1" not in coord._setting_guards
+    assert "DEV1" not in coord._setting_guards._guards
 
 
 async def test_the_protection_ends_after_the_maximum_age(
@@ -116,7 +116,7 @@ async def test_the_protection_ends_after_the_maximum_age(
 ) -> None:
     coord = connected_coordinator
     await _write_holding_time(coord, radio)
-    coord._setting_guards["DEV1"]["maxHoldingTime"].at -= (
+    coord._setting_guards._guards["DEV1"]["maxHoldingTime"].at -= (
         SETTING_CACHE_GUARD_SECONDS + 1
     )
 
@@ -168,7 +168,7 @@ async def test_an_unchanged_write_sets_no_protection(
     coord = connected_coordinator
     await _write_holding_time(coord, radio, 12)
 
-    assert coord._setting_guards == {}
+    assert coord._setting_guards._guards == {}
 
 
 async def test_an_unknown_previous_value_sets_no_protection(
@@ -179,7 +179,7 @@ async def test_an_unknown_previous_value_sets_no_protection(
     await _write_holding_time(coord, radio)
 
     assert device.channels[0].max_holding_time == 29.0
-    assert coord._setting_guards == {}
+    assert coord._setting_guards._guards == {}
 
 
 async def test_an_unconfirmed_write_sets_no_protection(
@@ -193,7 +193,7 @@ async def test_an_unconfirmed_write_sets_no_protection(
             "DEV1", "maxHoldingTime", 29, step=1, minimum=0
         )
 
-    assert coord._setting_guards == {}
+    assert coord._setting_guards._guards == {}
     _refresh(coord, maxHoldingTime=15.0)
     assert blind.channels[0].max_holding_time == 15.0
 
@@ -269,7 +269,7 @@ async def test_forgetting_a_device_drops_its_protection(
 
     coord.async_forget_device("DEV1")
 
-    assert coord._setting_guards == {}
+    assert coord._setting_guards._guards == {}
 
 
 def test_setting_reading_follows_the_channel_fields() -> None:

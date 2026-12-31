@@ -27,6 +27,8 @@ custom_components/opus_greennet/
 │                         # learn_mode.py starts and ends the learn mode
 │                         # radio.py sends one radio request at a time, commands first,
 │                         # radio_journal.py remembers the last ones for diagnostics
+│                         # settings.py reads and writes the settings of the devices, links.py their links,
+│                         # setting_guards.py keeps older values of the gateway from coming back
 │                         # errors.py creates the translated errors
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
@@ -115,7 +117,7 @@ docs/
 - **Built in `__init__` of the coordinator.** A part gets only what it needs. What may change later, such as the firmware, comes in as a function. A part never imports `coordinator.py` or uses a name with an underscore of another part.
 - **Started in `async_setup`**, if it has something to start. The learn mode has nothing.
 - **Ended in `async_unload`.** A part without tasks of its own has `close()`. A part with tasks or a stream has `async_close()`, which cancels them and waits until they are over. After that the part leaves no timer, task or stream behind, shows nothing new and sends nothing new. One exception: ending the learn mode is still sent, nobody else would do it.
-- **Every function passed in has a test through the coordinator.** A part tested on its own does not notice when the coordinator passes the wrong one.
+- **Every function passed in has a test through the coordinator.** A part tested on its own does not notice when the coordinator passes the wrong one. What nothing else covers is in `tests/test_coordinator_wiring.py`.
 
 In tests, replace a constant or a function in the module that uses it, not in `coordinator.py`.
 
