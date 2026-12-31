@@ -25,6 +25,7 @@ through the Marketplace.
 | Window handle opened or tilted, send a notification | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwindow_handle_notification.yaml) |
 | Window handle opened or tilted, blinds move up | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwindow_handle_blind_up.yaml) |
 | Water leak, warn | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwater_leak_warning.yaml) |
+| Water leak, warn (German) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwater_leak_warning_de.yaml) |
 | Sun shading for one blind (English) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fbeta%2F1.4.0b2%2Fblueprints%2Fautomation%2Fopus_greennet%2Fsimple_sun_shading.yaml) |
 | Sonnenschutz für einen Rollladen (Deutsch) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fbeta%2F1.4.0b2%2Fblueprints%2Fautomation%2Fopus_greennet%2Fsimple_sun_shading.de.yaml) |
 | Something is wrong, tell the phone | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fhealth_notification.yaml) |
@@ -58,7 +59,9 @@ through the Marketplace.
   moves do not trigger the pause.
 - **Water leak, warn.** Runs your warning actions when a leak sensor reports
   water and can repeat them every few minutes until the sensor reports dry. A
-  gateway outage (*unavailable*) does not count as dry.
+  gateway outage (*unavailable*) does not count as dry. The actions can also
+  switch off a socket, see [Alert on a water leak](#alert-on-a-water-leak).
+  There is one blueprint in English and one in German.
 - **Something is wrong, tell the phone.** Choose the phone and the sensors
   *System state* and *Backup state* of the gateway; without them Home Assistant does
   not save the automation and says *Missing input*. There is one blueprint in English
@@ -196,6 +199,11 @@ The leak sensor reports only when its state changes. Until it has reported
 water the binary sensor shows *off* (dry), and it shows *unavailable* during a
 gateway outage, so a loss of the gateway does not look like a dry floor.
 
+This example also switches off a socket, for example the one of a washing
+machine. Do not choose the socket of a pump that should remove the water, or of a
+freezer. It is no protection against electric shock: before you step into the
+water, switch off the circuit breaker.
+
 ```yaml
 automation:
   - alias: Water leak in the basement
@@ -208,6 +216,9 @@ automation:
         data:
           title: Water leak
           message: The basement water sensor reports a leak.
+      - action: switch.turn_off
+        target:
+          entity_id: switch.washing_machine
 ```
 
 ### Show the last run time of a blind
