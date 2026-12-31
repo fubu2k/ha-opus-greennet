@@ -632,7 +632,8 @@ class BackupManager:
         return [
             pending
             for pending in times.pending.values()
-            if (session := times.session) is None
+            if not times.measuring
+            or (session := times.session) is None
             or session.entry_id != pending["entry_id"]
             or session.device_id != pending["device_id"]
         ]
