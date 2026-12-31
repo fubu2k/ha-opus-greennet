@@ -170,9 +170,12 @@ def _table(data: JsonObject, side: str) -> list[JsonObject] | None:
 
 
 def _linked_ids(entries: Iterable[JsonObject]) -> list[str]:
-    """Return the addresses of link table entries once each, in their order."""
+    """Return the addresses of link table entries once each, in their order.
+
+    An entry with the address 00000000 is a free place.
+    """
     ids = (string_key(entry, "deviceId") or "" for entry in entries)
-    return list(dict.fromkeys(link.upper() for link in ids if link))
+    return list(dict.fromkeys(link.upper() for link in ids if link.strip("0")))
 
 
 def _type(data: JsonObject) -> tuple[str, str]:
