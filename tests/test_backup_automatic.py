@@ -409,7 +409,20 @@ def test_month_limits_over_the_turn_of_the_year() -> None:
 
 
 @pytest.fixture
+def not_busy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make it noon if the tests run in the hour in which nothing is backed up."""
+    real = dt_util.now
+
+    def now(time_zone: Any = None) -> datetime:
+        at = real(time_zone)
+        return at.replace(hour=12) if at.hour == automatic.BUSY_HOUR else at
+
+    monkeypatch.setattr(dt_util, "now", now)
+
+
+@pytest.fixture
 async def ready(
+    not_busy: None,
     hass: HomeAssistant,
     gateway: FakeGateway,
     admin: User,  # noqa: F811
