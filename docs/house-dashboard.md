@@ -35,6 +35,8 @@ switch it on or off and add devices.
   a browser on Android with **Vibrate** switched on in your user profile. An iPad has no hardware for it.
 - Everything else opens a card with buttons first, so that no fridge goes off by accident: blinds with
   up, stop, down and position, heating with its temperature, sockets with on and off.
+- A blind of the gateway that is on its way to a position says so, for example **Moving to 39 %**, whoever
+  sent it there. All the way up or down it says **Opening** or **Closing**. The gateway has to know its travel time.
 - Locks, garage doors and gates ask once more.
 - An output marked as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) shows its state
   and is never switched from here.
