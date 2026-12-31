@@ -50,6 +50,7 @@ from ..const import (
 )
 from ..coordinator import (
     COVER_RUN_TARGET_TOLERANCE,
+    SIGNAL_AVAILABILITY_UPDATE,
     SIGNAL_DEVICE_STATE_UPDATE,
     CommandDelivery,
 )
@@ -306,6 +307,20 @@ class BlindTimes:
             "session": self._session_state(),
             "max_limit": MAX_LIMIT_SECONDS,
         }
+
+    @callback
+    def async_signals(self) -> list[str]:
+        """Return what tells that something of the blinds has changed."""
+        signals: list[str] = []
+        for entry in self.hass.config_entries.async_loaded_entries(DOMAIN):
+            coordinator = entry.runtime_data.coordinator
+            signals.append(f"{SIGNAL_AVAILABILITY_UPDATE}_{coordinator.eag_id}")
+            signals += [
+                f"{SIGNAL_DEVICE_STATE_UPDATE}_{coordinator.eag_id}_{device.device_id}"
+                for device in coordinator.devices.values()
+                if device.is_cover
+            ]
+        return signals
 
     def _blinds(self, entry: OpusGreenNetConfigEntry) -> list[dict[str, Any]]:
         coordinator = entry.runtime_data.coordinator
