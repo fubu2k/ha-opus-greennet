@@ -57,6 +57,7 @@ def test_the_expected_blueprints_exist() -> None:
         "health_notification.yaml",
         "health_notification_de.yaml",
         "water_leak_warning.yaml",
+        "water_leak_warning_de.yaml",
         "window_handle_blind_up.yaml",
         "window_handle_notification.yaml",
     }
@@ -332,6 +333,40 @@ async def test_water_leak_warns_once_and_not_on_an_outage(
     await hass.async_block_till_done()
     assert len(messages) == 1
     assert messages[0].data["title"] == "Water leak"
+
+
+async def test_a_water_leak_switches_off_a_socket(hass: HomeAssistant) -> None:
+    """The warning takes any action, in both languages."""
+    switched = _record(hass, "switch", "turn_off")
+    hass.states.async_set("binary_sensor.basement_water_leak", "off")
+    await _use(
+        hass,
+        "water_leak_warning_de.yaml",
+        {
+            "leak_sensors": ["binary_sensor.basement_water_leak"],
+            "warning": [
+                {
+                    "action": "switch.turn_off",
+                    "target": {"entity_id": "switch.washing_machine"},
+                }
+            ],
+        },
+    )
+
+    hass.states.async_set("binary_sensor.basement_water_leak", "on")
+    await hass.async_block_till_done()
+    assert [call.data["entity_id"] for call in switched] == [["switch.washing_machine"]]
+
+
+def test_both_languages_of_the_water_leak_do_the_same() -> None:
+    def without_texts(name: str) -> Any:
+        data = load_yaml_dict(str(BLUEPRINT_DIR / name))
+        (warning,) = data["blueprint"]["input"]["warning"]["default"]
+        assert set(warning.pop("data")) == {"title", "message"}
+        return _without_texts(data)
+
+    english = without_texts("water_leak_warning.yaml")
+    assert english == without_texts("water_leak_warning_de.yaml")
 
 
 # ── simple sun shading ─────────────────────────────────────────────────────
