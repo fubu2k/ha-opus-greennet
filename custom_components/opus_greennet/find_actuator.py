@@ -56,6 +56,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # How long the output stays switched over, counted from the acknowledgement.
 BLINK_SECONDS = 2.0
+# Between the two looks at a dimmer that tell whether it is fading.
+FADE_SECONDS = 1.0
 # Pause after a run, so that the radio stays free for everything else.
 PAUSE_SECONDS = 5.0
 # How long to wait for the actuator's own report after a telegram.
@@ -400,6 +402,15 @@ class ActuatorFinder:
         before = await self._async_read(output)
         if isinstance(before, FindResult):
             return before
+        if self._coordinator.devices[output.device_id].is_dimmable:
+            # While it fades the brightness is only on its way and not the one to
+            # go back to.
+            await asyncio.sleep(FADE_SECONDS)
+            again = await self._async_read(output)
+            if isinstance(again, FindResult):
+                return again
+            if again != before:
+                return FindResult.STATE_CHANGED
         # The answer may have reported a lock.
         if (obstacle := self._obstacle(output)) is not None:
             return obstacle
