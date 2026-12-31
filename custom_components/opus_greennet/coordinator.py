@@ -33,12 +33,11 @@ import re
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextlib import aclosing
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
 from enum import StrEnum
 from time import monotonic, time
-from typing import Final, TypedDict
+from typing import Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -58,7 +57,6 @@ from .api import (
     PRIORITY_BACKGROUND,
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
-    RECOM_TIMEOUT,
     REQUEST_TIMEOUT,
     OpusApiError,
     OpusAuthError,
@@ -90,10 +88,8 @@ from .const import (
     KEY_POSITION,
     KEY_QUERY,
     KEY_RAMPING_MODE,
-    KEY_REPEATER_STATE,
     KEY_REPOSITIONING,
     KEY_ROTATION_TIME,
-    KEY_ROUTING_TIME,
     KEY_STOP,
     KEY_SWITCH,
     KEY_UNLOCK,
@@ -103,11 +99,6 @@ from .const import (
     RAMPING_MODE_SWITCH,
     REPOSITIONING_FIRST_DOWN,
     REPOSITIONING_FIRST_UP,
-    ROUTING_OFF,
-    ROUTING_ON,
-    ROUTING_ON_SECONDS,
-    SETTING_CACHE_GUARD_SECONDS,
-    SETTING_GUARD_SAVE_DELAY,
     SOFT_SMART_ACK_STATUS,
     TARGET_STATE_STATUS,
     UNLOCK_ALLOWED,
@@ -119,11 +110,13 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .gateway.errors import REQUEST_REJECTED_KEYS as REQUEST_REJECTED_KEYS
 from .gateway.errors import request_error as request_error
 from .gateway.learn_mode import LEARN_MODE_DURATION as LEARN_MODE_DURATION
 from .gateway.learn_mode import RECEIVE_MODE_PATH as RECEIVE_MODE_PATH
 from .gateway.learn_mode import SIGNAL_LEARN_MODE_UPDATE as SIGNAL_LEARN_MODE_UPDATE
 from .gateway.learn_mode import LearnMode
+from .gateway.links import DeviceLinks
 from .gateway.radio import CHANGING_REQUEST_KINDS as CHANGING_REQUEST_KINDS
 from .gateway.radio import COMMAND_MAX_QUEUE_SECONDS as COMMAND_MAX_QUEUE_SECONDS
 from .gateway.radio import MAX_WAITING_COMMANDS as MAX_WAITING_COMMANDS
@@ -134,6 +127,11 @@ from .gateway.radio_journal import JOURNAL_VALUE_COUNT as JOURNAL_VALUE_COUNT
 from .gateway.radio_journal import JOURNAL_VALUE_LENGTH as JOURNAL_VALUE_LENGTH
 from .gateway.radio_journal import RADIO_JOURNAL_SIZE as RADIO_JOURNAL_SIZE
 from .gateway.radio_journal import RadioJournal, journal_values
+from .gateway.setting_guards import SettingGuard as SettingGuard
+from .gateway.setting_guards import SettingGuards
+from .gateway.setting_guards import StoredSettingGuards as StoredSettingGuards
+from .gateway.settings import DeviceSettings
+from .gateway.settings import snap_to_step as snap_to_step
 from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
 from .reception_days import ReceptionDays, StoredDays
@@ -143,7 +141,6 @@ from .wire import (
     WireFunction,
     WireMapping,
     as_object,
-    json_body_problem,
     object_items,
 )
 
@@ -297,199 +294,6 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
     longest_first = sorted(known, key=lambda each: (-len(each), each))
     pattern = "|".join(map(re.escape, longest_first))
     return re.sub(pattern, "<gateway-id>", text, flags=re.IGNORECASE)
-
-
-# A request the gateway rejected: the general message and the messages of the
-# documented error codes. Every one of them is handled as a rejection.
-REQUEST_REJECTED_KEYS: Final = frozenset(
-    {"request_rejected", *GATEWAY_ERROR_KEYS.values()}
-)
-
-
-def snap_to_step(value: float, step: float, minimum: float = 0) -> float | int:
-    """Return ``value`` on the parameter's grid, as the device stores it.
-
-    Raises ``ServiceValidationError`` for NaN or infinity, which would not be
-    valid JSON. Whole values of a step of 1 or more are sent as integers.
-    """
-    if not math.isfinite(value):
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="invalid_parameter_value",
-        )
-    exponent = Decimal(str(step)).as_tuple().exponent
-    decimals = max(0, -exponent) if isinstance(exponent, int) else 0
-    snapped = round(minimum + round((value - minimum) / step) * step, decimals)
-    if step >= 1 and float(snapped).is_integer():
-        return int(snapped)
-    return snapped
-
-
-def _step_reason(key: str, err: HomeAssistantError) -> str:
-    """Return the setting and the gateway's reason of a rejected request."""
-    reason = (err.translation_placeholders or {}).get("reason")
-    return f"{key}: {reason}" if reason else key
-
-
-# Codes with which the gateway refuses a setting write as invalid (HTTP 400):
-# the setting was not written, so the reason replaces "parameter_write_failed".
-_SETTING_REFUSED_KEYS: Final = frozenset(
-    {
-        GATEWAY_ERROR_KEYS[3804],
-        GATEWAY_ERROR_KEYS[4010],
-        GATEWAY_ERROR_KEYS[4011],
-        GATEWAY_ERROR_KEYS[4012],
-    }
-)
-
-
-def _write_step_error(
-    device_id: str, key: str, err: HomeAssistantError
-) -> HomeAssistantError:
-    """Translate a rejected setting write.
-
-    A refused write keeps the gateway's reason. Any other rejection, radio
-    failures included, leaves open whether the device got the value.
-    """
-    reason = _step_reason(key, err)
-    if err.translation_key in _SETTING_REFUSED_KEYS:
-        return request_error(err.translation_key, device_id, reason)
-    return request_error("parameter_write_failed", device_id, reason)
-
-
-# Older values a confirmed setting keeps for the protection, at most.
-_SETTING_GUARD_STALE_VALUES = 4
-
-
-@dataclass(slots=True)
-class SettingGuard:
-    """A confirmed setting and the older values the gateway's cache may repeat.
-
-    The device list carries the gateway's cached copy of the configuration. It
-    is not necessarily refreshed by a write, so a list that arrives after a
-    confirmed write can show the value from before it.
-    """
-
-    stale: tuple[float | str, ...]
-    written: float | str
-    at: float
-
-
-class StoredSettingGuard(TypedDict):
-    """One protection as it is saved (see ``SettingGuard``)."""
-
-    stale: list[float | str]
-    written: float | str
-    written_at: float
-
-
-class StoredSettingGuards(TypedDict):
-    """Saved protections by device ID and setting key.
-
-    This describes what the integration writes. A loaded file can hold anything
-    and is checked field by field in ``_setting_guards_from_storage``.
-    """
-
-    guards: dict[str, dict[str, StoredSettingGuard]]
-
-
-def _stored_setting_value(value: object) -> float | str | None:
-    """Return a saved setting value, or ``None`` if it is not one."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return float(value) if math.isfinite(value) else None
-    return None
-
-
-def _setting_guards_to_storage(
-    guards: Mapping[str, Mapping[str, SettingGuard]],
-    now_monotonic: float,
-    now_wall: float,
-) -> StoredSettingGuards:
-    """Return the protection as saved data; times are wall-clock seconds.
-
-    A ``monotonic`` time means nothing after a restart, so each protection is
-    saved with the time of the write it belongs to. Only this bookkeeping is
-    saved, never a device value Home Assistant shows.
-    """
-    return {
-        "guards": {
-            device_id: {
-                key: {
-                    "stale": list(guard.stale),
-                    "written": guard.written,
-                    "written_at": now_wall - (now_monotonic - guard.at),
-                }
-                for key, guard in device_guards.items()
-            }
-            for device_id, device_guards in guards.items()
-        }
-    }
-
-
-def _setting_guards_from_storage(
-    saved: object, now_monotonic: float, now_wall: float
-) -> dict[str, dict[str, SettingGuard]]:
-    """Return the protections that are still running in saved data.
-
-    Anything malformed or older than ``SETTING_CACHE_GUARD_SECONDS`` is left
-    out: without protection the gateway's list is applied as before. A saved
-    time in the future (clock set back) counts as just written.
-    """
-    restored: dict[str, dict[str, SettingGuard]] = {}
-    guards = saved.get("guards") if isinstance(saved, dict) else None
-    if not isinstance(guards, dict):
-        return restored
-    for device_id, device_guards in guards.items():
-        if not isinstance(device_id, str) or not isinstance(device_guards, dict):
-            continue
-        for key, entry in device_guards.items():
-            if not isinstance(key, str) or not isinstance(entry, dict):
-                continue
-            written = _stored_setting_value(entry.get("written"))
-            written_at = entry.get("written_at")
-            stale_list = entry.get("stale")
-            if (
-                written is None
-                or isinstance(written_at, bool)
-                or not isinstance(written_at, int | float)
-                or not math.isfinite(written_at)
-                or not isinstance(stale_list, list)
-            ):
-                continue
-            stale = tuple(
-                value
-                for item in stale_list[:_SETTING_GUARD_STALE_VALUES]
-                if (value := _stored_setting_value(item)) is not None
-            )
-            age = max(0.0, now_wall - written_at)
-            if not stale or age > SETTING_CACHE_GUARD_SECONDS:
-                continue
-            restored.setdefault(device_id, {})[key] = SettingGuard(
-                stale, written, now_monotonic - age
-            )
-    return restored
-
-
-def _setting_number(value: object) -> float | None:
-    """Return a reported setting as a number; ``noRotation`` is zero."""
-    if isinstance(value, str) and value.strip() == "noRotation":
-        return 0.0
-    number = EnOceanDevice._parse_number(value)
-    return None if number is None else float(number)
-
-
-def _same_setting(left: object, right: object) -> bool:
-    """Return whether two reports of a setting mean the same value."""
-    left_number, right_number = _setting_number(left), _setting_number(right)
-    if left_number is not None and right_number is not None:
-        return abs(left_number - right_number) <= 1e-6
-    return (
-        isinstance(left, str)
-        and isinstance(right, str)
-        and left.strip() == right.strip()
-    )
 
 
 class DeviceInventoryError(OpusApiError):
@@ -710,8 +514,6 @@ class OpusGreenNetCoordinator:
         # list requested before it never replaces its signal strength and
         # last-seen time (finding B-5).
         self._telegram_metadata_at: dict[str, float] = {}
-        # One settings write (with its read-back) per device at a time.
-        self._setting_locks: dict[str, asyncio.Lock] = {}
         self._add_device_lock = asyncio.Lock()
         self._probe_task: asyncio.Task[None] | None = None
         self._learn_mode = LearnMode(
@@ -740,6 +542,25 @@ class OpusGreenNetCoordinator:
             validity=self._request_validity,
             translate_error=self._request_error,
         )
+        self._setting_guards = SettingGuards()
+        self._settings = DeviceSettings(
+            client,
+            self._radio,
+            self._setting_guards,
+            get_device=self.get_device,
+            firmware=lambda: self.gateway_info.get("version"),
+            require_write_access=self._require_write_access,
+            show=self._dispatch_state,
+        )
+        self._links = DeviceLinks(
+            client,
+            self._radio,
+            eag_id,
+            get_device=self.get_device,
+            firmware=lambda: self.gateway_info.get("version"),
+            require_write_access=self._require_write_access,
+            show=self._dispatch_state,
+        )
         self._device_generations: dict[str, int] = {}
         # Incremented whenever the gateway becomes unavailable: requests queued
         # before an outage are never sent after the gateway returns.
@@ -757,19 +578,6 @@ class OpusGreenNetCoordinator:
         # that report. They stay in ``devices`` and in the registries but are
         # unavailable until the gateway lists them again.
         self._deleted_devices: dict[str, float] = {}
-        # Confirmed settings per device, protected against the gateway's cached
-        # copy of the configuration in a device list (see ``SettingGuard``).
-        self._setting_guards: dict[str, dict[str, SettingGuard]] = {}
-        # Where that protection is saved so a restart keeps it; set by
-        # ``async_restore_setting_guards`` (Home Assistant's own setup only).
-        self._guard_store: Store[StoredSettingGuards] | None = None
-        self._guard_changed = False
-        # Counts the configuration writes of a device (one before and one after
-        # each), so a settings read that overlapped a write is recognised and
-        # dropped instead of replacing the newer value.
-        self._setting_writes: dict[str, int] = {}
-        # Devices whose settings are being read on request right now.
-        self._settings_reading: set[str] = set()
         self._command_waiters: dict[str, int] = {}
         # The last command sent to each device and until when it can have an echo.
         self._last_sent: dict[str, tuple[Sequence[WireFunction], float]] = {}
@@ -945,14 +753,7 @@ class OpusGreenNetCoordinator:
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
             self._tasks.clear()
-        if self._guard_store is not None and self._guard_changed:
-            # A reload within the save delay must not start from older data.
-            try:
-                await self._guard_store.async_save(self._setting_guards_for_storage())
-            except (HomeAssistantError, OSError) as err:
-                _LOGGER.warning(
-                    "The protection of confirmed settings could not be saved: %s", err
-                )
+        await self._setting_guards.async_close()
         await self.reception_days.async_close(dt_util.now().date())
         await self.usage.async_close()
 
@@ -1696,7 +1497,7 @@ class OpusGreenNetCoordinator:
             device.clear_button_occurrence()
         self._record_last_movement_times(device_id, data)
         listed_state = False
-        functions = self._without_stale_settings(
+        functions = self._setting_guards.without_stale(
             device_id,
             protocol.device_state_functions(data)
             if authoritative or existing is None
@@ -1884,7 +1685,8 @@ class OpusGreenNetCoordinator:
 
         One ``POST /devices/{id}`` with ``operable: true`` and the required
         ``friendlyId``, nothing else: the gateway answers an unknown field with
-        code 2005. Firmware 1.21 also gets the device ID, see ``_named_device``.
+        code 2005. Firmware 1.21 also gets the device ID, see
+        ``device_name_fields``.
         It is sent once and never repeated, whatever the outcome.
         The device object in the answer is applied like a device list; without
         one the next device list adds the device.
@@ -1894,7 +1696,12 @@ class OpusGreenNetCoordinator:
         body: JsonObject = {
             "device": {
                 "operable": True,
-                **self._named_device(device_id, friendly_id, if_unknown=False),
+                **protocol.device_name_fields(
+                    self.gateway_info.get("version"),
+                    device_id,
+                    friendly_id,
+                    if_unknown=False,
+                ),
             }
         }
         answer = await self._radio.async_request(
@@ -1908,21 +1715,6 @@ class OpusGreenNetCoordinator:
         adopted = as_object(answer.get("device"))
         if adopted is not None and adopted.get("deviceId") == device_id:
             self._apply_device_object(adopted, authoritative=False)
-
-    def _named_device(
-        self, device_id: str, friendly_id: str, *, if_unknown: bool = True
-    ) -> JsonObject:
-        """Return the body fields that give a device its name.
-
-        Firmware 1.21 refuses the request without the device ID in the body
-        ("missing device ID", status 400). From 2.x on it is left out, as in the
-        documented request. ``if_unknown`` says what to do without a version.
-        """
-        device: JsonObject = {"friendlyId": friendly_id}
-        major = protocol.firmware_major_version(self.gateway_info.get("version"))
-        if if_unknown if major is None else major < 2:
-            device["deviceId"] = device_id
-        return device
 
     @callback
     def async_show_listed_device(self, data: JsonObject) -> None:
@@ -2022,10 +1814,8 @@ class OpusGreenNetCoordinator:
                 del self._cover_queried_at[key]
         self._telegram_metadata_at.pop(device_id, None)
         self.last_vertical_movement_times.pop(device_id, None)
-        if self._setting_guards.pop(device_id, None):
-            self._save_setting_guards()
-        self._setting_writes.pop(device_id, None)
-        self._settings_reading.discard(device_id)
+        self._setting_guards.forget(device_id)
+        self._settings.forget(device_id)
         for origin_key in [k for k in self._position_origins if k[0] == device_id]:
             del self._position_origins[origin_key]
         self._unreported_stops = {
@@ -3515,12 +3305,8 @@ class OpusGreenNetCoordinator:
         self, device_id: str, *, priority: int = PRIORITY_QUERY
     ) -> JsonObject:
         """Read the configuration stored on a device."""
-        path = OpusGatewayClient.device_path(device_id, "configuration")
-        return await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=priority,
-            kind="configuration_read",
+        return await self._settings.async_get_device_configuration(
+            device_id, priority=priority
         )
 
     def _require_write_access(self, device_id: str) -> None:
@@ -3613,34 +3399,7 @@ class OpusGreenNetCoordinator:
         self, device_id: str, config: WireMapping
     ) -> None:
         """Write configuration to a device and wait for the acknowledgement."""
-        self._require_write_access(device_id)
-        if (problem := json_body_problem(config)) is not None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="invalid_configuration",
-                translation_placeholders={"device_id": device_id, "reason": problem},
-            )
-        if (device := self.get_device(device_id)) is not None:
-            for key in sorted(protocol.configuration_keys(config) or ()):
-                self._require_reported_setting(device, key)
-        path = OpusGatewayClient.device_path(device_id, "configuration")
-        configuration = as_object(config.get("configuration")) or {}
-        self._note_setting_write(device_id)
-        try:
-            await self._radio.async_request(
-                device_id,
-                lambda: self.client.async_put(path, config, timeout=RECOM_TIMEOUT),
-                priority=PRIORITY_QUERY,
-                kind="configuration_write",
-                before_send=lambda: self._require_write_access(device_id),
-                values=journal_values(configuration.get("parameters")),
-            )
-        finally:
-            self._note_setting_write(device_id)
-
-    def _note_setting_write(self, device_id: str) -> None:
-        """Count a configuration write step of a device (see ``_setting_writes``)."""
-        self._setting_writes[device_id] = self._setting_writes.get(device_id, 0) + 1
+        await self._settings.async_set_device_configuration(device_id, config)
 
     @property
     def learn_mode_ends_at(self) -> datetime | None:
@@ -3656,229 +3415,24 @@ class OpusGreenNetCoordinator:
     async def async_reread_device_settings(
         self, device_id: str, *, priority: int = PRIORITY_QUERY
     ) -> None:
-        """Read the settings stored on a device and show them.
-
-        One ReCom read over the radio, never repeated. It is started by a button
-        press. The values
-        the device reports replace what Home Assistant shows, also a value that
-        a device list or an earlier write left behind, and end the protection
-        of a confirmed write for these
-        settings. A setting the device does not report keeps its known value.
-        A press while the same device is being read is ignored. An answer that
-        arrives after a write to the device started or finished meanwhile is
-        dropped: the write is newer.
-        """
-        device = self.get_device(device_id)
-        if device is None:
-            raise request_error("device_not_found", device_id)
-        if device_id in self._settings_reading:
-            return
-        self._settings_reading.add(device_id)
-        started = self._setting_writes.get(device_id, 0)
-        repeater: JsonObject | None = None
-        try:
-            document = await self.async_get_device_configuration(
-                device_id, priority=priority
-            )
-            if protocol.supports_repeater_state(device):
-                # A second, separate read; a failure only leaves the mode as known.
-                try:
-                    repeater = await self.async_get_repeater_state(
-                        device_id, priority=priority
-                    )
-                except HomeAssistantError as err:
-                    _LOGGER.debug(
-                        "Repeater mode of device %s not read: %s", device_id, err
-                    )
-        finally:
-            self._settings_reading.discard(device_id)
-        if self._setting_writes.get(device_id, 0) != started:
-            _LOGGER.debug(
-                "Dropped the settings read of device %s: a write overlapped it",
-                device_id,
-            )
-            return
-        if self.devices.get(device_id) is not device:
-            return
-        if (keys := protocol.configuration_keys(document)) is not None:
-            device.update_reported_settings(keys)
-        functions = protocol.configuration_state_functions(document)
-        if repeater is not None and (
-            function := protocol.repeater_state_function(repeater)
-        ):
-            functions.append(function)
-        if not functions:
-            return
-        device.update_from_telegram({"functions": functions})
-        device.settings_read_at = dt_util.utcnow()
-        if guards := self._setting_guards.get(device_id):
-            released = [
-                key
-                for function in functions
-                if isinstance(key := function.get("key"), str)
-                and guards.pop(key, None) is not None
-            ]
-            if not guards:
-                self._setting_guards.pop(device_id, None)
-            if released:
-                self._save_setting_guards()
-        self._dispatch_state(device)
+        """Read the settings stored on a device and show them."""
+        await self._settings.async_reread_device_settings(device_id, priority=priority)
 
     def setting_lock(self, device_id: str) -> asyncio.Lock:
         """Return the lock that keeps two changes of a device's settings apart."""
-        return self._setting_locks.setdefault(device_id, asyncio.Lock())
+        return self._settings.setting_lock(device_id)
 
     async def async_read_and_show_settings(
         self, device_id: str, written: Iterable[str] = ()
     ) -> JsonObject:
-        """Read the settings of a device for a gateway restore and show them.
-
-        The keys are taken as well: a device that was just learned in may not
-        have listed its settings yet, and only listed ones can be written. The
-        ``written`` settings are protected from an older device list, like
-        after any other confirmed write. Nothing is shown if another write to
-        the device started or finished meanwhile: that one is newer.
-        """
-        started = self._setting_writes.get(device_id, 0)
-        document = await self.async_get_device_configuration(device_id)
-        if self._setting_writes.get(device_id, 0) == started:
-            self._show_read_settings(device_id, document, written)
-        return document
-
-    @callback
-    def _show_read_settings(
-        self, device_id: str, document: JsonObject, written: Iterable[str]
-    ) -> None:
-        if (device := self.get_device(device_id)) is None:
-            return
-        if (keys := protocol.configuration_keys(document)) is not None:
-            device.update_reported_settings(keys)
-        written = frozenset(written)
-        for function in protocol.configuration_state_functions(document):
-            key = str(function.get("key"))
-            previous = device.setting_reading(key)
-            device.update_from_telegram({"functions": [function]})
-            value = device.setting_reading(key)
-            if key in written and value is not None:
-                self._guard_confirmed_setting(device_id, key, previous, value)
-        self._dispatch_state(device)
+        """Read the settings of a device for a gateway restore and show them."""
+        return await self._settings.async_read_and_show_settings(device_id, written)
 
     async def async_restore_setting_guards(
         self, store: Store[StoredSettingGuards]
     ) -> None:
-        """Take the protection saved before the last restart, and keep it saved.
-
-        Called before the first device list: that list is the one that would
-        bring back the gateway's older cached value after a restart. A saved
-        protection ends like any other (see ``SettingGuard``), after
-        ``SETTING_CACHE_GUARD_SECONDS`` at the latest, counted from the write.
-        """
-        self._guard_store = store
-        try:
-            saved = await store.async_load()
-        except (HomeAssistantError, OSError, ValueError) as err:
-            _LOGGER.warning(
-                "The saved protection of confirmed settings could not be read "
-                "(%s); device lists are applied without it",
-                err,
-            )
-            return
-        self._setting_guards = _setting_guards_from_storage(saved, monotonic(), time())
-
-    def _setting_guards_for_storage(self) -> StoredSettingGuards:
-        """Return the protection as it is when it is saved."""
-        return _setting_guards_to_storage(self._setting_guards, monotonic(), time())
-
-    @callback
-    def _save_setting_guards(self) -> None:
-        """Save the protection a few seconds from now (changes are coalesced)."""
-        if self._guard_store is None:
-            return
-        self._guard_changed = True
-        self._guard_store.async_delay_save(
-            self._setting_guards_for_storage, SETTING_GUARD_SAVE_DELAY
-        )
-
-    def _guard_confirmed_setting(
-        self,
-        device_id: str,
-        key: str,
-        previous: float | str | None,
-        written: float | str,
-    ) -> None:
-        """Remember what a device list must not bring back after a confirmed write.
-
-        ``previous`` is the value Home Assistant showed before. Earlier values
-        of a guard that still runs stay protected, so several changes in a row
-        do not let the oldest cached value return.
-        """
-        guards = self._setting_guards.setdefault(device_id, {})
-        older = guards.get(key)
-        candidates: list[float | str] = [] if previous is None else [previous]
-        if older is not None:
-            candidates.extend(older.stale)
-        stale: list[float | str] = []
-        for value in candidates:
-            if not _same_setting(value, written) and not any(
-                _same_setting(value, known) for known in stale
-            ):
-                stale.append(value)
-        if not stale:
-            released = guards.pop(key, None) is not None
-            if not guards:
-                self._setting_guards.pop(device_id, None)
-            if released:
-                self._save_setting_guards()
-            return
-        guards[key] = SettingGuard(
-            tuple(stale[:_SETTING_GUARD_STALE_VALUES]), written, monotonic()
-        )
-        self._save_setting_guards()
-
-    def _without_stale_settings(
-        self, device_id: str, functions: list[WireFunction]
-    ) -> list[WireFunction]:
-        """Drop settings of a device list that repeat the value from before a write.
-
-        A value that differs from the older ones, or equals the written one, is
-        the gateway's current copy or a change made elsewhere: it is applied and
-        ends the protection of that setting. Everything else is kept unchanged.
-        """
-        guards = self._setting_guards.get(device_id)
-        if not guards:
-            return functions
-        now = monotonic()
-        kept: list[WireFunction] = []
-        released = False
-        for function in functions:
-            key = function.get("key")
-            if not isinstance(key, str):
-                kept.append(function)
-                continue
-            guard = guards.get(key)
-            if guard is None:
-                kept.append(function)
-                continue
-            value = function.get("value")
-            if now - guard.at <= SETTING_CACHE_GUARD_SECONDS and (
-                not _same_setting(value, guard.written)
-                and any(_same_setting(value, old) for old in guard.stale)
-            ):
-                _LOGGER.debug(
-                    "Ignored %s of device %s in a device list: it repeats the "
-                    "value from before a confirmed write",
-                    key,
-                    device_id,
-                )
-                continue
-            del guards[key]
-            released = True
-            kept.append(function)
-        if not guards:
-            self._setting_guards.pop(device_id, None)
-        if released:
-            self._save_setting_guards()
-        return kept
+        """Take the protection saved before the last restart, and keep it saved."""
+        await self._setting_guards.async_restore(store)
 
     async def async_set_device_parameter(
         self,
@@ -3889,101 +3443,16 @@ class OpusGreenNetCoordinator:
         step: float,
         minimum: float = 0,
     ) -> None:
-        """Write one numeric parameter and show it only once the device confirms.
-
-        The value is snapped to the parameter's step first, because the device
-        stores it that way. The acknowledgement only means that the gateway
-        accepted the request; the stored value is therefore read back. A
-        matching value is adopted; a different one is adopted too, because it
-        is what the device now holds, and reported. Neither the write nor the
-        read-back is repeated automatically.
-        """
-        written = snap_to_step(value, step, minimum)
-        await self._async_write_setting(
-            device_id,
-            key,
-            written,
-            read=protocol.configuration_parameter,
-            same=lambda stored: abs(stored - written) <= step / 2,
+        """Write one numeric parameter and show it only once the device confirms."""
+        await self._settings.async_set_device_parameter(
+            device_id, key, value, step=step, minimum=minimum
         )
 
     async def async_set_device_option(
         self, device_id: str, key: str, option: str
     ) -> None:
-        """Write one text setting and show it only once the device confirms.
-
-        Same contract as ``async_set_device_parameter``.
-        """
-        if key in (KEY_REPEATER_STATE, KEY_ROUTING_TIME):
-            device = self.get_device(device_id)
-            if device is None:
-                raise request_error("device_not_found", device_id)
-            if key == KEY_ROUTING_TIME:
-                self._require_reported_setting(device, key)
-            async with self.setting_lock(device_id):
-                if key == KEY_REPEATER_STATE:
-                    await self._async_set_repeater_state(device, option)
-                else:
-                    await self._async_set_routing(device, option)
-            return
-        await self._async_write_setting(
-            device_id,
-            key,
-            option,
-            read=protocol.configuration_option,
-            same=lambda stored: stored == option,
-        )
-
-    @staticmethod
-    def _require_reported_setting(device: EnOceanDevice, key: str) -> None:
-        """Refuse to write a setting the device does not list.
-
-        The gateway lists the settings of a device in its configuration; a key
-        missing there is one this device (or its generation) does not have, and
-        writing it would only produce an error from the gateway or the radio.
-        """
-        if not device.reports_setting(key):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="setting_not_reported",
-                translation_placeholders={"device_id": device.device_id, "key": key},
-            )
-
-    async def _async_write_setting[SettingT: float | str](
-        self,
-        device_id: str,
-        key: str,
-        value: SettingT,
-        *,
-        read: Callable[[JsonObject, str], SettingT | None],
-        same: Callable[[SettingT], bool],
-    ) -> None:
-        self._require_write_access(device_id)
-        device = self.get_device(device_id)
-        if device is None:
-            raise request_error("device_not_found", device_id)
-        self._require_reported_setting(device, key)
-        async with self.setting_lock(device_id):
-            if isinstance(value, (int, float)) and (
-                conflicts := device.setting_conflicts(key, value=value)
-            ):
-                # The OPUS config tool warns about these combinations; a write
-                # that creates or worsens one is refused before it is sent.
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key=f"setting_conflict_{conflicts[0]}",
-                    translation_placeholders={"device_id": device_id},
-                )
-            document = await self._async_write_and_read_back(device_id, {key: value})
-            stored = read(document, key)
-            if stored is None:
-                raise request_error("parameter_not_confirmed", device_id, key)
-            previous = device.setting_reading(key)
-            device.update_from_telegram({"functions": [{"key": key, "value": stored}]})
-            self._guard_confirmed_setting(device_id, key, previous, stored)
-            self._dispatch_state(device)
-            if not same(stored):
-                raise request_error("parameter_differs", device_id, key)
+        """Write one text setting and show it only once the device confirms."""
+        await self._settings.async_set_device_option(device_id, key, option)
 
     async def async_set_blind_times(
         self,
@@ -3992,349 +3461,56 @@ class OpusGreenNetCoordinator:
         *,
         before_write: Callable[[], None] | None = None,
     ) -> None:
-        """Write times that belong together in one request and read them back.
-
-        For the measuring of blinds, which raises the travel time and the
-        maximum holding time and later puts the earlier values back. Those are
-        not compared with each other: a combination the blind had before must
-        be allowed to return. Everything else is as in
-        ``async_set_device_parameter``: what the device reports is adopted, and
-        a value that differs from the requested one is an error.
-        ``before_write`` runs once no other write to the device is going on and
-        raises an error if this one is no longer wanted.
-        """
-        self._require_write_access(device_id)
-        device = self.get_device(device_id)
-        if device is None:
-            raise request_error("device_not_found", device_id)
-        names = ", ".join(times)
-        async with self._setting_locks.setdefault(device_id, asyncio.Lock()):
-            if before_write is not None:
-                before_write()
-            document = await self._async_write_and_read_back(device_id, times)
-            stored = {
-                key: value
-                for key in times
-                if (value := protocol.configuration_parameter(document, key))
-                is not None
-            }
-            for key, value in stored.items():
-                previous = device.setting_reading(key)
-                device.update_from_telegram(
-                    {"functions": [{"key": key, "value": value}]}
-                )
-                self._guard_confirmed_setting(device_id, key, previous, value)
-            self._dispatch_state(device)
-            if stored.keys() != times.keys():
-                raise request_error("parameter_not_confirmed", device_id, names)
-            if any(abs(stored[key] - times[key]) > 0.005 for key in times):
-                raise request_error("parameter_differs", device_id, names)
-
-    async def _async_write_and_read_back(
-        self, device_id: str, settings: Mapping[str, float | str]
-    ) -> JsonObject:
-        """Write settings in one request, read the configuration back and return it.
-
-        A rejection by the gateway says different things for the two steps: a
-        rejected write means the device may or may not have the value
-        (``parameter_write_failed``), unless the gateway refused it as invalid
-        (its own message, see ``_write_step_error``); a rejected read-back
-        means the write was accepted and the value may be stored
-        (``parameter_read_back_failed``).
-        A read-back that fails otherwise is ``parameter_not_confirmed``; a
-        failed write keeps its own message. Neither step is repeated. The
-        caller holds the device's setting lock.
-        """
-        key = ", ".join(settings)
-        try:
-            try:
-                await self.async_set_device_configuration(
-                    device_id,
-                    {
-                        "configuration": {
-                            "parameters": [
-                                {"key": name, "value": value}
-                                for name, value in settings.items()
-                            ]
-                        }
-                    },
-                )
-            except HomeAssistantError as err:
-                # A rejected write: refused, or unknown whether the device got it.
-                if err.translation_key not in REQUEST_REJECTED_KEYS:
-                    raise
-                raise _write_step_error(device_id, key, err) from err
-            try:
-                return await self.async_get_device_configuration(device_id)
-            except HomeAssistantError as err:
-                # Written, but the outcome could not be read back. A rejected
-                # read-back means the write was accepted and may be stored.
-                if err.translation_key in REQUEST_REJECTED_KEYS:
-                    raise request_error(
-                        "parameter_read_back_failed",
-                        device_id,
-                        _step_reason(key, err),
-                    ) from err
-                raise request_error("parameter_not_confirmed", device_id, key) from err
-        finally:
-            # The read-back ends the write: a settings read that overlapped it
-            # is dropped (see ``_setting_writes``).
-            self._note_setting_write(device_id)
-
-    async def _async_set_routing(self, device: EnOceanDevice, option: str) -> None:
-        """Switch the routing of a device off or on (read back like any setting).
-
-        "off" is written as the text the catalog lists, "on" as the smallest
-        routing time. Nothing is written when the device already shows the
-        wanted state; the read-back accepts "off" or any positive time.
-        """
-        device_id = device.device_id
-        if device.setting_reading(KEY_ROUTING_TIME) == option:
-            return
-        value: float | str = ROUTING_ON_SECONDS if option == ROUTING_ON else ROUTING_OFF
-        stored = protocol.configuration_routing(
-            await self._async_write_and_read_back(device_id, {KEY_ROUTING_TIME: value})
+        """Write times that belong together in one request and read them back."""
+        await self._settings.async_set_blind_times(
+            device_id, times, before_write=before_write
         )
-        if stored != option:
-            raise request_error("parameter_not_confirmed", device_id, KEY_ROUTING_TIME)
-        previous = device.setting_reading(KEY_ROUTING_TIME)
-        device.update_from_telegram(
-            {"functions": [{"key": KEY_ROUTING_TIME, "value": stored}]}
-        )
-        self._guard_confirmed_setting(device_id, KEY_ROUTING_TIME, previous, stored)
-        self._dispatch_state(device)
 
     async def async_get_repeater_state(
         self, device_id: str, *, priority: int = PRIORITY_QUERY
     ) -> JsonObject:
         """Read the repeater mode of a device (``GET .../repeaterState``)."""
-        path = OpusGatewayClient.device_path(device_id, "repeaterState")
-        return await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=priority,
-            kind="repeater_state_read",
+        return await self._settings.async_get_repeater_state(
+            device_id, priority=priority
         )
 
     async def async_get_device_calendar(self, device_id: str) -> JsonObject:
-        """Read the calendar of a heating zone (``GET .../calendar``).
-
-        Whether the gateway asks the device for it is not documented, so it
-        waits for its turn like a radio request.
-        """
-        path = OpusGatewayClient.device_path(device_id, "calendar")
-        return await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=PRIORITY_QUERY,
-            kind="calendar_read",
-        )
-
-    async def _async_set_repeater_state(
-        self, device: EnOceanDevice, option: str
-    ) -> None:
-        """Write the repeater mode and adopt it only when the read-back equals it.
-
-        Same contract as the ReCom settings: the acknowledgement means the
-        gateway accepted the request, neither step is repeated, and a rejected
-        step is reported with its own message.
-        """
-        device_id = device.device_id
-        self._require_write_access(device_id)
-        path = OpusGatewayClient.device_path(device_id, "repeaterState")
-        body = {KEY_REPEATER_STATE: option}
-        self._note_setting_write(device_id)
-        try:
-            try:
-                await self._radio.async_request(
-                    device_id,
-                    lambda: self.client.async_put(path, body, timeout=RECOM_TIMEOUT),
-                    priority=PRIORITY_QUERY,
-                    kind="repeater_state_write",
-                    before_send=lambda: self._require_write_access(device_id),
-                    values={KEY_REPEATER_STATE: option},
-                )
-            except HomeAssistantError as err:
-                if err.translation_key not in REQUEST_REJECTED_KEYS:
-                    raise
-                raise _write_step_error(device_id, KEY_REPEATER_STATE, err) from err
-            try:
-                document = await self.async_get_repeater_state(device_id)
-            except HomeAssistantError as err:
-                if err.translation_key not in REQUEST_REJECTED_KEYS:
-                    raise
-                raise request_error(
-                    "parameter_read_back_failed",
-                    device_id,
-                    _step_reason(KEY_REPEATER_STATE, err),
-                ) from err
-        finally:
-            self._note_setting_write(device_id)
-        function = protocol.repeater_state_function(document)
-        if function is None or function["value"] != option:
-            raise request_error(
-                "parameter_not_confirmed", device_id, KEY_REPEATER_STATE
-            )
-        previous = device.setting_reading(KEY_REPEATER_STATE)
-        device.update_from_telegram({"functions": [function]})
-        self._guard_confirmed_setting(device_id, KEY_REPEATER_STATE, previous, option)
-        self._dispatch_state(device)
+        """Read the calendar of a heating zone (``GET .../calendar``)."""
+        return await self._settings.async_get_device_calendar(device_id)
 
     async def async_get_device_parameters(self, device_id: str) -> JsonObject:
         """Read the configurable parameters a device supports."""
-        path = OpusGatewayClient.device_path(device_id, "parameters")
-        return await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=PRIORITY_QUERY,
-            kind="parameters_read",
-        )
+        return await self._settings.async_get_device_parameters(device_id)
 
     async def async_get_device_key_overrides(self, device_id: str) -> JsonObject:
-        """Read the measurement corrections of a device (read only).
-
-        Factor, offset, decimal places and unit per measurement, as stored on
-        the gateway. Read only when asked and only from gateway firmware
-        2.1.002 on; older or unknown firmware is refused before any request. A
-        write would replace the whole list and is not offered here.
-        """
-        if not protocol.key_overrides_supported(self.gateway_info.get("version")):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="key_overrides_not_supported",
-            )
-        path = OpusGatewayClient.device_path(device_id, "keyOverrides")
-        # Queued like a radio request: the documentation does not say whether
-        # the gateway asks the device, so this read never overlaps one.
-        document = await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=PRIORITY_QUERY,
-            kind="key_overrides_read",
-        )
-        return {"keyOverrides": protocol.key_overrides(document)}
+        """Read the measurement corrections of a device (read only)."""
+        return await self._settings.async_get_device_key_overrides(device_id)
 
     async def async_rename_gateway_device(
         self, device_id: str, friendly_id: str
     ) -> None:
-        """Give a device a name on the gateway; sent once, never repeated.
-
-        Only used by the backup page.
-        """
-        self._require_write_access(device_id)
-        path = OpusGatewayClient.device_path(device_id)
-        body: JsonObject = {"device": self._named_device(device_id, friendly_id)}
-        await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_post(path, body),
-            priority=PRIORITY_QUERY,
-            kind="device_rename",
-            before_send=lambda: self._require_write_access(device_id),
-            values={"friendlyId": friendly_id},
-        )
+        """Give a device a name on the gateway; sent once, never repeated."""
+        await self._settings.async_rename_gateway_device(device_id, friendly_id)
 
     async def async_set_device_link_tables(
         self, device_id: str, tables: JsonObject
     ) -> None:
-        """Write the link tables of a device; sent once, never repeated.
-
-        Each list in ``tables`` has to be complete and unmasked: the gateway
-        replaces the lists it gets and keeps one that is left out. An empty list
-        is refused: some actuators may answer wrongly after it. Only used by the
-        backup page, for a restore and for links chosen there.
-        """
-        self._require_write_access(device_id)
-        if not all(tables.values()):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="empty_link_table",
-            )
-        path = OpusGatewayClient.device_path(device_id, "linkTables")
-        body = {"linkTables": tables}
-        await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_put(path, body, timeout=RECOM_TIMEOUT),
-            priority=PRIORITY_QUERY,
-            kind="link_tables_write",
-            before_send=lambda: self._require_write_access(device_id),
-        )
+        """Write the link tables of a device; sent once, never repeated."""
+        await self._links.async_set_device_link_tables(device_id, tables)
 
     async def async_get_device_link_tables(
         self, device_id: str, *, mask: bool = True
     ) -> JsonObject:
-        """Read the link tables stored on a device.
-
-        The wall switches a device listens to and the devices it reports to.
-        The gateway's own EURID is masked in the answer unless ``mask`` is off,
-        which only the gateway restore needs.
-        """
-        path = OpusGatewayClient.device_path(device_id, "linkTables")
-        document = await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=PRIORITY_QUERY,
-            kind="link_tables_read",
-        )
-        # Read from the device itself, so newer than the list of the gateway. An
-        # answer without the inbound links says nothing about them.
-        device = self.get_device(device_id)
-        block = as_object(document.get("linkTables")) or {}
-        if device is not None and isinstance(block.get("inbound"), list):
-            tables = protocol.link_tables(document)
-            known = device.link_tables
-            if tables and known and not isinstance(block.get("outbound"), list):
-                # Nor does an answer without the outbound links say anything
-                # about those.
-                tables = replace(tables, outbound=known.outbound)
-            device.link_tables = tables
-            self._dispatch_state(device)
-        if not mask:
-            return document
-        masked = protocol.mask_gateway_id(document, self.eag_id)
-        # mask_gateway_id keeps the type of a JSON object.
-        return masked if isinstance(masked, dict) else document
+        """Read the link tables stored on a device."""
+        return await self._links.async_get_device_link_tables(device_id, mask=mask)
 
     async def async_get_link_rules(self, device_id: str) -> JsonObject:
-        """Read which links a device accepts (``GET .../linkTablesMetadata``).
-
-        Documented from firmware 2.1.002 on; 1.21.30 answered it as well for a
-        switch, a dimmer and a blind. Older firmware refuses the request.
-        """
-        path = OpusGatewayClient.device_path(device_id, "linkTablesMetadata")
-        return await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=PRIORITY_QUERY,
-            kind="link_rules_read",
-        )
+        """Read which links a device accepts (``GET .../linkTablesMetadata``)."""
+        return await self._links.async_get_link_rules(device_id)
 
     async def async_get_device_link_table_capacity(self, device_id: str) -> JsonObject:
-        """Read how many entries the link tables of a device hold (read only).
-
-        Read only when asked and only from gateway firmware 1.21.30 on; older
-        or unknown firmware is refused before any request. A field missing in
-        the answer keeps the value known from an earlier read.
-        """
-        if not protocol.link_table_capacity_supported(self.gateway_info.get("version")):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="link_table_capacity_not_supported",
-            )
-        path = OpusGatewayClient.device_path(device_id, "linkTablesMetadata")
-        # Queued like a radio request: the documentation does not say whether
-        # the gateway asks the device, so this read never overlaps one.
-        document = await self._radio.async_request(
-            device_id,
-            lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
-            priority=PRIORITY_QUERY,
-            kind="link_table_capacity_read",
-        )
-        tables = protocol.link_table_capacity(document)
-        device = self.get_device(device_id)
-        if device is not None and tables:
-            device.apply_link_table_capacity(tables, dt_util.utcnow())
-            self._dispatch_state(device)
-        return {"linkTablesMetadata": {side: {**t} for side, t in tables.items()}}
+        """Read how many entries the link tables of a device hold (read only)."""
+        return await self._links.async_get_device_link_table_capacity(device_id)
 
 
 def _is_device_list(document: JsonObject) -> bool:

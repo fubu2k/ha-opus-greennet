@@ -112,8 +112,8 @@ async def test_a_read_ends_the_protection_of_the_settings_it_reports(
     await coord.async_set_device_parameter(
         "DEV1", "maxHoldingTime", 29, step=1, minimum=0
     )
-    coord._guard_confirmed_setting("DEV1", "verticalMovementTime", 25.51, 30.0)
-    assert set(coord._setting_guards["DEV1"]) == {
+    coord._setting_guards.protect("DEV1", "verticalMovementTime", 25.51, 30.0)
+    assert set(coord._setting_guards._guards["DEV1"]) == {
         "maxHoldingTime",
         "verticalMovementTime",
     }
@@ -123,7 +123,7 @@ async def test_a_read_ends_the_protection_of_the_settings_it_reports(
 
     assert blind.channels[0].max_holding_time == 12.0
     # Only the setting the device reported is released.
-    assert set(coord._setting_guards["DEV1"]) == {"verticalMovementTime"}
+    assert set(coord._setting_guards._guards["DEV1"]) == {"verticalMovementTime"}
     # Without the protection a list shows what it carries.
     coord._apply_device_list(_list(maxHoldingTime=40.0), authoritative=False)
     assert blind.channels[0].max_holding_time == 40.0
@@ -153,7 +153,7 @@ async def test_a_timeout_is_reported_and_not_repeated(
     assert error.value.translation_key == "request_timeout"
     assert [method for method, _, _ in radio.sent] == ["GET"]
     assert blind.channels[0].max_holding_time == 12.0
-    assert "DEV1" not in connected_coordinator._settings_reading
+    assert "DEV1" not in connected_coordinator._settings._reading
 
 
 async def test_an_unknown_device_sends_nothing(radio, connected_coordinator) -> None:
@@ -197,7 +197,7 @@ async def test_an_answer_that_overlapped_a_write_is_dropped(
     task = asyncio.create_task(coord.async_reread_device_settings("DEV1"))
     await radio.wait_sent(1)
 
-    coord._note_setting_write("DEV1")  # a write step happened meanwhile
+    coord._settings._note_write("DEV1")  # a write step happened meanwhile
     radio.respond(_document(maxHoldingTime=33.0))
     await radio.wait_sent(2)
     radio.respond({"header": {"httpStatus": 200}, "repeaterState": "off"})
@@ -211,13 +211,13 @@ async def test_every_write_marks_the_device(
 ) -> None:
     coord = connected_coordinator
     radio.response = _document(maxHoldingTime=29.0)
-    before = coord._setting_writes.get("DEV1", 0)
+    before = coord._settings._writes.get("DEV1", 0)
 
     await coord.async_set_device_parameter(
         "DEV1", "maxHoldingTime", 29, step=1, minimum=0
     )
 
-    assert coord._setting_writes["DEV1"] >= before + 2
+    assert coord._settings._writes["DEV1"] >= before + 2
 
 
 async def test_a_failed_write_marks_the_device_too(
@@ -231,7 +231,7 @@ async def test_a_failed_write_marks_the_device_too(
             "DEV1", "maxHoldingTime", 29, step=1, minimum=0
         )
 
-    assert coord._setting_writes["DEV1"] >= 2
+    assert coord._settings._writes["DEV1"] >= 2
 
 
 async def test_a_device_forgotten_while_reading_gets_nothing(

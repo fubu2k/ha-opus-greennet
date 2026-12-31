@@ -208,12 +208,12 @@ async def test_a_read_that_a_newer_write_overlaps_is_not_shown(
     gateway.devices[0]["configuration"]["parameters"][0]["value"] = 33.0
 
     async def write(method: str, path: str, body: Any) -> None:
-        coordinator._note_setting_write(DEVICE)
+        coordinator._settings._note_write(DEVICE)
 
     gateway.on_request = write
     await coordinator.async_read_and_show_settings(DEVICE, [TRAVEL_TIME])
     assert device.setting_reading(TRAVEL_TIME) == shown
-    assert DEVICE not in coordinator._setting_guards
+    assert DEVICE not in coordinator._setting_guards._guards
     gateway.on_request = None
     await coordinator.async_read_and_show_settings(DEVICE)
     assert device.setting_reading(TRAVEL_TIME) == 33.0

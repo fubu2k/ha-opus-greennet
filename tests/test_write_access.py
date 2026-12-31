@@ -380,7 +380,7 @@ async def test_access_switched_off_while_a_write_waits(
     device = coordinator.devices["AABB1122"]
     await coordinator._radio._queue.acquire(PRIORITY_COMMAND)
     task = asyncio.create_task(
-        coordinator._async_set_repeater_state(device, "level1")
+        coordinator._settings._async_set_repeater_state(device, "level1")
         if write == "repeater"
         else coordinator.async_set_device_configuration("AABB1122", DIRECT_CONFIG)
     )
