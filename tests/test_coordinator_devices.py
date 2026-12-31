@@ -897,3 +897,20 @@ async def test_rediscovery_keeps_entities_and_live_state(
     assert hass.states.async_entity_ids("cover") == [entity_id]
     coordinator = entry.runtime_data.coordinator
     assert coordinator.devices["0507C89C"].channels[0].rotation_time == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        (" ", "DEV1"),
+        ("\u200b\u202e", "DEV1"),
+        ("  Lamp \u202ellah ", "Lamp llah"),
+        ("Lampe 2 (Küche)", "Lampe 2 (Küche)"),
+        (7, "7"),
+    ],
+)
+def test_a_name_is_shown_without_what_nobody_can_see(
+    coord, dispatch, name: object, shown: str
+) -> None:
+    device = _apply(coord, {"friendlyId": name, "eeps": [{"eep": "D2-01-01"}]})
+    assert device.friendly_id == shown
