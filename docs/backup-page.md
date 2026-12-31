@@ -104,7 +104,8 @@ over with a new password.
 **No radio query.** A gateway with firmware 1.21.30 was seen to read all its actuators by
 itself every night from about 4:08 on. The page only reads the result: three requests to
 the gateway, none to a device. Hence the time after 5 o'clock; times from 4:00 to 4:59
-are refused. What you change during the day is backed up the night after.
+are refused. What you change during the day is backed up the night after. If something
+writes to a device while the gateway is read, nothing is saved and it is tried again.
 
 **What is no change:** states, reception, measured values and the order of links. An actuator that is out of
 reach is not removed: the gateway still lists it with its older values. If the last
