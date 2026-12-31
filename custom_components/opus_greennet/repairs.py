@@ -32,6 +32,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 
+from .alarm_outputs import async_forget_alarms
 from .api import OpusAuthError, OpusResponseError
 from .const import (
     DOMAIN,
@@ -222,6 +223,7 @@ class RemoveDeviceRepairFlow(RepairsFlow):
                 reason="removal_failed" if _refused(err) else "removal_outcome_unknown",
                 description_placeholders={"error": markdown_text(err)},
             )
+        async_forget_alarms(self.hass, entry, self._device_id)
         return self.async_create_entry(data={})
 
 
