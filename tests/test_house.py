@@ -32,6 +32,8 @@ from homeassistant.setup import async_setup_component
 from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.floor_plan import COMMAND as PLAN
+from custom_components.opus_greennet.floor_plan import PAGE_FILES
+from custom_components.opus_greennet.floor_plan import PANEL_FILE as PLAN_FILE
 from custom_components.opus_greennet.floor_plan import store as plan_store
 from custom_components.opus_greennet.floor_plan.store import FloorPlanError
 from custom_components.opus_greennet.house import (
@@ -54,6 +56,12 @@ from tests.test_system_check import admin, page  # noqa: F401
 
 DEVICE = "0581AB01"
 OTHER = "0581AB02"
+
+
+def plan_text() -> str:
+    """The script of the floor plan, with the parts it is written in."""
+    files = (*PAGE_FILES, PLAN_FILE)
+    return "".join(file.read_text(encoding="utf-8") for file in files)
 
 
 @pytest.fixture
@@ -632,10 +640,9 @@ def test_every_tone_of_a_lock_has_a_colour() -> None:
 
 def test_a_page_only_takes_up_what_it_left_itself() -> None:
     """The house dashboard shares the script of the floor plan."""
-    plan = Path(PANEL_FILE).parents[2] / "floor_plan/frontend/opus-floor-plan-panel.js"
-    script = plan.read_text(encoding="utf-8")
-    assert "if (leftFor?.page === this.localName) {" in script
-    assert "leftFor = { page: this.localName, " in script
+    script = plan_text()
+    assert "if (shared.leftFor?.page === this.localName) {" in script
+    assert "shared.leftFor = { page: this.localName, " in script
 
 
 def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
@@ -723,7 +730,7 @@ def test_a_lamp_that_is_on_is_yellow_and_a_socket_blue_whatever_the_led() -> Non
         script = source.read_text(encoding="utf-8")
         assert "led_color" not in script
         assert ".on.red" not in script
-    assert 'tone: lit ? "lit" : "on",' in plan.read_text(encoding="utf-8")
+    assert 'tone: lit ? "lit" : "on",' in plan_text()
 
 
 async def test_which_switch_controls_several_devices(
@@ -1170,9 +1177,7 @@ def test_a_heating_near_the_edge_goes_less_far_not_faster() -> None:
 def test_no_field_of_the_page_hides_a_method_of_the_plan() -> None:
     """A field with the name of an inherited method breaks what calls the method."""
     house = Path(PANEL_FILE).read_text(encoding="utf-8")
-    plan = (
-        Path(PANEL_FILE).parents[2] / "floor_plan/frontend/opus-floor-plan-panel.js"
-    ).read_text(encoding="utf-8")
+    plan = plan_text()
 
     def methods(script: str) -> set[str]:
         found = r"^ {2,4}(?:static |async |get |set )*(_\w+)\([^\n]*\) \{"

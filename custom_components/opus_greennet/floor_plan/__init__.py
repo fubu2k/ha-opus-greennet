@@ -72,8 +72,20 @@ DATA_PLAN_MODULE: HassKey[str] = HassKey(f"{DOMAIN}_floor_plan_module")
 COMMAND = f"{DOMAIN}/floor_plan"
 PANEL_ELEMENT = "opus-floor-plan-panel"
 PANEL_FILE = Path(__file__).parent / "frontend" / f"{PANEL_ELEMENT}.js"
+# The page is written in several files. It fetches them itself.
+PAGE_FILES = tuple(
+    PANEL_FILE.with_name(name)
+    for name in (
+        "opus-plan-tools.js",
+        "opus-plan-style.js",
+        "opus-plan-rooms.js",
+        "opus-plan-house.js",
+        "opus-plan-links.js",
+        "opus-plan-placing.js",
+    )
+)
 # Loaded by the page itself from the same address, most only when a plan is read.
-READER_FILES = tuple(
+READER_FILES = PAGE_FILES + tuple(
     PANEL_FILE.with_name(name)
     for name in (
         "opus-plan-reader.js",
