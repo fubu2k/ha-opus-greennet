@@ -17,12 +17,13 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import Any, Final, NotRequired, TypedDict
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
-from ..const import DOMAIN
+from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -302,6 +303,32 @@ def valid_device(value: object) -> str | None:
     return f"{prefix}{address}" if _DEVICE_RE.fullmatch(address) else None
 
 
+def _spellings(device: str) -> set[str]:
+    """Return how the place of a device can be stored, listed or only linked."""
+    address = device.removeprefix(RADIO)
+    return {address, f"{RADIO}{address}"}
+
+
+def _by_now(
+    hass: HomeAssistant, entry_id: str, places: dict[str, Place]
+) -> dict[str, Place]:
+    """Return the places, with the senders the gateway lists by now as devices."""
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
+        return places
+    listed = {key.upper() for key in entry.runtime_data.coordinator.devices}
+    # The ID of a gateway is its first password and is not written down.
+    listed -= {
+        str(other.data.get(CONF_EAG_ID, "")).upper()
+        for other in hass.config_entries.async_entries(DOMAIN)
+    }
+    shown = {key: at for key, at in places.items() if not key.startswith(RADIO)}
+    for key in places.keys() - shown.keys():
+        address = key.removeprefix(RADIO)
+        shown.setdefault(address if address in listed else key, places[key])
+    return shown
+
+
 def placeable(coordinator: OpusGreenNetCoordinator) -> set[str]:
     """Return what can have a place besides the gateway.
 
@@ -505,7 +532,7 @@ async def async_place(
     async with _changing(hass, entry_id) as floors:
         floor = _floor(floors, floor_id)
         # The gateway can have got to know a sender since it was placed.
-        same = {device, device.removeprefix(RADIO), f"{RADIO}{device}"}
+        same = _spellings(device)
         for other in floors if at is not None else [floor]:
             for key in same & other["places"].keys():
                 del other["places"][key]
@@ -712,7 +739,7 @@ async def _exported(hass: HomeAssistant, entry_id: str) -> list[tuple[str, Saved
             "ratio": floor["ratio"],
             "image_hidden": floor["image_hidden"],
             "rooms": floor["rooms"],
-            "places": floor["places"],
+            "places": _by_now(hass, entry_id, floor["places"]),
             "picture": picture,
         }
         if signs := floor.get("signs"):
@@ -835,10 +862,12 @@ async def async_import(
                 # A device is on one floor only.
                 if move or other is present:
                     for device in places:
-                        other["places"].pop(device, None)
+                        for key in _spellings(device):
+                            other["places"].pop(key, None)
                 else:
                     for device in other["places"]:
-                        places.pop(device, None)
+                        for key in _spellings(device):
+                            places.pop(key, None)
             floor: Floor = {
                 "id": present["id"] if present else secrets.token_hex(8),
                 "name": saved["name"],
