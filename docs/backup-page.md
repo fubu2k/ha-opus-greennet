@@ -76,7 +76,7 @@ administrator.
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
   For a restore of Home Assistant the check also lists what would come back and runs, such as
   actions of automations and, for dashboards, add-ons ("custom:") as well as web pages that
-  buttons and web page cards show or open. Links written into text cards are not listed.
+  buttons and web page cards show or open, and web addresses written into text cards.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
   A linked device that neither the backup nor Home Assistant knows can be another
@@ -150,7 +150,8 @@ over with a new password.
 **No radio query.** A gateway with firmware 1.21.30 was seen to read all its actuators by
 itself every night from about 4:08 on. The page only reads the result: three requests to
 the gateway, none to a device. Hence the time after 5 o'clock; times from 4:00 to 4:59
-are refused. What you change during the day is backed up the night after.
+are refused. What you change during the day is backed up the night after. If something
+writes to a device while the gateway is read, nothing is saved and it is tried again.
 
 **What is no change:** states, reception, measured values and the order of links. An actuator that is out of
 reach is not removed: the gateway still lists it with its older values. If the last
