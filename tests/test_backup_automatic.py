@@ -536,8 +536,8 @@ async def test_the_setting_survives_a_restart(
     assert track.call_args.kwargs == {"hour": 6, "minute": 15, "second": 0}
     info = await again.automatic.async_info()
     assert info["next"][11:16] == "06:15"
-    assert dt_util.now() < datetime.fromisoformat(info["next"])
-    assert datetime.fromisoformat(info["next"]) - dt_util.now() <= timedelta(days=1)
+    now = automatic.dt_util.now()
+    assert now < datetime.fromisoformat(info["next"]) <= now + timedelta(days=1)
     assert (await _night(again))["outcome"] == "unchanged"
 
     # The time that was reached starts the comparison.
