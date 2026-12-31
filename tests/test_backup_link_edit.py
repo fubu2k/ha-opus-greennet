@@ -978,3 +978,28 @@ async def test_a_motion_sensor_that_minds_the_light_gets_both_channels(
     both = [Output(DOUBLE, 0), Output(DOUBLE, 1)]
     _, check = await _check(setup, MOTION, rocker=None, roles=SENSOR, add=both)
     assert check["devices"][0]["changes"]
+
+
+async def test_a_link_that_is_not_written_leaves_no_hint(
+    gateway: FakeGateway, setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hint about the first link is only about one that is there."""
+    jobs, _ = setup
+    check_id, check = await _check(setup, add=[Output(SOCKET, None)])
+    assert check["devices"][0]["notes"]
+
+    async def refused(*_: Any, **__: Any) -> None:
+        raise HomeAssistantError("busy")
+
+    monkeypatch.setattr(
+        OpusGreenNetCoordinator, "async_set_device_link_tables", refused
+    )
+    (device,) = (await _write(jobs, check_id))["devices"]
+    assert device["errors"] and not device["changes"] and not device["notes"]
+
+
+def test_the_hint_goes_with_the_links_it_is_about() -> None:
+    plan = gateway_restore.DevicePlan(SOCKET, "Socket", {})
+    plan.changes["add 1"], plan.notes = "a link", ["the first link"]
+    gateway_restore._drop_links(plan)
+    assert not plan.notes
